@@ -842,14 +842,7 @@ jobs:
           git checkout --quiet "$UPGRADE_FROM"
           cd selfhost
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
-          if [ "$OFFLINE_RAG" = 1 ]; then
-            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
-              RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
-              RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 \
-              RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits >> .env
-          fi
-          # shellcheck disable=SC2086 # the profile flags are several arguments
-          docker compose $OFFLINE_PROFILES up --build --wait --wait-timeout 900
+          docker compose --profile local up --build --wait
           SMOKE_NO_UP=1 ./smoke.sh
 
       - name: A guest and a signed-in account each hold a conversation
@@ -1009,14 +1002,7 @@ jobs:
         working-directory: selfhost
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
-          if [ "$OFFLINE_RAG" = 1 ]; then
-            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
-              RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
-              RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 \
-              RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits >> .env
-          fi
-          # shellcheck disable=SC2086 # the profile flags are several arguments
-          docker compose $OFFLINE_PROFILES up --build --wait --wait-timeout 900
+          docker compose --profile local up --build --wait
 
       - name: Two conversations and an uploaded document
         working-directory: selfhost
