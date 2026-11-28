@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# A self-host stack with no internet: once its images and model are on the machine, it restarts and
+# answers a guest turn with every route out of Docker's networks cut, and the chat page it serves loads
+# nothing from another host. Run from selfhost/ on a stack the README's install left up, on a CI runner:
+# it changes the host's firewall (iptables DOCKER-USER, through sudo) and removes its rules on exit.
+#
+#   .github/selfhost-offline-smoke.sh
+#   OFFLINE_INJURE=block-model .github/selfhost-offline-smoke.sh   # stops llama too: must fail
+#
+# Containers still reach each other and the host's published ports; anything else they open is
+# rejected, which the script proves from inside web before it restarts the stack. Prints one
+# ok/OFFLINE FAIL line per check; exits non-zero on any failure. Needs docker compose, curl, sudo
+# and iptables.
+set -euo pipefail
+
+BASE="http://localhost:${PORT:-3000}"
+fail() { echo "OFFLINE FAIL: $*" >&2; exit 1; }
+dc() { docker compose --profile local "$@"; }
+rules=(
+	"-d 10.0.0.0/8 -j RETURN"
+	"-d 172.16.0.0/12 -j RETURN"
+	"-d 192.168.0.0/16 -j RETURN"
+	"-m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
+	"-j REJECT"
+)
+uncut() {
+	local r
+	for r in "${rules[@]}"; do
+		# shellcheck disable=SC2086 # each rule is several iptables arguments
+		sudo iptables -D DOCKER-USER $r 2>/dev/null || true
+	done
+}
+trap uncut EXIT
+
+reach() { # URL -> "reached" or the error, as web's own fetch sees it
+	dc exec -T web node -e '
+fetch(process.argv[1], { signal: AbortSignal.timeout(8000) })
+  .then((r) => console.log("reached " + r.status), (e) => console.log("blocked " + (e.cause?.code ?? e.name)))' "$1"
+}
+
+before=$(reach https://huggingface.co)
+echo "note before the cut, web fetching https://huggingface.co: $before"
+case "$before" in reached*) ;; *) fail "web cannot reach the internet before the cut, so the cut would prove nothing" ;; esac
+
+# Inserted in reverse so they run in the listed order, ahead of Docker's own rules.
+for ((i = ${#rules[@]} - 1; i >= 0; i--)); do
+	# shellcheck disable=SC2086 # each rule is several iptables arguments
+	sudo iptables -I DOCKER-USER ${rules[i]}
+done
+after=$(reach https://huggingface.co)
+echo "note after the cut: $after"
+case "$after" in blocked*) ;; *) fail "web still reaches the internet after the cut: $after" ;; esac
+echo "ok   every route out of Docker's networks is cut"
+
+# The restart a laptop makes after a sleep or a reboot: the containers go, the volumes and images stay.
+dc down
+started=$(date +%s)
+dc up -d --wait --wait-timeout 600 || { dc ps -a >&2; dc logs --no-color --tail 60 web llama >&2; fail "the stack did not come back up with no internet"; }
+echo "ok   the stack came back up with no internet in $(($(date +%s) - started)) s"
+[ "$(reach https://huggingface.co | cut -d' ' -f1)" = blocked ] || fail "the restarted stack reaches the internet; the cut did not hold"
+
+if [ "${OFFLINE_INJURE:-}" = block-model ]; then
+	echo "::warning title=injured offline smoke::llama is stopped; the turn below must fail"
+	dc stop llama
+fi
+
+# The chat page: every script, stylesheet, preload and icon it names must be served by this stack.
+page=$(curl -sf --max-time 30 "$BASE/") || fail "GET / failed with no internet"
+outside=$(grep -oiE '<(script|link)[^>]+(src|href)="(https?:)?//[^"]+"' <<<"$page" | grep -viE '(src|href)="(https?:)?//(localhost|127\.0\.0\.1)[:/"]' || true)
+[ -z "$outside" ] || fail "the chat page loads from another host: $outside"
+echo "ok   the chat page names no script, stylesheet or font on another host"
+
+SMOKE_NO_UP=1 ./smoke.sh || fail "no guest turn was answered with no internet"
+echo "OFFLINE PASS"
