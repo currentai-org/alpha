@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0-preview.7](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.6...v0.3.0-preview.7) (2026-11-28)
+
+### Bug Fixes
+
+* **chat:** Stop ends the stream without waiting for the conversation title ([#48](https://github.com/currentai-org/alpha/pull/48))
+* **selfhost:** the docs and the image stack match what a self-hoster needs: every pin names the release, `deploy/compose.yaml` passes `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` and `PG_POOL_MAX`, and `deploy/README.md` says how to run two web processes and what a send past the limit gets ([#49](https://github.com/currentai-org/alpha/pull/49))
+* **agent:** the agent service takes pypdf 7.1.1, which limits inline image size ([#45](https://github.com/currentai-org/alpha/pull/45))
+* **ci:** the deploy smoke runs the newest published image while a release is being cut, whose own image is built after its tag ([#51](https://github.com/currentai-org/alpha/pull/51))
+
 ## [0.3.0-preview.6](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.5...v0.3.0-preview.6) (2026-11-28)
 
 ### Bug Fixes
