@@ -12,6 +12,8 @@
 #     .github/selfhost-offline-smoke.sh   # the safety screen too
 #   OFFLINE_PROFILES="--profile local --profile kiwix --profile rerank" OFFLINE_KIWIX=1 \
 #     .github/selfhost-offline-smoke.sh   # Wikipedia search from a local ZIM archive
+#   OFFLINE_BUNDLE=$RUNNER_TEMP/bundle .github/selfhost-offline-smoke.sh   # wipe every image and model
+#     after the cut, then install from a bundle.sh bundle with no internet
 #
 # Containers still reach each other and the host's published ports; anything else they open is
 # rejected, which the script proves from inside web before it restarts the stack. Prints one
@@ -46,6 +48,11 @@ fetch(process.argv[1], { signal: AbortSignal.timeout(8000) })
   .then((r) => console.log("reached " + r.status), (e) => console.log("blocked " + (e.cause?.code ?? e.name)))' "$1"
 }
 
+if [ -n "${OFFLINE_BUNDLE:-}" ]; then
+	# The bundle is made while online, from the stack the README's install left up.
+	./bundle.sh save "$OFFLINE_BUNDLE" "${profiles[@]}" || fail "bundle.sh save failed"
+fi
+
 before=$(reach https://huggingface.co)
 echo "note before the cut, web fetching https://huggingface.co: $before"
 case "$before" in reached*) ;; *) fail "web cannot reach the internet before the cut, so the cut would prove nothing" ;; esac
@@ -60,11 +67,25 @@ echo "note after the cut: $after"
 case "$after" in blocked*) ;; *) fail "web still reaches the internet after the cut: $after" ;; esac
 echo "ok   every route out of Docker's networks is cut"
 
-# The restart a laptop makes after a sleep or a reboot: the containers go, the volumes and images stay.
-dc down
 started=$(date +%s)
-dc up -d --wait --wait-timeout 600 || { dc ps -a >&2; dc logs --no-color --tail 60 web llama >&2; fail "the stack did not come back up with no internet"; }
-echo "ok   the stack came back up with no internet in $(($(date +%s) - started)) s"
+if [ -n "${OFFLINE_BUNDLE:-}" ]; then
+	# A machine that never had the internet: no image, no volume and no model file, only the bundle and
+	# this checkout. Then the install the README gives for that, which may fetch nothing.
+	dc down -v
+	docker image prune -af >/dev/null
+	[ -z "${LOCAL_MODELS_DIR:-}" ] || find "$LOCAL_MODELS_DIR" -mindepth 1 -delete
+	left=$(docker images -q | wc -l)
+	[ "$left" -eq 0 ] || fail "$left image(s) are still on the machine after the wipe"
+	echo "ok   every image, volume and model file is gone"
+	./bundle.sh load "$OFFLINE_BUNDLE" || fail "bundle.sh load failed with no internet"
+	dc up -d --pull never --no-build --wait --wait-timeout 600 || { dc ps -a >&2; dc logs --no-color --tail 60 web llama >&2; fail "the stack did not start from the bundle with no internet"; }
+	echo "ok   the stack installed from the bundle and came up with no internet in $(($(date +%s) - started)) s"
+else
+	# The restart a laptop makes after a sleep or a reboot: the containers go, the volumes and images stay.
+	dc down
+	dc up -d --wait --wait-timeout 600 || { dc ps -a >&2; dc logs --no-color --tail 60 web llama >&2; fail "the stack did not come back up with no internet"; }
+	echo "ok   the stack came back up with no internet in $(($(date +%s) - started)) s"
+fi
 [ "$(reach https://huggingface.co | cut -d' ' -f1)" = blocked ] || fail "the restarted stack reaches the internet; the cut did not hold"
 
 if [ "${OFFLINE_INJURE:-}" = block-model ]; then
