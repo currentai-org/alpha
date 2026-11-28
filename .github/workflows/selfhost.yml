@@ -9,6 +9,8 @@
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
 # runner, reach a first answer in 15 minutes. `dead-provider`: with the model provider unreachable the
 # pages stay up, health says the registry is degraded, and chat says the model is unavailable.
+# `upgrade-selfhost` and `upgrade-deploy`: a preview.6 install with a guest's and an account's
+# conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
 name: Self-host smoke
 
 on:
@@ -19,6 +21,17 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      upgrade_to:
+        description: "Upgrade jobs: move to this release tag (vX.Y.Z...) instead of this commit's build"
+        required: false
+        default: ""
+      upgrade_injure:
+        description: "Upgrade jobs: skip-migrate starts the new web without its migrations, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, skip-migrate]
 
 permissions: {}
 
@@ -758,3 +771,177 @@ jobs:
 
       - name: Boot against a closed provider port
         run: .github/selfhost-dead-provider-smoke.sh
+
+  # The upgrade a self-hoster makes, on each stack: install v0.3.0-preview.6 the way that tag's README
+  # says, put a guest conversation and a signed-in account's conversation in it, then move to this
+  # commit's build with the README's Upgrade commands as written. Every migration must then be applied
+  # once (0049_ip_pepper among them), both conversations must read back unchanged with their old cookies,
+  # the old .env (no CONTRIBUTION_IP_PEPPER) must boot with the caps on through the stored pepper, and the
+  # first answer must arrive (.github/selfhost-upgrade-walk.sh). Dispatch inputs move the target to a
+  # release tag, or skip the migrator, which must fail the job.
+  upgrade-selfhost:
+    name: a preview.6 self-host upgrades to this build and keeps its data
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      UPGRADE_FROM: v0.3.0-preview.6
+      UPGRADE_TO: ${{ inputs.upgrade_to }}
+      UPGRADE_INJURE: ${{ inputs.upgrade_injure || 'none' }}
+      UPGRADE_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      # The walk's own files are copied out first: the checkout moves to the old release next.
+      - name: Keep the walk outside the checkout
+        run: |
+          walk="$RUNNER_TEMP/walk"
+          mkdir -p "$walk"
+          cp .github/selfhost-upgrade-walk.sh .github/upgrade-skip-migrate.compose.yaml "$walk/"
+          target="${UPGRADE_TO:-$GITHUB_SHA}"
+          git show "$target:web/drizzle/meta/_journal.json" > "$walk/journal.json"
+          { echo "WALK=$walk"; echo "UPGRADE_TARGET=$target"; echo "UPGRADE_STATE=$walk/state"; echo "UPGRADE_JOURNAL=$walk/journal.json"; } >> "$GITHUB_ENV"
+
+      - name: Install the old release as its README says
+        run: |
+          git checkout --quiet "$UPGRADE_FROM"
+          cd selfhost
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+          SMOKE_NO_UP=1 ./smoke.sh
+
+      - name: A guest and a signed-in account each hold a conversation
+        working-directory: selfhost
+        run: '"$WALK/selfhost-upgrade-walk.sh" seed'
+
+      # selfhost/README.md, "Upgrade", from source: back up, check out the new version, rebuild and start.
+      - name: Upgrade with the README's commands
+        working-directory: selfhost
+        run: |
+          ./backup.sh
+          git fetch --tags && git checkout "$UPGRADE_TARGET"
+          if [ "$UPGRADE_INJURE" = skip-migrate ]; then
+            echo "::warning title=injured upgrade::web starts without its migrations; this job must fail"
+            export COMPOSE_FILE="compose.yaml:$WALK/upgrade-skip-migrate.compose.yaml"
+          fi
+          docker compose --profile local up -d --build
+
+      - name: Migrations applied once, data intact, the old .env boots with caps on
+        working-directory: selfhost
+        run: '"$WALK/selfhost-upgrade-walk.sh" check'
+
+      - name: The first answer after the upgrade arrives
+        working-directory: selfhost
+        run: SMOKE_NO_UP=1 ./smoke.sh
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local logs --no-color --tail 150 web || true
+
+  upgrade-deploy:
+    name: a preview.6 deploy stack upgrades to this build's image and keeps its data
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    services:
+      # The image this commit builds is served from here, so the README's `docker compose pull` pulls it.
+      registry:
+        image: mirror.gcr.io/library/registry:2
+        ports: ["5000:5000"]
+    env:
+      UPGRADE_FROM: v0.3.0-preview.6
+      UPGRADE_TO: ${{ inputs.upgrade_to }}
+      UPGRADE_INJURE: ${{ inputs.upgrade_injure || 'none' }}
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Build this commit's image, or name the release tag
+        run: |
+          walk="$RUNNER_TEMP/walk"
+          mkdir -p "$walk"
+          cp .github/selfhost-upgrade-walk.sh .github/upgrade-skip-migrate.compose.yaml .github/deploy-aimock.compose.yaml "$walk/"
+          if [ -n "$UPGRADE_TO" ]; then
+            image="ghcr.io/currentai-org/alpha:${UPGRADE_TO#v}"
+            git show "$UPGRADE_TO:web/drizzle/meta/_journal.json" > "$walk/journal.json"
+          else
+            image=localhost:5000/alpha:upgrade-walk
+            docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
+            docker push "$image"
+            cp web/drizzle/meta/_journal.json "$walk/journal.json"
+          fi
+          { echo "WALK=$walk"; echo "UPGRADE_IMAGE=$image"; echo "UPGRADE_STATE=$walk/state"; echo "UPGRADE_JOURNAL=$walk/journal.json"; } >> "$GITHUB_ENV"
+
+      # deploy/README.md at the old tag, "Pull and run", with aimock as the model endpoint.
+      - name: Install the old release as its README says
+        run: |
+          git checkout --quiet "$UPGRADE_FROM"
+          cd deploy
+          cp .env.example .env
+          sed -i -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" \
+            -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|" \
+            -e "s|^OPENAI_API_KEY=.*|OPENAI_API_KEY=mock-model-no-key|" \
+            -e "s|^FILES_ACCESS_KEY=.*|FILES_ACCESS_KEY=$(openssl rand -hex 16)|" \
+            -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" .env
+          export COMPOSE_FILE="compose.yaml:$WALK/deploy-aimock.compose.yaml"
+          docker compose pull
+          docker compose up -d
+          SMOKE_CHAT_PATH="" ./smoke.sh
+          docker compose images web
+
+      - name: A guest and a signed-in account each hold a conversation
+        working-directory: deploy
+        run: '"$WALK/selfhost-upgrade-walk.sh" seed'
+
+      # deploy/README.md, "Upgrade": back up, set the new image in .env, pull and start. The README's
+      # signature check is skipped for this commit's image, which is built here and never signed.
+      - name: Upgrade with the README's commands
+        working-directory: deploy
+        run: |
+          ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+          echo "ALPHA_IMAGE=$UPGRADE_IMAGE" >> .env
+          export COMPOSE_FILE="compose.yaml:$WALK/deploy-aimock.compose.yaml"
+          if [ "$UPGRADE_INJURE" = skip-migrate ]; then
+            echo "::warning title=injured upgrade::web starts without its migrations; this job must fail"
+            COMPOSE_FILE="$COMPOSE_FILE:$WALK/upgrade-skip-migrate.compose.yaml"
+          fi
+          docker compose pull && docker compose up -d
+          docker compose images web
+
+      - name: Migrations applied once, data intact, the old .env boots with caps on
+        working-directory: deploy
+        run: '"$WALK/selfhost-upgrade-walk.sh" check'
+
+      - name: The first answer after the upgrade arrives
+        working-directory: deploy
+        run: SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: deploy
+        run: docker compose logs --no-color --tail 150 web || true

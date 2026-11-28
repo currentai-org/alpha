@@ -1,0 +1,6 @@
+# CI only: the injured upgrade selfhost.yml's upgrade jobs run when dispatched with
+# upgrade_injure=skip-migrate. Web starts the server directly instead of scripts/serve.mjs, so the
+# migrations never run, and .github/selfhost-upgrade-walk.sh check must fail on it.
+services:
+  web:
+    command: ["build/index.js"]

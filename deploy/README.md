@@ -132,6 +132,7 @@ undo them. Back up first, every time.
    `files.tar.gz`. It stops `web` and `files` for the seconds the volume copy takes.
 3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
+5. `SMOKE_CHAT_PATH= ./smoke.sh` sends one guest turn to the upgraded stack.
 
 To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from step 2 into a fresh
 stack. Anything written after that backup is lost:

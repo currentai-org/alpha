@@ -652,6 +652,11 @@ docker compose --profile local up -d --build --wait
 Anything written after that backup is lost. The image-only stack in `../deploy/` upgrades the same way;
 its README has the commands.
 
+The self-host CI's `upgrade-selfhost` and `upgrade-deploy` jobs run these steps on every pull request,
+from `v0.3.0-preview.6` to the pull request's build: a guest's conversation and a signed-in account's
+must read back unchanged, every migration must be applied once, and the old `.env` must still boot
+(`.github/selfhost-upgrade-walk.sh`).
+
 ## Use a service you already run
 
 Every service the stack bundles or calls can be one you already run, set in `.env` with no change to
