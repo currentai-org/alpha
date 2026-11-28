@@ -10,7 +10,7 @@ vi.mock("$lib/chat/server/logger", () => ({
 // Every test dynamically imports localStore AFTER its own vi.doMock calls, with modules reset in
 // between — the model-identity/empty-index/dim-mismatch cases each need a DIFFERENT env/data shape,
 // and a single top-level vi.mock would apply file-wide and make the other branches unreachable. This
-// also gives each test a fresh copy of the module-level warnedEmptyIndex/warnedModelMismatch flags
+// also gives each test a fresh copy of the module-level warnedEmptyIndex flag and re-embedded catalog
 // (the warn-once-per-process state), which a shared module instance would leak across tests.
 beforeEach(() => {
 	logError.mockClear();
@@ -32,26 +32,76 @@ describe("localStore — model-identity guard", () => {
 		expect(localStoreReady()).toBe(true);
 	});
 
-	// Model-identity guard: the committed index was built with all-MiniLM-L6-v2. Forcing
-	// embeddingModel() to return a DIFFERENT id must make queryLocalStore skip the store entirely
-	// — BEFORE it calls embedText — so a same-dimension index from a different model can never
-	// produce silently-wrong cosine hits. The mock also means this test makes no network call.
-	it("skips retrieval and logs once per process when the active embedding model != the index's model", async () => {
+	// The committed index was built with all-MiniLM-L6-v2. Under another active model (a self-host's own
+	// embedder) the catalog's chunk text is re-embedded once through that embedder, and queries rank
+	// against those vectors only, never against the index's.
+	function otherModel(embedTexts: ReturnType<typeof vi.fn>, query: number[]) {
 		vi.doMock("./env", async (importOriginal) => {
 			const actual = await importOriginal<typeof import("./env")>();
-			return { ...actual, embeddingModel: () => "some/other-embedding-model" };
+			return { ...actual, embeddingModel: () => "some/other-embedding-model", localMinScore: () => 0.1, localTopK: () => 5, ragEnabled: () => true };
 		});
-		const { queryLocalStore } = await import("./localStore");
+		vi.doMock("./data/rag-index.json", () => ({
+			default: {
+				model: "m",
+				dim: 3,
+				builtAt: "2026-01-01T00:00:00Z",
+				chunks: [
+					{ id: "a", source: "project", title: "A", text: "alpha", vector: [1, 0, 0] },
+					{ id: "b", source: "project", title: "B", text: "beta", vector: [0, 1, 0] },
+				],
+			},
+		}));
+		vi.doMock("./embed", async (importOriginal) => ({
+			...(await importOriginal<typeof import("./embed")>()),
+			embedText: vi.fn().mockResolvedValue(query),
+			embedTexts,
+		}));
+	}
 
-		await expect(queryLocalStore("open-source AI inference infrastructure")).resolves.toEqual([]);
-		expect(logError).toHaveBeenCalledTimes(1);
-		expect(logError.mock.calls[0][1]).toMatch(/different embedding model/i);
-		expect(logError.mock.calls[0][0]).toMatchObject({ indexModel: expect.any(String) });
+	it("re-embeds the catalog once under another active model and ranks queries against the new vectors", async () => {
+		// The new vectors swap the two chunks' positions: a query at [1,0] must find B, which the
+		// index's own vectors would never return for it.
+		const embedTexts = vi.fn().mockResolvedValue([[0, 1], [1, 0]]);
+		otherModel(embedTexts, [1, 0]);
+		const { queryLocalStore, listLocalCatalog } = await import("./localStore");
 
-		// A second call in the SAME process must not warn again — the mismatch is a static fact, not
-		// a per-turn event, and a real production turn happens far more than once.
-		await queryLocalStore("a different query");
-		expect(logError).toHaveBeenCalledTimes(1);
+		const [top] = await queryLocalStore("first question");
+		expect(top).toMatchObject({ title: "B" });
+		expect(embedTexts).toHaveBeenCalledWith(["alpha", "beta"]);
+		expect(logInfo).toHaveBeenCalledWith(
+			expect.objectContaining({ chunks: 2, indexModel: "m", activeModel: "some/other-embedding-model", dim: 2 }),
+			expect.stringMatching(/re-embedded/)
+		);
+		expect(logError).not.toHaveBeenCalled();
+
+		await queryLocalStore("second question");
+		expect(embedTexts).toHaveBeenCalledTimes(1);
+		expect(listLocalCatalog().served).toBe(true);
+	});
+
+	it("skips the catalog for the turn and tries again next turn when re-embedding fails", async () => {
+		const embedTexts = vi.fn().mockResolvedValueOnce(null).mockResolvedValue([[1, 0], [0, 1]]);
+		otherModel(embedTexts, [1, 0]);
+		const { queryLocalStore, listLocalCatalog } = await import("./localStore");
+
+		await expect(queryLocalStore("while the embedder loads")).resolves.toEqual([]);
+		expect(logWarn).toHaveBeenCalledWith(expect.objectContaining({ chunks: 2 }), expect.stringMatching(/failed/));
+		expect(listLocalCatalog().served).toBe(false);
+
+		const [top] = await queryLocalStore("once it is up");
+		expect(top).toMatchObject({ title: "A" });
+		expect(embedTexts).toHaveBeenCalledTimes(2);
+	});
+
+	it("re-embeds at boot, so the first question finds the vectors ready", async () => {
+		const embedTexts = vi.fn().mockResolvedValue([[1, 0], [0, 1]]);
+		otherModel(embedTexts, [1, 0]);
+		const { prepareLocalCatalog, queryLocalStore } = await import("./localStore");
+
+		prepareLocalCatalog();
+		expect(embedTexts).toHaveBeenCalledTimes(1);
+		await queryLocalStore("first question");
+		expect(embedTexts).toHaveBeenCalledTimes(1);
 	});
 });
 

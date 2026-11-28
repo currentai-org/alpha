@@ -302,6 +302,38 @@ its limiter lets this server through. Public SearXNG instances usually refuse se
 run your own. Our CI boots the profile's image with a stand-in engine and checks that a turn's search
 goes through it and cites its page.
 
+## Document RAG (optional)
+
+Document RAG grounds answers on the built-in catalog and on documents an editor uploads in the admin
+area (`/admin/rag`). It needs an embedder, and `--profile rag` runs one on this machine, so no text goes
+to Hugging Face: Hugging Face's Text Embeddings Inference on CPU, serving
+paraphrase-multilingual-MiniLM-L12-v2 (Apache-2.0, more than 50 languages). Add the rerank profile and
+its three `RERANK_*` lines (Web search with sources, above) so the reranker checks each passage before
+an answer cites it. Then set these in `.env`:
+
+```sh
+RAG_ENABLED=true
+RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080
+```
+
+```sh
+docker compose --profile local --profile rerank --profile rag up --build
+```
+
+What it costs, measured on a 2-core, 8 GB machine: the embedder's process holds about 900 MiB resident
+and `docker stats` shows about 1.4 GiB for its container. It peaks near 1.6 GiB while it loads, and it
+embeds a question in about 15 ms. The model, about 470 MB, downloads into the
+`embeddings` volume on the first start. The built-in catalog was embedded with another model, so at boot
+the app re-embeds its 63 passages with this one, in about 3 s on 2 cores, and logs
+`local catalog re-embedded`. The catalog's product and organisation pages are left out of retrieval
+under this model. A plain `docker compose --profile local up` starts no embedder and pays none of this.
+
+On 2 cores the reranker takes 4.3 s at the median and 5.8 s at p95 for a RAG question's five passages,
+inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000. CI runs this setup on a 2-core runner and checks that
+a catalog question and an uploaded document's question each ground on passages the reranker verified
+in time (`.github/selfhost-rag-smoke.sh`).
+
 ## Configuration
 
 Compose reads `.env` next to `compose.yaml`.
@@ -619,6 +651,7 @@ Every service the stack bundles or calls can be one you already run, set in `.en
 | Postgres | `DATABASE_URL`, and `BUNDLED_DB=0` so the bundled one does not start | `db`, Postgres 17 in the `db` volume |
 | File storage | `CUSTODIAL_STORAGE_BACKEND=s3` and `CUSTODIAL_S3_*` (block S) | the `files` volume |
 | Search reranker | `RERANK_ENDPOINT_URL` | none, or `rerank` with the `rerank` profile |
+| Embedder | `RAG_EMBEDDING_ENDPOINT_URL`, `RAG_EMBEDDING_MODEL` | none, or `embedder` with the `rag` profile |
 | Safety screen | `GUARD_SHADOW_URL` | none, or `shieldstral` with the `safety` profile |
 | Picture scanner | `CSAM_SCAN_PROVIDER`, `CSAM_SCAN_BASE_URL`, `CSAM_SCAN_TOKEN` | none |
 | Moderation (Coop) | `COOP_URL`, `COOP_API_KEY` | none |
@@ -726,6 +759,7 @@ throwaway container in its namespaces:
   `STATUS_PAGE_URL` names your own Better Stack page; with it set, both lead there.
 - **Embeddings.** Nothing is embedded unless `RAG_EMBEDDING_BASE_URL` (or a dedicated `*_ENDPOINT_URL`) names
   an embedder, so no text goes to Hugging Face; the features that use embeddings fall back without them.
+  `--profile rag` runs one on this machine (Document RAG, above).
 - **A CSAM scanner for file uploads.** Uploads are on by default (`ALPHA_EDITION=selfhost` stands in for
   `MULTIMODAL_ENABLED`, `multimodalConfigured` in `web/src/lib/chat/server/multimodalMode.ts`; set `MULTIMODAL_ENABLED=false` to turn them off) once you
   make a scan decision: name a CSAM hash-matching scanner (`CSAM_SCAN_PROVIDER`, `CSAM_SCAN_BASE_URL` and

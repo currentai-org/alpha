@@ -9,9 +9,9 @@
 
 import ragIndex from "./data/rag-index.json";
 import type { RagSource } from "$lib/chat/types/Rag";
-import { embedText } from "./embed";
+import { embedText, embedTexts } from "./embed";
 import { rankByCosine, toSnippet, stripRecallTail, CURATED_SNIPPET_CAP } from "./rank";
-import { embeddingModel, localMinScore, localTopK } from "./env";
+import { embeddingModel, localMinScore, localTopK, ragEnabled } from "./env";
 import { logger } from "$lib/chat/server/logger";
 import { readCatalogEntities } from "./catalogEntitiesFile";
 
@@ -40,7 +40,50 @@ const index = ragIndex as RagIndex;
 // any new information after the first line. Without either warning, a broken index would read as
 // "the catalog has nothing relevant" turn after turn.
 let warnedEmptyIndex = false;
-let warnedModelMismatch = false;
+
+// The committed index was embedded with index.model. A self-host that runs its own embedder under
+// another model (selfhost/compose.yaml's rag profile) gets the same chunks re-embedded through that
+// embedder: once, at boot or on the first retrieval, and kept for the life of the process. A vector
+// from one model never meets a query from another, so the identity guard's purpose still holds.
+// A failed attempt is dropped so the next retrieval tries again: at boot the embedder may still be
+// loading its model.
+let activeChunks: Promise<IndexChunk[] | null> | undefined;
+let reembedded = false;
+
+/** The catalog chunks with vectors in the active embedding model's space, or null when re-embedding
+ *  failed this time. */
+function catalogChunks(): Promise<IndexChunk[] | null> {
+	if (index.model === embeddingModel()) return Promise.resolve(index.chunks);
+	activeChunks ??= (async () => {
+		const started = performance.now();
+		const vectors = await embedTexts(index.chunks.map((c) => c.text));
+		const fields = {
+			chunks: index.chunks.length,
+			indexModel: index.model,
+			activeModel: embeddingModel(),
+			ms: Math.round(performance.now() - started),
+		};
+		if (!vectors) {
+			activeChunks = undefined;
+			logger.warn(fields, "[rag] re-embedding the local catalog with the active embedding model failed; retrieval skips it and tries again next turn");
+			return null;
+		}
+		reembedded = true;
+		logger.info(
+			{ ...fields, dim: vectors[0]?.length },
+			"[rag] local catalog re-embedded with the active embedding model"
+		);
+		return index.chunks.map((c, i) => ({ ...c, vector: vectors[i] }));
+	})();
+	return activeChunks;
+}
+
+/** Re-embed the catalog at boot when the active embedding model is not the one it was built with, so
+ *  the first document question does not pay for it. Does nothing otherwise. */
+export function prepareLocalCatalog(): void {
+	if (!ragEnabled() || !localStoreReady() || index.model === embeddingModel()) return;
+	void catalogChunks();
+}
 
 // Catalog products and organizations, one chunk each with its page url. The file runs to
 // megabytes, so it is read from disk on the first retrieval rather than imported: a cold start that
@@ -96,20 +139,10 @@ export async function queryLocalStore(query: string): Promise<Omit<RagSource, "n
 		}
 		return [];
 	}
-	// Model-identity guard: the committed index was embedded with index.model. If the active
-	// embedding model has been swapped — even to one with the SAME dimension — the query vector
-	// is not comparable, so skip the store rather than return silently-wrong cosine hits. (The
-	// dim check below stays as a second line of defense.)
-	if (index.model !== embeddingModel()) {
-		if (!warnedModelMismatch) {
-			warnedModelMismatch = true;
-			logger.error(
-				{ indexModel: index.model, activeModel: embeddingModel() },
-				"[rag] local catalog index was built with a different embedding model than is active now — every turn silently skips local grounding until the index is rebuilt or the model is reverted (CUR-113's failure shape, different subsystem)"
-			);
-		}
-		return [];
-	}
+	// Model-identity guard: query vectors are compared only with chunk vectors from the same model,
+	// re-embedded above when the active model is not the index's.
+	const chunks = await catalogChunks();
+	if (!chunks) return [];
 	const qv = await embedText(query);
 	if (!qv) {
 		// Per-query, not warn-once: an embed-call failure is a live operational event that can resolve
@@ -117,9 +150,10 @@ export async function queryLocalStore(query: string): Promise<Omit<RagSource, "n
 		logger.warn("[rag] query embedding failed — this turn skips local grounding");
 		return [];
 	}
-	if (qv.length !== index.dim) {
+	const dim = chunks[0].vector.length;
+	if (qv.length !== dim) {
 		logger.warn(
-			{ queryDim: qv.length, indexDim: index.dim },
+			{ queryDim: qv.length, indexDim: dim },
 			"[rag] query embedding dimension does not match the index — this turn skips local grounding"
 		);
 		return [];
@@ -128,9 +162,10 @@ export async function queryLocalStore(query: string): Promise<Omit<RagSource, "n
 	// far more numerous entity chunks would fill all five slots for "Who runs Current AI?", the
 	// entity-scope guard would drop all five, and the about-us chunk that answers it would never reach
 	// the reranker. The reranker orders the merged list, so at most 2×K candidates reach it.
-	const entities = await loadEntityChunks();
+	// The entity chunks are not re-embedded (about 3,000 of them): under another model they are skipped.
+	const entities = index.model === embeddingModel() ? await loadEntityChunks() : [];
 	const scored = [
-		...rankByCosine(qv, index.chunks, localMinScore(), localTopK()),
+		...rankByCosine(qv, chunks, localMinScore(), localTopK()),
 		...(entities.length ? rankByCosine(qv, entities, localMinScore(), localTopK()) : []),
 	].sort((a, b) => b.score - a.score);
 
@@ -162,9 +197,8 @@ export type LocalCatalog = {
 	model: string;
 	dim: number;
 	builtAt: string;
-	/** True only when the index is non-empty AND was embedded with the active model — i.e. it's
-	 * actually being served (mirrors queryLocalStore's identity guard). False means the chunks
-	 * below are stale and silently skipped at query time until the index is rebuilt. */
+	/** True only when the index is non-empty AND its vectors are in the active model's space: built
+	 * with it, or re-embedded with it in this process (mirrors queryLocalStore's identity guard). */
 	served: boolean;
 	chunks: LocalCatalogChunk[];
 };
@@ -189,7 +223,7 @@ export function listLocalCatalog(): LocalCatalog {
 		model: index.model,
 		dim: index.dim,
 		builtAt: index.builtAt,
-		served: localStoreReady() && index.model === embeddingModel(),
+		served: localStoreReady() && (index.model === embeddingModel() || reembedded),
 		chunks,
 	};
 }

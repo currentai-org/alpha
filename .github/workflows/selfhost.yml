@@ -1,7 +1,7 @@
 # What a stranger does with this repository, and the two self-host claims a privacy-minded operator most
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
-# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
+# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
 # agent profile's socket proxy refuses host-root creates. `agent-owui-names`: the agent profile's model
 # gateway starts on Open WebUI's env names. `agent-connectors`: an agent turn uses its owner's own Google connector and no
 # one else's, read-only, with the token kept out of the sandbox. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
@@ -105,6 +105,50 @@ jobs:
           unset COMPOSE_FILE
           docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web || true
           exit 0
+
+      # Document RAG as selfhost/README.md ("Document RAG") sets it up, on the stack the smoke left up: the
+      # `rag` profile's embedder and the `rerank` profile's reranker on this 2-core runner. The embedder must
+      # answer embed.ts's request shape, web must re-embed its built-in catalog with it at boot, and a
+      # catalog question and an uploaded document's question must each ground with the reranker's
+      # verdict in time (.github/selfhost-rag-smoke.sh). Both containers are removed after. Blocking: a
+      # failure fails the job, after the cleanup.
+      - name: Document RAG grounds on its own embedder, reranked in time
+        if: steps.smoke.outcome == 'success'
+        working-directory: selfhost
+        run: |
+          set +e
+          (
+            set -e
+            docker compose --profile local --profile rag up -d --no-deps --wait --wait-timeout 600 embedder
+            docker compose --profile local --profile rerank up -d --no-deps --wait --wait-timeout 600 rerank
+            # The RAG_* lines reach web only through .env (env_file), as they do for a self-hoster.
+            cp .env ../env.before-rag
+            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
+              RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
+              RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 >> .env
+            RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits \
+              docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web
+            docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep embedder | sed 's/^/note memory /'
+            ../.github/selfhost-rag-smoke.sh
+            docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep embedder | sed 's/^/note memory after the turns /'
+          ) > ../rag.log 2>&1
+          code=$?
+          cat ../rag.log
+          {
+            echo "### document RAG"
+            echo '```'
+            grep -E '^ok |^note |RAG (PASS|FAIL)' ../rag.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != 0 ]; then
+            echo "::error title=selfhost document RAG::the document RAG step exited $code. Read this step's log."
+            docker compose --profile rag logs --no-color --tail 40 embedder || true
+            docker compose --profile local logs --no-color --no-log-prefix web 2>&1 | grep '\[rag\]\|\[rerank\]' | tail -n 30 || true
+          fi
+          [ -f ../env.before-rag ] && mv ../env.before-rag .env
+          docker compose --profile rag --profile rerank rm -sf embedder rerank || true
+          docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web || true
+          exit "$code"
 
       # The daily cleanup the README describes ("Expired guest data"), on the stack the smoke left up: a guest
       # conversation and a guest file aged 40 days are deleted by the web server's own timer, with its first
