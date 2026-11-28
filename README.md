@@ -27,9 +27,9 @@ The `CUR-` and `SOL-` ids in comments and tests refer to the project's internal 
 ## Run it with Docker Compose
 
 `selfhost/` runs Alpha on one machine: the app, Postgres, and a small open model on CPU, with no key and
-none of our hosted services. You need git, `openssl`, and Docker with Compose v2.20 or newer, about 4 GB of free RAM (6 GB once, for
+none of our hosted services. The bundled model is a smoke-test model that proves the stack answers; `selfhost/README.md` names the first upgrade. You need git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker` (the `docker` group, or `sudo` before each `docker`), about 4 GB of free RAM (6 GB once, for
 the image build), about 15 GB of free disk, and internet access: the first start pulls images and downloads the model (about
-400 MB) from Hugging Face, with no account or token.
+490 MB) from Hugging Face, with no account or token.
 
 <!-- readme-walk:start -->
 ```sh
@@ -43,7 +43,7 @@ docker compose --profile local up --build --wait
 
 The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET` and
 `CONTRIBUTION_IP_PEPPER`; they are the only values the local model needs. `up --wait` returns once every service is healthy, which on the first start
-takes the image build (about 4 minutes on 8 CPUs) plus the model download. `docker compose logs -f web`
+takes the image build (under 3 minutes in CI on 2 CPUs and 8 GB) plus the model download. `docker compose logs -f web`
 shows the app's log meanwhile.
 
 To run the signed, prebuilt image instead of building, with a model endpoint you already have, use
