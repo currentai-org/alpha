@@ -698,7 +698,7 @@
 <span class="min-w-0 truncate text-fg-1">{src.title || src.url}</span>
 {/if}
 </span>
-<span class="type-caption text-fg-3">{src.from}{src.date ? ` · ${formatDay(src.date)}` : ''}{src.cited === true ? ` · ${m.message_sourceCited()}` : src.cited === false ? ` · ${m.message_sourceNotCited()}` : ''}</span>
+<span class="type-caption text-fg-3">{src.from}{src.date ? ` · ${formatDay(src.date)}` : ''}{src.cited === true ? ` · ${m.message_sourceCited()}` : src.cited === false ? ` · ${m.message_sourceNotCited()}` : ''}{#if src.canonicalUrl && sanitizeHref(src.canonicalUrl)} · <a href={sanitizeHref(src.canonicalUrl)} target="_blank" rel="noreferrer" class="underline decoration-line-3 underline-offset-2 hover:decoration-fg-1" data-step-source-public>{m.message_sourcePublicPage({ host: new URL(src.canonicalUrl).host })}</a>{/if}</span>
 {#if src.excerpt}
 <p class="line-clamp-3 type-caption text-fg-2">“{src.excerpt}”</p>
 {/if}

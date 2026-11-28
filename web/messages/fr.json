@@ -564,6 +564,7 @@
 	"message_stepSeeSourcesMany": "Voir {count} sources",
 	"message_stepHideSourcesOne": "Masquer 1 source",
 	"message_stepHideSourcesMany": "Masquer {count} sources",
+	"message_sourcePublicPage": "page publique sur {host}",
 	"message_sourceCited": "la réponse renvoie à celle-ci",
 	"message_sourceNotCited": "non utilisée dans la réponse",
 	"message_notSureTitle": "Pas sûr·e de cette réponse ?",

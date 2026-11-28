@@ -372,6 +372,11 @@ in front of Alpha and name that. Answers come from the archive either way; only 
 Our CI cuts the internet and checks that
 a searched turn cites an article from the archive (the `offline` job's `local Wikipedia` leg).
 
+Each such citation also links the public page the archived article copies, such as
+`https://en.wikipedia.org/wiki/Eiffel_Tower`, and shows the archive's date, since the copy can be months
+older than the live page. Both come from the archive's own metadata (its `Source` and `Date`), so only
+archives made by mwoffliner, which builds Kiwix's Wikipedia ZIMs, get the public link.
+
 ## Fully local
 
 Once installed, the stack runs with every route out of Docker's networks cut, and our CI checks each of

@@ -277,6 +277,48 @@ function searchWikipedia(
 // <link> (a path on the server) and <description> (a snippet with the matched words in <b>). KIWIX_BOOK
 // names the archive (its file name without .zim); KIWIX_PUBLIC_URL is where a person's browser reaches
 // the same server, so a citation opens the archived article; it defaults to KIWIX_URL.
+/** What a ZIM archive says about itself (kiwix-serve GET /raw/<book>/meta/<key>): the site it copies and
+ *  the day it was made. Read once per archive and kept, since an archive never changes under its name. */
+export type KiwixArchiveMeta = { source?: string; date?: string; scraper?: string };
+const kiwixMetaCache = new Map<string, Promise<KiwixArchiveMeta>>();
+function kiwixArchiveMeta(base: string, book: string, signal?: AbortSignal): Promise<KiwixArchiveMeta> {
+	const key = `${base}\n${book}`;
+	let hit = kiwixMetaCache.get(key);
+	if (!hit) {
+		const read = (k: string) =>
+			getText(`${base}/raw/${encodeURIComponent(book)}/meta/${k}`, signal).then(
+				(t) => t.trim().slice(0, 200) || undefined,
+				() => undefined
+			);
+		hit = Promise.all([read("Source"), read("Date"), read("Scraper")]).then(([source, date, scraper]) => ({
+			source,
+			date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
+			scraper,
+		}));
+		// A failed read is not kept, so the next search asks again.
+		hit.then((m) => m.source === undefined && m.date === undefined && kiwixMetaCache.delete(key));
+		kiwixMetaCache.set(key, hit);
+	}
+	return hit;
+}
+
+/** Forget every archive's metadata (tests only). */
+export function resetKiwixArchiveMeta(): void {
+	kiwixMetaCache.clear();
+}
+
+/** The public page an archived article copies. mwoffliner, which makes the Wikimedia ZIMs, names each
+ *  article by its wiki title under /content/<book>/ and records the wiki's host as Source, so the page is
+ *  https://<Source>/wiki/<title>. Any other archive gets none rather than a guess. */
+export function kiwixCanonicalUrl(link: string, book: string, meta: KiwixArchiveMeta): string | undefined {
+	if (!meta.source || !/^mwoffliner\b/.test(meta.scraper ?? "")) return undefined;
+	if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(meta.source)) return undefined;
+	const prefix = `/content/${book}/`;
+	const path = link.startsWith(prefix) ? link.slice(prefix.length) : undefined;
+	if (!path || path.includes("..")) return undefined;
+	return `https://${meta.source}/wiki/${path}`;
+}
+
 /** At most this many shorter Kiwix searches follow one that matched nothing: every run of two or more words
  *  of a ten-word question. Each is a local index lookup, a few milliseconds on kiwix-serve. */
 const KIWIX_MAX_RETRIES = 40;
@@ -286,12 +328,13 @@ async function searchKiwix(query: string, limit: number, signal?: AbortSignal): 
 	if (!book) throw new Error("KIWIX_BOOK not configured");
 	const publicBase = ((config.KIWIX_PUBLIC_URL ?? "").trim() || base).replace(/\/+$/, "");
 	const startedAt = Date.now();
+	const meta = await kiwixArchiveMeta(base, book, signal);
 	const ask = async (pattern: string): Promise<{ items: number; out: SearchCandidate[] }> => {
 		const xml = await getText(
 			`${base}/search?${new URLSearchParams({ "books.name": book, pattern, format: "xml", pageLength: String(limit) })}`,
 			signal
 		);
-		return { items: (xml.match(/<item>/g) ?? []).length, out: parseKiwixSearch(xml, publicBase) };
+		return { items: (xml.match(/<item>/g) ?? []).length, out: parseKiwixSearch(xml, publicBase, meta) };
 	};
 	try {
 		let { items, out } = await ask(query);
@@ -345,7 +388,7 @@ async function searchKiwix(query: string, limit: number, signal?: AbortSignal): 
 
 /** kiwix-serve's search feed → candidates. The snippet arrives as HTML inside <description>, so tags
  *  are dropped, entities decoded and any angle bracket that decoding produced removed; a relative <link> is made absolute on publicBase. */
-export function parseKiwixSearch(xml: string, publicBase: string): SearchCandidate[] {
+export function parseKiwixSearch(xml: string, publicBase: string, meta: KiwixArchiveMeta = {}): SearchCandidate[] {
 	const text = (s: string | undefined) =>
 		decodeHTML((s ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*>/g, " "))
 			// An encoded "&lt;b&gt;" decodes into a tag again; the snippet is plain text, so no angle bracket stays.
@@ -362,7 +405,16 @@ export function parseKiwixSearch(xml: string, publicBase: string): SearchCandida
 		if (seen.has(url)) continue;
 		seen.add(url);
 		const snippet = text(/<description>([\s\S]*?)<\/description>/.exec(item)?.[1]).replace(/\s*\.\.\.$/, "");
-		out.push({ title, url, snippet: snippet.slice(0, 480), engine: "Wikipedia" as const });
+		const book = /^\/content\/([^/]+)\//.exec(link)?.[1];
+		const canonicalUrl = book ? kiwixCanonicalUrl(link, book, meta) : undefined;
+		out.push({
+			title,
+			url,
+			snippet: snippet.slice(0, 480),
+			engine: "Wikipedia" as const,
+			...(meta.date ? { asOf: meta.date } : {}),
+			...(canonicalUrl ? { canonicalUrl } : {}),
+		});
 	}
 	return out;
 }
@@ -1060,6 +1112,7 @@ export function numberWebSources(
 		...(s.asOf ? { asOf: s.asOf } : {}),
 		...(s.lang ? { lang: s.lang } : {}),
 		...(s.imageUrl ? { imageUrl: s.imageUrl } : {}),
+		...(s.canonicalUrl && parseExternalUrl(s.canonicalUrl) ? { canonicalUrl: s.canonicalUrl } : {}),
 	}));
 	if (!credibility) return { sources, evidence: buildWebEvidence(sources) };
 	const evidence = buildWebEvidence(sources, {
