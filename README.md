@@ -27,9 +27,9 @@ The `CUR-` and `SOL-` ids in comments and tests refer to the project's internal 
 ## Run it with Docker Compose
 
 `selfhost/` runs Alpha on one machine: the app, Postgres, and a small open model on CPU, with no key and
-none of our hosted services. The bundled model is a smoke-test model that proves the stack answers; `selfhost/README.md` names the first upgrade. You need git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker` (the `docker` group, or `sudo` before each `docker`), about 4 GB of free RAM (6 GB once, for
+none of our hosted services. The bundled model is Qwen2.5 1.5B on CPU; `selfhost/README.md` names a smaller one for a low-memory machine. You need git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker` (the `docker` group, or `sudo` before each `docker`), about 4 GB of free RAM (6 GB once, for
 the image build), about 15 GB of free disk, and internet access: the first start pulls images and downloads the model (about
-490 MB) from Hugging Face, with no account or token.
+1.1 GB) from Hugging Face, with no account or token.
 
 <!-- readme-walk:start -->
 ```sh

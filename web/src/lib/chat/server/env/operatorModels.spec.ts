@@ -102,6 +102,6 @@ describe("operator model list file (ALPHA_MODELS_FILE)", () => {
 	it("loads the committed self-host example as the local profile's one model", () => {
 		const loaded = loadOperatorModels(EXAMPLE, selfhost, (p) => readFileSync(p, "utf8"));
 		expect(loaded.env.OPENAI_BASE_URL).toBe("http://llama:8080/v1");
-		expect(loaded.env.MODEL_ALLOWLIST).toBe("qwen2.5-0.5b-instruct");
+		expect(loaded.env.MODEL_ALLOWLIST).toBe("qwen2.5-1.5b-instruct");
 	});
 });
