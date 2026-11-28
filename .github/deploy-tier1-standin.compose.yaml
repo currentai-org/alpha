@@ -1,0 +1,77 @@
+# CI only (selfhost.yml's tier1-walk and tier1-safety jobs): what a tier-1 reader's box talks to but does
+# not run, played by stand-ins outside the 2-CPU box the jobs hold the reader's stack to. Added through
+# COMPOSE_FILE, so the rest of deploy/compose.yaml is what runs.
+#
+# - aimock (MIT, the digest .github/deploy-aimock.compose.yaml pins) is the model provider the reader
+#   names in setup.sh, so the walk needs no key.
+# - search-stub is the open web. The bundled SearXNG still boots and counts against the box's memory, but
+#   the app's SEARXNG_URL points here: search engines rate-limit runner addresses, and a walk that failed
+#   on that would say nothing about Alpha. It answers SearXNG's JSON API (GET /search?format=json, the
+#   only call web/src/lib/chat/server/search/openSearch.ts makes to it) with one result whose snippet
+#   answers the smoke's question, so the real reranker still has to keep it for the answer to cite it.
+services:
+  aimock:
+    image: ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d
+    command: ["--fixtures", "/fixtures/fixtures.json", "--host", "0.0.0.0", "--validate-on-load"]
+    volumes: ["${GITHUB_WORKSPACE:?}/web/e2e/mock-model:/fixtures:ro"]
+    cgroup_parent: system.slice
+  search-stub:
+    # python:3.13-alpine, the multi-arch index, pinned by digest (selfhost-firecrawl-stub.compose.yaml's image).
+    image: python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+    command: ["python", "-u", "/stub/searxng_stub.py"]
+    configs:
+      - source: searxng_stub
+        target: /stub/searxng_stub.py
+    cgroup_parent: system.slice
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  web:
+    depends_on:
+      aimock: { condition: service_started }
+      search-stub: { condition: service_healthy }
+    environment:
+      TASK_MODEL: mistral-large-2610
+      SEARXNG_URL: http://search-stub:8080
+
+configs:
+  searxng_stub:
+    content: |
+      import json
+      from http.server import BaseHTTPRequestHandler, HTTPServer
+      from urllib.parse import parse_qs, urlparse
+
+      RESULT = {
+          "url": "https://example.org/tier1-search-stub",
+          "title": "Paris, capital of France",
+          "content": "Paris is the capital and largest city of France.",
+      }
+
+
+      class Handler(BaseHTTPRequestHandler):
+          def do_GET(self):
+              u = urlparse(self.path)
+              if u.path == "/healthz":
+                  self.send_response(200)
+                  self.end_headers()
+                  return
+              if u.path != "/search":
+                  self.send_response(404)
+                  self.end_headers()
+                  return
+              q = parse_qs(u.query)
+              print("searxng-stub request " + json.dumps({"q": q.get("q", [""])[0], "format": q.get("format", [""])[0]}), flush=True)
+              body = json.dumps({"results": [RESULT]}).encode()
+              self.send_response(200)
+              self.send_header("content-type", "application/json")
+              self.send_header("content-length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+
+          def log_message(self, *args):
+              pass
+
+
+      HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

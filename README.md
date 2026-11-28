@@ -26,10 +26,67 @@ The `CUR-` and `SOL-` ids in comments and tests refer to the project's internal 
 
 ## Run it with Docker Compose
 
-`selfhost/` runs Alpha on one machine: the app, Postgres, and a small open model on CPU, with no key and
-none of our hosted services. The bundled model is Qwen2.5 1.5B on CPU; `selfhost/README.md` names a smaller one for a low-memory machine. You need git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker` (the `docker` group, or `sudo` before each `docker`), about 4 GB of free RAM (6 GB once, for
-the image build), about 15 GB of free disk, and internet access: the first start pulls images and downloads the model (about
-1.1 GB) from Hugging Face, with no account or token.
+Most installs run Alpha on their own machine and send turns to a model provider they trust. `deploy/`
+does that from the signed, prebuilt image: the app, Postgres, a file store, and web search with sources
+(SearXNG and a small reranker on CPU), with one provider URL and key. You need git, `openssl`, Docker with
+Compose v2.20 or newer, run by a user who may use `docker`, 2 GB of free RAM, 2 CPUs, about 10 GB of
+free disk, and a key from an OpenAI-compatible provider. `setup.sh` offers two:
+[Mistral](https://console.mistral.ai) (open-weight models) and the
+[Public AI Inference Utility](https://platform.publicai.co) (Apertus, an open-source model from the Swiss
+AI Initiative). Any other OpenAI-compatible endpoint works too: vLLM, Ollama, LiteLLM, or Hugging Face's
+router.
+
+<!-- tier1-walk:start -->
+```sh
+git clone https://github.com/currentai-org/alpha.git
+cd alpha/deploy
+./setup.sh
+docker compose up -d --wait
+```
+<!-- tier1-walk:end -->
+
+`setup.sh` asks which provider and for its key, generates the secrets, and writes `.env`. `up --wait`
+returns once every service is healthy. In CI, on 2 CPUs and 2 GB, those four commands reach a cited
+answer in about a minute, peaking at 1.4 GB, with stand-ins for the provider and the search engines.
+
+Then open http://localhost:3000, choose to chat as a guest, and ask anything. Without a browser, this
+sends one guest turn that searches the web first, and prints the answer and its first source (it needs
+`curl` and `jq`):
+
+<!-- tier1-walk-answer:start -->
+```sh
+SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always ./smoke.sh
+```
+<!-- tier1-walk-answer:end -->
+
+[`deploy/README.md`](deploy/README.md) covers a safety screen, TLS, more than one web process, backups
+and upgrades.
+
+### Each piece can sit somewhere else
+
+The command above is one preset. Alpha takes one URL and key per piece, so each piece can sit on this
+machine, in your own cloud account, or at a provider you trust, independently of the others:
+
+| Piece | On this machine | Elsewhere |
+| --- | --- | --- |
+| Chat model | `selfhost/`'s llama.cpp profile (below) | Any OpenAI-compatible provider (`OPENAI_BASE_URL`) |
+| Database | Bundled Postgres | Your own Postgres (`DATABASE_URL`) |
+| Files | Bundled SeaweedFS, or a volume | Any S3-compatible bucket |
+| Web search | SearXNG (on by default here) | Firecrawl, hosted or self-hosted (`FIRECRAWL_API_KEY`) |
+| Search sources (reranker) | bge-reranker-v2-m3 on CPU (on by default here) | Hugging Face, or a TEI endpoint of your own (`deploy/README.md`) |
+| Safety screen | Shieldstral on CPU, on 4 CPUs and 6 GB | Shieldstral or Zentropi S1 on an endpoint you run (`deploy/README.md`) |
+
+Openness is a separate choice from where a piece runs: a hosted model can still be open source (Apertus
+on the Public AI Inference Utility) or open weight (Mistral's).
+
+### Offline, with no account at all
+
+`selfhost/` runs Alpha with a small open model on CPU too, with no key and none of our hosted services.
+The bundled model is Qwen2.5 1.5B; `selfhost/README.md` names a smaller one for a low-memory machine. It
+builds from this checkout, so it needs about 4 GB of free RAM (6 GB once, for the image build), about
+15 GB of free disk, and internet access for the first start, which pulls images and downloads the model
+(about 1.1 GB) from Hugging Face, with no account or token. Answers are slower and weaker than a hosted
+model's.
 
 <!-- readme-walk:start -->
 ```sh
@@ -42,15 +99,10 @@ docker compose --profile local up --build --wait
 <!-- readme-walk:end -->
 
 The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET` and
-`CONTRIBUTION_IP_PEPPER`; they are the only values the local model needs. `up --wait` returns once every service is healthy, which on the first start
-takes the image build (under 3 minutes in CI on 2 CPUs and 8 GB) plus the model download. `docker compose logs -f web`
-shows the app's log meanwhile.
-
-To run the signed, prebuilt image instead of building, with a model endpoint you already have, use
-`deploy/` (`deploy/README.md`), which also runs more than one web process.
-
-Then open http://localhost:3000, choose to chat as a guest, and ask anything. Without a browser, this
-sends one guest turn and prints the answer (it needs `curl` and `jq`):
+`CONTRIBUTION_IP_PEPPER`; they are the only values the local model needs. On the first start `up --wait`
+takes the image build (under 3 minutes in CI on 2 CPUs and 8 GB) plus the model download;
+`docker compose logs -f web` shows the app's log meanwhile. This sends one guest turn and prints the
+answer:
 
 <!-- readme-walk-answer:start -->
 ```sh
@@ -58,9 +110,8 @@ SMOKE_NO_UP=1 ./smoke.sh
 ```
 <!-- readme-walk-answer:end -->
 
-[`selfhost/README.md`](selfhost/README.md) covers a hosted model in place
-of the local one, sign-in, files, feature flags and TLS. The rest of this README is for running the app
-by hand and for reading the code.
+[`selfhost/README.md`](selfhost/README.md) covers sign-in, files, feature flags, the optional profiles
+and TLS. The rest of this README is for running the app by hand and for reading the code.
 
 ## Before you start
 

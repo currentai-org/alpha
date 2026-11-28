@@ -747,6 +747,152 @@ jobs:
             exit 1
           fi
 
+  # The README's tier-1 commands (your box + a model provider), replayed by .github/selfhost-readme-walk.sh
+  # from an empty directory with every container of the reader's stack held to 2 CPUs and 2 GB, no swap.
+  # setup.sh is answered from the environment, naming a stand-in provider (aimock, outside that slice,
+  # .github/deploy-tier1-standin.compose.yaml), so no key is read. The answer must cite a web source, which
+  # takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to that answer.
+  tier1-walk:
+    name: the README's tier-1 walk reaches a cited answer on 2 CPUs and 2 GB in 5 minutes
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Hold the reader's containers to 2 CPUs and 2 GB
+        run: |
+          echo "runner: $(nproc) cpus, $(free -g | awk '/Mem:/{print $2}') GB"
+          printf '[Slice]\nAllowedCPUs=0-1\nMemoryMax=2G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start box.slice
+          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          # dockerd pulls and unpacks the images on the box's two cores too, as it would on a real box.
+          sudo systemctl set-property --runtime docker.service AllowedCPUs=0-1
+          cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
+
+      - name: Walk the README's tier-1 commands
+        env:
+          WALK_SOURCE: ${{ github.workspace }}
+          WALK_BLOCK: tier1-walk
+          WALK_DIR: deploy
+          WALK_COMPOSE_ARGS: ""
+          WALK_BUDGET_SECS: "300"
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          ALPHA_PROVIDER: other
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_MODELS: mistral-large-2610
+        run: .github/selfhost-readme-walk.sh README.md
+
+      - name: Memory the reader's stack used
+        if: always()
+        run: |
+          peak=$(cat /sys/fs/cgroup/box.slice/memory.peak)
+          echo "box.slice memory.peak $((peak / 1048576)) MiB of 2048" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/box.slice/memory.events)" != 0 ]; then
+            echo "::error title=tier-1 walk::a container was killed for memory inside the 2 GB box"
+            exit 1
+          fi
+
+  # deploy/README.md's "A safety screen", first option: the tier-1 stack plus Shieldstral on CPU, held to
+  # 4 CPUs and 6 GB (in 4 GB the kernel killed for memory; on 2 CPUs the classifier missed its 10 s
+  # deadline and the screen failed open). It sends one benign and one disallowed turn through
+  # .github/selfhost-safety-smoke.sh. Like the selfhost safety-profile job, it reports a turn the screen
+  # blocked wrongly or let through on time as a warning, since CPU speed decides it; it fails only when
+  # the classifier returns no yes/no pair or a container is killed for memory. It pulls a 2 GB model, so
+  # a pull request runs it only when it changes deploy/ or the files this job uses; main always runs it.
+  tier1-safety:
+    name: the tier-1 stack with Shieldstral screens a turn on 4 CPUs and 6 GB
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Skip a pull request that leaves the deploy setup alone
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-tier1-standin.compose.yaml \
+            .github/selfhost-safety-smoke.sh .github/workflows/selfhost.yml)
+          if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No deploy/ or screen-smoke change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Hold the reader's containers to 4 CPUs and 6 GB
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          printf '[Slice]\nAllowedCPUs=0-3\nMemoryMax=6G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start box.slice
+          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          sudo systemctl set-property --runtime docker.service AllowedCPUs=0-3
+          cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
+
+      - name: Set up, add the screen as deploy/README.md says, and screen two turns
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          ALPHA_PROVIDER: other
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_MODELS: mistral-large-2610
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          ./setup.sh
+          sed -i 's/^COMPOSE_PROFILES=search,rerank$/COMPOSE_PROFILES=search,rerank,safety/' .env
+          grep -q '^COMPOSE_PROFILES=search,rerank,safety$' .env
+          echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> .env
+          started=$(date +%s)
+          docker compose up -d --wait --wait-timeout 1500
+          echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          set +e
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety.log
+          code=${PIPESTATUS[0]}
+          set -e
+          grep -E '^SAFETY |"msg"' safety.log >> "$GITHUB_STEP_SUMMARY" || true
+          echo "safety smoke exited $code" >> "$GITHUB_STEP_SUMMARY"
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = 2 ]; then
+            echo "::error title=tier-1 screen::the classifier returned no yes/no top_logprobs pair, so the screen cannot score its rules"
+            exit 1
+          fi
+          if [ "$code" != 0 ]; then
+            # Exit 1: a turn was blocked wrongly, or went on unscreened after the classifier missed its
+            # deadline (the SAFETY lines say which). CPU speed decides that, so it is reported, not failed.
+            echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
+          fi
+
+      - name: Memory the screened stack used
+        if: always() && steps.scope.outputs.run == 'true'
+        run: |
+          peak=$(cat /sys/fs/cgroup/box.slice/memory.peak)
+          echo "box.slice memory.peak $((peak / 1048576)) MiB of 6144" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/box.slice/memory.events)" != 0 ]; then
+            echo "::error title=tier-1 screen::a container was killed for memory inside the 6 GB box"
+            exit 1
+          fi
+
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It
   # clones this checkout in place of the README's URL, so a pull request walks its own tree, times every

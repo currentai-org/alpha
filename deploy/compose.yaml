@@ -46,6 +46,110 @@ services:
     volumes: [files:/data]
     restart: unless-stopped
 
+  # Web search with sources, under the `search` and `rerank` profiles, which setup.sh turns on
+  # (COMPOSE_PROFILES=search,rerank in .env). SearXNG (AGPL-3.0) searches the open web with no key, and bge-reranker-v2-m3 (Apache-2.0) on
+  # CPU scores each page against the question: search cites a page only once a reranker has called it
+  # relevant, so with no reranker every searched turn answers without sources. They are the services
+  # ../selfhost/compose.yaml runs under its searxng and rerank profiles, pinned the same way, and neither
+  # port is published. README.md, "Web search with sources", has the lines for a hosted reranker in place of `rerank`.
+  searxng:
+    profiles: [search]
+    # searxng/searxng:2026.11.20-cd6d28091, the multi-arch index, pinned by digest.
+    image: searxng/searxng@sha256:b513f1ad02c1b0a985d801190eafc3cbcacdf661de8b1fe7b54fa67bafe97a7e
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'export SEARXNG_SECRET="$${SEARXNG_SECRET:-$$(head -c 24 /dev/urandom | base64 | tr -dc a-zA-Z0-9)}"; exec /usr/local/searxng/entrypoint.sh'
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      SEARXNG_BIND_ADDRESS: 0.0.0.0
+      SEARXNG_PORT: "8080"
+      # settings.yml arrives read-only from `configs`, so the entrypoint must not chown its directory.
+      FORCE_OWNERSHIP: "false"
+    configs:
+      - source: searxng_settings
+        target: /etc/searxng/settings.yml
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
+  # The GGUF (gpustack/bge-reranker-v2-m3-GGUF, Q8_0, about 600 MB) downloads into the `models` volume on
+  # the first start, from Hugging Face with no token.
+  rerank:
+    profiles: [rerank]
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --model-url
+      - ${RERANK_MODEL_URL:-https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf}
+      - --model
+      - /models/${RERANK_MODEL_FILE:-bge-reranker-v2-m3-Q8_0-3093af0.gguf}
+      - --alias
+      - BAAI/bge-reranker-v2-m3
+      - --reranking
+      # Four slots of 1,024 tokens; a reranked sequence must fit one micro-batch.
+      - --parallel
+      - "4"
+      - --ctx-size
+      - "4096"
+      - --batch-size
+      - "4096"
+      - --ubatch-size
+      - "1024"
+    environment:
+      LLAMA_CACHE: /models
+    volumes: [models:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
+  # Only with the `safety` profile: Mistral's Shieldstral-1.0-3B classifier (Apache-2.0) on CPU, the service
+  # ../selfhost/compose.yaml runs under the same name. It needs about 2.5 GB more memory than the rest of
+  # this stack, and screens nothing until .env also sets GUARD_SHADOW_URL=http://shieldstral:8080; README.md,
+  # "A safety screen", has the box it needs and what it costs. The GGUF is a community conversion pinned by
+  # commit (Abiray/Shieldstral-1.0-3B-GGUF, Q4_K_M), text only.
+  shieldstral:
+    profiles: [safety]
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --model-url
+      - ${SAFETY_MODEL_URL:-https://huggingface.co/Abiray/Shieldstral-1.0-3B-GGUF/resolve/45dfb4247226b53cbcfeaa43b735bd0beb9a07c8/Shieldstral-1.0-3B-Q4_K_M.gguf}
+      - --model
+      - /models/${SAFETY_MODEL_FILE:-Shieldstral-1.0-3B-Q4_K_M-45dfb42.gguf}
+      - --alias
+      - mistralai/Shieldstral-1.0-3B
+      # Four slots of 6,144 tokens, matching SELFHOST_CLASSIFIER_SLOTS in web/config/selfhostScreen.mjs.
+      - --parallel
+      - "4"
+      - --ctx-size
+      - "24576"
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+    volumes: [models:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.8} # x-release-please-version
@@ -55,6 +159,9 @@ services:
     depends_on:
       db: { condition: service_healthy }
       files: { condition: service_started }
+      searxng: { condition: service_healthy, required: false }
+      rerank: { condition: service_healthy, required: false }
+      shieldstral: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
@@ -89,10 +196,46 @@ services:
       CUSTODIAL_S3_REGION: us-east-1
       AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
       AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
+      # Web search with sources: the `search` and `rerank` profiles above, or hosts of your own. Each is
+      # empty unless .env sets it, and setup.sh writes them with the profiles. RERANK_MAX_DOCS and RERANK_DOC_CHARS size the
+      # reranker's work to the CPU: setup.sh writes 6 and 300 below 4 cores, 12 and 600 otherwise.
+      SEARXNG_URL: ${SEARXNG_URL:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      RERANK_MODEL: ${RERANK_MODEL:-}
+      RERANK_KIND: ${RERANK_KIND:-}
+      RERANK_ENDPOINT_URL: ${RERANK_ENDPOINT_URL:-}
+      RERANK_ENDPOINT_TOKEN: ${RERANK_ENDPOINT_TOKEN:-}
+      RERANK_HF_TOKEN: ${RERANK_HF_TOKEN:-}
+      RERANK_SCORES: ${RERANK_SCORES:-}
+      RERANK_MAX_DOCS: ${RERANK_MAX_DOCS:-12}
+      RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-600}
+      RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-8000}
+      # A safety screen (README.md, "A safety screen"): Shieldstral at GUARD_SHADOW_URL, or Zentropi S1 at
+      # ZENTROPI_S1_ENDPOINT_URL keyed by HF_TOKEN. With neither, turns go unscreened and the boot log says
+      # SELF-HOST, NO SCREEN.
+      GUARD_SHADOW_URL: ${GUARD_SHADOW_URL:-}
+      ZENTROPI_S1_ENDPOINT_URL: ${ZENTROPI_S1_ENDPOINT_URL:-}
+      HF_TOKEN: ${HF_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
     restart: unless-stopped
 
+configs:
+  # SearXNG's defaults, plus the json format the app reads, with the bot limiter and image proxy off.
+  searxng_settings:
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: Alpha search
+      server:
+        limiter: false
+        image_proxy: false
+        public_instance: false
+      search:
+        safe_search: 1
+        formats: [html, json]
+
 volumes:
   db:
   files:
+  models:

@@ -1,36 +1,78 @@
 # Run Alpha from the published image
 
 `compose.yaml` here runs Alpha from a prebuilt image, so your machine builds nothing. It starts the
-app, Postgres and a SeaweedFS file store, and talks to one OpenAI-compatible model endpoint you name.
-To run a small model on the same machine, or to build from source, use `../selfhost/` instead.
+app, Postgres, a SeaweedFS file store and web search with sources (SearXNG and a CPU reranker), and
+sends turns to one OpenAI-compatible model provider you name. It needs 2 GB of free RAM, 2 CPUs and
+about 10 GB of disk.
+To run a small model on the same machine with no provider at all, or to build from source, use
+`../selfhost/` instead.
 
-## Pull and run
+## Set up and run
 
-You need Docker with Compose v2.20 or newer (v2.24 for two web processes), and a model endpoint ending
-in `/v1`. Put yours in place of the example URL:
+You need Docker with Compose v2.20 or newer (v2.24 for two web processes), `openssl`, and a key from
+a model provider whose API ends in `/v1`:
 
 ```sh
 cd deploy
-sed -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" \
-  -e "s|^CONTRIBUTION_IP_PEPPER=.*|CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)|" \
-  -e "s|^FILES_ACCESS_KEY=.*|FILES_ACCESS_KEY=$(openssl rand -hex 16)|" \
-  -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" \
-  -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://your-model-host:8000/v1|" .env.example > .env
-docker compose pull
-docker compose up -d
-SMOKE_CHAT_PATH= ./smoke.sh   # waits for the app, then one guest chat turn, end to end
+./setup.sh
+docker compose up -d --wait
+SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
 ```
 
-On a fresh CI runner against a stub model, the first answer came 27 to 36 seconds after the `sed`, most of
-it the image pull. An empty
-`OPENAI_API_KEY` is sent as `Bearer none`, which a keyless server ignores. To run two web processes from
-the start, add the two lines from "More than one web process" below before the first `pull`.
+`setup.sh` asks for the provider and its key, and writes `.env` with fresh random secrets. Its presets:
+
+| Preset | Base URL | Models it allows | Key from |
+| --- | --- | --- | --- |
+| Mistral | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2506` (open weight) | console.mistral.ai |
+| Public AI | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
+| Other | yours | every model its `GET /models` lists | your provider |
+
+It takes the answers from the environment too, so a script can run it:
+`ALPHA_PROVIDER=mistral ALPHA_API_KEY=... ./setup.sh` (or `ALPHA_PROVIDER=other` with `ALPHA_BASE_URL`, and
+`ALPHA_MODELS` for the allowed ids, first one the default). It never overwrites an `.env`. An empty key is
+sent as `Bearer none`, which a keyless server ignores. To run two web processes from the start, add the
+two lines from "More than one web process" below before the first `up`.
 
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.
 
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
 TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
+
+## Web search with sources
+
+A turn that searches the web cites a page only once a reranker has scored it as relevant to the
+question; with no reranker the search still runs and the answer has no sources. `setup.sh` turns on the
+`search` and `rerank` profiles (`COMPOSE_PROFILES=search,rerank` in `.env`): SearXNG searches the open
+web with no key, and bge-reranker-v2-m3 (Apache-2.0) scores pages on CPU. Its GGUF, about 640 MB, downloads on the first start.
+On fewer than 4 cores `setup.sh` gives it 6 documents of 300 characters a search, otherwise 12 of 600,
+so it fits `RERANK_TIMEOUT_MS` (8 s). `ALPHA_SEARCH=off ./setup.sh` leaves both out.
+
+To score pages somewhere other than this machine, drop `rerank` from `COMPOSE_PROFILES` and point the
+reranker elsewhere, keeping `RERANK_MODEL=BAAI/bge-reranker-v2-m3`:
+
+- Hugging Face's serverless inference, with your token: `RERANK_KIND=hf` and `RERANK_HF_TOKEN=hf_...`.
+  Page text then goes to Hugging Face.
+- A text-embeddings-inference endpoint of your own: `RERANK_ENDPOINT_URL=https://...` and
+  `RERANK_ENDPOINT_TOKEN=...`. Remove `RERANK_SCORES=logits`, since TEI returns 0-1 scores.
+
+Neither needs the small-box sizes, so remove `RERANK_MAX_DOCS` and `RERANK_DOC_CHARS` too.
+
+## A safety screen
+
+Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SCREEN` and every turn
+reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
+
+- **Shieldstral on this machine.** Mistral's Shieldstral-1.0-3B (Apache-2.0) on CPU, the `safety`
+  profile. It holds about 4.5 GB on its own, so a machine with 4 CPUs and 6 GB: in CI that size screened
+  each turn in 13 to 17 s. On 2 CPUs its checks miss their 10 s deadline and turns go on unscreened.
+  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. In
+  `.env`, set `COMPOSE_PROFILES=search,rerank,safety` and `GUARD_SHADOW_URL=http://shieldstral:8080`.
+- **An endpoint you run.** `GUARD_SHADOW_URL` takes any OpenAI-compatible server that serves
+  `mistralai/Shieldstral-1.0-3B` (vLLM on a GPU, for example), with `HF_TOKEN` as its bearer key. Set
+  `HF_TOKEN` even for a keyless server: unset, the screen sends `OPENAI_API_KEY`, your provider's key. Or
+  Zentropi's S1 for text only: `ZENTROPI_S1_ENDPOINT_URL` and `HF_TOKEN`. No public provider serves
+  either model today.
 
 The server deletes expired guest data itself, once a day, with no cron: `../selfhost/README.md`
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
