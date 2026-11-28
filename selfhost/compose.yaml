@@ -229,7 +229,8 @@ services:
   # of Wikipedia and other references, from KIWIX_ZIM_DIR (./zim by default). With KIWIX_URL and KIWIX_BOOK
   # in .env, the app's Wikipedia search answers from the archive instead of wikipedia.org, so a searched
   # turn cites sources with no internet (README.md, "Fully local"). Its port is published on this machine's
-  # loopback only, so a citation link opens the archived article in the browser.
+  # loopback only by default (KIWIX_BIND), so a citation link opens the archived article in a browser on this
+  # machine; README.md says what a shared install sets instead.
   kiwix:
     profiles: [kiwix]
     image: ${KIWIX_IMAGE:-ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:e478554a9920412eeb5ce1d73f24e4b28445ebed233187cdd03c623c32be46a5}
@@ -238,7 +239,7 @@ services:
     volumes:
       - ${KIWIX_ZIM_DIR:-./zim}:/data:ro
     ports:
-      - 127.0.0.1:${KIWIX_PORT:-8081}:8080
+      - ${KIWIX_BIND:-127.0.0.1}:${KIWIX_PORT:-8081}:8080
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
