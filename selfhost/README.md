@@ -362,8 +362,13 @@ docker compose --profile local --profile rerank --profile kiwix up --build
 
 With the internet up, search still asks live Wikipedia first and uses the archive only when
 wikipedia.org can't be reached (it gets 2 seconds), since the archive holds fewer articles and is as old
-as its `Date`. Set `KIWIX_MODE=only` to answer from the archive every time and never ask wikipedia.org,
-which keeps each search off the network at the cost of those articles.
+as its `Date`. Set `KIWIX_MODE=only` to answer from the archive every time, so the question is never
+sent to wikipedia.org.
+
+Neither mode keeps a search on the machine. Depending on the question, web search also sends it to
+arXiv, Hugging Face, Wikinews and OpenAlex, and to your `SEARXNG_URL` or Firecrawl when one is set. Only
+a machine with no route to the internet keeps every search local, as [Fully local](#fully-local)
+describes.
 
 Larger archives cover more: `wikipedia_en_all_nopic` holds every English article without pictures in
 about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched.
