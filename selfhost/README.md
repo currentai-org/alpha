@@ -62,18 +62,19 @@ stack peaked at 1.4 GB of RAM. On six test questions it got the short facts, the
 translation right, explained why the sky is blue wrongly, and repeated a request for a Python function
 back instead of writing one.
 
-The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On the same 2 CPUs it got every answer it
-gave right, the stack peaked at 3.6 GB, and later turns took 55 to 62 s. Its first turns ran past the 150 s
-turn limit, so raise the limit with it; how far past 150 s they run on 2 CPUs was not measured. Set these in
-`.env`, changing the `MODEL_ALLOWLIST` line already there, and run `docker compose --profile local up -d --wait`:
+The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On 2 CPUs and on 4 it got every answer it
+gave right, the stack peaked at 3.6 GB, and later turns took 31 to 62 s. Its first turn after a start does
+not fit yet: on 2 CPUs and on 4 it ran past 155 s, the most any turn may take, and ended as an error (CI
+runs 46176603794 and 46177967377). A model id the app has no profile for gets the full system prompt, about
+5,200 tokens, where the 0.5B model's short one is 2,600, and a second copy of the request starts after 8 s
+without a first token, so the CPU reads that prompt twice. The second turn took 98 to 139 s. Set these in `.env`,
+changing the `MODEL_ALLOWLIST` line already there, and run `docker compose --profile local up -d --wait`:
 
 ```sh
 LOCAL_MODEL_REPO=Qwen/Qwen2.5-1.5B-Instruct-GGUF
 LOCAL_MODEL_FILE=qwen2.5-1.5b-instruct-q4_k_m.gguf
 LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct
 MODEL_ALLOWLIST=qwen2.5-1.5b-instruct
-GENERATION_TIMEOUT_MS=300000
-SILENCE_TIMEOUT_MS=300000
 ```
 
 Qwen2.5 3B timed out on every turn on 2 CPUs; it needs more cores or a GPU.
@@ -395,7 +396,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `BRAND_ORGANISATION_NAME`, `BRAND_PRODUCT_NAME` | `Current AI`, `AI Potluck` | Who runs this install and what the app is called. The header, sidebar, page title, data and privacy notes and sign-in email show them, and the model says it answers inside your app, run by you. Credits to the upstream project keep its own name. `WEBUI_NAME` is read as the product name when `BRAND_PRODUCT_NAME` is unset. Read at start, so a change needs `docker compose up -d`, not a rebuild. |
 | `BRAND_ASSISTANT_NAME` | none | A name the assistant answers to. It still says which model it runs on. The model has to follow its system prompt for this: the default Qwen2.5 0.5B does not, and answers "what are you called?" without the name. CI checks the name on a hosted model. |
 | `POSTGRES_PASSWORD` | `alpha` | The bundled database's password. Set it before the first start: Postgres reads it only when it creates the database in an empty `db` volume. Changed later, it changes only what the app connects with, and the app is locked out. To change it later, run `./db-passwd.sh`, then put the new value here and run `docker compose up -d`. Already locked out? Run `NEW_POSTGRES_PASSWORD=<the value here> ./db-passwd.sh`, then `docker compose restart web`. Letters, digits and `. _ ~ -` only: the app puts it in a URL. |
-| `GENERATION_TIMEOUT_MS`, `SILENCE_TIMEOUT_MS` | `150000` | How long a turn may wait for the model before it is ended as an error. The app's own default is 45 s, too short for a CPU model's first turn. |
+| `GENERATION_TIMEOUT_MS`, `SILENCE_TIMEOUT_MS` | `150000` | How long a turn may wait for the model before it is ended as an error. The app's own default is 45 s, too short for a CPU model's first turn. A value over `155000` counts as `155000`. |
 | `LOCAL_MODEL_REPO`, `LOCAL_MODEL_FILE`, `LOCAL_MODEL_ALIAS`, `LOCAL_MODEL_CTX` | Qwen2.5 0.5B Instruct, Q4_K_M, 16k context | Which GGUF llama.cpp downloads from Hugging Face, and the model id it reports. Keep `MODEL_ALLOWLIST` in step with the alias. |
 | `LOCAL_MODELS_DIR` | the `models` volume | A host directory to keep the downloaded GGUF in. CI points it at a cached directory. |
 | `LLAMACPP_IMAGE` | llama.cpp's `server` image, pinned by digest; its `server-cuda` build with `compose.gpu.yaml` | Another llama.cpp server build. The `safety` profile uses it too. |
