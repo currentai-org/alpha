@@ -57,6 +57,12 @@ on:
         type: choice
         options: [none, identity, answer, provider, default-model]
         default: none
+      snapshot:
+        description: >-
+          Develop only: snapshot the database as pre-develop-<sha> even when this run adds no migration, so
+          db-restore.yml has a branch to rehearse a restore from
+        type: boolean
+        default: false
       recheck_minutes:
         description: How long the recheck watches a deploy that went ahead on a provider failure
         type: string
@@ -146,6 +152,7 @@ jobs:
           NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           NEON_BRANCH_ID: ${{ vars.NEON_BRANCH_ID }}
           BEFORE: ${{ github.event.before }}
+          SNAPSHOT_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.snapshot && 'true' || '' }}
         run: |
           if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ] || [ -z "$NEON_BRANCH_ID" ]; then
             echo "::notice title=no snapshot::NEON_API_KEY (web-develop environment), NEON_PROJECT_ID or NEON_BRANCH_ID is not set, so no snapshot was taken and the build migrates the database."

@@ -48,4 +48,8 @@ done
 echo ok > "$dir/scenario"
 out=$(step)
 if grep -q '^snapshot br-new-1$' <<<"$out" && grep -q MIGRATE <<<"$out"; then echo "ok   success: snapshot br-new-1, then the migrate"; else echo "FAIL success: $out"; fails=1; fi
+# needed: a commit compared with itself adds no migration, unless SNAPSHOT_FORCE asks for the snapshot anyway.
+plain=$("$here/neon-snapshot.sh" needed HEAD HEAD)
+forced=$(SNAPSHOT_FORCE=true "$here/neon-snapshot.sh" needed HEAD HEAD)
+if [ "$plain" = false ] && [ "$forced" = true ]; then echo "ok   needed: false with no new migration, true when forced"; else echo "FAIL needed: plain=$plain forced=$forced"; fails=1; fi
 exit "$fails"

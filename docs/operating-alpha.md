@@ -108,6 +108,8 @@ back by hand.
      migrated), choose `production`, and type the same tag in `confirm`. It restores from `pre-<tag>`.
    - develop: run it from `main`, choose `develop`, and type the name after `pre-` (for example
      `develop-1a2b3c4`) from the deploy run's summary.
+     A develop deploy snapshots only a push that adds a migration. To rehearse a restore without one, first
+     run **Deploy** from `main` with `snapshot` ticked; its summary names the `pre-develop-<sha>` branch.
    Any other ref, or a `confirm` that doesn't match, stops the run before anything is touched.
 3. The run's summary prints how long the restore took. In a rehearsal on the develop database (430 MB),
    the restore call took 6.4 s and the database answered queries 8.6 s after it started. The host served
