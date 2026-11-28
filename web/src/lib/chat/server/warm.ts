@@ -1081,9 +1081,15 @@ async function pageLegs(): Promise<unknown> {
 	]);
 }
 
+// Retries the boot's pepper load (db/ipPepper.ts) until it succeeds; a no-op after that.
+async function warmIpPepper(): Promise<unknown> {
+	return (await import("$lib/chat/server/db/ipPepper")).ensureIpPepper();
+}
+
 async function processLegs(): Promise<unknown> {
 	return Promise.allSettled([
 		warmDb(),
+		warmIpPepper(),
 		warmSyftCatalog(),
 		// The error-rate and agent-route legs read and reset counters held in THIS process.
 		warmErrorRate(),

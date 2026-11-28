@@ -30,14 +30,26 @@ import { logger } from "$lib/chat/server/logger";
 // mirroring the other deploy-only knobs like SEARCH_MARGIN_THRESHOLD.)
 let warnedNoPepper = false;
 
+// The pepper db/ipPepper.ts loaded from Postgres at boot, on a self-host whose .env has no
+// CONTRIBUTION_IP_PEPPER. Empty until then, and always empty on Vercel. The env var wins over it.
+let storedPepper = "";
+
+/** Sets the database-held fallback pepper (db/ipPepper.ts only). */
+export function useStoredPepper(value: string): void {
+	storedPepper = value.trim();
+}
+
+/** CONTRIBUTION_IP_PEPPER as configured, trimmed; "" when unset. */
+export function configuredPepper(): string {
+	return ((Reflect.get(config, "CONTRIBUTION_IP_PEPPER") as string | undefined) ?? "").trim();
+}
+
 // Shared core: same secret pepper, same domain-separation scheme, for any identifier this app needs
 // to pseudonymize before it touches disk — not just an IP. `hashIp` below is the IP-specific, back-
 // compat-named entry point; `hashTargetEmail` is the other current caller.
 function peppered(raw: string, domain: string): string | null {
 	if (!raw) return null;
-	const pepper = (
-		(Reflect.get(config, "CONTRIBUTION_IP_PEPPER") as string | undefined) ?? ""
-	).trim();
+	const pepper = configuredPepper() || storedPepper;
 	if (!pepper) {
 		if (!warnedNoPepper) {
 			logger.warn("[ip-hash] CONTRIBUTION_IP_PEPPER unset — per-identifier caps DISABLED (no hash stored)");
