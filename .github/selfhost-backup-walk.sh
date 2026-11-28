@@ -50,7 +50,7 @@ if [ "$mode" = seed ]; then
 	printf '# Backup walk\n\nWritten before the backup: %s\n' "$(cat /proc/sys/kernel/random/uuid)" > "$tmp/$name"
 	code=$(curl -s -o "$tmp/upload" -w '%{http_code}' --max-time 60 -c "$state/user.jar" -b "$state/user.jar" \
 		-H "origin: $BASE" -F "file=@$tmp/$name;type=text/markdown" -F folder=documents "$BASE/api/storage")
-	[ "$code" = 200 ] || fail "the upload answered HTTP $code: $(head -c 300 "$tmp/upload")"
+	case "$code" in 200 | 201) ;; *) fail "the upload answered HTTP $code: $(head -c 300 "$tmp/upload")" ;; esac
 	path=$(curl -sf --max-time 30 -b "$state/user.jar" -H "origin: $BASE" "$BASE/api/storage" |
 		jq -r --arg n "$name" '.files[] | select(.path | endswith("/" + $n)) | .path' | head -n 1) || fail "GET /api/storage failed"
 	[ -n "$path" ] || fail "My files does not list $name after its upload"
