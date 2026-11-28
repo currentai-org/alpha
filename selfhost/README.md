@@ -361,8 +361,15 @@ docker compose --profile local --profile rerank --profile kiwix up --build
 ```
 
 Larger archives cover more: `wikipedia_en_all_nopic` holds every English article without pictures in
-about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched. The port is
-published on this machine's loopback only, at `KIWIX_PORT` (8081). Our CI cuts the internet and checks that
+about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched.
+
+Each citation links to `KIWIX_PUBLIC_URL`, and the port is published on this machine's loopback only, at
+`KIWIX_PORT` (8081), so with the lines above the links open only in a browser on this machine. On an
+install other people use, such as one laptop serving a room, set `KIWIX_PUBLIC_URL` to an address they
+can reach. Either publish the port on the network with `KIWIX_BIND=0.0.0.0` and name this machine's
+address on it (`KIWIX_PUBLIC_URL=http://192.168.1.20:8081`), or give kiwix its own host name on the proxy
+in front of Alpha and name that. Answers come from the archive either way; only the links depend on it.
+Our CI cuts the internet and checks that
 a searched turn cites an article from the archive (the `offline` job's `local Wikipedia` leg).
 
 ## Fully local
