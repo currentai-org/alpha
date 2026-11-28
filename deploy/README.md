@@ -76,7 +76,7 @@ since stock Postgres allows 100 connections.
 
 Each session, a guest's cookie or a signed-in session, may send `RATE_LIMIT` messages in any 60 seconds
 (20 by default), across all its conversations. One address may send `RATE_LIMIT_IP_MULTIPLIER` times
-that, which needs `CONTRIBUTION_IP_PEPPER`: unset, there is no per-address ceiling. Every send counts,
+that. Every send counts,
 a refused one too. A send past the limit gets HTTP 429 with a JSON body whose `message` the chat shows,
 for example `Too many messages: this chat allows 5 a minute. Send will work again in a moment.`, and
 `retryAfterSeconds`. The counts live in Postgres, so they hold across web processes.

@@ -34,6 +34,19 @@ export async function initServer(): Promise<void> {
 	}
 
 	logger.info("Starting server...");
+	// Per-address caps need a pepper: CONTRIBUTION_IP_PEPPER, or off Vercel one generated once and kept
+	// in Postgres (db/ipPepper.ts). On Vercel an unset pepper stops the boot here. Off Vercel a database
+	// that is not up yet only delays the caps: the process keepalive retries.
+	const { ensureIpPepper, onVercel } = await import("$lib/chat/server/db/ipPepper");
+	try {
+		await ensureIpPepper();
+	} catch (err) {
+		if (onVercel()) throw err;
+		logger.error(
+			{ err: String(err) },
+			"[ip-hash] the stored pepper could not be loaded yet; per-address caps stay off until the keepalive loads it"
+		);
+	}
 	// The safety screen's posture goes in the boot log, so a self-host without Coop says so at start
 	// and a hosted deployment that lost its Coop config errors before the first turn.
 	(await import("$lib/chat/server/moderation")).logCoopPostureAtBoot();

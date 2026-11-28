@@ -13,6 +13,10 @@
 #             sent to the process that is not streaming (stop-other) and once to the streaming one
 #             (stop-same): the final event says interrupted and holds less than the whole answer. Stop
 #             markers live in Postgres, and the streaming process polls them once a second.
+# 5. pepper:  with no CONTRIBUTION_IP_PEPPER in .env (as up.sh writes it, like an install from before the
+#             fallback), both processes use the one pepper stored in Postgres: one ip_pepper row, one
+#             non-empty ip_hash across the session's turns, which alternate processes, and no process
+#             logged that the caps are disabled.
 #
 # Writes loadtest-out/two-web/checks.json and a table to the step summary. Exits 1 when a check fails.
 set -uo pipefail
@@ -71,6 +75,20 @@ done
 DISTINCT=$(printf '%s\n' "${SERVERS[@]}" | sort -u | grep -c .)
 result session "$([ -n "$ID" ] && [ "$ANSWERED" = 8 ] && [ "$DISTINCT" -ge 2 ] && echo true || echo false)" \
 	"$ANSWERED of 8 turns answered in one guest session, across $DISTINCT processes;${BAD:- no failures}"
+
+# 5. pepper, read here because the session's turns just alternated processes.
+psql() { (cd deploy && docker compose exec -T db psql -U alpha -d alpha -tAc "$1") 2>&1 | tr -d '[:space:]'; }
+PEPPER_ROWS=$(psql "select count(*) from ip_pepper")
+HASHES=$(psql "select count(distinct ip_hash) from message_events where ip_hash is not null")
+UNHASHED=$(psql "select count(*) from message_events where ip_hash is null")
+DISABLED=$( (cd deploy && docker compose logs --no-color web) | grep -c 'per-identifier caps DISABLED' || true)
+STORED=$( (cd deploy && docker compose logs --no-color web) | grep -c 'using a pepper stored in the database' || true)
+if grep -q '^CONTRIBUTION_IP_PEPPER=.' deploy/.env 2>/dev/null; then
+	result pepper false "deploy/.env sets CONTRIBUTION_IP_PEPPER, so this run cannot check the fallback"
+else
+	result pepper "$([ "$PEPPER_ROWS" = 1 ] && [ "$HASHES" = 1 ] && [ "$DISABLED" = 0 ] && [ "$STORED" -ge 2 ] && echo true || echo false)" \
+		"no pepper in .env; ip_pepper rows $PEPPER_ROWS; distinct ip_hash $HASHES, unhashed events $UNHASHED; $STORED processes logged the stored pepper, $DISABLED logged caps disabled"
+fi
 
 # 3. limit: as fast as turns answer, two conversations so neither nears its own message cap.
 JAR="$TMP/limit.jar"

@@ -29,6 +29,8 @@ import {
 	primaryKey,
 	foreignKey,
 	bigint,
+	smallint,
+	check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { ANSWER_REPORT_REASON_KEYS, REPORT_STATUS_KEYS } from "../../reportReasons";
@@ -1468,4 +1470,18 @@ export const syncTombstones = pgTable(
 		deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [index("sync_tombstones_user_deleted_idx").on(t.userId, t.deletedAt)]
+);
+
+// ── ip_pepper (self-host fallback for CONTRIBUTION_IP_PEPPER) ─────────────────────────────
+// One row: the pepper db/ipPepper.ts generates on a self-host whose .env has no
+// CONTRIBUTION_IP_PEPPER, so its per-address caps still work. The env var always wins, and a Vercel
+// deployment never reads this table. No user column: it holds a key, not anyone's data.
+export const ipPepper = pgTable(
+	"ip_pepper",
+	{
+		id: smallint("id").primaryKey().default(1),
+		value: text("value").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [check("ip_pepper_single_row", sql`${t.id} = 1`)]
 );
