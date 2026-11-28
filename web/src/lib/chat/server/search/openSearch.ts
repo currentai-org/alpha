@@ -290,7 +290,14 @@ async function searchKiwix(query: string, limit: number, signal?: AbortSignal): 
 	})}`;
 	const startedAt = Date.now();
 	try {
-		return parseKiwixSearch(await getText(url, signal), publicBase).slice(0, limit);
+		const xml = await getText(url, signal);
+		const out = parseKiwixSearch(xml, publicBase).slice(0, limit);
+		// Counts only, never the query text (see searchFirecrawl).
+		logger.info(
+			{ items: (xml.match(/<item>/g) ?? []).length, kept: out.length, queryLength: query.length, limit, elapsedMs: Date.now() - startedAt },
+			"[search] Kiwix search answered"
+		);
+		return out;
 	} catch (err) {
 		// Length only, never the query text (see searchFirecrawl).
 		logger.warn(
