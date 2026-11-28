@@ -54,6 +54,13 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		]);
 	});
 
+	it("parseKiwixSearch leaves no tag in a snippet, including one spelled with entities", () => {
+		const xml = `<rss><channel><item><title>T</title><link>/content/b/A/T</link><description>a &lt;script&gt;alert(1)&lt;/script&gt; <b>b</b></description></item></channel></rss>`;
+		const [c] = parseKiwixSearch(xml, "http://localhost:8081");
+		expect(c.snippet).not.toMatch(/[<>]/);
+		expect(c.snippet).toContain("alert(1)");
+	});
+
 	it("with KIWIX_URL and KIWIX_BOOK set, openSearch asks kiwix-serve for that archive and never wikipedia.org", async () => {
 		configValues.KIWIX_URL = "http://kiwix:8080/";
 		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
@@ -62,7 +69,7 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		const res = await openSearch("eiffel tower", { perEngineTimeoutMs: 500 });
 		const urls = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0])));
-		expect(urls.some((u) => u.hostname.endsWith("wikipedia.org"))).toBe(false);
+		expect(urls.some((u) => u.hostname === "wikipedia.org" || u.hostname.endsWith(".wikipedia.org"))).toBe(false);
 		const asked = urls.filter((u) => u.host === "kiwix:8080");
 		expect(asked.length).toBeGreaterThan(0);
 		expect(asked[0].pathname).toBe("/search");
