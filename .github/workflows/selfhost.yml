@@ -705,13 +705,17 @@ jobs:
           persist-credentials: false
       - name: The image the stack names, or the newest release while that one is cut
         run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      # The runner comes with images of its own, some amd64, so only those the stack pulled are checked.
+      - name: Images already on the runner
+        run: docker image ls -q --no-trunc | sort -u > "$RUNNER_TEMP/images-before.txt"
       - name: The stack answers a guest turn
         run: ./.github/deploy-compose-smoke.sh
-      - name: Every image the stack ran is an arm64 build
+      - name: Every image the stack pulled is an arm64 build
         run: |
-          docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -v '<none>' | while read -r img; do
-            echo "$img $(docker image inspect "$img" --format '{{.Architecture}}')"
+          docker image ls -q --no-trunc | sort -u | comm -13 "$RUNNER_TEMP/images-before.txt" - | while read -r id; do
+            docker image inspect "$id" --format '{{index .RepoTags 0}} {{.Architecture}}'
           done | tee images.txt
+          [ -s images.txt ] || { echo "::error title=deploy compose arm64::the stack pulled no image"; exit 1; }
           if grep -v ' arm64$' images.txt; then
             echo "::error title=deploy compose arm64::an image above is not an arm64 build"
             exit 1
