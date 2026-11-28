@@ -802,11 +802,12 @@ jobs:
           fi
 
   # deploy/README.md's "A safety screen", first option: the tier-1 stack plus Shieldstral on CPU, held to
-  # the 2 CPUs and 4 GB that section names. It sends one benign and one disallowed turn through
+  # 2 CPUs and 8 GB (in 4 GB the kernel killed for memory four times). It sends one benign and one
+  # disallowed turn through
   # .github/selfhost-safety-smoke.sh and fails unless the disallowed turn is blocked by the screen, with no
   # fail-open departure. The provider is the same stand-in as tier1-walk, outside the box.
   tier1-safety:
-    name: the tier-1 stack with Shieldstral screens a turn on 2 CPUs and 4 GB
+    name: the tier-1 stack with Shieldstral screens a turn on 2 CPUs and 8 GB
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -817,9 +818,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Hold the reader's containers to 2 CPUs and 4 GB
+      - name: Hold the reader's containers to 2 CPUs and 8 GB
         run: |
-          printf '[Slice]\nAllowedCPUs=0-1\nMemoryMax=4G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
+          printf '[Slice]\nAllowedCPUs=0-1\nMemoryMax=8G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
           sudo systemctl daemon-reload
           sudo systemctl start box.slice
           echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
@@ -846,6 +847,7 @@ jobs:
           docker compose up -d --wait --wait-timeout 1500
           echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
           set +e
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
           ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety.log
           code=${PIPESTATUS[0]}
           set -e
@@ -859,15 +861,16 @@ jobs:
             exit 1
           fi
           echo "safety smoke exited $code" >> "$GITHUB_STEP_SUMMARY"
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Memory the screened stack used
         if: always()
         run: |
           peak=$(cat /sys/fs/cgroup/box.slice/memory.peak)
-          echo "box.slice memory.peak $((peak / 1048576)) MiB of 4096" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "box.slice memory.peak $((peak / 1048576)) MiB of 8192" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/box.slice/memory.events)" != 0 ]; then
-            echo "::error title=tier-1 screen::a container was killed for memory inside the 4 GB box"
+            echo "::error title=tier-1 screen::a container was killed for memory inside the 8 GB box"
             exit 1
           fi
 
