@@ -120,6 +120,31 @@ docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.8 --f
 To pin what you verified exactly, set `ALPHA_IMAGE=ghcr.io/currentai-org/alpha@sha256:<digest>` in
 `.env`. `cosign verify` prints the digest.
 
+## Back up and restore
+
+`../selfhost/backup.sh` backs this stack up too. Run it from here:
+
+```sh
+ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+```
+
+It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
+serves, and `files.tar.gz`, the `files` volume that holds SeaweedFS's data, that is people's files. It
+stops `web` and `files` for the seconds the volume copy takes. Keep copies somewhere other than this
+machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
+
+To restore, start a fresh stack and load the backup into it:
+
+```sh
+docker compose down -v      # deletes the db and files volumes
+docker compose up -d --wait
+ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<UTC time>
+```
+
+`../selfhost/README.md` ("Back up and restore") says what `restore.sh` checks. The self-host CI's
+`backup-deploy` job runs these commands on every pull request, and two conversations, an uploaded document
+and the per-address hashes must come back unchanged.
+
 ## Upgrade
 
 The app applies database migrations when it starts, and only forward: starting an older image does not
@@ -139,7 +164,7 @@ stack. Anything written after that backup is lost:
 
 ```sh
 docker compose down -v      # deletes the db and files volumes
-docker compose up -d
+docker compose up -d --wait
 ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 ```
 

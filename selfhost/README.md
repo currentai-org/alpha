@@ -603,7 +603,9 @@ the backup holds a volume the running stack lacks (add that profile and run it a
 `.env` the backup was taken under. The self-host CI's `smoke` job runs this round trip on every pull
 request: a guest conversation and a file in the `files` volume, `backup.sh`, `down -v`, `up`,
 `restore.sh`, then the conversation and the file must come back unchanged
-(`.github/selfhost-restore-smoke.sh`).
+(`.github/selfhost-restore-smoke.sh`). The `backup-selfhost` job runs the commands above as written, with a
+guest's conversation, an account's conversation and a document the account uploaded, and the stored IP
+pepper must come back too, so per-address limits carry over (`.github/selfhost-backup-walk.sh`).
 
 ### What to keep safe
 

@@ -11,6 +11,8 @@
 # pages stay up, health says the registry is degraded, and chat says the model is unavailable.
 # `upgrade-selfhost` and `upgrade-deploy`: a preview.6 install with a guest's and an account's
 # conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
+# `backup-selfhost` and `backup-deploy`: two conversations, an uploaded document and the IP pepper
+# survive the README's backup, `down -v` and restore.
 name: Self-host smoke
 
 on:
@@ -32,6 +34,12 @@ on:
         default: none
         type: choice
         options: [none, skip-migrate]
+      backup_injure:
+        description: "Backup jobs: restore without the files volume or the database dump, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, skip-volume, skip-dump]
 
 permissions: {}
 
@@ -816,7 +824,7 @@ jobs:
         run: |
           walk="$RUNNER_TEMP/walk"
           mkdir -p "$walk"
-          cp .github/selfhost-upgrade-walk.sh .github/upgrade-skip-migrate.compose.yaml "$walk/"
+          cp .github/selfhost-upgrade-walk.sh .github/selfhost-walk-lib.sh .github/upgrade-skip-migrate.compose.yaml "$walk/"
           target="${UPGRADE_TO:-$GITHUB_SHA}"
           git show "$target:web/drizzle/meta/_journal.json" > "$walk/journal.json"
           { echo "WALK=$walk"; echo "UPGRADE_TARGET=$target"; echo "UPGRADE_STATE=$walk/state"; echo "UPGRADE_JOURNAL=$walk/journal.json"; } >> "$GITHUB_ENV"
@@ -885,7 +893,7 @@ jobs:
         run: |
           walk="$RUNNER_TEMP/walk"
           mkdir -p "$walk"
-          cp .github/selfhost-upgrade-walk.sh .github/upgrade-skip-migrate.compose.yaml .github/deploy-aimock.compose.yaml "$walk/"
+          cp .github/selfhost-upgrade-walk.sh .github/selfhost-walk-lib.sh .github/upgrade-skip-migrate.compose.yaml .github/deploy-aimock.compose.yaml "$walk/"
           if [ -n "$UPGRADE_TO" ]; then
             image="ghcr.io/currentai-org/alpha:${UPGRADE_TO#v}"
             git show "$UPGRADE_TO:web/drizzle/meta/_journal.json" > "$walk/journal.json"
@@ -940,6 +948,140 @@ jobs:
       - name: The first answer after the upgrade arrives
         working-directory: deploy
         run: SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: deploy
+        run: docker compose logs --no-color --tail 150 web || true
+
+  # Backup and restore as each README gives them: a guest's conversation, an account's conversation and a
+  # document the account uploaded, then the README's backup command, `down -v`, a fresh stack and the
+  # README's restore commands. Both conversations and the document must come back to their owners' old
+  # cookies, with the same IP pepper, so per-address hashes stay stable
+  # (.github/selfhost-backup-walk.sh). The dispatch input backup_injure drops the files volume or the
+  # database dump from the backup before the restore, which must fail the job.
+  backup-selfhost:
+    name: a self-host stack's conversations, files and pepper survive backup and restore
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      BACKUP_INJURE: ${{ inputs.backup_injure || 'none' }}
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations and an uploaded document
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      # selfhost/README.md, "Back up and restore".
+      - name: Back up, destroy, restore with the README's commands
+        working-directory: selfhost
+        run: |
+          ./backup.sh
+          backup=$(find backups -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
+          ls -l "$backup"
+          case "$BACKUP_INJURE" in
+            skip-volume) echo "::warning title=injured restore::the files volume is left out; this job must fail"; rm "$backup/files.tar.gz" ;;
+            skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
+          esac
+          docker compose --profile local down -v
+          docker compose --profile local up -d --wait
+          ./restore.sh "$backup"
+
+      - name: Conversations, document and pepper read back
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local logs --no-color --tail 150 web || true
+
+  backup-deploy:
+    name: a deploy stack's conversations, files and pepper survive backup and restore
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      BACKUP_INJURE: ${{ inputs.backup_injure || 'none' }}
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: The image the stack names, or the newest release while that one is cut
+        run: |
+          .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
+
+      # deploy/README.md, "Pull and run", with aimock as the model endpoint.
+      - name: Install as the README says
+        working-directory: deploy
+        run: |
+          sed -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" \
+            -e "s|^CONTRIBUTION_IP_PEPPER=.*|CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)|" \
+            -e "s|^FILES_ACCESS_KEY=.*|FILES_ACCESS_KEY=$(openssl rand -hex 16)|" \
+            -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" \
+            -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|" .env.example > .env
+          echo "OPENAI_API_KEY=mock-model-no-key" >> .env
+          echo "COMPOSE_FILE=compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml" >> "$GITHUB_ENV"
+          export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml"
+          docker compose pull
+          docker compose up -d
+          SMOKE_CHAT_PATH="" ./smoke.sh
+
+      - name: Two conversations and an uploaded document
+        working-directory: deploy
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      # deploy/README.md, "Back up and restore".
+      - name: Back up, destroy, restore with the README's commands
+        working-directory: deploy
+        run: |
+          ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+          backup=$(find backups -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
+          ls -l "$backup"
+          case "$BACKUP_INJURE" in
+            skip-volume) echo "::warning title=injured restore::the files volume is left out; this job must fail"; rm "$backup/files.tar.gz" ;;
+            skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
+          esac
+          docker compose down -v
+          docker compose up -d --wait
+          ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh "$backup"
+
+      - name: Conversations, document and pepper read back
+        working-directory: deploy
+        run: ../.github/selfhost-backup-walk.sh check
 
       - name: Web's log on failure
         if: failure()
