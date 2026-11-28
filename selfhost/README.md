@@ -6,12 +6,12 @@ ours. No PostHog, Firecrawl, E2B, Doppler or our model gateway is involved.
 
 ## Run it
 
-You need git, `openssl`, and Docker with Compose v2.20 or newer, and about 4 GB of free RAM. Building the
-app image needs about 6 GB of RAM once, and the images, build cache and model take about 15 GB of disk. The first start needs internet access to pull images and
+You need git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker`, and about 4 GB of free RAM. Building the
+app image needs about 6 GB of RAM once (it builds on an 8 GB machine), and the images, build cache and model take about 15 GB of disk. The first start needs internet access to pull images and
 download the model from Hugging Face, with no account or token. After that it needs no internet: with every
 route out of Docker's networks cut, the stack restarts and the local model answers, and the chat page loads
 nothing from another host (the self-host CI's `offline` job, `.github/selfhost-offline-smoke.sh`). From a
-clone of the repo:
+clone of the repo, or an unpacked release:
 
 ```sh
 cd selfhost
@@ -20,9 +20,9 @@ sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
 docker compose --profile local up --build --wait
 ```
 
-`up --wait` returns once every service is healthy. Open http://localhost:3000 and chat as a guest, or
-run `SMOKE_NO_UP=1 ./smoke.sh` to send one guest turn and print the answer without a browser. The first start builds the app image (about 4 minutes
-on 8 CPUs) and downloads the model (about 400 MB). Later starts take seconds.
+`up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and chat as a guest, or
+run `SMOKE_NO_UP=1 ./smoke.sh` to send one guest turn and print the answer without a browser. The first start builds the app image (under 3 minutes
+in CI on 2 CPUs and 8 GB) and downloads the model (about 490 MB). Later starts take seconds.
 
 It runs the same on arm64, such as an Apple Silicon Mac (in Docker Desktop) or an ARM server. Every
 image compose pulls, and the published app image, has an arm64 build. The one exception is the `rag`
@@ -44,11 +44,35 @@ image's signature. The release tags are listed on the repo's Releases page.
 The default local model is Qwen2.5 0.5B Instruct, chosen so the first answer arrives on a plain CPU,
 not for its quality. A CPU reads Alpha's system prompt, 2,613 tokens, before the first word appears:
 on a standard GitHub-hosted Linux runner the 0.5B model read it in 18 to 32 s across three runs, and
-the whole first answer arrives in under a minute. The self-host CI workflow measures this on every run:
+the whole first answer arrived in under a minute there, on 4 CPUs. The self-host CI workflow measures this on every run:
 its smoke step (`smoke.sh`) prints each turn's time to first word and llama.cpp's `prompt eval` lines.
 Slower CPUs and larger models take proportionally longer. Later turns reuse the cached prompt: on an
 8-vCPU CI runner a follow-up turn read 146 new tokens, not 2,613, and its first word came after 0.9 s,
 against 20 s for the first turn. With a GPU or a fast CPU, set `LOCAL_MODEL_*` in `.env` to a larger model.
+
+**The 0.5B model is a smoke-test model: it shows the stack works, and it is not a useful assistant.** On a
+laptop-sized machine, 2 CPUs and 8 GB with no GPU (CI with every container held to that, three runs),
+its first answer took 32 to 85 s, depending on the runner's CPU, and later turns 2 to 5 s. llama.cpp ran
+2 threads and generated 10 to 23 tokens a second (its `eval time` log lines give the rate), and the whole
+stack peaked at 1.4 GB of RAM. On six test questions it got the short facts, the arithmetic and the
+translation right, explained why the sky is blue wrongly, and repeated a request for a Python function
+back instead of writing one.
+
+The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On the same 2 CPUs it got every answer it
+gave right, the stack peaked at 3.6 GB, and later turns took 55 to 62 s. Its first turns ran past the 150 s
+turn limit, so raise the limit with it; how far past 150 s they run on 2 CPUs was not measured. Set these in
+`.env`, changing the `MODEL_ALLOWLIST` line already there, and run `docker compose --profile local up -d --wait`:
+
+```sh
+LOCAL_MODEL_REPO=Qwen/Qwen2.5-1.5B-Instruct-GGUF
+LOCAL_MODEL_FILE=qwen2.5-1.5b-instruct-q4_k_m.gguf
+LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct
+MODEL_ALLOWLIST=qwen2.5-1.5b-instruct
+GENERATION_TIMEOUT_MS=300000
+SILENCE_TIMEOUT_MS=300000
+```
+
+Qwen2.5 3B timed out on every turn on 2 CPUs; it needs more cores or a GPU.
 
 **On an NVIDIA GPU**, add `compose.gpu.yaml`. It needs the NVIDIA driver and the
 [NVIDIA Container Toolkit](https://github.com/NVIDIA/nvidia-container-toolkit) on the host. It swaps in
@@ -701,7 +725,7 @@ involved:
 | huggingface.co | Hugging Face | the `llama` and `rerank` containers' first start only, to download each GGUF |
 | `rerank`, llama.cpp server with bge-reranker-v2-m3 | your machine | only with the `rerank` profile: every turn that searches, to score the pages it found |
 | `seaweedfs`, SeaweedFS's S3 gateway | your machine | only with the `s3` profile and block S: every read and write of a person's files |
-| api.openalex.org, export.arxiv.org, huggingface.co/api/models, `<lang>`.wikipedia.org, wikinews.org | third parties | only when a turn searches the web. The composer's search setting defaults to Auto, and the model decides whether to search. Turn search off in the composer to stop this. |
+| api.openalex.org, export.arxiv.org, huggingface.co/api/models, `<lang>`.wikipedia.org, wikinews.org | third parties | only when a turn searches the web. The composer's search setting defaults to Auto, and the model decides whether to search. Turn search off in the composer to stop this. A turn sent over HTTP without a `webSearchMode` field never searches. |
 | `sockguard`, `gateway`, `agent`, `agent-init` | your machine | only with the `agent` profile: agent mode's socket proxy, model gateway, task service and one-shot secret maker. The sandbox containers it creates run on your Docker host. |
 | icons.duckduckgo.com | DuckDuckGo, through the app's own `/api/favicon` route | to show the favicons of cited sources |
 
