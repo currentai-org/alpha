@@ -55,6 +55,30 @@ describe('the sources a web search read', () => {
 		});
 	});
 
+	it('keeps the public page a local archive copy mirrors, beside the copy itself', () => {
+		const [source] = webSources(
+			msg({
+				content: 'Paris [1].',
+				webSearch: {
+					query: 'q',
+					asOf: '2026-11-28',
+					sources: [
+						web(1, {
+							url: 'http://192.168.1.20:8081/content/wikipedia_en_top_mini/Eiffel_Tower',
+							canonicalUrl: 'https://en.wikipedia.org/wiki/Eiffel_Tower',
+							asOf: '2026-09-14'
+						})
+					]
+				}
+			})
+		);
+		expect(source).toMatchObject({
+			url: 'http://192.168.1.20:8081/content/wikipedia_en_top_mini/Eiffel_Tower',
+			canonicalUrl: 'https://en.wikipedia.org/wiki/Eiffel_Tower',
+			date: '2026-09-14'
+		});
+	});
+
 	it('marks a source cited only when the answer points at it', () => {
 		const sources = webSources(
 			msg({

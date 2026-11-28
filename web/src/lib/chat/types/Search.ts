@@ -32,6 +32,7 @@ export type SearchSource = {
 	asOf?: string; // ISO date for time-sensitive sources (Wikipedia last-edit, OpenAlex publication)
 	lang?: string; // BCP-47-ish source language for non-English sources (e.g. "fr")
 	imageUrl?: string; // optional thumbnail (Wikimedia-hosted) shown in the citation strip; UI-only
+	canonicalUrl?: string; // the public page a local archive copy mirrors (Kiwix), shown beside `url`; UI-only
 };
 
 export type OpenSearchResult = {

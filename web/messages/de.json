@@ -564,6 +564,7 @@
 	"message_stepSeeSourcesMany": "{count} Quellen ansehen",
 	"message_stepHideSourcesOne": "1 Quelle ausblenden",
 	"message_stepHideSourcesMany": "{count} Quellen ausblenden",
+	"message_sourcePublicPage": "öffentliche Seite auf {host}",
 	"message_sourceCited": "die Antwort verweist hierauf",
 	"message_sourceNotCited": "in der Antwort nicht verwendet",
 	"message_notSureTitle": "Unsicher bei dieser Antwort?",

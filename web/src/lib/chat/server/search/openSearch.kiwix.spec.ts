@@ -5,7 +5,7 @@ vi.mock("$lib/chat/server/config", () => ({ config: configValues }));
 vi.mock("$lib/chat/server/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock("./entityCorrection", () => ({ correctEntityQuery: vi.fn().mockResolvedValue(undefined) }));
 
-import { openSearch, parseKiwixSearch } from "./openSearch";
+import { openSearch, parseKiwixSearch, kiwixCanonicalUrl, numberWebSources, resetKiwixArchiveMeta } from "./openSearch";
 
 // The shape kiwix-serve's GET /search?format=xml returns (libkiwix static/templates/search_result.xml):
 // the snippet is HTML with the matched words in <b>, and the link is a path on the server.
@@ -37,6 +37,7 @@ function stubFetch() {
 }
 
 afterEach(() => {
+	resetKiwixArchiveMeta();
 	for (const k of Object.keys(configValues)) delete configValues[k];
 	vi.unstubAllGlobals();
 });
@@ -70,7 +71,7 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		const res = await openSearch("eiffel tower", { perEngineTimeoutMs: 500 });
 		const urls = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0])));
 		expect(urls.some((u) => u.hostname === "wikipedia.org" || u.hostname.endsWith(".wikipedia.org"))).toBe(false);
-		const asked = urls.filter((u) => u.host === "kiwix:8080");
+		const asked = urls.filter((u) => u.host === "kiwix:8080" && u.pathname === "/search");
 		expect(asked.length).toBeGreaterThan(0);
 		expect(asked[0].pathname).toBe("/search");
 		expect(asked[0].searchParams.get("books.name")).toBe("wikipedia_en_top_mini");
@@ -104,10 +105,44 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		const res = await openSearch("Search the web: where is the Eiffel Tower?", { perEngineTimeoutMs: 2000 });
-		const asked = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0]))).filter((u) => u.host === "kiwix:8080");
+		const asked = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0]))).filter((u) => u.host === "kiwix:8080" && u.pathname === "/search");
 		expect(asked.length).toBeGreaterThan(1);
 		expect(asked.length).toBeLessThanOrEqual(41);
 		const fromKiwix = res.sources.filter((s) => s.url.includes("/content/wikipedia_en_top_mini/"));
 		expect(fromKiwix[0]?.url).toBe("http://kiwix:8080/content/wikipedia_en_top_mini/A/Eiffel_Tower");
+	});
+
+	it("kiwixCanonicalUrl names the wiki page an mwoffliner archive copies, and nothing for any other archive", () => {
+		const meta = { source: "en.wikipedia.org", scraper: "mwoffliner 2.0.0", date: "2026-09-14" };
+		const link = "/content/wikipedia_en_top_mini/Eiffel_Tower";
+		expect(kiwixCanonicalUrl(link, "wikipedia_en_top_mini", meta)).toBe("https://en.wikipedia.org/wiki/Eiffel_Tower");
+		expect(kiwixCanonicalUrl(link, "wikipedia_en_top_mini", { ...meta, source: undefined })).toBeUndefined();
+		expect(kiwixCanonicalUrl(link, "wikipedia_en_top_mini", { ...meta, scraper: "zimit 2.1" })).toBeUndefined();
+		expect(kiwixCanonicalUrl(link, "wikipedia_en_top_mini", { ...meta, source: "evil.example/x?" })).toBeUndefined();
+	});
+
+	it("a Kiwix source reaches the turn with the archive's public page and date beside its local link", async () => {
+		configValues.KIWIX_URL = "http://kiwix:8080";
+		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+		configValues.KIWIX_PUBLIC_URL = "http://192.168.1.20:8081";
+		const meta: Record<string, string> = { Source: "en.wikipedia.org", Date: "2026-09-14", Scraper: "mwoffliner 2.0.0" };
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: unknown) => {
+				const u = new URL(String(input));
+				const m = /^\/raw\/wikipedia_en_top_mini\/meta\/(\w+)$/.exec(u.pathname);
+				if (u.host === "kiwix:8080" && m)
+					return { ok: m[1] in meta, status: m[1] in meta ? 200 : 404, text: async () => meta[m[1]] ?? "" } as unknown as Response;
+				const text = u.host === "kiwix:8080" && u.pathname === "/search" ? KIWIX_FEED : "{}";
+				return { ok: true, status: 200, json: async () => ({}), text: async () => text } as unknown as Response;
+			})
+		);
+		const res = await openSearch("eiffel tower", { perEngineTimeoutMs: 1000 });
+		const cand = res.sources.find((s) => s.url.includes("/content/wikipedia_en_top_mini/"));
+		expect(cand?.url).toBe("http://192.168.1.20:8081/content/wikipedia_en_top_mini/A/Eiffel_Tower");
+		expect(cand?.canonicalUrl).toBe("https://en.wikipedia.org/wiki/A/Eiffel_Tower");
+		expect(cand?.asOf).toBe("2026-09-14");
+		const [numbered] = numberWebSources(cand ? [cand] : [], 0).sources;
+		expect(numbered.canonicalUrl).toBe("https://en.wikipedia.org/wiki/A/Eiffel_Tower");
 	});
 });

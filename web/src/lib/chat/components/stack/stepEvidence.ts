@@ -23,6 +23,8 @@ export interface StepSource {
 	excerpt?: string;
 	/** ISO day the source was last changed or published, when the source says. */
 	date?: string;
+	/** The public page a local archive copy mirrors, beside `url`, which is the copy itself. */
+	canonicalUrl?: string;
 	/** Whether the answer points at it with [n]. Undefined when the answer cites no source at all. */
 	cited?: boolean;
 }
@@ -109,6 +111,7 @@ export function webSources(message: Message): StepSource[] {
 		from: WEB_ORIGIN[s.engine] ?? 'The open web',
 		excerpt: tidyExcerpt(s.snippet),
 		date: s.asOf,
+		canonicalUrl: s.canonicalUrl,
 		cited: cited ? cited.has(s.n) : undefined
 	}));
 }

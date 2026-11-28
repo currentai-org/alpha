@@ -566,6 +566,7 @@
 	"message_stepSeeSourcesMany": "See {count} sources",
 	"message_stepHideSourcesOne": "Hide 1 source",
 	"message_stepHideSourcesMany": "Hide {count} sources",
+	"message_sourcePublicPage": "public page on {host}",
 	"message_sourceCited": "the answer points to this one",
 	"message_sourceNotCited": "not used in the answer",
 	"message_notSureTitle": "Not sure about this answer?",

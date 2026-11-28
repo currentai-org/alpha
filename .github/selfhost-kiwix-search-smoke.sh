@@ -6,6 +6,7 @@
 #   1. kiwix-serve full-text searches the archive web names (KIWIX_BOOK), asked from inside web.
 #   2. A guest turn with web search "always" cites an article from that archive, linked on
 #      KIWIX_PUBLIC_URL, so search went to the archive and its source reached the answer.
+#   3. That citation also carries the public Wikipedia page the archive copies (canonicalUrl).
 #
 # Prints one ok/KIWIX FAIL line per check and KIWIX PASS last; exits non-zero on any failure.
 set -euo pipefail
@@ -52,4 +53,8 @@ docker compose logs --no-color --no-log-prefix web 2>&1 | grep -E '\[search\] Ki
 cited=$(grep -oE "${public%/}/content/$book/[^\"\\\\]+" "$tmp/turn" | sort -u | head -n 3 || true)
 [ -n "$cited" ] || { head -c 1500 "$tmp/turn" >&2; fail "no source from the archive ($public/content/$book/...) is among the turn's sources"; }
 echo "ok   the turn cites the archive: $(tr '\n' ' ' <<<"$cited")"
+# The archive says which wiki it copies (its Source metadata), so each such citation also names that page.
+public_page=$(grep -oE '"canonicalUrl":"https://[a-z.]+wikipedia\.org/wiki/[^"]+"' "$tmp/turn" | sort -u | head -n 1 || true)
+[ -n "$public_page" ] || fail "no archive citation carries the public Wikipedia page it copies (canonicalUrl)"
+echo "ok   the citation also names the public page: ${public_page#*:}"
 echo "KIWIX PASS"
