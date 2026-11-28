@@ -10,6 +10,7 @@ This release adds a database migration (0049, the `ip_pepper` table). The releas
 
 ### Bug Fixes
 
+* **ci:** the self-host stack and the deploy stack boot and answer a guest turn on a native arm64 runner, and the `rag` profile starts TEI's arm64 embedder ([#55](https://github.com/currentai-org/alpha/pull/55))
 * **selfhost:** a self-host whose `.env` has no `CONTRIBUTION_IP_PEPPER` gets its per-address caps: web generates a pepper once, keeps it in Postgres, shares it across web processes and logs a warning. The env var still wins, and a Vercel deployment without it refuses to start ([#54](https://github.com/currentai-org/alpha/pull/54))
 * **selfhost:** `deploy/README.md` covers what a cold walk of preview.7 had to guess: one command that fills every secret, what the limit counts and its 429 body, how a `.env` change applies, and the HTTP calls behind a guest turn, Stop and reading a conversation back. Both install commands now generate `CONTRIBUTION_IP_PEPPER` ([#53](https://github.com/currentai-org/alpha/pull/53))
 * **ci:** the README replay runs a command continued with a trailing backslash as one command ([#53](https://github.com/currentai-org/alpha/pull/53))
