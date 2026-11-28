@@ -36,7 +36,7 @@ if [ -z "$provider" ]; then
 fi
 
 case "$provider" in
-	mistral) base_url=https://api.mistral.ai/v1; models=${ALPHA_MODELS:-mistral-large-2512,mistral-small-2506} ;;
+	mistral) base_url=https://api.mistral.ai/v1; models=${ALPHA_MODELS:-mistral-large-2512,mistral-small-2603} ;;
 	publicai) base_url=https://api.publicai.co/v1; models=${ALPHA_MODELS:-swiss-ai/apertus-v1.5-70b} ;;
 	other)
 		base_url=${ALPHA_BASE_URL:-}
