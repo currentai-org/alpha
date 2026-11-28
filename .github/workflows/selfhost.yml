@@ -110,8 +110,8 @@ jobs:
       # `rag` profile's embedder and the `rerank` profile's reranker on this 2-core runner. The embedder must
       # answer embed.ts's request shape, web must re-embed its built-in catalog with it at boot, and a
       # catalog question and an uploaded document's question must each ground with the reranker's
-      # verdict in time (.github/selfhost-rag-smoke.sh). Both containers are removed after. It warns and
-      # never fails the job until one run in this repo has gone through it.
+      # verdict in time (.github/selfhost-rag-smoke.sh). Both containers are removed after. Blocking: a
+      # failure fails the job, after the cleanup.
       - name: Document RAG grounds on its own embedder, reranked in time
         if: steps.smoke.outcome == 'success'
         working-directory: selfhost
@@ -141,14 +141,14 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" != 0 ]; then
-            echo "::warning title=selfhost document RAG::the document RAG step exited $code. Read this step's log."
+            echo "::error title=selfhost document RAG::the document RAG step exited $code. Read this step's log."
             docker compose --profile rag logs --no-color --tail 40 embedder || true
             docker compose --profile local logs --no-color --no-log-prefix web 2>&1 | grep '\[rag\]\|\[rerank\]' | tail -n 30 || true
           fi
           [ -f ../env.before-rag ] && mv ../env.before-rag .env
           docker compose --profile rag --profile rerank rm -sf embedder rerank || true
           docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web || true
-          exit 0
+          exit "$code"
 
       # The daily cleanup the README describes ("Expired guest data"), on the stack the smoke left up: a guest
       # conversation and a guest file aged 40 days are deleted by the web server's own timer, with its first
