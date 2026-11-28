@@ -258,14 +258,113 @@ async function searchMediaWiki(
 		}));
 }
 
-// Wikipedia: top search hits WITH intro extracts in a single generator query.
+// Wikipedia: top search hits WITH intro extracts in a single generator query. With KIWIX_URL set, the
+// same slot answers from a Wikipedia ZIM archive on the self-hoster's own kiwix-serve instead
+// (searchKiwix), so it keeps working with no internet.
 function searchWikipedia(
 	query: string,
 	limit: number,
 	lang = "en",
 	signal?: AbortSignal
 ): Promise<SearchCandidate[]> {
+	if ((config.KIWIX_URL ?? "").trim()) return searchKiwix(query, limit, signal);
 	return searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, signal);
+}
+
+// kiwix-serve (kiwix-tools, GPL-3.0, run as its own service) serves ZIM archives, offline copies of
+// Wikipedia and other references, and full-text searches one through GET /search?books.name=<zim>
+// &pattern=<q>&format=xml. Its answer is an OpenSearch RSS feed: one <item> per article, with <title>,
+// <link> (a path on the server) and <description> (a snippet with the matched words in <b>). KIWIX_BOOK
+// names the archive (its file name without .zim); KIWIX_PUBLIC_URL is where a person's browser reaches
+// the same server, so a citation opens the archived article; it defaults to KIWIX_URL.
+/** At most this many shorter Kiwix searches follow one that matched nothing: every run of two or more words
+ *  of a ten-word question. Each is a local index lookup, a few milliseconds on kiwix-serve. */
+const KIWIX_MAX_RETRIES = 40;
+async function searchKiwix(query: string, limit: number, signal?: AbortSignal): Promise<SearchCandidate[]> {
+	const base = (config.KIWIX_URL ?? "").trim().replace(/\/+$/, "");
+	const book = (config.KIWIX_BOOK ?? "").trim();
+	if (!book) throw new Error("KIWIX_BOOK not configured");
+	const publicBase = ((config.KIWIX_PUBLIC_URL ?? "").trim() || base).replace(/\/+$/, "");
+	const startedAt = Date.now();
+	const ask = async (pattern: string): Promise<{ items: number; out: SearchCandidate[] }> => {
+		const xml = await getText(
+			`${base}/search?${new URLSearchParams({ "books.name": book, pattern, format: "xml", pageLength: String(limit) })}`,
+			signal
+		);
+		return { items: (xml.match(/<item>/g) ?? []).length, out: parseKiwixSearch(xml, publicBase) };
+	};
+	try {
+		let { items, out } = await ask(query);
+		// libzim's full-text search requires every word to match (Xapian OP_AND), so a word the archive never
+		// pairs with the rest, like "search" in "search the web: where is X", empties the answer. Then runs of
+		// consecutive words are asked instead, longest first and down to two words. A long run matches only
+		// pages that happen to mention every word, so it stops once an article's whole title is words of the
+		// question, and otherwise ranks what came back by how many title words the question shares. Neither
+		// step needs a word list for any one language.
+		let retries = 0;
+		if (out.length === 0) {
+			const norm = (w: string) => w.toLocaleLowerCase();
+			const words = query.split(/[\s\p{P}]+/u).filter(Boolean);
+			const asked = new Set(words.map(norm));
+			const titleWords = (t: string) => t.split(/[\s\p{P}]+/u).filter(Boolean).map(norm);
+			const covered = (c: SearchCandidate) => titleWords(c.title).every((w) => asked.has(w));
+			const overlap = (c: SearchCandidate) => titleWords(c.title).filter((w) => asked.has(w)).length;
+			const found = new Map<string, { c: SearchCandidate; len: number }>();
+			for (let len = words.length - 1; len >= 2 && retries < KIWIX_MAX_RETRIES; len--) {
+				const windows = Array.from({ length: words.length - len + 1 }, (_, i) => words.slice(i, i + len).join(" ")).slice(
+					0,
+					KIWIX_MAX_RETRIES - retries
+				);
+				retries += windows.length;
+				for (const a of await Promise.all(windows.map(ask))) {
+					items += a.items;
+					for (const c of a.out) if (!found.has(c.url)) found.set(c.url, { c, len });
+				}
+				if ([...found.values()].some(({ c }) => covered(c))) break;
+			}
+			out = [...found.values()]
+				.sort((x, y) => Number(covered(y.c)) - Number(covered(x.c)) || overlap(y.c) - overlap(x.c) || y.len - x.len)
+				.map(({ c }) => c);
+		}
+		out = out.slice(0, limit);
+		// Counts only, never the query text (see searchFirecrawl).
+		logger.info(
+			{ items, kept: out.length, retries, queryLength: query.length, limit, elapsedMs: Date.now() - startedAt },
+			"[search] Kiwix search answered"
+		);
+		return out;
+	} catch (err) {
+		// Length only, never the query text (see searchFirecrawl).
+		logger.warn(
+			{ ...engineErrorFields(err), queryLength: query.length, elapsedMs: Date.now() - startedAt, limit },
+			"[search] Kiwix search call failed"
+		);
+		throw err;
+	}
+}
+
+/** kiwix-serve's search feed → candidates. The snippet arrives as HTML inside <description>, so tags
+ *  are dropped, entities decoded and any angle bracket that decoding produced removed; a relative <link> is made absolute on publicBase. */
+export function parseKiwixSearch(xml: string, publicBase: string): SearchCandidate[] {
+	const text = (s: string | undefined) =>
+		decodeHTML((s ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*>/g, " "))
+			// An encoded "&lt;b&gt;" decodes into a tag again; the snippet is plain text, so no angle bracket stays.
+			.replace(/[<>]/g, "")
+			.replace(/\s+/g, " ")
+			.trim();
+	const seen = new Set<string>();
+	const out: SearchCandidate[] = [];
+	for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+		const title = text(/<title>([\s\S]*?)<\/title>/.exec(item)?.[1]);
+		const link = text(/<link>([\s\S]*?)<\/link>/.exec(item)?.[1]);
+		if (!title || !link) continue;
+		const url = /^https?:\/\//.test(link) ? link : `${publicBase}${link.startsWith("/") ? "" : "/"}${link}`;
+		if (seen.has(url)) continue;
+		seen.add(url);
+		const snippet = text(/<description>([\s\S]*?)<\/description>/.exec(item)?.[1]).replace(/\s*\.\.\.$/, "");
+		out.push({ title, url, snippet: snippet.slice(0, 480), engine: "Wikipedia" as const });
+	}
+	return out;
 }
 
 // Wikinews: the MOST-open news source we have — article TEXT itself is CC-BY 2.5

@@ -292,6 +292,12 @@ type ExtraConfigKeys =
 	| "FIRECRAWL_BASE_URL"
 	// A self-hoster's SearXNG (JSON API), searched in Firecrawl's place when FIRECRAWL_API_KEY is unset.
 	| "SEARXNG_URL"
+	// A self-hoster's kiwix-serve and the Wikipedia ZIM archive on it (file name without .zim): with both
+	// set, Wikipedia search answers from the archive, offline. KIWIX_PUBLIC_URL is where a browser reaches
+	// the same server, for citation links; unset, citations link to KIWIX_URL.
+	| "KIWIX_URL"
+	| "KIWIX_BOOK"
+	| "KIWIX_PUBLIC_URL"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.
 	| "READ_ALOUD_BASE_URL"
 	// Optional bearer for READ_ALOUD_BASE_URL; unset sends no Authorization header.

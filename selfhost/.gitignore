@@ -2,3 +2,4 @@
 backups/
 # The operator model list (ALPHA_MODELS_FILE). models.example.json is the committed template.
 config/models.json
+zim/

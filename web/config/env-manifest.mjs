@@ -533,6 +533,15 @@ export const ENV_MANIFEST = {
 	SEARXNG_URL: {
 		desc: "Base URL of a SearXNG instance with the json format enabled (selfhost/compose.yaml's searxng profile is one). Searched for the open web in Firecrawl's place, and only while FIRECRAWL_API_KEY is unset. Unset, nothing changes.",
 	},
+	KIWIX_URL: {
+		desc: "Base URL of a kiwix-serve (selfhost/compose.yaml's kiwix profile is one). With KIWIX_BOOK set, Wikipedia search answers from that ZIM archive instead of wikipedia.org, so it works offline. Unset, nothing changes.",
+	},
+	KIWIX_BOOK: {
+		desc: "The Wikipedia ZIM archive on KIWIX_URL that search reads, named by its file name without .zim, for example wikipedia_en_top_mini.",
+	},
+	KIWIX_PUBLIC_URL: {
+		desc: "Where a person's browser reaches the same kiwix-serve, so a citation opens the archived article. Unset, citations link to KIWIX_URL.",
+	},
 	READ_ALOUD_BASE_URL: {
 		desc: "Base URL of an OpenAI-compatible speech API for read-aloud, ending in /v1; Alpha posts to <base>/audio/speech. Unset, the Hugging Face router route, which uses HF_TOKEN. With this set, read-aloud needs no Hugging Face credential.",
 	},
