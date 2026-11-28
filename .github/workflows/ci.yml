@@ -177,6 +177,8 @@ jobs:
         run: .github/deploy-compose-image.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
+      - name: a snapshot that cannot be made stops the deploy before it migrates
+        run: .github/scripts/neon-snapshot.test.sh
       - name: actionlint
         run: |
           tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
