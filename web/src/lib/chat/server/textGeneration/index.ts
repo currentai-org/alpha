@@ -5,7 +5,7 @@ import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
 import { detectContentFreeChallenge, buildRecomputeMessages } from '../challengeGuard';
 
-import { cannedTitleForConversation, generateTitleForConversation } from './title';
+import { cannedTitleForConversation, generateTitleForConversation, titleUntilStopped } from './title';
 import { historyForModel } from './stripDeclinedTurns';
 import { injectArtifactsPrompt } from './artifacts';
 import { injectSearchGroundingPrompt } from './searchGrounding';
@@ -338,7 +338,11 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 						ctx.abortController.signal,
 						10_000
 					)
-				: generateTitleForConversation(ctx.conv, ctx.locals, ctx.supportVerdict);
+				: titleUntilStopped(
+						generateTitleForConversation(ctx.conv, ctx.locals, ctx.supportVerdict),
+						ctx.abortController.signal,
+						ctx.conv
+					);
 	const textGen = textGenerationWithoutTitle(ctx, done);
 	const keepAliveGen = keepAlive(done.signal);
 

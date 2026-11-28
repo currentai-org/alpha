@@ -1,0 +1,14 @@
+# Load runs only: web runs this checkout's web/Dockerfile build instead of the image deploy/compose.yaml
+# names, so a pull request's own code is what a check sees. up.sh adds it when BUILD_WEB is set. The build
+# is the one selfhost/compose.yaml makes (APP_SURFACE=chat). The two-web migrate service keeps the
+# published image; each web process applies any newer migrations itself as it starts.
+x-source-image: &source-image
+  image: alpha-load-web
+  pull_policy: build
+  build:
+    context: ..
+    dockerfile: web/Dockerfile
+    args:
+      APP_SURFACE: chat
+services:
+  web: *source-image

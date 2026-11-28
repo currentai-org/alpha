@@ -202,8 +202,8 @@ jobs:
 
   two-web:
     # deploy/compose.two-web.yaml: two web processes behind a proxy. First the checks that they act as one
-    # app (two-web-check.sh: both reached, a session across both, the per-session limit, Stop from the other
-    # process), then the capacity climb on them, to compare with the capacity job's one process. Only by its
+    # app (two-web-check.sh: both reached, a session across both, the per-session limit, Stop through either
+    # process ending the stream within 2 s), then the capacity climb on them, to compare with the capacity job's one process. Only by its
     # own label, never with workflow_dispatch: one heavy job at a time.
     name: Two web processes act as one and how far they climb
     if: github.event.label.name == 'load-two-web' && github.actor != 'dependabot[bot]'
@@ -216,6 +216,8 @@ jobs:
       cancel-in-progress: false
     env:
       TWO_WEB: "1"
+      # The pull request's own build (deploy/loadtest/source-image.compose.yaml), so the checks judge its code.
+      BUILD_WEB: "1"
       # The limit two-web-check.sh checks across processes. USAGE_LIMITS, because images up to
       # 0.3.0-preview.4 ignore RATE_LIMIT and this job may run one of them.
       USAGE_LIMITS: '{"messagesPerMinute":20}'

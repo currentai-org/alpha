@@ -9,9 +9,10 @@
 # 3. limit:   the per-session limit refuses the turn past RATE_LIMIT in a minute while turns alternate
 #             processes. The job sets 20 (USAGE_LIMITS). A limit kept in one process's memory would let
 #             about 40 through.
-# 4. stop:    Stop sent to the process that is not streaming cuts a long answer short: its final event says
-#             interrupted and holds less than the whole answer. Stop markers live in Postgres, and the
-#             streaming process polls them once a second. How long the stream took to end is reported.
+# 4. stop:    Stop cuts a long answer short and the stream ends within STOP_WITHIN seconds (default 2), once
+#             sent to the process that is not streaming (stop-other) and once to the streaming one
+#             (stop-same): the final event says interrupted and holds less than the whole answer. Stop
+#             markers live in Postgres, and the streaming process polls them once a second.
 #
 # Writes loadtest-out/two-web/checks.json and a table to the step summary. Exits 1 when a check fails.
 set -uo pipefail
@@ -89,37 +90,50 @@ DISTINCT=$(printf '%s\n' "${BEFORE[@]}" | sort -u | grep -c .)
 result limit "$([ "$FIRST429" = "$((LIMIT + 1))" ] && [ "$DISTINCT" -ge 2 ] && [ "$SECS" -lt 60 ] && echo true || echo false)" \
 	"first 429 at turn ${FIRST429:-none} of a limit of $LIMIT, in ${SECS}s; the turns before it went to $DISTINCT processes; statuses:$STATUSES"
 
-# 4. stop: a long answer (deploy/loadtest/long-model, about 40 s at 20 tokens a second).
+# 4. stop: a long answer (deploy/loadtest/long-model, about 40 s at 20 tokens a second), stopped once
+# through the other process and once through the streaming one. The long model answers every request,
+# the conversation's title included, so a stream that waits for its title after Stop shows here.
 (cd deploy && AIMOCK_FIXTURES="$LONG_FIXTURES" docker compose up -d --wait --wait-timeout 120 aimock) >/dev/null
-JAR="$TMP/stop.jar"
-ID=$(create "$JAR")
-DATA=$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" '{inputs: "Tell me a long story", id: $id, is_retry: false, webSearchMode: "off"}')
-START=$(date +%s.%N)
-curl -sS -N -c "$JAR" -b "$JAR" -H "origin: $BASE" -D "$TMP/stream.h" -o "$TMP/stream.b" --max-time 120 \
-	--form-string "data=$DATA" "$BASE/conversation/$ID" &
-STREAM=$!
-sleep 5
-STREAM_BY=$(served "$TMP/stream.h")
-# A Stop that reached the streaming process would end it through that process's own memory and prove
-# nothing. So health checks run until one lands on the streaming process; the proxy's next turn, the Stop,
-# then goes to the other.
-for _ in 1 2 3 4; do
-	curl -sS -o /dev/null -D "$TMP/nudge.h" "$BASE/healthcheck"
-	[ "$(served "$TMP/nudge.h")" = "$STREAM_BY" ] && break
-done
-STOP_STATUS=$(curl -sS -o "$TMP/stop.b" -c "$JAR" -b "$JAR" -H "origin: $BASE" -H 'content-type: application/json' \
-	-d '{}' -D "$TMP/stop.h" -w '%{http_code}' "$BASE/conversation/$ID/stop-generating")
-STOP_BY=$(served "$TMP/stop.h")
-STOPPED=$(date +%s.%N)
-wait "$STREAM"
-ENDED=$(date +%s.%N)
-AFTER=$(awk -v a="$STOPPED" -v b="$ENDED" 'BEGIN { printf "%.1f", b - a }')
-TOTAL=$(awk -v a="$START" -v b="$ENDED" 'BEGIN { printf "%.1f", b - a }')
 FULL_LEN=$(jq -r '.fixtures[0].response.content | length' "$LONG_FIXTURES/fixtures.json")
-# The answer's final event says whether it was cut and carries the text that was kept.
-read -r GOT_LEN INTERRUPTED < <(jq -rR 'fromjson? | select(.type == "finalAnswer") | "\(.text | length) \(.interrupted // false)"' "$TMP/stream.b" | tail -n 1)
-result stop "$([ -n "$STREAM_BY" ] && [ "$STOP_BY" != "$STREAM_BY" ] && [ "$STOP_STATUS" = 200 ] && [ "${INTERRUPTED:-}" = true ] && [ "${GOT_LEN:-$FULL_LEN}" -lt "$FULL_LEN" ] && echo true || echo false)" \
-	"streamed by $STREAM_BY, Stop answered HTTP $STOP_STATUS by $STOP_BY; the final answer says interrupted=${INTERRUPTED:-none} with ${GOT_LEN:-no} of $FULL_LEN characters; the stream ended ${AFTER}s after Stop, ${TOTAL}s after it began"
+STOP_WITHIN="${STOP_WITHIN:-2}"
+# stop_check <other|same>: one long answer in a new conversation, stopped 5 s in through that process.
+stop_check() {
+	local jar="$TMP/stop-$1.jar" id data start stream stream_by stop_status stop_by stopped ended after total got_len interrupted aimed
+	id=$(create "$jar")
+	data=$(jq -nc --arg id "$(cat /proc/sys/kernel/random/uuid)" '{inputs: "Tell me a long story", id: $id, is_retry: false, webSearchMode: "off"}')
+	start=$(date +%s.%N)
+	curl -sS -N -c "$jar" -b "$jar" -H "origin: $BASE" -D "$TMP/stream-$1.h" -o "$TMP/stream-$1.b" --max-time 120 \
+		--form-string "data=$data" "$BASE/conversation/$id" &
+	stream=$!
+	sleep 5
+	stream_by=$(served "$TMP/stream-$1.h")
+	# The proxy alternates processes, so health checks run until one lands on the process before the one
+	# the Stop should reach. A Stop on the other process ends the stream through the Postgres marker; one
+	# on the streaming process ends it through that process's own memory.
+	for _ in 1 2 3 4; do
+		curl -sS -o /dev/null -D "$TMP/nudge.h" "$BASE/healthcheck"
+		aimed=$(served "$TMP/nudge.h")
+		if [ "$1" = other ]; then [ "$aimed" = "$stream_by" ] && break; else [ "$aimed" != "$stream_by" ] && break; fi
+	done
+	stop_status=$(curl -sS -o "$TMP/stop-$1.b" -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+		-d '{}' -D "$TMP/stop-$1.h" -w '%{http_code}' "$BASE/conversation/$id/stop-generating")
+	stop_by=$(served "$TMP/stop-$1.h")
+	stopped=$(date +%s.%N)
+	wait "$stream"
+	ended=$(date +%s.%N)
+	after=$(awk -v a="$stopped" -v b="$ended" 'BEGIN { printf "%.1f", b - a }')
+	total=$(awk -v a="$start" -v b="$ended" 'BEGIN { printf "%.1f", b - a }')
+	# The answer's final event says whether it was cut and carries the text that was kept.
+	read -r got_len interrupted < <(jq -rR 'fromjson? | select(.type == "finalAnswer") | "\(.text | length) \(.interrupted // false)"' "$TMP/stream-$1.b" | tail -n 1)
+	local where_ok=false
+	if [ -n "$stream_by" ] && [ -n "$stop_by" ]; then
+		if [ "$1" = other ]; then [ "$stop_by" != "$stream_by" ] && where_ok=true; else [ "$stop_by" = "$stream_by" ] && where_ok=true; fi
+	fi
+	result "stop-$1" "$([ "$where_ok" = true ] && [ "$stop_status" = 200 ] && [ "${interrupted:-}" = true ] && [ "${got_len:-$FULL_LEN}" -lt "$FULL_LEN" ] && awk -v a="$after" -v m="$STOP_WITHIN" 'BEGIN { exit !(a <= m) }' && echo true || echo false)" \
+		"streamed by $stream_by, Stop answered HTTP $stop_status by $stop_by ($1 process); the final answer says interrupted=${interrupted:-none} with ${got_len:-no} of $FULL_LEN characters; the stream ended ${after}s after Stop (limit ${STOP_WITHIN}s), ${total}s after it began"
+}
+stop_check other
+stop_check same
 (cd deploy && AIMOCK_FIXTURES='' docker compose up -d --wait --wait-timeout 120 aimock) >/dev/null
 
 jq -s '.' "$RESULTS" > "$OUT/checks.json"

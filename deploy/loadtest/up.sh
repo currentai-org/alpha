@@ -14,7 +14,8 @@ if [ ! -f .env ]; then
 	} > .env
 fi
 # TWO_WEB=1 adds compose.two-web.yaml: two web processes behind a proxy on the same port.
-export COMPOSE_FILE="compose.yaml${TWO_WEB:+:compose.two-web.yaml}:$PWD/loadtest/aimock.compose.yaml"
+# BUILD_WEB=1 adds source-image.compose.yaml: web runs this checkout's build, not the published image.
+export COMPOSE_FILE="compose.yaml${TWO_WEB:+:compose.two-web.yaml}:$PWD/loadtest/aimock.compose.yaml${BUILD_WEB:+:$PWD/loadtest/source-image.compose.yaml}"
 echo "COMPOSE_FILE=$COMPOSE_FILE" >> "${GITHUB_ENV:-/dev/null}"
 docker compose up -d --wait --wait-timeout 600
 for _ in $(seq 1 60); do

@@ -322,3 +322,53 @@ async function generateTitle(
 			return classifyTitle(prompt, null);
 		});
 }
+
+/** How long a stopped turn still waits for its title before it takes the prompt's first words. */
+export const TITLE_GRACE_AFTER_STOP_MS = 500;
+
+/** Passes `title` through until the turn is stopped, then waits `graceMs` more for it. A title still
+ *  pending then is dropped for the prompt's first five words, so the stream ends with the answer.
+ *  textGeneration merges this generator with the answer's, and the stream ends only when both end:
+ *  the titling call carries no abort signal, so on a slow task model (a self-hosted one, or the load
+ *  check's 40 s mock) Stop used to hold the stream open until the title came back. */
+export async function* titleUntilStopped(
+	title: AsyncGenerator<MessageUpdate, undefined, undefined>,
+	stopped: AbortSignal,
+	conv: Conversation,
+	graceMs = TITLE_GRACE_AFTER_STOP_MS
+): AsyncGenerator<MessageUpdate, undefined, undefined> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const graceOver = new Promise<"stopped">((resolve) => {
+		const start = () => {
+			timer = setTimeout(() => resolve("stopped"), graceMs);
+		};
+		if (stopped.aborted) start();
+		else stopped.addEventListener("abort", start, { once: true });
+	});
+	let titled = false;
+	try {
+		for (;;) {
+			const next = title.next();
+			const step = await Promise.race([next, graceOver]);
+			if (step === "stopped") {
+				// The call keeps running with nobody to read it; swallow what it ends with.
+				next.catch(() => undefined);
+				if (titled) return;
+				const userMessage = firstAnsweredUserMessage(conv.messages);
+				if (conv.title === "New Chat" && userMessage) {
+					yield {
+						type: MessageUpdateType.Title,
+						title: firstFiveWords(userMessage.content),
+						source: "generation-failed",
+					};
+				}
+				return;
+			}
+			if (step.done) return;
+			if (step.value.type === MessageUpdateType.Title) titled = true;
+			yield step.value;
+		}
+	} finally {
+		clearTimeout(timer);
+	}
+}
