@@ -80,21 +80,27 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		expect(urls.some((u) => u.includes("kiwix"))).toBe(false);
 	});
 
-	it("when the whole question matches nothing, searchKiwix retries the longest runs of its words and cites what they find", async () => {
+	it("when the whole question matches nothing, searchKiwix asks shorter runs of its words and cites the article whose title the question names", async () => {
 		configValues.KIWIX_URL = "http://kiwix:8080";
 		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
-		// Like libzim: every word must match, and only "where is the Eiffel Tower" or shorter does.
+		// Like libzim: every word must match. A long run with "web" in it matches only a page that mentions
+		// every word in passing; the article itself answers only the shorter runs.
+		const feed = (title: string, path: string) =>
+			`<rss><channel><item><title>${title}</title><link>/content/wikipedia_en_top_mini/A/${path}</link><description>text</description></item></channel></rss>`;
 		const fetchMock = vi.fn(async (input: unknown) => {
 			const u = new URL(String(input));
-			const hit = u.host === "kiwix:8080" && !/search|web/i.test(u.searchParams.get("pattern") ?? "") && /eiffel/i.test(u.searchParams.get("pattern") ?? "");
-			const text = hit ? KIWIX_FEED : u.host === "kiwix:8080" ? "<rss><channel></channel></rss>" : "{}";
+			const p = (u.searchParams.get("pattern") ?? "").toLowerCase();
+			let text = u.host === "kiwix:8080" ? "<rss><channel></channel></rss>" : "{}";
+			if (u.host === "kiwix:8080" && !p.includes("search") && p.includes("eiffel"))
+				text = p.includes("web") ? feed("List of tallest structures in Paris", "Tall") : feed("Eiffel Tower", "Eiffel_Tower");
 			return { ok: true, status: 200, json: async () => ({}), text: async () => text } as unknown as Response;
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		const res = await openSearch("Search the web: where is the Eiffel Tower?", { perEngineTimeoutMs: 2000 });
 		const asked = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0]))).filter((u) => u.host === "kiwix:8080");
 		expect(asked.length).toBeGreaterThan(1);
-		expect(asked.length).toBeLessThanOrEqual(13);
-		expect(res.sources.map((s) => s.url)).toContain("http://kiwix:8080/content/wikipedia_en_top_mini/A/Eiffel_Tower");
+		expect(asked.length).toBeLessThanOrEqual(41);
+		const fromKiwix = res.sources.filter((s) => s.url.includes("/content/wikipedia_en_top_mini/"));
+		expect(fromKiwix[0]?.url).toBe("http://kiwix:8080/content/wikipedia_en_top_mini/A/Eiffel_Tower");
 	});
 });

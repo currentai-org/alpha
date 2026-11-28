@@ -277,8 +277,9 @@ function searchWikipedia(
 // <link> (a path on the server) and <description> (a snippet with the matched words in <b>). KIWIX_BOOK
 // names the archive (its file name without .zim); KIWIX_PUBLIC_URL is where a person's browser reaches
 // the same server, so a citation opens the archived article; it defaults to KIWIX_URL.
-/** At most this many shorter Kiwix searches follow one that matched nothing. */
-const KIWIX_MAX_RETRIES = 12;
+/** At most this many shorter Kiwix searches follow one that matched nothing: every run of two or more words
+ *  of a ten-word question. Each is a local index lookup, a few milliseconds on kiwix-serve. */
+const KIWIX_MAX_RETRIES = 40;
 async function searchKiwix(query: string, limit: number, signal?: AbortSignal): Promise<SearchCandidate[]> {
 	const base = (config.KIWIX_URL ?? "").trim().replace(/\/+$/, "");
 	const book = (config.KIWIX_BOOK ?? "").trim();
@@ -295,21 +296,35 @@ async function searchKiwix(query: string, limit: number, signal?: AbortSignal): 
 	try {
 		let { items, out } = await ask(query);
 		// libzim's full-text search requires every word to match (Xapian OP_AND), so a word the archive never
-		// pairs with the rest, like "search" in "search the web: where is X", empties the answer. Then the
-		// longest runs of consecutive words are asked instead, longest first, which keeps the entity without
-		// a word list for any one language.
+		// pairs with the rest, like "search" in "search the web: where is X", empties the answer. Then runs of
+		// consecutive words are asked instead, longest first and down to two words. A long run matches only
+		// pages that happen to mention every word, so it stops once an article's whole title is words of the
+		// question, and otherwise ranks what came back by how many title words the question shares. Neither
+		// step needs a word list for any one language.
 		let retries = 0;
-		const words = query.split(/[\s\p{P}]+/u).filter(Boolean);
-		for (let len = words.length - 1; out.length === 0 && len >= 2 && retries < KIWIX_MAX_RETRIES; len--) {
-			const windows = Array.from({ length: words.length - len + 1 }, (_, i) => words.slice(i, i + len).join(" ")).slice(
-				0,
-				KIWIX_MAX_RETRIES - retries
-			);
-			retries += windows.length;
-			const answers = await Promise.all(windows.map(ask));
-			items = answers.reduce((n, a) => n + a.items, 0);
-			const seen = new Set<string>();
-			out = answers.flatMap((a) => a.out).filter((c) => !seen.has(c.url) && seen.add(c.url));
+		if (out.length === 0) {
+			const norm = (w: string) => w.toLocaleLowerCase();
+			const words = query.split(/[\s\p{P}]+/u).filter(Boolean);
+			const asked = new Set(words.map(norm));
+			const titleWords = (t: string) => t.split(/[\s\p{P}]+/u).filter(Boolean).map(norm);
+			const covered = (c: SearchCandidate) => titleWords(c.title).every((w) => asked.has(w));
+			const overlap = (c: SearchCandidate) => titleWords(c.title).filter((w) => asked.has(w)).length;
+			const found = new Map<string, { c: SearchCandidate; len: number }>();
+			for (let len = words.length - 1; len >= 2 && retries < KIWIX_MAX_RETRIES; len--) {
+				const windows = Array.from({ length: words.length - len + 1 }, (_, i) => words.slice(i, i + len).join(" ")).slice(
+					0,
+					KIWIX_MAX_RETRIES - retries
+				);
+				retries += windows.length;
+				for (const a of await Promise.all(windows.map(ask))) {
+					items += a.items;
+					for (const c of a.out) if (!found.has(c.url)) found.set(c.url, { c, len });
+				}
+				if ([...found.values()].some(({ c }) => covered(c))) break;
+			}
+			out = [...found.values()]
+				.sort((x, y) => Number(covered(y.c)) - Number(covered(x.c)) || overlap(y.c) - overlap(x.c) || y.len - x.len)
+				.map(({ c }) => c);
 		}
 		out = out.slice(0, limit);
 		// Counts only, never the query text (see searchFirecrawl).
