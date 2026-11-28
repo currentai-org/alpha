@@ -224,11 +224,11 @@ const PLAIN: HarnessProfile = Object.freeze({});
  * MODEL_ALLOWLIST may offer) plus the side-call models whose words reach the visitor. The evidence for each field is with the field's ticket.
  */
 /** A model on the self-host's bundled CPU llama.cpp: its default alias's row, and LOCAL_MODEL_ALIAS's. */
-const LOCAL_CPU: HarnessProfile = Object.freeze({
+const LOCAL_CPU: HarnessProfile = {
 	tricks: ["preTurnRetrieval", "groundedDecoding"],
 	compactFence: true,
 	hedges: false,
-});
+};
 
 const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// Context for the three Mistral rows: Mistral `GET /v1/models` `max_context_length`, 262144 for
