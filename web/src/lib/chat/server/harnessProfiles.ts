@@ -7,11 +7,14 @@
 // Lookup is exact: the wire id, lower-cased, with any `:provider` suffix stripped. No prefix, regex or
 // alias, so a `-thinking` build or a new size gets its own row rather than inheriting a sibling's
 // (aider and LiteLLM both fall back by substring; that is the failure this shape rules out). A model
-// with no row gets the plain harness and one logged error, never another model's profile.
+// with no row gets the plain harness and one logged error, never another model's profile. The one
+// named exception: the id a self-host's bundled llama.cpp serves, which the operator declares in
+// LOCAL_MODEL_ALIAS (selfhost/compose.yaml), gets the CPU row below whatever model it is.
 //
 // holds the survey behind this shape and the measurement behind each extra.
 
 import { isLocalModelId } from "../identity";
+import { config } from "./config";
 import { logger } from "./logger";
 import { splitWireId } from "./modelProfiles";
 import type { DigestRule } from "./textGeneration/answerClauses";
@@ -122,6 +125,12 @@ type HarnessProfile = Readonly<{
 	 */
 	silentGiveUpMs?: number;
 	/**
+	 * false: no second attempt at a slow first chunk (endpoints/failover.ts `firstChunkTimings`). On one
+	 * CPU llama.cpp a second attempt reads the same prompt again on the same cores, which makes both
+	 * slower. Absent means the default 8s hedge.
+	 */
+	hedges?: false;
+	/**
 	 * How long Auto waits for this model's first chunk before asking its next choice (
 	 *). Absent means `AUTO_REPICK_GIVE_UP_MS` (20s). Only a model whose healthy first token is
 	 * measured past that gets one, and it stays under the watchdog so the browser still gets to ask again.
@@ -214,6 +223,13 @@ const PLAIN: HarnessProfile = Object.freeze({});
  * One row per model the catalog can serve (every model with a qualification record, which is what
  * MODEL_ALLOWLIST may offer) plus the side-call models whose words reach the visitor. The evidence for each field is with the field's ticket.
  */
+/** A model on the self-host's bundled CPU llama.cpp: its default alias's row, and LOCAL_MODEL_ALIAS's. */
+const LOCAL_CPU: HarnessProfile = Object.freeze({
+	tricks: ["preTurnRetrieval", "groundedDecoding"],
+	compactFence: true,
+	hedges: false,
+});
+
 const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// Context for the three Mistral rows: Mistral `GET /v1/models` `max_context_length`, 262144 for
 	// each; published, not probed at length.
@@ -304,17 +320,30 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 		// guide as an outline.
 		digestOmit: ["short"],
 	},
-	// The model selfhost/compose.yaml's local profile serves, under its default alias. A CPU reads the
+	// The model selfhost/compose.yaml's local profile serves, under its default alias (and, through
+	// LOCAL_MODEL_ALIAS, under any other: localCpuRow). A CPU reads the
 	// ~4.7k-token first prompt at 70 tokens a second (67.6 s on a 4-vCPU runner), so it takes the short
 	// prompt in place of the persona. Pre-turn retrieval stays: llama.cpp lists no providers, so this
 	// model reads as tool-less and a row that names no trick would get every trick back (harness.ts).
-	// A different LOCAL_MODEL_ALIAS needs its own row.
+	// hedges: false: a second attempt doubled the prefill on 2 CPUs; the first 1.5B turn ran past 155s.
 	// compactFence and groundedDecoding: replaying one walk turn, the full guard answered 2 of 6
 	// with a fresh fence; the short guard at llama's default temperature answered 8 of 10
 	// with a fresh fence, and at temperature 0 under QUESTION_ + 4 digits, 10 of 10. The
 	// misses repeated the question.
-	"qwen2.5-0.5b-instruct": { tricks: ["preTurnRetrieval", "groundedDecoding"], compactFence: true },
+	"qwen2.5-0.5b-instruct": LOCAL_CPU,
 };
+
+/** The row for the id the bundled llama.cpp serves (LOCAL_MODEL_ALIAS), or undefined for any other id. */
+function localCpuRow(key: string): HarnessProfile | undefined {
+	const alias = Reflect.get(config, "LOCAL_MODEL_ALIAS");
+	if (typeof alias !== "string" || !alias.trim()) return undefined;
+	return harnessProfileKey(alias) === key ? LOCAL_CPU : undefined;
+}
+
+/** This id's row: its own, else the CPU row when the bundled llama.cpp serves it. */
+function rowFor(key: string): HarnessProfile | undefined {
+	return Object.hasOwn(HARNESS_PROFILES, key) ? HARNESS_PROFILES[key] : localCpuRow(key);
+}
 
 const reportedUnlisted = new Set<string>();
 
@@ -340,7 +369,7 @@ const rowNeverExpected = (modelId: string) => isLocalModelId(modelId) || modelId
 function harnessProfileFor(modelId: string | undefined, { requested = true } = {}): HarnessProfile {
 	if (!modelId) return PLAIN;
 	const key = harnessProfileKey(modelId);
-	const row = HARNESS_PROFILES[key];
+	const row = rowFor(key);
 	if (row) return row;
 	if (requested && !reportedUnlisted.has(key)) {
 		reportedUnlisted.add(key);
@@ -432,6 +461,11 @@ export function firstChunkMsFor(modelId: string | undefined): number | null {
 	return harnessProfileFor(modelId, { requested: false }).firstChunkMs ?? null;
 }
 
+/** Whether a slow first chunk from this model starts a second attempt. Quiet on a miss. */
+export function hedgesFor(modelId: string | undefined): boolean {
+	return harnessProfileFor(modelId, { requested: false }).hedges !== false;
+}
+
 /** This model's last-lane give-up, or null to leave a silent turn to the watchdog. */
 export function silentGiveUpMsFor(modelId: string | undefined): number | null {
 	return harnessProfileFor(modelId, { requested: false }).silentGiveUpMs ?? null;
@@ -459,7 +493,7 @@ export function asksCalculateCounts(modelId: string | undefined): boolean {
 export function tricksFor(modelId: string | undefined): ReadonlySet<HarnessTrick> {
 	const key = modelId ? harnessProfileKey(modelId) : "";
 	const row = harnessProfileFor(modelId);
-	return new Set(key in HARNESS_PROFILES ? (row.tricks ?? []) : ALL_TRICKS);
+	return new Set(key && rowFor(key) ? (row.tricks ?? []) : ALL_TRICKS);
 }
 
 /** The answer-settings digest rules this model's row leaves out. Empty for every other row. */

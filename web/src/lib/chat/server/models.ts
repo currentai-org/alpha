@@ -25,7 +25,7 @@ import {
 	laneModelIds,
 } from "./endpoints/failover";
 import { ensureFlagsPolled } from "$lib/chat/server/flags";
-import { firstChunkMsFor, silentGiveUpMsFor } from "$lib/chat/server/harnessProfiles";
+import { firstChunkMsFor, hedgesFor, silentGiveUpMsFor } from "$lib/chat/server/harnessProfiles";
 import type { Endpoint } from "./endpoints/types";
 
 import JSON5 from "json5";
@@ -346,6 +346,7 @@ export const addEndpoint = (m: Awaited<ReturnType<typeof processModel>>) => ({
 		return withFailover(lanes, {
 			...firstChunkTimings(firstChunkMsFor(m.id), {
 				giveUpMs: shorterGiveUp(silentGiveUpMsFor(m.id), giveUpMs ?? null),
+				hedge: hedgesFor(m.id),
 			}),
 			laneModels: laneModelIds(m.id, m.endpoints),
 			...(recordBusy ? { busyKey: m.id } : {}),

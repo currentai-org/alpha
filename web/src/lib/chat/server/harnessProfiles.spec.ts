@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 const error = vi.fn();
 const warn = vi.fn();
 vi.mock("./logger", () => ({ logger: { error: (...a: unknown[]) => error(...a), info: vi.fn(), warn: (...a: unknown[]) => warn(...a), debug: vi.fn() } }));
+const cfg = vi.hoisted(() => ({}) as Record<string, unknown>);
+vi.mock("./config", () => ({ config: cfg }));
 
-const { contextTokensFor, firstChunkMsFor, generationTimeoutMsFor, silentGiveUpMsFor, flattensRolesUnprobed, opensReasoningUntagged, replyLanguageRuleFits, restatesRuleAfterFence, takesStrictLane } =
+const { contextTokensFor, firstChunkMsFor, hedgesFor, tricksFor, takesCompactFence, generationTimeoutMsFor, silentGiveUpMsFor, flattensRolesUnprobed, opensReasoningUntagged, replyLanguageRuleFits, restatesRuleAfterFence, takesStrictLane } =
 	await import("./harnessProfiles");
 const qualification = (await import("./data/model-qualification.json")).default as { checks: Record<string, unknown> };
 const { hfPinnedProvider } = await import("./endpoints/openai/providerPin");
@@ -197,5 +199,48 @@ describe("autoRepickGiveUpFor — Auto waits as long as each model's healthy fir
 		const { autoRepickGiveUpFor } = await import("./autoRepickGate");
 		for (const id of ["BSC-LT/ALIA-40b-instruct", "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B", "aisingapore/Gemma-SEA-LION-v4-27B-IT"])
 			expect(autoRepickGiveUpFor(id), id).toBeLessThan(generationTimeoutMsFor(id) ?? 45_000);
+	});
+});
+
+describe("the model a self-host's bundled llama.cpp serves gets the CPU row whatever its id", () => {
+	const ALIAS = "qwen2.5-1.5b-instruct";
+	const cpuTricks = () => [...tricksFor("qwen2.5-0.5b-instruct")].sort();
+
+	it("gives the LOCAL_MODEL_ALIAS id the default local model's short prompt and never a second attempt", () => {
+		cfg.LOCAL_MODEL_ALIAS = ALIAS;
+		try {
+			expect([...tricksFor(ALIAS)].sort()).toEqual(cpuTricks());
+			expect(tricksFor(ALIAS).has("fewShotPersona")).toBe(false);
+			expect(takesCompactFence(ALIAS)).toBe(true);
+			expect(hedgesFor(ALIAS)).toBe(false);
+		} finally {
+			delete cfg.LOCAL_MODEL_ALIAS;
+		}
+	});
+
+	it("matches the alias as every row does: lower-cased, with a :provider suffix ignored", () => {
+		cfg.LOCAL_MODEL_ALIAS = "Qwen2.5-1.5B-Instruct";
+		try {
+			expect(hedgesFor(`${ALIAS}:local`)).toBe(false);
+		} finally {
+			delete cfg.LOCAL_MODEL_ALIAS;
+		}
+	});
+
+	it("leaves an unlisted id the full harness and the hedge when LOCAL_MODEL_ALIAS names another model or is unset", () => {
+		expect(tricksFor(ALIAS).has("fewShotPersona")).toBe(true);
+		expect(hedgesFor(ALIAS)).toBe(true);
+		cfg.LOCAL_MODEL_ALIAS = "qwen2.5-3b-instruct";
+		try {
+			expect(tricksFor(ALIAS).has("fewShotPersona")).toBe(true);
+			expect(hedgesFor(ALIAS)).toBe(true);
+		} finally {
+			delete cfg.LOCAL_MODEL_ALIAS;
+		}
+	});
+
+	it("keeps the default alias on the CPU row with no LOCAL_MODEL_ALIAS set, and a hosted model hedging", () => {
+		expect(hedgesFor("qwen2.5-0.5b-instruct")).toBe(false);
+		expect(hedgesFor("mistral-large-2512")).toBe(true);
 	});
 });
