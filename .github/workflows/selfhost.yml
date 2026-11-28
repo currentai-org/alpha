@@ -257,11 +257,9 @@ jobs:
     # The same smoke on a native arm64 runner (an Apple Silicon laptop or an ARM server): the stack builds
     # and boots with the local profile and answers a guest turn. Then the rag profile's embedder starts from
     # TEI's separate arm64 image, which EMBEDDER_IMAGE names (README "Document RAG"), and embeds one input.
-    # Report only until one run in this repo has gone through it.
     name: self-host stack boots and answers on arm64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
-    continue-on-error: true
     permissions:
       contents: read
     env:
@@ -690,11 +688,9 @@ jobs:
   deploy-compose-arm64:
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
     # the published app image included, and the guest turn must come back as the mock's answer.
-    # Report only until one run in this repo has gone through it.
     name: deploy compose stack answers a guest turn on arm64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
-    continue-on-error: true
     permissions:
       contents: read
     env:
