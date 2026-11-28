@@ -65,6 +65,7 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 	it("with KIWIX_URL and KIWIX_BOOK set, openSearch asks kiwix-serve for that archive and never wikipedia.org", async () => {
 		configValues.KIWIX_URL = "http://kiwix:8080/";
 		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+		configValues.KIWIX_MODE = "only";
 		configValues.KIWIX_PUBLIC_URL = "http://localhost:8081";
 		const fetchMock = stubFetch();
 		vi.stubGlobal("fetch", fetchMock);
@@ -91,6 +92,7 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 	it("when the whole question matches nothing, searchKiwix asks shorter runs of its words and cites the article whose title the question names", async () => {
 		configValues.KIWIX_URL = "http://kiwix:8080";
 		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+		configValues.KIWIX_MODE = "only";
 		// Like libzim: every word must match. A long run with "web" in it matches only a page that mentions
 		// every word in passing; the article itself answers only the shorter runs.
 		const feed = (title: string, path: string) =>
@@ -124,6 +126,7 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 	it("a Kiwix source reaches the turn with the archive's public page and date beside its local link", async () => {
 		configValues.KIWIX_URL = "http://kiwix:8080";
 		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+		configValues.KIWIX_MODE = "only";
 		configValues.KIWIX_PUBLIC_URL = "http://192.168.1.20:8081";
 		const meta: Record<string, string> = { Source: "en.wikipedia.org", Date: "2026-09-14", Scraper: "mwoffliner 2.0.0" };
 		vi.stubGlobal(
@@ -144,5 +147,42 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		expect(cand?.asOf).toBe("2026-09-14");
 		const [numbered] = numberWebSources(cand ? [cand] : [], 0).sources;
 		expect(numbered.canonicalUrl).toBe("https://en.wikipedia.org/wiki/A/Eiffel_Tower");
+	});
+
+	describe("KIWIX_MODE fallback (the default)", () => {
+		const fetchWith = (wikipedia: "up" | "down") =>
+			vi.fn(async (input: unknown) => {
+				const u = new URL(String(input));
+				if (u.hostname.endsWith(".wikipedia.org")) {
+					if (wikipedia === "down") throw new TypeError("fetch failed");
+					return {
+						ok: true,
+						status: 200,
+						json: async () => ({ query: { pages: { 1: { title: "Eiffel Tower", extract: "Live text.", index: 1 } } } }),
+						text: async () => "",
+					} as unknown as Response;
+				}
+				const text = u.host === "kiwix:8080" && u.pathname === "/search" ? KIWIX_FEED : "";
+				return { ok: u.host !== "kiwix:8080" || u.pathname === "/search", status: 200, json: async () => ({}), text: async () => text } as unknown as Response;
+			});
+
+		it("asks live Wikipedia and leaves the archive alone while wikipedia.org answers", async () => {
+			configValues.KIWIX_URL = "http://kiwix:8080";
+			configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+			const fetchMock = fetchWith("up");
+			vi.stubGlobal("fetch", fetchMock);
+			await openSearch("eiffel tower", { perEngineTimeoutMs: 1000 });
+			const hosts = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0])).host);
+			expect(hosts.some((h) => h.endsWith(".wikipedia.org"))).toBe(true);
+			expect(hosts).not.toContain("kiwix:8080");
+		});
+
+		it("answers from the archive when wikipedia.org cannot be reached", async () => {
+			configValues.KIWIX_URL = "http://kiwix:8080";
+			configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+			vi.stubGlobal("fetch", fetchWith("down"));
+			const res = await openSearch("eiffel tower", { perEngineTimeoutMs: 1000 });
+			expect(res.sources.map((s) => s.url)).toContain("http://kiwix:8080/content/wikipedia_en_top_mini/A/Eiffel_Tower");
+		});
 	});
 });

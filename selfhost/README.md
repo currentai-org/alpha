@@ -360,6 +360,11 @@ KIWIX_PUBLIC_URL=http://localhost:8081
 docker compose --profile local --profile rerank --profile kiwix up --build
 ```
 
+With the internet up, search still asks live Wikipedia first and uses the archive only when
+wikipedia.org can't be reached (it gets 2 seconds), since the archive holds fewer articles and is as old
+as its `Date`. Set `KIWIX_MODE=only` to answer from the archive every time and never ask wikipedia.org,
+which keeps each search off the network at the cost of those articles.
+
 Larger archives cover more: `wikipedia_en_all_nopic` holds every English article without pictures in
 about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched. The port is
 published on this machine's loopback only, at `KIWIX_PORT` (8081). Our CI cuts the internet and checks that
