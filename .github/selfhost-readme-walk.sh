@@ -15,13 +15,15 @@ readme=$(realpath "${1:?usage: $0 README.md}")
 budget=${WALK_BUDGET_SECS:-900}
 url=https://github.com/currentai-org/alpha.git
 
-# The shell lines inside the ```sh fence between <!-- name:start --> and <!-- name:end -->.
+# The shell commands inside the ```sh fence between <!-- name:start --> and <!-- name:end -->, one a
+# line. A line ending in a backslash continues onto the next, as it does when the block is pasted.
 block() {
 	awk -v start="<!-- $1:start -->" -v end="<!-- $1:end -->" '
 		$0 == start { on = 1; next }
 		$0 == end { on = 0; next }
 		on && /^```/ { next }
-		on && NF && $1 !~ /^#/ { print }
+		on && cont != "" { line = $0; if (sub(/\\$/, "", line)) { cont = cont line; next } print cont line; cont = ""; next }
+		on && NF && $1 !~ /^#/ { line = $0; if (sub(/\\$/, "", line)) { cont = line; next } print }
 	' "$readme"
 }
 

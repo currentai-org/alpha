@@ -6,15 +6,28 @@ To run a small model on the same machine, or to build from source, use `../selfh
 
 ## Pull and run
 
-You need Docker with Compose v2.20 or newer, and a model endpoint ending in `/v1`.
+You need Docker with Compose v2.20 or newer (v2.24 for two web processes), and a model endpoint ending
+in `/v1`. Put yours in place of the example URL:
 
 ```sh
 cd deploy
-cp .env.example .env     # fill in BETTER_AUTH_SECRET, OPENAI_BASE_URL and the two FILES_ keys
+sed -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" \
+  -e "s|^CONTRIBUTION_IP_PEPPER=.*|CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)|" \
+  -e "s|^FILES_ACCESS_KEY=.*|FILES_ACCESS_KEY=$(openssl rand -hex 16)|" \
+  -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" \
+  -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://your-model-host:8000/v1|" .env.example > .env
 docker compose pull
 docker compose up -d
-SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
+SMOKE_CHAT_PATH= ./smoke.sh   # waits for the app, then one guest chat turn, end to end
 ```
+
+On a fresh CI runner against a stub model, the first answer came 27 to 36 seconds after the `sed`, most of
+it the image pull. An empty
+`OPENAI_API_KEY` is sent as `Bearer none`, which a keyless server ignores. To run two web processes from
+the start, add the two lines from "More than one web process" below before the first `pull`.
+
+A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
+it changes.
 
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
 TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
@@ -48,7 +61,8 @@ docker compose up -d
 
 A `migrate` service applies the database migrations once, before either process starts. It should show
 `Exited (0)` in `docker compose ps -a`, and its log ends with
-`[db-migrate] done — the database is at the journal's head.` The proxy names the process that answered
+`[db-migrate] done — the database is at the journal's head.` Each web process still runs the same step
+as it starts and logs the same line, having found nothing to apply. The proxy names the process that answered
 in an `X-Served-By` header, so this shows both addresses:
 
 ```sh
@@ -60,10 +74,22 @@ since stock Postgres allows 100 connections.
 
 ## Message limits
 
-Each chat session may send `RATE_LIMIT` messages a minute (20 by default), and one address may send
-`RATE_LIMIT_IP_MULTIPLIER` times that. Set either in `.env`. A send past the limit gets HTTP 429, and the
-chat shows, for example, `Too many messages: this chat allows 5 a minute. Send will work again in a
-moment.` The counts live in Postgres, so they hold across web processes.
+Each session, a guest's cookie or a signed-in session, may send `RATE_LIMIT` messages in any 60 seconds
+(20 by default), across all its conversations. One address may send `RATE_LIMIT_IP_MULTIPLIER` times
+that, which needs `CONTRIBUTION_IP_PEPPER`: unset, there is no per-address ceiling. Every send counts,
+a refused one too. A send past the limit gets HTTP 429 with a JSON body whose `message` the chat shows,
+for example `Too many messages: this chat allows 5 a minute. Send will work again in a moment.`, and
+`retryAfterSeconds`. The counts live in Postgres, so they hold across web processes.
+
+## Without a browser
+
+`smoke.sh` is a worked example of a guest turn over HTTP: `POST /conversation` with `{"model": "<id>"}`
+starts a conversation and returns its `conversationId`, and `POST /conversation/<id>` with a multipart
+`data` field (`{"inputs": "...", "id": "<a new id>", "is_retry": false, "newMessageIds": {"assistant":
+"<another new id>"}}`) sends a message and streams the answer as one JSON object a line, ending in a
+`finalAnswer`. Keep the cookies between requests: they are the guest session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
+with a `finalAnswer` that has `"interrupted": true`. `GET /api/conversation/<id>` reads the conversation
+back, with each saved message. Send an `Origin` header naming this host, as `smoke.sh` does.
 
 ## Verify the image
 

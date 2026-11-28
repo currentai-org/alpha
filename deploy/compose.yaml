@@ -67,6 +67,9 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (openssl rand -hex 32)}
+      # Keys the hashes of visitors' addresses. Empty turns off every per-address cap, the per-address
+      # message ceiling included, and web logs a warning saying so.
+      CONTRIBUTION_IP_PEPPER: ${CONTRIBUTION_IP_PEPPER:-}
       # One OpenAI-compatible base URL (vLLM, Ollama, LiteLLM, llama.cpp, a hosted provider) and its key.
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:?set OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-none}
