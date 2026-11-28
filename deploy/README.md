@@ -2,7 +2,8 @@
 
 `compose.yaml` here runs Alpha from a prebuilt image, so your machine builds nothing. It starts the
 app, Postgres, a SeaweedFS file store and web search with sources (SearXNG and a CPU reranker), and
-sends turns to one OpenAI-compatible model provider you name. It needs about 1 GB of free RAM and 2 CPUs.
+sends turns to one OpenAI-compatible model provider you name. It needs 2 GB of free RAM, 2 CPUs and
+about 10 GB of disk.
 To run a small model on the same machine with no provider at all, or to build from source, use
 `../selfhost/` instead.
 

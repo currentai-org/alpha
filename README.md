@@ -29,7 +29,7 @@ The `CUR-` and `SOL-` ids in comments and tests refer to the project's internal 
 Most installs run Alpha on their own machine and send turns to a model provider they trust. `deploy/`
 does that from the signed, prebuilt image: the app, Postgres, a file store, and web search with sources
 (SearXNG and a small reranker on CPU), with one provider URL and key. You need git, `openssl`, Docker with
-Compose v2.20 or newer, run by a user who may use `docker`, about 1 GB of free RAM, 2 CPUs, about 5 GB of
+Compose v2.20 or newer, run by a user who may use `docker`, 2 GB of free RAM, 2 CPUs, about 10 GB of
 free disk, and a key from an OpenAI-compatible provider. `setup.sh` offers two:
 [Mistral](https://console.mistral.ai) (open-weight models) and the
 [Public AI Inference Utility](https://platform.publicai.co) (Apertus, an open-source model from the Swiss
@@ -47,7 +47,7 @@ docker compose up -d --wait
 
 `setup.sh` asks which provider and for its key, generates the secrets, and writes `.env`. `up --wait`
 returns once every service is healthy. In CI, on 2 CPUs and 2 GB, those four commands reach a cited
-answer in under 5 minutes, with a stand-in provider in place of a real one.
+answer in about a minute, peaking at 1.4 GB, with a stand-in provider in place of a real one.
 
 Then open http://localhost:3000, choose to chat as a guest, and ask anything. Without a browser, this
 sends one guest turn that searches the web first, and prints the answer and its first source (it needs
