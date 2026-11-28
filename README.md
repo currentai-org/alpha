@@ -44,7 +44,8 @@ docker compose up -d --wait
 ```
 <!-- tier1-walk:end -->
 
-`setup.sh` asks which provider and for its key, generates the secrets, and writes `.env`. `up --wait`
+`setup.sh` asks what may leave this machine, which accounts you have and whether you will pay, then
+recommends one choice per piece (below), generates the secrets and writes `.env`. `up --wait`
 returns once every service is healthy. In CI, on 2 CPUs and 2 GB, those four commands reach a cited
 answer in about a minute, peaking at 1.4 GB, with stand-ins for the provider and the search engines.
 
@@ -64,16 +65,59 @@ and upgrades.
 ### Each piece can sit somewhere else
 
 The command above is one preset. Alpha takes one URL and key per piece, so each piece can sit on this
-machine, in your own cloud account, or at a provider you trust, independently of the others:
+machine, in your own cloud account, or at a provider you trust, independently of the others. `setup.sh`
+asks what may leave this machine, which accounts you have and whether you will pay, then recommends one
+choice per piece from [`deploy/features.json`](deploy/features.json), which this table is generated from:
 
-| Piece | On this machine | Elsewhere |
-| --- | --- | --- |
-| Chat model | `selfhost/`'s llama.cpp profile (below) | Any OpenAI-compatible provider (`OPENAI_BASE_URL`) |
-| Database | Bundled Postgres | Your own Postgres (`DATABASE_URL`) |
-| Files | Bundled SeaweedFS, or a volume | Any S3-compatible bucket |
-| Web search | SearXNG (on by default here) | Firecrawl, hosted or self-hosted (`FIRECRAWL_API_KEY`) |
-| Search sources (reranker) | bge-reranker-v2-m3 on CPU (on by default here) | Hugging Face, or a TEI endpoint of your own (`deploy/README.md`) |
-| Safety screen | Shieldstral on CPU, on 4 CPUs and 6 GB | Shieldstral or Zentropi S1 on an endpoint you run (`deploy/README.md`) |
+<!-- features-table:begin -->
+The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 10 GB of disk (`tier1-safety`). Each choice below adds what its column says; a number names the CI job in `.github/workflows/selfhost.yml` that measures it.
+
+| Piece | Where | Choice | Adds here | Needs | Costs | Your data | Openness | Set by |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Chat model** | off | | | | | required | | |
+| | a provider | Mistral (La Plateforme) | nothing here | a Mistral API key (console.mistral.ai) | per token, at Mistral's prices | turns go to Mistral | open weight (Large 3 and Small 4, Apache-2.0) | `setup.sh` |
+| | a provider | Public AI Inference Utility (Apertus) | nothing here | a Public AI Inference Utility key (platform.publicai.co) | the utility's own terms | turns go to the Public AI Inference Utility | open source (Apertus: weights, data and code) | `setup.sh` |
+| | your cloud | Your OpenAI-compatible server (vLLM, Ollama, LiteLLM) | nothing here | an OpenAI-compatible model server of your own (its URL and key) | your cloud's bill for the machine | turns go to your server | whatever model you serve | `setup.sh` |
+| | this machine | Qwen2.5 1.5B on CPU (llama.cpp) | 3.2 GB, 2 CPUs (`tier1-local`) | nothing | none | stays on this machine; the model downloads once from Hugging Face. Slower and weaker than a hosted model: a first answer takes 22 to 56 s on 2 CPUs. | open weight (Apache-2.0) | `setup.sh` |
+| **Database** | off | | | | | required | | |
+| | this machine | Bundled Postgres 17 | in the base | nothing | none | accounts and conversations stay on this machine | open source (PostgreSQL licence) | `setup.sh` |
+| | your cloud | Postgres in your cloud account (RDS, Cloud SQL) or a hosted one (Neon) | nothing here | a Postgres database of your own (its URL) | your provider's bill | accounts and conversations go to that database | open source (PostgreSQL licence) | `setup.sh` |
+| **Files** | off | | | | | required | | |
+| | this machine | Bundled SeaweedFS | in the base | nothing | none | people's files stay on this machine, encrypted per owner | open source (Apache-2.0) | `setup.sh` |
+| | your cloud | An S3-compatible bucket (S3, R2, B2) | nothing here | an S3-compatible bucket (endpoint, bucket, region, access key) | your provider's storage bill | people's files go to that bucket, encrypted per owner | the provider's service | `setup.sh` |
+| **Web search** | off | | | | | A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex), which are outside this machine; turn search off in the composer to stop that. | | |
+| | this machine | SearXNG | 0.1 GB (`tier1-safety`) | nothing | none | search queries go to the public search engines SearXNG asks | open source (AGPL-3.0) | `setup.sh` |
+| | your cloud | Firecrawl you run | nothing here | a Firecrawl you run | your cloud's bill | queries and fetched pages pass through your Firecrawl | open source (AGPL-3.0) | `FIRECRAWL_BASE_URL`, `FIRECRAWL_API_KEY` |
+| | a provider | Firecrawl, hosted | nothing here | a Firecrawl API key | Firecrawl's plans | queries and fetched pages go to Firecrawl | open source service (AGPL-3.0), run by Firecrawl | `FIRECRAWL_API_KEY` |
+| **Search sources (reranker)** | off | | | | | Searched answers cite no sources. | | |
+| | this machine | bge-reranker-v2-m3 on CPU (llama.cpp) | 0.2 GB (`tier1-safety`) | nothing | none | page text stays on this machine. On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 600, to stay inside RERANK_TIMEOUT_MS. | open weight (Apache-2.0) | `setup.sh` |
+| | your cloud | A text-embeddings-inference endpoint you run | nothing here | a text-embeddings-inference endpoint you run | your cloud's bill | page text goes to your endpoint | open source (Apache-2.0) | `RERANK_ENDPOINT_URL`, `RERANK_ENDPOINT_TOKEN` (deploy/`README`.md) |
+| | a provider | Hugging Face serverless inference | nothing here | a Hugging Face token | Hugging Face's inference pricing | page text goes to Hugging Face | open weight (Apache-2.0) | `setup.sh` |
+| **Safety screen** | off | | | | | Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN. | | |
+| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 10 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
+| | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
+| | a provider | none | | | | No public provider serves Shieldstral or S1 today. | | |
+| **Document search (RAG embedder)** | off | | | | | Uploaded documents are not searched. | | |
+| | this machine | multilingual MiniLM on CPU (text-embeddings-inference) | 1.6 GB, 2 CPUs (unmeasured) | nothing | none | document text stays on this machine | open weight (Apache-2.0) | selfhost/ (--profile rag) |
+| | your cloud | An embeddings endpoint you run | nothing here | an embeddings endpoint you run | your cloud's bill | document text goes to your endpoint | whatever model you serve | selfhost/ (`RAG_ENABLED`, `RAG_EMBEDDING_ENDPOINT_URL`, `RAG_EMBEDDING_MODEL`) |
+| | a provider | none | | | | A hosted embedder has not been checked. | | |
+| **Sign-in mail** | off | | | | | People sign in with email and password, and the address is never checked. | | |
+| | your cloud | Your SMTP server, or any provider's SMTP relay | nothing here | an SMTP server or relay | your mail provider's bill | sign-in addresses and codes go to that mail server | the mail server you pick | `SMTP_URL`, `SMTP_FROM` |
+| | this machine | none | | | | Mail from this machine itself is not set up; the first account owns the install and sign-up closes. | | |
+| **Agent mode (sandbox)** | off | | | | | Agent mode is withheld. | | |
+| | this machine | The agent service with sandboxes on this machine's Docker | 1 GB, 1 CPUs (unmeasured) | nothing | none | files the agent writes stay in a sandbox on this machine | open source | selfhost/ (--profile agent) |
+| | your cloud | The agent service with self-hosted E2B in your cloud | nothing here | self-hosted E2B | your cloud's bill | tasks and their files go to your sandbox hosts | open source (E2B, Apache-2.0) | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` (agent-service/) |
+| | a provider | none | | | | A hosted sandbox has not been checked. | | |
+| **Read-aloud** | off | | | | | Answers have no read-aloud button. | | |
+| | this machine | An OpenAI-compatible speech server you run (Kokoro) | unmeasured | a speech server you run | none | answer text stays on the machine it runs on | open weight (Kokoro, Apache-2.0) | `READ_ALOUD_BASE_URL` |
+| | a provider | A provider's OpenAI-compatible speech endpoint | nothing here | a speech provider key | that provider's prices | answer text goes to that provider | whatever model it serves | `READ_ALOUD_BASE_URL`, `READ_ALOUD_API_KEY` |
+
+Measured together:
+
+- base, web search and the reranker fit 2 CPUs, 2 GB (`tier1-walk`).
+- base, web search, the reranker and Shieldstral fit 4 CPUs, 6 GB (`tier1-safety`).
+- base and the 1.5B local model, with nothing else fit 4 CPUs, 6 GB (`tier1-local`).
+<!-- features-table:end -->
 
 Openness is a separate choice from where a piece runs: a hosted model can still be open source (Apertus
 on the Public AI Inference Utility) or open weight (Mistral's).

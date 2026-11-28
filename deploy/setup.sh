@@ -1,81 +1,317 @@
 #!/usr/bin/env bash
-# Writes deploy/.env for a first start: fresh random secrets, the model provider you name, and web search
-# with sources (SearXNG and the bundled CPU reranker). Run it once from deploy/, then
-# `docker compose up -d --wait`. It never overwrites an existing .env.
+# Writes deploy/.env for a first start. It asks three things first: what may leave this machine, which
+# accounts you already have, and whether you will pay. Then it reads this machine's CPUs and memory, which
+# only rule local choices in or out, and recommends one choice per piece from features.tsv (generated from
+# features.json), with what each costs and what is lost when a piece is off. Accept it, or pick per piece.
+# It writes fresh random secrets with the choices, and never overwrites an existing .env.
 #
-#   ./setup.sh                                    # asks which provider, then for its key
-#   ALPHA_PROVIDER=mistral ALPHA_API_KEY=... ./setup.sh
-#   ALPHA_PROVIDER=other ALPHA_BASE_URL=https://host/v1 ALPHA_API_KEY=... ALPHA_MODELS=id1,id2 ./setup.sh
+#   ./setup.sh                                          # asks
+#   ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh
+#   ALPHA_PRESET=laptop-offline ./setup.sh             # nothing leaves this machine, no accounts, no money
 #
-# ALPHA_PROVIDER is mistral, publicai or other. ALPHA_MODELS is the MODEL_ALLOWLIST to write, first id the
-# default; each preset has its own, and `other` writes `*` (every model GET /models lists) when it is unset.
-# ALPHA_SEARCH=off leaves web search out (no SearXNG, no reranker).
+# Every answer can come from the environment, so a script can run it:
+#   ALPHA_PRESET    laptop-offline, box-provider or my-cloud: saved answers to the three questions (my-cloud:
+#                   your model server, Postgres and bucket, whose details it then asks for)
+#   ALPHA_LEAVE     nothing, or providers (turns and searches may go to the providers you have accounts with)
+#   ALPHA_KEYS      the accounts you have, comma-separated: mistral, publicai, own-model-server, postgres, s3, hf
+#   ALPHA_PAY       yes or no
+#   ALPHA_PICK      your own choice for some pieces, as piece=choice,...: e.g. safety=shieldstral,search=off
+#   ALPHA_API_KEY   the chat provider's key; ALPHA_BASE_URL for own-model-server; ALPHA_MODELS the allowlist
+#   ALPHA_DATABASE_URL, ALPHA_S3_ENDPOINT, ALPHA_S3_BUCKET, ALPHA_S3_REGION, ALPHA_S3_ACCESS_KEY,
+#   ALPHA_S3_SECRET_KEY, ALPHA_HF_TOKEN  the details of the accounts it uses
+# The older ALPHA_PROVIDER=mistral|publicai|other still works: it stands for that one account, and
+# ALPHA_SEARCH=off for search=off.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 [ ! -e .env ] || { echo "deploy/.env exists; move it away to start over. Nothing written." >&2; exit 2; }
 command -v openssl >/dev/null || { echo "setup.sh needs openssl" >&2; exit 2; }
+[ -r features.tsv ] || { echo "setup.sh needs features.tsv beside it" >&2; exit 2; }
 
+say() { printf '%s\n' "$*" >&2; }
+tty=0
+[ -t 0 ] && tty=1
 ask() { # ask VAR "prompt" [secret]
 	local __v
-	[ -t 0 ] || { echo "set $1 (no terminal to ask on)" >&2; exit 2; }
+	[ "$tty" = 1 ] || { say "set $1 (no terminal to ask on)"; exit 2; }
 	if [ -n "${3:-}" ]; then read -rsp "$2" __v; echo >&2; else read -rp "$2" __v; fi
 	printf -v "$1" '%s' "$__v"
 }
+has() { case ",$1," in *",$2,"*) return 0 ;; esac; return 1; } # has LIST ITEM
 
-provider=${ALPHA_PROVIDER:-}
-if [ -z "$provider" ]; then
-	cat >&2 <<-'EOF'
-	Which model provider should Alpha send turns to?
-	  1) Mistral (La Plateforme, open-weight Mistral models; a key from console.mistral.ai)
-	  2) Public AI Inference Utility (open-source Apertus; a key from platform.publicai.co)
-	  3) Another OpenAI-compatible endpoint (vLLM, Ollama, LiteLLM, Hugging Face's router, ...)
-	EOF
-	ask choice "Provider [1]: "
-	case "${choice:-1}" in 1) provider=mistral ;; 2) provider=publicai ;; 3) provider=other ;; *) echo "pick 1, 2 or 3" >&2; exit 2 ;; esac
+# --- The three questions, or a preset's saved answers -----------------------------------------------
+leave=${ALPHA_LEAVE:-} keys=${ALPHA_KEYS-} pay=${ALPHA_PAY:-} keys_set=${ALPHA_KEYS+set}
+case "${ALPHA_PROVIDER:-}" in
+	mistral | publicai) [ -n "$keys_set" ] || { keys=$ALPHA_PROVIDER keys_set=set; } ;;
+	other) [ -n "$keys_set" ] || { keys=own-model-server keys_set=set; } ;;
+	"") ;;
+	*) say "ALPHA_PROVIDER is mistral, publicai or other, not '$ALPHA_PROVIDER'"; exit 2 ;;
+esac
+[ -z "${ALPHA_PROVIDER:-}" ] || { leave=${leave:-providers}; pay=${pay:-yes}; }
+case "${ALPHA_PRESET:-}" in
+	laptop-offline) leave=${leave:-nothing} pay=${pay:-no}; [ -n "$keys_set" ] || { keys="" keys_set=set; } ;;
+	box-provider) leave=${leave:-providers} pay=${pay:-yes} ;;
+	my-cloud) leave=${leave:-providers} pay=${pay:-yes}; [ -n "$keys_set" ] || { keys=own-model-server,postgres,s3 keys_set=set; } ;;
+	"") ;;
+	*) say "ALPHA_PRESET is laptop-offline, box-provider or my-cloud, not '$ALPHA_PRESET'"; exit 2 ;;
+esac
+
+if [ -z "$leave" ]; then
+	say "1. What may leave this machine?"
+	say "  1) Nothing: no model provider, no search engine"
+	say "  2) Turns and searches, to the providers I have accounts with"
+	ask a "[2]: "
+	case "${a:-2}" in 1) leave=nothing ;; 2) leave=providers ;; *) say "pick 1 or 2"; exit 2 ;; esac
+fi
+case "$leave" in nothing | providers) ;; *) say "ALPHA_LEAVE is nothing or providers, not '$leave'"; exit 2 ;; esac
+
+accounts=(mistral publicai own-model-server postgres s3 hf)
+labels=("a Mistral API key (console.mistral.ai)" "a Public AI Inference Utility key (platform.publicai.co)"
+	"an OpenAI-compatible model server of your own" "a Postgres database of your own"
+	"an S3-compatible bucket" "a Hugging Face token")
+if [ -z "$keys_set" ] && [ "$leave" = providers ]; then
+	say "2. Which of these do you already have? Numbers separated by spaces; empty for none."
+	for i in "${!accounts[@]}"; do say "  $((i + 1))) ${labels[$i]}"; done
+	ask a ": "
+	for n in $a; do
+		case "$n" in [1-6]) keys="${keys:+$keys,}${accounts[$((n - 1))]}" ;; *) say "pick numbers 1 to 6"; exit 2 ;; esac
+	done
+fi
+[ "$leave" = providers ] || keys=""
+
+if [ -z "$pay" ]; then
+	if [ "$leave" = nothing ]; then pay=no; else
+		say "3. Will you pay a provider for what you use (per token, per GB)?"
+		ask a "[Y/n]: "
+		case "${a:-y}" in [Yy]*) pay=yes ;; *) pay=no ;; esac
+	fi
+fi
+case "$pay" in yes | no) ;; *) say "ALPHA_PAY is yes or no, not '$pay'"; exit 2 ;; esac
+
+# --- This machine: CPUs and memory, the smaller of what this shell and Docker each see --------------
+cpus=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)
+ram_mb=0
+if [ -r /proc/meminfo ]; then ram_mb=$(awk '/^MemAvailable:/{print int($2 / 1024)}' /proc/meminfo); fi
+# A memory limit on this shell's cgroup, or any above it (a container, a systemd slice), caps it too.
+if [ -r /proc/self/cgroup ]; then
+	cg=/sys/fs/cgroup$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
+	while [ -n "$cg" ] && [ "$cg" != /sys/fs ]; do
+		if [ -r "$cg/memory.max" ] && [ "$(cat "$cg/memory.max")" != max ]; then
+			lim=$(($(cat "$cg/memory.max") / 1048576))
+			[ "$ram_mb" -gt 0 ] && [ "$ram_mb" -le "$lim" ] || ram_mb=$lim
+		fi
+		cg=${cg%/*}
+	done
+fi
+if dinfo=$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null); then
+	read -r dcpus dmem <<<"$dinfo"
+	dmem=$((dmem / 1048576))
+	if [ "$cpus" = 0 ] || [ "$dcpus" -lt "$cpus" ]; then cpus=$dcpus; fi
+	if [ "$ram_mb" = 0 ] || [ "$dmem" -lt "$ram_mb" ]; then ram_mb=$dmem; fi
+fi
+unsure=""
+if [ "$cpus" = 0 ] || [ "$ram_mb" = 0 ]; then
+	unsure="could not read this machine's CPUs or memory, so this assumes 2 CPUs and 2 GB"
+	cpus=2 ram_mb=2048
 fi
 
-case "$provider" in
-	mistral) base_url=https://api.mistral.ai/v1; models=${ALPHA_MODELS:-mistral-large-2512,mistral-small-2603} ;;
-	publicai) base_url=https://api.publicai.co/v1; models=${ALPHA_MODELS:-swiss-ai/apertus-v1.5-70b} ;;
-	other)
+# --- The manifest, one row per choice ---------------------------------------------------------------
+F=() N=() REQ=() NEEDS=() OFF=() P=() WHERE=() WHAT=() RAM=() CPU=() KEYS=() ACCT=() LEAVES=() MONEY=() DATA=() OPEN=() SETUP=() SHORT=()
+while IFS=$'\t' read -r f n req needs off p where what ram cpu k acct lv money data open setup short; do
+	case "$f" in "#"* | "") continue ;; esac
+	F+=("$f") N+=("$n") REQ+=("$req") NEEDS+=("$needs") OFF+=("$off") P+=("$p") WHERE+=("$where") WHAT+=("$what")
+	RAM+=("$ram") CPU+=("$cpu") KEYS+=("$k") ACCT+=("$acct") LEAVES+=("$lv") MONEY+=("$money") DATA+=("$data") OPEN+=("$open")
+	SETUP+=("$setup") SHORT+=("$short")
+done <features.tsv
+features=() # the pieces, in the manifest's order (its rows come grouped by piece)
+for f in "${F[@]}"; do [ "${#features[@]}" -gt 0 ] && [ "${features[${#features[@]} - 1]}" = "$f" ] || features+=("$f"); done
+
+pick_of() { # the ALPHA_PICK choice for a piece, if any
+	local kv
+	for kv in ${ALPHA_PICK:+${ALPHA_PICK//,/ }}; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done
+	[ "$1" = search ] && [ "${ALPHA_SEARCH:-on}" = off ] && echo off
+	return 0
+}
+gb() { awk -v m="$1" 'BEGIN { printf "%.1f GB", m / 1024 }'; }
+
+# Each piece's choice: the first row, in the manifest's order, that the answers and this machine allow and
+# that setup.sh can write. Memory is spent as each piece is chosen, after the base's 512 MB.
+left=$((ram_mb - 512)) spent="the base"
+chosen=() why=()
+for f in "${features[@]}"; do
+	c="" reasons=""
+	want=$(pick_of "$f")
+	for i in "${!F[@]}"; do
+		[ "${F[$i]}" = "$f" ] || continue
+		r=""
+		if [ -n "$want" ]; then
+			[ "${P[$i]}" = "$want" ] && [ -z "$c" ] && c=$i
+			continue
+		fi
+		if [ "${LEAVES[$i]}" = 1 ] && [ "$leave" = nothing ]; then r="it would leave this machine"
+		elif [ "${KEYS[$i]}" != - ] && ! has "$keys" "${KEYS[$i]%%,*}"; then r="it needs ${ACCT[$i]}"
+		elif [ "$pay" = no ] && [ "${MONEY[$i]}" != none ]; then r="it costs money"
+		elif [ "${SETUP[$i]}" != setup.sh ]; then r="by hand: ${SETUP[$i]}"
+		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$left" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
+			r="it doesn't fit: it needs $(gb "${RAM[$i]}") and ${CPU[$i]} CPUs, and $(gb "$((left < 0 ? 0 : left))") and $cpus CPUs are left beside $spent"
+			[ "${SHORT[$i]}" = - ] || r="$r. ${SHORT[$i]}"
+		fi
+		if [ -z "$r" ] && [ -z "$c" ]; then c=$i
+		elif [ -n "$r" ]; then reasons="$reasons|${WHAT[$i]}: $r"
+		fi
+	done
+	if [ -n "$want" ] && [ "$want" != off ] && [ -z "$c" ]; then say "ALPHA_PICK: $f has no choice '$want'"; exit 2; fi
+	# A piece that needs another one (the reranker scores search results) is off when that one is.
+	if [ -n "$c" ] && [ "${NEEDS[$c]}" != - ]; then
+		need=${NEEDS[$c]}
+		for j in "${!features[@]}"; do
+			if [ "${features[$j]}" = "$need" ] && [ -z "${chosen[$j]}" ]; then
+				c="" reasons="$reasons|every choice: it works on $need results, and $need is off"
+			fi
+		done
+	fi
+	if [ -n "$c" ] && [ "${WHERE[$c]}" = local ] && [ "${RAM[$c]}" -gt 0 ]; then
+		left=$((left - RAM[c])) spent="$spent and the ${N[$c]} (${WHAT[$c]})"
+	fi
+	chosen+=("$c") why+=("$reasons")
+done
+
+show() {
+	local j i first
+	say ""
+	say "This machine: $cpus CPUs, $(gb "$ram_mb") of memory free.${unsure:+ ($unsure)}"
+	say "Answers: leave=$leave, accounts=${keys:-none}, pay=$pay."
+	say ""
+	for j in "${!features[@]}"; do
+		i=${chosen[$j]}
+		first=""
+		for k in "${!F[@]}"; do [ "${F[$k]}" = "${features[$j]}" ] && { first=$k; break; }; done
+		if [ -n "$i" ]; then
+			say "$(printf '%-28s' "${N[$i]}") ${WHAT[$i]}"
+			say "$(printf '%-28s' '') data: ${DATA[$i]}; costs: ${MONEY[$i]}; ${OPEN[$i]}"
+		else
+			say "$(printf '%-28s' "${N[$first]}") off: ${OFF[$first]}"
+		fi
+		local IFS='|'
+		for r in ${why[$j]}; do [ -z "$r" ] || say "$(printf '%-28s' '')   not chosen: $r"; done
+		unset IFS
+	done
+}
+show
+
+# Custom: at a terminal, take each piece's choice in turn.
+if [ "$tty" = 1 ]; then
+	ask a $'\nUse these? [Y/c to choose each piece]: '
+	case "${a:-y}" in
+		[Cc]*)
+			for j in "${!features[@]}"; do
+				opts=()
+				for i in "${!F[@]}"; do [ "${F[$i]}" = "${features[$j]}" ] && [ "${SETUP[$i]}" = setup.sh ] && opts+=("$i"); done
+				[ "${REQ[${opts[0]:-0}]}" = 1 ] || opts+=("")
+				[ "${#opts[@]}" -gt 1 ] || continue
+				say "${N[${opts[0]}]}:"
+				for k in "${!opts[@]}"; do
+					i=${opts[$k]}
+					if [ -n "$i" ]; then say "  $((k + 1))) ${WHAT[$i]} (${WHERE[$i]}; ${MONEY[$i]})"; else say "  $((k + 1))) off"; fi
+				done
+				cur=1
+				for k in "${!opts[@]}"; do [ "${opts[$k]}" = "${chosen[$j]}" ] && cur=$((k + 1)); done
+				ask a "[$cur]: "
+				a=${a:-$cur}
+				case "$a" in *[!0-9]* | "") say "pick a number"; exit 2 ;; esac
+				[ "$a" -ge 1 ] && [ "$a" -le "${#opts[@]}" ] || { say "pick 1 to ${#opts[@]}"; exit 2; }
+				chosen[$j]=${opts[$((a - 1))]}
+			done
+			show
+			;;
+	esac
+fi
+
+choice() { # the chosen row's placement id for a piece, or off
+	local j
+	for j in "${!features[@]}"; do
+		[ "${features[$j]}" = "$1" ] || continue
+		if [ -n "${chosen[$j]}" ]; then echo "${P[${chosen[$j]}]}"; else echo off; fi
+		return
+	done
+	echo off
+}
+for f in chat db files; do
+	[ "$(choice $f)" != off ] || { say "Nothing setup.sh can write fits the $f piece with these answers. Nothing written."; exit 2; }
+done
+
+# --- Write .env -------------------------------------------------------------------------------------
+profiles=() lines=()
+add() { lines+=("$@"); }
+case "$(choice chat)" in
+	mistral) base_url=https://api.mistral.ai/v1 models=${ALPHA_MODELS:-mistral-large-2512,mistral-small-2603} ;;
+	publicai) base_url=https://api.publicai.co/v1 models=${ALPHA_MODELS:-swiss-ai/apertus-v1.5-70b} ;;
+	own-server)
 		base_url=${ALPHA_BASE_URL:-}
-		[ -n "$base_url" ] || ask base_url "Base URL, ending in /v1: "
+		[ -n "$base_url" ] || ask base_url "Your model server's base URL, ending in /v1: "
 		models=${ALPHA_MODELS:-*}
 		;;
-	*) echo "ALPHA_PROVIDER is mistral, publicai or other, not '$provider'" >&2; exit 2 ;;
+	local) base_url=http://llama:8080/v1 models=qwen2.5-1.5b-instruct ;;
 esac
-case "$base_url" in http://* | https://*) ;; *) echo "the base URL must start with http:// or https://" >&2; exit 2 ;; esac
+case "$base_url" in http://* | https://*) ;; *) say "the base URL must start with http:// or https://"; exit 2 ;; esac
+if [ "$(choice chat)" = local ]; then
+	key="" profiles+=(local)
+	add "LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct"
+else
+	key=${ALPHA_API_KEY-}
+	if [ -z "${ALPHA_API_KEY+set}" ]; then ask key "API key for $base_url (input hidden; empty for a keyless server): " secret; fi
+fi
 
-key=${ALPHA_API_KEY-}
-if [ -z "${ALPHA_API_KEY+set}" ]; then ask key "API key (input hidden; empty for a keyless server): " secret; fi
-
-# The bundled reranker's batch, sized to this machine's cores: on CPU it scores about 1,000 characters in
-# 0.74 s on 4 cores, and a search waits at most RERANK_TIMEOUT_MS for it (README.md, "Web search").
-if [ "$(nproc 2>/dev/null || echo 4)" -lt 4 ]; then docs=6 chars=300; else docs=12 chars=600; fi
+files_access=$(openssl rand -hex 16) files_secret=$(openssl rand -hex 32)
+if [ "$(choice db)" = own-postgres ]; then
+	db_url=${ALPHA_DATABASE_URL:-}
+	[ -n "$db_url" ] || ask db_url "Your Postgres URL (postgres://user:password@host:5432/db): " secret
+	add "BUNDLED_DB=0" "DATABASE_URL=$db_url"
+fi
+if [ "$(choice files)" = own-bucket ]; then
+	s3_endpoint=${ALPHA_S3_ENDPOINT:-} s3_bucket=${ALPHA_S3_BUCKET:-} s3_region=${ALPHA_S3_REGION:-}
+	files_access=${ALPHA_S3_ACCESS_KEY:-} files_secret=${ALPHA_S3_SECRET_KEY:-}
+	[ -n "$s3_endpoint" ] || ask s3_endpoint "Your bucket's S3 endpoint (https://...): "
+	[ -n "$s3_bucket" ] || ask s3_bucket "Its bucket name: "
+	[ -n "$s3_region" ] || ask s3_region "Its region: "
+	[ -n "$files_access" ] || ask files_access "Its access key id: "
+	[ -n "$files_secret" ] || ask files_secret "Its secret key (input hidden): " secret
+	add "BUNDLED_FILES=0" "CUSTODIAL_S3_ENDPOINT=$s3_endpoint" "CUSTODIAL_S3_BUCKET=$s3_bucket" "CUSTODIAL_S3_REGION=$s3_region"
+fi
+if [ "$(choice search)" = searxng ]; then profiles+=(search); add "SEARXNG_URL=http://searxng:8080"; fi
+case "$(choice rerank)" in
+	local)
+		# The bundled reranker's batch, sized to the cores: on CPU it scores about 1,000 characters in 0.74 s
+		# on 4 cores, and a search waits at most RERANK_TIMEOUT_MS for it (README.md, "Web search").
+		if [ "$cpus" -lt 4 ]; then docs=6 chars=300; else docs=12 chars=600; fi
+		profiles+=(rerank)
+		add "RERANK_MODEL=BAAI/bge-reranker-v2-m3" "RERANK_ENDPOINT_URL=http://rerank:8080" "RERANK_SCORES=logits" \
+			"RERANK_MAX_DOCS=$docs" "RERANK_DOC_CHARS=$chars"
+		;;
+	hf)
+		hf=${ALPHA_HF_TOKEN:-}
+		[ -n "$hf" ] || ask hf "Hugging Face token (input hidden): " secret
+		add "RERANK_MODEL=BAAI/bge-reranker-v2-m3" "RERANK_KIND=hf" "RERANK_HF_TOKEN=$hf"
+		;;
+esac
+if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety); add "GUARD_SHADOW_URL=http://shieldstral:8080"; fi
 
 umask 077
 {
-	echo "# Written by setup.sh on $(date -u +%Y-%m-%d). README.md says what each line does."
+	echo "# Written by setup.sh on $(date -u +%Y-%m-%d) (leave=$leave, accounts=${keys:-none}, pay=$pay)."
+	echo "# features.json says what each piece costs; README.md says what each line does."
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	echo "CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)"
-	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
-	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
+	echo "FILES_ACCESS_KEY=$files_access"
+	echo "FILES_SECRET_KEY=$files_secret"
 	echo
 	echo "OPENAI_BASE_URL=$base_url"
 	echo "OPENAI_API_KEY=$key"
 	echo "MODEL_ALLOWLIST=$models"
-	if [ "${ALPHA_SEARCH:-on}" != off ]; then
-		echo
-		echo "# Web search with sources: SearXNG searches, the bundled reranker checks each page is relevant."
-		echo "COMPOSE_PROFILES=search,rerank"
-		echo "SEARXNG_URL=http://searxng:8080"
-		echo "RERANK_MODEL=BAAI/bge-reranker-v2-m3"
-		echo "RERANK_ENDPOINT_URL=http://rerank:8080"
-		echo "RERANK_SCORES=logits"
-		echo "RERANK_MAX_DOCS=$docs"
-		echo "RERANK_DOC_CHARS=$chars"
-	fi
-} > .env
+	echo "COMPOSE_PROFILES=$(IFS=,; echo "${profiles[*]:-}")"
+	[ "${#lines[@]}" = 0 ] || printf '%s\n' "${lines[@]}"
+} >.env
 
-echo "Wrote deploy/.env for $base_url. Next: docker compose up -d --wait" >&2
+say ""
+say "Wrote deploy/.env. Next: docker compose up -d --wait"
+[ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."

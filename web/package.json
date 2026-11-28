@@ -58,6 +58,8 @@
 		"gen:source-credibility": "node scripts/gen-source-credibility.mjs",
 		"selfhost:flag-table": "node scripts/selfhost-flag-table.mjs --check",
 		"selfhost:flag-table:write": "node scripts/selfhost-flag-table.mjs --write",
+		"features:table": "node scripts/features-table.mjs --check",
+		"features:table:write": "node scripts/features-table.mjs --write",
 		"warm-cache": "node scripts/warm-cache.mjs",
 		"check:node-pin": "node scripts/check-node-pin.mjs",
 		"check:guard-policy": "node scripts/check-guard-policy.mjs",

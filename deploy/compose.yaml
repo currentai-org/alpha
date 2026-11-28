@@ -22,6 +22,9 @@ services:
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry, as CI
     # does (mirror.gcr.io), since Docker Hub limits anonymous pulls from shared addresses.
     image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    # BUNDLED_DB=0 beside a DATABASE_URL naming your own Postgres, and this container never starts.
+    deploy:
+      replicas: ${BUNDLED_DB:-1}
     environment:
       POSTGRES_USER: alpha
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alpha}
@@ -39,11 +42,46 @@ services:
   files:
     image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
     command: mini
+    # BUNDLED_FILES=0 beside CUSTODIAL_S3_ENDPOINT and its keys naming your own bucket, and this never starts.
+    deploy:
+      replicas: ${BUNDLED_FILES:-1}
     environment:
       AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
       AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
       S3_BUCKET: alpha-files
     volumes: [files:/data]
+    restart: unless-stopped
+
+  # Only with the `local` profile, which setup.sh turns on when nothing may leave this machine: a chat model
+  # on CPU, llama.cpp's OpenAI-compatible server with Qwen2.5 1.5B Instruct (Apache-2.0), downloaded once from
+  # Hugging Face into the `models` volume. The alias is the model id it reports, so MODEL_ALLOWLIST names it,
+  # and LOCAL_MODEL_ALIAS gives that id the app's CPU profile. The image is the one the safety profile pins.
+  llama:
+    profiles: [local]
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --hf-repo
+      - ${LOCAL_MODEL_REPO:-Qwen/Qwen2.5-1.5B-Instruct-GGUF}
+      - --hf-file
+      - ${LOCAL_MODEL_FILE:-qwen2.5-1.5b-instruct-q4_k_m.gguf}
+      - --alias
+      - ${LOCAL_MODEL_ALIAS:-qwen2.5-1.5b-instruct}
+      - --ctx-size
+      - ${LOCAL_MODEL_CTX:-16384}
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+    volumes: [models:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
     restart: unless-stopped
 
   # Web search with sources, under the `search` and `rerank` profiles, which setup.sh turns on
@@ -157,8 +195,9 @@ services:
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
     depends_on:
-      db: { condition: service_healthy }
-      files: { condition: service_started }
+      db: { condition: service_healthy, required: false }
+      files: { condition: service_started, required: false }
+      llama: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
@@ -166,7 +205,8 @@ services:
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
     environment:
-      DATABASE_URL: postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha
+      # The bundled Postgres, or yours (with BUNDLED_DB=0).
+      DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}
       # The self-host edition. Unset, the image runs as the hosted service, which fails closed on every
       # turn when no safety classifier is configured. With it, a stack with no classifier answers
       # unscreened and says so in its boot log; ../selfhost/README.md, "A safety screen", adds one.
@@ -181,19 +221,20 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:?set OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-none}
       MODEL_ALLOWLIST: ${MODEL_ALLOWLIST:-*}
+      # The local profile's model id, so it gets the short CPU prompt. Empty when the model is hosted.
+      LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-}
       # Messages a minute per session (20 when empty) and the per-address ceiling as a multiple of it
       # (200 when empty). ../selfhost/README.md, "Configuration", says when to lower the multiplier.
       RATE_LIMIT: ${RATE_LIMIT:-}
       RATE_LIMIT_IP_MULTIPLIER: ${RATE_LIMIT_IP_MULTIPLIER:-}
       # Database connections this process may hold (1 when empty). SIZING.md: set 10 or so here.
       PG_POOL_MAX: ${PG_POOL_MAX:-}
-      # People's files go to the bundled SeaweedFS. This stack fixes the backend here and reads no other
-      # value for it from .env; ../selfhost/compose.yaml keeps files on local disk by default, with S3 as
-      # its --profile s3.
+      # People's files go to an S3 API: the bundled SeaweedFS, or a bucket of yours (with BUNDLED_FILES=0,
+      # CUSTODIAL_S3_ENDPOINT, _BUCKET, _REGION, and FILES_ACCESS_KEY and FILES_SECRET_KEY set to its keys).
       CUSTODIAL_STORAGE_BACKEND: s3
-      CUSTODIAL_S3_ENDPOINT: http://files:8333
-      CUSTODIAL_S3_BUCKET: alpha-files
-      CUSTODIAL_S3_REGION: us-east-1
+      CUSTODIAL_S3_ENDPOINT: ${CUSTODIAL_S3_ENDPOINT:-http://files:8333}
+      CUSTODIAL_S3_BUCKET: ${CUSTODIAL_S3_BUCKET:-alpha-files}
+      CUSTODIAL_S3_REGION: ${CUSTODIAL_S3_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
       AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
       # Web search with sources: the `search` and `rerank` profiles above, or hosts of your own. Each is
@@ -201,6 +242,7 @@ services:
       # reranker's work to the CPU: setup.sh writes 6 and 300 below 4 cores, 12 and 600 otherwise.
       SEARXNG_URL: ${SEARXNG_URL:-}
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      FIRECRAWL_BASE_URL: ${FIRECRAWL_BASE_URL:-}
       RERANK_MODEL: ${RERANK_MODEL:-}
       RERANK_KIND: ${RERANK_KIND:-}
       RERANK_ENDPOINT_URL: ${RERANK_ENDPOINT_URL:-}
@@ -224,6 +266,13 @@ services:
       GUARD_SHADOW_URL: ${GUARD_SHADOW_URL:-}
       ZENTROPI_S1_ENDPOINT_URL: ${ZENTROPI_S1_ENDPOINT_URL:-}
       HF_TOKEN: ${HF_TOKEN:-}
+      # Sign-in codes by mail, and read-aloud: ../selfhost/README.md, "Configuration", says what each does.
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      READ_ALOUD_BASE_URL: ${READ_ALOUD_BASE_URL:-}
+      READ_ALOUD_API_KEY: ${READ_ALOUD_API_KEY:-}
+      READ_ALOUD_MODEL: ${READ_ALOUD_MODEL:-}
+      READ_ALOUD_VOICE: ${READ_ALOUD_VOICE:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
     restart: unless-stopped
