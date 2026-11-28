@@ -1,0 +1,45 @@
+name: walk
+on:
+  push:
+    branches: ["walk/**"]
+permissions:
+  contents: read
+jobs:
+  safety:
+    name: safety ${{ matrix.variant }} ${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        rep: [1, 2]
+        variant: [base, threads2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Boot with the safety profile and screen two turns
+        run: |
+          set +e
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          export LOCAL_MODELS_DIR=$RUNNER_TEMP/models; mkdir -p "$LOCAL_MODELS_DIR" smoke-logs
+          if [ "${{ matrix.variant }}" = threads2 ]; then
+            sed -i '/^      - --jinja$/a\      - --threads\n      - "2"' selfhost/compose.yaml
+          fi
+          grep -n -A2 -- '- --jinja' selfhost/compose.yaml
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" selfhost/.env.example > selfhost/.env
+          echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> selfhost/.env
+          (cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500) > smoke-logs/up.log 2>&1
+          echo "up exited $?"
+          ./.github/selfhost-safety-smoke.sh > smoke-logs/safety.log 2>&1
+          echo "smoke exited $?"
+          grep -E '^SAFETY (benign|disallowed|PASS|FAIL)' smoke-logs/safety.log
+          cd selfhost
+          echo "--- web"
+          docker compose --profile local --profile safety logs --timestamps --no-color --no-log-prefix web | grep -E 'pre-model screen timing|\[guard\]|\[failopen\]|"msg":"\[(chat|turn|retrieval|title|task)' | cut -c1-260 | head -60
+          echo "--- llama"
+          docker compose --profile local --profile safety logs --timestamps --no-color --no-log-prefix llama | grep -E 'launch_slot_|prompt eval time|       eval time|n_threads|system_info' | cut -c1-200
+          echo "--- shieldstral"
+          docker compose --profile local --profile safety logs --timestamps --no-color --no-log-prefix shieldstral | grep -E 'launch_slot_|prompt eval time|n_threads|system_info' | cut -c1-200
