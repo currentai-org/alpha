@@ -400,10 +400,12 @@ the machine with no internet. There:
 
 ```sh
 ./bundle.sh load ../alpha-bundle
-docker compose --profile local up -d --pull never --no-build
+docker compose -f compose.yaml -f ../alpha-bundle/compose.bundle.yaml --profile local up -d --pull never --no-build
 ```
 
-`load` checks the bundle against its `SHA256SUMS` first. `--pull never` and `--no-build` make compose
+`load` checks the bundle against its `SHA256SUMS` first. `compose.bundle.yaml` is needed because
+`docker load` restores an image's tags but not the digest `compose.yaml` pins it by: it points each
+pinned service at the tag the bundle saved it under. `--pull never` and `--no-build` make compose
 fail rather than reach for a registry. Our CI's `installed from a bundle` leg saves a bundle, cuts the
 internet, deletes every image, volume and model file, then installs from the bundle and checks that a
 guest's question is answered.

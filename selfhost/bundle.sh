@@ -6,12 +6,15 @@
 #   ./bundle.sh save <dir> [--profile local ...]   # on a machine where `up --build` has run, online
 #   ./bundle.sh load <dir>                         # on the offline machine, from this same checkout
 #
-# then, offline:  docker compose <the same profiles> up -d --pull never --no-build
+# then, offline:  docker compose -f compose.yaml -f <dir>/compose.bundle.yaml <the same profiles> \
+#                   up -d --pull never --no-build
 #
 # What `save` writes into <dir>:
 #   images.tar        `docker save` of each image `docker compose config --images` lists
 #   models.tar        the GGUF models: the directory LOCAL_MODELS_DIR names, else the `models` volume
 #   embeddings.tar    the rag profile's embedder model (the `embeddings` volume), when it exists
+#   compose.bundle.yaml  points each service compose.yaml pins by digest at the tag the image was saved
+#                     under, since `docker load` restores tags and not digests
 #   profiles          the profiles given to save, which load prints back
 #   SHA256SUMS        checked by load before it touches Docker
 #
@@ -37,12 +40,27 @@ vol_in() {
 }
 
 if [ "$cmd" = save ]; then
-	mapfile -t images < <(docker compose "$@" config --images | sort -u)
+	# `docker load` gives an image back its tags but not the digest compose.yaml pins it by, so a pinned
+	# image is saved under a plain tag naming that digest, and compose.bundle.yaml points each service at it.
+	images=(); override=
+	while read -r svc; do
+		ref=$(docker compose "$@" config --images "$svc" </dev/null)
+		docker image inspect "$ref" >/dev/null 2>&1 \
+			|| { echo "bundle: $ref ($svc) is not on this machine; run docker compose $* up --build once, online" >&2; exit 1; }
+		if [[ "$ref" == *@sha256:* ]]; then
+			base=${ref%@*}
+			[[ "${base##*/}" == *:* ]] && base=${base%:*}
+			digest=${ref##*@sha256:}
+			tagged="$base:bundle-${digest:0:16}"
+			docker tag "$ref" "$tagged" </dev/null
+			override+=$(printf '  %s:\n    image: %s' "$svc" "$tagged")$'\n'
+			ref=$tagged
+		fi
+		images+=("$ref")
+	done < <(docker compose "$@" config --services)
+	if [ -n "$override" ]; then printf 'services:\n%s' "$override"; else echo 'services: {}'; fi > "$dir/compose.bundle.yaml"
+	mapfile -t images < <(printf '%s\n' "${images[@]}" | sort -u)
 	[ "${#images[@]}" -gt 0 ] || { echo "bundle: compose lists no images for: $*" >&2; exit 1; }
-	for i in "${images[@]}"; do
-		docker image inspect "$i" >/dev/null 2>&1 \
-			|| { echo "bundle: $i is not on this machine; run docker compose $* up --build once, online" >&2; exit 1; }
-	done
 	docker save -o "$dir/images.tar" "${images[@]}"
 	echo "ok   ${#images[@]} image(s) -> images.tar ($(du -h "$dir/images.tar" | cut -f1))"
 	helper=$(helper_image)
@@ -56,7 +74,7 @@ if [ "$cmd" = save ]; then
 		vol_out embeddings "$helper" && echo "ok   embedder model -> embeddings.tar"
 	fi
 	printf '%s\n' "$*" > "$dir/profiles"
-	(cd "$dir" && sha256sum ./*.tar profiles > SHA256SUMS)
+	(cd "$dir" && sha256sum ./*.tar profiles compose.bundle.yaml > SHA256SUMS)
 	echo "BUNDLE SAVED in $dir: copy it and this checkout to the offline machine, then ./bundle.sh load <dir>"
 else
 	(cd "$dir" && sha256sum -c --quiet SHA256SUMS) || { echo "bundle: $dir does not match its SHA256SUMS" >&2; exit 1; }
@@ -71,5 +89,5 @@ else
 		echo "ok   models restored${models_dir:+ into $models_dir}"
 	fi
 	[ -f "$dir/embeddings.tar" ] && vol_in embeddings "$helper" && echo "ok   embedder model restored"
-	echo "BUNDLE LOADED: docker compose $(cat "$dir/profiles") up -d --pull never --no-build"
+	echo "BUNDLE LOADED: docker compose -f compose.yaml -f $dir/compose.bundle.yaml $(cat "$dir/profiles") up -d --pull never --no-build"
 fi

@@ -79,6 +79,8 @@ if [ -n "${OFFLINE_BUNDLE:-}" ]; then
 	[ "$left" -eq 0 ] || { docker images -a >&2; docker ps -a >&2; fail "$left image(s) are still on the machine after the wipe"; }
 	echo "ok   every image, volume and model file is gone"
 	./bundle.sh load "$OFFLINE_BUNDLE" || fail "bundle.sh load failed with no internet"
+	# From here on every compose call, smoke.sh's included, reads the bundle's override too.
+	export COMPOSE_FILE="compose.yaml:$OFFLINE_BUNDLE/compose.bundle.yaml"
 	dc up -d --pull never --no-build --wait --wait-timeout 600 || { dc ps -a >&2; dc logs --no-color --tail 60 web llama >&2; fail "the stack did not start from the bundle with no internet"; }
 	echo "ok   the stack installed from the bundle and came up with no internet in $(($(date +%s) - started)) s"
 else
