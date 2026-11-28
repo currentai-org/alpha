@@ -726,6 +726,9 @@ export const ENV_MANIFEST = {
 	LOCAL_INFERENCE_INTERNAL_ADDRESSES: {
 		desc: "\"allow\" lets the people signed in add a local inference endpoint at a private address: localhost, the LAN, RFC1918, the VPC. Set it only where everyone who can sign in may reach this host's network, such as a single-user self-host whose Ollama runs beside it. Unset, a self-host (ALPHA_EDITION=selfhost) refuses private addresses whatever DEPLOY_ENV says, and other deployments allow them only under DEPLOY_ENV=development. Cloud-metadata and container-credential addresses (169.254.0.0/16, fd00:ec2::254) are refused either way.",
 	},
+	LOCAL_MODEL_ALIAS: {
+		desc: "Self-host only: the model id the bundled llama.cpp serves (selfhost/compose.yaml sets it from the local profile's alias). That id gets the CPU harness row in harnessProfiles.ts, a short prompt and no second attempt at a slow first token, whatever model it is. Unset, only the default alias qwen2.5-0.5b-instruct gets it.",
+	},
 	LOG_LEVEL: {
 		desc: "Log level. Default \"info\".",
 	},

@@ -118,10 +118,11 @@ const DEFAULT_FAILOVER_AFTER_MS = 12_000;
  */
 export function firstChunkTimings(
 	allowanceMs: number | null,
-	{ giveUpMs = null }: { giveUpMs?: number | null } = {}
+	{ giveUpMs = null, hedge = true }: { giveUpMs?: number | null; hedge?: boolean } = {}
 ): Pick<FailoverOptions, "hedgeDelayMs" | "failoverAfterMs" | "lastLaneGiveUpMs"> {
 	return {
-		hedgeDelayMs: Math.max(DEFAULT_HEDGE_DELAY_MS, allowanceMs ?? 0),
+		// null: never a second attempt (harnessProfiles.ts `hedges: false`).
+		hedgeDelayMs: hedge ? Math.max(DEFAULT_HEDGE_DELAY_MS, allowanceMs ?? 0) : null,
 		failoverAfterMs: allowanceMs ?? DEFAULT_FAILOVER_AFTER_MS,
 		// Opt-in per model (harnessProfiles.ts `silentGiveUpMs`).
 		lastLaneGiveUpMs: giveUpMs,

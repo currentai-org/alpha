@@ -1000,6 +1000,11 @@ describe("a silent last lane ends the turn at its give-up, not the watchdog", ()
 });
 
 describe("firstChunkTimings", () => {
+	it("starts no second attempt for a model that does not hedge, so one lane is served bare", () => {
+		expect(firstChunkTimings(null, { hedge: false }).hedgeDelayMs).toBeNull();
+		expect(firstChunkTimings(20_000, { hedge: false }).hedgeDelayMs).toBeNull();
+	});
+
 	it("keeps the fleet defaults (8s hedge, 12s failover) for a model with no allowance of its own", () => {
 		expect(firstChunkTimings(null)).toEqual({
 			hedgeDelayMs: 8_000,
