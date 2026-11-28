@@ -35,13 +35,14 @@ the image build), about 15 GB of free disk, and internet access: the first start
 ```sh
 git clone https://github.com/currentai-org/alpha.git
 cd alpha/selfhost
-sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
 docker compose --profile local up --build --wait
 ```
 <!-- readme-walk:end -->
 
-The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET`; it is the only
-value the local model needs. `up --wait` returns once every service is healthy, which on the first start
+The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET` and
+`CONTRIBUTION_IP_PEPPER`; they are the only values the local model needs. `up --wait` returns once every service is healthy, which on the first start
 takes the image build (about 4 minutes on 8 CPUs) plus the model download. `docker compose logs -f web`
 shows the app's log meanwhile.
 
@@ -348,8 +349,8 @@ They run against a deployed instance with the hosted services, so they will not 
 This repository is a published snapshot. Development still happens in a private monorepo, and new
 versions of this code arrive here as snapshots until development moves here. Issues are welcome; code
 pull requests open once this repository becomes the source of truth.
-Once it does, work lands on `main` through short-lived pull request branches, and a release is a
-semver tag (`v0.x.y`) with a signed image; run a tag, not `main`. `CONTRIBUTING.md` says how,
+Releases are already semver tags (`v0.x.y`), each with a signed image; run a tag, not `main`. Once
+this repository is the source of truth, work lands on `main` through short-lived pull request branches. `CONTRIBUTING.md` says how,
 `SECURITY.md` how to report a vulnerability, and `AGENTS.md` is a map of the
 code for a coding agent working in a fork. `docs/operating-alpha.md` is the maintainers' runbook for the
 hosted install: rollback, database restore, and what watches it.
