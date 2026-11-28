@@ -87,7 +87,7 @@ A container's 100% is one core. The runner's busy share counts all 4 cores, k6's
 
 CPU is the mean over each 3-minute hold. The database held 10 connections at every level, which is the pool.
 
-**The knee is about 150 users with streamed answers, and the limiter is the one Node process.** From 150 paced
+**The knee is about 150 users with streamed answers that stopped after about 1.6 s, and the limiter is the one Node process.** A real answer streams for longer, so the knee for real answers is lower (see Fixture below). From 150 paced
 users the web container uses a full core or more, which is the single JavaScript thread plus Node's helper
 threads. Past that, added users add only waiting: throughput stops at about 1,500 turns a minute, p95
 doubles by 200 users, and at 250 a few turns fail. k6 counts a 5xx and a dropped connection together, and
@@ -125,7 +125,7 @@ above, `PG_POOL_MAX=10` in each process. CPU is the sum of both processes, with 
 | paced   | 300   | 2,625     | 1.7 s    | 2.7 s    | 0.56 s         | 0.1%   | 168% (89%, 80%) | 57%    | 75%         |
 | paced   | 400   | 2,827     | 2.9 s    | 7.7 s    | 2.9 s          | 0.1%   | 200% (99%, 100%) | 69%   | 86%         |
 
-**Two processes move the knee with streamed answers from about 150 users to about 300.** At 300 they answer
+**Two processes move the knee with streamed answers from about 150 users to about 300, with the same 1.6 s answers, so the knee for real answers is lower.** At 300 they answer
 2,625 turns a minute at p95 2.7 s, where one process answered 1,446 at p95 10.6 s. At 400 both processes
 are full and the runner is 86% busy (93% at peak), so on this 4-vCPU box a third process would compete with
 the database and k6 for cores. Past 300 users, add cores with the processes. Each process holds its own

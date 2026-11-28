@@ -47,7 +47,7 @@ This file never builds, so what runs is always the pulled image. To run your own
 
 ## More than one web process
 
-One web process runs on one core and fills it at about 150 users with streamed answers (`SIZING.md`).
+One web process runs on one core and fills it at about 150 users with streamed answers of about 1.6 s each; real answers are longer, so expect fewer (`SIZING.md`).
 `compose.two-web.yaml` adds a second process and a proxy in front of both, on the same port. It needs
 Compose v2.24 or newer. Set `PG_POOL_MAX=10` in `.env`, and `COMPOSE_FILE` so every later `pull`, `up`,
 `logs` and `down` uses both files:
