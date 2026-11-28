@@ -3,7 +3,8 @@
 # Used by deploy.yml (both jobs) and db-restore.yml.
 #
 #   neon-snapshot.sh needed <ref> [<prev>]  prints true when <ref> adds a migration since <prev>. Without
-#                                           <prev>, since the release before <ref> (a tag's predecessor)
+#                                           <prev>, since the release before <ref> (a tag's predecessor).
+#                                           SNAPSHOT_FORCE=true prints true regardless (a restore rehearsal)
 #   neon-snapshot.sh snapshot <name>        creates branch pre-<name> from NEON_BRANCH_ID, now; prints its id
 #   neon-snapshot.sh url                    prints NEON_BRANCH_ID's direct (unpooled) connection URI, for
 #                                           migrations. It carries the password: mask it before anything logs
@@ -56,6 +57,10 @@ case "${1:-}" in
 needed)
 	tag=${2:?ref}
 	prev=${3:-}
+	if [ "${SNAPSHOT_FORCE:-}" = true ]; then
+		echo true
+		exit 0
+	fi
 	if [ -z "$prev" ]; then
 		# The release before this one is the newest earlier tag that deploys production, so a tag that only
 		# publishes an image (vX.Y.Z-beta) never hides a migration the database has not had.
