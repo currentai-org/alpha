@@ -10,6 +10,7 @@
 #   SMOKE_CHAT_PATH= deploy/smoke.sh                 # a chat-surface build: chat at the root, not /chat
 #   SMOKE_SECOND_PROMPT='...' deploy/smoke.sh        # then a follow-up turn in the same conversation, report-only
 #   SMOKE_HEADER='name: value' deploy/smoke.sh       # send one more header on every request (a Vercel bypass)
+#   SMOKE_WEB_SEARCH=always deploy/smoke.sh          # search the web first; the answer must cite a source
 #
 # Each turn prints how long its first word and its whole answer took, measured from the request.
 #
@@ -59,7 +60,8 @@ echo "ok   conversation $cid"
 #    The answer is the finalAnswer frame's text, or the stream tokens joined when no finalAnswer arrives.
 turn() {
 	local data t0 code=0
-	data=$(jq -cn --arg p "$1" --arg id "$2" --arg a "$3" '{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
+	data=$(jq -cn --arg p "$1" --arg id "$2" --arg a "$3" --arg ws "${SMOKE_WEB_SEARCH:-}" \
+		'{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}} + (if $ws == "" then {} else {webSearchMode:$ws} end)')
 	t0=$EPOCHREALTIME
 	curl -sN "${hdr[@]}" --max-time "${SMOKE_TURN_TIMEOUT:-180}" -c "$jar" -b "$jar" -H "origin: $BASE" \
 		-F "data=$data" "$BASE$CHAT/conversation/$cid" |
@@ -89,6 +91,13 @@ if [ -n "${SMOKE_EXPECT:-}" ] && ! grep -qF -- "$SMOKE_EXPECT" <<<"$answer"; the
 	fail "the answer does not contain the expected text: $answer"
 fi
 echo "ok   answer: $answer"
+# With web search asked for, the answer must carry at least one source: search cites a page only once a
+# reranker has scored it as relevant, so no source means no reranker, no search backend, or nothing relevant.
+if [ -n "${SMOKE_WEB_SEARCH:-}" ]; then
+	cited=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="webSearch") | .sources[]?] | "\(length) \(.[0].link // .[0].url // "")"' < "$out")
+	[ "${cited%% *}" -gt 0 ] || { grep -o '"type":"[a-zA-Z]*"' "$out" | sort | uniq -c >&2; fail "web search was asked for and the answer cites no source"; }
+	echo "ok   cited ${cited%% *} source(s), first ${cited#* }"
+fi
 echo "ok   turn 1: first word after ${first_s:-?} s, whole answer after ${total_s:-?} s"
 
 # 5. Optionally a follow-up turn on the first answer, to time a turn whose prompt the model has mostly seen.

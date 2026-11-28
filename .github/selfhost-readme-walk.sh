@@ -9,10 +9,18 @@
 #   WALK_SOURCE=/path/to/checkout   clone that checkout in place of the README's URL (CI, so a pull
 #                                   request walks its own tree)
 #   WALK_EXTRACT_ONLY=1             print the script it would run, and stop
+#   WALK_BLOCK=tier1-walk           walk the blocks named tier1-walk and tier1-walk-answer in place of
+#                                   readme-walk and readme-walk-answer
+#   WALK_DIR=deploy                 the directory under the clone whose compose stack is taken down
+#                                   after the walk (selfhost); WALK_COMPOSE_ARGS, its compose flags
+#                                   (--profile local)
 set -euo pipefail
 
 readme=$(realpath "${1:?usage: $0 README.md}")
 budget=${WALK_BUDGET_SECS:-900}
+name=${WALK_BLOCK:-readme-walk}
+dir_in_clone=${WALK_DIR:-selfhost}
+read -r -a compose_args <<<"${WALK_COMPOSE_ARGS---profile local}"
 url=https://github.com/currentai-org/alpha.git
 
 # The shell commands inside the ```sh fence between <!-- name:start --> and <!-- name:end -->, one a
@@ -27,11 +35,11 @@ block() {
 	' "$readme"
 }
 
-walk=$(block readme-walk)
-answer=$(block readme-walk-answer)
-[ -n "$walk" ] || { echo "FAIL no readme-walk block in $readme" >&2; exit 1; }
-[ -n "$answer" ] || { echo "FAIL no readme-walk-answer block in $readme" >&2; exit 1; }
-grep -qF "$url" <<<"$walk" || { echo "FAIL the readme-walk block does not clone $url" >&2; exit 1; }
+walk=$(block "$name")
+answer=$(block "$name-answer")
+[ -n "$walk" ] || { echo "FAIL no $name block in $readme" >&2; exit 1; }
+[ -n "$answer" ] || { echo "FAIL no $name-answer block in $readme" >&2; exit 1; }
+grep -qF "$url" <<<"$walk" || { echo "FAIL the $name block does not clone $url" >&2; exit 1; }
 if [ -n "${WALK_SOURCE:-}" ]; then walk=${walk//"$url"/"$WALK_SOURCE"}; fi
 
 # One shell runs every line, so a `cd` carries to the next; each line is timed on its own.
@@ -54,12 +62,12 @@ if [ -n "${WALK_EXTRACT_ONLY:-}" ]; then cat "$script"; exit 0; fi
 work=$(mktemp -d)
 cleanup() {
 	code=$?
-	if [ -f "$timings.cwd" ] || [ -d "$work/alpha/selfhost" ]; then
-		dir=$(cat "$timings.cwd" 2>/dev/null || echo "$work/alpha/selfhost")
+	if [ -f "$timings.cwd" ] || [ -d "$work/alpha/$dir_in_clone" ]; then
+		dir=$(cat "$timings.cwd" 2>/dev/null || echo "$work/alpha/$dir_in_clone")
 		if [ "$code" != 0 ]; then
-			(cd "$dir" && docker compose --profile local ps -a && docker compose --profile local logs --no-color --tail 80) >&2 || true
+			(cd "$dir" && docker compose "${compose_args[@]}" ps -a && docker compose "${compose_args[@]}" logs --no-color --tail 80) >&2 || true
 		fi
-		(cd "$dir" && docker compose --profile local down -v) >/dev/null 2>&1 || true
+		(cd "$dir" && docker compose "${compose_args[@]}" down -v) >/dev/null 2>&1 || true
 	fi
 	exit "$code"
 }
@@ -70,7 +78,7 @@ started=$(date +%s)
 total=$(($(date +%s) - started))
 
 {
-	echo "### README walk: $total s (budget $budget s)"
+	echo "### README walk ($name): $total s (budget $budget s)"
 	echo
 	echo '| seconds | command |'
 	echo '| ---: | --- |'

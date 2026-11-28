@@ -1,0 +1,16 @@
+# CI only (selfhost.yml's tier1-walk job): the model provider a tier-1 reader would name in setup.sh,
+# played by aimock (MIT, the digest .github/deploy-aimock.compose.yaml pins), so the walk needs no key.
+# It runs in system.slice, outside the 2-CPU, 2 GB slice the job holds the reader's stack to: a hosted
+# provider's compute is not on the reader's box. Added through COMPOSE_FILE, so the rest of
+# deploy/compose.yaml is what runs.
+services:
+  aimock:
+    image: ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d
+    command: ["--fixtures", "/fixtures/fixtures.json", "--host", "0.0.0.0", "--validate-on-load"]
+    volumes: ["${GITHUB_WORKSPACE:?}/web/e2e/mock-model:/fixtures:ro"]
+    cgroup_parent: system.slice
+  web:
+    depends_on:
+      aimock: { condition: service_started }
+    environment:
+      TASK_MODEL: mistral-large-2610
