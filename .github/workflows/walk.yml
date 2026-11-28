@@ -42,12 +42,15 @@ jobs:
           docker run --rm alpine cat /sys/fs/cgroup/cpuset.cpus.effective
       - name: Sample memory and CPU every second
         run: |
-          nohup bash -c 'while :; do echo "T $(date +%s) $(cat /sys/fs/cgroup/walk.slice/memory.current)"; docker stats --no-stream --format "S {{.Name}} {{.CPUPerc}} {{.MemUsage}}" 2>/dev/null; sleep 1; done' > stats.txt 2>&1 &
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          # Cgroup files only: a docker stats call per second would cost dockerd CPU on the walk's own cores.
+          nohup taskset -c 2,3 bash -c 'while :; do echo "T $(date +%s) $(cat /sys/fs/cgroup/walk.slice/memory.current) $(cat /sys/fs/cgroup/walk.slice/cpu.stat | head -1)"; sleep 1; done' > stats.txt 2>&1 &
           echo $! > sampler.pid
       - name: The walk, as the reader wrote it
         working-directory: tree
         run: |
           cp ../walkbranch/.github/walk/walk.sh ./walk.sh
+          # walk.sh builds the image, so dockerd keeps the walk's two cores until compare.sh starts.
           timeout 50m bash ./walk.sh 2>&1 | tee ../walk.log
           echo '### Goals' >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(GOAL|MARK|PERF) ' ../walk.log >> "$GITHUB_STEP_SUMMARY" || echo 'no GOAL lines' >> "$GITHUB_STEP_SUMMARY"
@@ -55,6 +58,8 @@ jobs:
         if: always()
         working-directory: tree
         run: |
+          # The build is done: give dockerd back the runner's other cores so it stays off the model's two.
+          sudo systemctl set-property --runtime docker.service AllowedCPUs=2-3
           cp ../walkbranch/.github/walk/compare.sh ./compare.sh
           timeout 55m bash ./compare.sh 2>&1 | tee ../compare.log
       - name: Measurements

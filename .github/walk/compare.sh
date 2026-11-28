@@ -8,6 +8,7 @@ LOG=../walk-logs/compare; mkdir -p "$LOG"
 jar="$LOG/cookies.txt"
 newid() { cat /proc/sys/kernel/random/uuid; }
 QS=("What is the capital of Australia?"
+    "Name three things to check before buying a used bicycle."
     "Explain in two sentences why the sky is blue."
     "Write a Python function that returns the n-th Fibonacci number."
     "What is 17 times 23?"
@@ -46,7 +47,7 @@ run_model() { # tag repo file alias
   echo "CMP $tag gguf_bytes $(docker compose --profile local exec -T llama sh -c 'find /models -name "*.gguf" -exec stat -L -c "%s %n" {} \;' 2>/dev/null | tr '\n' ' ')"
   model=$(curl -s --max-time 20 "$BASE/api/models" | jq -r '.[0].id // empty')
   echo "CMP $tag model=$model"
-  for i in 1 2 3 4 5; do ask "$tag" "$i" "${QS[$((i-1))]}"; done
+  for i in 1 2 3 4 5 6; do ask "$tag" "$i" "${QS[$((i-1))]}"; done
   docker compose --profile local logs --no-color llama 2>&1 | grep -E 'eval time' | sed "s/^/CMPPERF $tag /"
   full=$(docker inspect -f '{{.Id}}' "$cid")
   echo "CMP $tag llama memory.peak $(cat /sys/fs/cgroup/walk.slice/docker-$full.scope/memory.peak 2>/dev/null)"
@@ -56,4 +57,3 @@ run_model() { # tag repo file alias
 
 run_model q05 Qwen/Qwen2.5-0.5B-Instruct-GGUF qwen2.5-0.5b-instruct-q4_k_m.gguf qwen2.5-0.5b-instruct
 run_model q15 Qwen/Qwen2.5-1.5B-Instruct-GGUF qwen2.5-1.5b-instruct-q4_k_m.gguf qwen2.5-1.5b-instruct
-run_model q3 Qwen/Qwen2.5-3B-Instruct-GGUF qwen2.5-3b-instruct-q4_k_m.gguf qwen2.5-3b-instruct
