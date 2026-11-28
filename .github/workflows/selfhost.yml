@@ -1115,6 +1115,7 @@ jobs:
             profiles: --profile local
             rag: "0"
             safety: "0"
+            kiwix: "0"
             cache_key: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
           # The add-ons that run their own model on the machine: document search's embedder and the
           # reranker. A question about an uploaded document must ground on them with the internet cut.
@@ -1122,6 +1123,7 @@ jobs:
             profiles: --profile local --profile rag --profile rerank
             rag: "1"
             safety: "0"
+            kiwix: "0"
             cache_key: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
           # The safety screen (Shieldstral on CPU): the stack must come back with it, and the classifier must
           # still score a direct call. The two screened chat turns stay report-only, as in safety-profile.
@@ -1129,12 +1131,22 @@ jobs:
             profiles: --profile local --profile safety
             rag: "0"
             safety: "1"
+            kiwix: "0"
             cache_key: selfhost-gguf-qwen2.5-0.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
+          # Offline knowledge: Wikipedia search answers from a local ZIM archive on kiwix-serve, and a
+          # searched turn must cite an article from it with the internet cut.
+          - stack: local Wikipedia
+            profiles: --profile local --profile kiwix --profile rerank
+            rag: "0"
+            safety: "0"
+            kiwix: "1"
+            cache_key: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     env:
       OFFLINE_INJURE: ${{ inputs.offline_injure || 'none' }}
       OFFLINE_PROFILES: ${{ matrix.profiles }}
       OFFLINE_RAG: ${{ matrix.rag }}
       OFFLINE_SAFETY: ${{ matrix.safety }}
+      OFFLINE_KIWIX: ${{ matrix.kiwix }}
       MODEL_CACHE_KEY: ${{ matrix.cache_key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1165,6 +1177,15 @@ jobs:
               RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits >> .env
           fi
           [ "$OFFLINE_SAFETY" = 1 ] && echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> .env
+          if [ "$OFFLINE_KIWIX" = 1 ]; then
+            # README.md, "Fully local": the newest English top-articles archive, about 300 MB.
+            mkdir -p zim
+            curl -fsSL --retry 3 -o zim/wikipedia_en_top_mini.zim https://download.kiwix.org/zim/wikipedia_en_top_mini.zim
+            ls -l zim
+            printf '%s\n' KIWIX_URL=http://kiwix:8080 KIWIX_BOOK=wikipedia_en_top_mini \
+              KIWIX_PUBLIC_URL=http://localhost:8081 \
+              RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits >> .env
+          fi
           # shellcheck disable=SC2086 # the profile flags are several arguments
           docker compose $OFFLINE_PROFILES up --build --wait --wait-timeout 1500
           SMOKE_NO_UP=1 ./smoke.sh

@@ -258,14 +258,69 @@ async function searchMediaWiki(
 		}));
 }
 
-// Wikipedia: top search hits WITH intro extracts in a single generator query.
+// Wikipedia: top search hits WITH intro extracts in a single generator query. With KIWIX_URL set, the
+// same slot answers from a Wikipedia ZIM archive on the self-hoster's own kiwix-serve instead
+// (searchKiwix), so it keeps working with no internet.
 function searchWikipedia(
 	query: string,
 	limit: number,
 	lang = "en",
 	signal?: AbortSignal
 ): Promise<SearchCandidate[]> {
+	if ((config.KIWIX_URL ?? "").trim()) return searchKiwix(query, limit, signal);
 	return searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, signal);
+}
+
+// kiwix-serve (kiwix-tools, GPL-3.0, run as its own service) serves ZIM archives, offline copies of
+// Wikipedia and other references, and full-text searches one through GET /search?books.name=<zim>
+// &pattern=<q>&format=xml. Its answer is an OpenSearch RSS feed: one <item> per article, with <title>,
+// <link> (a path on the server) and <description> (a snippet with the matched words in <b>). KIWIX_BOOK
+// names the archive (its file name without .zim); KIWIX_PUBLIC_URL is where a person's browser reaches
+// the same server, so a citation opens the archived article; it defaults to KIWIX_URL.
+async function searchKiwix(query: string, limit: number, signal?: AbortSignal): Promise<SearchCandidate[]> {
+	const base = (config.KIWIX_URL ?? "").trim().replace(/\/+$/, "");
+	const book = (config.KIWIX_BOOK ?? "").trim();
+	if (!book) throw new Error("KIWIX_BOOK not configured");
+	const publicBase = ((config.KIWIX_PUBLIC_URL ?? "").trim() || base).replace(/\/+$/, "");
+	const url = `${base}/search?${new URLSearchParams({
+		"books.name": book,
+		pattern: query,
+		format: "xml",
+		pageLength: String(limit),
+	})}`;
+	const startedAt = Date.now();
+	try {
+		return parseKiwixSearch(await getText(url, signal), publicBase).slice(0, limit);
+	} catch (err) {
+		// Length only, never the query text (see searchFirecrawl).
+		logger.warn(
+			{ ...engineErrorFields(err), queryLength: query.length, elapsedMs: Date.now() - startedAt, limit },
+			"[search] Kiwix search call failed"
+		);
+		throw err;
+	}
+}
+
+/** kiwix-serve's search feed → candidates. The snippet arrives as HTML inside <description>, so tags
+ *  are dropped and entities decoded; a relative <link> is made absolute on publicBase. */
+export function parseKiwixSearch(xml: string, publicBase: string): SearchCandidate[] {
+	const text = (s: string | undefined) =>
+		decodeHTML((s ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*>/g, ""))
+			.replace(/\s+/g, " ")
+			.trim();
+	const seen = new Set<string>();
+	const out: SearchCandidate[] = [];
+	for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+		const title = text(/<title>([\s\S]*?)<\/title>/.exec(item)?.[1]);
+		const link = text(/<link>([\s\S]*?)<\/link>/.exec(item)?.[1]);
+		if (!title || !link) continue;
+		const url = /^https?:\/\//.test(link) ? link : `${publicBase}${link.startsWith("/") ? "" : "/"}${link}`;
+		if (seen.has(url)) continue;
+		seen.add(url);
+		const snippet = text(/<description>([\s\S]*?)<\/description>/.exec(item)?.[1]).replace(/\s*\.\.\.$/, "");
+		out.push({ title, url, snippet: snippet.slice(0, 480), engine: "Wikipedia" as const });
+	}
+	return out;
 }
 
 // Wikinews: the MOST-open news source we have — article TEXT itself is CC-BY 2.5

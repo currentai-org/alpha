@@ -338,6 +338,52 @@ its limiter lets this server through. Public SearXNG instances usually refuse se
 run your own. Our CI boots the profile's image with a stand-in engine and checks that a turn's search
 goes through it and cites its page.
 
+### Wikipedia with no internet: Kiwix
+
+`--profile kiwix` runs kiwix-serve (GPL-3.0), which serves ZIM archives: offline copies of Wikipedia and
+other references that Kiwix publishes at download.kiwix.org. With it, the Wikipedia half of search answers
+from the archive on your disk instead of wikipedia.org, and each citation opens the archived article. Put an
+archive in `zim/` while you have internet. The English top-articles one is about 300 MB:
+
+```sh
+mkdir -p zim
+curl -fL -o zim/wikipedia_en_top_mini.zim https://download.kiwix.org/zim/wikipedia_en_top_mini.zim
+```
+
+Then add these lines to `.env`. `KIWIX_BOOK` is the archive's file name without `.zim`:
+
+```sh
+KIWIX_URL=http://kiwix:8080
+KIWIX_BOOK=wikipedia_en_top_mini
+KIWIX_PUBLIC_URL=http://localhost:8081
+```
+
+```sh
+docker compose --profile local --profile rerank --profile kiwix up --build
+```
+
+Larger archives cover more: `wikipedia_en_all_nopic` holds every English article without pictures in
+about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched. The port is
+published on this machine's loopback only, at `KIWIX_PORT` (8081). Our CI cuts the internet and checks that
+a searched turn cites an article from the archive (the `offline` job's `local Wikipedia` leg).
+
+## Fully local
+
+Once installed, the stack runs with every route out of Docker's networks cut, and our CI checks each of
+these that way (`.github/selfhost-offline-smoke.sh`):
+
+| Works with no internet | Profile |
+| --- | --- |
+| Chat with the local model | `local` |
+| Questions about uploaded documents | `rag`, `rerank` |
+| The safety screen | `safety` |
+| Web search answered from a Wikipedia archive | `kiwix`, `rerank` |
+
+These need the internet by their nature, since they call another service: a hosted model, Firecrawl or
+SearXNG open-web search, Wikinews, OpenAlex, arXiv and Hugging Face search, and Connect Google. With no
+internet, those search engines return nothing and the turn answers from what the others found. The first
+install also needs the internet, to pull the images and download the models.
+
 ## Document RAG (optional)
 
 Document RAG grounds answers on the built-in catalog and on documents an editor uploads in the admin

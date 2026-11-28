@@ -225,6 +225,28 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Only with --profile kiwix: kiwix-serve (kiwix-tools, GPL-3.0), which serves ZIM archives, offline copies
+  # of Wikipedia and other references, from KIWIX_ZIM_DIR (./zim by default). With KIWIX_URL and KIWIX_BOOK
+  # in .env, the app's Wikipedia search answers from the archive instead of wikipedia.org, so a searched
+  # turn cites sources with no internet (README.md, "Fully local"). Its port is published on this machine's
+  # loopback only, so a citation link opens the archived article in the browser.
+  kiwix:
+    profiles: [kiwix]
+    image: ${KIWIX_IMAGE:-ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:e478554a9920412eeb5ce1d73f24e4b28445ebed233187cdd03c623c32be46a5}
+    # start.sh runs kiwix-serve from /data with its arguments unquoted, so the shell expands the glob there.
+    command: ["*.zim"]
+    volumes:
+      - ${KIWIX_ZIM_DIR:-./zim}:/data:ro
+    ports:
+      - 127.0.0.1:${KIWIX_PORT:-8081}:8080
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
   # Only with --profile s3: SeaweedFS (Apache-2.0) as the S3-compatible store for people's files, for
   # CUSTODIAL_STORAGE_BACKEND=s3 (block S in .env.example). Not MinIO: AGPL, and its repo is archived.
   # Onyx runs SeaweedFS the same way in its compose file: only the S3 gateway listens beyond the
@@ -540,6 +562,11 @@ services:
       # A SearXNG with the json format on (--profile searxng is one), searched in Firecrawl's place while
       # FIRECRAWL_API_KEY is unset.
       SEARXNG_URL: ${SEARXNG_URL:-}
+      # kiwix-serve and the Wikipedia ZIM on it (--profile kiwix is one): Wikipedia search answers from the
+      # archive, offline. KIWIX_PUBLIC_URL is where a browser reaches it, for citation links.
+      KIWIX_URL: ${KIWIX_URL:-}
+      KIWIX_BOOK: ${KIWIX_BOOK:-}
+      KIWIX_PUBLIC_URL: ${KIWIX_PUBLIC_URL:-}
       # Sized for the bundled CPU reranker, which scores about 1,000 characters in 0.74 s on 4 cores: 12
       # documents of 600 characters take about 5.3 s there, and the 32 x 1,200 a hosted reranker gets 28.5 s.
       # These assume 4 cores; on 2, 6 documents of 300 fit the deadline. Raise all three for a faster
