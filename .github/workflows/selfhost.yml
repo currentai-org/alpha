@@ -1,7 +1,7 @@
 # What a stranger does with this repository, and the two self-host claims a privacy-minded operator most
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
-# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
+# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
 # agent profile's socket proxy refuses host-root creates. `agent-owui-names`: the agent profile's model
 # gateway starts on Open WebUI's env names. `agent-connectors`: an agent turn uses its owner's own Google connector and no
 # one else's, read-only, with the token kept out of the sandbox. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
@@ -686,6 +686,36 @@ jobs:
             exit 1
           fi
           echo "the smoke failed on the hosted edition's decline, as it should"
+
+  deploy-compose-arm64:
+    # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
+    # the published app image included, and the guest turn must come back as the mock's answer.
+    # Report only until one run in this repo has gone through it.
+    name: deploy compose stack answers a guest turn on arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: The image the stack names, or the newest release while that one is cut
+        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      - name: The stack answers a guest turn
+        run: ./.github/deploy-compose-smoke.sh
+      - name: Every image the stack ran is an arm64 build
+        run: |
+          docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -v '<none>' | while read -r img; do
+            echo "$img $(docker image inspect "$img" --format '{{.Architecture}}')"
+          done | tee images.txt
+          if grep -v ' arm64$' images.txt; then
+            echo "::error title=deploy compose arm64::an image above is not an arm64 build"
+            exit 1
+          fi
 
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It
