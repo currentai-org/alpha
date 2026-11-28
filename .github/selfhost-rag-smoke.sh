@@ -90,15 +90,19 @@ verified "catalog question" "$gate"
 email="rag-editor-$(date +%s)@example.org"
 password="selfhost-rag-smoke-$(cat /proc/sys/kernel/random/uuid)"
 ejar="$tmp/editor"
-curl -sf --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" -H 'content-type: application/json' \
-	-d "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG editor"}')" \
-	"$BASE/api/auth/sign-up/email" > /dev/null || fail "email sign-up failed"
+# Better Auth answers only under its own base path (AUTH_BASE_PATH in web/src/lib/chat/paths.ts), which the
+# chat surface's reroute does not shorten.
+auth() { # PATH BODY
+	local code
+	code=$(curl -s -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
+		-H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
+	[ "$code" = 200 ] || fail "$1 answered HTTP $code: $(head -c 300 "$tmp/auth")"
+}
+auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG editor"}')"
 docker compose --profile local exec -T db psql -v ON_ERROR_STOP=1 -qtA -U alpha -d alpha \
 	-c "UPDATE \"user\" SET role = 'editor' WHERE email = '$email'" > /dev/null || fail "could not give the new account the editor role"
 : > "$ejar"
-curl -sf --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" -H 'content-type: application/json' \
-	-d "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p}')" \
-	"$BASE/api/auth/sign-in/email" > /dev/null || fail "sign-in as the editor failed"
+auth sign-in/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p}')"
 echo "ok   signed in as an editor"
 
 cat > "$tmp/harbour.md" <<'DOC'
@@ -107,9 +111,10 @@ cat > "$tmp/harbour.md" <<'DOC'
 The Lantern Harbour ferry to Quillon Island leaves from Pier 7 every day at 06:40, 11:15 and 17:50.
 The crossing takes 42 minutes. Bicycles travel free; cars must be booked a day ahead at the pier office.
 DOC
-up=$(curl -sf --max-time 120 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
-	-F "files=@$tmp/harbour.md;type=text/markdown" -F "source=selfhost smoke" \
-	"$BASE/admin/rag/upload") || fail "the upload was refused"
+code=$(curl -s -o "$tmp/upload" -w '%{http_code}' --max-time 120 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
+	-F "files=@$tmp/harbour.md;type=text/markdown" -F "source=selfhost smoke" "$BASE/admin/rag/upload")
+up=$(cat "$tmp/upload")
+[ "$code" = 200 ] || fail "the upload answered HTTP $code: $(head -c 300 "$tmp/upload")"
 doc=$(jq -r '.id // empty' <<<"$up")
 [ -n "$doc" ] || fail "the upload returned no document id: $up"
 version=$(docker compose --profile local exec -T db psql -qtA -U alpha -d alpha \

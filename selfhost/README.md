@@ -320,10 +320,11 @@ RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080
 docker compose --profile local --profile rerank --profile rag up --build
 ```
 
-What it costs, measured on a 2-core, 8 GB machine: the embedder holds about 900 MiB, peaks near 1.6 GiB
-while it loads, and embeds a question in about 15 ms. The model, about 470 MB, downloads into the
+What it costs, measured on a 2-core, 8 GB machine: the embedder's process holds about 900 MiB resident
+and `docker stats` shows about 1.4 GiB for its container. It peaks near 1.6 GiB while it loads, and it
+embeds a question in about 15 ms. The model, about 470 MB, downloads into the
 `embeddings` volume on the first start. The built-in catalog was embedded with another model, so at boot
-the app re-embeds its 63 passages with this one, in about a second, and logs
+the app re-embeds its 63 passages with this one, in about 3 s on 2 cores, and logs
 `local catalog re-embedded`. The catalog's product and organisation pages are left out of retrieval
 under this model. A plain `docker compose --profile local up` starts no embedder and pays none of this.
 
