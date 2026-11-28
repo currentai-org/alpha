@@ -74,7 +74,7 @@ machine, in your own cloud account, or at a provider you trust, independently of
 | Files | Bundled SeaweedFS, or a volume | Any S3-compatible bucket |
 | Web search | SearXNG (on by default here) | Firecrawl, hosted or self-hosted (`FIRECRAWL_API_KEY`) |
 | Search sources (reranker) | bge-reranker-v2-m3 on CPU (on by default here) | Hugging Face, or a TEI endpoint of your own (`deploy/README.md`) |
-| Safety screen | Shieldstral on CPU, on a 4 GB machine | Shieldstral or Zentropi S1 on an endpoint you run (`deploy/README.md`) |
+| Safety screen | Shieldstral on CPU, on 4 CPUs and 6 GB | Shieldstral or Zentropi S1 on an endpoint you run (`deploy/README.md`) |
 
 Openness is a separate choice from where a piece runs: a hosted model can still be open source (Apertus
 on the Public AI Inference Utility) or open weight (Mistral's).

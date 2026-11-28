@@ -64,8 +64,9 @@ Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SC
 reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
 
 - **Shieldstral on this machine.** Mistral's Shieldstral-1.0-3B (Apache-2.0) on CPU, the `safety`
-  profile. It needs 2.5 to 4.5 GB more memory, so a machine with at least 4 GB; `../selfhost/README.md`,
-  "A safety screen", has its latency on CPU and which rules fail closed when it runs out of time. In
+  profile. It holds about 4.5 GB on its own, so a machine with 4 CPUs and 6 GB: in CI that size screened
+  each turn in 13 to 17 s. On 2 CPUs its checks miss their 10 s deadline and turns go on unscreened.
+  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. In
   `.env`, set `COMPOSE_PROFILES=search,rerank,safety` and `GUARD_SHADOW_URL=http://shieldstral:8080`.
 - **An endpoint you run.** `GUARD_SHADOW_URL` takes any OpenAI-compatible server that serves
   `mistralai/Shieldstral-1.0-3B` (vLLM on a GPU, for example), with `HF_TOKEN` as its bearer key. Set
