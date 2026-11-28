@@ -57,4 +57,3 @@ run_model() { # tag repo file alias
   echo "CMP $tag slice memory.peak $(cat /sys/fs/cgroup/walk.slice/memory.peak)"
 }
 
-run_model q15 Qwen/Qwen2.5-1.5B-Instruct-GGUF qwen2.5-1.5b-instruct-q4_k_m.gguf qwen2.5-1.5b-instruct

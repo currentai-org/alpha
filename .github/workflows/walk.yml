@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: v0.3.0-preview.8
+          ref: ed2f49c5b6c653c7456688bcf53f015f20ce574d
           path: tree
       - name: Hold every container to 2 CPUs and 8 GB, like a laptop
         run: |
