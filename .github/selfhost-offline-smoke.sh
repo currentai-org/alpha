@@ -72,10 +72,11 @@ if [ -n "${OFFLINE_BUNDLE:-}" ]; then
 	# A machine that never had the internet: no image, no volume and no model file, only the bundle and
 	# this checkout. Then the install the README gives for that, which may fetch nothing.
 	dc down -v
-	docker image prune -af >/dev/null
+	docker ps -aq | xargs -r docker rm -f >/dev/null
+	docker images -aq | sort -u | xargs -r docker rmi -f >/dev/null
 	[ -z "${LOCAL_MODELS_DIR:-}" ] || find "$LOCAL_MODELS_DIR" -mindepth 1 -delete
-	left=$(docker images -q | wc -l)
-	[ "$left" -eq 0 ] || fail "$left image(s) are still on the machine after the wipe"
+	left=$(docker images -aq | wc -l)
+	[ "$left" -eq 0 ] || { docker images -a >&2; docker ps -a >&2; fail "$left image(s) are still on the machine after the wipe"; }
 	echo "ok   every image, volume and model file is gone"
 	./bundle.sh load "$OFFLINE_BUNDLE" || fail "bundle.sh load failed with no internet"
 	dc up -d --pull never --no-build --wait --wait-timeout 600 || { dc ps -a >&2; dc logs --no-color --tail 60 web llama >&2; fail "the stack did not start from the bundle with no internet"; }
