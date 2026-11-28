@@ -121,10 +121,12 @@ jobs:
             set -e
             docker compose --profile local --profile rag up -d --no-deps --wait --wait-timeout 600 embedder
             docker compose --profile local --profile rerank up -d --no-deps --wait --wait-timeout 600 rerank
-            RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
+            # The RAG_* lines reach web only through .env (env_file), as they do for a self-hoster.
+            cp .env ../env.before-rag
+            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
               RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
-              RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 \
-              RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits \
+              RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 >> .env
+            RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits \
               docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web
             docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep embedder | sed 's/^/note memory /'
             ../.github/selfhost-rag-smoke.sh
@@ -143,6 +145,7 @@ jobs:
             docker compose --profile rag logs --no-color --tail 40 embedder || true
             docker compose --profile local logs --no-color --no-log-prefix web 2>&1 | grep '\[rag\]\|\[rerank\]' | tail -n 30 || true
           fi
+          [ -f ../env.before-rag ] && mv ../env.before-rag .env
           docker compose --profile rag --profile rerank rm -sf embedder rerank || true
           docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web || true
           exit 0
