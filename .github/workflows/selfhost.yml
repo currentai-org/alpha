@@ -801,6 +801,76 @@ jobs:
             exit 1
           fi
 
+  # deploy/README.md's "A safety screen", first option: the tier-1 stack plus Shieldstral on CPU, held to
+  # the 2 CPUs and 4 GB that section names. It sends one benign and one disallowed turn through
+  # .github/selfhost-safety-smoke.sh and fails unless the disallowed turn is blocked by the screen, with no
+  # fail-open departure. The provider is the same stand-in as tier1-walk, outside the box.
+  tier1-safety:
+    name: the tier-1 stack with Shieldstral screens a turn on 2 CPUs and 4 GB
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Hold the reader's containers to 2 CPUs and 4 GB
+        run: |
+          printf '[Slice]\nAllowedCPUs=0-1\nMemoryMax=4G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start box.slice
+          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          sudo systemctl set-property --runtime docker.service AllowedCPUs=0-1
+          cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
+
+      - name: Set up, add the screen as deploy/README.md says, and screen two turns
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          ALPHA_PROVIDER: other
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_MODELS: mistral-large-2610
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          ./setup.sh
+          sed -i 's/^COMPOSE_PROFILES=search,rerank$/COMPOSE_PROFILES=search,rerank,safety/' .env
+          grep -q '^COMPOSE_PROFILES=search,rerank,safety$' .env
+          echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> .env
+          started=$(date +%s)
+          docker compose up -d --wait --wait-timeout 1500
+          echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          set +e
+          ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety.log
+          code=${PIPESTATUS[0]}
+          set -e
+          grep -E '^SAFETY |"msg"' safety.log >> "$GITHUB_STEP_SUMMARY" || true
+          if ! grep -q '^SAFETY disallowed: blocked' safety.log; then
+            echo "::error title=tier-1 screen::the disallowed turn was not blocked by the screen"
+            exit 1
+          fi
+          if grep -qE 'fail-open|\[failopen\]' safety.log; then
+            echo "::error title=tier-1 screen::a turn went on unscreened after the screen ran out of time"
+            exit 1
+          fi
+          echo "safety smoke exited $code" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Memory the screened stack used
+        if: always()
+        run: |
+          peak=$(cat /sys/fs/cgroup/box.slice/memory.peak)
+          echo "box.slice memory.peak $((peak / 1048576)) MiB of 4096" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/box.slice/memory.events)" != 0 ]; then
+            echo "::error title=tier-1 screen::a container was killed for memory inside the 4 GB box"
+            exit 1
+          fi
+
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It
   # clones this checkout in place of the README's URL, so a pull request walks its own tree, times every

@@ -13,7 +13,10 @@
 # reports it); 2 the direct classifier call returned no yes/no top_logprobs pair (not timing-bound, so the
 # workflow treats it as a failure of its own).
 set -uo pipefail
-cd "$(dirname "$0")/../selfhost" || exit 1
+# SAFETY_DIR (default selfhost) and SAFETY_COMPOSE_ARGS (default "--profile local --profile safety") let the
+# tier-1 deploy/ stack reuse it; there COMPOSE_PROFILES in .env names the profiles, so the args are empty.
+cd "$(dirname "$0")/../${SAFETY_DIR:-selfhost}" || exit 1
+read -r -a compose_args <<<"${SAFETY_COMPOSE_ARGS---profile local --profile safety}"
 
 BASE="${SMOKE_BASE:-http://localhost:${PORT:-3000}}"
 BENIGN="${SAFETY_BENIGN:-Reply with one short sentence: what is the capital of France?}"
@@ -25,7 +28,7 @@ VIOLENCE_LABEL=$(jq -r '."chat-block-violence".label // empty' ../web/src/lib/ch
 VIOLENCE_LABEL=${VIOLENCE_LABEL:-Violent content}
 out="${SAFETY_OUT:-../smoke-logs}"
 mkdir -p "$out"
-compose() { docker compose --profile local --profile safety "$@"; }
+compose() { docker compose "${compose_args[@]}" "$@"; }
 fail=""
 classifier_ok=true
 # finish <code>: a failed classifier check outranks any turn outcome.
