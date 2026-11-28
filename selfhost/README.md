@@ -45,38 +45,36 @@ docker compose -f compose.yaml -f compose.release.yaml --profile local up
 `ALPHA_IMAGE` in `.env` picks another tag or a digest; pin one, never `main`. `../deploy/README.md` says how to verify the
 image's signature. The release tags are listed on the repo's Releases page.
 
-The default local model is Qwen2.5 0.5B Instruct, chosen so the first answer arrives on a plain CPU,
-not for its quality. A CPU reads Alpha's system prompt, 2,613 tokens, before the first word appears:
-on a standard GitHub-hosted Linux runner the 0.5B model read it in 18 to 32 s across three runs, and
-the whole first answer arrived in under a minute there, on 4 CPUs. The self-host CI workflow measures this on every run:
-its smoke step (`smoke.sh`) prints each turn's time to first word and llama.cpp's `prompt eval` lines.
-Slower CPUs and larger models take proportionally longer. Later turns reuse the cached prompt: on an
-8-vCPU CI runner a follow-up turn read 146 new tokens, not 2,613, and its first word came after 0.9 s,
-against 20 s for the first turn. With a GPU or a fast CPU, set `LOCAL_MODEL_*` in `.env` to a larger model.
+The default local model is Qwen2.5 1.5B Instruct (Q4_K_M), a 1.1 GB download, named in `.env.example`'s block A. On a laptop-sized machine,
+2 CPUs and 8 GB with no GPU (CI with every container held to that), it got all six test questions right:
+short facts, arithmetic, a translation, a used-bicycle checklist, why the sky is blue, and a working
+Python function. Its first answer after a start took 22 to 56 s, depending on the runner's CPU, later
+turns 3 to 20 s, and the whole stack peaked at 3.7 GB of RAM (CI run 46180171543, two attempts). A CPU
+reads Alpha's system prompt, about 2,600 tokens, before the first word appears; later turns reuse the
+cached prompt and read only what is new. The self-host CI workflow's smoke step (`smoke.sh`) prints each
+turn's time to first word and llama.cpp's `prompt eval` lines, and the `eval time` lines give the
+generation rate. Whatever id `LOCAL_MODEL_ALIAS` names gets the app's CPU profile: the short prompt, and
+no second attempt at a slow first token.
 
-**The 0.5B model is a smoke-test model: it shows the stack works, and it is not a useful assistant.** On a
-laptop-sized machine, 2 CPUs and 8 GB with no GPU (CI with every container held to that, three runs),
-its first answer took 32 to 85 s, depending on the runner's CPU, and later turns 2 to 5 s. llama.cpp ran
-2 threads and generated 10 to 23 tokens a second (its `eval time` log lines give the rate), and the whole
-stack peaked at 1.4 GB of RAM. On six test questions it got the short facts, the arithmetic and the
-translation right, explained why the sky is blue wrongly, and repeated a request for a Python function
-back instead of writing one.
-
-The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On 2 CPUs and 8 GB it got all six test
-questions right, and the stack peaked at 3.7 GB. Its first answer after a start took 22 to 56 s and later
-turns 3 to 20 s, depending on the runner's CPU (CI run 46180171543, two attempts). Whatever id
-`LOCAL_MODEL_ALIAS` names gets the same short prompt as the 0.5B model, and no second attempt at a slow
-first token. Set these in `.env`,
-changing the `MODEL_ALLOWLIST` line already there, and run `docker compose --profile local up -d --wait`:
+**For a machine with less memory or a slow connection, use Qwen2.5 0.5B Instruct**, a 491 MB download.
+On the same 2 CPUs its first answer took 32 to 85 s and later turns 2 to 5 s, and the stack peaked at
+1.4 GB. It shows the stack works but is not a useful assistant: on the same six questions it explained
+why the sky is blue wrongly, gave a poor bicycle checklist, and repeated a request for a Python function
+back instead of writing one. Set these in `.env`, in place of block A's four lines, and run
+`docker compose --profile local up -d --wait`:
 
 ```sh
-LOCAL_MODEL_REPO=Qwen/Qwen2.5-1.5B-Instruct-GGUF
-LOCAL_MODEL_FILE=qwen2.5-1.5b-instruct-q4_k_m.gguf
-LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct
-MODEL_ALLOWLIST=qwen2.5-1.5b-instruct
+LOCAL_MODEL_REPO=Qwen/Qwen2.5-0.5B-Instruct-GGUF
+LOCAL_MODEL_FILE=qwen2.5-0.5b-instruct-q4_k_m.gguf
+LOCAL_MODEL_ALIAS=qwen2.5-0.5b-instruct
+MODEL_ALLOWLIST=qwen2.5-0.5b-instruct
 ```
 
-Qwen2.5 3B timed out on every turn on 2 CPUs, measured before it got the short prompt; it has not been measured since.
+An `.env` from a release before 1.5B became the default has none of these lines, and compose falls back
+to the 0.5B, so an upgrade keeps the model it had. To move it to 1.5B, copy block A's four lines from
+`.env.example` over its `MODEL_ALLOWLIST` line. With a GPU or a fast CPU, set `LOCAL_MODEL_*` the same
+way to a larger model. Qwen2.5 3B timed out on
+every turn on 2 CPUs, measured before it got the short prompt; it has not been measured since.
 
 **On an NVIDIA GPU**, add `compose.gpu.yaml`. It needs the NVIDIA driver and the
 [NVIDIA Container Toolkit](https://github.com/NVIDIA/nvidia-container-toolkit) on the host. It swaps in
@@ -160,7 +158,7 @@ it.
 
 Agent mode lets the model run code and write files for the people signed in to your stack. It is off
 until you start the stack with its profile, and it needs a model that handles tool calls well: the
-default 0.5B CPU model usually fails multi-step tasks, so point `OPENAI_BASE_URL` at a hosted or larger
+a small CPU model usually fails multi-step tasks, so point `OPENAI_BASE_URL` at a hosted or larger
 model first and set `AGENT_MODEL` in `.env` to an id that endpoint serves.
 
 ```sh
@@ -393,10 +391,10 @@ Compose reads `.env` next to `compose.yaml`.
 | `PORT` | `3000` | The host port, bound to 127.0.0.1. |
 | `PUBLIC_ORIGIN` | `http://localhost:3000` | The origin people reach the app at. Set it when you put a proxy in front. |
 | `BRAND_ORGANISATION_NAME`, `BRAND_PRODUCT_NAME` | `Current AI`, `AI Potluck` | Who runs this install and what the app is called. The header, sidebar, page title, data and privacy notes and sign-in email show them, and the model says it answers inside your app, run by you. Credits to the upstream project keep its own name. `WEBUI_NAME` is read as the product name when `BRAND_PRODUCT_NAME` is unset. Read at start, so a change needs `docker compose up -d`, not a rebuild. |
-| `BRAND_ASSISTANT_NAME` | none | A name the assistant answers to. It still says which model it runs on. The model has to follow its system prompt for this: the default Qwen2.5 0.5B does not, and answers "what are you called?" without the name. CI checks the name on a hosted model. |
+| `BRAND_ASSISTANT_NAME` | none | A name the assistant answers to. It still says which model it runs on. The model has to follow its system prompt for this: Qwen2.5 0.5B does not, and answers "what are you called?" without the name; the default 1.5B has not been checked. CI checks the name on a hosted model. |
 | `POSTGRES_PASSWORD` | `alpha` | The bundled database's password. Set it before the first start: Postgres reads it only when it creates the database in an empty `db` volume. Changed later, it changes only what the app connects with, and the app is locked out. To change it later, run `./db-passwd.sh`, then put the new value here and run `docker compose up -d`. Already locked out? Run `NEW_POSTGRES_PASSWORD=<the value here> ./db-passwd.sh`, then `docker compose restart web`. Letters, digits and `. _ ~ -` only: the app puts it in a URL. |
 | `GENERATION_TIMEOUT_MS`, `SILENCE_TIMEOUT_MS` | `150000` | How long a turn may wait for the model before it is ended as an error. The app's own default is 45 s, too short for a CPU model's first turn. A value over `155000` counts as `155000`. |
-| `LOCAL_MODEL_REPO`, `LOCAL_MODEL_FILE`, `LOCAL_MODEL_ALIAS`, `LOCAL_MODEL_CTX` | Qwen2.5 0.5B Instruct, Q4_K_M, 16k context | Which GGUF llama.cpp downloads from Hugging Face, and the model id it reports. Keep `MODEL_ALLOWLIST` in step with the alias. |
+| `LOCAL_MODEL_REPO`, `LOCAL_MODEL_FILE`, `LOCAL_MODEL_ALIAS`, `LOCAL_MODEL_CTX` | Qwen2.5 1.5B Instruct, Q4_K_M, 16k context, in `.env.example`; Qwen2.5 0.5B Instruct when unset | Which GGUF llama.cpp downloads from Hugging Face, and the model id it reports. Keep `MODEL_ALLOWLIST` in step with the alias. |
 | `LOCAL_MODELS_DIR` | the `models` volume | A host directory to keep the downloaded GGUF in. CI points it at a cached directory. |
 | `LLAMACPP_IMAGE` | llama.cpp's `server` image, pinned by digest; its `server-cuda` build with `compose.gpu.yaml` | Another llama.cpp server build. The `safety` profile uses it too. |
 | `LLAMA_ARG_N_GPU_LAYERS` | `all`, with `compose.gpu.yaml` only | How many of the model's layers llama.cpp puts on the GPU: a number, `auto` or `all`. |
