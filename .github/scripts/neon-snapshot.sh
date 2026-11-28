@@ -79,7 +79,13 @@ snapshot)
 	body=$(jq -nc --arg p "$NEON_BRANCH_ID" --arg n "$name" '{branch: {parent_id: $p, name: $n}}')
 	resp=$(neon POST /branches "$body")
 	wait_ops <<<"$resp"
-	jq -r .branch.id <<<"$resp"
+	# A success with no branch id must still fail: deploy.yml migrates whenever this step succeeds.
+	id=$(jq -r '.branch.id // empty' <<<"$resp" 2>/dev/null || true)
+	if [ -z "$id" ]; then
+		echo "::error title=neon::creating $name returned no branch id: $(head -c 300 <<<"$resp")" >&2
+		exit 1
+	fi
+	echo "$id"
 	;;
 url)
 	neon GET "/connection_uri?branch_id=$NEON_BRANCH_ID&database_name=${NEON_DATABASE:-neondb}&role_name=${NEON_ROLE:-neondb_owner}&pooled=false" | jq -er .uri

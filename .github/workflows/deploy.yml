@@ -161,6 +161,7 @@ jobs:
           fi
           id=$(.github/scripts/neon-snapshot.sh snapshot "develop-${GITHUB_SHA::7}")
           echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "database snapshot before migrating: branch pre-develop-${GITHUB_SHA::7} ($id)"
           echo "database snapshot before migrating: branch pre-develop-${GITHUB_SHA::7} ($id)" >> "$GITHUB_STEP_SUMMARY"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.snapshot.outputs.neon == 'true'
@@ -423,6 +424,7 @@ jobs:
           fi
           id=$(.github/scripts/neon-snapshot.sh snapshot "$TAG")
           echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "database snapshot before migrating: branch pre-$TAG ($id)"
           echo "database snapshot before migrating: branch pre-$TAG ($id)" >> "$GITHUB_STEP_SUMMARY"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.snapshot.outputs.neon == 'true'
