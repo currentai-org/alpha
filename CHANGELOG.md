@@ -1,10 +1,18 @@
 # Changelog
 
-## 0.3.0-preview.8 (unreleased)
+## [0.3.0-preview.8](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.7...v0.3.0-preview.8) (2026-11-28)
+
+This release adds a database migration (0049, the `ip_pepper` table). The release job snapshots the database before applying it.
+
+### Features
+
+* **selfhost:** a `rag` profile runs document RAG on its own embedder ([#52](https://github.com/currentai-org/alpha/pull/52))
 
 ### Bug Fixes
 
-* **selfhost:** a self-host whose `.env` has no `CONTRIBUTION_IP_PEPPER` gets its per-address caps: web generates a pepper once, keeps it in Postgres, shares it across web processes and logs a warning. The env var still wins, and a Vercel deployment without it refuses to start
+* **selfhost:** a self-host whose `.env` has no `CONTRIBUTION_IP_PEPPER` gets its per-address caps: web generates a pepper once, keeps it in Postgres, shares it across web processes and logs a warning. The env var still wins, and a Vercel deployment without it refuses to start ([#54](https://github.com/currentai-org/alpha/pull/54))
+* **selfhost:** `deploy/README.md` covers what a cold walk of preview.7 had to guess: one command that fills every secret, what the limit counts and its 429 body, how a `.env` change applies, and the HTTP calls behind a guest turn, Stop and reading a conversation back. Both install commands now generate `CONTRIBUTION_IP_PEPPER` ([#53](https://github.com/currentai-org/alpha/pull/53))
+* **ci:** the README replay runs a command continued with a trailing backslash as one command ([#53](https://github.com/currentai-org/alpha/pull/53))
 
 ## [0.3.0-preview.7](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.6...v0.3.0-preview.7) (2026-11-28)
 
