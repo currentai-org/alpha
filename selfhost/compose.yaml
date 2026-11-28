@@ -164,6 +164,33 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with --profile rag: an embedder for document RAG, so retrieval runs on this machine and no text
+  # goes to Hugging Face. Hugging Face's Text Embeddings Inference (Apache-2.0) on CPU serves
+  # sentence-transformers' paraphrase-multilingual-MiniLM-L12-v2 (Apache-2.0, 50+ languages), pinned by
+  # revision and downloaded into the `embeddings` volume on the first start. It does nothing until .env
+  # also sets RAG_ENABLED=true, RAG_EMBEDDING_MODEL to the same model and
+  # RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 (the rag lines in .env.example). The app then
+  # re-embeds its built-in catalog with this model at boot. On 2 cores it holds about 900 MiB, peaks near
+  # 1.6 GiB while loading, and embeds a question in about 15 ms (README "Document RAG").
+  embedder:
+    profiles: [rag]
+    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
+    command:
+      - --model-id
+      - ${EMBEDDER_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      - --revision
+      - ${EMBEDDER_REVISION:-e8f8c211226b894fcb81acc59f3b34ba3efd5f42}
+      - --port
+      - "8080"
+    volumes: ["embeddings:/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with --profile searxng: SearXNG (AGPL-3.0), a metasearch engine, for open-web search without a
   # Firecrawl key. It does nothing until .env also sets SEARXNG_URL=http://searxng:8080, and the app asks it
   # only while FIRECRAWL_API_KEY is unset. It queries the search engines its default settings enable
@@ -567,6 +594,7 @@ configs:
 volumes:
   db:
   models:
+  embeddings:
   files:
   objects:
   agent-secrets:

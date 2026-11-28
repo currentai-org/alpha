@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Document RAG on the self-host stack with its own embedder (selfhost/README.md, "Document RAG").
+# Run from selfhost/ by the public repo's selfhost.yml smoke job once the `rag` and `rerank` profiles
+# are up and web is recreated with the rag lines from .env.example, the RERANK_* lines, and
+# RAG_ADMIN_ENABLED=true.
+#
+#   1. The embedder answers the request embed.ts sends (web/src/lib/chat/server/rag/embed.ts): the same
+#      URL, headers and body, for one input and for a batch, with one vector per input.
+#   2. web re-embedded its built-in catalog with the embedder's model at boot (localStore.ts).
+#   3. A guest's question the catalog answers grounds on it, and the reranker verified the passages in
+#      time: web logs "[rag] relevance gate applied" with relevanceVerified true.
+#   4. An editor uploads a document and activates it; a guest's question only it answers grounds on it,
+#      verified the same way.
+# Exits non-zero on any failure.
+set -euo pipefail
+
+BASE="${SMOKE_BASE:-http://localhost:${PORT:-3000}}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "RAG FAIL: $*" >&2; exit 1; }
+web_logs() { docker compose --profile local logs --no-color --no-log-prefix web 2>&1; }
+in_web() { docker compose --profile local exec -T web node -e "$@"; }
+
+# ── 1. embed.ts's request shape against the real embedder ────────────────────────────────────────
+read -r url model < <(in_web 'console.log(process.env.RAG_EMBEDDING_ENDPOINT_URL ?? "", process.env.RAG_EMBEDDING_MODEL ?? "")')
+[ -n "$url" ] || fail "web has no RAG_EMBEDDING_ENDPOINT_URL"
+echo "ok   web embeds through $url with $model"
+shape=$(in_web '
+const post = (inputs) => fetch(process.argv[1], {
+  method: "POST",
+  headers: { "Content-Type": "application/json", Authorization: "Bearer unused" },
+  body: JSON.stringify({ inputs }),
+}).then(async (r) => (r.ok ? r.json() : { status: r.status, body: await r.text() }));
+Promise.all([post("Où se trouve la tour Eiffel ?"), post(["one", "two", "three"])]).then(([one, many]) => {
+  const vec = Array.isArray(one) && typeof one[0] === "number" ? one : Array.isArray(one?.[0]) ? one[0] : null;
+  const batch = Array.isArray(many) && many.length === 3 && many.every((v) => Array.isArray(v) && typeof v[0] === "number");
+  console.log(JSON.stringify({ single: vec ? vec.length : one, batch: batch ? many.map((v) => v.length) : many }));
+}).catch((e) => console.log(JSON.stringify({ error: String(e) })));
+' "$url")
+echo "note embedder answered $shape"
+jq -e '(.single | type) == "number" and .single > 0 and (.batch | type) == "array" and (.batch | unique | length) == 1 and .batch[0] == .single' <<<"$shape" >/dev/null ||
+	fail "the embedder did not answer embed.ts's request with one vector per input: $shape"
+dim=$(jq -r .single <<<"$shape")
+echo "ok   one input gives one $dim-dimension vector, a batch of three gives three"
+
+# ── 2. the catalog re-embedded at boot ───────────────────────────────────────────────────────────
+for _ in $(seq 1 60); do
+	line=$(web_logs | grep 'local catalog re-embedded' | tail -n 1 || true)
+	[ -n "$line" ] && break
+	sleep 2
+done
+[ -n "$line" ] || { web_logs | grep '\[rag\]' | tail -n 20 >&2 || true; fail "web never logged that it re-embedded the catalog"; }
+echo "ok   catalog re-embedded: $(jq -c '{chunks, activeModel, dim, ms}' <<<"$line" 2>/dev/null || echo "$line")"
+[ "$(jq -r .dim <<<"$line")" = "$dim" ] || fail "the catalog's new vectors are not $dim-dimension"
+
+# ask JAR QUESTION: one guest turn; prints the "[rag] relevance gate applied" line it produced.
+ask() {
+	local jar=$1 question=$2 model cid data before after gate
+	model=$(curl -sf --max-time 20 "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty') || fail "GET /api/models failed"
+	cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+		-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty') || fail "POST /conversation failed"
+	[ -n "$cid" ] || fail "no conversationId"
+	before=$(web_logs | grep -c 'relevance gate applied' || true)
+	data=$(jq -cn --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg q "$question" '{inputs:$q, id:$id, is_retry:false}')
+	curl -sN --max-time "${SMOKE_TURN_TIMEOUT:-300}" -c "$jar" -b "$jar" -H "origin: $BASE" \
+		-F "data=$data" "$BASE/conversation/$cid" > "$tmp/turn" || fail "turn request failed (curl exit $?)"
+	after=$(web_logs | grep -c 'relevance gate applied' || true)
+	[ "$after" -gt "$before" ] || {
+		web_logs | grep '\[rag\]\|\[rerank\]' | tail -n 20 >&2 || true
+		fail "the turn logged no RAG relevance gate, so retrieval found nothing or the reranker is off"
+	}
+	gate=$(web_logs | grep 'relevance gate applied' | tail -n 1)
+	echo "$gate"
+}
+
+verified() { # LABEL GATE_LINE
+	echo "note $1: $(jq -c '{retrieved, kept, relevanceVerified, bestScore}' <<<"$2" 2>/dev/null || echo "$2")"
+	jq -e '.relevanceVerified == true' <<<"$2" >/dev/null ||
+		fail "$1: the reranker did not verify the passages (timed out or failed), so the turn grounded on similarity alone"
+	jq -e '.kept >= 1' <<<"$2" >/dev/null || fail "$1: the reranker kept no passage"
+	echo "ok   $1: grounded, the reranker verified $(jq -r .kept <<<"$2") passage(s) in time"
+}
+
+# ── 3. a catalog question ────────────────────────────────────────────────────────────────────────
+gate=$(ask "$tmp/guest1" "What is AI Potluck and who runs it?")
+verified "catalog question" "$gate"
+
+# ── 4. an uploaded document's question ───────────────────────────────────────────────────────────
+# A made-up fact no model knows and the catalog does not hold, so only the uploaded document answers it.
+email="rag-editor-$(date +%s)@example.org"
+password="selfhost-rag-smoke-$(cat /proc/sys/kernel/random/uuid)"
+ejar="$tmp/editor"
+curl -sf --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG editor"}')" \
+	"$BASE/api/auth/sign-up/email" > /dev/null || fail "email sign-up failed"
+docker compose --profile local exec -T db psql -v ON_ERROR_STOP=1 -qtA -U alpha -d alpha \
+	-c "UPDATE \"user\" SET role = 'editor' WHERE email = '$email'" > /dev/null || fail "could not give the new account the editor role"
+: > "$ejar"
+curl -sf --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p}')" \
+	"$BASE/api/auth/sign-in/email" > /dev/null || fail "sign-in as the editor failed"
+echo "ok   signed in as an editor"
+
+cat > "$tmp/harbour.md" <<'DOC'
+# Lantern Harbour ferry timetable
+
+The Lantern Harbour ferry to Quillon Island leaves from Pier 7 every day at 06:40, 11:15 and 17:50.
+The crossing takes 42 minutes. Bicycles travel free; cars must be booked a day ahead at the pier office.
+DOC
+up=$(curl -sf --max-time 120 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
+	-F "files=@$tmp/harbour.md;type=text/markdown" -F "source=selfhost smoke" \
+	"$BASE/admin/rag/upload") || fail "the upload was refused"
+doc=$(jq -r '.id // empty' <<<"$up")
+[ -n "$doc" ] || fail "the upload returned no document id: $up"
+version=$(docker compose --profile local exec -T db psql -qtA -U alpha -d alpha \
+	-c "SELECT version FROM rag_documents WHERE id = '$doc'" | tr -d '[:space:]')
+[ -n "$version" ] || fail "no rag_documents row for $doc"
+code=$(curl -s -o "$tmp/activate" -w '%{http_code}' --max-time 60 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
+	-H 'x-sveltekit-action: true' -F "id=$doc" -F "expectedVersion=$version" "$BASE/admin/rag?/activate")
+grep -q '"type":"success"' "$tmp/activate" || fail "activating $doc failed (HTTP $code): $(head -c 300 "$tmp/activate")"
+echo "ok   uploaded and activated document $doc"
+
+gate=$(ask "$tmp/guest2" "When does the Lantern Harbour ferry to Quillon Island leave, and from which pier?")
+verified "uploaded-document question" "$gate"
+grep -q 'Pier 7\|Lantern Harbour' "$tmp/turn" || echo "note the answer does not quote the document; grounding is judged by the gate line above"
+echo "RAG PASS"

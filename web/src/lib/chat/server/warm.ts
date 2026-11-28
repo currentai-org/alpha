@@ -53,7 +53,7 @@ import { probeMistralModelList } from "$lib/chat/server/mistralVersions";
 import { embedText, cosine } from "$lib/chat/server/rag/embed";
 import ragIndex from "$lib/chat/server/rag/data/rag-index.json";
 import { sameServedModel } from "../../../../config/picker";
-import { syftEnabled, syftRouter } from "$lib/chat/server/rag/env";
+import { embeddingModel, syftEnabled, syftRouter } from "$lib/chat/server/rag/env";
 import { getDb } from "$lib/chat/server/db/client";
 import { logger } from "$lib/chat/server/logger";
 import { postChatCompletion } from "$lib/chat/server/chatRequest";
@@ -476,8 +476,10 @@ export async function warmEmbeddings(): Promise<void> {
 	// different vector space. Quietly wrong rather than down, the same shape as a model swap on the chat
 	// lane. The 0.99 floor is far above the 0.489 near-miss and far below any plausible float
 	// noise on an identical model.
+	// Under another active model (a self-host's own embedder) the catalog is re-embedded in process
+	// (rag/localStore.ts), so no vector from the committed index is compared with this endpoint's.
 	const vec = cap.vec;
-	if (ok && vec && probe) {
+	if (ok && vec && probe && ragIndex.model === embeddingModel()) {
 		const score = cosine(vec, probe.vector);
 		const matches = score > EMBED_IDENTITY_MIN_COSINE;
 		// Both outcomes are logged: with mismatches only, an Axiom search for `leg: "embeddings-identity"`
