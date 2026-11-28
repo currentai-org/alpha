@@ -48,7 +48,7 @@ services:
 
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.2} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.6} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
@@ -71,6 +71,12 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:?set OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-none}
       MODEL_ALLOWLIST: ${MODEL_ALLOWLIST:-*}
+      # Messages a minute per session (20 when empty) and the per-address ceiling as a multiple of it
+      # (200 when empty). ../selfhost/README.md, "Configuration", says when to lower the multiplier.
+      RATE_LIMIT: ${RATE_LIMIT:-}
+      RATE_LIMIT_IP_MULTIPLIER: ${RATE_LIMIT_IP_MULTIPLIER:-}
+      # Database connections this process may hold (1 when empty). SIZING.md: set 10 or so here.
+      PG_POOL_MAX: ${PG_POOL_MAX:-}
       # People's files go to the bundled SeaweedFS. This stack fixes the backend here and reads no other
       # value for it from .env; ../selfhost/compose.yaml keeps files on local disk by default, with S3 as
       # its --profile s3.

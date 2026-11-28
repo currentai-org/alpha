@@ -218,8 +218,8 @@ jobs:
       TWO_WEB: "1"
       # The pull request's own build (deploy/loadtest/source-image.compose.yaml), so the checks judge its code.
       BUILD_WEB: "1"
-      # The stack ships with no per-minute limit, and images up to 0.3.0-preview.2 ignore RATE_LIMIT, so the
-      # limit two-web-check.sh checks across processes is set here.
+      # The limit two-web-check.sh checks across processes. USAGE_LIMITS, because images up to
+      # 0.3.0-preview.4 ignore RATE_LIMIT and this job may run one of them.
       USAGE_LIMITS: '{"messagesPerMinute":20}'
       LEVELS: "150 200 300 400"
       HOLD: 3m

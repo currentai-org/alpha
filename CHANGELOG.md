@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.3.0-preview.6](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.5...v0.3.0-preview.6) (2026-11-28)
+
+### Bug Fixes
+
+* **chat:** the per-conversation limit refuses the 21st message in a minute, as configured: the limiter counts after its own insert lands. This fixes the known issue in 0.3.0-preview.5 ([#43](https://github.com/currentai-org/alpha/pull/43))
+* **deploy:** the smoke no longer blames a build when the site host behind the legal-page links is down. A link that fails on both the new and the serving build is an outage, verdict 2, and the domain stays put ([#44](https://github.com/currentai-org/alpha/pull/44))
+* **deploy:** a deliberate-break run writes its alert to the run summary and posts nothing ([#46](https://github.com/currentai-org/alpha/pull/46))
+
+## [0.3.0-preview.5](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.4...v0.3.0-preview.5) (2026-11-28)
+
+Known issue: on hosted Postgres the 21st message in a minute can still get through; the 22nd is refused.
+Fixed in 0.3.0-preview.6.
+
+### Bug Fixes
+
+* **chat:** the per-session message limit applies again: 20 messages a minute per conversation, and 4,000 a minute from one network address, so a room behind one NAT stays usable. A refusal names the limit it hit, and the self-host README says how to lower the per-address ceiling on a public instance ([#40](https://github.com/currentai-org/alpha/pull/40))
+
+### Features
+
+* **deploy:** two web processes behind one port act as one: a guest session, the per-minute limit and Stop work across them, and a one-shot migrate service removes a boot-time migration race. Two processes take the compose stack from about 150 to about 300 streamed-answer users on 4 vCPU (`deploy/SIZING.md`) ([#38](https://github.com/currentai-org/alpha/pull/38))
+
+## [0.3.0-preview.4](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.3...v0.3.0-preview.4) (2026-11-28)
+
+### Bug Fixes
+
+* **web:** a production build from a release tag serves the picker's default model again, and the deploy smoke fails a build whose default model differs from the picker ([#39](https://github.com/currentai-org/alpha/pull/39))
+* **web:** one request builder applies model quirks to every side call ([#37](https://github.com/currentai-org/alpha/pull/37))
+* **web:** the image's base images move to their current digests ([#35](https://github.com/currentai-org/alpha/pull/35))
+* **docs:** runbook fixes from running the production gate proof ([#33](https://github.com/currentai-org/alpha/pull/33))
+
+### Features
+
+* **deploy:** load, soak and sizing for the compose stack: one web process bends at about 150 streamed-answer users on 4 vCPU (`deploy/SIZING.md`) ([#18](https://github.com/currentai-org/alpha/pull/18))
+
+## [0.3.0-preview.3](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.2...v0.3.0-preview.3) (2026-11-28)
+
+### Bug Fixes
+
+* **deploy:** deploy smokes send a real turn, judged against the build the host serves ([#22](https://github.com/currentai-org/alpha/pull/22))
+* **release:** the pinned image is the newest release, and release-please bumps it ([#26](https://github.com/currentai-org/alpha/pull/26))
+* **web:** a dead model provider leaves the pages up, and chat says the model is unavailable ([#28](https://github.com/currentai-org/alpha/pull/28))
+* **alerts:** an alert names the host it came from ([#32](https://github.com/currentai-org/alpha/pull/32))
+
+### Features
+
+* **agent:** agent turns use the owner's own Google connector, read-only, through the gateway ([#20](https://github.com/currentai-org/alpha/pull/20))
+* **selfhost:** the README's quick start runs as written, and CI replays it ([#23](https://github.com/currentai-org/alpha/pull/23))
+* **docs:** a runbook for operating the hosted install, including production alerts on a closed safety screen ([#29](https://github.com/currentai-org/alpha/pull/29)), ([#31](https://github.com/currentai-org/alpha/pull/31))
+* **docs:** a root changelog with both releases, and security fixes made here ([#30](https://github.com/currentai-org/alpha/pull/30))
+* **ci:** the preview check that passed without running is gone, and the merge bar is written down ([#24](https://github.com/currentai-org/alpha/pull/24))
+
 ## [0.3.0-preview.2](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.1...v0.3.0-preview.2) (2026-11-28)
 
 ### Bug Fixes
