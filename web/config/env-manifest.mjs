@@ -539,6 +539,9 @@ export const ENV_MANIFEST = {
 	KIWIX_BOOK: {
 		desc: "The Wikipedia ZIM archive on KIWIX_URL that search reads, named by its file name without .zim, for example wikipedia_en_top_mini.",
 	},
+	KIWIX_MODE: {
+		desc: "With KIWIX_URL set: fallback (the default) searches live Wikipedia first and answers from the archive only when wikipedia.org cannot be reached; only always answers from the archive and never asks wikipedia.org.",
+	},
 	KIWIX_PUBLIC_URL: {
 		desc: "Where a person's browser reaches the same kiwix-serve, so a citation opens the archived article. Unset, citations link to KIWIX_URL.",
 	},

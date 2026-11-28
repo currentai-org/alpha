@@ -267,8 +267,34 @@ function searchWikipedia(
 	lang = "en",
 	signal?: AbortSignal
 ): Promise<SearchCandidate[]> {
-	if ((config.KIWIX_URL ?? "").trim()) return searchKiwix(query, limit, signal);
-	return searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, signal);
+	if (!(config.KIWIX_URL ?? "").trim()) return searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, signal);
+	if ((config.KIWIX_MODE ?? "").trim() === "only") return searchKiwix(query, limit, signal);
+	return searchWikipediaThenKiwix(query, limit, lang, signal);
+}
+
+/** How long live Wikipedia gets before the archive answers instead, when KIWIX_MODE is "fallback". */
+const KIWIX_FALLBACK_AFTER_MS = 2000;
+
+// KIWIX_MODE "fallback" (the default): live Wikipedia first, so a machine with the internet keeps every
+// article and today's text, and the archive only when wikipedia.org cannot be reached. A search that
+// reaches it and finds nothing stays empty: the archive holds a subset of the same articles.
+async function searchWikipediaThenKiwix(
+	query: string,
+	limit: number,
+	lang: string,
+	signal?: AbortSignal
+): Promise<SearchCandidate[]> {
+	const live = signal
+		? AbortSignal.any([signal, AbortSignal.timeout(KIWIX_FALLBACK_AFTER_MS)])
+		: AbortSignal.timeout(KIWIX_FALLBACK_AFTER_MS);
+	try {
+		return await searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, live);
+	} catch (err) {
+		if (signal?.aborted) throw err;
+		if (err instanceof EngineHttpError && err.status < 500) throw err;
+		logger.info({ ...engineErrorFields(err) }, "[search] wikipedia.org unreachable, answering from the Kiwix archive");
+		return searchKiwix(query, limit, signal);
+	}
 }
 
 // kiwix-serve (kiwix-tools, GPL-3.0, run as its own service) serves ZIM archives, offline copies of
