@@ -713,7 +713,8 @@ jobs:
       - name: Every image the stack pulled is an arm64 build
         run: |
           docker image ls -q --no-trunc | sort -u | comm -13 "$RUNNER_TEMP/images-before.txt" - | while read -r id; do
-            docker image inspect "$id" --format '{{index .RepoTags 0}} {{.Architecture}}'
+            # An image pulled by digest has no tag, only a digest.
+            docker image inspect "$id" --format '{{if .RepoTags}}{{index .RepoTags 0}}{{else}}{{index .RepoDigests 0}}{{end}} {{.Architecture}}'
           done | tee images.txt
           [ -s images.txt ] || { echo "::error title=deploy compose arm64::the stack pulled no image"; exit 1; }
           if grep -v ' arm64$' images.txt; then
