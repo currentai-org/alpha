@@ -64,7 +64,7 @@ jobs:
       contents: read
     env:
       # The web-search step's reranker downloads into the same directory, so its GGUF is in the key.
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -292,7 +292,7 @@ jobs:
     permissions:
       contents: read
     env:
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -364,7 +364,7 @@ jobs:
       contents: read
     env:
       # The key names both GGUFs compose.yaml defaults to; bump it when either changes.
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -604,7 +604,7 @@ jobs:
     permissions:
       contents: read
     env:
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-v1
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -978,7 +978,7 @@ jobs:
     env:
       BACKUP_INJURE: ${{ inputs.backup_injure || 'none' }}
       BACKUP_PROFILES: --profile local
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1116,7 +1116,7 @@ jobs:
             rag: "0"
             safety: "0"
             kiwix: "0"
-            cache_key: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+            cache_key: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
           # The add-ons that run their own model on the machine: document search's embedder and the
           # reranker. A question about an uploaded document must ground on them with the internet cut.
           - stack: local add-ons
@@ -1124,7 +1124,7 @@ jobs:
             rag: "1"
             safety: "0"
             kiwix: "0"
-            cache_key: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+            cache_key: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
           # The safety screen (Shieldstral on CPU): the stack must come back with it, and the classifier must
           # still score a direct call. The two screened chat turns stay report-only, as in safety-profile.
           - stack: safety screen
@@ -1132,7 +1132,7 @@ jobs:
             rag: "0"
             safety: "1"
             kiwix: "0"
-            cache_key: selfhost-gguf-qwen2.5-0.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
+            cache_key: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
           # Offline knowledge: Wikipedia search answers from a local ZIM archive on kiwix-serve, and a
           # searched turn must cite an article from it with the internet cut.
           - stack: local Wikipedia
@@ -1140,7 +1140,7 @@ jobs:
             rag: "0"
             safety: "0"
             kiwix: "1"
-            cache_key: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+            cache_key: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     env:
       OFFLINE_INJURE: ${{ inputs.offline_injure || 'none' }}
       OFFLINE_PROFILES: ${{ matrix.profiles }}
