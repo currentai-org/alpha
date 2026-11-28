@@ -220,7 +220,7 @@ if [ "$tty" = 1 ]; then
 				a=${a:-$cur}
 				case "$a" in *[!0-9]* | "") say "pick a number"; exit 2 ;; esac
 				[ "$a" -ge 1 ] && [ "$a" -le "${#opts[@]}" ] || { say "pick 1 to ${#opts[@]}"; exit 2; }
-				chosen[$j]=${opts[$((a - 1))]}
+				chosen[j]=${opts[a - 1]}
 			done
 			show
 			;;
@@ -315,3 +315,4 @@ umask 077
 say ""
 say "Wrote deploy/.env. Next: docker compose up -d --wait"
 [ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."
+[ "$leave" != nothing ] || say "Searched turns still leave: Alpha's built-in sources ask Wikipedia, Wikinews, arXiv, OpenAlex and Hugging Face, and no setting stops that yet. Turn search off in the composer, or block this machine's outbound traffic."

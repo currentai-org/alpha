@@ -49,9 +49,10 @@ top of `setup.sh`: `ALPHA_LEAVE`, `ALPHA_KEYS`, `ALPHA_PAY`, `ALPHA_PICK` (your 
 works. An empty key is sent as `Bearer none`, which a keyless server ignores. To run two web processes from
 the start, add the two lines from "More than one web process" below before the first `up`.
 
-Even with nothing allowed to leave, a turn that searches asks Wikipedia, Wikinews, arXiv and OpenAlex:
-Alpha has no server setting that stops it yet. Turn search off in the composer, or block this machine's
-outbound traffic.
+Even with nothing allowed to leave, a turn that searches asks Wikinews, arXiv, OpenAlex and Hugging Face,
+and Wikipedia unless a local archive answers for it (`KIWIX_URL` with `KIWIX_MODE=only`). Alpha has no server
+setting that stops the others yet, and `setup.sh` says so. Turn search off in the composer, or block this
+machine's outbound traffic.
 
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.

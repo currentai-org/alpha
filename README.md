@@ -85,7 +85,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | **Files** | off | | | | | required | | |
 | | this machine | Bundled SeaweedFS | in the base | nothing | none | people's files stay on this machine, encrypted per owner | open source (Apache-2.0) | `setup.sh` |
 | | your cloud | An S3-compatible bucket (S3, R2, B2) | nothing here | an S3-compatible bucket (endpoint, bucket, region, access key) | your provider's storage bill | people's files go to that bucket, encrypted per owner | the provider's service | `setup.sh` |
-| **Web search** | off | | | | | A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex), which are outside this machine; turn search off in the composer to stop that. | | |
+| **Web search** | off | | | | | A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), which are outside this machine; turn search off in the composer to stop that. | | |
 | | this machine | SearXNG | 0.1 GB (`tier1-safety`) | nothing | none | search queries go to the public search engines SearXNG asks | open source (AGPL-3.0) | `setup.sh` |
 | | your cloud | Firecrawl you run | nothing here | a Firecrawl you run | your cloud's bill | queries and fetched pages pass through your Firecrawl | open source (AGPL-3.0) | `FIRECRAWL_BASE_URL`, `FIRECRAWL_API_KEY` |
 | | a provider | Firecrawl, hosted | nothing here | a Firecrawl API key | Firecrawl's plans | queries and fetched pages go to Firecrawl | open source service (AGPL-3.0), run by Firecrawl | `FIRECRAWL_API_KEY` |

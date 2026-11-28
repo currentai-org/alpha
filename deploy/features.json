@@ -175,7 +175,7 @@
       "id": "search",
       "name": "Web search",
       "required": false,
-      "off": "A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex), which are outside this machine; turn search off in the composer to stop that.",
+      "off": "A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), which are outside this machine; turn search off in the composer to stop that.",
       "placements": [
         {
           "id": "searxng",
