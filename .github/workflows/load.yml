@@ -145,9 +145,10 @@ jobs:
 
   capacity:
     # Where one stack bends. The load job's 20 and 60 users never queue: the stack answers exactly the
-    # turns offered. This climbs past that, once with aimock's instant answers and once with slow-model/'s,
-    # which streams about 380 words after 0.8 s at about 40 tokens a second, so each turn holds its
-    # connection for several seconds as a real answer does. RATE_LIMIT_IP_MULTIPLIER=0 turns off the
+    # turns offered. This climbs past that, once with aimock's instant answers and once with real-model/'s,
+    # which streams production's mean answer length (about 2,400 characters) after 0.8 s at about 40 tokens
+    # a second, so each turn holds its connection for several seconds as a real answer does. Its text repeats
+    # no 6-word span, so the repetition guard leaves it whole; count-loop-cuts.sh reports any cut. RATE_LIMIT_IP_MULTIPLIER=0 turns off the
     # per-IP abuse ceiling, which every k6 user shares one address against. PG_POOL_MAX is 10, as SIZING.md
     # recommends, so the database connection is not the limit being measured. k6 shares the runner's 4
     # CPUs at these levels too, so run-levels.sh samples CPU for web, db, k6 and the whole runner beside
@@ -179,11 +180,13 @@ jobs:
         run: docker pull -q "$K6_IMAGE"
       - name: Climb with instant answers
         run: bash deploy/loadtest/run-levels.sh instant
-      - name: Climb with slow answers
+      - name: Climb with real-length answers
         working-directory: deploy
         run: |
-          AIMOCK_FIXTURES="$GITHUB_WORKSPACE/deploy/loadtest/slow-model" docker compose up -d --wait --wait-timeout 120 aimock
-          cd .. && bash deploy/loadtest/run-levels.sh slow
+          AIMOCK_FIXTURES="$GITHUB_WORKSPACE/deploy/loadtest/real-model" docker compose up -d --wait --wait-timeout 120 aimock
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          (cd .. && bash deploy/loadtest/run-levels.sh slow)
+          bash ../deploy/loadtest/count-loop-cuts.sh "$since"
       - name: Stack logs and runner load
         if: always()
         working-directory: deploy
@@ -259,12 +262,14 @@ jobs:
           # The proxy looks the processes up again every 5 s; let it drop the old addresses first.
           sleep 12
           bash deploy/loadtest/run-levels.sh two-web-instant
-      - name: Climb with slow answers
+      - name: Climb with real-length answers
         if: ${{ !cancelled() }}
         working-directory: deploy
         run: |
-          AIMOCK_FIXTURES="$GITHUB_WORKSPACE/deploy/loadtest/slow-model" RATE_LIMIT_IP_MULTIPLIER=0 docker compose up -d --wait --wait-timeout 120 aimock
-          cd .. && bash deploy/loadtest/run-levels.sh two-web-slow
+          AIMOCK_FIXTURES="$GITHUB_WORKSPACE/deploy/loadtest/real-model" RATE_LIMIT_IP_MULTIPLIER=0 docker compose up -d --wait --wait-timeout 120 aimock
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          (cd .. && bash deploy/loadtest/run-levels.sh two-web-slow)
+          bash ../deploy/loadtest/count-loop-cuts.sh "$since"
       - name: Stack logs and runner load
         if: always()
         working-directory: deploy
