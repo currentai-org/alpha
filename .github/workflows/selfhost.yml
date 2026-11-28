@@ -1101,14 +1101,28 @@ jobs:
   # model with the chat page loading nothing from another host (.github/selfhost-offline-smoke.sh). The
   # dispatch input offline_injure=block-model stops the model as well, which must fail the job.
   offline:
-    name: a self-host stack restarts and answers with no internet
+    name: a self-host stack restarts and answers with no internet (${{ matrix.stack }})
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stack: basic
+            profiles: --profile local
+            rag: "0"
+          # The add-ons that run their own model on the machine: document search's embedder and the
+          # reranker. A question about an uploaded document must ground on them with the internet cut.
+          - stack: local add-ons
+            profiles: --profile local --profile rag --profile rerank
+            rag: "1"
     env:
       OFFLINE_INJURE: ${{ inputs.offline_injure || 'none' }}
+      OFFLINE_PROFILES: ${{ matrix.profiles }}
+      OFFLINE_RAG: ${{ matrix.rag }}
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1132,7 +1146,14 @@ jobs:
         working-directory: selfhost
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
-          docker compose --profile local up --build --wait
+          if [ "$OFFLINE_RAG" = 1 ]; then
+            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
+              RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
+              RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 \
+              RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits >> .env
+          fi
+          # shellcheck disable=SC2086 # the profile flags are several arguments
+          docker compose $OFFLINE_PROFILES up --build --wait --wait-timeout 900
           SMOKE_NO_UP=1 ./smoke.sh
 
       - name: Cut the internet, restart, answer
@@ -1142,4 +1163,6 @@ jobs:
       - name: Logs on failure
         if: failure()
         working-directory: selfhost
-        run: docker compose --profile local logs --no-color --tail 120 web llama || true
+        run: |
+          # shellcheck disable=SC2086 # the profile flags are several arguments
+          docker compose $OFFLINE_PROFILES logs --no-color --tail 120 || true
