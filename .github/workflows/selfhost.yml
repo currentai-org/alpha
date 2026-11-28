@@ -1,7 +1,7 @@
 # What a stranger does with this repository, and the two self-host claims a privacy-minded operator most
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
-# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
+# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
 # agent profile's socket proxy refuses host-root creates. `agent-owui-names`: the agent profile's model
 # gateway starts on Open WebUI's env names. `agent-connectors`: an agent turn uses its owner's own Google connector and no
 # one else's, read-only, with the token kept out of the sandbox. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
@@ -252,6 +252,71 @@ jobs:
         continue-on-error: true
         working-directory: selfhost
         run: docker compose --profile local down -v
+
+  smoke-arm64:
+    # The same smoke on a native arm64 runner (an Apple Silicon laptop or an ARM server): the stack builds
+    # and boots with the local profile and answers a guest turn. Then the rag profile's embedder starts from
+    # TEI's separate arm64 image, which EMBEDDER_IMAGE names (README "Document RAG"), and embeds one input.
+    # Report only until one run in this repo has gone through it.
+    name: self-host stack boots and answers on arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-0.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      # The GGUFs are the same files on every architecture, so the amd64 job's cache serves this one.
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Build, boot and chat
+        id: smoke
+        run: |
+          uname -m
+          start=$(date +%s)
+          ./selfhost/smoke.sh
+          echo "note build, boot and first answer took $(( $(date +%s) - start )) s on $(uname -m)" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker image inspect alpha-selfhost-web --format 'note web image {{.Architecture}} {{.Size}} bytes' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The rag profile's embedder starts from TEI's arm64 image
+        if: steps.smoke.outcome == 'success'
+        working-directory: selfhost
+        env:
+          EMBEDDER_IMAGE: ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9@sha256:798cd7615e060a72ccbdf19aa0ada52289c6a0147490195bafaece6ce04d70f1
+        run: |
+          docker compose --profile local --profile rag up -d --no-deps --wait --wait-timeout 600 embedder
+          docker compose --profile local exec -T web node -e '
+          fetch("http://embedder:8080", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ inputs: "Où se trouve la tour Eiffel ?" }) })
+            .then((r) => r.json())
+            .then((j) => { const v = Array.isArray(j[0]) ? j[0] : j; if (v.length !== 384) throw new Error("got " + JSON.stringify(j).slice(0, 200)); console.log("ok   arm64 embedder answered a 384-dimension vector"); })
+            .catch((e) => { console.error("ARM64 EMBEDDER FAIL: " + e.message); process.exit(1); });
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local --profile rag logs --no-color --tail 80 || true
+
+      - name: Tear down
+        if: always()
+        working-directory: selfhost
+        run: docker compose --profile local --profile rag down -v
 
   safety-profile:
     # The safety profile (selfhost/compose.yaml, service shieldstral): Shieldstral-1.0-3B on llama.cpp on

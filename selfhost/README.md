@@ -21,6 +21,11 @@ docker compose --profile local up --build --wait
 run `SMOKE_NO_UP=1 ./smoke.sh` to send one guest turn and print the answer without a browser. The first start builds the app image (about 4 minutes
 on 8 CPUs) and downloads the model (about 400 MB). Later starts take seconds.
 
+It runs the same on arm64, such as an Apple Silicon Mac (in Docker Desktop) or an ARM server. Every
+image compose pulls, and the published app image, has an arm64 build. The one exception is the `rag`
+profile's embedder, whose arm64 image has its own tag (Document RAG, below). CI boots the stack and
+answers a guest turn on a native arm64 runner.
+
 `compose.yaml` always builds the app from this checkout and tags it `alpha-selfhost-web`. To run the
 published image instead, `ghcr.io/currentai-org/alpha` signed with cosign, add `compose.release.yaml`
 (Compose v2.24 or newer). It pins a release tag, never builds, and fails rather than falling back to a
@@ -324,7 +329,14 @@ docker compose --profile local --profile rerank --profile rag up --build
 What it costs, measured on a 2-core, 8 GB machine: the embedder's process holds about 900 MiB resident
 and `docker stats` shows about 1.4 GiB for its container. It peaks near 1.6 GiB while it loads, and it
 embeds a question in about 15 ms. The model, about 470 MB, downloads into the
-`embeddings` volume on the first start. The built-in catalog was embedded with another model, so at boot
+`embeddings` volume on the first start. On arm64, Text Embeddings Inference publishes its CPU image under a separate tag, so
+add this line to `.env` as well:
+
+```sh
+EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9@sha256:798cd7615e060a72ccbdf19aa0ada52289c6a0147490195bafaece6ce04d70f1
+```
+
+Without it the embedder fails to pull, with "no matching manifest for linux/arm64". The built-in catalog was embedded with another model, so at boot
 the app re-embeds its 63 passages with this one, in about 3 s on 2 cores, and logs
 `local catalog re-embedded`. The catalog's product and organisation pages are left out of retrieval
 under this model. A plain `docker compose --profile local up` starts no embedder and pays none of this.
