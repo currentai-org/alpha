@@ -298,6 +298,9 @@ type ExtraConfigKeys =
 	| "KIWIX_URL"
 	| "KIWIX_BOOK"
 	| "KIWIX_PUBLIC_URL"
+	// "fallback" (default): live Wikipedia first, the archive when wikipedia.org can't be reached.
+	// "only": the archive always, and no request to wikipedia.org.
+	| "KIWIX_MODE"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.
 	| "READ_ALOUD_BASE_URL"
 	// Optional bearer for READ_ALOUD_BASE_URL; unset sends no Authorization header.
