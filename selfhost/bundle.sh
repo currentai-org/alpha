@@ -43,8 +43,9 @@ if [ "$cmd" = save ]; then
 	# `docker load` gives an image back its tags but not the digest compose.yaml pins it by, so a pinned
 	# image is saved under a plain tag naming that digest, and compose.bundle.yaml points each service at it.
 	images=(); override=
-	while read -r svc; do
-		ref=$(docker compose "$@" config --images "$svc" </dev/null)
+	# Each service's own image, read from the rendered config: `config --images <service>` also lists the
+	# images of what that service depends on.
+	while IFS=$'\t' read -r svc ref; do
 		docker image inspect "$ref" >/dev/null 2>&1 \
 			|| { echo "bundle: $ref ($svc) is not on this machine; run docker compose $* up --build once, online" >&2; exit 1; }
 		if [[ "$ref" == *@sha256:* ]]; then
@@ -57,7 +58,9 @@ if [ "$cmd" = save ]; then
 			ref=$tagged
 		fi
 		images+=("$ref")
-	done < <(docker compose "$@" config --services)
+	done < <(docker compose "$@" config | awk '/^services:/ { s = 1; next } /^[^ ]/ { s = 0 }
+		s && /^  [^ ].*:$/ { svc = $1; sub(/:$/, "", svc) }
+		s && /^    image: / { img = $2; gsub(/"/, "", img); print svc "\t" img }')
 	if [ -n "$override" ]; then printf 'services:\n%s' "$override"; else echo 'services: {}'; fi > "$dir/compose.bundle.yaml"
 	mapfile -t images < <(printf '%s\n' "${images[@]}" | sort -u)
 	[ "${#images[@]}" -gt 0 ] || { echo "bundle: compose lists no images for: $*" >&2; exit 1; }
