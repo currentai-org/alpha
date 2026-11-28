@@ -22,7 +22,7 @@ ask() { # tag n prompt
   data=$(jq -cn --arg p "$prompt" --arg id "$(newid)" --arg a "$(newid)" \
     '{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
   t0=$EPOCHREALTIME
-  curl -sN --max-time 300 -c "$jar" -b "$jar" -H "origin: $BASE" --form-string "data=$data" "$BASE/conversation/$cid" |
+  curl -sN --max-time 1000 -c "$jar" -b "$jar" -H "origin: $BASE" --form-string "data=$data" "$BASE/conversation/$cid" |
     while IFS= read -r line; do printf '%s\t%s\n' "$EPOCHREALTIME" "$line"; done > "$out.stamped"
   t1=$EPOCHREALTIME
   first=$(awk -F'\t' '$2 ~ /"type":"stream"/ {print $1; exit}' "$out.stamped")
@@ -36,8 +36,10 @@ ask() { # tag n prompt
 
 run_model() { # tag repo file alias
   local tag=$1 repo=$2 file=$3 alias=$4 t0 t1 cid
-  sed -i '/^LOCAL_MODEL_\(REPO\|FILE\|ALIAS\)=/d; /^MODEL_ALLOWLIST=/d' .env
+  sed -i '/^LOCAL_MODEL_\(REPO\|FILE\|ALIAS\)=/d; /^MODEL_ALLOWLIST=/d; /^GENERATION_TIMEOUT_MS=/d; /^SILENCE_TIMEOUT_MS=/d' .env
   printf 'LOCAL_MODEL_REPO=%s\nLOCAL_MODEL_FILE=%s\nLOCAL_MODEL_ALIAS=%s\nMODEL_ALLOWLIST=%s\n' "$repo" "$file" "$alias" "$alias" >> .env
+  # Lift the turn limit far past any first turn, so the first turn's real length is measured, not cut.
+  printf 'GENERATION_TIMEOUT_MS=900000\nSILENCE_TIMEOUT_MS=900000\n' >> .env
   t0=$(date +%s.%N)
   timeout 1500 docker compose --profile local up -d --wait > "$LOG/$tag-up.log" 2>&1
   echo "CMP $tag up_rc=$? up_s=$(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN{printf "%.1f", b-a}')"
@@ -55,5 +57,4 @@ run_model() { # tag repo file alias
   echo "CMP $tag slice memory.peak $(cat /sys/fs/cgroup/walk.slice/memory.peak)"
 }
 
-run_model q05 Qwen/Qwen2.5-0.5B-Instruct-GGUF qwen2.5-0.5b-instruct-q4_k_m.gguf qwen2.5-0.5b-instruct
 run_model q15 Qwen/Qwen2.5-1.5B-Instruct-GGUF qwen2.5-1.5b-instruct-q4_k_m.gguf qwen2.5-1.5b-instruct
