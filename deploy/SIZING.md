@@ -62,7 +62,7 @@ so the bend below is where this box bends, k6 included.
 | paced   | 300   | 1,685     | 5.7 s    | 8.2 s    | 3.3 s          | 0%     | 1                   |
 | paced   | 600   | 1,601     | 17.3 s   | 19.7 s   | 10.2 s         | 2.0%   | 1                   |
 
-"Paced" answers stream for about 1.6 s each (`deploy/loadtest/slow-model/`). No turn was declined.
+"Paced" answers stream for about 1.6 s each (`deploy/loadtest/slow-model/`), because the repetition guard cut every one; the climb below uses whole answers of production's mean length. No turn was declined.
 `PG_POOL_MAX` was unset, as the stack ships. At 20 and 60 users with instant answers, setting it to 10 made no
 measurable difference (p95 125 ms against 126 ms).
 
@@ -74,38 +74,43 @@ answered fewer turns than at 300. Runs 46100795711 (levels) and 46109899970 (the
 The climb again, with `PG_POOL_MAX=10` and CPU sampled every few seconds (`deploy/loadtest/cpu-sample.sh`).
 A container's 100% is one core. The runner's busy share counts all 4 cores, k6's included.
 
-| Answers | Users | Turns/min | Turn p50 | Turn p95 | First byte p95 | Errors | web CPU | db CPU | k6 CPU | Runner busy |
-| ------- | ----- | --------- | -------- | -------- | -------------- | ------ | ------- | ------ | ------ | ----------- |
-| instant | 150   | 1,756     | 0.12 s   | 0.15 s   | 0.02 s         | 0%     | 50%     | 36%    | 4%     | 26%         |
-| instant | 200   | 2,337     | 0.13 s   | 0.17 s   | 0.03 s         | 0%     | 73%     | 51%    | 6%     | 35%         |
-| instant | 250   | 2,902     | 0.14 s   | 0.29 s   | 0.10 s         | 0%     | 90%     | 63%    | 7%     | 44%         |
-| instant | 300   | 3,443     | 0.16 s   | 0.63 s   | 0.24 s         | 0%     | 92%     | 73%    | 7%     | 49%         |
-| paced   | 150   | 1,340     | 1.7 s    | 2.2 s    | 0.29 s         | 0%     | 102%    | 35%    | 6%     | 45%         |
-| paced   | 200   | 1,506     | 2.7 s    | 4.9 s    | 1.5 s          | 0%     | 119%    | 46%    | 6%     | 55%         |
-| paced   | 250   | 1,462     | 5.4 s    | 6.8 s    | 2.6 s          | 0.3%   | 133%    | 46%    | 6%     | 57%         |
-| paced   | 300   | 1,446     | 7.4 s    | 10.6 s   | 4.7 s          | 2.2%   | 141%    | 44%    | 6%     | 59%         |
+| Answers     | Users | Turns/min | Turn p50 | Turn p95 | First byte p95 | Errors | web CPU | db CPU | k6 CPU | Runner busy |
+| ----------- | ----- | --------- | -------- | -------- | -------------- | ------ | ------- | ------ | ------ | ----------- |
+| instant     | 150   | 1,749     | 0.13 s   | 0.21 s   | 0.06 s         | 0%     | 51%     | 39%    | 4%     | 27%         |
+| instant     | 200   | 2,323     | 0.14 s   | 0.25 s   | 0.08 s         | 0%     | 66%     | 52%    | 5%     | 34%         |
+| instant     | 250   | 2,851     | 0.18 s   | 0.71 s   | 0.31 s         | 0%     | 82%     | 64%    | 6%     | 42%         |
+| instant     | 300   | 3,404     | 0.18 s   | 0.90 s   | 0.41 s         | 0%     | 93%     | 80%    | 6%     | 49%         |
+| real-length | 150   | 990       | 3.9 s    | 4.3 s    | 0.08 s         | 0%     | 73%     | 45%    | 7%     | 37%         |
+| real-length | 200   | 1,295     | 4.0 s    | 5.1 s    | 0.47 s         | 0%     | 91%     | 59%    | 8%     | 47%         |
+| real-length | 250   | 1,456     | 4.5 s    | 8.8 s    | 2.9 s          | 0%     | 104%    | 69%    | 9%     | 53%         |
+| real-length | 300   | 1,496     | 7.0 s    | 9.9 s    | 3.4 s          | 0%     | 111%    | 55%    | 10%    | 53%         |
 
 CPU is the mean over each 3-minute hold. The database held 10 connections at every level, which is the pool.
 
-**The knee is about 150 users with streamed answers that stopped after about 1.6 s, and the limiter is the one Node process.** A real answer streams for longer, so the knee for real answers is lower (see Fixture below). From 150 paced
-users the web container uses a full core or more, which is the single JavaScript thread plus Node's helper
-threads. Past that, added users add only waiting: throughput stops at about 1,500 turns a minute, p95
-doubles by 200 users, and at 250 a few turns fail. k6 counts a 5xx and a dropped connection together, and
-the app logs no error for either, so which one these were is not known. The rest of the
-box is not the limit. The runner is never more than 59% busy, so about 1.6 of its 4 cores sit idle, k6
-uses under a tenth of a core, and db CPU stays flat from 200 users up.
+**The knee is about 200 users with answers of production's mean length, and the limiter is the one Node
+process.** From 250 users the web container uses a full core or more, which is the single JavaScript thread
+plus Node's helper threads. Past that, added users add only waiting: throughput stops at about 1,500 turns a
+minute, the first byte's p95 goes from 0.5 s at 200 users to 2.9 s at 250, and turns take twice as long by 300.
+No turn failed. The rest of the box is not the limit: the runner is never more than 53% busy, k6 uses about
+a tenth of a core, and db CPU falls from 250 users up.
 
-Instant answers cost the app much less per turn: about 50% of a core at 1,756 turns a minute, against
-102% at 1,340 for streamed ones. So they reach 300 users without a knee, while web climbs to 92% of a core.
-At 300 users the pool of 10 made the difference against the run above, where the stack ran on its
-single connection: p95 0.63 s against 2.2 s, and 3,443 turns a minute against 3,190.
+Turns a minute is the number to size by. The earlier climb, whose answers the repetition guard cut at about
+1.6 s, stopped at the same 1,500 turns a minute, but at 150 users: each of its users waited less for an answer,
+so each sent more turns. A person sends perhaps one turn a minute, far slower than these users, so 1,500 turns
+a minute is on the order of a thousand people chatting.
 
-- **Fixture.** aimock (`deploy/loadtest/aimock.compose.yaml`) with `slow-model/` for paced answers. The app's
-  repetition guard (`[loop-cut]` in the logs) stopped every paced answer early, because the fixture repeats
-  one span. A paced answer therefore streamed for about 1.6 s. A real answer streams longer, so it holds
-  the process for longer.
+Instant answers cost the app much less per turn: about 51% of a core at 1,749 turns a minute, against 73% at
+990 for real-length ones. They reach 300 users without a knee, while web climbs to 93% of a core.
+
+- **Fixture.** aimock (`deploy/loadtest/aimock.compose.yaml`) with `real-model/`: 2,382 characters, close to the
+  2,401-character mean of production's answers over 14 days, streamed after 0.8 s. Each answer is 596 tokens to
+  the app, and aimock streams it in about 3 s, faster than production's mean of 10 s, so connections are held
+  for less time than in production while the app's work per turn is the same. The mean, not the median of 561
+  characters, because the app's work per turn grows with the tokens it streams, so sustained load follows the
+  mean. The text repeats no 6-word span, and the repetition guard (`[loop-cut]`) cut 0 turns
+  (`deploy/loadtest/count-loop-cuts.sh`).
 - **Host.** One GitHub-hosted `ubuntu-latest` runner, 4 vCPU and 16 GB, with k6 on the same box. Image
-  `0.3.0-preview.1`, `PG_POOL_MAX=10`, `RATE_LIMIT_IP_MULTIPLIER=0`. Run 46125660813.
+  `0.3.0-preview.8`, `PG_POOL_MAX=10`, `RATE_LIMIT_IP_MULTIPLIER=0`. Run 46167667470.
 - **Going past it.** More cores in one machine do not help, because one Node process uses one of them.
   Run more web processes: `compose.two-web.yaml` (below), or a second host. A faster core moves the knee
   up by roughly its speed.
@@ -114,21 +119,24 @@ single connection: p95 0.63 s against 2.2 s, and 3,443 turns a minute against 3,
 
 `compose.two-web.yaml` runs two web processes behind a Caddy proxy on the same port
 (`docker compose -f compose.yaml -f compose.two-web.yaml up -d`). The same runner, fixture and holds as
-above, `PG_POOL_MAX=10` in each process. CPU is the sum of both processes, with each one's share after it.
+above, `PG_POOL_MAX=10` in each process, the pull request's own build. CPU is the sum of both processes. Run 46170346996.
 
-| Answers | Users | Turns/min | Turn p50 | Turn p95 | First byte p95 | Errors | web CPU (each)  | db CPU | Runner busy |
-| ------- | ----- | --------- | -------- | -------- | -------------- | ------ | --------------- | ------ | ----------- |
-| instant | 300   | 3,514     | 0.12 s   | 0.14 s   | 0.02 s         | 0%     | 84% (41%, 43%)  | 58%    | 42%         |
-| instant | 400   | 4,671     | 0.12 s   | 0.19 s   | 0.04 s         | 0%     | 117% (57%, 60%) | 80%    | 56%         |
-| paced   | 150   | 1,369     | 1.6 s    | 1.6 s    | 0.01 s         | 0%     | 78% (40%, 39%)  | 29%    | 37%         |
-| paced   | 200   | 1,819     | 1.6 s    | 1.7 s    | 0.02 s         | 0%     | 108% (54%, 54%) | 40%    | 50%         |
-| paced   | 300   | 2,625     | 1.7 s    | 2.7 s    | 0.56 s         | 0.1%   | 168% (89%, 80%) | 57%    | 75%         |
-| paced   | 400   | 2,827     | 2.9 s    | 7.7 s    | 2.9 s          | 0.1%   | 200% (99%, 100%) | 69%   | 86%         |
+| Answers     | Users | Turns/min | Turn p50 | Turn p95 | First byte p95 | Errors | web CPU (both) | db CPU | Runner busy |
+| ----------- | ----- | --------- | -------- | -------- | -------------- | ------ | -------------- | ------ | ----------- |
+| instant     | 150   | 1,758     | 0.12 s   | 0.12 s   | 0.01 s         | 0%     | 55%            | 27%    | 25%         |
+| instant     | 200   | 2,344     | 0.12 s   | 0.12 s   | 0.01 s         | 0%     | 68%            | 37%    | 31%         |
+| instant     | 300   | 3,514     | 0.12 s   | 0.14 s   | 0.02 s         | 0%     | 107%           | 56%    | 46%         |
+| instant     | 400   | 4,672     | 0.12 s   | 0.18 s   | 0.04 s         | 0%     | 131%           | 79%    | 61%         |
+| real-length | 150   | 994       | 3.9 s    | 4.0 s    | 0.02 s         | 0%     | 75%            | 36%    | 34%         |
+| real-length | 200   | 1,322     | 3.9 s    | 4.1 s    | 0.03 s         | 0%     | 96%            | 49%    | 45%         |
+| real-length | 300   | 1,963     | 4.0 s    | 4.7 s    | 0.17 s         | 0%     | 148%           | 75%    | 69%         |
+| real-length | 400   | 2,401     | 4.2 s    | 9.3 s    | 3.1 s          | 0.01%  | 171%           | 90%    | 81%         |
 
-**Two processes move the knee with streamed answers from about 150 users to about 300, with the same 1.6 s answers, so the knee for real answers is lower.** At 300 they answer
-2,625 turns a minute at p95 2.7 s, where one process answered 1,446 at p95 10.6 s. At 400 both processes
-are full and the runner is 86% busy (93% at peak), so on this 4-vCPU box a third process would compete with
-the database and k6 for cores. Past 300 users, add cores with the processes. Each process holds its own
+**Two processes move the knee with answers of production's mean length from about 200 users to about 300.** At
+300 they answer 1,963 turns a minute at p95 4.7 s, where one process answered 1,496 at p95 9.9 s. At 400 the
+first byte's p95 reaches 3.1 s and one turn in 7,202 failed, and the runner is 81% busy (92% at peak), so on
+this 4-vCPU box a third process would compete with the database and k6 for cores. The repetition guard cut 0
+turns. Past 300 users, add cores with the processes. Each process holds its own
 `PG_POOL_MAX` connections, so ten processes at 10 fill stock Postgres's 100.
 
 The processes act as one app (`deploy/loadtest/two-web-check.sh`, run 46132014021, image `0.3.0-preview.2`). One guest session's
@@ -190,5 +198,6 @@ These hold any single account to a share of the deployment's capacity:
 
 - Inference. A real model adds its own time to first token and its own concurrency limit, and on a
   real deployment that is usually the first limit reached.
-- Long answers. The paced answers stream for under 2 s; a real answer can hold a connection open for a
-  minute, so a real deployment holds fewer users at once than the compose rows show.
+- Slow streams. The real-length answers stream in about 3 s, against production's mean of 10 s. A slower
+  model holds each connection open longer at the same work per turn, so more streams are open at once at
+  the same turns a minute; the climbs did not measure that cost.

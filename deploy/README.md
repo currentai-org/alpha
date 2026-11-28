@@ -47,7 +47,7 @@ This file never builds, so what runs is always the pulled image. To run your own
 
 ## More than one web process
 
-One web process runs on one core and fills it at about 150 users with streamed answers of about 1.6 s each; real answers are longer, so expect fewer (`SIZING.md`).
+One web process runs on one core and fills it at about 1,500 turns a minute, about 200 users in the load harness with answers of production's mean length (`SIZING.md`).
 `compose.two-web.yaml` adds a second process and a proxy in front of both, on the same port. It needs
 Compose v2.24 or newer. Set `PG_POOL_MAX=10` in `.env`, and `COMPOSE_FILE` so every later `pull`, `up`,
 `logs` and `down` uses both files:
@@ -83,11 +83,12 @@ for example `Too many messages: this chat allows 5 a minute. Send will work agai
 
 ## Without a browser
 
-`smoke.sh` is a worked example of a guest turn over HTTP: `POST /conversation` with `{"model": "<id>"}`
+`smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as
+`SMOKE_CHAT_PATH= ./smoke.sh`. `GET /api/models` lists the model ids. `POST /conversation` with `{"model": "<id>"}`
 starts a conversation and returns its `conversationId`, and `POST /conversation/<id>` with a multipart
-`data` field (`{"inputs": "...", "id": "<a new id>", "is_retry": false, "newMessageIds": {"assistant":
+`data` field (`{"inputs": "...", "id": "<the parent message's id, or a new one for a first turn>", "is_retry": false, "newMessageIds": {"assistant":
 "<another new id>"}}`) sends a message and streams the answer as one JSON object a line, ending in a
-`finalAnswer`. Keep the cookies between requests: they are the guest session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
+`finalAnswer`. Add `"webSearchMode": "auto"` to let the turn search the web; without it, it never searches. Keep the cookies between requests: they are the guest session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
 with a `finalAnswer` that has `"interrupted": true`. `GET /api/conversation/<id>` reads the conversation
 back, with each saved message. Send an `Origin` header naming this host, as `smoke.sh` does.
 

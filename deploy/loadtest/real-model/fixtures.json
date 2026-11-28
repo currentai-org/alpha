@@ -1,0 +1,15 @@
+{
+  "fixtures": [
+    {
+      "match": {},
+      "response": {
+        "content": "Island quarry quiet garden mortar marble mosaic signal inlet velvet meadow pocket. Thistle ember summit pocket ochre umber signal whisper harvest signal quarry quiet harvest. Pylon feather basin thistle mirror nimbus whisper. Pylon pebble violet saddle nectar marble ochre ember signal ladder heron. Falcon cascade bramble mosaic cinder glacier pebble glacier thunder cinder lagoon heron juniper. Almond garden whisper jasper thistle window juniper island gully thistle harbor garden pylon falcon. Kettle heron bramble ember pocket ribbon drift ember signal dune zephyr almond. Kettle orchard cascade lilac window canyon heron signal velvet almond anchor glacier quarry. Heron thunder window zephyr rafter ochre sparrow feather willow ochre sparrow thistle lilac. Cobalt island thunder forest island cobalt cobalt lantern gully pebble tide almond river. Thistle mortar nectar falcon anchor jasper quiet bramble pylon. Quarry rafter quarry violet ferry rafter signal saddle ember ladder yarrow candle canyon. Quiet violet river island mortar marble mosaic copper garden ladder oyster island. Kettle mosaic drift whisper canyon gully cascade ferry ferry dune thunder. Violet juniper tide ferry candle kiln orchard ladder lagoon. Mirror nimbus copper lagoon cinder pocket tide kiln mosaic window lilac harvest. Harvest saddle summit rafter cobalt comet kiln heron lilac copper copper sparrow. Tide saddle kettle zephyr kettle mosaic thunder harvest violet cobalt drift comet juniper ladder. River ferry kettle thunder whisper prairie comet ferry forest willow hollow pocket quarry cascade. Thunder candle window anchor copper island cascade mirror drift kettle island ochre ochre. Orchard lantern violet lagoon feather willow saddle velvet copper. Velvet basin inlet summit granite tide nimbus thistle anchor signal lilac. Kiln thistle inlet anchor mortar island lagoon jasper orchard yarrow pebble river island forest. Drift whisper pylon signal granite kiln lagoon pylon ferry. Pylon signal glacier saddle sparrow harbor marble inlet. Pylon copper ember yarrow granite inlet jasper comet sparrow zephyr jasper mortar ferry inlet. Kiln tide pylon comet zephyr feather thistle whisper quarry yarrow. Garden summit umber garden velvet cinder whisper island mosaic mirror rumble feather. Harvest marble quarry gully candle harvest candle willow jasper rafter juniper thistle comet lilac."
+      },
+      "streamingProfile": {
+        "ttft": 800,
+        "tps": 40,
+        "jitter": 0.1
+      }
+    }
+  ]
+}
