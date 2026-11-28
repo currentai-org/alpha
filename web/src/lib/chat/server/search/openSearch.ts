@@ -347,7 +347,7 @@ async function searchKiwix(query: string, limit: number, signal?: AbortSignal): 
  *  are dropped, entities decoded and any angle bracket that decoding produced removed; a relative <link> is made absolute on publicBase. */
 export function parseKiwixSearch(xml: string, publicBase: string): SearchCandidate[] {
 	const text = (s: string | undefined) =>
-		decodeHTML((s ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*>/g, ""))
+		decodeHTML((s ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*>/g, " "))
 			// An encoded "&lt;b&gt;" decodes into a tag again; the snippet is plain text, so no angle bracket stays.
 			.replace(/[<>]/g, "")
 			.replace(/\s+/g, " ")
