@@ -173,6 +173,8 @@ jobs:
       # A prove_red run must never post to the team's alerts channel.
       - name: alerts stay off the channel under prove_red
         run: .github/scripts/tell-alerts.test.sh
+      - name: the deploy smoke's image while a release is cut
+        run: .github/deploy-compose-image.test.sh
       - name: actionlint
         run: |
           tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
