@@ -1141,12 +1141,22 @@ jobs:
             safety: "0"
             kiwix: "1"
             cache_key: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+          # An install with no internet: bundle.sh saves the images and models while online; after the cut
+          # every image, volume and model file is deleted, and the stack is installed from the bundle alone.
+          - stack: installed from a bundle
+            profiles: --profile local
+            rag: "0"
+            safety: "0"
+            kiwix: "0"
+            bundle: "1"
+            cache_key: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     env:
       OFFLINE_INJURE: ${{ inputs.offline_injure || 'none' }}
       OFFLINE_PROFILES: ${{ matrix.profiles }}
       OFFLINE_RAG: ${{ matrix.rag }}
       OFFLINE_SAFETY: ${{ matrix.safety }}
       OFFLINE_KIWIX: ${{ matrix.kiwix }}
+      OFFLINE_BUNDLE_LEG: ${{ matrix.bundle || '0' }}
       MODEL_CACHE_KEY: ${{ matrix.cache_key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1159,6 +1169,7 @@ jobs:
         run: |
           echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/selfhost-models"
+          if [ "$OFFLINE_BUNDLE_LEG" = 1 ]; then echo "OFFLINE_BUNDLE=$RUNNER_TEMP/selfhost-bundle" >> "$GITHUB_ENV"; fi
 
       - name: Restore the model cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

@@ -376,11 +376,39 @@ these that way (`.github/selfhost-offline-smoke.sh`):
 | Questions about uploaded documents | `rag`, `rerank` |
 | The safety screen | `safety` |
 | Web search answered from a Wikipedia archive | `kiwix`, `rerank` |
+| Installing, from a bundle another machine saved | `bundle.sh` |
 
 These need the internet by their nature, since they call another service: a hosted model, Firecrawl or
 SearXNG open-web search, Wikinews, OpenAlex, arXiv and Hugging Face search, and Connect Google. With no
-internet, those search engines return nothing and the turn answers from what the others found. The first
-install also needs the internet, to pull the images and download the models.
+internet, those search engines return nothing and the turn answers from what the others found.
+
+### Install with no internet
+
+The first install pulls images and downloads models, so it needs the internet somewhere. It doesn't
+have to be the machine that runs Alpha. On one that has the internet, run the install with the
+profiles you want, then save a bundle:
+
+```sh
+docker compose --profile local up --build --wait
+./bundle.sh save ../alpha-bundle --profile local
+```
+
+The bundle holds every image those profiles run, the web image this checkout built included, and the
+models, and `save` prints the size of each part. Copy it and this checkout, with your `.env`
+(the bundle leaves `.env` out, because it holds `BETTER_AUTH_SECRET`) and any ZIM archive in `zim/`, to
+the machine with no internet. There:
+
+```sh
+./bundle.sh load ../alpha-bundle
+docker compose -f compose.yaml -f ../alpha-bundle/compose.bundle.yaml --profile local up -d --pull never --no-build
+```
+
+`load` checks the bundle against its `SHA256SUMS` first. `compose.bundle.yaml` is needed because
+`docker load` restores an image's tags but not the digest `compose.yaml` pins it by: it points each
+pinned service at the tag the bundle saved it under. `--pull never` and `--no-build` make compose
+fail rather than reach for a registry. Our CI's `installed from a bundle` leg saves a bundle, cuts the
+internet, deletes every image, volume and model file, then installs from the bundle and checks that a
+guest's question is answered.
 
 ## Document RAG (optional)
 
