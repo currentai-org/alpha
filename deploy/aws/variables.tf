@@ -1,0 +1,56 @@
+variable "stack" {
+  description = "The stack's name: web in the default workspace, the workspace's name in any other"
+  type        = string
+  default     = "web"
+}
+
+variable "region" {
+  type    = string
+  default = "eu-central-1"
+}
+
+variable "vpc_cidr" {
+  description = "The stack's own VPC. The org-AWS packet's other roots use 10.10 to 10.12, 10.20, 10.21 and 10.30."
+  type        = string
+  default     = "10.40.0.0/16"
+}
+
+variable "instance_type" {
+  description = "The web host. Graviton (arm64): the image is published for amd64 and arm64. deploy/SIZING.md sizes it."
+  type        = string
+  default     = "t4g.small"
+}
+
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
+}
+
+variable "db_storage_gb" {
+  type    = number
+  default = 20
+}
+
+variable "postgres_version" {
+  description = "Major version only: RDS picks the minor and upgrades it in the maintenance window"
+  type        = string
+  default     = "17"
+}
+
+variable "db_backup_days" {
+  description = "Days RDS keeps automated backups (point-in-time restore inside them)"
+  type        = number
+  default     = 7
+}
+
+variable "disposable" {
+  description = "A rehearsal stack: the database can be deleted with no final snapshot and the bucket with its files. Never true for a stack holding people's data."
+  type        = bool
+  default     = false
+}
+
+variable "ami" {
+  description = "Empty reads Amazon Linux 2023's current arm64 image"
+  type        = string
+  default     = ""
+}
