@@ -23,7 +23,7 @@ SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
 
 | Preset | Base URL | Models it allows | Key from |
 | --- | --- | --- | --- |
-| Mistral | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2506` (open weight) | console.mistral.ai |
+| Mistral | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2603` (open weight) | console.mistral.ai |
 | Public AI | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
 | Other | yours | every model its `GET /models` lists | your provider |
 
