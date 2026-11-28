@@ -6,6 +6,8 @@
 #
 #   .github/selfhost-offline-smoke.sh
 #   OFFLINE_INJURE=block-model .github/selfhost-offline-smoke.sh   # stops llama too: must fail
+#   OFFLINE_PROFILES="--profile local --profile rag --profile rerank" OFFLINE_RAG=1 \
+#     .github/selfhost-offline-smoke.sh   # the local add-ons too, and a grounded document question
 #
 # Containers still reach each other and the host's published ports; anything else they open is
 # rejected, which the script proves from inside web before it restarts the stack. Prints one
@@ -15,7 +17,9 @@ set -euo pipefail
 
 BASE="http://localhost:${PORT:-3000}"
 fail() { echo "OFFLINE FAIL: $*" >&2; exit 1; }
-dc() { docker compose --profile local "$@"; }
+# shellcheck disable=SC2206 # split on purpose: "--profile local" is two arguments
+profiles=(${OFFLINE_PROFILES:---profile local})
+dc() { docker compose "${profiles[@]}" "$@"; }
 rules=(
 	"-d 10.0.0.0/8 -j RETURN"
 	"-d 172.16.0.0/12 -j RETURN"
@@ -71,4 +75,8 @@ outside=$(grep -oiE '<(script|link)[^>]+(src|href)="(https?:)?//[^"]+"' <<<"$pag
 echo "ok   the chat page names no script, stylesheet or font on another host"
 
 SMOKE_NO_UP=1 ./smoke.sh || fail "no guest turn was answered with no internet"
+if [ "${OFFLINE_RAG:-}" = 1 ]; then
+	../.github/selfhost-rag-smoke.sh || fail "document RAG did not ground with no internet"
+	echo "ok   the embedder and reranker answered with no internet"
+fi
 echo "OFFLINE PASS"
