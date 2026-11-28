@@ -325,7 +325,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `LLAMA_ARG_N_GPU_LAYERS` | `all`, with `compose.gpu.yaml` only | How many of the model's layers llama.cpp puts on the GPU: a number, `auto` or `all`. |
 | `GUARD_SHADOW_URL` | none | A Shieldstral endpoint's base. Set, every turn is screened and a block stops it; with the `safety` profile, `http://shieldstral:8080`. |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
-| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.2` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
+| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.6` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
@@ -590,8 +590,8 @@ upgrade begins with a backup, and rolling back means the older release plus that
      with `up -d`.
 4. `SMOKE_NO_UP=1 ./smoke.sh` sends one guest turn to the running stack.
 
-No release has been tagged yet, so today there is no tag to check out or pull: the source path follows
-`main`, which can change on any commit. `git checkout <commit>` pins one, so you choose when to move.
+Releases are tags (`v0.3.0-preview.N` for now), each with a signed image on GHCR. `main` can change on any
+commit, so pin a tag, or `git checkout <commit>` to choose when you move.
 
 To roll back, go back to the previous tag or commit (or `ALPHA_IMAGE`), then restore the backup from
 step 2 into a fresh stack, as above:

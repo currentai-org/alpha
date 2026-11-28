@@ -45,6 +45,9 @@ value the local model needs. `up --wait` returns once every service is healthy, 
 takes the image build (about 4 minutes on 8 CPUs) plus the model download. `docker compose logs -f web`
 shows the app's log meanwhile.
 
+To run the signed, prebuilt image instead of building, with a model endpoint you already have, use
+`deploy/` (`deploy/README.md`), which also runs more than one web process.
+
 Then open http://localhost:3000, choose to chat as a guest, and ask anything. Without a browser, this
 sends one guest turn and prints the answer (it needs `curl` and `jq`):
 
