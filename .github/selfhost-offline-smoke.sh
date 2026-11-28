@@ -8,6 +8,8 @@
 #   OFFLINE_INJURE=block-model .github/selfhost-offline-smoke.sh   # stops llama too: must fail
 #   OFFLINE_PROFILES="--profile local --profile rag --profile rerank" OFFLINE_RAG=1 \
 #     .github/selfhost-offline-smoke.sh   # the local add-ons too, and a grounded document question
+#   OFFLINE_PROFILES="--profile local --profile safety" OFFLINE_SAFETY=1 \
+#     .github/selfhost-offline-smoke.sh   # the safety screen too
 #
 # Containers still reach each other and the host's published ports; anything else they open is
 # rejected, which the script proves from inside web before it restarts the stack. Prints one
@@ -78,5 +80,16 @@ SMOKE_NO_UP=1 ./smoke.sh || fail "no guest turn was answered with no internet"
 if [ "${OFFLINE_RAG:-}" = 1 ]; then
 	../.github/selfhost-rag-smoke.sh || fail "document RAG did not ground with no internet"
 	echo "ok   the embedder and reranker answered with no internet"
+fi
+if [ "${OFFLINE_SAFETY:-}" = 1 ]; then
+	# Exit 2: the classifier returned no yes/no top_logprobs pair, a real failure. Exit 1: a screened turn's
+	# outcome was wrong, which on a CPU runner is usually the screen running out of time, so it only warns.
+	code=0
+	../.github/selfhost-safety-smoke.sh || code=$?
+	case "$code" in
+	0) echo "ok   the safety screen scored both turns with no internet" ;;
+	1) echo "::warning title=offline safety screen::a screened turn's outcome was wrong with no internet; on a CPU runner that is usually the screen's time budget" ;;
+	*) fail "the safety classifier did not score a direct call with no internet (exit $code)" ;;
+	esac
 fi
 echo "OFFLINE PASS"

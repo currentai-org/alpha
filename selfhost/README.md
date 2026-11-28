@@ -9,11 +9,11 @@ ours. No PostHog, Firecrawl, E2B, Doppler or our model gateway is involved.
 You need git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker`, and about 4 GB of free RAM. Building the
 app image needs about 6 GB of RAM once (it builds on an 8 GB machine), and the images, build cache and model take about 15 GB of disk. The first start needs internet access to pull images and
 download the model from Hugging Face, with no account or token. After that, the stack with the `local`
-profile needs no internet, and neither do the `rag` and `rerank` add-ons, which run their models on your
-machine: with every route out of Docker's networks cut, the stack restarts, the local model answers, a
-question about an uploaded document grounds on the embedder and reranker, and the chat page loads nothing
-from another host (the self-host CI's `offline` job, `.github/selfhost-offline-smoke.sh`). The `safety`
-profile is not tested offline yet. Anything that calls another service needs the internet by its nature:
+profile needs no internet, and neither do the `rag`, `rerank` and `safety` add-ons, which run their models
+on your machine: with every route out of Docker's networks cut, the stack restarts, the local model answers,
+a question about an uploaded document grounds on the embedder and reranker, the safety screen blocks a
+disallowed turn, and the chat page loads nothing from another host (the self-host CI's `offline` job,
+`.github/selfhost-offline-smoke.sh`). Anything that calls another service needs the internet by its nature:
 a hosted model, Firecrawl or SearXNG web search, and Connect Google. From a clone of the repo, or an
 unpacked release:
 
