@@ -47,7 +47,7 @@ docker compose up -d --wait
 
 `setup.sh` asks which provider and for its key, generates the secrets, and writes `.env`. `up --wait`
 returns once every service is healthy. In CI, on 2 CPUs and 2 GB, those four commands reach a cited
-answer in about a minute, peaking at 1.4 GB, with a stand-in provider in place of a real one.
+answer in about a minute, peaking at 1.4 GB, with stand-ins for the provider and the search engines.
 
 Then open http://localhost:3000, choose to chat as a guest, and ask anything. Without a browser, this
 sends one guest turn that searches the web first, and prints the answer and its first source (it needs
