@@ -79,4 +79,22 @@ describe("Wikipedia search from a local Kiwix archive", () => {
 		const urls = fetchMock.mock.calls.map((c) => String((c as unknown[])[0]));
 		expect(urls.some((u) => u.includes("kiwix"))).toBe(false);
 	});
+
+	it("when the whole question matches nothing, searchKiwix retries the longest runs of its words and cites what they find", async () => {
+		configValues.KIWIX_URL = "http://kiwix:8080";
+		configValues.KIWIX_BOOK = "wikipedia_en_top_mini";
+		// Like libzim: every word must match, and only "where is the Eiffel Tower" or shorter does.
+		const fetchMock = vi.fn(async (input: unknown) => {
+			const u = new URL(String(input));
+			const hit = u.host === "kiwix:8080" && !/search|web/i.test(u.searchParams.get("pattern") ?? "") && /eiffel/i.test(u.searchParams.get("pattern") ?? "");
+			const text = hit ? KIWIX_FEED : u.host === "kiwix:8080" ? "<rss><channel></channel></rss>" : "{}";
+			return { ok: true, status: 200, json: async () => ({}), text: async () => text } as unknown as Response;
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const res = await openSearch("Search the web: where is the Eiffel Tower?", { perEngineTimeoutMs: 2000 });
+		const asked = fetchMock.mock.calls.map((c) => new URL(String((c as unknown[])[0]))).filter((u) => u.host === "kiwix:8080");
+		expect(asked.length).toBeGreaterThan(1);
+		expect(asked.length).toBeLessThanOrEqual(13);
+		expect(res.sources.map((s) => s.url)).toContain("http://kiwix:8080/content/wikipedia_en_top_mini/A/Eiffel_Tower");
+	});
 });

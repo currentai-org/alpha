@@ -277,24 +277,44 @@ function searchWikipedia(
 // <link> (a path on the server) and <description> (a snippet with the matched words in <b>). KIWIX_BOOK
 // names the archive (its file name without .zim); KIWIX_PUBLIC_URL is where a person's browser reaches
 // the same server, so a citation opens the archived article; it defaults to KIWIX_URL.
+/** At most this many shorter Kiwix searches follow one that matched nothing. */
+const KIWIX_MAX_RETRIES = 12;
 async function searchKiwix(query: string, limit: number, signal?: AbortSignal): Promise<SearchCandidate[]> {
 	const base = (config.KIWIX_URL ?? "").trim().replace(/\/+$/, "");
 	const book = (config.KIWIX_BOOK ?? "").trim();
 	if (!book) throw new Error("KIWIX_BOOK not configured");
 	const publicBase = ((config.KIWIX_PUBLIC_URL ?? "").trim() || base).replace(/\/+$/, "");
-	const url = `${base}/search?${new URLSearchParams({
-		"books.name": book,
-		pattern: query,
-		format: "xml",
-		pageLength: String(limit),
-	})}`;
 	const startedAt = Date.now();
+	const ask = async (pattern: string): Promise<{ items: number; out: SearchCandidate[] }> => {
+		const xml = await getText(
+			`${base}/search?${new URLSearchParams({ "books.name": book, pattern, format: "xml", pageLength: String(limit) })}`,
+			signal
+		);
+		return { items: (xml.match(/<item>/g) ?? []).length, out: parseKiwixSearch(xml, publicBase) };
+	};
 	try {
-		const xml = await getText(url, signal);
-		const out = parseKiwixSearch(xml, publicBase).slice(0, limit);
+		let { items, out } = await ask(query);
+		// libzim's full-text search requires every word to match (Xapian OP_AND), so a word the archive never
+		// pairs with the rest, like "search" in "search the web: where is X", empties the answer. Then the
+		// longest runs of consecutive words are asked instead, longest first, which keeps the entity without
+		// a word list for any one language.
+		let retries = 0;
+		const words = query.split(/[\s\p{P}]+/u).filter(Boolean);
+		for (let len = words.length - 1; out.length === 0 && len >= 2 && retries < KIWIX_MAX_RETRIES; len--) {
+			const windows = Array.from({ length: words.length - len + 1 }, (_, i) => words.slice(i, i + len).join(" ")).slice(
+				0,
+				KIWIX_MAX_RETRIES - retries
+			);
+			retries += windows.length;
+			const answers = await Promise.all(windows.map(ask));
+			items = answers.reduce((n, a) => n + a.items, 0);
+			const seen = new Set<string>();
+			out = answers.flatMap((a) => a.out).filter((c) => !seen.has(c.url) && seen.add(c.url));
+		}
+		out = out.slice(0, limit);
 		// Counts only, never the query text (see searchFirecrawl).
 		logger.info(
-			{ items: (xml.match(/<item>/g) ?? []).length, kept: out.length, queryLength: query.length, limit, elapsedMs: Date.now() - startedAt },
+			{ items, kept: out.length, retries, queryLength: query.length, limit, elapsedMs: Date.now() - startedAt },
 			"[search] Kiwix search answered"
 		);
 		return out;
