@@ -58,10 +58,12 @@ stack peaked at 1.4 GB of RAM. On six test questions it got the short facts, the
 translation right, explained why the sky is blue wrongly, and repeated a request for a Python function
 back instead of writing one.
 
-The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On the same 2 CPUs it got every answer it
-gave right, the stack peaked at 3.6 GB, and later turns took 36 to 62 s. On 2 CPUs its first turn after a
-start does not fit: it ran past 155 s, the most any turn may take, and ended as an error (CI run 46176603794,
-with the limit set to 900 s, which the app clamps to 155 s). Give it more than 2 CPUs; how many it needs is not yet measured. Set these in `.env`,
+The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On 2 CPUs and on 4 it got every answer it
+gave right, the stack peaked at 3.6 GB, and later turns took 31 to 62 s. Its first turn after a start does
+not fit yet: on 2 CPUs and on 4 it ran past 155 s, the most any turn may take, and ended as an error (CI
+runs 46176603794 and 46177967377). A model id the app has no profile for gets the full system prompt, about
+5,200 tokens, where the 0.5B model's short one is 2,600, and a second copy of the request starts after 8 s
+without a first token, so the CPU reads that prompt twice. The second turn took 98 to 139 s. Set these in `.env`,
 changing the `MODEL_ALLOWLIST` line already there, and run `docker compose --profile local up -d --wait`:
 
 ```sh
