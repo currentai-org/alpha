@@ -62,12 +62,11 @@ stack peaked at 1.4 GB of RAM. On six test questions it got the short facts, the
 translation right, explained why the sky is blue wrongly, and repeated a request for a Python function
 back instead of writing one.
 
-The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On 2 CPUs and on 4 it got every answer it
-gave right, the stack peaked at 3.6 GB, and later turns took 31 to 62 s. Its first turn after a start does
-not fit yet: on 2 CPUs and on 4 it ran past 155 s, the most any turn may take, and ended as an error (CI
-runs 46176603794 and 46177967377). A model id the app has no profile for gets the full system prompt, about
-5,200 tokens, where the 0.5B model's short one is 2,600, and a second copy of the request starts after 8 s
-without a first token, so the CPU reads that prompt twice. The second turn took 98 to 139 s. Set these in `.env`,
+The first upgrade is Qwen2.5 1.5B Instruct, a 1.1 GB download. On 2 CPUs and 8 GB it got all six test
+questions right, and the stack peaked at 3.7 GB. Its first answer after a start took 22 to 56 s and later
+turns 3 to 20 s, depending on the runner's CPU (CI run 46180171543, two attempts). Whatever id
+`LOCAL_MODEL_ALIAS` names gets the same short prompt as the 0.5B model, and no second attempt at a slow
+first token. Set these in `.env`,
 changing the `MODEL_ALLOWLIST` line already there, and run `docker compose --profile local up -d --wait`:
 
 ```sh
@@ -77,7 +76,7 @@ LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct
 MODEL_ALLOWLIST=qwen2.5-1.5b-instruct
 ```
 
-Qwen2.5 3B timed out on every turn on 2 CPUs; it needs more cores or a GPU.
+Qwen2.5 3B timed out on every turn on 2 CPUs, measured before it got the short prompt; it has not been measured since.
 
 **On an NVIDIA GPU**, add `compose.gpu.yaml`. It needs the NVIDIA driver and the
 [NVIDIA Container Toolkit](https://github.com/NVIDIA/nvidia-container-toolkit) on the host. It swaps in
