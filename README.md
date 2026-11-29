@@ -85,6 +85,9 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | **Files** | off | | | | | required | | |
 | | this machine | Bundled SeaweedFS | in the base | nothing | none | people's files stay on this machine, encrypted per owner | open source (Apache-2.0) | `setup.sh` |
 | | your cloud | An S3-compatible bucket (S3, R2, B2) | nothing here | an S3-compatible bucket (endpoint, bucket, region, access key) | your provider's storage bill | people's files go to that bucket, encrypted per owner | the provider's service | `setup.sh` |
+| **Uploads and the CSAM scan** | off | | | | | No pictures, audio or files in chat, and My files is off. setup.sh writes MULTIMODAL_ENABLED=false unless you choose otherwise. | | |
+| | your cloud | Uploads checked by a hash-matching scanner you run (HMA, Meta's Hasher-Matcher-Actioner) | nothing here | a hash-matching CSAM scanner you run (HMA) and its hash banks | your cloud's bill | each uploaded picture goes to your scanner, which refuses the upload when it cannot answer | open source (ThreatExchange HMA, BSD); the hash banks come from whoever grants them | `setup.sh` |
+| | this machine | Uploads with no CSAM scan (CSAM_SCAN=off) | in the base | nothing | none | uploads stay on this machine unchecked, each picture logs a line saying so, and you own detecting and reporting CSAM | nothing to run | `setup.sh` |
 | **Web search** | off | | | | | A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), which are outside this machine; turn search off in the composer to stop that, or choose local only. | | |
 | | this machine | SearXNG | 0.1 GB (`tier1-safety`) | nothing | none | search queries go to the public search engines SearXNG asks | open source (AGPL-3.0) | `setup.sh` |
 | | your cloud | Firecrawl you run | nothing here | a Firecrawl you run | your cloud's bill | queries and fetched pages pass through your Firecrawl | open source (AGPL-3.0) | `FIRECRAWL_BASE_URL`, `FIRECRAWL_API_KEY` |
@@ -112,6 +115,13 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | **Read-aloud** | off | | | | | Answers have no read-aloud button. | | |
 | | this machine | An OpenAI-compatible speech server you run (Kokoro) | unmeasured | a speech server you run | none | answer text stays on the machine it runs on | open weight (Kokoro, Apache-2.0) | `READ_ALOUD_BASE_URL` |
 | | a provider | A provider's OpenAI-compatible speech endpoint | nothing here | a speech provider key | that provider's prices | answer text goes to that provider | whatever model it serves | `READ_ALOUD_BASE_URL`, `READ_ALOUD_API_KEY` |
+| **Dictation (speech to text)** | off | | | | | The composer has no mic button. | | |
+| | a provider | Whisper on Hugging Face's inference router | nothing here | a Hugging Face token | Hugging Face's prices | each recording goes to Hugging Face | open weight (Whisper, MIT) | `TRANSCRIPTION_MODEL` and `HF_TOKEN` (`TRANSCRIPTION_BASE_URL` for another host) |
+| | this machine | none | | | | No local speech-to-text profile yet: the route posts raw audio in Hugging Face's inference format, which a local server must speak. | | |
+| **Connect Google** | off | | | | | Settings → Connectors has no Connect Google, and no turn reads anyone's Google account. | | |
+| | this machine | Read-only Gmail, Calendar and Drive through google_workspace_mcp, with your own Google OAuth client | unmeasured | a Google OAuth client of your own (console.cloud.google.com) | none | a person who connects their account has their mail, calendar and files read from Google into their turns; the connector stores nothing | open source (google_workspace_mcp, MIT) over Google's APIs | selfhost/ (--profile google, `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`) |
+| **MCP servers** | off | | | | | Chat calls no MCP server's tools. | | |
+| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
 
 Measured together:
 

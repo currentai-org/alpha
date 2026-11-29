@@ -242,6 +242,14 @@ services:
       CUSTODIAL_S3_REGION: ${CUSTODIAL_S3_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
       AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
+      # Uploads wait on the operator's CSAM decision, which setup.sh asks for and writes: MULTIMODAL_ENABLED=false
+      # (off), CSAM_SCAN=off (on with no scan; the operator owns detecting and reporting), or a hash-matching
+      # scanner (CSAM_SCAN_PROVIDER, CSAM_SCAN_BASE_URL and CSAM_SCAN_TOKEN). features.json, "uploads".
+      MULTIMODAL_ENABLED: ${MULTIMODAL_ENABLED:-}
+      CSAM_SCAN: ${CSAM_SCAN:-}
+      CSAM_SCAN_PROVIDER: ${CSAM_SCAN_PROVIDER:-}
+      CSAM_SCAN_BASE_URL: ${CSAM_SCAN_BASE_URL:-}
+      CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
       # Web search with sources: the `search` and `rerank` profiles above, or hosts of your own. Each is
       # empty unless .env sets it, and setup.sh writes them with the profiles. RERANK_MAX_DOCS and RERANK_DOC_CHARS size the
       # reranker's work to the CPU: setup.sh writes 6 and 300 below 4 cores, 12 and 600 otherwise.
@@ -278,6 +286,11 @@ services:
       READ_ALOUD_API_KEY: ${READ_ALOUD_API_KEY:-}
       READ_ALOUD_MODEL: ${READ_ALOUD_MODEL:-}
       READ_ALOUD_VOICE: ${READ_ALOUD_VOICE:-}
+      # Dictation: a Whisper-style model on Hugging Face's router (HF_TOKEN above), or another host that
+      # takes raw audio in that format. MCP_SERVERS is a JSON array of MCP servers chat may call.
+      TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-}
+      TRANSCRIPTION_BASE_URL: ${TRANSCRIPTION_BASE_URL:-}
+      MCP_SERVERS: ${MCP_SERVERS:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
     restart: unless-stopped
