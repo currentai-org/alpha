@@ -34,7 +34,8 @@ trap 'rm -rf "$_PLAN_DIR"' EXIT
 # init_root DIR [WORKSPACE]: init DIR against the state bucket and select (or create) the workspace.
 init_root() {
 	cd "$1"
-	tofu init -input=false -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
+	# -reconfigure: one clone serves both accounts, and each has its own state bucket.
+	tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
 	[ -z "${2:-}" ] || tofu workspace select -or-create "$2" >/dev/null
 }
 
