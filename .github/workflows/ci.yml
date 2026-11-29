@@ -242,6 +242,9 @@ jobs:
             --redact --no-banner --exit-code 1 -v .; then
             echo "::warning::gitleaks warn-only rules found something in this change; see the lines above."
           fi
+      # The opt-in local hooks (.githooks/) refuse a fake token in a fresh clone, as CONTRIBUTING.md says.
+      - name: the local hooks refuse a fake token
+        run: PATH="$RUNNER_TEMP:$PATH" .githooks/hooks.test.sh
 
   # The lines the change adds, against the patterns the public snapshot is exported under: staff names,
   # private paths, internal hosts and ids. The list itself names people and hosts, so it is not in this
@@ -308,3 +311,96 @@ jobs:
         env:
           LEAK_CHECK_REPO: ${{ github.workspace }}
         run: LEAK_CHECK_PATTERNS="$RUNNER_TEMP/forbidden.tsv" "$RUNNER_TEMP/leak-check/check-new-lines.sh" "$BASE" "$HEAD"
+
+  # A pull request's title, body and commit messages become public history, where an edited body or a
+  # rewritten commit stays readable. public-text-check.sh runs the forbidden-text patterns over each of
+  # them. In the merge queue the pull request is named by the queue branch and its text is fetched again
+  # there, so a body edited after its checks ran is still read. Warn-only on its first runs: a hit is a
+  # warning on the run until a follow-up removes the wrapper.
+  pr-text:
+    name: leak check (PR and commit text)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # As in the forbidden-text job: the scripts come from the base commit, so a change cannot loosen them.
+      - name: Leak check files from the base commit
+        run: |
+          if [ "$EVENT" != push ] && git cat-file -e "$BASE:.github/leak-check/public-text-check.sh" 2> /dev/null; then
+            git archive --format=tar "$BASE" .github/leak-check | tar -x -C "$RUNNER_TEMP" --strip-components=1
+          else
+            echo "::notice::Using this change's .github/leak-check/ (a push to main, or a base commit without the text check)."
+            cp -a .github/leak-check "$RUNNER_TEMP/"
+          fi
+      - name: Install ripgrep
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=180 update
+          sudo apt-get -o DPkg::Lock::Timeout=180 install -y ripgrep
+      # This change's own copy, with a made-up pattern list: the check goes red on the word and green without it.
+      - name: the text check fails on a made-up pattern and passes without it
+        run: .github/leak-check/public-text-check.test.sh
+      - name: Pattern list
+        id: patterns
+        if: github.event_name != 'push'
+        env:
+          FORBIDDEN_TSV: ${{ secrets.FORBIDDEN_TSV }}
+        run: |
+          if [ -z "$FORBIDDEN_TSV" ]; then
+            echo "::warning::This run has no pattern list (a fork or Dependabot), so the pull request's text was not checked; the merge queue checks it."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$FORBIDDEN_TSV" > "$RUNNER_TEMP/forbidden.tsv"
+      - name: Title, body and every commit message
+        if: github.event_name != 'push' && steps.patterns.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          LEAK_CHECK_PATTERNS: ${{ runner.temp }}/forbidden.tsv
+        run: |
+          if [ "$EVENT" = merge_group ]; then
+            # refs/heads/gh-readonly-queue/<base>/pr-<number>-<sha>: each queue entry gets its own run.
+            PR_NUMBER=$(printf '%s' "$QUEUE_REF" | sed -n 's#.*/pr-\([0-9][0-9]*\)-[0-9a-f]*$#\1#p')
+            if [ -z "$PR_NUMBER" ]; then echo "::error::No pull request number in the queue ref $QUEUE_REF"; exit 1; fi
+          fi
+          work=$(mktemp -d)
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$work/pr.json"
+          gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate | jq -s 'add' > "$work/commits.json"
+          jq -r '.title' "$work/pr.json" > "$work/title"
+          jq -r '.body // ""' "$work/pr.json" > "$work/body"
+          fail=0
+          check() { # check <label> <file>
+            local rc=0
+            "$RUNNER_TEMP/leak-check/public-text-check.sh" --label "$1" "$2" || rc=$?
+            if [ "$rc" -ne 0 ]; then fail=$rc; fi
+          }
+          check "PR title" "$work/title"
+          check "PR body" "$work/body"
+          n=$(jq 'length' "$work/commits.json")
+          read_commits=0
+          i=0
+          while [ "$i" -lt "$n" ]; do
+            # A merge commit carries git's own "Merge branch ... into ..." subject, not text anyone wrote.
+            if [ "$(jq ".[$i].parents | length" "$work/commits.json")" -le 1 ]; then
+              jq -r ".[$i].commit.message" "$work/commits.json" > "$work/c$i"
+              check "commit $(jq -r ".[$i].sha" "$work/commits.json" | cut -c1-9)" "$work/c$i"
+              read_commits=$((read_commits + 1))
+            fi
+            i=$((i + 1))
+          done
+          echo "Read pull request #$PR_NUMBER: title, body and $read_commits of $n commits (merge commits skipped)."
+          if [ "$fail" -ne 0 ]; then
+            echo "::warning::The PR and commit text check exited $fail (warn-only on its first runs); see the step log for each hit."
+          fi
