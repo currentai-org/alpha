@@ -928,6 +928,9 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    env:
+      # The smoke job on main writes this cache: the same 1.5B chat model and reranker this stack loads.
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -962,6 +965,17 @@ jobs:
           sudo systemctl restart docker
           sudo systemctl set-property --runtime docker.service AllowedCPUs=0-3
 
+      # Restore only, so a pull request cannot poison what main reads. A hit is copied into the stack's
+      # `models` volume, so llama.cpp starts from it instead of downloading from Hugging Face, which
+      # rate-limits shared runners; a miss downloads as before.
+      - name: Restore the model cache
+        if: steps.scope.outputs.run == 'true'
+        id: models
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/selfhost-models
+          key: ${{ env.MODEL_CACHE_KEY }}
+
       - name: setup.sh with nothing leaving offers local choices only, and says what doesn't fit
         if: steps.scope.outputs.run == 'true'
         working-directory: deploy
@@ -983,6 +997,17 @@ jobs:
           grep -qx 'COMPOSE_PROFILES=local,rerank' .env
           grep -qx 'GENERATION_TIMEOUT_MS=150000' .env
           grep -qx 'SILENCE_TIMEOUT_MS=150000' .env
+
+      - name: Seed the stack's models volume from the cache
+        if: steps.scope.outputs.run == 'true' && steps.models.outputs.cache-hit == 'true'
+        working-directory: deploy
+        run: |
+          # After setup.sh, so .env's profiles name the llama service and its image.
+          image=$(docker compose config --images | grep -m1 'ggml-org/llama.cpp')
+          docker volume create alpha_models >/dev/null
+          docker run --rm --entrypoint cp -v "$RUNNER_TEMP/selfhost-models:/src:ro" -v alpha_models:/models \
+            "$image" -a /src/. /models/
+          echo "models volume seeded from the cache: $(du -sh "$RUNNER_TEMP/selfhost-models" | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: The local stack answers a guest turn
         if: steps.scope.outputs.run == 'true'
