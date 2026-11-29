@@ -397,5 +397,5 @@ async function* onceAnswered(
 	if (!answered.aborted) {
 		await new Promise<void>((resolve) => answered.addEventListener("abort", () => resolve(), { once: true }));
 	}
-	yield* title;
+	return yield* title;
 }

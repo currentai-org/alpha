@@ -30,6 +30,7 @@ function recordedTitle(log: string[]): AsyncGenerator<MessageUpdate, undefined, 
 	return (async function* () {
 		log.push("title call started");
 		yield { type: MessageUpdateType.Title, title: "Lighthouse story", source: "model" } as MessageUpdate;
+		return undefined;
 	})();
 }
 
