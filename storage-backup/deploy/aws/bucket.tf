@@ -4,14 +4,28 @@
 # The only writer is the backup host's role (compute.tf), allowed PutObject under snapshots/ and nothing else: it
 # cannot list, read or delete what is already there. The bucket policy refuses any PutObject under snapshots/ that
 # lacks If-None-Match, so no credential, the host's included, can replace a snapshot already written; a leaked one can
-# add files but never erase or overwrite a backup. Admins of this account can still delete; S3 Object Lock would stop that too, and is left for the owning
-# account's design, since it must be chosen when the bucket is created and the job would then need to
-# send Content-MD5 on every PUT.
+# add files but never erase or overwrite a backup. Admins of this account can still delete, unless object_lock_days
+# turns on S3 Object Lock in governance mode: then a version cannot be deleted before its lock ends without
+# s3:BypassGovernanceRetention. Object Lock is chosen when the bucket is created, and every PUT into a locked bucket
+# carries a checksum (the deploy output's checksum, which render-env.mjs passes to the job).
 
 resource "aws_s3_bucket" "backup" {
-  bucket = "${local.name}-${data.aws_caller_identity.this.account_id}"
+  bucket              = "${local.name}-${data.aws_caller_identity.this.account_id}"
+  object_lock_enabled = var.object_lock_days > 0
   lifecycle {
     prevent_destroy = true # the only copy of people's files outside the primary store
+  }
+}
+
+resource "aws_s3_bucket_object_lock_configuration" "backup" {
+  count      = var.object_lock_days > 0 ? 1 : 0
+  bucket     = aws_s3_bucket.backup.id
+  depends_on = [aws_s3_bucket_versioning.backup]
+  rule {
+    default_retention {
+      mode = "GOVERNANCE"
+      days = var.object_lock_days
+    }
   }
 }
 

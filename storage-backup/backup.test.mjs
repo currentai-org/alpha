@@ -390,3 +390,26 @@ test("the Hub fetch counts 429s and keeps the quota headers, never the URL", asy
 	});
 	assert.ok(!JSON.stringify(stats()).includes("name.txt"));
 });
+
+test("with checksum sha256, every PUT signs x-amz-checksum-sha256, the body's digest in base64, as Object Lock requires", async () => {
+	const { fn, calls } = recordingFetch();
+	const put = s3Put({ ...fixture, credentials: fixture, checksum: "sha256", fetchImpl: fn, now: () => signedAt(fixture) });
+	const body = Buffer.from("snapshot bytes");
+	const hex = sha256Hex(body);
+	await put("snapshots/k", body, hex);
+	assert.equal(calls[0].headers["x-amz-checksum-sha256"], Buffer.from(hex, "hex").toString("base64"));
+	assert.match(calls[0].headers.authorization, /SignedHeaders=[^,]*x-amz-checksum-sha256/);
+});
+
+test("without checksum, a PUT carries no checksum header, so a store without Object Lock sees the same request as before", async () => {
+	const { fn, calls } = recordingFetch();
+	const put = s3Put({ ...fixture, credentials: fixture, fetchImpl: fn });
+	const body = Buffer.from("x");
+	await put("snapshots/k", body, sha256Hex(body));
+	assert.equal(calls[0].headers["x-amz-checksum-sha256"], undefined);
+	assert.doesNotMatch(calls[0].headers.authorization, /x-amz-checksum/);
+});
+
+test("a checksum setting other than sha256 is refused before any PUT", () => {
+	assert.throws(() => s3Put({ ...fixture, credentials: fixture, checksum: "crc32" }), /sha256 or unset/);
+});

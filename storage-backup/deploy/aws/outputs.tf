@@ -14,5 +14,7 @@ output "deploy" {
     env_param      = local.env_param
     instance_id    = aws_instance.host.id
     retention_days = var.retention_days
+    # A bucket with Object Lock refuses a PUT that carries no checksum.
+    checksum = var.object_lock_days > 0 ? "sha256" : ""
   }
 }
