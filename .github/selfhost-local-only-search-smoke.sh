@@ -26,7 +26,8 @@ restore() {
 trap restore EXIT
 
 SEARCH_LOCAL_ONLY=true dc up -d --wait --wait-timeout 300 web || fail "web did not restart with SEARCH_LOCAL_ONLY=true"
-[ "$(dc exec -T web printenv SEARCH_LOCAL_ONLY)" = true ] || fail "web does not see SEARCH_LOCAL_ONLY=true"
+seen=$(dc exec -T web node -e 'console.log(process.env.SEARCH_LOCAL_ONLY ?? "")')
+[ "$seen" = true ] || fail "web does not see SEARCH_LOCAL_ONLY=true (it sees '$seen')"
 echo "ok   web restarted with SEARCH_LOCAL_ONLY=true"
 
 ips=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(dc ps -q web)")
