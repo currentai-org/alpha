@@ -21,12 +21,15 @@
 #   4. With PICKER_SITE set, /api/models lists the committed picker's first entry for that site
 #      (web/config/picker.ts) first, so a build that would hand every visitor another default model fails.
 #      Steps 2 to 4 run only on a build that is up, and their failure is always 1.
-#   5. One real chat turn as a signed-out guest (deploy/smoke.sh). It is judged on errors and safety
+#   5. With EXPECT_COMMIT (and EXPECT_VERSION) set, /api/version reports that commit (and version), so the
+#      deployment is the build this run shipped. Warn-only on its first releases: a mismatch is a ::warning.
+#   6. One real chat turn as a signed-out guest (deploy/smoke.sh). It is judged on errors and safety
 #      declines only, never on the answer's wording. An error is retried once after 20 s; a decline is not.
 #      When the turn fails, CURRENT gets the same turn: if CURRENT answers, this build is at fault (1); if
 #      it fails too, the provider is (2). With no CURRENT, the turn's failure is 1.
 #
-#   BASE=<url> [CURRENT=<url>] [BYPASS=<secret>] [IDENTITY=<file>] [PICKER_SITE=<site>] [PROVIDER_DOWN_OK=1] .github/scripts/deploy-smoke.sh
+#   BASE=<url> [CURRENT=<url>] [BYPASS=<secret>] [IDENTITY=<file>] [PICKER_SITE=<site>] [EXPECT_COMMIT=<sha>]
+#     [EXPECT_VERSION=<version>] [PROVIDER_DOWN_OK=1] .github/scripts/deploy-smoke.sh
 # CURRENT is the deployment the host serves now. BYPASS is Vercel's deployment protection bypass secret,
 # sent as a header when set. IDENTITY is the identity file the build was given: by default the copy
 # .github/scripts/deploy-prove-red.sh keeps in $RUNNER_TEMP, so a build that dropped the file still fails
@@ -117,6 +120,17 @@ if [ -n "${PICKER_SITE:-}" ]; then
 	[ "$got_model" = "$want_model" ] ||
 		fail "/api/models lists ${got_model:-nothing} first, not $want_model, the $PICKER_SITE picker's default: every visitor would get another model"
 	echo "ok   /api/models lists $want_model first"
+fi
+
+if [ -n "${EXPECT_COMMIT:-}" ]; then
+	served=$(curl -sS "${hdr[@]}" --max-time 20 "$base/api/version" 2>/dev/null)
+	got_commit=$(printf '%s' "$served" | jq -r '.commit // empty' 2>/dev/null)
+	got_version=$(printf '%s' "$served" | jq -r '.version // empty' 2>/dev/null)
+	if [ "$got_commit" != "$EXPECT_COMMIT" ] || { [ -n "${EXPECT_VERSION:-}" ] && [ "$got_version" != "$EXPECT_VERSION" ]; }; then
+		echo "::warning title=deploy smoke::$base: /api/version reports ${got_version:-no version} at ${got_commit:-no commit}, not ${EXPECT_VERSION:-any version} at $EXPECT_COMMIT (warn-only for now)"
+	else
+		echo "ok   /api/version reports ${got_version} at ${got_commit}"
+	fi
 fi
 
 # turn URL: 0 when a guest's turn is answered, 3 when a safety screen declined it, 1 on any other failure.

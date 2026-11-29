@@ -715,6 +715,13 @@ The web service's health is `GET /healthcheck`, which answers 200 only when the 
 turn. Public CI kills llama and web with SIGKILL, then restarts the Docker daemon, and requires every
 service to come back healthy on its own (`.github/selfhost-crash-restart-smoke.sh`).
 
+`GET /api/version` says which build is serving: the release version, the commit the image was built from,
+and the edition (`selfhost` or `hosted`), for example after an upgrade:
+
+```sh
+curl -s http://localhost:3000/api/version
+```
+
 ## Back up and restore
 
 `backup.sh` writes one directory, by default `backups/<UTC time>/` beside this file (git and the image
