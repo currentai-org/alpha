@@ -1,0 +1,104 @@
+name: Embedder compare
+
+# Times the embedder and reranker candidates for the self-host default on a standard runner, about the
+# size of a machine a self-hoster rents (web/evals/embedder-compare.sh, which serves each model with the
+# text-embeddings-inference CPU image, or llama.cpp for the GGUF reranker). Recall does not depend on the
+# machine, so the numbers that matter here are per-query latency, corpus embedding time and container
+# memory. The queries are web/evals/data/rag-multilingual-retrieval.json, written by hand in four
+# languages. It asserts nothing and fails only when a model will not serve.
+#
+# About an hour of model downloads and serving, so a pull request runs it only when labelled
+# `embedder-compare`.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: embedder-compare-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Embedders and rerankers, timed
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'embedder-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OUT: ${{ github.workspace }}/embedder-compare-out
+      TEI_DATA: ${{ github.workspace }}/tei-data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            .nvmrc
+            web/evals
+            web/src/lib/chat/server/rag/data
+            web/src/lib/chat/server/rag/parseDoc.ts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Machine
+        run: echo "cores $(nproc), $(free -m | awk '/^Mem:/{print $2}') MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Embedders
+        working-directory: web
+        run: |
+          set +e
+          bash evals/embedder-compare.sh embed sentence-transformers/all-MiniLM-L6-v2 "$OUT"
+          bash evals/embedder-compare.sh embed sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 "$OUT"
+          bash evals/embedder-compare.sh embed intfloat/multilingual-e5-small "$OUT" "query: " "passage: "
+          bash evals/embedder-compare.sh embed BAAI/bge-m3 "$OUT"
+          exit 0
+      - name: Rerankers
+        working-directory: web
+        env:
+          RERANK_FLOORS: "0.02,0.01,0.005"
+          RERANK_RATIOS: "0.02,0.05,0.1"
+          RERANK_TEXT: app
+        run: |
+          set +e
+          pool="$OUT/embed-sentence-transformers_paraphrase-multilingual-MiniLM-L12-v2.json"
+          for m in cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 BAAI/bge-reranker-base Alibaba-NLP/gte-multilingual-reranker-base; do
+            bash evals/embedder-compare.sh rerank "$m" "$OUT" "$pool"
+          done
+          RERANK_GGUF_URL=https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf \
+            bash evals/embedder-compare.sh rerank BAAI/bge-reranker-v2-m3 "$OUT" "$pool"
+          exit 0
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '| kind | model | p50 ms | p95 ms | memory |'
+            echo '|---|---|---|---|---|'
+            for f in "$OUT"/embed-*.json "$OUT"/rerank-*.json; do
+              [ -e "$f" ] || continue
+              base=$(basename "$f" .json)
+              mem=$(cat "$OUT/$base.mem" 2>/dev/null || echo '?')
+              jq -r --arg mem "$mem" '.summary as $s | [ (if $s.embedMs then "embed" else "rerank" end), $s.model, (($s.embedMs // $s.rerankMs).p50|tostring), (($s.embedMs // $s.rerankMs).p95|tostring), $mem ] | "| " + join(" | ") + " |"' "$f"
+            done
+            echo
+            echo 'RAG gate: right passage kept per language (of those retrieval put in the top 5), and colliders grounding on a stray page (8 questions in each of en, fr, es and de)'
+            echo
+            echo '| model | floor | en | fr | es | de | colliders failing |'
+            echo '|---|---|---|---|---|---|---|'
+            for f in "$OUT"/rerank-*.json; do
+              [ -e "$f" ] || continue
+              jq -r '.summary as $s | $s.byFloor | to_entries[] | "| \($s.model) | \(.key) | \(.value.goldKeptByLang.en // "?") | \(.value.goldKeptByLang.fr // "?") | \(.value.goldKeptByLang.es // "?") | \(.value.goldKeptByLang.de // "?") | \(.value.collidersFailing) \(.value.collidersFailingByLang|tostring) |"' "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: embedder-compare
+          path: |
+            embedder-compare-out/*.json
+            embedder-compare-out/*.mem
+          retention-days: 30
+          if-no-files-found: warn

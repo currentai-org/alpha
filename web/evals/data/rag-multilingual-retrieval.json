@@ -1,0 +1,221 @@
+{
+  "about": "Hand-written retrieval set for comparing embedders and rerankers on the committed RAG corpus (rag-index.json plus catalog-entities.json). Each intent is asked in English, French, Spanish and German. A query counts as found when any chunk whose id, before its '#n' suffix, is in gold ranks in the top k. Written by hand; no production text.",
+  "intents": [
+    {
+      "gold": ["project:about"],
+      "q": {
+        "en": "What is this website and who am I talking to?",
+        "fr": "C'est quoi ce site, et à qui est-ce que je parle ?",
+        "es": "¿Qué es esta web y con quién estoy hablando?",
+        "de": "Was ist das für eine Seite, und mit wem rede ich hier?"
+      }
+    },
+    {
+      "gold": ["project:about"],
+      "q": {
+        "en": "Who funds this project and who are its partners?",
+        "fr": "Qui finance ce projet et qui sont ses partenaires ?",
+        "es": "¿Quién financia este proyecto y quiénes son sus socios?",
+        "de": "Wer finanziert dieses Projekt, und wer sind die Partner?"
+      }
+    },
+    {
+      "gold": ["policy.delete-data"],
+      "q": {
+        "en": "How do I erase everything you have stored about me?",
+        "fr": "Comment effacer tout ce que vous avez enregistré sur moi ?",
+        "es": "¿Cómo borro todo lo que tenéis guardado sobre mí?",
+        "de": "Wie lösche ich alles, was ihr über mich gespeichert habt?"
+      }
+    },
+    {
+      "gold": ["policy.sign-in"],
+      "q": {
+        "en": "I logged in with Google and then with an email code, do I now have two accounts?",
+        "fr": "Je me suis connecté avec Google puis avec un code par e-mail, est-ce que j'ai maintenant deux comptes ?",
+        "es": "Entré con Google y luego con un código por correo, ¿ahora tengo dos cuentas?",
+        "de": "Ich habe mich mit Google und danach mit einem E-Mail-Code angemeldet, habe ich jetzt zwei Konten?"
+      }
+    },
+    {
+      "gold": ["stack:Safety:safety"],
+      "q": {
+        "en": "Is my message checked for harmful content before the model sees it?",
+        "fr": "Mon message est-il contrôlé pour du contenu dangereux avant que le modèle le voie ?",
+        "es": "¿Se revisa mi mensaje en busca de contenido dañino antes de que lo vea el modelo?",
+        "de": "Wird meine Nachricht auf schädliche Inhalte geprüft, bevor das Modell sie sieht?"
+      }
+    },
+    {
+      "gold": ["stack:Compute:cscs"],
+      "q": {
+        "en": "Which supercomputer runs the open models here?",
+        "fr": "Quel supercalculateur fait tourner les modèles ouverts ici ?",
+        "es": "¿Qué superordenador ejecuta aquí los modelos abiertos?",
+        "de": "Auf welchem Supercomputer laufen die offenen Modelle hier?"
+      }
+    },
+    {
+      "gold": ["stack:Tools:websearch"],
+      "q": {
+        "en": "Where do your web search results come from?",
+        "fr": "D'où viennent vos résultats de recherche sur le web ?",
+        "es": "¿De dónde salen vuestros resultados de búsqueda web?",
+        "de": "Woher kommen eure Ergebnisse der Websuche?"
+      }
+    },
+    {
+      "gold": ["stack:Tools:voice"],
+      "q": {
+        "en": "Can I speak to the assistant instead of typing?",
+        "fr": "Est-ce que je peux parler à l'assistant au lieu d'écrire ?",
+        "es": "¿Puedo hablarle al asistente en vez de escribir?",
+        "de": "Kann ich mit dem Assistenten sprechen, statt zu tippen?"
+      }
+    },
+    {
+      "gold": ["stack:Tools:imagegen"],
+      "q": {
+        "en": "Can it draw a picture for me?",
+        "fr": "Est-ce qu'il peut me dessiner une image ?",
+        "es": "¿Me puede dibujar una imagen?",
+        "de": "Kann es mir ein Bild malen?"
+      }
+    },
+    {
+      "gold": ["stack:Agent:memory"],
+      "q": {
+        "en": "Will it remember what I told it in an earlier conversation?",
+        "fr": "Est-ce qu'il se souviendra de ce que je lui ai dit dans une conversation précédente ?",
+        "es": "¿Recordará lo que le dije en una conversación anterior?",
+        "de": "Merkt es sich, was ich ihm in einem früheren Gespräch gesagt habe?"
+      }
+    },
+    {
+      "gold": ["stack:Routing:router"],
+      "q": {
+        "en": "How is the right model picked for each question?",
+        "fr": "Comment le bon modèle est-il choisi pour chaque question ?",
+        "es": "¿Cómo se elige el modelo adecuado para cada pregunta?",
+        "de": "Wie wird für jede Frage das passende Modell ausgewählt?"
+      }
+    },
+    {
+      "gold": ["stack:Tools:upload", "product:docling"],
+      "q": {
+        "en": "Can I upload a PDF and ask questions about it?",
+        "fr": "Puis-je téléverser un PDF et poser des questions dessus ?",
+        "es": "¿Puedo subir un PDF y hacerle preguntas?",
+        "de": "Kann ich ein PDF hochladen und Fragen dazu stellen?"
+      }
+    },
+    {
+      "gold": ["category:infrastructure.hardware_chips"],
+      "q": {
+        "en": "Are there open alternatives to Nvidia's accelerators?",
+        "fr": "Existe-t-il des alternatives ouvertes aux accélérateurs de Nvidia ?",
+        "es": "¿Hay alternativas abiertas a los aceleradores de Nvidia?",
+        "de": "Gibt es offene Alternativen zu den Beschleunigern von Nvidia?"
+      }
+    },
+    {
+      "gold": ["category:model_datasets.pretraining_data"],
+      "q": {
+        "en": "What large text collections are foundation models trained on?",
+        "fr": "Sur quels grands corpus de textes les modèles de fondation sont-ils entraînés ?",
+        "es": "¿Con qué grandes colecciones de texto se entrenan los modelos fundacionales?",
+        "de": "Mit welchen großen Textsammlungen werden Basismodelle trainiert?"
+      }
+    },
+    {
+      "gold": ["category:model_weights.compressed_weights"],
+      "q": {
+        "en": "How do people shrink a model so it fits on a laptop?",
+        "fr": "Comment réduit-on la taille d'un modèle pour qu'il tienne sur un ordinateur portable ?",
+        "es": "¿Cómo se reduce un modelo para que quepa en un portátil?",
+        "de": "Wie verkleinert man ein Modell, damit es auf einen Laptop passt?"
+      }
+    },
+    {
+      "gold": ["category:licensing.weight_licenses"],
+      "q": {
+        "en": "Can I use Llama's weights commercially, and under what licence?",
+        "fr": "Puis-je utiliser les poids de Llama à des fins commerciales, et sous quelle licence ?",
+        "es": "¿Puedo usar los pesos de Llama comercialmente, y con qué licencia?",
+        "de": "Darf ich die Gewichte von Llama kommerziell nutzen, und unter welcher Lizenz?"
+      }
+    },
+    {
+      "gold": ["category:safeguards.moderation"],
+      "q": {
+        "en": "What open tools filter toxic output from a chatbot?",
+        "fr": "Quels outils ouverts filtrent les réponses toxiques d'un chatbot ?",
+        "es": "¿Qué herramientas abiertas filtran las respuestas tóxicas de un chatbot?",
+        "de": "Welche offenen Werkzeuge filtern toxische Antworten eines Chatbots?"
+      }
+    },
+    {
+      "gold": ["category:model_code.finetuning_code"],
+      "q": {
+        "en": "How do I adapt a pretrained model to my own task cheaply?",
+        "fr": "Comment adapter à peu de frais un modèle pré-entraîné à ma propre tâche ?",
+        "es": "¿Cómo adapto un modelo preentrenado a mi propia tarea con poco coste?",
+        "de": "Wie passe ich ein vortrainiertes Modell günstig an meine eigene Aufgabe an?"
+      }
+    },
+    {
+      "gold": ["category:product_ux.telemetry_observability"],
+      "q": {
+        "en": "How can I trace and debug what my LLM app is doing in production?",
+        "fr": "Comment tracer et déboguer ce que fait mon application LLM en production ?",
+        "es": "¿Cómo puedo rastrear y depurar lo que hace mi aplicación LLM en producción?",
+        "de": "Wie kann ich nachverfolgen und debuggen, was meine LLM-Anwendung in Produktion tut?"
+      }
+    },
+    {
+      "gold": ["category:documentation.model_cards"],
+      "q": {
+        "en": "Where should a model's limitations and intended use be written down?",
+        "fr": "Où doit-on documenter les limites et l'usage prévu d'un modèle ?",
+        "es": "¿Dónde se deben documentar las limitaciones y el uso previsto de un modelo?",
+        "de": "Wo sollten die Grenzen und der vorgesehene Einsatz eines Modells dokumentiert werden?"
+      }
+    },
+    {
+      "gold": ["product:vllm", "product:llama-cpp", "category:model_code.inference_code"],
+      "q": {
+        "en": "What software can serve an open model fast to many users at once?",
+        "fr": "Quel logiciel peut servir rapidement un modèle ouvert à beaucoup d'utilisateurs à la fois ?",
+        "es": "¿Qué software puede servir rápido un modelo abierto a muchos usuarios a la vez?",
+        "de": "Welche Software kann ein offenes Modell schnell für viele Nutzer gleichzeitig bereitstellen?"
+      }
+    },
+    {
+      "gold": ["product:ollama"],
+      "q": {
+        "en": "What's the easiest way to run an open model on my own computer?",
+        "fr": "Quelle est la façon la plus simple de faire tourner un modèle ouvert sur mon ordinateur ?",
+        "es": "¿Cuál es la forma más fácil de ejecutar un modelo abierto en mi propio ordenador?",
+        "de": "Wie lasse ich am einfachsten ein offenes Modell auf meinem eigenen Rechner laufen?"
+      }
+    },
+    {
+      "gold": ["product:pytorch"],
+      "q": {
+        "en": "Which deep learning library do most researchers use to build networks?",
+        "fr": "Quelle bibliothèque d'apprentissage profond la plupart des chercheurs utilisent-ils pour construire des réseaux ?",
+        "es": "¿Qué biblioteca de aprendizaje profundo usan la mayoría de los investigadores para construir redes?",
+        "de": "Welche Deep-Learning-Bibliothek nutzen die meisten Forschenden, um Netze zu bauen?"
+      }
+    },
+    {
+      "gold": ["product:langchain", "category:product_ux.orchestration_agents"],
+      "q": {
+        "en": "What frameworks help me build an agent that calls tools?",
+        "fr": "Quels frameworks m'aident à construire un agent qui appelle des outils ?",
+        "es": "¿Qué frameworks me ayudan a construir un agente que llame a herramientas?",
+        "de": "Welche Frameworks helfen mir, einen Agenten zu bauen, der Werkzeuge aufruft?"
+      }
+    }
+  ]
+}
