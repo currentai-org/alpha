@@ -1,0 +1,90 @@
+name: Mutation testing (whole files)
+
+# Stryker over every candidate web/stryker.conf.json names, and mutmut over the agent service's route
+# probe scoring (agent-service/pyproject.toml, [tool.mutmut]). Both report and fail nothing on a score:
+# the per-pull-request run (mutation-pr.yml) is the gate. Run by hand; a pull request that changes this
+# file or the Stryker config runs it too.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/mutation-nightly.yml"
+      - "web/stryker.conf.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stryker-web:
+    name: Stryker (web candidates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aipotluck_test
+      PG_POOL_MAX: "1"
+      PG_CONNECT_TIMEOUT: "5"
+      PG_IDLE_TIMEOUT: "30"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Start PostgreSQL
+        run: sudo docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=aipotluck_test mirror.gcr.io/library/postgres:16
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter "./web..."
+      - name: Playwright, for the Svelte candidate's browser project
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Env scaffold, messages and the test database
+        working-directory: web
+        shell: bash
+        run: |
+          node scripts/gen-env-ci.mjs && cp .env.ci .env
+          for k in DATABASE_URL PG_POOL_MAX PG_CONNECT_TIMEOUT PG_IDLE_TIMEOUT; do
+            sed -i "s|^$k=.*|$k=${!k}|" .env
+          done
+          pnpm i18n:compile
+          for _ in $(seq 1 60); do sudo docker exec pg pg_isready -U postgres -d aipotluck_test > /dev/null 2>&1 && break; sleep 1; done
+          pnpm db:migrate
+      - name: Stryker
+        working-directory: web
+        run: VITEST_BROWSER=true pnpm exec stryker run --concurrency 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: stryker-mutation-report
+          path: web/reports/mutation/
+
+  mutmut-route-probe-scoring:
+    name: mutmut (agent-service route probe scoring)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: agent-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+          enable-cache: false
+      - run: make venv
+      - name: mutmut
+        run: |
+          .venv/bin/mutmut run || true
+          .venv/bin/mutmut results
+          .venv/bin/mutmut export-cicd-stats
+          cat mutants/mutmut-cicd-stats.json
