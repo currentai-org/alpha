@@ -5,7 +5,7 @@ import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
 import { detectContentFreeChallenge, buildRecomputeMessages } from '../challengeGuard';
 
-import { cannedTitleForConversation, generateTitleForConversation, titleUntilStopped } from './title';
+import { cannedTitleForConversation, generateTitleForConversation, scheduleTitle } from './title';
 import { historyForModel } from './stripDeclinedTurns';
 import { injectArtifactsPrompt } from './artifacts';
 import { injectSearchGroundingPrompt } from './searchGrounding';
@@ -338,8 +338,10 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 						ctx.abortController.signal,
 						10_000
 					)
-				: titleUntilStopped(
+				: scheduleTitle(
 						generateTitleForConversation(ctx.conv, ctx.locals, ctx.supportVerdict),
+						ctx.model.id ?? ctx.model.name,
+						done.signal,
 						ctx.abortController.signal,
 						ctx.conv
 					);
