@@ -76,8 +76,10 @@ jobs:
 
       - name: Scenarios, shard ${{ matrix.shard }}
         id: suite
-        # Ends before the job does, so the counting and upload steps below still run.
+        # Playwright stops itself at 40 minutes and still prints its summary; the step's own cap is the
+        # backstop, and neither turns the job red, so the counting and upload steps below still run.
         timeout-minutes: 45
+        continue-on-error: true
         working-directory: web
         env:
           MOCK_E2E_GREP: ${{ inputs.grep || '.' }}
@@ -86,7 +88,7 @@ jobs:
         run: |
           set +e -o pipefail
           mkdir -p "$LOG_DIR"
-          ./scripts/mock-model-e2e.sh --shard=${{ matrix.shard }}/8 --retries=0 --reporter=list \
+          ./scripts/mock-model-e2e.sh --shard=${{ matrix.shard }}/8 --retries=0 --global-timeout=2400000 --reporter=list \
             --output=test-results/scenario-suite-local-playwright 2>&1 | tee "$LOG_DIR/suite.log"
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           exit 0
