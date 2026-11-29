@@ -41,6 +41,18 @@ provider "aws" {
   }
 }
 
+variable "e2b_name_prefix" {
+  description = "The E2B root's name_prefix: names the CI roles (<prefix>-ci-<stack>) and the hosts they reach. An existing installation passes the prefix its live stacks were built with, or the plan replaces its roles."
+  type        = string
+  default     = "alpha-e2b"
+}
+
+variable "deploy_role_prefix" {
+  description = "Names the agent deploy roles (<prefix>-<stack>). An existing installation passes its live roles' prefix."
+  type        = string
+  default     = "alpha-agent-deploy"
+}
+
 variable "region" {
   description = "The region of the E2B hosts and the agent pair."
   type        = string
@@ -116,20 +128,20 @@ data "aws_iam_openid_connect_provider" "github" {
 
 locals {
   # alpha_environment and alpha_refs = the GitHub environment and workflow refs that may assume the role (trust.tf);
-  # host_names = StringLike patterns on the host's Name tag (the stack name ../main.tf sets). "alpha-e2b" is the
+  # host_names = StringLike patterns on the host's Name tag (the stack name ../main.tf sets). The bare prefix is the
   # develop host exactly; the production pattern does not match it.
   all_roles = {
     develop = {
-      role_name         = "alpha-e2b-ci-develop"
+      role_name         = "${var.e2b_name_prefix}-ci-develop"
       alpha_environment = "agent-develop"
       alpha_refs        = ["refs/heads/main"]
-      host_names        = ["alpha-e2b", "alpha-e2b-develop*"]
+      host_names        = [var.e2b_name_prefix, "${var.e2b_name_prefix}-develop*"]
     }
     production = {
-      role_name         = "alpha-e2b-ci-production"
+      role_name         = "${var.e2b_name_prefix}-ci-production"
       alpha_environment = "production"
       alpha_refs        = ["refs/heads/main", "refs/tags/v*"]
-      host_names        = ["alpha-e2b-production*"]
+      host_names        = ["${var.e2b_name_prefix}-production*"]
     }
   }
   roles = { for k, v in local.all_roles : k => v if contains(var.stacks, k) }

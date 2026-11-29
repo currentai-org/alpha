@@ -10,17 +10,19 @@
 # baked image), the key is read from that stack's SSM parameter. Either way the apply writes it to
 # /<stack name>/team-api-key, where the agent deploy reads it. production reads production.tfvars (instance size,
 # hugepages, disk).
+# E2B_NAME_PREFIX (default alpha-e2b) names the stack: develop is the prefix itself, production <prefix>-production.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 : "${STATE_BUCKET:?set STATE_BUCKET}"
 STACK=${STACK:?set STACK to develop or production}
+P=${E2B_NAME_PREFIX:-alpha-e2b}
 case "$STACK" in
-develop) NAME=alpha-e2b WS=default VARFILE=() ;;
-production) NAME=alpha-e2b-production WS=production VARFILE=(-var-file=production.tfvars) ;;
+develop) NAME=$P WS=default VARFILE=() ;;
+production) NAME=$P-production WS=production VARFILE=(-var-file=production.tfvars) ;;
 *) echo "STACK must be develop or production" >&2; exit 2 ;;
 esac
-VARS=("${VARFILE[@]}" -var stack="$STACK" -var region="$REGION")
+VARS=("${VARFILE[@]}" -var stack="$STACK" -var region="$REGION" -var name_prefix="$P")
 [ -z "${TEAM_KEY_FROM:-}" ] || VARS+=(-var team_key_from_stack="$TEAM_KEY_FROM")
 
 init_root "$REPO_ROOT/agent-service/deploy/aws/e2b" "$WS"

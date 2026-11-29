@@ -9,14 +9,16 @@
 #   apply  everything else. It waits up to 30 minutes for the certificate, so add the records first; if it times out,
 #          add them and run it again. Prints the load balancer name both hostnames CNAME to.
 # On a re-run either pass prints "No changes." and the same records or name.
+# E2B_NAME_PREFIX (default alpha-e2b) names the stack: develop is the prefix itself, production <prefix>-production.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 : "${STATE_BUCKET:?set STATE_BUCKET}" "${AGENT_HOST:?set AGENT_HOST}" "${GATEWAY_HOST:?set GATEWAY_HOST}"
 STACK=${STACK:?set STACK to develop or production}
+P=${E2B_NAME_PREFIX:-alpha-e2b}
 case "$STACK" in
-develop) E2B=alpha-e2b WS=default ;;
-production) E2B=alpha-e2b-production WS=production ;;
+develop) E2B=$P WS=default ;;
+production) E2B=$P-production WS=production ;;
 *) echo "STACK must be develop or production" >&2; exit 2 ;;
 esac
 PASS=${1:?say cert or apply}
