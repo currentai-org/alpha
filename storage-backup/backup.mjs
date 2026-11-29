@@ -136,9 +136,11 @@ export function throttleCountingFetch(fetchImpl = fetch) {
  * A `put` that PutObjects into an S3-compatible bucket, path-style, only if the key is not already
  * there. `credentials` is a static `{ accessKeyId, secretAccessKey, sessionToken? }` or a function
  * returning one; a function is asked on every PUT, so a run longer than one set of role credentials
- * signs with the next (the SDK's default chain refreshes five minutes before expiry).
+ * signs with the next (the SDK's default chain refreshes five minutes before expiry). `checksum: "sha256"` adds
+ * x-amz-checksum-sha256, which S3 checks against the body and a bucket with Object Lock requires on every PUT.
  */
-export function s3Put({ endpoint, bucket, region, credentials, fetchImpl = fetch, now = () => new Date() }) {
+export function s3Put({ endpoint, bucket, region, credentials, checksum, fetchImpl = fetch, now = () => new Date() }) {
+	if (checksum !== undefined && checksum !== "sha256") throw new Error(`BACKUP_S3_CHECKSUM is sha256 or unset, not ${JSON.stringify(checksum)}`);
 	const base = new URL(endpoint);
 	return async (key, body, sha256) => {
 		const { accessKeyId, secretAccessKey, sessionToken } =
@@ -149,6 +151,7 @@ export function s3Put({ endpoint, bucket, region, credentials, fetchImpl = fetch
 			host: base.host,
 			"content-type": "application/octet-stream",
 			"if-none-match": "*",
+			...(checksum ? { "x-amz-checksum-sha256": Buffer.from(sha256, "hex").toString("base64") } : {}),
 			"x-amz-content-sha256": sha256,
 			"x-amz-date": amzDate,
 			...(sessionToken ? { "x-amz-security-token": sessionToken } : {}),
@@ -288,6 +291,7 @@ export async function main(env = process.env, { fetchImpl = fetch, hub, source }
 			endpoint: required(env, "BACKUP_S3_ENDPOINT"),
 			bucket: required(env, "BACKUP_S3_BUCKET"),
 			region: required(env, "BACKUP_S3_REGION"),
+			checksum: env.BACKUP_S3_CHECKSUM?.trim() || undefined,
 			credentials: s3Credentials(env),
 			fetchImpl,
 		});

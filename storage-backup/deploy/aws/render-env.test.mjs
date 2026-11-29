@@ -70,3 +70,9 @@ test("a value spanning lines is refused, naming the key and not the value", () =
 		return true;
 	});
 });
+
+test("a bucket with Object Lock gets the checksum setting, one without it gets none", () => {
+	assert.equal(parse(render({ secrets, ...keys, deploy: { ...deploy, checksum: "sha256" } })).BACKUP_S3_CHECKSUM, "sha256");
+	assert.equal(parse(render({ secrets, ...keys, deploy: { ...deploy, checksum: "" } })).BACKUP_S3_CHECKSUM, undefined);
+	assert.equal(parse(render({ secrets, ...keys, deploy })).BACKUP_S3_CHECKSUM, undefined);
+});

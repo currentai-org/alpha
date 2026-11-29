@@ -20,6 +20,16 @@ variable "retention_days" {
   default     = 30
 }
 
+variable "object_lock_days" {
+  description = "Days S3 Object Lock holds each snapshot version in governance mode. 0 leaves Object Lock off. Set it at the first apply: on an existing bucket the provider plans a replacement, which prevent_destroy refuses. Governance mode stops an admin of this account deleting a version unless they also pass s3:BypassGovernanceRetention; at most retention_days, so a person's erasure still completes when the last snapshot expires."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.object_lock_days >= 0 && var.object_lock_days <= var.retention_days && floor(var.object_lock_days) == var.object_lock_days
+    error_message = "object_lock_days is a whole number from 0 (off) to retention_days."
+  }
+}
+
 variable "schedule" {
   description = "systemd OnCalendar expression for the run, in UTC."
   type        = string
