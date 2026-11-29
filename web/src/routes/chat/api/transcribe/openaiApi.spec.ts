@@ -115,3 +115,15 @@ describe("POST /chat/api/transcribe with TRANSCRIPTION_API unset", () => {
 		expect(new Headers(init.headers).get("authorization")).toBe("Bearer hf-token");
 	});
 });
+
+// SvelteKit exposes only the variables web/config/env-manifest.mjs declares (src/env.ts), so a key the
+// route reads but the manifest lacks reads unset in a built image, while these mocked specs still pass.
+describe("the transcribe route's settings in the env manifest", () => {
+	it("declares TRANSCRIPTION_API and TRANSCRIPTION_API_KEY, so a built image can read them", async () => {
+		const { allKeys } = await import("../../../../../config/env-manifest.mjs");
+		const keys = allKeys() as string[];
+		for (const key of ["TRANSCRIPTION_API", "TRANSCRIPTION_API_KEY", "TRANSCRIPTION_BASE_URL", "TRANSCRIPTION_MODEL"]) {
+			expect(keys, key).toContain(key);
+		}
+	});
+});
