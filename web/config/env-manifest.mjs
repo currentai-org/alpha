@@ -539,6 +539,9 @@ export const ENV_MANIFEST = {
 	KIWIX_BOOK: {
 		desc: "The Wikipedia ZIM archive on KIWIX_URL that search reads, named by its file name without .zim, for example wikipedia_en_top_mini.",
 	},
+	SEARCH_LOCAL_ONLY: {
+		desc: "true keeps every web search on the machine: only local engines (the Kiwix archive at KIWIX_URL) are asked, no public search engine is sent the question, and a pasted link is fetched directly rather than through Firecrawl.",
+	},
 	KIWIX_MODE: {
 		desc: "With KIWIX_URL set: fallback (the default) searches live Wikipedia first and answers from the archive only when wikipedia.org cannot be reached; only always answers from the archive and never asks wikipedia.org.",
 	},

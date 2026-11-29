@@ -569,6 +569,7 @@ services:
       KIWIX_BOOK: ${KIWIX_BOOK:-}
       KIWIX_PUBLIC_URL: ${KIWIX_PUBLIC_URL:-}
       KIWIX_MODE: ${KIWIX_MODE:-}
+      SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
       # Sized for the bundled CPU reranker, which scores about 1,000 characters in 0.74 s on 4 cores: 12
       # documents of 600 characters take about 5.3 s there, and the 32 x 1,200 a hosted reranker gets 28.5 s.
       # These assume 4 cores; on 2, 6 documents of 300 fit the deadline. Raise all three for a faster
