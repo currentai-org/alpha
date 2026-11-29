@@ -61,3 +61,29 @@ variable "iam_path" {
   type        = string
   default     = "/"
 }
+
+variable "vault_lock_days" {
+  description = "Days AWS Backup keeps each daily recovery point of the snapshot bucket in a compliance-locked vault (vault.tf), which no one in this account can shorten or delete. 0 (the default) creates no vault. At most retention_days."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.vault_lock_days >= 0 && var.vault_lock_days <= var.retention_days && floor(var.vault_lock_days) == var.vault_lock_days
+    error_message = "vault_lock_days is a whole number from 0 (off) to retention_days."
+  }
+}
+
+variable "vault_lock_changeable_days" {
+  description = "The vault lock's grace time: for this many days after the apply the lock can still be removed. AWS's minimum is 3."
+  type        = number
+  default     = 3
+  validation {
+    condition     = var.vault_lock_changeable_days >= 3
+    error_message = "AWS Backup requires a grace time of at least 3 days."
+  }
+}
+
+variable "vault_schedule" {
+  description = "When AWS Backup takes the day's recovery point, as an AWS cron expression in UTC."
+  type        = string
+  default     = "cron(0 6 * * ? *)"
+}

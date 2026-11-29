@@ -81,6 +81,13 @@ here touches Vercel or DNS.
     STACK=production ./deploy.sh --check-source
     STACK=production ./deploy.sh        # source, env, image; arms the timer
 
+To keep a copy that no one in the account can delete early, its admins and root user included, add
+`-var vault_lock_days=<n>` (at most `retention_days`). AWS Backup then takes a recovery point of the bucket each day
+into a vault with Vault Lock in compliance mode, and keeps each for `n` days. A person's erasure completes in the
+vault when the last recovery point holding the file expires, so the privacy notice's number still holds. For the
+lock's grace time (`vault_lock_changeable_days`, 3 by default and at least 3) the lock can still be removed; after it,
+the vault stays until its last recovery point expires.
+
 `deploy.sh` deploys `main`'s tip, or the release tag in `STORAGE_BACKUP_DEPLOY_REF` (`v1.2.3`, `v0.3.0-preview.9`),
 which must be on `main`'s history. It refuses unless `storage-backup/` in the working tree is clean and matches that
 commit, uploads the commit's `storage-backup/` tree, writes the env parameter, then runs `potluck-release` on the host

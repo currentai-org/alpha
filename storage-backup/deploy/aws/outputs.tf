@@ -16,3 +16,8 @@ output "deploy" {
     retention_days = var.retention_days
   }
 }
+
+output "vault" {
+  description = "The compliance-locked vault holding the bucket's recovery points, or null (vault.tf)."
+  value       = one(aws_backup_vault.locked[*].name)
+}
