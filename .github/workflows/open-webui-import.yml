@@ -1,0 +1,105 @@
+name: Open WebUI import
+
+# Alpha's "Move your conversations to Open WebUI" file has to import into the real app. This
+# starts Open WebUI 0.12.0 (the release the file is written for, CHAT_FILE_REVISION) in a throwaway
+# container, signs up its first user, imports a file written by toOpenWebUiChat from four fixture
+# conversations, and checks the chat lists show every title with pinned and archived as written.
+#
+# Blocking: a red here means the file Alpha writes no longer imports.
+# The container is started from a step rather than as a service so a failed start warns instead of
+# failing the job before any step runs.
+on:
+  pull_request:
+    paths:
+      - "web/src/lib/chat/server/openWebUiImport/**"
+      - "web/src/routes/chat/api/v2/export/open-webui/**"
+      - "web/src/lib/chat/types/Conversation.ts"
+      - "web/src/lib/chat/types/Message.ts"
+      - "web/scripts/open-webui-import-check.ts"
+      - "web/scripts/lib/openWebUiImportCheck.ts"
+      - ".github/workflows/open-webui-import.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-webui-import-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  open-webui-import:
+    name: Chat file imports into Open WebUI 0.12.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    env:
+      OPEN_WEBUI_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # v0.12.0 pinned by digest. OFFLINE_MODE keeps it from fetching embedding models on boot, and the
+      # model connections are off because nothing here asks a model anything. The secret key exists only
+      # for this container's life.
+      - name: Start Open WebUI 0.12.0
+        id: owui
+        run: |
+          set +e
+          secret=$(openssl rand -hex 32)
+          docker run -d --name open-webui -p 8080:8080 \
+            -e WEBUI_SECRET_KEY="$secret" -e OFFLINE_MODE=true \
+            -e ENABLE_OLLAMA_API=false -e ENABLE_OPENAI_API=false -e ENABLE_VERSION_UPDATE_CHECK=false \
+            ghcr.io/open-webui/open-webui:v0.12.0@sha256:1565038903151ced924b5a3226f73f40f16963df4b910441f6391f10144afdaa
+          for _ in $(seq 1 120); do
+            if curl -fsS "$OPEN_WEBUI_URL/health" > /dev/null 2>&1; then
+              echo "Open WebUI answered /health"
+              echo "up=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs open-webui 2>&1 | tail -n 100
+          echo "up=false" >> "$GITHUB_OUTPUT"
+          echo "::error title=open-webui-import::Open WebUI did not answer /health within 6 minutes. Read this step's log."
+          exit 1
+      - name: Import the chat file and read the lists back
+        id: check
+        if: steps.owui.outputs.up == 'true'
+        run: |
+          set +e
+          pnpm check:open-webui-import
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != 0 ]; then
+            echo "::error title=open-webui-import::the import check exited $code. Read this step's log."
+          fi
+          exit "$code"
+      - name: Report
+        if: always()
+        env:
+          UP: ${{ steps.owui.outputs.up }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          echo "Open WebUI up: ${UP:-unknown} · import check exit: ${CODE:-not run}" >> "$GITHUB_STEP_SUMMARY"
+          docker logs open-webui > open-webui.log 2>&1 || true
+      - name: Keep the container log
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: open-webui-import
+          path: web/open-webui.log
+          if-no-files-found: ignore
+          retention-days: 7
