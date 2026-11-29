@@ -974,7 +974,7 @@ jobs:
           grep -F 'Search stays on this machine (SEARCH_LOCAL_ONLY=true)' "$log"
           grep -qx 'SEARCH_LOCAL_ONLY=true' .env
           grep -qx 'OPENAI_BASE_URL=http://llama:8080/v1' .env
-          grep -qx 'COMPOSE_PROFILES=local' .env
+          grep -qx 'COMPOSE_PROFILES=local,rerank' .env
 
       - name: The local stack answers a guest turn
         if: steps.scope.outputs.run == 'true'
