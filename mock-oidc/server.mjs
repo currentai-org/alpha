@@ -1,0 +1,174 @@
+// A stand-in OpenID Connect provider for the sign-in e2e spec. It lets CI walk our own
+// genericOAuth code (callback, state and PKCE checks, linking by verified email, session creation)
+// without a real Hugging Face account. The app registers it as a separate `mock-oidc` provider,
+// beside Hugging Face and never in its place, and only outside production (betterAuth.ts).
+//
+// It also stands in for Google's and GitHub's token and profile endpoints. Better Auth
+// compiles those providers' URLs in, so the local sign-in leg loads web/e2e/local/provider-redirect.mjs
+// into the app's process, which sends those server-side calls here, adding `?provider=` to the token
+// call. That file lives under web/e2e and nothing in the app imports it.
+//
+// Each provider has ONE fixed identity, set here and nowhere else. Anyone who reaches this server can
+// sign in only as a throwaway @example.org account; it can never assert a team address. The one
+// variation is a Google sign-in that asks for its own variant (below), held to the same
+// domain. Each provider's email differs, since the app links accounts only
+// on a verified matching email and would refuse the second sign-in otherwise. The token endpoint
+// refuses any client but the ones configured here, so a code is only redeemable with a secret the app
+// holds.
+import { OAuth2Server } from "oauth2-mock-server";
+
+const ISSUER = process.env.MOCK_OIDC_ISSUER; // the URL this server is reached at
+const CLIENT_ID = process.env.MOCK_OIDC_CLIENT_ID;
+const CLIENT_SECRET = process.env.MOCK_OIDC_CLIENT_SECRET;
+const PORT = Number(process.env.PORT || 8080);
+
+if (!ISSUER || !CLIENT_ID || !CLIENT_SECRET) {
+	console.error("mock-oidc: MOCK_OIDC_ISSUER, MOCK_OIDC_CLIENT_ID and MOCK_OIDC_CLIENT_SECRET are all required");
+	process.exit(1);
+}
+
+// Google's, GitHub's and the organisation provider's clients are optional: unset, the mock answers
+// only as itself.
+const CLIENTS = new Map([[CLIENT_ID, CLIENT_SECRET]]);
+const ORG_CLIENT_ID = process.env.MOCK_ORG_CLIENT_ID;
+for (const p of ["GOOGLE", "GITHUB", "ORG"]) {
+	const id = process.env[`MOCK_${p}_CLIENT_ID`];
+	const secret = process.env[`MOCK_${p}_CLIENT_SECRET`];
+	if (id && secret) CLIENTS.set(id, secret);
+}
+
+export const IDENTITY = Object.freeze({
+	sub: "mock-oidc-e2e",
+	email: "mock-oidc-e2e@example.org",
+	email_verified: true,
+	name: "Mock OIDC E2E",
+	preferred_username: "mock-oidc-e2e",
+});
+
+// the identity behind the organisation sign-in provider (OIDC_* env, orgOidc.ts), which
+// discovers this server like any OpenID Connect issuer. Its own address, so a spec signing in through
+// it never collides with the mock-oidc identity's account row.
+export const ORG_IDENTITY = Object.freeze({
+	sub: "mock-org-e2e",
+	email: "mock-org-e2e@example.org",
+	email_verified: true,
+	name: "Mock Org E2E",
+	preferred_username: "mock-org-e2e",
+});
+
+// Google reads the profile from the id_token's claims, which name Google as issuer and its client as
+// audience.
+export const GOOGLE_IDENTITY = Object.freeze({
+	sub: "mock-google-e2e",
+	email: "mock-google-e2e@example.org",
+	email_verified: true,
+	name: "Mock Google E2E",
+});
+
+// GitHub reads /user and /user/emails with the access token, in GitHub's own shapes.
+export const GITHUB_USER = Object.freeze({
+	id: 424242,
+	login: "mock-github-e2e",
+	name: "Mock GitHub E2E",
+	email: "mock-github-e2e@example.org",
+	avatar_url: "",
+});
+const GITHUB_EMAILS = Object.freeze([
+	{ email: GITHUB_USER.email, primary: true, verified: true, visibility: "private" },
+]);
+
+const providerOf = (req) => new URL(req.url ?? "/", "http://localhost").searchParams.get("provider");
+
+const server = new OAuth2Server();
+await server.issuer.keys.generate("RS256");
+server.issuer.url = ISSUER;
+
+// Client credentials arrive as HTTP Basic or in the form body, depending on the client's auth method.
+function clientOf(req) {
+	const auth = req.headers.authorization ?? "";
+	if (auth.startsWith("Basic ")) {
+		const [id, secret] = Buffer.from(auth.slice(6), "base64").toString().split(":");
+		return { id: decodeURIComponent(id ?? ""), secret: decodeURIComponent(secret ?? "") };
+	}
+	return { id: req.body?.client_id, secret: req.body?.client_secret };
+}
+
+// a Google sign-in may ask for a variant identity, `mock_sub` and `mock_email` on the
+// authorize URL, so a spec can sign in, change the provider-side email, and sign in again without
+// touching the fixed identity other specs sign in as at the same time. The sub must extend the fixed
+// one and the email must be @example.org; anything else is refused at authorize, never quietly
+// replaced by the fixed identity. The variant rides on the code, so it lasts one sign-in.
+const VARIANT_SUB = /^mock-google-e2e-[a-z0-9-]{1,40}$/;
+const VARIANT_EMAIL = /^[a-z0-9._+-]{1,64}@example\.org$/;
+const variants = new Map();
+
+server.service.on("beforeAuthorizeRedirect", ({ url }, req) => {
+	const asked = new URL(req.url ?? "/", "http://localhost").searchParams;
+	const sub = asked.get("mock_sub");
+	const email = asked.get("mock_email");
+	const code = url.searchParams.get("code");
+	if (sub === null && email === null) return;
+	if (!code || !sub || !email || !VARIANT_SUB.test(sub) || !VARIANT_EMAIL.test(email)) {
+		url.searchParams.delete("code");
+		url.searchParams.set("error", "invalid_request");
+		url.searchParams.set("error_description", "mock_sub and mock_email must both be a valid variant");
+		return;
+	}
+	variants.set(code, { sub, email });
+});
+
+server.service.on("beforeTokenSigning", (token, req) => {
+	if (providerOf(req) === "google") {
+		// One token response signs both an access and an ID token, so the variant is dropped only once
+		// the response goes out (beforeResponse, below).
+		Object.assign(token.payload, GOOGLE_IDENTITY, variants.get(req.body?.code) ?? {}, {
+			iss: "https://accounts.google.com",
+			aud: clientOf(req).id,
+		});
+	} else if (ORG_CLIENT_ID && clientOf(req).id === ORG_CLIENT_ID) {
+		Object.assign(token.payload, ORG_IDENTITY, { aud: ORG_CLIENT_ID });
+	} else {
+		Object.assign(token.payload, IDENTITY, { aud: CLIENT_ID });
+	}
+});
+
+// Any client but ours gets a 401 and no token. An unknown id with no secret would otherwise compare
+// undefined to undefined and pass.
+server.service.on("beforeResponse", (response, req) => {
+	variants.delete(req.body?.code);
+	const { id, secret } = clientOf(req);
+	if (!id || !secret || !CLIENTS.has(id) || CLIENTS.get(id) !== secret) {
+		response.statusCode = 401;
+		response.body = { error: "unauthorized_client" };
+	}
+});
+
+// The access token is a JWT this server signed, so its audience says which client asked.
+function audienceOf(req) {
+	const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+	try {
+		return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()).aud;
+	} catch {
+		return undefined;
+	}
+}
+
+server.service.on("beforeUserinfo", (response, req) => {
+	const org = ORG_CLIENT_ID && audienceOf(req) === ORG_CLIENT_ID;
+	response.body = { ...(org ? ORG_IDENTITY : IDENTITY) };
+});
+
+// The profile routes answer only a request carrying a bearer token, as GitHub's do. The identity is
+// fixed whatever the token, so a token from this server is the only kind there is to send.
+function githubRoute(path, body) {
+	server.service.addRoute("GET", path, (req, res) => {
+		const authorized = /^(Bearer|token) \S+$/.test(req.headers.authorization ?? "");
+		res.writeHead(authorized ? 200 : 401, { "content-type": "application/json" });
+		res.end(JSON.stringify(authorized ? body : { message: "Requires authentication" }));
+	});
+}
+githubRoute("/github/user", GITHUB_USER);
+githubRoute("/github/user/emails", GITHUB_EMAILS);
+
+await server.start(PORT, "0.0.0.0");
+console.log(`mock-oidc: listening on ${PORT}, issuer ${ISSUER}`);

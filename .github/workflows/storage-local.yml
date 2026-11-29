@@ -1,0 +1,137 @@
+name: Storage, local leg
+
+# A self-hosted Alpha can keep people's files in its own S3-compatible bucket or on local
+# disk. This runs the @local-storage scenario against both, with the app, Postgres, a stub model and
+# the store all on the runner: it uploads a file through My files, reads the store directly to check
+# it holds only an age file, and reads the file back through the app.
+#
+# Both legs are capture-and-warn for their first runs, so a wiring mistake shows as
+# a warning annotation; a follow-up PR lets the exit codes through once a run shows they mean what
+# their step names say.
+on:
+  pull_request:
+    paths:
+      - "web/src/lib/chat/server/storage/**"
+      - "web/src/routes/chat/api/storage/**"
+      - "web/src/routes/chat/storage/**"
+      - "web/scripts/storage-local.sh"
+      - "web/scripts/sign-in-local.sh"
+      - "web/e2e/local/**"
+      - "web/e2e/playwright.config.ts"
+      - "web/e2e/scenarios/custodial-backend-local.spec.ts"
+      - "web/package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/storage-local.yml"
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "packages/**"
+      - ".github/workflows/storage-local.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-local-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage-local:
+    name: Custodial storage on a self-hosted store
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alpha_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alpha_e2e"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/alpha_e2e
+      # The S3 server's first identity, for this runner only. The app reads them through the AWS SDK's
+      # default chain, as a self-host would read its own.
+      AWS_ACCESS_KEY_ID: storage-local
+      AWS_SECRET_ACCESS_KEY: storage-local-secret
+      CUSTODIAL_S3_ENDPOINT: http://127.0.0.1:9000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the test database
+        run: pnpm db:migrate
+      - run: pnpm exec playwright install --with-deps chromium
+      # SeaweedFS (Apache-2.0) in its one-process `mini` mode, pinned by digest. MinIO's images are gone
+      # from both quay.io and Docker Hub. `mini` makes its first identity from AWS_ACCESS_KEY_ID and
+      # AWS_SECRET_ACCESS_KEY, creates S3_BUCKET, and serves S3 on 8333.
+      - name: Start SeaweedFS
+        id: s3server
+        continue-on-error: true
+        run: |
+          docker run -d --name seaweedfs -p 9000:8333 \
+            -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e S3_BUCKET=alpha-files-local \
+            chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860 mini
+          # Any HTTP status means the gateway is serving; 000 means nothing is listening yet.
+          for _ in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$CUSTODIAL_S3_ENDPOINT/" || true)
+            if [ "$code" != 000 ]; then echo "S3 gateway answered $code"; exit 0; fi
+            sleep 2
+          done
+          docker logs seaweedfs
+          exit 1
+      - name: S3-compatible store (SeaweedFS)
+        id: s3
+        run: |
+          set +e
+          ./scripts/storage-local.sh s3 --output=test-results/local-leg-s3
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != 0 ]; then
+            echo "::warning title=storage-local s3::the S3-compatible leg exited $code. Read this step's log and test-results/storage-local-s3/."
+          fi
+          exit 0
+      - name: Local-disk store
+        id: local
+        run: |
+          set +e
+          ./scripts/storage-local.sh local --output=test-results/local-leg-local
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != 0 ]; then
+            echo "::warning title=storage-local local::the local-disk leg exited $code. Read this step's log and test-results/storage-local-local/."
+          fi
+          exit 0
+      - name: Report both legs
+        if: always()
+        env:
+          S3_SERVER: ${{ steps.s3server.outcome }}
+          S3_CODE: ${{ steps.s3.outputs.code }}
+          LOCAL_CODE: ${{ steps.local.outputs.code }}
+        run: |
+          echo "S3 server start: $S3_SERVER · s3 leg exit: ${S3_CODE:-not run} · local leg exit: ${LOCAL_CODE:-not run}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the logs and the Playwright report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: storage-local
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,126 @@
+name: Sign-in, local leg
+
+# The @local-mock scenarios sign in through the mock identity provider (mock-oidc/), which
+# runs here beside the app and a Postgres service, all from the checked-out tree. The mock never runs
+# on a public host, where anyone who found it could sign in to the deployment that trusts it
+# and a change under mock-oidc/ is tested on the PR that makes it.
+
+# A pull request runs the walk only when it touches what the walk signs in through: the auth server
+# code and routes, the session and guest-session code, the schema, the build's own config and
+# dependencies, and the specs, helpers and script that drive it. Every push to main still runs it on
+# any web/ change, so a break reached some other way shows up one merge later.
+on:
+  pull_request:
+    paths:
+      - 'web/src/hooks.server.ts'
+      - 'web/src/lib/chat/server/*uth*.ts'
+      - 'web/src/lib/chat/server/*Session*.ts'
+      - 'web/src/lib/chat/server/api/utils/requireAuth.ts'
+      - 'web/src/lib/chat/server/*Oidc*.ts'
+      - 'web/src/lib/chat/server/oidcConfig.ts'
+      - 'web/src/lib/chat/server/db/**'
+      - 'web/src/lib/chat/*uth*.ts'
+      - 'web/src/lib/chat/utils/auth.ts'
+      - 'web/src/lib/chat/components/SignInHero.svelte'
+      - 'web/src/routes/chat/login/**'
+      - 'web/src/routes/chat/api/auth/**'
+      - 'web/src/routes/chat/api/sign-in-hint/**'
+      - 'web/src/routes/chat/settings/(nav)/account/**'
+      - 'web/drizzle/**'
+      - 'web/scripts/db-migrate.mjs'
+      - 'web/scripts/sign-in-local.sh'
+      - 'web/e2e/local/**'
+      - 'web/e2e/playwright.config.ts'
+      - 'web/e2e/scenarios/helpers/**'
+      - 'web/e2e/scenarios/mock-oidc-sign-in.spec.ts'
+      - 'web/e2e/scenarios/org-oidc-sign-in.spec.ts'
+      - 'web/e2e/scenarios/social-sign-in.spec.ts'
+      - 'web/e2e/scenarios/find-and-tidy-my-chats.spec.ts'
+      - 'web/package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'web/sveltekit.config.js'
+      - 'web/vite.config.ts'
+      - 'mock-oidc/**'
+      - '.github/workflows/sign-in-local.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'packages/**'
+      - 'mock-oidc/**'
+      - '.github/workflows/sign-in-local.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-in-local-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sign-in-local:
+    name: Sign-in walk against a local mock provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alpha_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alpha_e2e"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/alpha_e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the test database
+        run: pnpm db:migrate
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Sign-in walk
+        # Blocking. Playwright empties its output directory when it starts, and the script's logs sit in
+        # test-results/sign-in-local, so point Playwright one level down to keep them.
+        run: ./scripts/sign-in-local.sh --output=test-results/local-leg
+      - name: Organisation sign-in under Open WebUI's env names
+        # The same organisation sign-in spec, with the provider set by the names an Open WebUI
+        # install already uses (OPENID_PROVIDER_URL, OAUTH_CLIENT_ID, ...) instead of ours. A second
+        # app boot, so it runs only that spec. Capture-and-warn: a failure is a ::warning:: and the job
+        # stays green.
+        env:
+          SIGN_IN_LOCAL_ORG_ENV: open-webui
+        run: |
+          set +e
+          ./scripts/sign-in-local.sh --output=test-results/local-leg-owui e2e/scenarios/org-oidc-sign-in.spec.ts
+          code=$?
+          echo "Organisation sign-in under Open WebUI's env names exited $code" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ]; then
+            echo "::warning title=org-oidc open-webui names::the organisation sign-in spec exited $code with Open WebUI's env names set. Read this step's log and test-results/local-leg-owui/."
+          fi
+          exit 0
+      - name: Keep the logs and the Playwright report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sign-in-local
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
