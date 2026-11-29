@@ -121,7 +121,7 @@ describe("entity-name-correction turn", () => {
 describe("regroup turns", () => {
 	const t = (name: string) => REGROUP_TURNS.find((x: { name: string }) => x.name === name)!;
 
-	it("fails the switch turn on the cold walk's 9.5, which dropped the joiner, and says so", () => {
+	it("fails the switch turn on the 9.5 that dropped the joiner, and says so", () => {
 		const answer = "8 (original) + 1 new = 9 full-time, 1 half-time (0.5), total **9.5** full-session-equivalents.";
 		expect(t("regroup-switch").check(answer)).toBe(false);
 		expect(failReason(t("regroup-switch"), answer)).toMatch(/joiner was dropped/);

@@ -66,10 +66,10 @@ export const TURNS = [
 ];
 
 /**
- * A three-turn regroup, run alone with `--turns regroup` The third turn moves a person
+ * A three-turn regroup, run alone with `--turns regroup`. The third turn moves a person
  * between weighted groups, which the two-turn arithmetic above never does: Large 3 answered it 9.5
- * where 10.5 is right, rebuilding the groups from turn 1 and dropping the joiner. The wording is the
- * cold walk's, so the probe asks what a visitor asked.
+ * where 10.5 is right, rebuilding the groups from turn 1 and dropping the joiner. The wording is a
+ * tester's, asked as a first-time visitor would ask it.
  */
 export const REGROUP_TURNS = [
 	{
