@@ -613,11 +613,21 @@ check8() {
 		return 0
 	fi
 	# Its read of the agent state proves it can reach the bucket, so the refusal below is the deny's doing.
-	if ! AWS_CONFIG_FILE=${SECOND_AWS_CONFIG:-${AWS_CONFIG_FILE:-$HOME/.aws/config}} AWS_PROFILE=${!sp} aws --region "$REGION" s3api get-object --bucket "$STATE_BUCKET" --key "$akey" "$TMPDIR/agent-state" >/dev/null 2>&1; then
-		rm -f "$TMPDIR/agent-state"
-		record 8 "$l" FAIL "$sp cannot read the agent state either, so a refusal would prove nothing"
-	fi
-	rm -f "$TMPDIR/agent-state"
+	# A permission set Identity Center has just provisioned can report SUCCEEDED minutes before its
+	# role answers, so the first read is retried for up to five minutes before it counts as a failure.
+	local tries=0 err
+	until AWS_CONFIG_FILE=${SECOND_AWS_CONFIG:-${AWS_CONFIG_FILE:-$HOME/.aws/config}} AWS_PROFILE=${!sp} aws --region "$REGION" s3api get-object --bucket "$STATE_BUCKET" --key "$akey" "$TMPDIR/agent-state" >/dev/null 2>"$TMPDIR/agent-state.err"; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 20 ]; then
+			err=$(tr '\n' ' ' < "$TMPDIR/agent-state.err")
+			rm -f "$TMPDIR/agent-state" "$TMPDIR/agent-state.err"
+			record 8 "$l" FAIL "$sp cannot read the agent state either, so a refusal would prove nothing: $err"
+			return 0
+		fi
+		sleep 15
+	done
+	[ "$tries" -eq 0 ] || echo "   $sp read the agent state after $tries retries"
+	rm -f "$TMPDIR/agent-state" "$TMPDIR/agent-state.err"
 	if out=$(AWS_CONFIG_FILE=${SECOND_AWS_CONFIG:-${AWS_CONFIG_FILE:-$HOME/.aws/config}} AWS_PROFILE=${!sp} aws --region "$REGION" s3api get-object --bucket "$STATE_BUCKET" --key "$key" "$TMPDIR/e2b-state" 2>&1); then
 		rm -f "$TMPDIR/e2b-state"
 		record 8 "$l" FAIL "$sp read $key"
