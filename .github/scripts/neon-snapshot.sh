@@ -10,7 +10,7 @@
 #                                           migrations. It carries the password: mask it before anything logs
 #   neon-snapshot.sh restore <name>         restores NEON_BRANCH_ID from pre-<name>, keeping its state as
 #                                           rolled-back-<name>-<run id> so writes made since can be recovered
-#   neon-snapshot.sh prune                  deletes all but the newest three pre-* branches
+#   neon-snapshot.sh prune                  deletes all but the newest three pre-* branches no branch descends from
 #
 # Env: NEON_API_KEY (a Neon API key limited to this database's project), NEON_PROJECT_ID, NEON_BRANCH_ID (the
 # branch the deployment serves), and for url NEON_DATABASE and NEON_ROLE (default neondb and neondb_owner).
@@ -109,7 +109,12 @@ restore)
 	;;
 prune)
 	neon GET "/branches?limit=10000" |
-		jq -r '[.branches[] | select(.name | startswith("pre-"))] | sort_by(.created_at) | reverse | .[3:][] | "\(.id) \(.name)"' |
+		# A restore leaves the served branch a child of the snapshot it came from, and that snapshot a child of
+		# the rolled-back branch, so those stay ancestors for good and Neon refuses to delete them. Skip any
+		# branch another branch names as its parent; keep the newest three of the rest.
+		jq -r '[.branches[].parent_id // empty] as $parents
+			| [.branches[] | select(.name | startswith("pre-")) | select(.id as $id | $parents | index($id) | not)]
+			| sort_by(.created_at) | reverse | .[3:][] | "\(.id) \(.name)"' |
 		while read -r id name; do
 			neon DELETE "/branches/$id" >/dev/null
 			echo "deleted snapshot $name"

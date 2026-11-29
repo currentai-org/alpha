@@ -23,7 +23,22 @@ class H(BaseHTTPRequestHandler):
         if s == "bad-key": return self.send(401, {"message": "authorization failed"})
         if "/operations/" in self.path:
             return self.send(200, {"operation": {"status": "failed" if s == "op-failed" else "finished"}})
+        if s == "chain":
+            # After two restores: each rolled-back branch is the parent of a snapshot, and each snapshot the
+            # parent of the next branch down, ending at the served branch. Plus four free snapshots.
+            b = [("br-main", "main", None, "01"), ("br-rb1", "rolled-back-a", "br-main", "02"),
+                 ("br-pre1", "pre-a", "br-rb1", "03"), ("br-rb2", "rolled-back-b", "br-pre1", "04"),
+                 ("br-pre2", "pre-b", "br-rb2", "05"), ("br-dev", "develop", "br-pre2", "06")]
+            b += [("br-free%d" % i, "pre-free%d" % i, "br-dev", "1%d" % i) for i in range(4)]
+            return self.send(200, {"branches": [{"id": i, "name": n, "parent_id": p, "created_at": "2026-01-01T00:00:" + t}
+                                                for i, n, p, t in b if p or n == "main"]})
         return self.send(200, {"branches": []})
+    def do_DELETE(self):
+        bid = self.path.rsplit("/", 1)[-1]
+        open(scenario_file + ".deleted", "a").write(bid + "\n")
+        if bid in ("br-main", "br-rb1", "br-pre1", "br-rb2", "br-pre2", "br-dev"):
+            return self.send(422, {"message": "cannot delete branch that has children"})
+        return self.send(200, {"branch": {"id": bid}, "operations": []})
     def do_POST(self):
         s = self.scenario()
         if s == "limit": return self.send(422, {"message": "branches limit exceeded"})
@@ -52,4 +67,13 @@ if grep -q '^snapshot br-new-1$' <<<"$out" && grep -q MIGRATE <<<"$out"; then ec
 plain=$("$here/neon-snapshot.sh" needed HEAD HEAD)
 forced=$(SNAPSHOT_FORCE=true "$here/neon-snapshot.sh" needed HEAD HEAD)
 if [ "$plain" = false ] && [ "$forced" = true ]; then echo "ok   needed: false with no new migration, true when forced"; else echo "FAIL needed: plain=$plain forced=$forced"; fails=1; fi
+# prune: snapshots that a restore left as ancestors of the served branch are never asked to be deleted, and
+# of the rest only the oldest beyond three goes.
+echo chain > "$dir/scenario"
+rm -f "$dir/scenario.deleted"
+if "$here/neon-snapshot.sh" prune > /dev/null 2>&1 && [ "$(cat "$dir/scenario.deleted" 2>/dev/null)" = br-free0 ]; then
+	echo "ok   prune: skips the snapshots a restore left as ancestors, deletes the oldest free one"
+else
+	echo "FAIL prune: deleted $(tr '\n' ' ' < "$dir/scenario.deleted" 2>/dev/null)"; fails=1
+fi
 exit "$fails"
