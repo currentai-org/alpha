@@ -796,7 +796,7 @@ jobs:
           ALPHA_API_KEY: stand-in-no-key
           ALPHA_MODELS: mistral-large-2610
         run: |
-          sudo -E systemd-run --scope --quiet --slice=box.slice --uid="$(id -u)" --gid="$(id -g)" \
+          .github/in-box.sh \
             .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
 
       - name: setup.sh recommended the provider and said turns go unscreened
@@ -962,7 +962,7 @@ jobs:
         env:
           ALPHA_PRESET: laptop-offline
         run: |
-          sudo -E systemd-run --scope --quiet --slice=box.slice --uid="$(id -u)" --gid="$(id -g)" \
+          .github/in-box.sh \
             ./setup.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/setup.log"
           log=$RUNNER_TEMP/setup.log
           grep -E '^This machine: 4 CPUs, [56]\.[0-9] GB' "$log"
@@ -983,7 +983,7 @@ jobs:
           started=$(date +%s)
           docker compose up -d --wait --wait-timeout 1500
           echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
-          SMOKE_CHAT_PATH= ./smoke.sh
+          SMOKE_CHAT_PATH='' ./smoke.sh
           docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Memory the local stack used
