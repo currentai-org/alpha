@@ -384,8 +384,9 @@ function kiwixArchiveMeta(base: string, book: string, signal?: AbortSignal): Pro
 			date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
 			scraper,
 		}));
-		// A failed read is not kept, so the next search asks again.
-		hit.then((m) => m.source === undefined && m.date === undefined && kiwixMetaCache.delete(key));
+		// A failed read is not kept, so the next search asks again. hit never rejects: each read settles to
+		// undefined on failure.
+		void hit.then((m) => m.source === undefined && m.date === undefined && kiwixMetaCache.delete(key));
 		kiwixMetaCache.set(key, hit);
 	}
 	return hit;
