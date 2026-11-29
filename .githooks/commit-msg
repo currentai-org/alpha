@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Opt-in: git config core.hooksPath .githooks
+# Refuses a commit message gitleaks reads as holding a secret. Without gitleaks it says so and passes.
+# A clone's own commit-msg hook, moved to .git/hooks/commit-msg.local, still runs after this one.
+set -euo pipefail
+msg=$1
+if command -v gitleaks > /dev/null; then
+	config=$(git rev-parse --show-toplevel)/.github/leak-check/gitleaks.toml
+	if gitleaks stdin --help > /dev/null 2>&1; then
+		gitleaks stdin --config "$config" --redact --no-banner -v < "$msg"
+	else
+		# gitleaks before 8.19 has no stdin subcommand: scan a copy of the message as a directory.
+		dir=$(mktemp -d)
+		trap 'rm -rf "$dir"' EXIT
+		cp -- "$msg" "$dir/COMMIT_EDITMSG"
+		gitleaks detect --no-git --source "$dir" --config "$config" --redact --no-banner -v
+	fi
+else
+	echo "commit-msg: gitleaks not installed, skipping the local secret check" >&2
+fi
+local_hook=$(git rev-parse --git-common-dir)/hooks/commit-msg.local
+if [ -x "$local_hook" ]; then exec "$local_hook" "$@"; fi

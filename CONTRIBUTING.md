@@ -78,6 +78,27 @@ pnpm i18n:compile && pnpm test:ci:fast
 pnpm build
 ```
 
+### Leak checks, and a hook that runs one before you commit
+
+Three CI jobs look for text that shouldn't be public. `leak check (gitleaks)` scans every commit a
+change adds for keys and tokens. `leak check (forbidden text)` checks the lines it adds against a
+private list of names, internal hosts and paths. `leak check (PR and commit text)` runs that same list
+over the pull request's title, body and commit messages, and runs again in the merge queue, so it also
+reads a body edited after the checks first ran. Write roles instead of people's names, and leave out
+local paths and internal hostnames. The private list exists only in CI, so a fork's pull request gets
+those two checks in the merge queue.
+
+To have gitleaks refuse a secret before it reaches a commit, install
+[gitleaks](https://github.com/gitleaks/gitleaks) and turn on the repository's hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`pre-commit` scans what you staged and `commit-msg` scans the message, with the config CI uses. Without
+gitleaks installed, each prints one line and lets the commit through. If you had your own `commit-msg`
+hook, move it to `.git/hooks/commit-msg.local` and it still runs.
+
 ### Run the whole pull request gate with act
 
 [act](https://github.com/nektos/act) runs `.github/workflows/ci.yml` itself in Docker, so a local pass
@@ -98,8 +119,8 @@ full access to your Docker host, so drop it if you'd rather not, and expect thos
 
 What a local pass leaves unchecked:
 
-- **Forbidden text in added lines.** Its pattern list is a repository secret you don't have, so the job
-  passes with a warning and the merge queue runs the check.
+- **Forbidden text in added lines and in your pull request's text.** Its pattern list is a repository
+  secret you don't have, so both jobs pass with a warning and the merge queue runs the checks.
 - **The self-host smoke and image jobs** (`selfhost.yml`, `image.yml`). They aren't in `ci.yml`.
 - **The end-to-end suite** (`e2e.yml`), which needs a preview deployment.
 
