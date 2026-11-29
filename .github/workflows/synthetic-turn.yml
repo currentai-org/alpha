@@ -55,6 +55,18 @@ jobs:
         run: |
           [ "$SMOKE_BASE" != https:// ] || { echo "SMOKE FAIL: PRODUCTION_HOST is not set in the watchers environment" | tee turn-output.txt; exit 1; }
           deploy/smoke.sh 2>&1 | tee turn-output.txt
+      # A passing production turn pings the uptime monitor's heartbeat, which raises an incident when the
+      # pings stop: that is what catches this workflow silently ceasing to run, which no failure alert can.
+      # The monitor allows 5 hours between pings, because GitHub fires scheduled runs late; retune it in
+      # the same change as the cron. The URL carries the monitor's token, so it lives in the environment.
+      - name: Ping the uptime heartbeat
+        if: success()
+        shell: bash
+        env:
+          HEARTBEAT_URL: ${{ secrets.UPTIME_HEARTBEAT_URL }}
+        run: |
+          [ -n "$HEARTBEAT_URL" ] || { echo "::warning::UPTIME_HEARTBEAT_URL is not set in the watchers environment, so no heartbeat was sent"; exit 0; }
+          curl -sS --fail -m 10 -X POST "$HEARTBEAT_URL" > /dev/null
       - name: Post on a change
         if: always() && !cancelled()
         shell: bash
