@@ -1,0 +1,132 @@
+# The adversarial personas (web/e2e/scenarios/persona-*.spec.ts) drive a local copy of chat once a
+# day, and what they break shows in the job summary and the recordings. A driver model chooses each
+# persona's next move; the app under test runs on the runner with Postgres and a mock model, through
+# web/scripts/mock-model-e2e.sh, so no deployed database or its credentials are involved.
+#
+# The mock answers every message the same way, so this rotation keeps to the personas that test the
+# interface rather than the answers: P1 (chaos), P3 (a first visit), P5 (keyboard only), P6 (deletes
+# mid-session) and P7 (breaks sign-in). P2 and P4 judge what the model says and wait for a run with a
+# real chat model.
+#
+# The driver key is QA_HARNESS_ANTHROPIC_KEY, read from Doppler with DOPPLER_TOKEN_QA, which the `qa`
+# environment holds and admits main alone. Without it the persona specs skip and say why, and this job
+# warns and passes.
+name: Personas, local
+
+on:
+  schedule:
+    - cron: "52 10 * * *"
+  workflow_dispatch:
+    inputs:
+      personas:
+        description: Which personas to run, as tags (e.g. "@P1|@P7"). Empty takes today's pair.
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: persona-local
+  cancel-in-progress: false
+
+jobs:
+  personas:
+    name: Personas against a local copy of chat
+    environment: qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alpha_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alpha_e2e"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/alpha_e2e
+      SCENARIO_VIDEO: "1"
+      PERSONA_TURNS: "12"
+      # One pair a day, by day of the year: three days cover all five.
+      PERSONA_ROTATION: "@P1|@P7;@P5|@P6;@P3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Pick the personas
+        id: pick
+        env:
+          ASKED: ${{ inputs.personas }}
+        run: |
+          if [ -n "$ASKED" ]; then GREP=$ASKED; else
+            IFS=';' read -ra PAIRS <<< "$PERSONA_ROTATION"
+            GREP=${PAIRS[$(( 10#$(date -u +%j) % ${#PAIRS[@]} ))]}
+          fi
+          echo "grep=$GREP" >> "$GITHUB_OUTPUT"
+          echo "Personas this run: \`$GREP\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+      - name: Read the driver key
+        id: key
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_QA }}
+        run: |
+          if [ -z "${DOPPLER_TOKEN:-}" ]; then
+            echo "::warning title=no driver key::DOPPLER_TOKEN_QA is not set in the qa environment, so the personas skip"
+            exit 0
+          fi
+          KEY=$(doppler secrets get QA_HARNESS_ANTHROPIC_KEY --plain)
+          echo "::add-mask::$KEY"
+          echo "anthropic=$KEY" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: |
+          pnpm install --frozen-lockfile
+          cd web && pnpm exec playwright install --with-deps chromium
+
+      - name: Migrate the test database
+        working-directory: web
+        run: pnpm db:migrate
+
+      - name: Run the personas
+        id: suite
+        working-directory: web
+        env:
+          MOCK_E2E_GREP: ${{ steps.pick.outputs.grep }}
+          ANTHROPIC_API_KEY: ${{ steps.key.outputs.anthropic }}
+          LOG_DIR: ${{ github.workspace }}/web/test-results/persona-local
+        run: |
+          set +e -o pipefail
+          mkdir -p "$LOG_DIR"
+          ./scripts/mock-model-e2e.sh --reporter=list --output=test-results/persona-local-playwright 2>&1 \
+            | tee "$LOG_DIR/personas.log"
+          CODE=${PIPESTATUS[0]}
+          REFUSED=$(grep -F '[persona refused]' "$LOG_DIR/personas.log" || true)
+          {
+            echo "Suite exit: $CODE"
+            grep -E '^\s+[0-9]+ (passed|failed|flaky|skipped)' "$LOG_DIR/personas.log" | sed 's/^ */- /' || true
+            echo "Refused inputs: $(printf '%s' "$REFUSED" | grep -c . || true)"
+            [ -z "$REFUSED" ] || printf '%s\n' "$REFUSED"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The personas assert nothing about the product: a red suite means the driver or its setup
+          # broke, which fails the run.
+          exit "$CODE"
+
+      - name: Keep what the run looked like
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: persona-local-${{ github.run_attempt }}
+          path: web/test-results/
+          retention-days: 7
+          if-no-files-found: warn
