@@ -53,6 +53,7 @@
 		"verify:route-configs": "node scripts/verify-route-configs.mjs",
 		"verify:prod-config": "node scripts/verify-prod-config.mjs --env production",
 		"import:open-webui": "vite-node --options.transformMode.ssr='/.*/' scripts/import-open-webui.ts --",
+		"check:open-webui-import": "vite-node --options.transformMode.ssr='/.*/' scripts/open-webui-import-check.ts",
 		"build:rag-index": "node scripts/build-rag-index.mjs",
 		"check:rag-index": "node scripts/build-rag-index.mjs --check",
 		"gen:source-credibility": "node scripts/gen-source-credibility.mjs",

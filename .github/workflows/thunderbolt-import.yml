@@ -1,0 +1,61 @@
+name: Thunderbolt import
+
+# Our specs check the Thunderbolt export's shape against our own copy of
+# Thunderbolt's schema, so a change on their side passed everything we ran. This runs an Alpha export
+# through Thunderbolt's own import, thread read, widget parser and export, inside their checkout.
+# A PR runs it at TB_PINNED, so a red is ours; the weekly run uses Thunderbolt main, so a red there
+# is theirs and TB_PINNED moves once the exporter handles it.
+
+on:
+  pull_request:
+    paths:
+      - 'web/src/lib/chat/server/thunderboltExport.ts'
+      - 'web/src/lib/chat/shared/exportFormat.ts'
+      - 'integration/thunderbolt/**'
+      - '.github/workflows/thunderbolt-import.yml'
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Thunderbolt commit or branch to import into
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thunderbolt-import-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TB_PINNED: d9edfd517fab3be1a807e46a0a96768656097689
+
+jobs:
+  thunderbolt-import:
+    name: An Alpha export through Thunderbolt's own import and export
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out Thunderbolt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: thunderbird/thunderbolt
+          ref: ${{ inputs.ref || (github.event_name == 'schedule' && 'main') || env.TB_PINNED }}
+          path: thunderbolt
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install Thunderbolt
+        working-directory: thunderbolt
+        run: bun install --frozen-lockfile
+      - name: Import, read and export
+        working-directory: thunderbolt/src
+        env:
+          ALPHA_EXPORTER: ${{ github.workspace }}/web/src/lib/chat/server/thunderboltExport.ts
+        run: |
+          cp "$GITHUB_WORKSPACE/integration/thunderbolt/alpha-import.test.ts" dal/alpha-import.test.ts
+          echo "Thunderbolt $(git -C .. rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          bun test dal/alpha-import.test.ts
