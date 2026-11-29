@@ -1,0 +1,74 @@
+name: agent-service image
+
+# On a release tag, builds the agent service's single app/proxy image (agent-service/deploy/Dockerfile) and pushes
+# it to ghcr.io/currentai-org/agent-service, the image an Argo-managed deployment of the agent service pulls by tag.
+# The image name is fixed rather than derived from this repository, because that deployment already names it.
+#
+# Only v*.*.* tags push. Each release is tagged twice: as the git tag (v0.3.0) and as the bare version (0.3.0).
+# `latest` moves only on a release that is not a prerelease.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+concurrency:
+  group: agent-service-image-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push the image to the organization's agent-service package
+    steps:
+      - name: Refuse a ref that is not a release tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/tags/v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::agent-service images are pushed from v*.*.* tags only; this run is on $REF."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/currentai-org/agent-service
+          flavor: latest=false
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+
+      # A denied push here means the agent-service package has not granted this repository write access
+      # (the package's settings, Manage Actions access).
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: agent-service
+          file: agent-service/deploy/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Record the pushed tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          { echo "### agent-service image"; echo '```'; echo "$TAGS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
