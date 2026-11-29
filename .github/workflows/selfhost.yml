@@ -946,6 +946,12 @@ jobs:
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A release pull request pins a version whose image is built after its tag; that one case runs the
+      # newest published image instead (.github/deploy-compose-image.sh).
+      - name: The image the stack names, or the newest release while that one is cut
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+
       - name: Hold the reader's containers to 4 CPUs and 6 GB
         if: steps.scope.outputs.run == 'true'
         run: |
