@@ -1,10 +1,10 @@
 variable "stack" {
-  description = "Which environment's store this copies: preview or production. preview is the default workspace; production gets its own."
+  description = "Which stack this is: production, or rehearsal (a full apply in a scratch account, copying the preview store's test files). Each has a workspace of its own; preview is retired."
   type        = string
   default     = "preview"
   validation {
-    condition     = contains(["preview", "production"], var.stack)
-    error_message = "stack is preview or production."
+    condition     = contains(["preview", "production", "rehearsal"], var.stack)
+    error_message = "stack is production or rehearsal."
   }
 }
 

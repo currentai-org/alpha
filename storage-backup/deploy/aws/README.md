@@ -90,6 +90,22 @@ requires, and only then switches to it and arms the timer. A failed check leaves
 
 `./deploy.sh --rollback` goes back to the previous release.
 
+## Rehearse in a scratch account
+
+Before an apply that changes the production stack, run the whole thing in an account holding nothing else. The
+`rehearsal` stack takes its keys from the `stg` config, so it copies the preview store's test accounts' files and
+never a person's, and any alert it sends is labelled `rehearsal`.
+
+    export AWS_PROFILE=<scratch account admin profile>
+    terraform init -reconfigure -backend-config=bucket=<scratch state bucket> -backend-config=region=eu-central-1
+    terraform workspace select -or-create rehearsal
+    terraform apply -var stack=rehearsal
+    STACK=rehearsal ./deploy.sh && STACK=rehearsal ./deploy.sh --run-now
+
+Then the checks below. A preview-store run takes a few hours. To tear it down, `terraform state rm
+aws_s3_bucket.backup` (the snapshot bucket has `prevent_destroy`), `terraform destroy -var stack=rehearsal`, then
+empty and delete the snapshot bucket by hand.
+
 ## Verify a deploy
 
 Run once without waiting for the timer: `./deploy.sh --run-now`, then follow the journal (the command is printed). The

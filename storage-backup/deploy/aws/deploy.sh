@@ -16,10 +16,13 @@ STACK="${STACK:-production}"
 TF="${TF:-terraform}"
 case "$STACK" in
   production) DEFAULT_CONFIG=prd ;;
+  # A full apply in a scratch account before one in the real one. It copies the preview store, which holds only test
+  # accounts' files, so no person's file reaches the scratch account, and its alerts carry the label rehearsal.
+  rehearsal) DEFAULT_CONFIG=stg ;;
   preview)
     echo "the preview stack is retired: preview holds only test data, so it has no backup (README, Preview)" >&2
     exit 2 ;;
-  *) echo "STACK is production" >&2; exit 2 ;;
+  *) echo "STACK is production or rehearsal" >&2; exit 2 ;;
 esac
 DOPPLER_PROJECT="${DOPPLER_PROJECT:-storage-backup}"
 DOPPLER_CONFIG="${DOPPLER_CONFIG:-$DEFAULT_CONFIG}"
