@@ -90,6 +90,19 @@ export async function signInInboxNote(email: string, read: () => Promise<string>
 /** An element a persona may never act on, matched against its accessible name. */
 const OFF_LIMITS_TARGET = /mistral[\s-]*large/i;
 
+/**
+ * The models among `served` whose answers spent the Mistral key that takes no scheduled traffic. None did when
+ * the app's Mistral leg points at a server on this machine: that is the mock-model stack, whose one model
+ * carries a Mistral Large name and spends nothing.
+ */
+export function offLimitsServed(
+	served: Iterable<string>,
+	mistralBaseUrl = process.env.MISTRAL_CHAT_BASE_URL
+): string[] {
+	if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(mistralBaseUrl ?? '')) return [];
+	return [...served].filter((m) => OFF_LIMITS_TARGET.test(m));
+}
+
 /** Actions that operate on a specific element, and therefore require a `ref` the snapshot contains. */
 const ELEMENT_ACTIONS: ReadonlySet<string> = new Set(['click', 'fill', 'press']);
 
@@ -907,7 +920,7 @@ export async function runPersona(opts: PersonaRunOptions): Promise<TurnRecord[]>
 	// Large 3 takes no scheduled traffic. validateAction stops
 	// the persona choosing it; this catches a turn that reached it anyway, through a default or a
 	// fallback, after the trace is attached so the run that broke the rule is still readable.
-	const offLimits = [...served].filter((m) => OFF_LIMITS_TARGET.test(m));
+	const offLimits = offLimitsServed(served);
 	if (offLimits.length) {
 		throw new Error(
 			`persona ${name} was answered by ${offLimits.join(', ')}, which takes no scheduled traffic`

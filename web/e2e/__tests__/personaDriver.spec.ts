@@ -24,6 +24,7 @@ import {
 	extractJson,
 	INTERACTIVE_SELECTOR,
 	KEYBOARD_ONLY_ACTIONS,
+	offLimitsServed,
 	pillNamesModel,
 	pinScenarioModel,
 	POPUP_SELECTOR,
@@ -290,6 +291,15 @@ describe('off-limits targets', () => {
 		expect(validateAction({ do: 'click', ref: 1, why: 'switch model' }, picker)).toHaveProperty(
 			'action'
 		);
+	});
+
+	it('FAILS a run a real Mistral Large answered, and passes one the local mock-model stack answered', () => {
+		const served = ['Mistral Large 4', 'GLM-5.2'];
+		expect(offLimitsServed(served, 'https://mistral.example.org/v1')).toEqual(['Mistral Large 4']);
+		expect(offLimitsServed(served, undefined)).toEqual(['Mistral Large 4']);
+		expect(offLimitsServed(served, 'http://127.0.0.1:4010/v1')).toEqual([]);
+		expect(offLimitsServed(served, 'http://localhost:4010/v1')).toEqual([]);
+		expect(offLimitsServed(served, 'http://localhost.example.org/v1')).toEqual(['Mistral Large 4']);
 	});
 });
 
