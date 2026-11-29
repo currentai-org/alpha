@@ -134,8 +134,8 @@ restored this way.
 
 ## What watches the hosted install
 
-The deploy smoke, the app's own scheduled job and the two scheduled watchers (`synthetic-turn.yml` and
-`release-drift.yml`, in the `watchers` environment) run from this repository. The URL monitor runs from
+The deploy smoke, the app's own scheduled job and the scheduled watchers (`synthetic-turn.yml`,
+`release-drift.yml` and `prod-config.yml`, in the `watchers` environment) run from this repository. The URL monitor runs from
 the maintainers' monitoring, outside it. A watcher posts when its check starts failing and again when it
 recovers (`.github/scripts/alert-on-change.sh`).
 
@@ -147,6 +147,7 @@ recovers (`.github/scripts/alert-on-change.sh`).
 | The same turn against develop | scheduled hourly | the alerts channel |
 | `/chat/healthcheck` URL monitor | every 3 minutes | email |
 | Release drift (`release-drift.yml`): production's `/api/version` commit is the newest release tag's | scheduled every 30 minutes | the alerts channel and a red run, once it has drifted for over an hour |
+| Production config (`prod-config.yml`): production serves the search-trigger strategy `web/config/prod-config-expectations.json` names | scheduled hourly | the alerts channel, on the first failed run |
 
 `/chat/healthcheck` answers 503 only when the model registry can't serve a turn. It answers 200 while a
 safety screen or the judge fails closed.
