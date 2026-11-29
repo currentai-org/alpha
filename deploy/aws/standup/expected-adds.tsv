@@ -1,0 +1,22 @@
+# What each step's first plan adds in an empty account: step, stack, variant, count. rehearse.sh compares every plan
+# with its row. "?" is a row not yet measured: the run prints the observed count on a NOTE line and passes, and that
+# count goes here. Variants: default; oidc-precreate (a GitHub OIDC provider exists before step 1); scp (boundary and
+# path variables passed); object-lock; several joined with "+", in the order oidc-precreate, scp, object-lock.
+step1	develop	default	?
+step1	production	default	?
+step1	develop	oidc-precreate	?
+step1	production	oidc-precreate	?
+step1	develop	scp	?
+step1	production	scp	?
+step2	develop	default	?
+step2	production	default	?
+step3-cert	develop	default	?
+step3-cert	production	default	?
+step3-apply	develop	default	?
+step3-apply	production	default	?
+step3-cert	develop	scp	?
+step3-cert	production	scp	?
+step3-apply	develop	scp	?
+step3-apply	production	scp	?
+step5	rehearsal	default	?
+step6	rehearsal	default	?
