@@ -1,0 +1,77 @@
+name: Chat trajectory probe
+
+# One six-turn conversation sent to production as a signed-out guest once a day
+# (web/scripts/chat-trajectory-probe.mjs, turns in web/scripts/lib/trajectoryTurns.mjs). Each turn tests
+# a different thing a single-turn check cannot: that later turns keep the earlier context, that a
+# misspelled name is resolved, that arithmetic comes out right. A failed content check and a transport
+# error are counted apart, so the alert says which it was. The conversation is deleted when the probe ends.
+#
+# The watchers environment admits main alone, names the host in PRODUCTION_HOST and holds
+# SLACK_ALERT_WEBHOOK. Without the webhook (a fork) the alert step warns and posts nothing.
+# To prove the alert fires, dispatch it with base set to a URL that does not serve chat.
+
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Deployment to probe (empty means production)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read # alert-on-change.sh reads earlier runs of this workflow
+
+concurrency:
+  group: chat-trajectory-probe
+  cancel-in-progress: false
+
+jobs:
+  trajectory:
+    name: Six-turn conversation answers correctly
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      # The probe has no dependencies, so there is no install to break.
+      - name: Run the trajectory probe
+        id: probe
+        shell: bash
+        working-directory: web
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          BASE: ${{ inputs.base }}
+        run: |
+          if [ -z "$BASE" ]; then
+            [ -n "$HOST" ] || { echo "trajectory probe FAILED: PRODUCTION_HOST is not set in the watchers environment" | tee ../probe-output.txt; exit 1; }
+            BASE=https://$HOST
+          fi
+          node scripts/chat-trajectory-probe.mjs --base "$BASE" 2>&1 | tee ../probe-output.txt
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: Six-turn conversation answers correctly
+          STATE: ${{ steps.probe.outcome == 'success' && 'ok' || 'firing' }}
+          TOTAL: ${{ steps.probe.outputs.total }}
+          CONTENT_FAILED: ${{ steps.probe.outputs.contentFailed }}
+          TRANSPORT_ERRORED: ${{ steps.probe.outputs.transportErrored }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$TOTAL" ]; then
+            WHAT="${CONTENT_FAILED:-0} turn(s) failed a content check, ${TRANSPORT_ERRORED:-0} errored in transport, of $TOTAL"
+          else
+            WHAT=$(grep -m1 'FAILED' probe-output.txt 2>/dev/null | cut -c1-200 || true)
+            WHAT=${WHAT:-the trajectory probe could not reach a verdict, which says nothing about the answers}
+          fi
+          WHAT=$WHAT .github/scripts/alert-on-change.sh

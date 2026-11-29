@@ -1,0 +1,82 @@
+name: Demo task probe
+
+# Four everyday tasks with known traps, sent to production as a signed-out guest once a day
+# (web/scripts/alpha-demo-probe.mjs; the tasks and their traps are in web/scripts/alpha-demo-tasks.md).
+# It grades the content of each answer, which a length or empty-turn check cannot: a fluent answer that
+# drops the fee, answers in the wrong language or invents a decision fails. Each conversation is deleted
+# when the probe ends.
+#
+# The watchers environment admits main alone, names the host in PRODUCTION_HOST and holds
+# SLACK_ALERT_WEBHOOK. Without the webhook (a fork) the alert step warns and posts nothing.
+# To prove the alert fires, dispatch it with expect_model set to a model production does not serve.
+
+on:
+  schedule:
+    - cron: "15 9 * * *"
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per task
+        required: false
+        default: "1"
+      expect_model:
+        description: Substring the served model must contain (empty means the model the site offers first)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read # alert-on-change.sh reads earlier runs of this workflow
+
+concurrency:
+  group: alpha-demo-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Demo tasks pass their content traps
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      # The probe has no dependencies, so there is no install to break.
+      - name: Run the demo tasks against production
+        id: probe
+        shell: bash
+        working-directory: web
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          RUNS: ${{ inputs.runs || '1' }}
+          EXPECT_MODEL: ${{ inputs.expect_model }}
+        run: |
+          [ -n "$HOST" ] || { echo "demo probe FAILED: PRODUCTION_HOST is not set in the watchers environment" | tee ../probe-output.txt; exit 1; }
+          node scripts/alpha-demo-probe.mjs --base "https://$HOST" --runs "$RUNS" \
+            ${EXPECT_MODEL:+--expect-model "$EXPECT_MODEL"} 2>&1 | tee ../probe-output.txt
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: Demo tasks pass their content traps
+          STATE: ${{ steps.probe.outcome == 'success' && 'ok' || 'firing' }}
+          TOTAL: ${{ steps.probe.outputs.total }}
+          FAILED: ${{ steps.probe.outputs.failed }}
+          EMPTY: ${{ steps.probe.outputs.empty }}
+          ERRORED: ${{ steps.probe.outputs.errored }}
+          WRONG_MODEL: ${{ steps.probe.outputs.wrongModel }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$TOTAL" ]; then
+            WHAT="${FAILED:-0} content trap(s), ${EMPTY:-0} empty, ${ERRORED:-0} harness error(s), ${WRONG_MODEL:-0} wrong model, of $TOTAL run(s)"
+          else
+            WHAT=$(grep -m1 'FAILED' probe-output.txt 2>/dev/null | cut -c1-200 || true)
+            WHAT=${WHAT:-the demo probe could not reach a verdict, which says nothing about the answers}
+          fi
+          WHAT=$WHAT .github/scripts/alert-on-change.sh
