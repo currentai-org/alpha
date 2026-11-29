@@ -121,6 +121,12 @@ back by hand.
    of the `pre-` snapshot, which is a child of the `rolled-back-` branch, and Neon refuses to delete a
    branch with children. Each restore keeps both, so it adds two branches for good toward the project's
    branch limit. The deploy's pruning skips them and keeps the newest three of the other `pre-` branches.
+   The limit comes with the Neon plan and shows on the project's Settings page in the Neon console. The
+   develop project's plan allows 5,000 branches, which two a restore will not reach. A plan with a low
+   limit is where a chain would need collapsing: there is no way to re-parent a Neon branch, so that
+   means copying the served branch's data into a new branch made from the project's root branch
+   (`pg_dump` and `pg_restore`), pointing `NEON_BRANCH_ID` and the deployment's database URL at it, then
+   deleting the old chain from the bottom up. That is a short outage and has not been rehearsed.
 
 Production holds `NEON_API_KEY`, `NEON_PROJECT_ID` and `NEON_BRANCH_ID` in its `web-production`
 environment. An environment without them takes no snapshots, migrates inside the build, and cannot be
