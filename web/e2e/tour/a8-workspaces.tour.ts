@@ -243,7 +243,7 @@ test('A8: make a workspace for your group, and switch between it and your own', 
 	await click(composer);
 	await typeText(composer, 'Write a two-line welcome for new library volunteers.');
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	await expect(turnDone(page.locator('[data-message-role="assistant"]').last())).toBeVisible({
 		timeout: 120_000
 	});

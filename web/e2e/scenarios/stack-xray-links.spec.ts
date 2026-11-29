@@ -28,7 +28,7 @@ async function answeredModelRow(page: Page, modelId: string, answerWait: { timeo
 	await composer.click({ timeout: 30_000 });
 	await composer.fill('Name the capital of France in one short sentence.');
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	await expect(page.getByRole('button', { name: 'Stop generating' })).toBeHidden(answerWait);
 	await expectServedBy(page, modelId);
 

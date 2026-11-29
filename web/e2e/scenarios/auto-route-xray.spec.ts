@@ -72,7 +72,7 @@ async function ask(page: Page, composer: Locator, question: string, turn = 0): P
 	).toBeVisible({
 		timeout: 90_000
 	});
-	await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	return answer;
 }
 
@@ -274,7 +274,7 @@ test(
 		).toBeVisible({
 			timeout: 180_000
 		});
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const stored = await storedTurn(page, answer);
 		test

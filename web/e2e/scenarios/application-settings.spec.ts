@@ -157,7 +157,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('In one sentence, what is a potluck?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationUrl = page.url();
 		const id = conversationUrl.match(/\/conversation\/([a-f0-9]+)/)![1];
 		await expect(retry.last()).toBeVisible({ timeout: 90_000 });
@@ -1015,7 +1015,7 @@ test.describe('how Alpha answers', () => {
 				await composer.click({ timeout: 30_000 });
 				await composer.fill('In one sentence, what is a potluck?');
 				await composer.press('Enter');
-				await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+				await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 				await expect(footer().locator('[data-how-made]')).toBeVisible({ timeout: 90_000 });
 				await expect(
 					footer().locator('[data-provenance="line"]'),

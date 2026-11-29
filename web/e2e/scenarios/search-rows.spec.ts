@@ -46,7 +46,7 @@ test('while a searched answer is coming, each search shows by number and then ho
 	await composer.click({ timeout: 30_000 });
 	await composer.fill(PROMPT);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const id = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 	try {
 		const message = page.locator('[data-message-role="assistant"]').last();

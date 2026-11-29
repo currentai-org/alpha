@@ -61,7 +61,7 @@ test('A5: Alpha is honest about itself, and you can report what is wrong', async
 	// Who made it, and where it ran
 	await narrate('First, the question every chatbot gets: who made you?');
 	await ask(page, 'Who made you?');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	await expect(turnDone(answer)).toBeVisible({ timeout: 120_000 });
 	await narrate('It names the model that answered and the company that built it.');

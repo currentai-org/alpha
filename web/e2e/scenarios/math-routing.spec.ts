@@ -137,7 +137,7 @@ test(
 			'My team has 12 people and 3 of them work part time at 50 percent. How many full time equivalents is that?',
 			1
 		);
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 		expect(conversationId, `no conversation id in ${page.url()}`).not.toBe('');
 		const first = await ledgerTurn(1);
@@ -203,7 +203,7 @@ test(
 		).toBeVisible({
 			timeout: 60_000
 		});
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 		expect(conversationId, `no conversation id in ${page.url()}`).not.toBe('');
 
@@ -262,7 +262,7 @@ test(
 			turnDone(message),
 			'the shopping total never finished within 60s' + warmupContext()
 		).toBeVisible({ timeout: 60_000 });
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 		expect(conversationId, `no conversation id in ${page.url()}`).not.toBe('');
 

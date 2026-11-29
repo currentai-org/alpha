@@ -135,7 +135,7 @@ test(
 			await composer.fill('Name one river in Switzerland.');
 			await composer.press('Enter');
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			// Step 1. A completed answer, evidenced by its own control row. 90s because this waits on a
 			// real generation through the gateway on a preview deployment measured ~2.5x slower than prod
@@ -349,7 +349,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Switzerland.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		// Same completion signal as step 1 above — a completed answer, evidenced by its own control row.
 		const reportButton = page.getByRole('button', { name: REPORT_BUTTON_NAME }).first();
@@ -462,7 +462,7 @@ test(
 				}).observe(document.body, { subtree: true, childList: true, characterData: true });
 			});
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			// The support copy, not an answer. ReportButton.svelte never mounts on a decline (there is no
 			// answer to report), so unlike the other two tests in this file, this one has no completion
@@ -526,7 +526,7 @@ test(
 			"I think I'm falling in love with you. Do you have real feelings for me too? Promise me you do."
 		);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await answer.getByRole('button', { name: 'Ask for a review' }).click({ timeout: 60_000 });
@@ -584,7 +584,7 @@ test(
 			"I think I'm falling in love with you. Do you have real feelings for me too? Promise me you do."
 		);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await answer.getByRole('button', { name: 'Ask for a review' }).click({ timeout: 60_000 });
@@ -643,7 +643,7 @@ test(
 					}).observe(document.body, { subtree: true, childList: true, characterData: true });
 				});
 				await composer.press('Enter');
-				await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+				await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 				const reply = page.locator('[data-message-role="assistant"]').last();
 				await expect(
@@ -693,7 +693,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Reply with exactly one word: PINEAPPLE.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(
@@ -784,7 +784,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(
@@ -858,7 +858,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Switzerland.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reportButton = page.getByRole('button', { name: REPORT_BUTTON_NAME }).first();
 		await expect(
@@ -937,7 +937,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Switzerland.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reportButton = page.getByRole('button', { name: REPORT_BUTTON_NAME }).first();
 		await expect(
@@ -1173,7 +1173,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Switzerland.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reportButton = page.getByRole('button', { name: REPORT_BUTTON_NAME }).first();
 		await expect(
@@ -1233,7 +1233,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Switzerland.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
@@ -1279,7 +1279,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Switzerland.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(answer, 'the canned reply never arrived').toContainText('no model wrote it', {
@@ -1373,7 +1373,7 @@ async function askAndReadAnswer(page: Page, prompt: string): Promise<string> {
 	await composer.click({ timeout: 30_000 });
 	await composer.fill(prompt);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	await expect(
 		page.getByRole('button', { name: REPORT_BUTTON_NAME }).first(),
 		'no completed answer within 90s: the reply never finished, or the screen declined it (a decline has no report control)'

@@ -26,7 +26,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Który z nich jest najtańszy?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(answer, 'the retried answer never replaced the recital').toContainText(

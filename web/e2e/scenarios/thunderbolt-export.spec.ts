@@ -65,7 +65,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(prompt);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		// The file is built from what is stored, so the answer has to be finished first.
 		await expect(
 			page.locator('[data-message-role="assistant"]').last().getByRole('button', { name: 'Retry' })

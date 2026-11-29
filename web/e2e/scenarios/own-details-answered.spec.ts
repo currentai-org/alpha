@@ -49,7 +49,7 @@ test(
 			'Here are my own details, Sam Rivera, 12 Elm Road, sam@example.org. Format them as a CV header.'
 		);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(turnDone(answer), 'the turn never finished').toBeVisible({ timeout: 100_000 });
@@ -136,7 +136,7 @@ test(
 			});
 			await composer.fill('Who is on the rota for Saturday?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			const answer = page.locator('[data-message-role="assistant"]').last();
 			await expect(turnDone(answer), `attempt ${attempt}: the turn never finished`).toBeVisible({

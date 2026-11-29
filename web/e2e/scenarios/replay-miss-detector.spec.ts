@@ -42,7 +42,7 @@ test('a turn no recording matches shows the mock answer, and the replay-miss det
 	await composer.click({ timeout: 30_000 });
 	await composer.fill(`What rhymes with orange? (${randomUUID()})`);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	await expect(turnDone(answer), 'the turn never finished').toBeVisible({ timeout: 100_000 });
 	const body = (await answer.locator('.prose').first().innerText()).trim();

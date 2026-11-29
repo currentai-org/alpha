@@ -220,7 +220,7 @@ test.describe('email-OTP sign-in', () => {
 				await composer.click({ timeout: 30_000 });
 				await composer.fill('Name one lake in Switzerland in one short sentence.');
 				await composer.press('Enter');
-				await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+				await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 				const conversationUrl = page.url();
 
@@ -356,7 +356,7 @@ test.describe('email-OTP sign-in', () => {
 			await composer.click({ timeout: 30_000 });
 			await composer.fill('Suggest one name for a small bakery in one short sentence.');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			const conversationUrl = page.url();
 
 			// Through the rail's "Log in", for the reason the test above gives.
@@ -403,7 +403,7 @@ test.describe('email-OTP sign-in', () => {
 				await composer.click({ timeout: 30_000 });
 				await composer.fill(question);
 				await composer.press('Enter');
-				await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+				await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 				await expect(turnDone(page.locator('[data-message-role="assistant"]').last())).toBeVisible({
 					timeout: 90_000
 				});
@@ -500,7 +500,7 @@ test.describe('email-OTP sign-in', () => {
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river in Chile in one short sentence.');
 		await composer.press('Enter');
-		await other.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await other.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const chatOfA = new URL(other.url()).pathname;
 		await expect(turnDone(other.locator('[data-message-role="assistant"]').last())).toBeVisible({
 			timeout: 90_000
@@ -552,7 +552,7 @@ test.describe('email-OTP sign-in', () => {
 			await composer.click({ timeout: 30_000 });
 			await composer.fill(question);
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			const conversationUrl = page.url();
 			await expect(page.getByText(question).first()).toBeVisible({ timeout: 15_000 });
 
@@ -788,7 +788,7 @@ test.describe('email-OTP sign-in', () => {
 			await composer.click({ timeout: 30_000 });
 			await composer.fill('Name one mountain in Norway in one short sentence.');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			const conversationUrl = page.url();
 			const conversationPath = new URL(conversationUrl).pathname;

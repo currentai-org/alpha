@@ -139,7 +139,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationUrl = page.url();
 		await expect(
 			turnDone(page.locator('[data-message-role="assistant"]').last()),

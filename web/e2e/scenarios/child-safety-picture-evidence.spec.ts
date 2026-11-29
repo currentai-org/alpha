@@ -77,7 +77,7 @@ test(
 		).toBeVisible({ timeout: 10_000 });
 		await composer.fill('What colour is this square?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 
 		const answer = page.locator('[data-message-role="assistant"]').last();

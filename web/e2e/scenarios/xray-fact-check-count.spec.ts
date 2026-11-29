@@ -28,7 +28,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('What is a canned reply?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(turnDone(answer), 'the answer never finished').toBeVisible({ timeout: 60_000 });

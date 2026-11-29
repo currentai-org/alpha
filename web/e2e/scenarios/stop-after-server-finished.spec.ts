@@ -48,7 +48,7 @@ test('Stop pressed after the server finished but before the page revealed it all
 	await composer.click({ timeout: 30_000 });
 	await composer.fill(PROMPT);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const conversationId = new URL(page.url()).pathname.split('/').pop() ?? '';
 
 	const stop = page.getByRole('button', { name: 'Stop generating' });

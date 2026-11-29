@@ -906,7 +906,7 @@ test(
 				{ timeout: 60_000 }
 			);
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 			expect((await turnStarted).ok(), 'the message POST was refused').toBe(true);
 

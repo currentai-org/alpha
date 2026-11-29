@@ -65,7 +65,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(PROMPT);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const stop = page.getByRole('button', { name: 'Stop generating' });
 		await expect(stop, 'the answer never started streaming').toBeVisible({ timeout: 30_000 });

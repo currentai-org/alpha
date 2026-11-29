@@ -52,7 +52,7 @@ test(
 			await composer.fill('What should I pack for a weekend in the Alps?');
 			await composer.press('Enter');
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 
 			// This is the gap the notice closes: with the conversation now non-empty, ChatIntroduction's
@@ -164,7 +164,7 @@ test(
 
 			await composer.fill('What should I pack for a weekend in the Alps?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			await expect(guestNotice.first()).toBeVisible({ timeout: 15_000 });
 		});
 	}

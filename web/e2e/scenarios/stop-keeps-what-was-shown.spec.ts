@@ -53,7 +53,7 @@ test('a stopped answer keeps the text shown at Stop, through the next frame and 
 	await composer.click({ timeout: 30_000 });
 	await composer.fill(PROMPT);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const conversationId = new URL(page.url()).pathname.split('/').pop() ?? '';
 
 	const stop = page.getByRole('button', { name: 'Stop generating' });

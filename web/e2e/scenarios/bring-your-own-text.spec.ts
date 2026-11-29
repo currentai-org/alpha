@@ -34,7 +34,7 @@ async function openChat(page: Page, entry: string = answerShapeEntry()): Promise
 }
 
 async function finishedAnswer(page: Page, why: string) {
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	// Retry, not the copy button, which can show before the turn ends.
 	await expect(turnDone(answer), why + warmupContext()).toBeVisible({
@@ -131,7 +131,7 @@ test(
 		await composer.fill('Summarize this story in two sentences.');
 		await composer.press('Enter');
 
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
 			turnDone(answer),
@@ -190,7 +190,7 @@ test(
 		await composer.fill('Summarize this story in two sentences.');
 		await composer.press('Enter');
 
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
 			turnDone(answer),
@@ -250,7 +250,7 @@ test(
 			{ timeout: 60_000 }
 		);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		expect(
 			(await sent).headers()['x-fault-injected'],
 			'the server did not apply input_screen_unfinished, so the screen ran to the end and this turn tests nothing'

@@ -117,7 +117,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Suggest a name for a soup kitchen in one short sentence.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const branchedId = page.url().match(/\/conversation\/([a-f0-9]+)/)![1];
 		const retry = page
 			.locator('[data-message-role="assistant"]')

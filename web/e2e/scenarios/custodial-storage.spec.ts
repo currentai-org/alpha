@@ -580,7 +580,7 @@ test(
 			);
 			await composer.press('Enter');
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 			expect((await posted).ok(), 'the message POST was refused').toBe(true);
 			// The message POST's response is not the moment the attachment is stored: with the client's
@@ -745,7 +745,7 @@ test(
 			const composer = await dropRotaOnComposer(page, name);
 			await composer.fill('What is on the rota for Saturday?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			const first = page.locator('[data-message-role="assistant"]').first();
 			await expect(turnDone(first), 'the turn never finished').toBeVisible({ timeout: 90_000 });
 
@@ -792,7 +792,7 @@ test(
 			const composer = await dropRotaOnComposer(page, name);
 			await composer.fill('What is on the rota for Saturday?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 			const answers = page.locator('[data-message-role="assistant"]');
 			await expect(turnDone(answers.first()), 'the first turn never finished').toBeVisible({
@@ -881,7 +881,7 @@ test(
 			const composer = await dropRotaOnComposer(page, name);
 			await composer.fill('What is on the rota for Saturday?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 			await expect(
 				turnDone(page.locator('[data-message-role="assistant"]').first()),
@@ -971,7 +971,7 @@ for (const fault of ['storage_hub_rate_limited'] as const) {
 					{ timeout: 60_000 }
 				);
 				await composer.press('Enter');
-				await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+				await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 				const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 				expect(
 					(await turnStarted).status(),
@@ -1382,7 +1382,7 @@ test(
 			const composer = await dropRotaOnComposer(page, name);
 			await composer.fill('What is on the rota for Saturday?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
 
 			const answer = page.locator('[data-message-role="assistant"]').last();
@@ -1452,7 +1452,7 @@ test(
 			const composer = await dropRotaOnComposer(page, name);
 			await composer.fill('What is on the rota for Saturday?');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 
 			const first = page.locator('[data-message-role="assistant"]').last();
 			await expect(turnDone(first), 'the first turn never finished').toBeVisible({

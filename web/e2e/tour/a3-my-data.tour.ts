@@ -97,7 +97,7 @@ test('A3: your data is yours to take, see, and delete', async ({ page, context, 
 	await click(composer);
 	await typeText(composer, QUESTION);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const conversation = new URL(page.url()).pathname;
 	await expect(turnDone(page.locator('[data-message-role="assistant"]').last())).toBeVisible({
 		timeout: 120_000
