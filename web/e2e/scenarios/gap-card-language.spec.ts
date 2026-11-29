@@ -50,7 +50,7 @@ async function askWithWebSearch(page: Page, question: string, uiLanguage: 'en' |
 		}),
 		`"${question}" never finished within 90s` + warmupContext()
 	).toBeVisible({ timeout: 90_000 });
-	await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 	const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 	const res = await page.request.get(`/chat/api/v2/conversations/${conversationId}`);

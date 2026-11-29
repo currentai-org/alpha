@@ -56,7 +56,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.fill('According to the attached rota, what happens on Saturday?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 
 		const answer = page.locator('[data-message-role="assistant"]').first();
 		await expect(turnDone(answer), 'the first turn never finished').toBeVisible({

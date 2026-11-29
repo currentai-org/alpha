@@ -56,7 +56,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one lake in Italy in one short sentence.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 
 		// (second half). Opening "Forget everything" while the turn above is still
@@ -328,7 +328,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationUrl = page.url();
 		await expect(page.getByText(question).first()).toBeVisible({ timeout: 15_000 });
 
@@ -447,7 +447,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(prompt);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		// The row counts answers, so the turn has to be finished and stored before the page reads it.
 		// Retry renders only once the turn stops running.
 		await expect(
@@ -681,7 +681,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(prompt);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = new URL(page.url()).pathname.split('/').filter(Boolean).pop()!;
 
 		// The turn has to finish before the export, or the archive catches the answer before its

@@ -56,7 +56,7 @@ test(
 			'the panel never returned a verdict on the answer'
 		).toBeVisible({ timeout: 120_000 });
 
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 		const id = await message.getAttribute('data-message-id');
 		await expect

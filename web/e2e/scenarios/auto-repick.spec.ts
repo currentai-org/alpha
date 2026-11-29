@@ -90,7 +90,7 @@ test(
 		const composer = await openChat(page, context, 'auto');
 		await composer.fill(QUESTION);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const note = page.locator('[data-auto-repicked]');
 		await expect(
@@ -138,7 +138,7 @@ test(
 		await composer.fill(QUESTION);
 		const sentAt = Date.now();
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		// While the first choice is silent, the live log says so before the give-up runs out.
 		const note = page.locator('[data-auto-repicked]');
@@ -248,7 +248,7 @@ test(
 		const composer = await openChat(page, context, 'auto');
 		await composer.fill(QUESTION);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const note = page.locator('[data-auto-repicked]');
 		await expect(note, 'no note says Auto asked another model after the 404').toBeVisible({

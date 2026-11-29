@@ -209,7 +209,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name the capital of France in one short sentence.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const trigger = page.getByRole('button', { name: "Where it's weak", exact: true }).first();
 		await expect(

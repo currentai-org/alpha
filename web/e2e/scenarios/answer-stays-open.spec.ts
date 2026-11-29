@@ -31,7 +31,7 @@ test("the server keeps the answer's id, so a trace opened as the answer finishes
 	await composer.fill('In one sentence, what is a haiku?');
 	await composer.press('Enter');
 
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const convId = new URL(page.url()).pathname.split('/').at(-1)!;
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	// Read the id the moment the answer appears, while it is still the page's own. Read after the

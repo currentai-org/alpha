@@ -35,7 +35,7 @@ test(
 
 		const answer = page.locator('[data-message-role="assistant"]').first();
 		await expect(turnDone(answer), `"${QUESTION}" never finished`).toBeVisible({ timeout: 90_000 });
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 		const messageId = (await answer.getAttribute('data-message-id')) ?? '';
 

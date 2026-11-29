@@ -105,7 +105,7 @@ test(
 			});
 			await composer.press('Enter');
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 
 			await expect(assistantMessage).toBeVisible({ timeout: 15_000 });
@@ -479,7 +479,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name the capital of Japan in one sentence.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const assistantMessage = page.locator('[data-message-role="assistant"]').last();
 		await expect(

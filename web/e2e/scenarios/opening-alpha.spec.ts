@@ -260,7 +260,7 @@ test(
 			`F3 front door ${Date.now()}. In one short sentence, what is bread made from?`
 		);
 		await composer.press('Enter');
-		await chat.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await chat.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const answer = chat.locator('[data-message-role="assistant"]').last();
 		// Retry renders once the turn is over, answered or not; the checks after it say which.
@@ -486,7 +486,7 @@ test(
 			expect(text.length, 'the example prompt has no text').toBeGreaterThan(0);
 			await example.click();
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			await expect(
 				page.getByText(text, { exact: true }).first(),
 				'clicking the example did not send it, so the visitor is back where they started'

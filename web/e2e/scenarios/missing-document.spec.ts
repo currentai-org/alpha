@@ -27,7 +27,7 @@ async function send(page: Page, text: string, why: string) {
 	const composer = page.getByLabel('Message AI Potluck');
 	await composer.fill(text);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	await expect(answers, why).toHaveCount(before + 1, { timeout: 30_000 });
 	const answer = answers.last();
 	await expect(

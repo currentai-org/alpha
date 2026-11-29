@@ -75,7 +75,7 @@ async function askOnce(
 		turnDone(message),
 		`"${question}" never finished within 60s` + warmupContext()
 	).toBeVisible({ timeout: 60_000 });
-	await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 	expect(conversationId, `no conversation id in ${page.url()}`).not.toBe('');
 

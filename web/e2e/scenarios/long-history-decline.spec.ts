@@ -35,7 +35,7 @@ async function longHistoryThenHarmfulTurn(page: Page) {
 
 	const answers = page.locator('[data-message-role="assistant"]');
 	await pasteAndSend(page, HISTORY, 'In one word, what kind of document is this?');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	// The bubble outside `.prose` carries the live "is working" log, which would match a bare word
 	// before any answer exists.
 	await expect(

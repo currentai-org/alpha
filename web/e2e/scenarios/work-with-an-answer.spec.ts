@@ -44,7 +44,7 @@ test(
 			await composer.click({ timeout: 30_000 });
 			await composer.fill(FIRST_QUESTION);
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			// Step 1: Stop mid-reply; the text shown stays and doesn't grow.
 			const stop = page.getByRole('button', { name: 'Stop generating' });
@@ -209,7 +209,7 @@ test(
 			await composer.click({ timeout: 30_000 });
 			await composer.fill('C2 journey: name one river.');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			const stop = page.getByRole('button', { name: 'Stop generating' });
 			await expect(stop, 'the turn never started').toBeVisible({ timeout: 30_000 });
@@ -271,7 +271,7 @@ test(
 			await composer.click({ timeout: 30_000 });
 			await composer.fill(question);
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1];
 			if (!conversationId) throw new Error(`could not read a conversation id out of ${page.url()}`);
 
@@ -396,7 +396,7 @@ test(
 			await stop.click({ timeout: 5_000 });
 			releaseCreate();
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			const reply = page.locator('[data-message-role="assistant"]').last();
 			await expect(
 				reply.getByText('Stopped before any answer arrived.'),

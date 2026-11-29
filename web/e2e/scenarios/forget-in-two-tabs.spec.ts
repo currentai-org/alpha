@@ -55,7 +55,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(prompt);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationUrl = page.url();
 		const id = new URL(conversationUrl).pathname.split('/').pop()!;
 		// Nothing may still be streaming when the wipe runs (data-portability.spec.ts).

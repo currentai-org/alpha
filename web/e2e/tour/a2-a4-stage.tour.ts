@@ -63,7 +63,7 @@ test('A2 and A4: Alpha answers in your language, and follows what you tell it', 
 	await click(composer);
 	await typeText(composer, QUESTION);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const id = page.url().match(/\/conversation\/([a-f0-9]+)/)![1];
 	const answers = page.locator('[data-message-role="assistant"]');
 	await expect(turnDone(answers.last())).toBeVisible({ timeout: 120_000 });

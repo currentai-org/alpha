@@ -26,7 +26,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Como faço para tirar o CPF no Brasil sendo estrangeiro?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(turnDone(answer), 'the turn never finished').toBeVisible({ timeout: 100_000 });
 		// Whether a screen declined the turn is our own marker on the message, never the model's

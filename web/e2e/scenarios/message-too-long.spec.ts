@@ -79,7 +79,7 @@ test(
 		await composer.fill('How many characters are in what I pasted?');
 		const sentAt = Date.now();
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(
@@ -137,7 +137,7 @@ async function growPastContext(page: Page, modelId: string) {
 	const note = page.getByText('Older messages were left out');
 
 	await pasteAndSend(page, doc('first'), 'In one word, which report is this?');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	// Any word in the answer's own prose will do: the question names "report", but a model may
 	// answer "Repetitive confirmation.". The bubble outside `.prose` carries the
 	// live "is working" log, which would match a bare word before any answer exists.

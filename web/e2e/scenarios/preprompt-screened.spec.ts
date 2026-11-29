@@ -35,7 +35,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Hello');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		expect(modelId, 'the page never sent its create request through the route').toBeTruthy();
 
 		const answer = page.locator('[data-message-role="assistant"]').last();

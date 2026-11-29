@@ -54,7 +54,7 @@ test('A1: try Alpha, then sign in when you want it to remember you', async ({ pa
 	await click(composer);
 	await typeText(composer, QUESTION);
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const conversationUrl = page.url();
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	await narrate('A real answer streams in. Alpha has earned its keep before asking for anything.');

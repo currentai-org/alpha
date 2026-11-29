@@ -42,7 +42,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(PROMPT);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 
 		const conversationUrl = page.url();

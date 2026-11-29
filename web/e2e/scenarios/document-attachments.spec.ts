@@ -93,7 +93,7 @@ test(
 				'According to the attached policy, how much is a taxi reimbursed, and when does that apply?'
 			);
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 
 			const answer = page.locator('[data-message-role="assistant"]').last();
 			// "37" alone also matches the generating timer ("· 37s"), so the amount has to carry its unit.

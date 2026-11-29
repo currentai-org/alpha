@@ -86,7 +86,7 @@ test(
 		).toBeVisible({
 			timeout: 90_000
 		});
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const stored = await storedTurn(page, answer);
 		expect(
@@ -166,7 +166,7 @@ test(
 			turnDone(first),
 			`"${question}" never finished within 30s` + warmupContext()
 		).toBeVisible({ timeout: 30_000 });
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		await setWebSearch(page, /^Always\b/);
 		const followUp = 'and which one hosted it before that?';

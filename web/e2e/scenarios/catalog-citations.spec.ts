@@ -33,7 +33,7 @@ test('a catalog product retrieved as several chunks is cited as one entry, numbe
 	await composer.fill('What does OpenGuardrails do?');
 	await composer.press('Enter');
 
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const convId = new URL(page.url()).pathname.split('/').at(-1)!;
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	await expect(

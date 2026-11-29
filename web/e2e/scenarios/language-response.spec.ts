@@ -159,7 +159,7 @@ test.describe('a French browser', () => {
 
 				// Same 30s budget as chat-message-send.spec.ts, and the same reason: preview runs ~2.5x
 				// slower than prod, and this wait isn't the assertion under test.
-				await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+				await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 				await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 			});
 
@@ -279,7 +279,7 @@ test(
 			await composer.fill(question);
 			await composer.press('Enter');
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 
 			const assistantMessage = page.locator('[data-message-role="assistant"]').last();
@@ -376,7 +376,7 @@ test(
 				obs.observe(document.body, { childList: true, subtree: true, characterData: true });
 			});
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			await expect(assistantMessages.first().locator('.prose').first()).toContainText(
 				`${notice} maya yucateco`,
 				{ timeout: 45_000 }
@@ -490,7 +490,7 @@ test(
 			await composer.click({ timeout: 30_000 });
 			await composer.fill("Bin ut'il ya xju' ya akoltayon?");
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			const answerBody = page.locator('[data-message-role="assistant"]').last().locator('.prose');
 			await expect(
@@ -531,7 +531,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		await expect(welcomeDialog).toBeHidden({ timeout: 15_000 });
 
 		const assistantMessage = page.locator('[data-message-role="assistant"]').last();

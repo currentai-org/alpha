@@ -46,7 +46,7 @@ async function askAndWait(page: Page, question: string, onSent?: () => Promise<v
 	await typeText(composer, question);
 	await composer.press('Enter');
 	await onSent?.();
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	// Wait for this question's answer: on the second ask, .last() is still the finished first one.
 	await expect(answers).toHaveCount(before + 1, { timeout: 60_000 });
 	const answer = answers.nth(before);

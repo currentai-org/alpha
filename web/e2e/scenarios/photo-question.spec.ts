@@ -107,7 +107,7 @@ async function askAndReadAnswer(page: Page) {
 	const composer = page.getByLabel('Message AI Potluck');
 	await composer.fill('What colour is the circle in this picture? Answer with one word.');
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const answer = page.locator('[data-message-role="assistant"]').last();
 	await expect(
 		turnDone(answer),
@@ -203,7 +203,7 @@ test(
 			await composer.fill('What colour is the circle in this picture? Answer with one word.');
 			await composer.press('Enter');
 
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			const answer = page.locator('[data-message-role="assistant"]').last();
 			await expect(
 				turnDone(answer),
@@ -328,7 +328,7 @@ test(
 			{ timeout: 60_000 }
 		);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		expect(
 			(await sent).headers()['x-fault-injected'],
 			'the server did not apply input_screen_unfinished, so the screen finished and this turn tests nothing'
@@ -400,7 +400,7 @@ test(
 			const composer = page.getByLabel('Message AI Potluck');
 			await composer.fill('What colour is the circle in this picture? Answer with one word.');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 			const answer = page.locator('[data-message-role="assistant"]').last();
 			await expect(
 				turnDone(answer),
@@ -497,7 +497,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.fill('Each picture has a circle. Name the colour of the circle in each one.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
 			turnDone(answer),
@@ -645,7 +645,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.fill('What colour is the circle in this picture? Answer with one word.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
 			turnDone(answer),
@@ -714,7 +714,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.fill('What colour is the circle in this picture? Answer with one word.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const thumb = page.locator('[data-message-type="user"] img[alt="shapes.png"]').first();
 		await expect(thumb).toBeVisible({ timeout: 15_000 });
 
@@ -1014,7 +1014,7 @@ test(
 		await page.keyboard.type(question);
 		await page.keyboard.press('Enter');
 
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, {
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, {
 			timeout: 60_000
 		});
 		const answer = page.locator('[data-message-role="assistant"]').last();
@@ -1073,7 +1073,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.fill('What brand is the logo in this picture?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
 			turnDone(answer),
@@ -1171,7 +1171,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const answer = page.locator('[data-message-role="assistant"]').last();
 		await expect(
 			turnDone(answer),

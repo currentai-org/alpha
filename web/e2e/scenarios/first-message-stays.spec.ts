@@ -55,7 +55,7 @@ async function sendAndCheck(page: Page, entry: string, text: string) {
 	});
 
 	await journeyStep(page, 'F2', 2, () =>
-		page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 })
+		page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 })
 	);
 
 	await journeyStep(page, 'F2', 3, async () => {

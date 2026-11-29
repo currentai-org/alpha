@@ -76,7 +76,7 @@ test(
 		// budget here buys determinism without weakening anything. If it ever needs raising AGAIN, that
 		// is a latency finding worth chasing rather than another number to bump.
 		await journeyStep(page, 'F2', 2, async () => {
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			// The dialog handler is new machinery, so assert it actually did its job rather than inferring that
 			// from the click having worked. This also restores the file's timeout-bearing assertion count:
@@ -133,7 +133,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('What is 2+2?');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(turnDone(reply)).toBeVisible({ timeout: 45_000 });
 
@@ -247,7 +247,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name the capital of France.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const verdict = await expectAnAnswerWithWords(page).then(
 			async (message) => ({ passed: true as const, body: (await message.innerText()).trim() }),
@@ -419,7 +419,7 @@ async function underInjury(
 	await composer.click({ timeout: 30_000 });
 	await composer.fill('In three sentences, why is the sky blue?');
 	await composer.press('Enter');
-	await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 	const verdict = await assertions(page).then(
 		() => ({ passed: true as const, error: '' }),
@@ -503,7 +503,7 @@ async function sideRailNamesConversation(
 	await composer.fill(sentText);
 	await composer.press('Enter');
 
-	await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1];
 	if (!conversationId) throw new Error(`could not read a conversation id out of ${page.url()}`);
 
@@ -670,7 +670,7 @@ test(
 				'My team has 12 people and 3 of them work part time at 50 percent. How many full time equivalents is that?'
 			);
 			await composer.press('Enter');
-			await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			const assistantMessage = page.locator('[data-message-role="assistant"]').last();
 			// Retry, not the copy button: a calc block's own copy button shows before the turn ends.
@@ -840,7 +840,7 @@ test.describe('own-message actions on a touch phone', () => {
 			await composer.fill('Name the capital of France in one short sentence.');
 			// On a touch device Enter inserts a newline, as it does for a real phone user.
 			await page.getByRole('button', { name: 'Send message' }).tap();
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			// The actions render only once the turn has finished.
 			await expect(page.getByRole('button', { name: 'Stop generating' })).toBeHidden({
@@ -953,7 +953,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Explain photosynthesis in detail.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(
@@ -997,7 +997,7 @@ test(
 			await composer.click({ timeout: 30_000 });
 			await composer.fill('Name one fruit.');
 			await composer.press('Enter');
-			await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 			// The notice names the model that ran out of time, so match the sentence after it.
 			const timedOut = /took too long to respond\. Please try again\./;
@@ -1147,7 +1147,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one fruit, in one word.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1];
 		if (!conversationId) throw new Error(`could not read a conversation id out of ${page.url()}`);
 
@@ -1217,7 +1217,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one vegetable.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1];
 		if (!conversationId) throw new Error(`could not read a conversation id out of ${page.url()}`);
 
@@ -1642,7 +1642,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill('Name one river.');
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expectTheWaitIsCounted(reply);
@@ -1714,7 +1714,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const notice = page.locator('[data-message-role="assistant"]').last().getByRole('alert');
 		await expect(
@@ -1765,7 +1765,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(
@@ -1820,7 +1820,7 @@ test(
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(question);
 		await composer.press('Enter');
-		await page.waitForURL(/\/(alpha\/)?chat\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(

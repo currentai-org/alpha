@@ -40,7 +40,7 @@ test.describe('the chrome in a French browser', () => {
 			// The retention badge sits in a conversation's header, so it takes one turn to see.
 			await composer.fill('Bonjour');
 			await composer.press('Enter');
-			await page.waitForURL(/\/chat\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 			await expect(
 				page.locator('[data-guest-retention]'),
 				'the guest retention badge stayed English, or never showed'
