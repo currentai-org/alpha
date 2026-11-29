@@ -20,6 +20,9 @@ the inside, which is how `stack.sh` releases and checks it.
 - **Serve the public.** Nothing listens beyond `127.0.0.1:3000`. Before anyone else uses it, put a TLS endpoint in
   front (a load balancer with an ACM certificate, or a proxy on the host) and set `PUBLIC_ORIGIN` to its https origin
   and `ALLOW_INSECURE_COOKIES=false`. This root has not been run with one.
+- **Change the host without downtime.** A changed setup replaces the host, and the old one goes before the new one
+  is up, so nothing serves for several minutes. Fine while nothing serves from it; the public endpoint should bring
+  a swap that starts the new host first.
 - **Search, rerank and a safety screen on the host.** The compose profiles are not here. Point the app at hosted ones
   through `SEARXNG_URL`, `RERANK_*` and `GUARD_SHADOW_URL` or `ZENTROPI_S1_ENDPOINT_URL`. With the self-host edition and
   no screen, turns go unscreened and the boot log says so; the hosted edition refuses them instead.
