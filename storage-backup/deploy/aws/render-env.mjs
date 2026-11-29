@@ -43,6 +43,8 @@ export function render({ secrets, names, optional, deploy }) {
 	Object.assign(env, platformEnv(deploy));
 	const empty = Object.keys(platformEnv(deploy)).filter((k) => !env[k]);
 	if (empty.length) throw new Error(`terraform output deploy lacks a value for ${empty.join(", ")}`);
+	// Set only for a bucket with Object Lock, which refuses a PUT without a checksum.
+	if (deploy.checksum) env.BACKUP_S3_CHECKSUM = deploy.checksum;
 	const multiline = Object.keys(env).filter((k) => /[\r\n]/.test(env[k]));
 	if (multiline.length) throw new Error(`${multiline.sort().join(", ")} span lines, which docker's --env-file cannot carry`);
 	return Object.keys(env)
