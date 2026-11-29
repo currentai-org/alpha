@@ -173,6 +173,11 @@ jobs:
       # A prove_red run must never post to the team's alerts channel.
       - name: alerts stay off the channel under prove_red
         run: .github/scripts/tell-alerts.test.sh
+      # A scheduled watcher posts when its check starts failing and when it recovers, never on every run.
+      - name: watchers post only on a change
+        run: .github/scripts/alert-on-change.test.sh
+      - name: release drift reads each state
+        run: .github/scripts/release-drift.test.sh
       - name: the deploy smoke's image while a release is cut
         run: .github/deploy-compose-image.test.sh
       - name: the README walk runs a continued command as one

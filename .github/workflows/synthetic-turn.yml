@@ -1,0 +1,103 @@
+name: Synthetic turn
+
+# One real chat turn as a signed-out guest, on a schedule, against production and against
+# develop (which every merge to main deploys). It fails when a visitor could not have got an
+# answer: the healthcheck, the model list, a conversation and a streamed answer no safety screen
+# declined (deploy/smoke.sh, the same turn the deploy smoke sends). The probe deletes its conversation
+# on every exit, so it leaves no rows behind.
+#
+# GitHub's scheduler treats a cron as a request and delivers less often under load, so the cadence
+# below is the most these run. The alert posts once when a host starts failing and once
+# when it recovers (.github/scripts/alert-on-change.sh).
+#
+# The watchers environment admits main alone, names the hosts in PRODUCTION_HOST and DEVELOP_HOST, and
+# holds SLACK_ALERT_WEBHOOK. Without the webhook (a fork) the alert step warns and posts nothing.
+
+on:
+  schedule:
+    - cron: "12,42 * * * *" # production
+    - cron: "27 * * * *" # develop
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which host to send the turn to
+        type: choice
+        options: [production, develop]
+        default: production
+
+permissions:
+  contents: read
+  actions: read # alert-on-change.sh reads earlier runs of this workflow
+
+concurrency:
+  group: synthetic-turn-${{ github.event.schedule || inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  production:
+    name: A guest turn on production
+    if: github.event.schedule == '12,42 * * * *' || inputs.target == 'production'
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Complete a turn
+        id: turn
+        shell: bash
+        env:
+          SMOKE_BASE: https://${{ vars.PRODUCTION_HOST }}
+          SMOKE_CHAT_PATH: ""
+          SMOKE_READY_TRIES: "6"
+          SMOKE_DELETE: "1"
+        run: |
+          [ "$SMOKE_BASE" != https:// ] || { echo "SMOKE FAIL: PRODUCTION_HOST is not set in the watchers environment" | tee turn-output.txt; exit 1; }
+          deploy/smoke.sh 2>&1 | tee turn-output.txt
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: A guest turn on production
+          STATE: ${{ steps.turn.outcome == 'success' && 'ok' || 'firing' }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          WHAT=$(grep -m1 '^SMOKE FAIL' turn-output.txt 2>/dev/null | cut -c1-200 || true)
+          WHAT=${WHAT:-a guest could not get an answer on production} .github/scripts/alert-on-change.sh
+
+  develop:
+    name: A guest turn on develop
+    if: github.event.schedule == '27 * * * *' || inputs.target == 'develop'
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Complete a turn
+        id: turn
+        shell: bash
+        env:
+          SMOKE_BASE: https://${{ vars.DEVELOP_HOST }}
+          SMOKE_CHAT_PATH: ""
+          SMOKE_READY_TRIES: "6"
+          SMOKE_DELETE: "1"
+        run: |
+          [ "$SMOKE_BASE" != https:// ] || { echo "SMOKE FAIL: DEVELOP_HOST is not set in the watchers environment" | tee turn-output.txt; exit 1; }
+          deploy/smoke.sh 2>&1 | tee turn-output.txt
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: A guest turn on develop
+          STATE: ${{ steps.turn.outcome == 'success' && 'ok' || 'firing' }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          WHAT=$(grep -m1 '^SMOKE FAIL' turn-output.txt 2>/dev/null | cut -c1-200 || true)
+          WHAT=${WHAT:-a guest could not get an answer on develop} .github/scripts/alert-on-change.sh

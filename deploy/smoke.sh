@@ -11,6 +11,7 @@
 #   SMOKE_SECOND_PROMPT='...' deploy/smoke.sh        # then a follow-up turn in the same conversation, report-only
 #   SMOKE_HEADER='name: value' deploy/smoke.sh       # send one more header on every request (a Vercel bypass)
 #   SMOKE_WEB_SEARCH=always deploy/smoke.sh          # search the web first; the answer must cite a source
+#   SMOKE_DELETE=1 deploy/smoke.sh                   # delete the conversation on every exit, so a scheduled probe leaves no rows
 #
 # Each turn prints how long its first word and its whole answer took, measured from the request.
 #
@@ -54,6 +55,11 @@ cid=$(curl -sf "${hdr[@]}" --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" 
 	|| fail "POST $CHAT/conversation failed"
 [ -n "$cid" ] || fail "no conversationId"
 echo "ok   conversation $cid"
+if [ "${SMOKE_DELETE:-}" = 1 ]; then
+	# Best-effort, and on every exit path: a failed delete is reported and never changes the verdict.
+	trap 'code=$(curl -s "${hdr[@]}" -o /dev/null -w "%{http_code}" --max-time 20 -b "$jar" -H "origin: $BASE" -X DELETE "$BASE$CHAT/conversation/$cid" || true)
+		echo "delete conversation $cid: $code"; rm -rf "$tmp"' EXIT
+fi
 
 # 4. A turn, streamed as newline-delimited JSON, each line stamped with when it arrived. turn PROMPT PARENT
 #    ASSISTANT_ID writes $out and sets answer, err, first_s (first stream token) and total_s, both from the request.

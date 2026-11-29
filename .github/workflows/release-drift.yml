@@ -1,0 +1,60 @@
+name: Release drift
+
+# Does production serve the newest release? A tag deploy (deploy.yml) moves the production host to the
+# release it built, and its smoke can move the domain back. This compares the newest release tag's
+# commit with the commit production reports at /api/version, and fails once they have differed for
+# longer than a deploy takes (.github/scripts/release-drift.sh). It reads only public things, so it
+# needs no token. The watchers environment admits main alone, names the host in PRODUCTION_HOST and
+# holds the alerts webhook.
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # alert-on-change.sh reads earlier runs of this workflow
+
+concurrency:
+  group: release-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: Production serves the newest release
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Compare production's commit with the newest release
+        id: drift
+        shell: bash
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+        run: .github/scripts/release-drift.sh
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: Production serves the newest release
+          OUTCOME: ${{ steps.drift.outcome }}
+          DRIFT_STATE: ${{ steps.drift.outputs.state }}
+          RELEASE: ${{ steps.drift.outputs.release }}
+          RELEASE_SHA: ${{ steps.drift.outputs.release_sha }}
+          SERVED_SHA: ${{ steps.drift.outputs.served_sha }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$DRIFT_STATE" in
+            drifted) WHAT="production serves $SERVED_SHA, but the release $RELEASE is $RELEASE_SHA: re-run the tag deploy for $RELEASE, or read why its smoke moved the domain back" ;;
+            unread) WHAT="the tags or production's /api/version could not be read, so drift would go unseen" ;;
+            *) WHAT="" ;;
+          esac
+          STATE=ok
+          [ "$OUTCOME" = success ] || STATE=firing
+          STATE=$STATE WHAT=$WHAT .github/scripts/alert-on-change.sh
