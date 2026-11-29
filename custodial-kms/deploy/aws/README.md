@@ -1,7 +1,7 @@
 # Custodial KMS keys
 
 One deployment's custodial master key, its alias, the role that deployment's Vercel builds assume with their OIDC
-token, and an alarm on the changes that could strand or open the key. [`docs/guides/custodial-master-keys.md`](../../../docs/guides/custodial-master-keys.md)
+token, and an alarm on the changes that could strand or open the key. `docs/aws-org-standup.md`, step 6,
 explains what the key does and how a move rewraps onto a new one.
 
 One stack per deployment, each in its own workspace. The names follow the stack: alias `aipotluck-custodial-<stack>`,
@@ -43,7 +43,7 @@ gets a new one, such as `prd-<year>-<month>`.
    rewrap caller `ReEncryptFrom`. A key in another account needs both its policy and the caller's to allow the call,
    so the rewrap caller also needs an identity policy granting `kms:ReEncryptFrom` on each old key ARN. The old key
    must be in this stack's `region`: `ReEncrypt` cannot cross regions.
-3. Switch the deployment's secrets, rewrap (custodial-master-keys.md), then empty both lists and apply again.
+3. Switch the deployment's secrets, rewrap (`docs/aws-org-standup.md`, step 6), then empty both lists and apply again.
 
 ## Alarm
 

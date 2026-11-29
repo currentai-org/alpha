@@ -58,7 +58,7 @@ variable "alarm_email" {
 }
 
 variable "rewrap_principal_arns" {
-  description = "Principals that run a rewrap onto this key from a laptop (custodial-master-keys.md). They may ReEncryptTo this key, under the same context condition. Each also needs kms:ReEncryptFrom on every old key in an identity policy of its own when the old key is in another account, and the old key must be in this key's region: ReEncrypt cannot cross regions (custodial-master-keys.md). Empty it when the rewrap finishes."
+  description = "Principals that run a rewrap onto this key from a laptop (docs/aws-org-standup.md, step 6). They may ReEncryptTo this key, under the same context condition. Each also needs kms:ReEncryptFrom on every old key in an identity policy of its own when the old key is in another account, and the old key must be in this key's region: ReEncrypt cannot cross regions (docs/aws-org-standup.md, step 6). Empty it when the rewrap finishes."
   type        = list(string)
   default     = []
 }

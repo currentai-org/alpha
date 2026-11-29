@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 STACK="${STACK:-production}"
-TF="${TF:-terraform}"
+TF="${TF:-tofu}" # the lock file's providers are registry.opentofu.org's
 case "$STACK" in
   production) DEFAULT_CONFIG=prd ;;
   # A full apply in a scratch account before one in the real one. It copies the preview store, which holds only test
