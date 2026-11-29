@@ -167,7 +167,12 @@ preflight() {
 	mkdir -p "$RUN/steps" "$RUN/tmp/plans" "$RUN/plugin-cache" "$RUN/tfdata"
 	chmod 700 "$RUN" "$RUN/tmp"
 	exec > >(tee -a "$RUN/run.log") 2>&1
-	export TMPDIR=$RUN/tmp TF_PLUGIN_CACHE_DIR=$RUN/plugin-cache TF=tofu TF_IN_AUTOMATION=1
+	# Each provider listens on a Unix socket in its temporary directory, and Linux caps a socket path at 107 bytes. A run
+	# folder deep in a home directory passes that, and the provider then fails its handshake ("Unrecognized remote
+	# plugin message"), so the sockets get a short directory of their own.
+	PLUGIN_SOCKETS=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/rehearse.XXXXXX")
+	[ "${#PLUGIN_SOCKETS}" -le 80 ] || refuse "no short directory for the providers' sockets: $PLUGIN_SOCKETS is ${#PLUGIN_SOCKETS} bytes"
+	export TMPDIR=$RUN/tmp TF_PLUGIN_CACHE_DIR=$RUN/plugin-cache TF=tofu TF_IN_AUTOMATION=1 PLUGIN_UNIX_SOCKET_DIR=$PLUGIN_SOCKETS
 	SUMMARY=$RUN/summary.tsv
 	printf 'check\taccount\tresult\tvalue\n' > "$SUMMARY"
 	: > "$RUN/ledger.tsv"
@@ -1336,6 +1341,7 @@ on_exit() {
 		for i in "${ACCOUNTS[@]}"; do check_empty "$i" after; done
 	fi
 	rm -rf "$RUN/tmp" "$RUN/plugin-cache" "$RUN/tfdata"
+	[ -z "${PLUGIN_SOCKETS:-}" ] || rm -rf "${PLUGIN_SOCKETS:?}"
 	echo
 	column -t -s $'\t' "${SUMMARY:-/dev/null}" 2>/dev/null | sed 's/^/   /' | cut -c1-220
 	echo "run folder: $RUN"

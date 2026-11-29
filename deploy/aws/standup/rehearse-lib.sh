@@ -37,27 +37,8 @@ run_logged() {
 	set +e
 	"$@" < /dev/null > "$LOG" 2>&1
 	RC=$?
-	# A provider that never answers its plugin handshake failed before tofu read any state or called AWS: the host
-	# was out of memory, not the packet wrong. Wait for memory and run it once more, and say so in the summary.
-	if [ "$RC" != 0 ] && grep -q 'Unrecognized remote plugin message' "$LOG"; then
-		mv "$LOG" "${LOG%.log}.handshake.log"
-		echo "   exit $RC: the provider plugin did not start; waiting for 3 GB of free memory, then once more"
-		wait_for_memory 3
-		"$@" < /dev/null > "$LOG" 2>&1
-		RC=$?
-		record plugin-retry - NOTE "$(basename "$LOG" .log): the provider did not start the first time; the rerun exited $RC"
-	fi
 	[[ "$errexit" != *e* ]] || set -e
 	echo "   exit $RC"
-}
-
-# wait_for_memory GB: up to 10 minutes for GB of MemAvailable.
-wait_for_memory() {
-	local _
-	for _ in $(seq 1 60); do
-		[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge $(($1 * 1024 * 1024)) ] && return 0
-		sleep 10
-	done
 }
 
 # show_tail: the last lines of LOG, for a failure line in run.log.
