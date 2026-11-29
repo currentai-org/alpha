@@ -1,20 +1,16 @@
 # Contributing
 
-Contributions are welcome as issues and discussion.
+Contributions are welcome as issues, discussion and pull requests.
 
-## How this repository works for now
+## Where Alpha is developed
 
-This repository is a published snapshot. Alpha's code is still developed in a private repository that
-also holds the AI Potluck website, and it arrives here one commit at a time. Moving development here is
-under way. Once this repository becomes the source of truth, code pull requests open here, and this file
-will say how they are reviewed and merged.
-
-Until then, a code pull request can't be merged here. If you have a change in mind, open an issue that
-describes it. The maintainers read every issue and carry worthwhile changes into the next snapshot.
+Here. This repository is the only home of Alpha's code: the maintainers' own changes open as pull
+requests against `main`, the same as yours. For a large change, open an issue first so the approach can be
+agreed before you build it.
 
 ## Branches and releases
 
-When development moves here, the model is trunk-based:
+The model is trunk-based:
 
 - Branch off `main`, keep the branch short-lived, and open a pull request. The merge queue merges it
   once its checks pass. There is no long-lived `develop` or `release` branch. A maintenance branch

@@ -66,8 +66,8 @@ read them for expected behaviour rather than running them on a fresh clone.
 
 ## Branches, releases and deploys
 
-Once development happens in this repository (until then it is a snapshot and `CONTRIBUTING.md` says
-how to take part), the model is this. Follow it when you branch, open a pull request or touch a release.
+Alpha is developed in this repository and nowhere else. Follow this model when you branch, open a pull
+request or touch a release.
 
 - **Trunk on `main`.** Work on a short-lived branch off `main` and open a pull request; the merge queue
   merges it. Do not create or target a long-lived `develop` or `release` branch. A `release/vX.Y`

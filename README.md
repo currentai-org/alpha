@@ -13,10 +13,9 @@ an answer was produced.
 **Hermes** is the open-source agent loop the agent service runs. To read the code, start with
 [How a chat turn flows](#how-a-chat-turn-flows).
 
-Alpha is developed in a private repository that also holds our website, content management system and
-deployment setup. This repository is the chat part of it, exported as a single commit and refreshed as
-the app changes, so other teams can read how a part works or fork it as a starting point. Because it is
-the code we run in production, it is wired to the hosted services we use. Only a model endpoint and
+Alpha is developed here, in the open: this repository is the code we run at alpha.aipotluck.org, and other
+teams can read how a part works or fork it as a starting point. Our website and content management system
+live elsewhere. Because it is the code we run in production, it is wired to the hosted services we use. Only a model endpoint and
 Postgres are needed to boot: [What boot needs](#what-boot-needs) lists the variables the app checks
 at startup, and [Hosted services](#hosted-services) says what each of the others adds and what happens
 without it. The code is MIT, with the files derived from chat-ui under Apache-2.0 (see
@@ -137,7 +136,7 @@ anyway, logs what is missing, and leaves `/chat` degraded (`web/src/hooks.server
 `DATABASE_URL` must be set by that name. `web/src/lib/chat/server/db/client.ts` falls back to
 `POSTGRES_URL` when it connects, but the boot check does not accept `POSTGRES_URL` in its place.
 
-The content management system is not in this snapshot, and no code here fetches from
+The content management system is not in this repository, and no code here fetches from
 `PUBLIC_CMS_PAYLOAD_URL`. `web/sveltekit.config.js` only adds its origin to the content security policy, so
 any URL satisfies the check.
 
@@ -381,7 +380,7 @@ string; pass the file with `--env-file` as above, or export the variables in you
 
 `pnpm dev` is plain `vite dev`, which reads `web/.env.local`.
 
-## What is not in this snapshot
+## What is not in this repository
 
 - The content management system that supplies the marketing pages, and the pages themselves.
 - The private repository's CI workflows (comments that name a workflow file refer to those) and most
@@ -397,11 +396,9 @@ They run against a deployed instance with the hosted services, so they will not 
 
 ## How this repository is maintained
 
-This repository is a published snapshot. Development still happens in a private monorepo, and new
-versions of this code arrive here as snapshots until development moves here. Issues are welcome; code
-pull requests open once this repository becomes the source of truth.
-Releases are already semver tags (`v0.x.y`), each with a signed image; run a tag, not `main`. Once
-this repository is the source of truth, work lands on `main` through short-lived pull request branches. `CONTRIBUTING.md` says how,
+Alpha is developed in this repository. Work lands on `main` through short-lived pull request branches,
+and issues and pull requests are welcome. Releases are semver tags (`v0.x.y`), each with a signed image;
+run a tag, not `main`. `CONTRIBUTING.md` says how,
 `SECURITY.md` how to report a vulnerability, and `AGENTS.md` is a map of the
 code for a coding agent working in a fork. `docs/operating-alpha.md` is the maintainers' runbook for the
 hosted install: rollback, database restore, and what watches it.
