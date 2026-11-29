@@ -301,6 +301,7 @@ type ExtraConfigKeys =
 	// "fallback" (default): live Wikipedia first, the archive when wikipedia.org can't be reached.
 	// "only": the archive always, and no request to wikipedia.org.
 	| "KIWIX_MODE"
+	| "WIKIPEDIA_CHAIN"
 	// true: every web search stays on the machine; only local engines (the Kiwix archive) run.
 	| "SEARCH_LOCAL_ONLY"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.

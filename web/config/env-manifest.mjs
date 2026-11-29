@@ -543,7 +543,10 @@ export const ENV_MANIFEST = {
 		desc: "true keeps every web search on the machine: only local engines (the Kiwix archive at KIWIX_URL) are asked, no public search engine is sent the question, and a pasted link is fetched directly rather than through Firecrawl.",
 	},
 	KIWIX_MODE: {
-		desc: "With KIWIX_URL set: fallback (the default) searches live Wikipedia first and answers from the archive only when wikipedia.org cannot be reached; only always answers from the archive and never asks wikipedia.org.",
+		desc: "The older form of WIKIPEDIA_CHAIN, read only while that is unset: only is kiwix, anything else (fallback, the default) is wikipedia,kiwix.",
+	},
+	WIKIPEDIA_CHAIN: {
+		desc: "With KIWIX_URL set: the comma-separated order Wikipedia search asks kiwix (the archive) and wikipedia (wikipedia.org) in. A step that cannot be reached, times out after 2 s, errors or finds nothing hands the search to the next one, and each hand-off is logged and counted (search_fall_through_total). Unset, KIWIX_MODE decides: wikipedia,kiwix, or kiwix with KIWIX_MODE=only. SEARCH_LOCAL_ONLY=true drops wikipedia from any order.",
 	},
 	KIWIX_PUBLIC_URL: {
 		desc: "Where a person's browser reaches the same kiwix-serve, so a citation opens the archived article. Unset, citations link to KIWIX_URL.",

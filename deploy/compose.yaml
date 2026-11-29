@@ -210,6 +210,14 @@ services:
       RERANK_MAX_DOCS: ${RERANK_MAX_DOCS:-12}
       RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-600}
       RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-8000}
+      # Wikipedia from a kiwix-serve of your own (../selfhost/README.md, "Fully local" has one), in the order
+      # WIKIPEDIA_CHAIN names; SEARCH_LOCAL_ONLY=true asks no public engine at all. Each is empty unless set.
+      KIWIX_URL: ${KIWIX_URL:-}
+      KIWIX_BOOK: ${KIWIX_BOOK:-}
+      KIWIX_PUBLIC_URL: ${KIWIX_PUBLIC_URL:-}
+      KIWIX_MODE: ${KIWIX_MODE:-}
+      WIKIPEDIA_CHAIN: ${WIKIPEDIA_CHAIN:-}
+      SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
       # A safety screen (README.md, "A safety screen"): Shieldstral at GUARD_SHADOW_URL, or Zentropi S1 at
       # ZENTROPI_S1_ENDPOINT_URL keyed by HF_TOKEN. With neither, turns go unscreened and the boot log says
       # SELF-HOST, NO SCREEN.

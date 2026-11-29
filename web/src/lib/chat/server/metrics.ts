@@ -18,6 +18,9 @@ export interface Metrics {
 		timeToFirstToken: Summary<ModelLabel>;
 		latency: Summary<ModelLabel>;
 	};
+	search: {
+		fallThroughTotal: Counter<"piece" | "step" | "reason">;
+	};
 }
 
 export class MetricsServer {
@@ -115,6 +118,14 @@ export class MetricsServer {
 					registers: [registry],
 					maxAgeSeconds: 5 * 60,
 					ageBuckets: 5,
+				}),
+			},
+			search: {
+				fallThroughTotal: new Counter<"piece" | "step" | "reason">({
+					name: "search_fall_through_total",
+					help: "Lookups a chain step handed to the next step, by piece, the step it left and why",
+					labelNames: ["piece", "step", "reason"],
+					registers: [registry],
 				}),
 			},
 		};
