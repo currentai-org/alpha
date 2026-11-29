@@ -1,0 +1,9 @@
+{
+  "name": "mock-oidc",
+  "private": true,
+  "type": "module",
+  "description": "Stand-in OpenID Connect provider for the sign-in e2e spec",
+  "scripts": { "start": "node server.mjs" },
+  "engines": { "node": ">=22.12" },
+  "dependencies": { "oauth2-mock-server": "9.3.0" }
+}
