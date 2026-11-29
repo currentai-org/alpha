@@ -1,0 +1,64 @@
+name: org-aws negative trust
+
+# deploy/aws/standup/rehearse.sh dispatches this; nobody runs it by hand. It checks that the CI roles a stand-up
+# creates (agent-service/deploy/aws/e2b/ci-role/trust.tf) refuse any GitHub token but the deploy workflow's, from that
+# workflow's environment and ref.
+#
+# For the length of the run the rehearsal stores one repository secret, ORG_AWS_NEGATIVE_TRUST:
+#   {"control": ["<role ARN>", ...], "refuse": ["<role ARN>", ...]}
+# refuse lists every CI role. control holds one throwaway role per account that trusts only this workflow, in the
+# rehearsal's environment, on its ref. When the environment job assumes each, the token and the account's OIDC provider are shown
+# to work, so each refusal comes from a trust policy and not from a broken token.
+#
+#   job              token subject                    control   each CI role
+#   in-environment   ...:environment:<environment>    assumes   refused (another workflow)
+#   no-environment   ...:ref:<the run's ref>          refused   refused (no environment)
+#
+# The rehearsal also dispatches it on main. The environment admits only the rehearsal's ref, so there in-environment
+# never starts; no-environment checks the refusals from main. The rehearsal reads every job's conclusion.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The rehearsal's throwaway GitHub environment
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  in-environment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write # the OIDC token each assume presents
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/org-aws-negative-trust.sh
+          sparse-checkout-cone-mode: false
+      - name: the control role assumes, every CI role refuses
+        env:
+          ROLES: ${{ secrets.ORG_AWS_NEGATIVE_TRUST }}
+        run: bash .github/org-aws-negative-trust.sh assume
+
+  no-environment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # the OIDC token each assume presents
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/org-aws-negative-trust.sh
+          sparse-checkout-cone-mode: false
+      - name: every role refuses, the control included
+        env:
+          ROLES: ${{ secrets.ORG_AWS_NEGATIVE_TRUST }}
+        run: bash .github/org-aws-negative-trust.sh refuse
