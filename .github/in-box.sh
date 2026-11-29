@@ -7,7 +7,8 @@
 set -euo pipefail
 unit="box-run-$$"
 # The scope lives while its placeholder does; two hours outlasts any job, and the runner is discarded.
-sudo systemd-run --scope --quiet --slice=box.slice --unit="$unit" sleep 7200 &
+# Its stdio goes to /dev/null: an inherited stdout would hold a caller's pipe (`| tee`) open until it exits.
+sudo systemd-run --scope --quiet --slice=box.slice --unit="$unit" sleep 7200 </dev/null >/dev/null 2>&1 &
 dir="/sys/fs/cgroup/box.slice/$unit.scope"
 for _ in $(seq 1 100); do [ -d "$dir" ] && break; sleep 0.1; done
 [ -d "$dir" ] || { echo "in-box: $dir never appeared" >&2; exit 1; }
