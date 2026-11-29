@@ -39,7 +39,7 @@ resource "aws_iam_role_policy" "ssm_agent" {
   })
 }
 
-# The app's env parameter, its database password and its files bucket, nothing else. The container uses these
+# The app's env parameter, and its database password and files bucket when this stack holds them; nothing else. The container uses these
 # credentials for S3 (the metadata hop limit is 2 so it can reach them), so it can also read the env parameter and
 # the password, both of which it is already given.
 resource "aws_iam_role_policy" "host" {
@@ -47,35 +47,48 @@ resource "aws_iam_role_policy" "host" {
   role = aws_iam_role.host.name
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParameter"]
-        Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.this.account_id}:parameter${local.env_param}"
-      },
-      {
-        Effect    = "Allow"
-        Action    = ["kms:Decrypt"]
-        Resource  = "*"
-        Condition = { StringEquals = { "kms:ViaService" = ["ssm.${var.region}.amazonaws.com", "secretsmanager.${var.region}.amazonaws.com"] } }
-      },
-      {
+    Statement = concat(
+      [
+        {
+          Effect   = "Allow"
+          Action   = ["secretsmanager:GetSecretValue"]
+          Resource = aws_secretsmanager_secret.env.arn
+        },
+        {
+          Effect    = "Allow"
+          Action    = ["kms:Decrypt"]
+          Resource  = "*"
+          Condition = { StringEquals = { "kms:ViaService" = ["secretsmanager.${var.region}.amazonaws.com"] } }
+        },
+      ],
+      local.rds ? [{
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
-        Resource = aws_db_instance.this.master_user_secret[0].secret_arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = aws_s3_bucket.files.arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.files.arn}/*"
-      },
-    ]
+        Resource = aws_db_instance.this[0].master_user_secret[0].secret_arn
+      }] : [],
+      local.s3 ? [
+        {
+          Effect   = "Allow"
+          Action   = ["s3:ListBucket"]
+          Resource = aws_s3_bucket.files[0].arn
+        },
+        {
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Resource = "${aws_s3_bucket.files[0].arn}/*"
+        },
+      ] : [],
+    )
   })
+}
+
+# The app's env. Secrets Manager rather than an SSM parameter because a hosted deployment's whole config is
+# over 8 KB, past SSM's largest tier. This resource is the container only: stack.sh env writes each value as a
+# new version, so no value is in state or in user data.
+resource "aws_secretsmanager_secret" "env" {
+  name                    = "${local.name}/env"
+  description             = "Alpha's env for ${local.name}, written by deploy/aws/stack.sh env"
+  recovery_window_in_days = var.disposable ? 0 : 7
 }
 
 resource "aws_iam_instance_profile" "host" {
@@ -101,12 +114,15 @@ resource "aws_instance" "host" {
     encrypted   = true
   }
 
+  # cloud-init runs user data on first boot only, so a changed setup needs a new host. The host keeps nothing:
+  # its env is in SSM, the database and files are elsewhere, and release re-pulls the image.
+  user_data_replace_on_change = true
   user_data = templatefile("${path.module}/host-setup.sh.tftpl", {
-    region    = var.region
-    env_param = local.env_param
-    db_host   = aws_db_instance.this.address
-    db_secret = aws_db_instance.this.master_user_secret[0].secret_arn
-    bucket    = aws_s3_bucket.files.id
+    region     = var.region
+    env_secret = aws_secretsmanager_secret.env.arn
+    db_host    = local.rds ? aws_db_instance.this[0].address : ""
+    db_secret  = local.rds ? aws_db_instance.this[0].master_user_secret[0].secret_arn : ""
+    bucket     = local.s3 ? aws_s3_bucket.files[0].id : ""
   })
 
   tags = { Name = "${local.name}-host" }

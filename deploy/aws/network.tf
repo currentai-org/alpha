@@ -49,7 +49,7 @@ resource "aws_route_table_association" "host" {
 
 # The database subnets keep the VPC's main route table, which has no route out.
 resource "aws_subnet" "db" {
-  count             = 2
+  count             = local.rds ? 2 : 0
   vpc_id            = aws_vpc.this.id
   cidr_block        = cidrsubnet(var.vpc_cidr, 8, 10 + count.index)
   availability_zone = local.zones[count.index]
@@ -72,15 +72,27 @@ resource "aws_vpc_security_group_egress_rule" "host" {
 }
 
 resource "aws_security_group" "db" {
+  count       = local.rds ? 1 : 0
   name        = "${local.name}-db"
   description = "Postgres: 5432 from the web host only"
   vpc_id      = aws_vpc.this.id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "db_from_host" {
-  security_group_id            = aws_security_group.db.id
+  count                        = local.rds ? 1 : 0
+  security_group_id            = aws_security_group.db[0].id
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
   referenced_security_group_id = aws_security_group.host.id
+}
+
+moved {
+  from = aws_security_group.db
+  to   = aws_security_group.db[0]
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.db_from_host
+  to   = aws_vpc_security_group_ingress_rule.db_from_host[0]
 }

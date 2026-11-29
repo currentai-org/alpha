@@ -43,6 +43,26 @@ variable "db_backup_days" {
   default     = 7
 }
 
+variable "database" {
+  description = "rds: this stack's own RDS Postgres. external: the DATABASE_URL in the app's env (Neon, another Postgres), and no RDS here."
+  type        = string
+  default     = "rds"
+  validation {
+    condition     = contains(["rds", "external"], var.database)
+    error_message = "database is rds or external."
+  }
+}
+
+variable "files" {
+  description = "s3: this stack's own bucket. external: the file backend the app's env names (CUSTODIAL_STORAGE_BACKEND and its keys), and no bucket here."
+  type        = string
+  default     = "s3"
+  validation {
+    condition     = contains(["s3", "external"], var.files)
+    error_message = "files is s3 or external."
+  }
+}
+
 variable "disposable" {
   description = "A rehearsal stack: the database can be deleted with no final snapshot and the bucket with its files. Never true for a stack holding people's data."
   type        = bool

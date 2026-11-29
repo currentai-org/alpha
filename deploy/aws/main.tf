@@ -5,7 +5,7 @@
 terraform {
   required_version = ">= 1.10"
   # State holds no secret: the database password lives in the Secrets Manager secret RDS manages, and the app's
-  # keys in an SSM parameter stack.sh writes. The bucket and region are passed at init (README).
+  # keys in a Secrets Manager secret whose value stack.sh writes, never this state. The bucket and region are passed at init (README).
   backend "s3" {
     key          = "web/terraform.tfstate"
     encrypt      = true
@@ -37,9 +37,10 @@ resource "terraform_data" "stack_matches_workspace" {
 }
 
 locals {
-  name      = var.stack == "web" ? "alpha-web" : "alpha-web-${var.stack}"
-  tags      = { project = "alpha-web", stack = var.stack }
-  env_param = "/${local.name}/env"
+  name = var.stack == "web" ? "alpha-web" : "alpha-web-${var.stack}"
+  tags = { project = "alpha-web", stack = var.stack }
+  rds  = var.database == "rds"
+  s3   = var.files == "s3"
 }
 
 data "aws_caller_identity" "this" {}

@@ -1,13 +1,16 @@
-# People's files (CUSTODIAL_STORAGE_BACKEND=s3). Versioned, so a deleted or overwritten file can be brought back for
+# People's files (CUSTODIAL_STORAGE_BACKEND=s3), with var.files = "s3" (the default). With "external" none of this
+# exists and the app keeps the file backend its env names. Versioned, so a deleted or overwritten file can be brought back for
 # 30 days; private; TLS only. The app reaches it with the host's instance role, so there is no access key to keep.
 
 resource "aws_s3_bucket" "files" {
+  count         = local.s3 ? 1 : 0
   bucket        = "${local.name}-files-${data.aws_caller_identity.this.account_id}"
   force_destroy = var.disposable
 }
 
 resource "aws_s3_bucket_public_access_block" "files" {
-  bucket                  = aws_s3_bucket.files.id
+  count                   = local.s3 ? 1 : 0
+  bucket                  = aws_s3_bucket.files[0].id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -15,14 +18,16 @@ resource "aws_s3_bucket_public_access_block" "files" {
 }
 
 resource "aws_s3_bucket_versioning" "files" {
-  bucket = aws_s3_bucket.files.id
+  count  = local.s3 ? 1 : 0
+  bucket = aws_s3_bucket.files[0].id
   versioning_configuration {
     status = "Enabled"
   }
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "files" {
-  bucket     = aws_s3_bucket.files.id
+  count      = local.s3 ? 1 : 0
+  bucket     = aws_s3_bucket.files[0].id
   depends_on = [aws_s3_bucket_versioning.files]
   rule {
     id     = "expire-old-versions"
@@ -38,7 +43,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "files" {
 }
 
 resource "aws_s3_bucket_policy" "files" {
-  bucket     = aws_s3_bucket.files.id
+  count      = local.s3 ? 1 : 0
+  bucket     = aws_s3_bucket.files[0].id
   depends_on = [aws_s3_bucket_public_access_block.files]
   policy = jsonencode({
     Version = "2012-10-17"
@@ -47,8 +53,33 @@ resource "aws_s3_bucket_policy" "files" {
       Effect    = "Deny"
       Principal = "*"
       Action    = "s3:*"
-      Resource  = [aws_s3_bucket.files.arn, "${aws_s3_bucket.files.arn}/*"]
+      Resource  = [aws_s3_bucket.files[0].arn, "${aws_s3_bucket.files[0].arn}/*"]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
+}
+
+moved {
+  from = aws_s3_bucket.files
+  to   = aws_s3_bucket.files[0]
+}
+
+moved {
+  from = aws_s3_bucket_public_access_block.files
+  to   = aws_s3_bucket_public_access_block.files[0]
+}
+
+moved {
+  from = aws_s3_bucket_versioning.files
+  to   = aws_s3_bucket_versioning.files[0]
+}
+
+moved {
+  from = aws_s3_bucket_lifecycle_configuration.files
+  to   = aws_s3_bucket_lifecycle_configuration.files[0]
+}
+
+moved {
+  from = aws_s3_bucket_policy.files
+  to   = aws_s3_bucket_policy.files[0]
 }

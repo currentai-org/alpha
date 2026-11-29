@@ -15,7 +15,7 @@ install -d -m 0700 /var/lib/alpha-web
 # The app verifies the database's certificate against RDS's bundle for this region (sslmode=verify-full).
 curl -fsS --retry 5 -o /var/lib/alpha-web/rds-ca.pem https://truststore.pki.rds.amazonaws.com/${region}/${region}-bundle.pem
 
-# Reads the app's env from SSM and the database password from Secrets Manager, both into root-only files on the
+# Reads the app's env from Secrets Manager and, with this stack's own database, its password from Secrets Manager, into root-only files on the
 # encrypted root volume, then runs the container in the foreground for systemd. The image is the env's ALPHA_IMAGE,
 # a digest stack.sh resolved from the release tag.
 cat > /usr/local/sbin/alpha-web-run <<'RUN'
@@ -23,11 +23,12 @@ cat > /usr/local/sbin/alpha-web-run <<'RUN'
 set -euo pipefail
 cd /var/lib/alpha-web
 umask 077
-aws ssm get-parameter --region ${region} --with-decryption --name '${env_param}' \
-  --query Parameter.Value --output text > app.env.tmp
+aws secretsmanager get-secret-value --region ${region} --secret-id '${env_secret}' \
+  --query SecretString --output text > app.env.tmp
 mv app.env.tmp app.env
 image=$(sed -n 's/^ALPHA_IMAGE=//p' app.env)
-[ -n "$image" ] || { echo "ALPHA_IMAGE is not in ${env_param}" >&2; exit 1; }
+[ -n "$image" ] || { echo "ALPHA_IMAGE is not in the env secret" >&2; exit 1; }
+%{ if db_host != "" ~}
 pw=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${db_secret}' \
   --query SecretString --output text | jq -r .password)
 url=$(PW="$pw" python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["PW"], safe=""))')
@@ -35,11 +36,20 @@ cat > db.env.tmp <<ENV
 DATABASE_URL=postgres://alpha:$url@${db_host}:5432/alpha?sslmode=verify-full
 ENV
 mv db.env.tmp db.env
+%{ else ~}
+# database = "external": the DATABASE_URL in the app's env stands.
+: > db.env
+%{ endif ~}
+# The self-host edition unless the env names one: the hosted site's config sets ALPHA_EDITION=hosted, which fails
+# closed on every turn without its safety screens. A later env file wins, so the app's env overrides this default.
+echo ALPHA_EDITION=selfhost > defaults.env
 docker rm -f alpha-web >/dev/null 2>&1 || true
 # Fixed by this stack, after the env files so nothing in them can move the files or the database elsewhere.
-exec docker run --name alpha-web --env-file app.env --env-file db.env \
-  -e ALPHA_EDITION=selfhost -e PG_POOL_MAX=10 \
+exec docker run --name alpha-web --env-file defaults.env --env-file app.env --env-file db.env \
+  -e PG_POOL_MAX=10 \
+%{ if bucket != "" ~}
   -e CUSTODIAL_STORAGE_BACKEND=s3 -e CUSTODIAL_S3_BUCKET=${bucket} -e CUSTODIAL_S3_REGION=${region} \
+%{ endif ~}
   -e AWS_REGION=${region} -e NODE_EXTRA_CA_CERTS=/certs/rds-ca.pem \
   -v /var/lib/alpha-web/rds-ca.pem:/certs/rds-ca.pem:ro \
   -p 127.0.0.1:3000:3000 --stop-timeout 30 "$image"
@@ -71,9 +81,9 @@ systemctl enable alpha-web.service
 cat > /usr/local/sbin/alpha-web-release <<'REL'
 #!/bin/bash
 set -euo pipefail
-image=$(aws ssm get-parameter --region ${region} --with-decryption --name '${env_param}' \
-  --query Parameter.Value --output text | sed -n 's/^ALPHA_IMAGE=//p')
-[ -n "$image" ] || { echo "ALPHA_IMAGE is not in ${env_param}" >&2; exit 1; }
+image=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${env_secret}' \
+  --query SecretString --output text | sed -n 's/^ALPHA_IMAGE=//p')
+[ -n "$image" ] || { echo "ALPHA_IMAGE is not in the env secret" >&2; exit 1; }
 docker pull -q "$image"
 touch /var/lib/alpha-web/released
 systemctl restart alpha-web.service

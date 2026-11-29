@@ -3,16 +3,23 @@
 #
 #   AWS_PROFILE=<admin> STATE_BUCKET=<bucket> [STACK=web] deploy/aws/stack.sh <command>
 #
-#   apply [tofu args]  the root. Expected first run: "Apply complete! Resources: 24 added". A re-run: "No changes."
-#   env                the app's env into its SSM parameter, from Doppler (DOPPLER_PROJECT, DOPPLER_CONFIG) or from
-#                      ENV_FILE, taking the keys web.keys lists. Adds ALPHA_IMAGE: the digest of the release tag
-#                      ../compose.yaml pins, or of ALPHA_IMAGE when set. Prints key names only.
+#   apply [tofu args]  the root. -var database=external and -var files=external keep the database and files where
+#                      the app's config already has them (Neon and Hugging Face buckets for the hosted site), and
+#                      create no RDS or bucket. Expected first run with both of this stack's own: "Apply complete!
+#                      Resources: 25 added". A re-run: "No changes."
+#   env                the app's env into its Secrets Manager secret, from Doppler (DOPPLER_PROJECT, DOPPLER_CONFIG), from
+#                      ENV_FILE, or both (ENV_FILE's values win). It takes the keys web.keys lists, or with KEYS=all
+#                      every key but the ones this host owns (the database, the file store, Vercel's, Doppler's, AWS's):
+#                      KEYS=all is how a hosted deployment's whole config moves here unchanged.
+#                      Never point KEYS=all at a production config from a rehearsal or CI: only the
+#                      production stack's own apply reads it. Adds ALPHA_IMAGE: the
+#                      digest of the release tag ../compose.yaml pins, or of ALPHA_IMAGE when set. Prints names only.
 #   release            pulls that image on the host, restarts the container, waits for /healthcheck.
 #   smoke              ../smoke.sh on the host: a guest chat turn through the configured model.
 #   restore-check      the round trip: snapshots the database, restores it to a new instance, compares the
 #                      conversation count, deletes both; and deletes a probe file from the bucket and brings it
 #                      back from its previous version.
-#   destroy [tofu args] the root, then the env parameter, which no state holds.
+#   destroy [tofu args] the root, the env secret with it.
 set -euo pipefail
 
 : "${STATE_BUCKET:?set STATE_BUCKET}"
@@ -89,25 +96,44 @@ env)
 	init
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
-	if [ -n "${ENV_FILE:-}" ]; then
-		python3 -c 'import json,sys
-d={}
-for l in open(sys.argv[1]):
-    l=l.strip()
-    if l and not l.startswith("#") and "=" in l:
-        k,v=l.split("=",1); d[k]=v
-print(json.dumps(d))' "$ENV_FILE" >"$tmp/all.json"
-	else
-		: "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or ENV_FILE}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"
-		doppler secrets download --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" --no-file --format json >"$tmp/all.json"
+	echo '{}' >"$tmp/doppler.json"
+	if [ -n "${DOPPLER_PROJECT:-}" ]; then
+		: "${DOPPLER_CONFIG:?set DOPPLER_CONFIG with DOPPLER_PROJECT}"
+		doppler secrets download --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" --no-file --format json >"$tmp/doppler.json"
+	elif [ -z "${ENV_FILE:-}" ]; then
+		echo "set DOPPLER_PROJECT and DOPPLER_CONFIG, or ENV_FILE, or both" >&2
+		exit 2
 	fi
+	python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+if len(sys.argv) > 2:
+    for l in open(sys.argv[2]):
+        l=l.strip()
+        if l and not l.startswith("#") and "=" in l:
+            k,v=l.split("=",1); d[k]=v
+print(json.dumps(d))' "$tmp/doppler.json" ${ENV_FILE:+"$ENV_FILE"} >"$tmp/all.json"
 	pin=$(sed -n 's/.*image: \${ALPHA_IMAGE:-\([^}]*\)}.*/\1/p' ../compose.yaml)
 	image=$(digest_of "${ALPHA_IMAGE:-$pin}")
 	case "$image" in *@sha256:?*) ;; *) echo "could not resolve ${ALPHA_IMAGE:-$pin} to a digest" >&2; exit 1 ;; esac
-	IMAGE="$image" python3 - web.keys "$tmp/all.json" >"$tmp/env" <<'PY'
-import json, os, sys
+	IMAGE="$image" KEYS="${KEYS:-}" DB_MODE="$(out database)" FILES_MODE="$(out files)" python3 - web.keys "$tmp/all.json" >"$tmp/env" <<'PY'
+import json, os, re, sys
 keys = [l.strip() for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")]
 have = json.load(open(sys.argv[2]))
+if os.environ["KEYS"] == "all":
+    # What this host sets itself (host-setup.sh.tftpl) or what only means something on another platform.
+    # With database or files "external", the config's own database URL or file backend stands.
+    parts = [r"PG_POOL_MAX|CUSTODIAL_KMS_ROLE_ARN|DOPPLER_.*|VERCEL.*|AWS_.*|ALPHA_IMAGE|ORIGIN"]
+    if os.environ["DB_MODE"] == "rds":
+        parts.append(r"DATABASE_URL|POSTGRES_.*")
+    if os.environ["FILES_MODE"] == "s3":
+        parts.append(r"CUSTODIAL_STORAGE_BACKEND|CUSTODIAL_S3_.*|CUSTODIAL_LOCAL_DIR")
+    owned = re.compile("^(" + "|".join(parts) + ")$")
+    dropped = sorted(k for k in have if owned.match(k))
+    print("dropped (this host owns them): " + " ".join(dropped), file=sys.stderr)
+    required = [k for k in keys if not k.endswith("?")]
+    keys = required + sorted(k + "?" for k in have if not owned.match(k) and k not in required)
+if os.environ["DB_MODE"] == "external":
+    keys.append("DATABASE_URL")
 missing = [k for k in keys if not k.endswith("?") and not have.get(k)]
 if missing:
     sys.exit("missing: " + " ".join(missing))
@@ -123,9 +149,9 @@ lines.append("ORIGIN=" + have["PUBLIC_ORIGIN"])
 lines.append("ALPHA_IMAGE=" + os.environ["IMAGE"])
 print("\n".join(lines))
 PY
-	aws ssm put-parameter --region "$REGION" --name "$(out env_param)" --type SecureString --overwrite \
-		--value "file://$tmp/env" >/dev/null
-	echo "wrote $(out env_param): $(cut -d= -f1 "$tmp/env" | tr '\n' ' ')"
+	aws secretsmanager put-secret-value --region "$REGION" --secret-id "$(out env_secret)" \
+		--secret-string "file://$tmp/env" >/dev/null
+	echo "wrote $(out env_secret): $(cut -d= -f1 "$tmp/env" | tr '\n' ' ')"
 	echo "image $image"
 	;;
 
@@ -143,6 +169,9 @@ smoke)
 
 restore-check)
 	init
+	if [ "$(out database)" = external ]; then
+		echo "database is external: its own provider's backups apply (Neon: branch restore), not this stack's"
+	else
 	db=$(out db_instance)
 	snap="$db-check-$(date -u +%Y%m%d%H%M%S)"
 	copy="$db-restore-check"
@@ -173,6 +202,11 @@ docker run --rm -e PGPASSWORD="$pw" -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/c
 	echo "deleted $copy and $snap"
 	[ -n "$before" ] && [ "$before" = "$after" ] || { echo "database round trip FAILED: $before live, $after restored" >&2; exit 1; }
 	echo "database round trip ok: $after conversations"
+	fi
+	if [ "$(out files)" = external ]; then
+		echo "files are external: the backend's own versioning applies, not this stack's"
+		exit 0
+	fi
 
 	# The files: the app's container writes a probe and deletes it with its own credentials, which hold no version
 	# rights; then this script, as the operator, brings it back from the bucket's previous version and removes every
@@ -205,8 +239,6 @@ JS
 destroy)
 	init
 	tofu destroy -input=false -var stack="$STACK" "$@"
-	param=/$([ "$STACK" = web ] && echo alpha-web || echo "alpha-web-$STACK")/env
-	aws ssm delete-parameter --region "$REGION" --name "$param" 2>/dev/null && echo "deleted $param" || echo "no $param"
 	;;
 
 *)
