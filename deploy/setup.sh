@@ -258,6 +258,9 @@ case "$base_url" in http://* | https://*) ;; *) say "the base URL must start wit
 if [ "$(choice chat)" = local ]; then
 	key="" profiles+=(local)
 	add "LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct"
+	# A CPU model's first token can take longer than the 45 s a hosted one gets (compose.yaml says why).
+	add "GENERATION_TIMEOUT_MS=150000"
+	add "SILENCE_TIMEOUT_MS=150000"
 else
 	key=${ALPHA_API_KEY-}
 	if [ -z "${ALPHA_API_KEY+set}" ]; then ask key "API key for $base_url (input hidden; empty for a keyless server): " secret; fi

@@ -223,6 +223,11 @@ services:
       MODEL_ALLOWLIST: ${MODEL_ALLOWLIST:-*}
       # The local profile's model id, so it gets the short CPU prompt. Empty when the model is hosted.
       LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-}
+      # How long a turn may wait for the model, and for its first token (45 s each when empty). A CPU model
+      # reads the prompt for tens of seconds first, so setup.sh writes 150000 for the local model, under the
+      # app's own 155 s ceiling, as ../selfhost/compose.yaml does.
+      GENERATION_TIMEOUT_MS: ${GENERATION_TIMEOUT_MS:-}
+      SILENCE_TIMEOUT_MS: ${SILENCE_TIMEOUT_MS:-}
       # Messages a minute per session (20 when empty) and the per-address ceiling as a multiple of it
       # (200 when empty). ../selfhost/README.md, "Configuration", says when to lower the multiplier.
       RATE_LIMIT: ${RATE_LIMIT:-}
