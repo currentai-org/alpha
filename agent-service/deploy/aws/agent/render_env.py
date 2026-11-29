@@ -20,6 +20,7 @@ with a newline is refused rather than cut. Values are never printed anywhere els
 """
 import argparse
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -59,6 +60,11 @@ def read_keys(path: Path) -> tuple[list[str], set[str]]:
     return names, optional
 
 
+def is_placeholder(value: str) -> bool:
+    """A toml placeholder, bare (REPLACE-with-...) or as a URL's host (https://REPLACE-with-.../v1)."""
+    return value.startswith("REPLACE") or re.match(r"^[a-z][a-z0-9+.-]*://REPLACE", value) is not None
+
+
 def stack_keys(role: str, stack: str) -> tuple[list[str], set[str]]:
     """<role>.keys, then <role>.<stack>.keys when that stack has one."""
     names, optional = read_keys(HERE / f"{role}.keys")
@@ -77,7 +83,7 @@ def render(role: str, toml_env: dict, secrets: dict, keys: list[str], optional: 
     env = {k: str(v) for k, v in toml_env.items()}
     env.update({k: str(secrets[k]) for k in keys if k in secrets})
     env.update(platform_env(role, deploy))
-    placeholders = sorted(k for k, v in env.items() if v.startswith("REPLACE"))
+    placeholders = sorted(k for k, v in env.items() if is_placeholder(v))
     if placeholders:
         raise SystemExit(f"{', '.join(placeholders)} still hold the toml's REPLACE placeholder: add them to {role}.keys and Doppler")
     # Production gates a first-time caller's writes and code (app.py, ACP_PERMISSION_POLICY); the service's own
