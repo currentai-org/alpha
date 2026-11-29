@@ -3,7 +3,7 @@
 # is a stack of that name. The account comes from AWS_PROFILE and the region from var.region.
 
 terraform {
-  required_version = ">= 1.10"
+  required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
   # State holds no secret: the database password lives in the Secrets Manager secret RDS manages, and the app's
   # keys in a Secrets Manager secret whose value stack.sh writes, never this state. The bucket and region are passed at init (README).
   backend "s3" {
@@ -38,7 +38,7 @@ resource "terraform_data" "stack_matches_workspace" {
 
 locals {
   name = var.stack == "web" ? "alpha-web" : "alpha-web-${var.stack}"
-  tags = { project = "alpha-web", stack = var.stack }
+  tags = merge(var.extra_tags, { project = "alpha-web", stack = var.stack })
   rds  = var.database == "rds"
   s3   = var.files == "s3"
 }

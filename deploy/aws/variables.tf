@@ -74,3 +74,21 @@ variable "ami" {
   type        = string
   default     = ""
 }
+
+variable "extra_tags" {
+  description = "Tags an organization's tag policy requires (owner, cost centre), added to every resource. project and stack are fixed: IAM conditions match them."
+  type        = map(string)
+  default     = {}
+}
+
+variable "permissions_boundary_arn" {
+  description = "A permissions boundary the organization requires on every role, or null."
+  type        = string
+  default     = null
+}
+
+variable "iam_path" {
+  description = "The path the roles are created under."
+  type        = string
+  default     = "/"
+}

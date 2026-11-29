@@ -17,12 +17,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 STACK="${STACK:-develop}"
-TF="${TF:-terraform}"
-# Without AGENT_DEPLOY_REF, a stack deploys its branch tip: develop for a test stack, main for production. A deploy of
-# a release names its tag in AGENT_DEPLOY_REF.
+TF="${TF:-tofu}" # the lock file's providers are registry.opentofu.org's
+# Without AGENT_DEPLOY_REF, a stack deploys main's tip. A deploy of a release names its tag in AGENT_DEPLOY_REF.
 case "$STACK" in
-  develop) BRANCH=develop ;;
-  production) BRANCH=main ;;
+  develop | production) BRANCH=main ;;
   *) echo "STACK is develop or production" >&2; exit 2 ;;
 esac
 DOPPLER_CONFIG="${DOPPLER_CONFIG:-}"   # the Doppler config holding this stack's keys; required to deploy
@@ -151,10 +149,41 @@ echo "deploying $SHA to stack $STACK in $REGION (account $(aws sts get-caller-id
 build_source_archive "$SHA" "$work/src.tar.gz" || exit 1
 aws s3 cp --region "$REGION" --quiet "$work/src.tar.gz" "s3://$(out bucket)/src/$SHA.tar.gz"
 
+# The E2B team key comes from the parameter the E2B root writes (../e2b/main.tf), so nobody carries it through a
+# shell or a secrets store. A stack built before that parameter existed keeps the key in Doppler: ParameterNotFound
+# falls back to it, as does agent state applied before the deploy output named the parameter. Any other failure stops
+# the deploy.
+e2b_key_param=$(out e2b_team_key_param 2>/dev/null || true)
+if [ -z "$e2b_key_param" ]; then
+  echo "E2B team key from Doppler (this stack's state names no parameter; re-apply the agent root to name it)"
+elif aws ssm get-parameter --region "$REGION" --name "$e2b_key_param" --with-decryption \
+    --query Parameter.Value --output text > "$work/e2b.key" 2> "$work/e2b.err"; then
+  echo "E2B team key from $e2b_key_param"
+elif grep -q ParameterNotFound "$work/e2b.err"; then
+  rm -f "$work/e2b.key"
+  echo "E2B team key from Doppler ($e2b_key_param does not exist)"
+elif grep -q AccessDenied "$work/e2b.err"; then
+  # A deploy role built before the parameter existed may not read it. Doppler's copy is the fallback; a stack with
+  # none there fails the render below, so a new account cannot hide a missing grant this way.
+  rm -f "$work/e2b.key"
+  echo "WARNING: this role may not read $e2b_key_param; E2B team key from Doppler. Re-apply ci-role to grant it." >&2
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::The deploy role may not read $e2b_key_param; the E2B team key came from Doppler."
+else
+  cat "$work/e2b.err" >&2
+  exit 1
+fi
+with_e2b_key() {  # stdin: Doppler's JSON; stdout: the same, with E2B_API_KEY from the parameter when it was read
+  python3 -c 'import json, os, sys
+env = json.load(sys.stdin)
+if os.path.exists(sys.argv[1]):
+    env["E2B_API_KEY"] = open(sys.argv[1]).read().rstrip("\n")
+json.dump(env, sys.stdout)' "$work/e2b.key"
+}
+
 # Env first: each host reads it when the new release first starts and keeps it with that release, so a rollback to
 # the previous release runs with that release's own env. Advanced tier: the agent's env passes the standard 4 KB.
 for role in gateway agent; do
-  doppler secrets download --project agent-service --config "$DOPPLER_CONFIG" --no-file --format json |
+  doppler secrets download --project agent-service --config "$DOPPLER_CONFIG" --no-file --format json | with_e2b_key |
     python3 render_env.py --role "$role" --deploy "$work/deploy.json" > "$work/$role.env"
   [ "$(wc -c < "$work/$role.env")" -lt 8192 ] || { echo "$role env is over 8 KB, the parameter limit" >&2; exit 1; }
   aws ssm put-parameter --region "$REGION" --name "$(out env_param "$role")" --type SecureString --tier Advanced \
@@ -162,6 +191,7 @@ for role in gateway agent; do
   rm -f "$work/$role.env"
   echo "== $role env written ($(out env_param "$role"))"
 done
+rm -f "$work/e2b.key"
 
 # From here on a host may change. In Actions, say so as a step output, so a failure alert can tell a deploy that
 # stopped before any host (Doppler, state, credentials) from one that released.

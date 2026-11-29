@@ -1,0 +1,123 @@
+# E2B Embed, the agent sandbox host
+
+One VM running the whole E2B runtime ([e2b-dev/infra `embed/`](https://github.com/e2b-dev/infra/tree/main/embed),
+Apache-2.0, pinned by commit in `main.tf`), plus a DNS firewall, egress logs and a snapshot clean-up timer.
+`api/sandbox_e2b.py` drives it as the agent's sandbox backend (`AGENT_SANDBOX_BACKEND=e2b`, the code default).
+Stand it up with [`docs/aws-org-standup.md`](../../../../docs/aws-org-standup.md), step 2.
+
+## No port faces the internet
+
+Embed answers plain HTTP, and the team key, people's code and their files all travel over it.
+
+- **The agent reaches the host over a VPC peering.** The agent root (`../agent/network.tf`) peers its VPC with this
+  one and adds the only rules that admit anything to 3000 (API) and 3002 (sandboxes): from the agent instance's
+  security group, nothing else.
+- **The module's one client CIDR is `192.0.2.1/32`**, a documentation address (RFC 5737) no packet comes from. The
+  module requires one.
+- **The sandbox firewall** (`host-config.sh`, applied by the `<stack name>-host-config` SSM association) blocks
+  sandboxes from the instance metadata service (`POTLUCK_IMDS`) and from private, loopback and link-local ranges
+  (`POTLUCK_GUEST`). The same script gives the host a persistent journal capped at 1 GB and sets `OOMScoreAdjust=-900`
+  on journald and the SSM agent, so a host short of memory stays reachable. A host whose association has not reached
+  **Success** has no firewall and must not serve.
+- **Shell access is Session Manager** (`tofu output session_command`). No SSH port is open.
+
+## The team key
+
+Embed mints the team key on first boot. The apply writes it to the SSM SecureString `/<stack name>/team-api-key`, and
+`../agent/deploy.sh` reads it from there into the agent's env, so the key never passes through a shell or a secrets
+store. `tofu output team_key_parameter` names the parameter; this root never prints the key.
+
+The state holds the key and Embed's admin token. It is encrypted by OpenTofu with the KMS key `state_kms_key`
+(default `alias/tofu-state`, made by `deploy/aws/standup/step0-state.sh`) on top of the bucket's own encryption, and
+the bucket policy lets only the admin roles read `e2b/*`. Saved plans are encrypted the same way.
+
+## Apply
+
+OpenTofu 1.13 only; the lock file's providers are OpenTofu's. `deploy/aws/standup/step2-e2b-host.sh` runs the apply,
+waits for the host-config association, and prints the instance id and the team key's parameter. By hand:
+
+    tofu init -backend-config=bucket=<state-bucket> -backend-config=region=<region>
+    tofu plan -out=<private dir>/e2b.tfplan
+    tofu apply <private dir>/e2b.tfplan
+
+Inputs: `stack` (default `develop`), `region` (`eu-central-1`; the agent pair must be in the same region),
+`instance_type` (`m8i.xlarge`), `hugepages` (5120, ten running 1024 MiB sandboxes), `root_volume_size_gb` (600),
+`ami` (empty boots Ubuntu), `team_key_from_stack` (empty mints a key), `extra_tags` (added to every resource; the
+`project`, `backend` and `stack` tags are fixed because IAM conditions match them), `state_kms_key`.
+
+Then build the sandbox template on the host (`../../e2b-template/build-on-host.sh <instance id> <profile>`) and run
+the contract suite (below).
+
+## Production
+
+`production.tfvars` sets `stack = "production"`, an `m8i.4xlarge` with 28672 hugepages (56 running sandboxes) and a
+400 GB disk. Every name gets the suffix `-production`. Each stack has its own workspace: `default` holds develop,
+`production` holds production. An apply whose `stack` does not match the workspace stops at a precondition.
+
+    tofu workspace select -or-create production
+    tofu plan -out=<private dir>/e2b.tfplan -var-file=production.tfvars
+
+## Baking a host image
+
+A replacement host starts from a fresh disk, where Embed rebuilds only its own `base` template, so `hermes` is missing
+until someone runs the build. Bake each environment's host once the template is built and the contract suite passes,
+and before it serves anyone:
+
+    aws ec2 create-image --instance-id <id> --name alpha-e2b-<environment>-hermes-<date>
+
+The image holds that environment's team key and admin token (in `/opt/e2b/.env` and Embed's Postgres), and a paused
+sandbox's snapshot lives on the same disk. Image only a host with no running or paused sandboxes
+(`GET /v2/sandboxes?state=paused` on the host returns `[]`), never one that has served visitors. Keep the image
+private to its account: a host booted from it in another environment would hold this one's key. Embed's first boot keeps an `.env` it
+finds, so a host booted from the image keeps the image's key; `team_key_from_stack` (below) makes the state agree.
+
+## Cutting over to a new machine
+
+Change a live environment's host by standing up a new one beside it, never by applying in place: an in-place apply
+can replace the egress log or DNS firewall under a serving host. A cutover stack is the environment's name with the
+next unused number (`production-2`), in a workspace of that name. `step2-e2b-host.sh` applies only `develop` and
+`production`, so run the cutover by hand:
+
+    tofu workspace select -or-create production-2
+    tofu plan -out=<private dir>/e2b.tfplan -var-file=production.tfvars -var stack=production-2 \
+      -var ami=<the environment's baked image> -var team_key_from_stack=<the live stack's name>
+    tofu apply <private dir>/e2b.tfplan
+
+`team_key_from_stack` names the stack that is live now (`alpha-e2b-production`, or a numbered one after an
+earlier cutover); the new stack reads its team key from that stack's parameter and writes it to its own. Then:
+
+1. Check the new host: the `<new stack name>-host-config` association shows **Success**, `hermes` is listed, the
+   contract suite passes.
+2. Re-apply the agent root with `-var e2b_name=<new stack name>` (`step3-agent-pair.sh apply -var e2b_name=...`; a
+   later `-var` wins) and run its `deploy.sh`. That moves the peering, the agent's E2B URLs and the team key's
+   parameter.
+3. Set the environment's `E2B_HOST_GROUP_*` variable to the new stack's name.
+4. Keep the old stack for about an hour. Going back in that window is step 2 with the old name. Then
+   `tofu destroy` it in its own workspace; its VPC cannot be deleted while the agent still peers with it.
+
+A host with no baked image (`ami` empty) mints a new key and needs `build-on-host.sh` before step 2.
+
+## Template builds from CI
+
+`.github/workflows/agent-service-deploy.yml` rebuilds the template when run with `build_template`, assuming a role
+from `ci-role/`: `alpha-e2b-ci-develop` for the develop host and `alpha-e2b-ci-production` for production's.
+`ci-role/` has its own state in the same bucket, so a cutover's `tofu destroy` never takes the roles, and it finds
+hosts by tag, so a new host needs no change there. `deploy/aws/standup/step1-ci-roles.sh` applies it.
+
+## Changing the hugepage count
+
+Every running sandbox reserves its whole guest memory from the host's hugepage pool, so `hugepages` divided by the
+template's `memoryMB` is how many conversations can run code at once; a paused sandbox gives its pages back. The apply
+writes the count into the host's `.env` at first boot only. On a live host, over SSM, set `HUGEPAGES=` in
+`/opt/e2b/.env` and run `docker compose up -d --wait` in `/opt/e2b`: `host-setup` re-applies the sysctl and the
+orchestrator needs no restart. A new template size takes a rebuild (`../../e2b-template/build-on-host.sh`).
+
+## Run the contract suite
+
+On the host itself, over SSM, so the team key never leaves it:
+
+    ../../e2b-template/run-contract-on-host.sh <instance id> <profile>
+
+It exits with pytest's code, or 3 when the host's SSM agent is offline and the suite never ran.
+
+`tofu destroy` in the stack's workspace removes the stack.

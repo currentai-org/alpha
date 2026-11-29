@@ -59,7 +59,7 @@ writes it to one SecureString parameter per role, which only that role's instanc
    exists, from the Doppler project `agent-service` and the config named by `DOPPLER_CONFIG` (required; there is
    no default). `agent.production.keys` carries production's staged permission policy, trust thresholds and slot
    capacity, and the render refuses a production agent env whose policy is `allow` or missing;
-3. this stack's addresses from `terraform output deploy`: the gateway's private URL, the E2B URLs, the public
+3. this stack's addresses from `tofu output deploy`: the gateway's private URL, the E2B URLs, the public
    gateway URL, and `GATEWAY_PRIVATE_HOST=0.0.0.0` (the gateway's private port binds `::` by default, which is
    IPv6-only, and this VPC is IPv4).
 
@@ -68,8 +68,8 @@ of its current and previous release in a root-only directory on its encrypted vo
 previous release with its own env.
 
 **Before the first deploy**, the Doppler config needs every key the two `.keys` files name: the provider tokens
-for the gateway, and for the agent `E2B_API_KEY` (`terraform output -raw e2b_api_key` in `../e2b`), `E2B_TEMPLATE`
-and the rest. Copy each value into the Doppler config, not into a file.
+for the gateway, and for the agent `E2B_TEMPLATE` and the rest. The agent's `E2B_API_KEY` comes from the E2B
+stack's SSM parameter (`tofu output team_key_parameter` in `../e2b`), which `deploy.sh` reads itself. Copy each value into the Doppler config, not into a file.
 
 ## Stand up
 
@@ -79,16 +79,16 @@ adds one route and two security-group rules to the E2B side.
     cd agent-service/deploy/aws/agent
     export AWS_PROFILE=<account admin profile>
     # once per account: the versioned, KMS-encrypted, public-blocked state bucket ../e2b uses works here too
-    terraform init -backend-config=bucket=<state bucket> -backend-config=region=<region>
+    tofu init -backend-config=bucket=<state bucket> -backend-config=region=<region>
     VARS="-var e2b_name=<E2B stack name> -var agent_hostname=<agent name> -var gateway_hostname=<gateway name>"
 
     # 1. The certificate alone, then its validation records.
-    terraform apply $VARS -target=aws_acm_certificate.this
-    terraform output certificate_validation_records   # add each as a CNAME in the names' DNS zone
+    tofu apply $VARS -target=aws_acm_certificate.this
+    tofu output certificate_validation_records   # add each as a CNAME in the names' DNS zone
 
     # 2. Everything else. The apply waits (up to 30 min) for the certificate to validate.
-    terraform apply $VARS
-    terraform output alb_dns_name                       # CNAME both names to this
+    tofu apply $VARS
+    tofu output alb_dns_name                       # CNAME both names to this
 
     # 3. The release: source, env, gateway, then agent.
     export DOPPLER_CONFIG=<config holding this stack's keys>
@@ -96,15 +96,14 @@ adds one route and two security-group rules to the E2B side.
     ./deploy.sh
 
 `deploy.sh` refuses unless `agent-service/` is clean and matches the commit it deploys: `AGENT_DEPLOY_REF` (a
-branch, a tag or a commit) when set, otherwise the stack's branch (`STACK=develop` deploys `origin/develop`,
-`STACK=production` deploys `origin/main`). It uploads that commit's `agent-service/` tree, writes both env
+branch, a tag or a commit) when set, otherwise `origin/main` for either stack. It uploads that commit's `agent-service/` tree, writes both env
 parameters, then runs `potluck-release` on each host over SSM. The host builds the image, restarts the container
 and waits for its own `/healthz` (the agent's must name the new commit); when that fails it switches back to the
 previous release and the deploy stops. Last, the script checks that the public agent name, through the ALB, serves
 the new commit. `AGENT_AWS_DEPLOY_UNMERGED=<reason>` is the break-glass.
 
 A second stack (production beside a test stack) is the same steps in its own workspace
-(`terraform workspace select -or-create production`), with `-var stack=production`, its own `e2b_name`, a
+(`tofu workspace select -or-create production`), with `-var stack=production`, its own `e2b_name`, a
 `vpc_cidr` that does not overlap the first (`10.21.0.0/16`) and its own `DOPPLER_CONFIG`.
 
 ## First deploy checklist
@@ -134,7 +133,7 @@ develop deploy then runs the sandbox contract suite on the develop E2B host. A r
 ## Changing a host
 
 An instance ignores later changes to its image and boot script, so an apply never replaces a serving host as a side
-effect. To change one on purpose: `terraform apply -replace='aws_instance.host["gateway"]'` (or `["agent"]`, whose
+effect. To change one on purpose: `tofu apply -replace='aws_instance.host["gateway"]'` (or `["agent"]`, whose
 data volume re-attaches), then `./deploy.sh` to release onto it. The agent is down for the replacement, a few
 minutes; on a test stack that is acceptable, and production should point `AGENT_SERVICE_URL` at a second stack instead.
 

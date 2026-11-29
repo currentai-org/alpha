@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Step 2 of docs/aws-org-standup.md, in each workload account: the stack's E2B host. Applies
+# agent-service/deploy/aws/e2b in the stack's workspace, then waits for the host's SSM association (firewall, journal
+# and SSM agent settings) and prints the checks to run on the host.
+#
+#   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> STACK=develop|production \
+#     [TEAM_KEY_FROM=<old stack name>] deploy/aws/standup/step2-e2b-host.sh [tofu args]
+#
+# The team key never passes through this shell. Without TEAM_KEY_FROM the host mints one; with it (a cutover from a
+# baked image), the key is read from that stack's SSM parameter. Either way the apply writes it to
+# /<stack name>/team-api-key, where the agent deploy reads it. production reads production.tfvars (instance size,
+# hugepages, disk).
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+: "${STATE_BUCKET:?set STATE_BUCKET}"
+STACK=${STACK:?set STACK to develop or production}
+case "$STACK" in
+develop) NAME=alpha-e2b WS=default VARFILE=() ;;
+production) NAME=alpha-e2b-production WS=production VARFILE=(-var-file=production.tfvars) ;;
+*) echo "STACK must be develop or production" >&2; exit 2 ;;
+esac
+VARS=("${VARFILE[@]}" -var stack="$STACK" -var region="$REGION")
+[ -z "${TEAM_KEY_FROM:-}" ] || VARS+=(-var team_key_from_stack="$TEAM_KEY_FROM")
+
+init_root "$REPO_ROOT/agent-service/deploy/aws/e2b" "$WS"
+STARTED=$(date -u +%s)
+plan_apply step2 "${VARS[@]}" "$@"
+
+# The host check (packet step 2, item 1): the association's newest run must reach Success. Only a run that started
+# after this script did counts; an earlier Failed or Success says nothing about this apply.
+AID=$(aws_ ssm list-associations --association-filter-list key=Name,value="$NAME-host-config" \
+	--query 'Associations[0].AssociationId' --output text)
+st=none
+for _ in $(seq 1 40); do
+	read -r when st < <(aws_ ssm describe-association-executions --association-id "$AID" \
+		--query 'AssociationExecutions[0].[CreatedTime,Status]' --output text 2>/dev/null || echo "0 none")
+	if [ "$(date -u -d "$when" +%s 2>/dev/null || echo 0)" -ge "$STARTED" ]; then
+		case "$st" in Success | Failed) break ;; esac
+	elif [ "$CHANGED" = 0 ]; then
+		break # nothing changed, so the newest run is still this host's verdict
+	fi
+	sleep 30
+done
+echo "association: $st"
+echo "instance: $(aws_ autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$NAME" --query 'AutoScalingGroups[0].Instances[0].InstanceId' --output text)"
+echo "team key: $(tofu output -raw team_key_parameter)"
+echo "next, on the host ($(tofu output -raw session_command 2>/dev/null)): sudo iptables -S POTLUCK_IMDS; free -m"
+[ "$st" = Success ]

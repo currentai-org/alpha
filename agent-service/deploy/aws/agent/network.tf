@@ -131,7 +131,7 @@ resource "aws_route" "from_e2b" {
 }
 
 # The E2B host admits the agent instance, and only it, on the API and the sandbox proxy. The gateway never talks to
-# E2B. Traffic arrives on the host's primary interface, which its WireGuard firewall chains do not match.
+# E2B. Traffic arrives on the host's primary interface.
 resource "aws_vpc_security_group_ingress_rule" "e2b_from_agent" {
   for_each                     = toset(["3000", "3002"])
   security_group_id            = data.aws_security_group.e2b.id

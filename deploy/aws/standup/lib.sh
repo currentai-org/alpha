@@ -1,0 +1,76 @@
+# shellcheck shell=bash
+# Shared by the step scripts (docs/aws-org-standup.md). Sourced, never run.
+#
+# Every step plans first and shows the plan. It applies only that saved plan, and only once someone says yes: at a
+# terminal it asks; anywhere else it applies only with APPLY=1. The plan file can hold secrets in the clear (OpenTofu
+# says to treat saved plans as sensitive), so it lives in a private temporary directory that is deleted however the
+# script ends. PLAN_JSON=<path> also writes `tofu show -json` of each plan there, for a policy lint or a count check.
+set -euo pipefail
+
+REGION=${REGION:-eu-central-1}
+# shellcheck disable=SC2034 # used by the step scripts that source this
+REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+export TF=tofu # agent and backup deploy scripts read it; the lock files are OpenTofu's
+
+aws_() { aws --region "$REGION" "$@"; }
+
+# The roots pin OpenTofu ~> 1.13. Terraform reads the same files but resolves providers from another registry, so
+# the committed lock files do not match it; refuse it here rather than mid-init.
+need_tofu() {
+	local v
+	command -v tofu >/dev/null || { echo "OpenTofu (tofu) is not installed; see docs/aws-org-standup.md, Before you start" >&2; exit 2; }
+	v=$(tofu version -json | python3 -c 'import json,sys; print(json.load(sys.stdin)["terraform_version"])')
+	case "$v" in
+	1.13.*) ;;
+	*) echo "OpenTofu $v found; these roots need 1.13.x" >&2; exit 2 ;;
+	esac
+}
+need_tofu
+
+_PLAN_DIR=$(mktemp -d)
+chmod 700 "$_PLAN_DIR"
+trap 'rm -rf "$_PLAN_DIR"' EXIT
+
+# init_root DIR [WORKSPACE]: init DIR against the state bucket and select (or create) the workspace.
+init_root() {
+	cd "$1"
+	# -reconfigure: one clone serves both accounts, and each has its own state bucket.
+	tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
+	[ -z "${2:-}" ] || tofu workspace select -or-create "$2" >/dev/null
+}
+
+# plan_apply NAME [tofu plan args]: plan in the current root, show it, and apply it once approved. Sets CHANGED=1 when
+# the plan had changes, 0 when it had none.
+plan_apply() {
+	local name=$1 plan rc
+	shift
+	plan=$_PLAN_DIR/$name.tfplan
+	set +e
+	tofu plan -input=false -detailed-exitcode -out="$plan" "$@"
+	rc=$?
+	set -e
+	case $rc in
+	0)
+		CHANGED=0
+		echo "No changes."
+		return 0
+		;;
+	2)
+		# shellcheck disable=SC2034 # read by the step scripts
+		CHANGED=1
+		;;
+	*) exit $rc ;;
+	esac
+	[ -z "${PLAN_JSON:-}" ] || tofu show -json "$plan" > "$PLAN_JSON"
+	if [ "${APPLY:-}" != 1 ]; then
+		if [ -t 0 ]; then
+			read -r -p "Apply this plan? Type yes to apply: " answer
+			[ "$answer" = yes ] || { echo "not applied; nothing changed"; exit 1; }
+		else
+			echo "planned only; nothing changed. Re-run with APPLY=1 to apply a plan like this one." >&2
+			exit 3
+		fi
+	fi
+	tofu apply -input=false "$plan"
+	rm -f "$plan"
+}
