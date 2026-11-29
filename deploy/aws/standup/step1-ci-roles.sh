@@ -9,6 +9,8 @@
 #
 # ALPHA_SUBJECT is the repository's immutable OIDC subject prefix:
 #   gh api repos/<owner>/<repo> --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"'
+# E2B_NAME_PREFIX and DEPLOY_ROLE_PREFIX (defaults alpha-e2b, alpha-agent-deploy) name the roles and the hosts they
+# reach; an existing installation sets both to its live names (docs/aws-org-standup.md, An existing installation).
 # Extra arguments go to tofu plan after the script's own (a rehearsal passes -var 'alpha={...environment=...}').
 #
 # On a first run the plan adds 5 resources with no provider in the account, 4 with one, then prints the two role ARNs
@@ -20,7 +22,8 @@ set -euo pipefail
 STACK=${STACK:?set STACK to develop or production}
 case "$STACK" in develop | production) ;; *) echo "STACK must be develop or production" >&2; exit 2 ;; esac
 VARS=(-var state_bucket="$STATE_BUCKET" -var region="$REGION" -var "stacks=[\"$STACK\"]"
-	-var "alpha={subject_prefix=\"$ALPHA_SUBJECT\"}")
+	-var "alpha={subject_prefix=\"$ALPHA_SUBJECT\"}"
+	-var e2b_name_prefix="${E2B_NAME_PREFIX:-alpha-e2b}" -var deploy_role_prefix="${DEPLOY_ROLE_PREFIX:-alpha-agent-deploy}")
 
 init_root "$REPO_ROOT/agent-service/deploy/aws/e2b/ci-role"
 

@@ -15,7 +15,7 @@ variable "region" {
 }
 
 variable "name_prefix" {
-  description = "Names every resource: develop's stack is the prefix itself, any other stack is <prefix>-<stack>. The CI roles' host patterns (ci-role/) assume the default."
+  description = "Names every resource: develop's stack is the prefix itself, any other stack is <prefix>-<stack>. Pass the same value to ci-role/ as e2b_name_prefix. An existing installation passes the prefix its live stacks were built with: any other value plans a new host, which mints a new team key."
   type        = string
   default     = "alpha-e2b"
 }
@@ -39,7 +39,7 @@ variable "ami" {
 }
 
 variable "team_key_from_stack" {
-  description = "On a cutover from a baked image, the old stack's name (alpha-e2b, alpha-e2b-production): its team key is read from that stack's SSM parameter, because the image keeps it on disk. Empty mints a new key."
+  description = "On a cutover from a baked image, the old stack's name (<name_prefix> for develop, <name_prefix>-production, or a numbered one): its team key is read from that stack's SSM parameter, because the image keeps it on disk. Empty mints a new key."
   type        = string
   default     = ""
 }

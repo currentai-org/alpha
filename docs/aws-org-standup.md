@@ -321,6 +321,14 @@ Per environment, develop first. Each environment's E2B host and agent pair move 
 
 The new agent's `/data` volume starts empty: task history on a previous host does not move.
 
+### An existing installation
+
+The packet's names default to `alpha-e2b` (hosts, CI roles) and `alpha-agent-deploy` (deploy roles). An
+installation whose stacks were built under other names keeps them: set `E2B_NAME_PREFIX` and `DEPLOY_ROLE_PREFIX`
+for the step scripts, or pass `name_prefix` to `agent-service/deploy/aws/e2b` and `e2b_name_prefix` and
+`deploy_role_prefix` to `ci-role/`. Before the first apply against live state, read the plan: it must replace and
+destroy nothing. A replaced host mints a new team key, and a replaced role changes the ARN the GitHub variables name.
+
 ## Accepted exceptions
 
 Security Hub will report these. Each is a decision in the code:

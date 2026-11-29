@@ -83,7 +83,7 @@ next unused number (`production-2`), in a workspace of that name. `step2-e2b-hos
       -var ami=<the environment's baked image> -var team_key_from_stack=<the live stack's name>
     tofu apply <private dir>/e2b.tfplan
 
-`team_key_from_stack` names the stack that is live now (`alpha-e2b-production`, or a numbered one after an
+`team_key_from_stack` names the stack that is live now (`<name_prefix>-production`, or a numbered one after an
 earlier cutover); the new stack reads its team key from that stack's parameter and writes it to its own. Then:
 
 1. Check the new host: the `<new stack name>-host-config` association shows **Success**, `hermes` is listed, the
@@ -100,7 +100,7 @@ A host with no baked image (`ami` empty) mints a new key and needs `build-on-hos
 ## Template builds from CI
 
 `.github/workflows/agent-service-deploy.yml` rebuilds the template when run with `build_template`, assuming a role
-from `ci-role/`: `alpha-e2b-ci-develop` for the develop host and `alpha-e2b-ci-production` for production's.
+from `ci-role/`: `<prefix>-ci-develop` for the develop host and `<prefix>-ci-production` for production's (`alpha-e2b` unless `e2b_name_prefix` says otherwise).
 `ci-role/` has its own state in the same bucket, so a cutover's `tofu destroy` never takes the roles, and it finds
 hosts by tag, so a new host needs no change there. `deploy/aws/standup/step1-ci-roles.sh` applies it.
 

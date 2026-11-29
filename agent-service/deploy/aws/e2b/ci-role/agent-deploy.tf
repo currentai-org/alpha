@@ -2,7 +2,7 @@
 # agent pair (../../agent/). They live here, beside the template-build roles, because this root owns the account's
 # one GitHub OIDC provider and has its own state; ../../agent/ keeps one workspace per stack.
 #
-# One role per stack in var.stacks. alpha-agent-deploy-develop reaches only the develop stack and alpha-agent-deploy-production only
+# One role per stack in var.stacks. <deploy_role_prefix>-develop reaches only the develop stack and <deploy_role_prefix>-production only
 # production's; trust.tf says which workflow runs may assume each. Each grants what deploy.sh calls:
 #
 #   terraform init / workspace select / output   s3:ListBucket on the state bucket, s3:GetObject on the stack's state
@@ -24,14 +24,14 @@ variable "state_bucket" {
 locals {
   all_agent_stacks = {
     develop = {
-      role_name         = "alpha-agent-deploy-develop"
+      role_name         = "${var.deploy_role_prefix}-develop"
       alpha_environment = "agent-develop"
       alpha_refs        = ["refs/heads/main"]
       # The default workspace holds develop; any other workspace's state sits under env:/<workspace>/.
       state_key = "agent/terraform.tfstate"
     }
     production = {
-      role_name         = "alpha-agent-deploy-production"
+      role_name         = "${var.deploy_role_prefix}-production"
       alpha_environment = "production"
       alpha_refs        = ["refs/heads/main", "refs/tags/v*"]
       state_key         = "env:/production/agent/terraform.tfstate"
