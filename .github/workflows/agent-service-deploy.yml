@@ -18,6 +18,10 @@ name: agent-service deploy
 # own pushes, a push trigger here would give each stack two deploy sources. The push trigger comes when that copy is
 # deleted.
 on:
+  # Nightly, the contract job alone runs on the develop host. It lives in this workflow because the develop
+  # E2B role trusts this file's job_workflow_ref only; the schedule deploys nothing.
+  schedule:
+    - cron: "15 3 * * *"
   workflow_dispatch:
     inputs:
       target:
@@ -34,7 +38,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-service-deploy-${{ inputs.target }}
+  group: agent-service-deploy-${{ github.event_name == 'schedule' && 'nightly-contract' || inputs.target }}
   cancel-in-progress: false # never cancel a live deploy mid-flight
 
 env:
@@ -119,7 +123,7 @@ jobs:
   # the release succeeded and verification failed: a second switch then would go one release too far.
   deploy:
     needs: template
-    if: ${{ !cancelled() && needs.template.result != 'failure' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.template.result != 'failure' }}
     environment: ${{ inputs.target == 'production' && 'production' || 'agent-develop' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90 # two potluck-release builds of up to 30 minutes each, then the probes
@@ -305,11 +309,12 @@ jobs:
             | curl -sS --fail -X POST "$SLACK_ALERT_WEBHOOK" -H "content-type: application/json" -d @-
 
   # The sandbox contract suite (agent-service/api/test_sandbox_backend_contract.py) on the develop E2B host, over SSM
-  # like the template build, after every develop deploy. Never on production: the suite creates and kills sandboxes.
+  # like the template build, after every develop deploy and nightly. Never on production: the suite creates and kills sandboxes.
   # A run that never reached the suite (no role, no InService host, an offline SSM agent) fails with the reason.
   contract:
     needs: deploy
-    if: inputs.target == 'preview'
+    # After a develop deploy that succeeded, or on the nightly schedule against main.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (inputs.target == 'preview' && needs.deploy.result == 'success')) }}
     environment: agent-develop
     runs-on: ubuntu-latest
     timeout-minutes: 45 # run-contract-on-host.sh's SSM command has a 30-minute executionTimeout
@@ -321,7 +326,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.deploy.outputs.sha }}
+          ref: ${{ needs.deploy.outputs.sha || github.sha }}
           persist-credentials: false
 
       - name: Resolve the develop host group
