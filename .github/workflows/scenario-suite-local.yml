@@ -81,6 +81,7 @@ jobs:
         working-directory: web
         env:
           MOCK_E2E_GREP: ${{ inputs.grep || '.' }}
+          MOCK_E2E_SHARE_FAULT_TOKEN: "1"
           LOG_DIR: ${{ github.workspace }}/web/test-results/scenario-suite-local
         run: |
           set +e -o pipefail

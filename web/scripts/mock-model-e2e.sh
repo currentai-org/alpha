@@ -155,7 +155,11 @@ fi
 cd "$WEB_DIR"
 # E2E_REPLAY_MODE=off: every model call reaches the mock, none is answered by the replay layer.
 # SCENARIO_SKIP_LIVE_MODEL=1 leaves out the specs that need a real model's answer.
-env -u E2E_FAULT_INJECT_TOKEN \
+# MOCK_E2E_SHARE_FAULT_TOKEN=1 passes the token under its own name as well, the way a hosted preview
+# run has it, for a run of the whole suite (scenario-suite-local.yml) whose specs arm their own faults.
+hide_token=(-u E2E_FAULT_INJECT_TOKEN)
+[ "${MOCK_E2E_SHARE_FAULT_TOKEN:-}" = 1 ] && hide_token=()
+env "${hide_token[@]}" \
 	MOCK_E2E_FAULT_TOKEN="$E2E_FAULT_INJECT_TOKEN" \
 	E2E_REPLAY_MODE=off \
 	SCENARIO_MOCK_MODEL=1 \
