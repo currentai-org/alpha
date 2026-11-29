@@ -27,6 +27,22 @@ const ALLOWED_CONTENT_TYPES = [
 	"audio/x-wav",
 ];
 
+/** The file extension an OpenAI-compatible server reads the upload's format from. */
+function uploadName(contentType: string): string {
+	const ext = contentType.includes("webm")
+		? "webm"
+		: contentType.includes("ogg")
+			? "ogg"
+			: contentType.includes("flac")
+				? "flac"
+				: contentType.includes("mpeg")
+					? "mp3"
+					: contentType.includes("mp4")
+						? "mp4"
+						: "wav";
+	return `recording.${ext}`;
+}
+
 export async function POST({ request, locals, getClientAddress }) {
 	// Independent of `multimodal`: dictation only ever produces text, which goes through
 	// the same moderation any typed message does. See dictationMode.ts.
@@ -40,20 +56,34 @@ export async function POST({ request, locals, getClientAddress }) {
 		throw error(503, "Transcription is not configured");
 	}
 
+	// TRANSCRIPTION_API=openai: an OpenAI-compatible server (a self-host's whisper.cpp) at
+	// TRANSCRIPTION_BASE_URL takes the recording as a multipart file. It needs no Hugging Face token
+	// and is never billed to an organisation, so the HF credential and bill-to below don't apply.
+	const openAiApi = String(config.get("TRANSCRIPTION_API") ?? "").trim().toLowerCase() === "openai";
+	const openAiBase = String(config.get("TRANSCRIPTION_BASE_URL") ?? "").trim().replace(/\/+$/, "");
+	if (openAiApi && !openAiBase) {
+		logger.error("[dictation] TRANSCRIPTION_API=openai needs TRANSCRIPTION_BASE_URL");
+		throw error(503, "Transcription is not configured");
+	}
+
 	// Its own resolution, not the shared getApiToken() — that helper prefers OPENAI_API_KEY (the
 	// CSCS chat key), which is wrong here: this call always hits HF's OWN inference router
 	// (baseUrl below), never CSCS. Same shape as models.ts's modelsFallbackApiKey: an HF-hosted
 	// lane needs its own token pairing rather than reusing the primary chat credential.
-	const token = firstKey(["HF_TOKEN", "OPENAI_API_KEY"], "transcriptionToken");
+	const token = openAiApi
+		? String(config.get("TRANSCRIPTION_API_KEY") ?? "").trim()
+		: firstKey(["HF_TOKEN", "OPENAI_API_KEY"], "transcriptionToken");
 
 	// The token's HF Inference-Providers permission is granted org-scoped ("on behalf of" the
 	// organisation), not user-scoped — so this call needs X-HF-Bill-To or the router 403s
 	// as the personal token owner instead. This is its own route with its own `locals`, so it
 	// never inherits the value the main conversation handler sets — same shape as
 	// second-opinion/+server.ts.
-	locals.billingOrganization = (Reflect.get(config, "HF_BILL_TO") as string | undefined) || undefined;
+	if (!openAiApi) {
+		locals.billingOrganization = (Reflect.get(config, "HF_BILL_TO") as string | undefined) || undefined;
+	}
 
-	if (!token) {
+	if (!token && !openAiApi) {
 		throw error(401, "Authentication required");
 	}
 
@@ -90,12 +120,29 @@ export async function POST({ request, locals, getClientAddress }) {
 
 		const baseUrl =
 			config.get("TRANSCRIPTION_BASE_URL") || "https://router.huggingface.co/hf-inference/models";
-		const apiUrl = `${baseUrl}/${transcriptionModel}`;
+		const apiUrl = openAiApi ? `${openAiBase}/audio/transcriptions` : `${baseUrl}/${transcriptionModel}`;
 
 		// Each attempt aborts at ATTEMPT_MS and a stall is retried once, so a hung upstream
-		// costs 30s instead of a minute. The body is an ArrayBuffer, so it can be sent twice.
-		const { response, attempts } = await fetchWithStallRetry((signal) =>
-			fetch(apiUrl, {
+		// costs 30s instead of a minute. The body is an ArrayBuffer, so it can be sent twice; the
+		// multipart form is rebuilt per attempt for the same reason.
+		const { response, attempts } = await fetchWithStallRetry((signal) => {
+			if (openAiApi) {
+				const form = new FormData();
+				form.append(
+					"file",
+					new Blob([audioBuffer], { type: upstreamContentType(contentType) }),
+					uploadName(contentType)
+				);
+				form.append("model", transcriptionModel);
+				form.append("response_format", "json");
+				return fetch(apiUrl, {
+					method: "POST",
+					headers: token ? { Authorization: `Bearer ${token}` } : {},
+					body: form,
+					signal,
+				});
+			}
+			return fetch(apiUrl, {
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${token}`,
@@ -104,8 +151,8 @@ export async function POST({ request, locals, getClientAddress }) {
 				},
 				body: audioBuffer,
 				signal,
-			})
-		);
+			});
+		});
 		logger.info(
 			{ model: transcriptionModel, status: response.status, attempts },
 			"Transcription answered"
