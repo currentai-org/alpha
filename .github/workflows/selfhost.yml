@@ -1347,6 +1347,11 @@ jobs:
           docker compose $OFFLINE_PROFILES up --build --wait --wait-timeout 1500
           SMOKE_NO_UP=1 ./smoke.sh
 
+      - name: With SEARCH_LOCAL_ONLY and the internet up, a searched turn sends nothing out
+        if: matrix.kiwix == '1'
+        working-directory: selfhost
+        run: ../.github/selfhost-local-only-search-smoke.sh
+
       - name: Cut the internet, restart, answer
         working-directory: selfhost
         run: ../.github/selfhost-offline-smoke.sh

@@ -97,6 +97,8 @@ type WebTimings = {
 	engineMs: Record<string, number>;
 	/** Engines aborted by the post-Firecrawl grace window, not failures. */
 	cutEngines?: string[];
+	/** Engines SEARCH_LOCAL_ONLY never started, since each would have sent the question off the machine. */
+	skippedEngines?: string[];
 	rerankMs: number;
 	enrichMs: number;
 };
@@ -268,8 +270,20 @@ function searchWikipedia(
 	signal?: AbortSignal
 ): Promise<SearchCandidate[]> {
 	if (!(config.KIWIX_URL ?? "").trim()) return searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, signal);
-	if ((config.KIWIX_MODE ?? "").trim() === "only") return searchKiwix(query, limit, signal);
+	if ((config.KIWIX_MODE ?? "").trim() === "only" || searchLocalOnly()) return searchKiwix(query, limit, signal);
 	return searchWikipediaThenKiwix(query, limit, lang, signal);
+}
+
+/** SEARCH_LOCAL_ONLY=true keeps every search on the machine: the fan-out starts only engines that
+ *  answer from a local source, and Wikipedia search asks only the Kiwix archive. */
+export function searchLocalOnly(): boolean {
+	return /^(1|true|yes)$/i.test((config.SEARCH_LOCAL_ONLY ?? "").trim());
+}
+
+/** Engines that answer without leaving the machine. Today only English Wikipedia, and only when a Kiwix
+ *  archive serves it; any engine not named here is skipped under SEARCH_LOCAL_ONLY, new ones included. */
+function isLocalEngine(name: string): boolean {
+	return name === "wikipedia-en" && !!(config.KIWIX_URL ?? "").trim();
 }
 
 /** How long live Wikipedia gets before the archive answers instead, when KIWIX_MODE is "fallback". */
@@ -794,7 +808,8 @@ export async function fetchLinkedPage(
 	// This logger ships to the log store, and a URL the person typed can carry a share
 	// token or a signed query string, so only the host is ever logged.
 	const host = new URL(url).hostname;
-	if (config.FIRECRAWL_API_KEY && !opts.skipFirecrawl) {
+	// SEARCH_LOCAL_ONLY: the link is fetched from here, never handed to Firecrawl.
+	if (config.FIRECRAWL_API_KEY && !opts.skipFirecrawl && !searchLocalOnly()) {
 		const page = await scrapeLinkedPage(url, host);
 		if (page) return page;
 	}
@@ -1236,14 +1251,21 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 		}, opts.afterFirecrawlGraceMs ?? DEFAULT_AFTER_FIRECRAWL_GRACE_MS);
 	};
 	const fanoutStart = Date.now();
+	const skippedEngines: string[] = [];
 	const progress = opts.progress;
 	if (progress) progress.stage = "engines";
+	const localOnly = searchLocalOnly();
 	const namedEngine = (
 		name: string,
-		p: Promise<SearchCandidate[]>
+		run: () => Promise<SearchCandidate[]>
 	): Promise<SearchCandidate[]> => {
+		// SEARCH_LOCAL_ONLY: an engine that would send the question off the machine is never started.
+		if (localOnly && !isLocalEngine(name)) {
+			skippedEngines.push(name);
+			return Promise.resolve([]);
+		}
 		progress?.pending.add(name);
-		return p.finally(() => {
+		return run().finally(() => {
 			engineMs[name] = Date.now() - fanoutStart;
 			progress?.pending.delete(name);
 		}).catch((err) => {
@@ -1277,18 +1299,18 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 		const wikinewsQuery = shapeQueryForEngine(searchQuery, "Wikinews");
 		const engines: Promise<SearchCandidate[]>[] = [];
 		if (arxiv > 0)
-			engines.push(namedEngine("arxiv", runEngine((s) => searchArxiv(searchQuery, arxiv, s))));
+			engines.push(namedEngine("arxiv", () => runEngine((s) => searchArxiv(searchQuery, arxiv, s))));
 		if (huggingface > 0)
 			engines.push(
-				namedEngine("huggingface", runEngine((s) => searchHuggingFace(searchQuery, huggingface, s)))
+				namedEngine("huggingface", () => runEngine((s) => searchHuggingFace(searchQuery, huggingface, s)))
 			);
 		if (enWiki > 0)
 			engines.push(
-				namedEngine("wikipedia-en", runEngine((s) => searchWikipedia(wikiQuery, enWiki, "en", s)))
+				namedEngine("wikipedia-en", () => runEngine((s) => searchWikipedia(wikiQuery, enWiki, "en", s)))
 			);
 		if (wikinews > 0)
 			engines.push(
-				namedEngine("wikinews", runEngine((s) => searchWikinews(wikinewsQuery, wikinews, s)))
+				namedEngine("wikinews", () => runEngine((s) => searchWikinews(wikinewsQuery, wikinews, s)))
 			);
 		if (firecrawl > 0 && generalWebBackend() === "searxng") {
 			// No Firecrawl key: SearXNG takes the general-web slot, with Firecrawl's budget and cap. Entity
@@ -1296,7 +1318,7 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 			engines.push(
 				namedEngine(
 					"searxng",
-					runEngine(
+					() => runEngine(
 						(s) => searchSearxng(searchQuery, firecrawl, s),
 						opts.firecrawlTimeoutMs ?? DEFAULT_FIRECRAWL_TIMEOUT_MS,
 						false
@@ -1311,7 +1333,7 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 			engines.push(
 				namedEngine(
 					"firecrawl",
-					runEngine((s) => searchFirecrawlForTurn(searchQuery, firecrawl, latest, s), firecrawlCap, false).then(
+					() => runEngine((s) => searchFirecrawlForTurn(searchQuery, firecrawl, latest, s), firecrawlCap, false).then(
 						(hits) => {
 							if (hits.length > 0) armGrace();
 							return hits;
@@ -1332,7 +1354,7 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 				engines.push(
 					namedEngine(
 						"firecrawl-corrected",
-						runEngine(
+						() => runEngine(
 							async (s) => {
 								const corrected = await correctEntityQuery(searchQuery, opts.locals);
 								return corrected ? searchFirecrawlForTurn(corrected, firecrawl, latest, s) : [];
@@ -1346,13 +1368,13 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 		}
 		if (openalex > 0)
 			engines.push(
-				namedEngine("openalex", runEngine((s) => searchOpenAlex(searchQuery, openalex, s)))
+				namedEngine("openalex", () => runEngine((s) => searchOpenAlex(searchQuery, openalex, s)))
 			);
 		if (wikiLang && nonEnWiki > 0)
 			engines.push(
 				namedEngine(
 					`wikipedia-${wikiLang}`,
-					runEngine((s) => searchWikipedia(wikiQuery, nonEnWiki, wikiLang, s))
+					() => runEngine((s) => searchWikipedia(wikiQuery, nonEnWiki, wikiLang, s))
 				)
 			);
 		const settled = await Promise.allSettled(engines);
@@ -1515,6 +1537,7 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 			enginesMs,
 			engineMs,
 			...(cutEngines.length ? { cutEngines } : {}),
+			...(skippedEngines.length ? { skippedEngines } : {}),
 			rerankMs,
 			enrichMs: Date.now() - enrichStart,
 		};

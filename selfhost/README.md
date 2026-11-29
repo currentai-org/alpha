@@ -366,9 +366,20 @@ as its `Date`. Set `KIWIX_MODE=only` to answer from the archive every time, so t
 sent to wikipedia.org.
 
 Neither mode keeps a search on the machine. Depending on the question, web search also sends it to
-arXiv, Hugging Face, Wikinews and OpenAlex, and to your `SEARXNG_URL` or Firecrawl when one is set. Only
-a machine with no route to the internet keeps every search local, as [Fully local](#fully-local)
-describes.
+arXiv, Hugging Face, Wikinews and OpenAlex, and to your `SEARXNG_URL` or Firecrawl when one is set.
+
+Set `SEARCH_LOCAL_ONLY=true` to keep every search here. Search then asks only the Kiwix archive, and no
+public engine is sent the question, so answers draw on fewer and older sources. A link someone pastes
+into a chat is still fetched, straight from this machine and never through Firecrawl, since reading it
+is what they asked for. The model provider still sees the question unless the model runs here too
+([Fully local](#fully-local)).
+
+| Setting                    | Who is sent a search question                                             |
+| -------------------------- | ------------------------------------------------------------------------- |
+| no Kiwix                   | wikipedia.org, arXiv, Hugging Face, Wikinews, OpenAlex, SearXNG/Firecrawl |
+| Kiwix, `KIWIX_MODE` unset  | the same; the archive answers only when wikipedia.org can't be reached    |
+| Kiwix, `KIWIX_MODE=only`   | the same minus wikipedia.org                                              |
+| `SEARCH_LOCAL_ONLY=true`   | nobody: the Kiwix archive on this machine only                            |
 
 Larger archives cover more: `wikipedia_en_all_nopic` holds every English article without pictures in
 about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched.
