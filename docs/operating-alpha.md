@@ -111,13 +111,22 @@ back by hand.
      A develop deploy snapshots only a push that adds a migration. To rehearse a restore without one, first
      run **Deploy** from `main` with `snapshot` ticked; its summary names the `pre-develop-<sha>` branch.
    Any other ref, or a `confirm` that doesn't match, stops the run before anything is touched.
-3. The run's summary prints how long the restore took. In a rehearsal on the develop database (430 MB),
-   the restore call took 6.4 s and the database answered queries 8.6 s after it started. The host served
-   a guest turn straight after.
+3. The run's summary prints how long the restore took. The develop rehearsal (run 46210864678) took 7 s,
+   from a snapshot made by a Deploy run with `snapshot` ticked. A conversation written after the snapshot
+   was gone from the develop host afterwards and present on the `rolled-back-` branch, and the host
+   answered a guest turn straight after.
 4. Check the app answers a guest turn, then copy back any writes you need from the `rolled-back-` branch.
    It is an ordinary Neon branch: connect to it from the Neon console and copy rows across with `pg_dump
-   --data-only --table=...` into the restored branch. Nothing deletes it automatically (the deploy's
-   pruning removes only `pre-` branches), so delete it in the Neon console once nothing more is needed.
+   --data-only --table=...` into the restored branch. It can't be deleted: the restored branch is a child
+   of the `pre-` snapshot, which is a child of the `rolled-back-` branch, and Neon refuses to delete a
+   branch with children. Each restore keeps both, so it adds two branches for good toward the project's
+   branch limit. The deploy's pruning skips them and keeps the newest three of the other `pre-` branches.
+   The limit comes with the Neon plan and shows on the project's Settings page in the Neon console. The
+   develop project's plan allows 5,000 branches, which two a restore will not reach. A plan with a low
+   limit is where a chain would need collapsing: there is no way to re-parent a Neon branch, so that
+   means copying the served branch's data into a new branch made from the project's root branch
+   (`pg_dump` and `pg_restore`), pointing `NEON_BRANCH_ID` and the deployment's database URL at it, then
+   deleting the old chain from the bottom up. That is a short outage and has not been rehearsed.
 
 Production holds `NEON_API_KEY`, `NEON_PROJECT_ID` and `NEON_BRANCH_ID` in its `web-production`
 environment. An environment without them takes no snapshots, migrates inside the build, and cannot be
