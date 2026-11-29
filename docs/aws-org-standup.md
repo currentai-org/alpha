@@ -376,6 +376,8 @@ the backup host, with `ssm:GetCommandInvocation`; `ssm:StartSession` on the same
 on `ec2:CreateTags`, `ec2:DeleteTags`, `autoscaling:CreateOrUpdateTags` and `autoscaling:DeleteTags`, because the tags
 scope every `SendCommand` grant. No IAM, billing or Organizations rights. `SendCommand` and `StartSession` are root on
 those hosts; grant the role knowingly. Shell access to the E2B hosts stays with the admins.
+`deploy/aws/standup/engineer-policy.sh` prints this policy for one account from the roots' outputs; paste it as the
+permission set's inline policy.
 
 ## Appendix B. Checking it without applying
 
