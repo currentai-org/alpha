@@ -1231,6 +1231,13 @@ export const ENV_MANIFEST = {
 	THIRD_OPINION_MODEL: {
 		desc: "Second second-opinion model. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
+	TRANSCRIPTION_API: {
+		desc: '"openai": post the recording as a file to TRANSCRIPTION_BASE_URL/audio/transcriptions, the OpenAI-compatible shape a local transcription server answers, with no Hugging Face token. Unset: post the raw audio to TRANSCRIPTION_BASE_URL/TRANSCRIPTION_MODEL, Hugging Face\'s shape.',
+	},
+	TRANSCRIPTION_API_KEY: {
+		secret: true,
+		desc: "Optional bearer for an \"openai\" TRANSCRIPTION_API host; unset sends no Authorization header.",
+	},
 	TRANSCRIPTION_BASE_URL: {
 		desc: "Speech-to-text endpoint. Default https://router.huggingface.co/hf-inference/models.",
 	},

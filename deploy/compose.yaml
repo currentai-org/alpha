@@ -205,6 +205,28 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `dictation` profile: dictation on this machine, Whisper base through faster-whisper behind
+  # whisper-asr-webservice (MIT), an OpenAI-compatible /v1/audio/transcriptions on CPU, amd64 and arm64.
+  # It needs no Hugging Face token: the model downloads anonymously into the `transcribe` volume on the
+  # first start. Web uses it once .env also sets TRANSCRIPTION_API=openai,
+  # TRANSCRIPTION_BASE_URL=http://transcribe:9000/v1 and TRANSCRIPTION_MODEL=whisper-1.
+  transcribe:
+    profiles: [dictation]
+    # onerahmet/openai-whisper-asr-webservice v2.0.0, the multi-arch index, pinned by digest.
+    image: ${TRANSCRIBE_IMAGE:-onerahmet/openai-whisper-asr-webservice@sha256:f68b19f7a3e1ef156dd1a8ca8b4029f4614cd6a7bb8f199362bdf6dd5db99b03}
+    environment:
+      ASR_ENGINE: faster_whisper
+      ASR_MODEL: base
+    volumes: [transcribe:/root/.cache]
+    healthcheck:
+      # 503 while the model loads, 200 once it answers.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.11} # x-release-please-version
@@ -219,6 +241,7 @@ services:
       rerank: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
       speech: { condition: service_healthy, required: false }
+      transcribe: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
@@ -308,6 +331,8 @@ services:
       # takes raw audio in that format. MCP_SERVERS is a JSON array of MCP servers chat may call.
       TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-}
       TRANSCRIPTION_BASE_URL: ${TRANSCRIPTION_BASE_URL:-}
+      TRANSCRIPTION_API: ${TRANSCRIPTION_API:-}
+      TRANSCRIPTION_API_KEY: ${TRANSCRIPTION_API_KEY:-}
       MCP_SERVERS: ${MCP_SERVERS:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
@@ -333,3 +358,4 @@ volumes:
   files:
   models:
   speech:
+  transcribe:
