@@ -217,6 +217,7 @@ jobs:
         env:
           BASE: ${{ steps.deploy.outputs.url }}
           CURRENT: ${{ steps.prev.outputs.url }}
+          EXPECT_COMMIT: ${{ github.sha }}
           PROVIDER_DOWN_OK: "1"
         run: .github/scripts/deploy-smoke.sh
 
@@ -236,7 +237,7 @@ jobs:
           SNAPSHOT: ${{ steps.snapshot.outputs.id }}
         run: |
           rc=0
-          BASE="https://$DEVELOP_HOST" CURRENT="$PREV" PROVIDER_DOWN_OK=1 .github/scripts/deploy-smoke.sh || rc=$?
+          BASE="https://$DEVELOP_HOST" CURRENT="$PREV" EXPECT_COMMIT="$GITHUB_SHA" PROVIDER_DOWN_OK=1 .github/scripts/deploy-smoke.sh || rc=$?
           [ "$rc" = 0 ] && exit 0
           echo "rolled_back=true" >> "$GITHUB_OUTPUT"
           if [ -n "$PREV" ]; then
@@ -471,8 +472,10 @@ jobs:
         env:
           BASE: ${{ steps.deploy.outputs.url }}
           CURRENT: ${{ steps.prev.outputs.url }}
+          EXPECT_COMMIT: ${{ github.sha }}
           PROVIDER_DOWN_OK: "1"
-        run: .github/scripts/deploy-smoke.sh
+        # A release's web/package.json carries its tag without the v: the version bump pull request sets both.
+        run: EXPECT_VERSION="${TAG#v}" .github/scripts/deploy-smoke.sh
 
       - name: Move the domain to this deployment
         if: steps.configured.outputs.run == 'true'
@@ -497,7 +500,7 @@ jobs:
           SNAPSHOT: ${{ steps.snapshot.outputs.id }}
         run: |
           rc=0
-          BASE="https://$PRODUCTION_HOST" CURRENT="$PREV" PROVIDER_DOWN_OK=1 .github/scripts/deploy-smoke.sh || rc=$?
+          BASE="https://$PRODUCTION_HOST" CURRENT="$PREV" EXPECT_COMMIT="$GITHUB_SHA" EXPECT_VERSION="${TAG#v}" PROVIDER_DOWN_OK=1 .github/scripts/deploy-smoke.sh || rc=$?
           [ "$rc" = 0 ] && exit 0
           if [ -n "$PREV" ]; then
             echo "::error::the smoke failed on $PRODUCTION_HOST; moving it back to $PREV"
