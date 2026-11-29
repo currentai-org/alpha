@@ -316,10 +316,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      # The develop host's Auto Scaling group, a literal: E2B_HOST_GROUP_DEVELOP may only repeat it, so no variable can
-      # point this job at production.
-      DEVELOP_GROUP: potluck-e2b
+    # Only agent-develop's role is assumed here, and that role may send commands to develop hosts only (it matches the
+    # host's Name tag), so no variable can point this job at production.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -332,16 +330,11 @@ jobs:
           GROUP_VAR: ${{ vars.E2B_HOST_GROUP_DEVELOP }}
           ROLE: ${{ vars.E2B_CI_ROLE_ARN_DEVELOP }}
         run: |
-          group=${GROUP_VAR:-$DEVELOP_GROUP}
-          if [ "$group" != "$DEVELOP_GROUP" ]; then
-            echo "::error::E2B_HOST_GROUP_DEVELOP is '$group'; the contract suite runs only against $DEVELOP_GROUP."
+          if [ -z "$ROLE" ] || [ -z "$GROUP_VAR" ]; then
+            echo "::error::agent-develop needs E2B_CI_ROLE_ARN_DEVELOP and E2B_HOST_GROUP_DEVELOP, so the contract suite did not run."
             exit 1
           fi
-          if [ -z "$ROLE" ]; then
-            echo "::error::agent-develop has no E2B_CI_ROLE_ARN_DEVELOP variable, so the contract suite did not run."
-            exit 1
-          fi
-          echo "group=$group" >> "$GITHUB_OUTPUT"
+          echo "group=$GROUP_VAR" >> "$GITHUB_OUTPUT"
 
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
