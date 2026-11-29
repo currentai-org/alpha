@@ -24,6 +24,8 @@ output "deploy" {
     gateway_private = "http://${local.gateway_ip}:8732"
     e2b_api_url     = "http://${data.aws_eip.e2b.public_dns}:3000"
     e2b_sandbox_url = "http://${data.aws_eip.e2b.public_dns}:3002"
-    alb_dns_name    = aws_lb.this.dns_name
+    # Where ../e2b/ keeps the stack's team key; deploy.sh reads it from there.
+    e2b_team_key_param = "/${var.e2b_name}/team-api-key"
+    alb_dns_name       = aws_lb.this.dns_name
   }
 }

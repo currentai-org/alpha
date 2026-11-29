@@ -3,7 +3,7 @@
 # second account is the same apply with a different profile and state bucket.
 
 terraform {
-  required_version = ">= 1.10"
+  required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
   # State holds no secret: the services' env lives in SSM parameters that deploy.sh writes from Doppler, never here.
   # The bucket and region are passed at init (README), which keeps the account out of source.
   backend "s3" {
@@ -39,7 +39,7 @@ resource "terraform_data" "stack_matches_workspace" {
 
 locals {
   name = "potluck-agent-${var.stack}"
-  tags = { project = "agent-service", stack = var.stack }
+  tags = merge(var.extra_tags, { project = "agent-service", stack = var.stack })
   # The SSM parameters deploy.sh writes, one per role. The instance role may read only its own.
   env_param = { for role in ["agent", "gateway"] : role => "/${local.name}/${role}/env" }
 }

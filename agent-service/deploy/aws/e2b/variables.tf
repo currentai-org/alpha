@@ -1,0 +1,63 @@
+variable "stack" {
+  description = "Which install this is: an environment, optionally with a pool slot from 2 (production-slot2), then optionally a cutover number (develop-2, production-slot2-2). develop keeps the bare name_prefix; any other stack gets its own machine, names and workspace (README, Cutting over to a new machine; Another host in the pool)."
+  type        = string
+  default     = "develop"
+  validation {
+    condition     = can(regex("^(develop|production)(-slot([2-9]|[1-9][0-9]))?(-[0-9]+)?$", var.stack))
+    error_message = "stack is develop or production, optionally followed by -slot<n> (n from 2) for another host in the pool, then -<n> for a cutover machine."
+  }
+}
+
+variable "region" {
+  description = "The account's region for the hosts. The agent pair must sit in the same one: peering is same-region only."
+  type        = string
+  default     = "eu-central-1"
+}
+
+variable "name_prefix" {
+  description = "Names every resource: develop's stack is the prefix itself, any other stack is <prefix>-<stack>. The CI roles' host patterns (ci-role/) assume the default."
+  type        = string
+  default     = "potluck-e2b"
+}
+
+variable "extra_tags" {
+  description = "Tags an organization's tag policy requires (owner, cost centre), added to every resource. project, backend and stack are fixed: IAM conditions match them."
+  type        = map(string)
+  default     = {}
+}
+
+variable "state_kms_key" {
+  description = "The KMS key OpenTofu encrypts this root's state and plans with: an id, ARN or alias the applying principal may use for GenerateDataKey and Decrypt."
+  type        = string
+  default     = "alias/tofu-state"
+}
+
+variable "ami" {
+  description = "A baked image of this environment's host, with the hermes template built. Empty boots Canonical's Ubuntu and needs build-on-host.sh afterwards."
+  type        = string
+  default     = ""
+}
+
+variable "team_key_from_stack" {
+  description = "On a cutover from a baked image, the old stack's name (potluck-e2b, potluck-e2b-production): its team key is read from that stack's SSM parameter, because the image keeps it on disk. Empty mints a new key."
+  type        = string
+  default     = ""
+}
+
+variable "instance_type" {
+  description = "The host's EC2 type: a nested-virtualization Intel type (the module's own check)."
+  type        = string
+  default     = "m8i.xlarge"
+}
+
+variable "hugepages" {
+  description = "2 MiB pages for running guests: hugepages * 2 MiB / 1024 MiB is how many sandboxes run at once."
+  type        = number
+  default     = 5120
+}
+
+variable "root_volume_size_gb" {
+  description = "Root disk in GB. Match the live volume: EBS cannot shrink, so a lower number here fails the apply. develop's volume is 600 GB, production's 400 (production.tfvars)."
+  type        = number
+  default     = 600
+}

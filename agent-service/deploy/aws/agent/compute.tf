@@ -117,8 +117,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "source" {
 }
 
 resource "aws_iam_role" "host" {
-  for_each = local.roles
-  name     = "${local.name}-${each.key}"
+  for_each             = local.roles
+  name                 = "${local.name}-${each.key}"
+  path                 = var.iam_path
+  permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ec2.amazonaws.com" }, Action = "sts:AssumeRole" }]

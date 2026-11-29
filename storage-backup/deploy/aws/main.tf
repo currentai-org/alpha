@@ -5,7 +5,7 @@
 # ../../../agent-service/deploy/aws/agent/ is.
 
 terraform {
-  required_version = ">= 1.10"
+  required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
   # State holds no secret: the job's env lives in an SSM parameter deploy.sh writes from Doppler, and the job writes
   # with the host's role, so there is no access key anywhere. Bucket and region are passed at init.
   backend "s3" {
@@ -40,7 +40,7 @@ resource "terraform_data" "stack_matches_workspace" {
 
 locals {
   name      = "potluck-storage-backup-${var.stack}"
-  tags      = { project = "storage-backup", stack = var.stack }
+  tags      = merge(var.extra_tags, { project = "storage-backup", stack = var.stack })
   env_param = "/${local.name}/env"
 }
 
