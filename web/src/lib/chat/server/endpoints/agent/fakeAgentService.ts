@@ -48,12 +48,21 @@ const TASK_PREFIX = "fake-";
  *  20s turn deadline, and finishes it only once the card is answered. `workdir_cleared`
  *  plays the workdir being gone by the time anyone downloads: the turn still saves the file from the
  *  `done` frame's inlined text, and the download route then finds nothing for it here, so only the saved
- *  copy can answer. */
-export const FAKE_AGENT_KNOBS = ["at_capacity", "daily_limit", "confirm_after_handoff", "workdir_cleared"] as const;
+ *  copy can answer. `model_down` plays the model gateway failing every attempt: the run ends FAILED with
+ *  no result and `failure: "model_unavailable"`, as agent-service's done frame says it. */
+export const FAKE_AGENT_KNOBS = [
+	"at_capacity",
+	"daily_limit",
+	"confirm_after_handoff",
+	"workdir_cleared",
+	"model_down",
+] as const;
 export type FakeAgentKnob = (typeof FAKE_AGENT_KNOBS)[number];
 
 export type FakeAgentRequest = { knobs: FakeAgentKnob[] };
 
+/** How long a `model_down` run takes to fail, start to `done`: a real one fails within the first turn. */
+const FAKE_MODEL_DOWN_MS = 3_000;
 /** When a `confirm_after_handoff` run opens its approval card, measured from its start. */
 const FAKE_CONFIRM_AT_MS = 25_000;
 /** How long the card waits for an answer before it times out to deny, as agent-service's does. */
@@ -121,6 +130,8 @@ type FakeRun = {
 	c?: string;
 	/** `workdir_cleared`: the run's workdir holds nothing by the time its file is downloaded. */
 	g?: true;
+	/** `model_down`: the model never answered, so the run ends FAILED. */
+	m?: true;
 };
 
 export function isFakeAgentTaskId(taskId: string | undefined): boolean {
@@ -154,6 +165,7 @@ function fakeRunFor(prompt: string, now: number, knobs: FakeAgentKnob[] = []): F
 		...(file ? { f: { name: file[1], text: file[2].trim() } } : {}),
 		...(knobs.includes("confirm_after_handoff") ? { c: randomBytes(6).toString("hex") } : {}),
 		...(knobs.includes("workdir_cleared") ? { g: true as const } : {}),
+		...(knobs.includes("model_down") ? { m: true as const } : {}),
 	};
 }
 
@@ -179,6 +191,7 @@ async function confirmAnswerOf(
 /** When the run finishes, measured from its start: FAKE_RUN_MS, or for a run paused on a card, a few
  *  seconds after its answer, and never while it is unanswered. */
 function runEndMs(run: FakeRun, confirmAnswer: FakeConfirmAnswer | null): number {
+	if (run.m) return FAKE_MODEL_DOWN_MS;
 	if (!run.c) return FAKE_RUN_MS;
 	return confirmAnswer ? confirmAnswer.at - run.t + AFTER_ANSWER_DONE_MS : Number.POSITIVE_INFINITY;
 }
@@ -204,6 +217,7 @@ function answerFor(run: FakeRun): string {
 
 /** The `done` frame's body, in `_done_payload`'s shape (agent-service/api/app.py). */
 function donePayload(run: FakeRun, taskId: string): Record<string, unknown> {
+	if (run.m) return modelDownPayload(run, taskId);
 	const artifacts = run.f
 		? [{ name: run.f.name, bytes: Buffer.byteLength(`${run.f.text}\n`), text: `${run.f.text}\n`, truncated: false }]
 		: [];
@@ -231,6 +245,20 @@ function donePayload(run: FakeRun, taskId: string): Record<string, unknown> {
 		tasks_required: null,
 		transport_used: "acp",
 		machine_id: null,
+	};
+}
+
+/** A `model_down` run's `done` body: FAILED, nothing produced, every attempt's grant refused. */
+function modelDownPayload(run: FakeRun, taskId: string): Record<string, unknown> {
+	const error = "attempt 2: model gateway unavailable (RuntimeError)";
+	return {
+		...donePayload({ ...run, m: undefined, f: undefined, r: undefined }, taskId),
+		state: "FAILED",
+		result: null,
+		summary: `failed: ${error}`,
+		error,
+		failure: "model_unavailable",
+		unrun_detail: `structural-failure:${error}`,
 	};
 }
 
@@ -276,6 +304,13 @@ function fakeRunFrames(run: FakeRun, taskId: string, confirmAnswer: FakeConfirmA
 			{ at: at + AFTER_ANSWER_DONE_MS, event: "done", data: donePayload(run, taskId) },
 		];
 	}
+	if (run.m) {
+		return [
+			{ at: 0, event: "state", data: { task_id: taskId, state: "working" } },
+			{ at: FAKE_MODEL_DOWN_MS - 500, event: "usage", data: { tokens: 0, steps: 0 } },
+			{ at: FAKE_MODEL_DOWN_MS, event: "done", data: donePayload(run, taskId) },
+		];
+	}
 	return [
 		{ at: 0, event: "state", data: { task_id: taskId, state: "working" } },
 		{ at: 1_000, event: "plan", data: { steps: ["Work out the answer", "Write it up"], attempt: 1 } },
@@ -307,7 +342,8 @@ function statusOf(
 	endMs: number = FAKE_RUN_MS
 ): Record<string, unknown> {
 	const finished = fakeRunState(now - run.t, endMs);
-	const state = canceled && finished !== "COMPLETED" ? "CANCELED" : finished;
+	const state =
+		canceled && finished !== "COMPLETED" ? "CANCELED" : run.m && finished === "COMPLETED" ? "FAILED" : finished;
 	const done = donePayload(run, taskId);
 	return {
 		...done,

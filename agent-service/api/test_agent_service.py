@@ -3530,6 +3530,119 @@ def test_a_gateway_failure_after_a_rejected_attempt_still_ships_that_content():
          app._gateway_grant, app._gateway_revoke, acp_client._acp_run) = _saved
 
 
+def _run_with_stubbed_gateway(task, grant, acp_run, best_of=2):
+    """Drive a real _run() with the gateway and the ACP transport stubbed; restores both afterwards."""
+    import acp_client
+    _saved = (app.HERMES_BIN, app.AGENT_ACP, app.MODEL_PROXY_URL, app.SANDBOX_REQUIRED,
+              app.MODERATION_DISABLED, app.PROXY_ADMIN_KEY, app.BEST_OF, app.UPSTREAM_RETRY_BASE_SECS,
+              app._gateway_grant, app._gateway_revoke, acp_client._acp_run)
+    app.HERMES_BIN, app.SANDBOX_REQUIRED, app.MODERATION_DISABLED = "/bin/true", False, True
+    app.MODEL_PROXY_URL, app.AGENT_ACP, app.PROXY_ADMIN_KEY = "http://gateway.invalid", True, "unit-key"
+    app.BEST_OF, app.UPSTREAM_RETRY_BASE_SECS = best_of, 0.0
+
+    def _fake_revoke(_nonce, _served=None, **_kw):
+        return (1, 100, True, False)
+
+    app._gateway_grant, app._gateway_revoke = grant, _fake_revoke
+    acp_client._acp_run = acp_run
+    try:
+        app._run(task)
+    finally:
+        (app.HERMES_BIN, app.AGENT_ACP, app.MODEL_PROXY_URL, app.SANDBOX_REQUIRED,
+         app.MODERATION_DISABLED, app.PROXY_ADMIN_KEY, app.BEST_OF, app.UPSTREAM_RETRY_BASE_SECS,
+         app._gateway_grant, app._gateway_revoke, acp_client._acp_run) = _saved
+
+
+def test_a_task_whose_every_gateway_grant_fails_ends_failed_with_failure_model_unavailable():
+    """The gateway refusing every attempt's grant means the model never answered. The done frame says so
+    as a typed kind, so chat can show its own copy, and `error` still carries the reason as before."""
+    ran = {"acp_run": 0}
+
+    def _down_grant(*a, **kw):
+        raise RuntimeError("gateway down")
+
+    async def _never_runs(*a, **kw):
+        ran["acp_run"] += 1
+        return "unreachable", None, 0
+
+    t = app.Task(id="t-model-down-grant", prompt="write output.txt", user="u-model-down")
+    t._verify_spec = app.VerifySpec(expect_file="output.txt")
+    _run_with_stubbed_gateway(t, _down_grant, _never_runs)
+
+    assert ran["acp_run"] == 0, "no attempt may run without a grant"
+    assert t.state == app.State.FAILED
+    payload = app._done_payload(t)
+    assert payload["failure"] == "model_unavailable", payload["failure"]
+    assert payload["error"] == "attempt 1: model gateway unavailable (RuntimeError)", \
+        f"`error` must keep today's text for older clients: {payload['error']!r}"
+
+
+def test_a_task_whose_model_retries_ran_out_on_every_attempt_ends_failed_with_failure_model_unavailable():
+    """Hermes' own "model-call retries spent" line on the last attempt is the model not answering."""
+    async def _upstream_exhausted(*a, **kw):
+        return "API call failed after 3 retries: HTTP 503", None, 0
+
+    t = app.Task(id="t-model-down-hermes", prompt="write output.txt", user="u-model-down")
+    t._verify_spec = app.VerifySpec(expect_file="output.txt")
+    _run_with_stubbed_gateway(t, lambda *a, **kw: None, _upstream_exhausted)
+
+    assert t.state == app.State.FAILED
+    assert app._done_payload(t)["failure"] == "model_unavailable"
+    assert "api call failed after" in t.error, f"`error` keeps today's reason text: {t.error!r}"
+
+
+def test_a_failure_that_is_not_the_model_ends_failed_with_failure_error():
+    """An attempt that fails for any other reason (here: empty output) gets the generic kind, and a
+    model failure on an EARLIER attempt does not leak into it."""
+    calls = {"n": 0}
+
+    async def _model_down_then_empty(*a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return "API call failed after 3 retries: HTTP 503", None, 0
+        return "", None, 0
+
+    t = app.Task(id="t-other-failure", prompt="write output.txt", user="u-other-failure")
+    t._verify_spec = app.VerifySpec(expect_file="output.txt")
+    _run_with_stubbed_gateway(t, lambda *a, **kw: None, _model_down_then_empty)
+
+    assert calls["n"] == 2
+    assert t.state == app.State.FAILED
+    assert app._done_payload(t)["failure"] == "error", app._done_payload(t)["failure"]
+
+
+def test_a_task_whose_output_moderation_blocked_ends_failed_with_failure_blocked():
+    """Moderation withholding the output is its own kind, so chat can say a safety check held the result
+    back rather than the generic sentence; `error` keeps the moderation detail as before."""
+    from fastapi import HTTPException
+
+    async def _answers(*a, **kw):
+        return "wrote output.txt", None, 0
+
+    def _blocks(*a, **kw):
+        raise HTTPException(status_code=422, detail="blocked by moderation (output): unit")
+
+    saved = app._finalize_run
+    app._finalize_run = _blocks
+    try:
+        t = app.Task(id="t-blocked", prompt="write output.txt", user="u-blocked")
+        _run_with_stubbed_gateway(t, lambda *a, **kw: None, _answers, best_of=1)
+    finally:
+        app._finalize_run = saved
+
+    assert t.state == app.State.FAILED
+    assert app._done_payload(t)["failure"] == "blocked", app._done_payload(t)["failure"]
+    assert "blocked by moderation (output): unit" in t.error
+
+
+def test_a_task_that_did_not_fail_carries_no_failure_kind():
+    t = app.Task(id="t-no-failure", prompt="p", user="u")
+    t.state = app.State.COMPLETED
+    assert app._done_payload(t)["failure"] is None
+    t.state = app.State.CANCELED
+    assert app._done_payload(t)["failure"] is None
+
+
 def test_a_sharper_verdict_survives_a_gateway_failure_on_the_next_attempt():
     """`task.unrun_detail = task.unrun_detail or ...` only protects a
     sharper verdict if one is still THERE when that line runs — so task.unrun_detail must not reset to

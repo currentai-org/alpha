@@ -535,10 +535,12 @@ METRICS_TOKEN = os.environ.get("AGENT_METRICS_TOKEN", "")                     # 
 # Hermes exits 0 even when every model call failed (429/upstream error), so the exit code alone does not
 # show success (a step-capped run can report COMPLETED). These markers in the combined output,
 # plus "gateway on but zero successful model calls", are treated as hard failures regardless of exit code.
+# The marker Hermes prints once its own model-call retries are spent: the model did not answer.
+_HERMES_MODEL_RETRIES_EXHAUSTED = "api call failed after"
 _HERMES_FAILURE_MARKERS = (
     "no final response was produced",
     "agent failed:",
-    "api call failed after",
+    _HERMES_MODEL_RETRIES_EXHAUSTED,
     "step-cap reached",
     "spend-cap reached",
 )
@@ -1104,7 +1106,18 @@ _TEARDOWN_SIGNAL_EXITS = frozenset({-15, -1})
 
 def _detect_run_failure(returncode: int | None, stdout: str, stderr: str, gateway_on: bool, model_calls: int,
                         cap_hit: bool = False) -> str | None:
+    """The attempt's structural failure reason, or None. See `_run_failure`."""
+    return _run_failure(returncode, stdout, stderr, gateway_on, model_calls, cap_hit)[0]
+
+
+def _run_failure(returncode: int | None, stdout: str, stderr: str, gateway_on: bool, model_calls: int,
+                 cap_hit: bool = False) -> tuple[str | None, bool]:
     """Decide if a run failed despite a 0 exit code. Returns a reason string, or None if it looks clean.
+
+    Returns `(reason, model_unavailable)`. The flag is True only when the matched marker is Hermes'
+    own "model-call retries exhausted" line, so the caller can tell the model not answering apart from
+    every other failure without re-reading the reason text.
+
     Signals (any → failure), strongest first:
       - nonzero exit;
       - cap_hit — the gateway AUTHORITATIVELY refused a call (step/spend cap fired). No string-matching:
@@ -1122,20 +1135,20 @@ def _detect_run_failure(returncode: int | None, stdout: str, stderr: str, gatewa
     # signature denied.
     if returncode != 0:
         tail = re.sub(r"hf_[A-Za-z0-9]+", "hf_<redacted>", (stderr or "").strip())[-300:]
-        return f"hermes exit {returncode}" + (f": {tail}" if tail else "")
+        return f"hermes exit {returncode}" + (f": {tail}" if tail else ""), False
     if cap_hit:
-        return "step/spend cap reached (agent throttled before completing)"
+        return "step/spend cap reached (agent throttled before completing)", False
     for chan in (stdout, stderr):                      # scan BOTH — Hermes' terminal error lands on stdout
         for line in chan.splitlines():
             ls = line.strip().lower()
             for m in _HERMES_FAILURE_MARKERS:
                 if ls.startswith(m):                   # anchored: a quote mid-prose won't start the line
-                    return f"agent run failed (marker: {m!r})"
+                    return f"agent run failed (marker: {m!r})", m == _HERMES_MODEL_RETRIES_EXHAUSTED
     if not stdout.strip():
-        return "agent produced no output (no final response)"
+        return "agent produced no output (no final response)", False
     if gateway_on and model_calls == 0:
-        return "agent made no successful model calls (capped or upstream error)"
-    return None
+        return "agent made no successful model calls (capped or upstream error)", False
+    return None, False
 
 
 def _text_sha(s: str | None) -> str:
@@ -2678,6 +2691,13 @@ class Task:
     # "no tool call was observed" caveat stays off an answer that claimed nothing. In-memory only, like
     # the field above.
     _no_tool_answer: str = field(default="", repr=False)
+    # True when this task FAILED because the model did not answer: the gateway grant could not be made,
+    # or Hermes reported its model-call retries spent. Decides the done frame's `failure` kind. In-memory
+    # only, like the field above, so a task read back from the store reports the generic kind.
+    _model_unavailable: bool = field(default=False, repr=False)
+    # True when moderation withheld this task's output. Decides the done frame's `failure` kind, in memory
+    # only like the field above.
+    _blocked: bool = field(default=False, repr=False)
     # the confirmations currently open, redacted (kind/title/summary) via acp_client's
     # _describe_tool_call. In-memory only, not a store column — same rationale as transport_used: a
     # rehydrated Task is never mid-run (recover_orphans already terminalized anything non-terminal
@@ -5403,6 +5423,13 @@ def _done_payload(task: Task) -> dict:
             # artifacts (task.result stays None on that path, so `result` alone reads as an unexplained
             # failure) from any other FAILED reason.
             "error": task.error,
+            # the typed kind of a FAILED task, so a client can pick its own copy without reading `error`:
+            # "blocked" when moderation withheld the output, "model_unavailable" when the model did not
+            # answer, "error" for any other failure, None
+            # unless the task FAILED. `error` stays as it was for clients that predate this field.
+            "failure": (None if task.state != State.FAILED
+                        else "blocked" if task._blocked
+                        else "model_unavailable" if task._model_unavailable else "error"),
             # "restart" when a restart ended the task (the drain's deadline, or recover_orphans on
             # boot), so chat can say the service restarted and offer a retry rather than quote the error.
             "interrupted": "restart" if (task.error or "").startswith(RESTART_ERROR) else None,
@@ -6513,6 +6540,9 @@ def _run(task: Task) -> None:
         if check_note:
             _log_event("run.check_shown", id=task.id, chars=len(check_note))
         last_structural: str | None = "agent did not run"
+        # the `last_structural` value that meant "the model did not answer", if one was recorded; the
+        # task's failure kind is model_unavailable only when the reported failure is that same reason
+        model_down_reason: str | None = None
         last_verify_detail = ""                        # what the check said about the previous attempt
         attempts = 0
         # when active, a verified attempt no longer ends the loop immediately — sampling
@@ -6597,6 +6627,7 @@ def _run(task: Task) -> None:
             nonce, grant_failure = _grant_attempt_budget(task, nonce, attempts)
             if grant_failure:
                 last_structural = grant_failure
+                model_down_reason = grant_failure
                 # `break` into the shared post-loop tail rather than `return`ing here.
                 # `stdout` is never reset between attempts (only initialized once, before the loop) — a
                 # PRIOR attempt that ran, produced real content, and was then rejected leaves that
@@ -6673,8 +6704,10 @@ def _run(task: Task) -> None:
                 _log_event("run.early_exit", id=task.id, attempt=attempts, tokens=a_toks, requests=a_reqs)
             else:
                 # Honest success for THIS attempt: Hermes' exit 0 is NOT trusted (gateway cap + marker scan).
-                last_structural = _detect_run_failure(_teardown_exit(ret, acp_stop), stdout or "", stderr or "",
-                                                      nonce is not None, a_reqs, cap_hit)
+                last_structural, model_down = _run_failure(_teardown_exit(ret, acp_stop), stdout or "",
+                                                           stderr or "", nonce is not None, a_reqs, cap_hit)
+                if model_down:
+                    model_down_reason = last_structural
             # ACP-native stop reasons the stdout marker-scan can't see (there's no prose channel): a model
             # refusal or a Hermes-side cap. The gateway cap_hit stays authoritative for spend/step throttling.
             if not last_structural and acp_stop in ("refusal", "max_tokens", "max_turn_requests"):
@@ -6890,6 +6923,7 @@ def _run(task: Task) -> None:
             hard_spec=(task._verify_spec is not None and not task._verify_autoderived),
             verified=task.verified, last_structural=last_structural,
             attempts=attempts, best_of=best_of, rejections=task.attempt_rejections)
+        task._model_unavailable = fail is not None and fail == model_down_reason
         _finalize_run(
             task, work=ws, stdout=stdout, stderr=stderr, fail=fail,
             attempts=attempts, best_of=best_of, turn_start_wall=turn_start_wall,
@@ -6903,6 +6937,7 @@ def _run(task: Task) -> None:
         _structural = fail
         task.error = f"{_structural} (output also blocked by moderation: {e.detail})" if _structural else str(e.detail)
         task.summary, task.state = "failed: moderation", State.FAILED
+        task._blocked = True
     except Exception as e:                                 # noqa: BLE001 — never crash the worker
         _structural = fail
         task.error = (f"{_structural} (also hit {type(e).__name__}: {e})" if _structural
@@ -6929,6 +6964,7 @@ def _run(task: Task) -> None:
             task.error = (f"scratch exceeded its ration: {task._scratch_exceeded} bytes on disk against a "
                           f"{SCRATCH_MAX_BYTES} byte cap (AGENT_SCRATCH_MAX_BYTES)")
             task.summary, task.state = "failed: scratch ration", State.FAILED
+            task._model_unavailable = False
         if nonce and not revoked:                          # ensure the nonce is always revoked
             # ACCUMULATE, never assign: the cancel `return` and any exception both skip `revoked = True`,
             # and by then the per-attempt revokes have already consumed the grants, so this call returns

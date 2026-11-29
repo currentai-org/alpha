@@ -65,6 +65,22 @@ const AGENT_RESTARTING_TEXT =
 const AGENT_RESTARTED_TEXT =
 	"The agent service restarted for an update before this task finished. Please send your message again to retry it.";
 
+/**
+ * The answer for a FAILED task that produced no result, chosen from the done frame's typed `failure`
+ * kind. "Nothing was changed" is said only when the turn observed no tool call and left no file; when
+ * either happened, the sentence is left out rather than claimed.
+ */
+export function agentFailureText(failure: string | undefined, nothingChanged: boolean): string {
+	const unchanged = nothingChanged ? " Nothing was changed." : "";
+	if (failure === "blocked") {
+		return "A safety check held back this task's result, so it isn't shown. Try asking a different way.";
+	}
+	if (failure === "model_unavailable") {
+		return `The model didn't answer, so this task stopped.${unchanged} Try again in a few minutes.`;
+	}
+	return `The agent couldn't finish this task.${unchanged} Try again, or ask without agent mode.`;
+}
+
 export const endpointAgentParametersSchema = z.object({
 	weight: z.number().int().positive().default(1),
 	model: z.any(),
@@ -156,6 +172,13 @@ interface AgentEvent {
 	unrun_detail?: string;
 	/** "restart" when a restart (a deploy that ran past its drain) ended the task unfinished. */
 	interrupted?: string;
+	/**
+	 * `done` frame: the typed kind of a FAILED task. "blocked" when moderation withheld the output;
+	 * "model_unavailable" when the model did not answer;
+	 * "error" for any other failure. Absent on an older build and on a task that did not fail. The copy a
+	 * person reads is chosen from this, never from `error`, which is raw operational text.
+	 */
+	failure?: string;
 	// `done` frame: whether this task reused a prior turn's session workdir (agent-service's
 	// task._session_continued — see _run's (task.user, session_id) lookup). Absent/false for a fresh or
 	// sessionless task. See claimedActionOnContinuedSession for what this feeds.
@@ -1743,6 +1766,16 @@ export async function endpointAgent(
 									yield* push(pendingTokenBuffer);
 									pendingTokenBuffer = "";
 								}
+								// A failure with no result gets a fixed sentence (below), so the service's own
+								// reason goes to the server log and the reasoning panel instead of the answer.
+								const failedWithoutResult = Boolean(ev.state && ev.state !== "COMPLETED" && !ev.result);
+								if (failedWithoutResult) {
+									logger.warn(
+										{ taskId, state: ev.state, failure: ev.failure, error: ev.error },
+										"[agent] task failed without a result"
+									);
+									if (ev.error && ev.interrupted !== "restart") yield* pushLine(`note: ${ev.error}\n`);
+								}
 								yield* closeThink();
 								// Correct the provenance badge to the model the service actually ran (done.model).
 								// Last-write-wins client-side, so this overrides the early emit's configured default.
@@ -1766,18 +1799,15 @@ export async function endpointAgent(
 									(ev.state === "COMPLETED"
 										? "Done."
 										: `The agent did not complete (${ev.state ?? "failed"}).`);
-								if (ev.state && ev.state !== "COMPLETED" && !ev.result) {
-									// `error` names the reason (a moderation block on the agent's
-									// OWN artifacts is the case this exists for — result stays empty either way, so
-									// without this the person sees only "(FAILED)" with no hint a safety check
-									// fired, let alone which one). Falls back to the bare state for an older build
-									// or a task that failed before agent-service set a reason at all.
+								if (failedWithoutResult) {
+									// Chosen from the typed `failure` kind; the raw `error` was written to the
+									// reasoning panel and the log above. A turn that ran a tool or left a file may
+									// have changed something, so it is not told that nothing was.
+									const leftFiles = Array.isArray(ev.artifacts) && ev.artifacts.length > 0;
 									answer =
 										ev.interrupted === "restart"
 											? AGENT_RESTARTED_TEXT
-											: ev.error
-												? `The agent could not finish this task: ${ev.error}`
-												: `The agent could not finish this task (${ev.state}).`;
+											: agentFailureText(ev.failure, toolKinds.size === 0 && !leftFiles);
 								}
 								// Only over a real result: on the failure paths above the answer is already the
 								// harness's own sentence, and stacking a second caveat on it says nothing new.

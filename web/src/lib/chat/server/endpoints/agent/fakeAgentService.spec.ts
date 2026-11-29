@@ -187,6 +187,23 @@ describe("fakeAgentService", () => {
 		expect(((await res.json()) as { detail: string }).detail).toMatch(/per-visitor task limit reached/);
 	});
 
+	it("the model_down knob ends the run FAILED with failure model_unavailable, no result and no tool call", async () => {
+		const id = await submit(RECEIPT_PROMPT, T0, ["model_down"]);
+		const frames = await framesDueAt(id, T0 + FAKE_RUN_MS);
+		const done = frames.at(-1)!;
+		expect(done.event).toBe("done");
+		expect(done.data).toMatchObject({
+			state: "FAILED",
+			result: null,
+			failure: "model_unavailable",
+			error: expect.stringContaining("attempt 2: model gateway unavailable (RuntimeError)"),
+			artifacts: [],
+		});
+		expect(frames.some((f) => f.event === "tool_call" || f.event === "token")).toBe(false);
+		const status = await fakeAgentFetch(`${FAKE_AGENT_BASE}/run/${id}`, {}, () => T0 + FAKE_RUN_MS);
+		expect(((await status.json()) as { state: string }).state).toBe("FAILED");
+	});
+
 	it("a DELETE before the run finishes reports CANCELED", async () => {
 		const id = await submit(RECEIPT_PROMPT);
 		const res = await fakeAgentFetch(`${FAKE_AGENT_BASE}/run/${id}`, { method: "DELETE" }, () => T0 + 5_000);
