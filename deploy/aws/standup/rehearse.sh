@@ -36,9 +36,8 @@
 #     a throwaway allow-all policy unless given, and IAM_PATH; the SCP's deny stands in as an inline policy on this
 #     run's own role, which evaluates the same way, so a root that takes no boundary fails its apply as it would there),
 #     OBJECT_LOCK=1 (step 5 with object_lock_days=1: the manifest is locked, an admin's delete without the bypass is
-#     refused, and the teardown deletes with --bypass-governance-retention), VAULT_LOCK=1 (step 5 with vault_lock_days=1:
-#     an on-demand recovery point lands in the compliance-locked vault and an admin's delete of it is refused; the
-#     teardown removes the lock inside its grace time).
+#     refused, and the teardown deletes with --bypass-governance-retention). The packet uses governance mode only:
+#     preflight refuses a compliance-mode lock or an AWS Backup vault lock in the roots it applies.
 #   Optional: IDC_PROFILE, IDC_REGION and IDC_USER_NAME (the Identity Center instance's management profile, its
 #     region and a user to assign: checks 7 and 8 then make throwaway permission sets, the engineer's from
 #     engineer-policy.sh, and delete every one tagged purpose=rehearsal-idc at teardown),
@@ -162,6 +161,7 @@ preflight() {
 	logdir=$(cd "$LOG_DIR" && pwd -P)
 	case "$logdir/" in "$(cd "$REPO_ROOT" && pwd -P)/"*) refuse "LOG_DIR is inside the checkout; check 10 needs the checkout clean" ;; esac
 	[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || refuse "the checkout has changes; check 10 needs it clean at the start"
+	no_compliance_lock
 
 	RUN=$logdir/$(date -u +%Y%m%dT%H%M%SZ)
 	mkdir -p "$RUN/steps" "$RUN/tmp/plans" "$RUN/plugin-cache" "$RUN/tfdata"
@@ -193,6 +193,19 @@ preflight() {
 	if [ -n "${KEYS_PROFILE:-}" ] && ! skipped 6; then place keys "$KEYS_PROFILE"; fi
 	local l
 	for l in "${ACCOUNTS[@]}"; do echo "account $l: ${A_ACCT[$l]}"; done
+}
+
+# no_compliance_lock: the packet locks backups in governance mode only, which an admin can override. Compliance mode
+# and a Backup vault lock cannot be undone by anyone, the account's root included, so a run refuses to start while any
+# root it applies, or this directory, names one. The pattern is assembled so this file does not match itself.
+no_compliance_lock() {
+	local c=COMPLI v=_lock hits
+	c+=ANCE v="backup_vault$v|[Bb]ackup-?[Vv]ault-?[Ll]ock"
+	hits=$(grep -rnE --include='*.tf' --include='*.tftpl' --include='*.sh' --include='*.json' --include='*.py' \
+		-e "[\"'= ]$c([\"' ]|\$)" -e "$v" \
+		"$STANDUP" "$E2B_ROOT" "$AGENT_ROOT" "$BACKUP_ROOT" "$KMS_ROOT" 2>/dev/null) || true
+	[ -z "$hits" ] || refuse "the packet uses governance-mode locks only; these lines name $c mode or a Backup vault lock:
+$hits"
 }
 
 # Check 2: the tools and their versions.
@@ -722,10 +735,6 @@ step5() {
 		if grep -q '^variable "object_lock_days"' "$BACKUP_ROOT/variables.tf"; then lock=(-var object_lock_days=1)
 		else record object-lock "$l" SKIP "OBJECT_LOCK=1: storage-backup/deploy/aws/variables.tf has no object_lock_days"; fi
 	fi
-	if [ "${VAULT_LOCK:-}" = 1 ]; then
-		if grep -q '^variable "vault_lock_days"' "$BACKUP_ROOT/variables.tf"; then lock+=(-var vault_lock_days=1)
-		else record vault-lock "$l" SKIP "VAULT_LOCK=1: storage-backup/deploy/aws/variables.tf has no vault_lock_days"; fi
-	fi
 	scp_args "$l" "$BACKUP_ROOT"
 	tofu_step "$l" step5 backup "$BACKUP_ROOT" "$ws" quota "$ws" -- \
 		bash -c "$LIB_DRIVER" lib-driver "$STANDUP" "$BACKUP_ROOT" "$ws" step5 -var stack="$ws" -var region="$REGION" \
@@ -766,7 +775,6 @@ step5() {
 	else
 		record 11 "$l" FAIL "the PUT failed, but not with AccessDenied: $out"
 	fi
-	[[ " ${lock[*]} " != *" vault_lock_days=1 "* ]] || vault_check "$l" "$ws" "$bucket"
 	[[ " ${lock[*]} " == *" object_lock_days=1 "* ]] || return 0
 	# Object Lock: the job's checksummed PUTs landed (the manifest above), each version is locked, and deleting one
 	# without the governance bypass is refused even for this account's admin.
@@ -782,41 +790,6 @@ step5() {
 	else
 		record object-lock "$l" FAIL "the delete failed, but not with AccessDenied: $out"
 	fi
-}
-
-# vault_check LABEL WS BUCKET: an on-demand recovery point into the compliance-locked vault, then an admin's delete
-# of it, which the lock must refuse.
-vault_check() {
-	local l=$1 ws=$2 bucket=$3 vault role job st rp out _
-	vault=$(tf_output "$l" backup "$BACKUP_ROOT" "$ws" vault | py jget -)
-	ledger vault "$l" "$vault"
-	role=$(aws iam get-role --role-name "potluck-storage-backup-$ws-vault" --query Role.Arn --output text)
-	job=$(aws --region "$REGION" backup start-backup-job --backup-vault-name "$vault" --iam-role-arn "$role" \
-		--resource-arn "arn:${A_PART[$l]}:s3:::$bucket" --lifecycle DeleteAfterDays=1 --query BackupJobId --output text) ||
-		{ record vault-lock "$l" FAIL "start-backup-job refused"; return 0; }
-	say "vault: waiting up to 60 minutes for backup job $job"
-	for _ in $(seq 1 60); do
-		read -r st rp < <(aws --region "$REGION" backup describe-backup-job --backup-job-id "$job" --query '[State,RecoveryPointArn]' --output text)
-		case "$st" in COMPLETED | FAILED | ABORTED | EXPIRED | PARTIAL) break ;; esac
-		sleep 60
-	done
-	[ "$st" = COMPLETED ] || { record vault-lock "$l" FAIL "backup job $job ended $st"; return 0; }
-	record vault-lock "$l" PASS "a recovery point of $bucket landed in $vault"
-	if out=$(aws --region "$REGION" backup delete-recovery-point --backup-vault-name "$vault" --recovery-point-arn "$rp" 2>&1); then
-		record vault-lock "$l" FAIL "an admin deleted a recovery point inside its locked retention"
-	else
-		record vault-lock "$l" PASS "an admin's delete of the recovery point is refused: $(tr '\n' ' ' <<< "$out" | cut -c1-160)"
-	fi
-}
-
-# vault_empty VAULT: remove the lock (inside its grace time), then every recovery point, so the destroy can delete it.
-vault_empty() {
-	local v=$1 rp
-	aws --region "$REGION" backup delete-backup-vault-lock-configuration --backup-vault-name "$v" || return 1
-	for rp in $(aws --region "$REGION" backup list-recovery-points-by-backup-vault --backup-vault-name "$v" \
-		--query 'RecoveryPoints[].RecoveryPointArn' --output text); do
-		aws --region "$REGION" backup delete-recovery-point --backup-vault-name "$v" --recovery-point-arn "$rp" || return 1
-	done
 }
 
 # Step 6: the custodial stack in each workload account (or only in KEYS_PROFILE's), each with a stand-in old key in
@@ -1263,7 +1236,6 @@ teardown_account() {
 		done
 	fi
 	if has_root "$l" backup; then
-		for id in $(rows vault "$l"); do td "$l" "remove vault $id's lock and its recovery points" vault_empty "$id"; done
 		scp_args "$l" "$BACKUP_ROOT"
 		for ws in $(root_ws "$l" backup); do
 			destroy_root "$l" backup "$BACKUP_ROOT" "$ws" -var stack="$ws" -var region="$REGION" "${SCP_ARGS[@]}"
