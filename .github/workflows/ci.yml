@@ -41,6 +41,12 @@ jobs:
       - name: Self-host flag table is current
         working-directory: web
         run: pnpm selfhost:flag-table
+      # README.md's features table and deploy/features.tsv (what deploy/setup.sh reads) are generated from
+      # deploy/features.json; a stale one, or a number citing no selfhost.yml job, fails here. Fix it with
+      # `pnpm features:table:write` in web/ and commit the result.
+      - name: Features table is current
+        working-directory: web
+        run: pnpm features:table
 
   web-check:
     name: web type check

@@ -1,0 +1,448 @@
+{
+	"about": "Where each piece of Alpha can run and what each choice costs. setup.sh recommends from this file, and web/scripts/features-table.mjs writes README.md's table and deploy/features.tsv from it (CI fails when they differ). ram_gb and cpus are what that placement adds to this machine, beside the base; measured_by names the CI job in .github/workflows/selfhost.yml that measured them, or says unmeasured. A placement with setup \"setup.sh\" is one setup.sh can write; any other names the .env lines to set by hand, or the directory that has it.",
+	"base": {
+		"what": "The app, Postgres and the file store",
+		"ram_gb": 0.5,
+		"cpus": 2,
+		"measured_by": "tier1-safety (docker stats: web 289 MiB, db 28 MiB, files 66 MiB)",
+		"disk_gb": 10
+	},
+	"boxes": [
+		{
+			"what": "base, web search and the reranker",
+			"fits": "2 CPUs, 2 GB",
+			"measured_by": "tier1-walk (peak 1.4 to 1.7 GB, a cited answer in under a minute)"
+		},
+		{
+			"what": "base, web search, the reranker and Shieldstral",
+			"fits": "4 CPUs, 6 GB",
+			"measured_by": "tier1-safety (killed for memory in 4 GB; on 2 CPUs turns went on unscreened)"
+		},
+		{
+			"what": "base and the 1.5B local model, with nothing else",
+			"fits": "4 CPUs, 6 GB",
+			"measured_by": "tier1-local"
+		}
+	],
+	"accounts": {
+		"mistral": "a Mistral API key (console.mistral.ai)",
+		"publicai": "a Public AI Inference Utility key (platform.publicai.co)",
+		"own-model-server": "an OpenAI-compatible model server of your own (its URL and key)",
+		"hf": "a Hugging Face token",
+		"firecrawl": "a Firecrawl API key",
+		"firecrawl-own": "a Firecrawl you run",
+		"postgres": "a Postgres database of your own (its URL)",
+		"s3": "an S3-compatible bucket (endpoint, bucket, region, access key)",
+		"smtp": "an SMTP server or relay",
+		"own-tei": "a text-embeddings-inference endpoint you run",
+		"own-screen": "a GPU server you run for the screen",
+		"own-embedder": "an embeddings endpoint you run",
+		"own-e2b": "self-hosted E2B",
+		"own-speech": "a speech server you run",
+		"speech": "a speech provider key"
+	},
+	"features": [
+		{
+			"id": "chat",
+			"name": "Chat model",
+			"required": true,
+			"off": "Alpha does not start: every turn needs a model.",
+			"placements": [
+				{
+					"id": "mistral",
+					"where": "saas",
+					"what": "Mistral (La Plateforme)",
+					"keys": [
+						"mistral"
+					],
+					"money": "per token, at Mistral's prices",
+					"data": "turns go to Mistral",
+					"open": "open weight (Large 3 and Small 4, Apache-2.0)",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "publicai",
+					"where": "saas",
+					"what": "Public AI Inference Utility (Apertus)",
+					"keys": [
+						"publicai"
+					],
+					"money": "the utility's own terms",
+					"data": "turns go to the Public AI Inference Utility",
+					"open": "open source (Apertus: weights, data and code)",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "own-server",
+					"where": "cloud",
+					"what": "Your OpenAI-compatible server (vLLM, Ollama, LiteLLM)",
+					"keys": [
+						"own-model-server"
+					],
+					"money": "your cloud's bill for the machine",
+					"data": "turns go to your server",
+					"open": "whatever model you serve",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "local",
+					"where": "local",
+					"what": "Qwen2.5 1.5B on CPU (llama.cpp)",
+					"ram_gb": 3.2,
+					"cpus": 2,
+					"measured_by": "tier1-local",
+					"keys": [],
+					"money": "none",
+					"data": "stays on this machine; the model downloads once from Hugging Face",
+					"open": "open weight (Apache-2.0)",
+					"setup": "setup.sh",
+					"short": "Slower and weaker than a hosted model: a first answer takes 22 to 56 s on 2 CPUs."
+				}
+			]
+		},
+		{
+			"id": "db",
+			"name": "Database",
+			"required": true,
+			"off": "Alpha does not start.",
+			"placements": [
+				{
+					"id": "bundled",
+					"where": "local",
+					"what": "Bundled Postgres 17",
+					"ram_gb": 0,
+					"cpus": 0,
+					"measured_by": "in the base",
+					"keys": [],
+					"money": "none",
+					"data": "accounts and conversations stay on this machine",
+					"open": "open source (PostgreSQL licence)",
+					"setup": "setup.sh"
+				},
+				{
+					"id": "own-postgres",
+					"where": "cloud",
+					"what": "Postgres in your cloud account (RDS, Cloud SQL) or a hosted one (Neon)",
+					"keys": [
+						"postgres"
+					],
+					"money": "your provider's bill",
+					"data": "accounts and conversations go to that database",
+					"open": "open source (PostgreSQL licence)",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
+			"id": "files",
+			"name": "Files",
+			"required": true,
+			"off": "Alpha does not start.",
+			"placements": [
+				{
+					"id": "bundled",
+					"where": "local",
+					"what": "Bundled SeaweedFS",
+					"ram_gb": 0,
+					"cpus": 0,
+					"measured_by": "in the base",
+					"keys": [],
+					"money": "none",
+					"data": "people's files stay on this machine, encrypted per owner",
+					"open": "open source (Apache-2.0)",
+					"setup": "setup.sh"
+				},
+				{
+					"id": "own-bucket",
+					"where": "cloud",
+					"what": "An S3-compatible bucket (S3, R2, B2)",
+					"keys": [
+						"s3"
+					],
+					"money": "your provider's storage bill",
+					"data": "people's files go to that bucket, encrypted per owner",
+					"open": "the provider's service",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
+			"id": "search",
+			"name": "Web search",
+			"required": false,
+			"off": "A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), which are outside this machine; turn search off in the composer to stop that, or choose local only.",
+			"placements": [
+				{
+					"id": "searxng",
+					"where": "local",
+					"what": "SearXNG",
+					"ram_gb": 0.1,
+					"cpus": 0,
+					"measured_by": "tier1-safety (docker stats: 104 MiB)",
+					"keys": [],
+					"money": "none",
+					"data": "search queries go to the public search engines SearXNG asks",
+					"leaves": true,
+					"open": "open source (AGPL-3.0)",
+					"setup": "setup.sh"
+				},
+				{
+					"id": "own-firecrawl",
+					"where": "cloud",
+					"what": "Firecrawl you run",
+					"keys": [
+						"firecrawl-own"
+					],
+					"money": "your cloud's bill",
+					"data": "queries and fetched pages pass through your Firecrawl",
+					"open": "open source (AGPL-3.0)",
+					"setup": "FIRECRAWL_BASE_URL, FIRECRAWL_API_KEY",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "firecrawl",
+					"where": "saas",
+					"what": "Firecrawl, hosted",
+					"keys": [
+						"firecrawl"
+					],
+					"money": "Firecrawl's plans",
+					"data": "queries and fetched pages go to Firecrawl",
+					"open": "open source service (AGPL-3.0), run by Firecrawl",
+					"setup": "FIRECRAWL_API_KEY",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "local-only",
+					"where": "local",
+					"what": "Local only (SEARCH_LOCAL_ONLY=true)",
+					"ram_gb": 0,
+					"cpus": 0,
+					"measured_by": "in the base",
+					"keys": [],
+					"money": "none",
+					"data": "nothing leaves: no public engine or built-in source is asked, and a pasted link is fetched directly; a searched turn finds web results only in a local Wikipedia archive (KIWIX_URL), which this stack does not bundle",
+					"leaves": false,
+					"open": "open source (this repository)",
+					"setup": "setup.sh"
+				}
+			]
+		},
+		{
+			"id": "rerank",
+			"name": "Search sources (reranker)",
+			"required": false,
+			"needs": "search",
+			"off": "Searched answers cite no sources.",
+			"placements": [
+				{
+					"id": "local",
+					"where": "local",
+					"what": "bge-reranker-v2-m3 on CPU (llama.cpp)",
+					"ram_gb": 0.2,
+					"cpus": 0,
+					"measured_by": "tier1-safety (docker stats: 162 MiB)",
+					"keys": [],
+					"money": "none",
+					"data": "page text stays on this machine",
+					"open": "open weight (Apache-2.0)",
+					"setup": "setup.sh",
+					"short": "On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 600, to stay inside RERANK_TIMEOUT_MS."
+				},
+				{
+					"id": "own-tei",
+					"where": "cloud",
+					"what": "A text-embeddings-inference endpoint you run",
+					"keys": [
+						"own-tei"
+					],
+					"money": "your cloud's bill",
+					"data": "page text goes to your endpoint",
+					"open": "open source (Apache-2.0)",
+					"setup": "RERANK_ENDPOINT_URL, RERANK_ENDPOINT_TOKEN (deploy/README.md)",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "hf",
+					"where": "saas",
+					"what": "Hugging Face serverless inference",
+					"keys": [
+						"hf"
+					],
+					"money": "Hugging Face's inference pricing",
+					"data": "page text goes to Hugging Face",
+					"open": "open weight (Apache-2.0)",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
+			"id": "safety",
+			"name": "Safety screen",
+			"required": false,
+			"off": "Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN.",
+			"placements": [
+				{
+					"id": "shieldstral",
+					"where": "local",
+					"what": "Shieldstral-1.0-3B on CPU (llama.cpp)",
+					"ram_gb": 4.5,
+					"cpus": 4,
+					"measured_by": "tier1-safety (4.0 to 4.4 GiB; both turns screened in 13 to 17 s)",
+					"keys": [],
+					"money": "none",
+					"data": "turns stay on this machine",
+					"open": "open weight (Apache-2.0), a community GGUF",
+					"setup": "setup.sh",
+					"short": "On 2 CPUs the classifier misses its 10 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
+				},
+				{
+					"id": "own-endpoint",
+					"where": "cloud",
+					"what": "Shieldstral or Zentropi S1 on a GPU server you run (vLLM)",
+					"keys": [
+						"own-screen"
+					],
+					"money": "your cloud's GPU bill",
+					"data": "turns go to your endpoint",
+					"open": "open weight",
+					"setup": "GUARD_SHADOW_URL and HF_TOKEN, or ZENTROPI_S1_ENDPOINT_URL (deploy/README.md)",
+					"measured_by": "unmeasured"
+				}
+			],
+			"no_saas": "No public provider serves Shieldstral or S1 today."
+		},
+		{
+			"id": "rag",
+			"name": "Document search (RAG embedder)",
+			"required": false,
+			"off": "Uploaded documents are not searched.",
+			"placements": [
+				{
+					"id": "local",
+					"where": "local",
+					"what": "multilingual MiniLM on CPU (text-embeddings-inference)",
+					"ram_gb": 1.6,
+					"cpus": 2,
+					"measured_by": "unmeasured",
+					"keys": [],
+					"money": "none",
+					"data": "document text stays on this machine",
+					"open": "open weight (Apache-2.0)",
+					"setup": "selfhost/ (--profile rag)"
+				},
+				{
+					"id": "own-endpoint",
+					"where": "cloud",
+					"what": "An embeddings endpoint you run",
+					"keys": [
+						"own-embedder"
+					],
+					"money": "your cloud's bill",
+					"data": "document text goes to your endpoint",
+					"open": "whatever model you serve",
+					"setup": "selfhost/ (RAG_ENABLED, RAG_EMBEDDING_ENDPOINT_URL, RAG_EMBEDDING_MODEL)",
+					"measured_by": "unmeasured"
+				}
+			],
+			"no_saas": "A hosted embedder has not been checked."
+		},
+		{
+			"id": "mail",
+			"name": "Sign-in mail",
+			"required": false,
+			"off": "People sign in with email and password, and the address is never checked.",
+			"placements": [
+				{
+					"id": "smtp",
+					"where": "cloud",
+					"what": "Your SMTP server, or any provider's SMTP relay",
+					"keys": [
+						"smtp"
+					],
+					"money": "your mail provider's bill",
+					"data": "sign-in addresses and codes go to that mail server",
+					"open": "the mail server you pick",
+					"setup": "SMTP_URL, SMTP_FROM",
+					"measured_by": "unmeasured"
+				}
+			],
+			"no_local": "Mail from this machine itself is not set up; the first account owns the install and sign-up closes."
+		},
+		{
+			"id": "agent",
+			"name": "Agent mode (sandbox)",
+			"required": false,
+			"off": "Agent mode is withheld.",
+			"placements": [
+				{
+					"id": "docker",
+					"where": "local",
+					"what": "The agent service with sandboxes on this machine's Docker",
+					"cpus": 1,
+					"ram_gb": 1,
+					"measured_by": "unmeasured",
+					"keys": [],
+					"money": "none",
+					"data": "files the agent writes stay in a sandbox on this machine",
+					"open": "open source",
+					"setup": "selfhost/ (--profile agent)"
+				},
+				{
+					"id": "e2b",
+					"where": "cloud",
+					"what": "The agent service with self-hosted E2B in your cloud",
+					"keys": [
+						"own-e2b"
+					],
+					"money": "your cloud's bill",
+					"data": "tasks and their files go to your sandbox hosts",
+					"open": "open source (E2B, Apache-2.0)",
+					"setup": "AGENT_SERVICE_URL, AGENT_SERVICE_TOKEN (agent-service/)",
+					"measured_by": "unmeasured"
+				}
+			],
+			"no_saas": "A hosted sandbox has not been checked."
+		},
+		{
+			"id": "read-aloud",
+			"name": "Read-aloud",
+			"required": false,
+			"off": "Answers have no read-aloud button.",
+			"placements": [
+				{
+					"id": "own-speech",
+					"where": "local",
+					"what": "An OpenAI-compatible speech server you run (Kokoro)",
+					"measured_by": "unmeasured",
+					"keys": [
+						"own-speech"
+					],
+					"money": "none",
+					"data": "answer text stays on the machine it runs on",
+					"open": "open weight (Kokoro, Apache-2.0)",
+					"setup": "READ_ALOUD_BASE_URL"
+				},
+				{
+					"id": "provider",
+					"where": "saas",
+					"what": "A provider's OpenAI-compatible speech endpoint",
+					"keys": [
+						"speech"
+					],
+					"money": "that provider's prices",
+					"data": "answer text goes to that provider",
+					"open": "whatever model it serves",
+					"setup": "READ_ALOUD_BASE_URL, READ_ALOUD_API_KEY",
+					"measured_by": "unmeasured"
+				}
+			]
+		}
+	]
+}

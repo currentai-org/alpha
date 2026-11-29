@@ -19,19 +19,40 @@ docker compose up -d --wait
 SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
 ```
 
-`setup.sh` asks for the provider and its key, and writes `.env` with fresh random secrets. Its presets:
+`setup.sh` asks three things first: what may leave this machine, which accounts you already have, and
+whether you will pay a provider. Then it reads this machine's CPUs and memory, which only rule choices on
+this machine in or out, and recommends one choice per piece from [`features.json`](features.json): what
+it costs, where your data goes, and what is lost for each piece it leaves off or that doesn't fit. Accept
+it, or press `c` to choose each piece. It writes `.env` with fresh random secrets and never overwrites one.
+When it can't read the machine's size, it assumes 2 CPUs and 2 GB.
 
-| Preset | Base URL | Models it allows | Key from |
+Three presets are saved answers to those questions, with `ALPHA_PRESET`:
+
+| Preset | What may leave | Accounts | Pays | What it sets up |
+| --- | --- | --- | --- | --- |
+| `laptop-offline` | nothing | none | no | the 1.5B model on this machine (the `local` profile), no web search |
+| `box-provider` | turns and searches | asked | yes | your provider for chat, SearXNG and the reranker here, Shieldstral where it fits |
+| `my-cloud` | turns and searches | your model server, Postgres and bucket | yes | those three, whose details it asks for, with SearXNG and the reranker here |
+
+The chat providers it knows:
+
+| Account | Base URL | Models it allows | Key from |
 | --- | --- | --- | --- |
-| Mistral | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2603` (open weight) | console.mistral.ai |
-| Public AI | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
-| Other | yours | every model its `GET /models` lists | your provider |
+| `mistral` | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2603` (open weight) | console.mistral.ai |
+| `publicai` | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
+| `own-model-server` | yours | every model its `GET /models` lists | your provider |
 
-It takes the answers from the environment too, so a script can run it:
-`ALPHA_PROVIDER=mistral ALPHA_API_KEY=... ./setup.sh` (or `ALPHA_PROVIDER=other` with `ALPHA_BASE_URL`, and
-`ALPHA_MODELS` for the allowed ids, first one the default). It never overwrites an `.env`. An empty key is
-sent as `Bearer none`, which a keyless server ignores. To run two web processes from the start, add the
-two lines from "More than one web process" below before the first `up`.
+Every answer can come from the environment, so a script can run it, for example
+`ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh`. The variables are listed at the
+top of `setup.sh`: `ALPHA_LEAVE`, `ALPHA_KEYS`, `ALPHA_PAY`, `ALPHA_PICK` (your own choice for a piece, as
+`safety=shieldstral,search=off`), and the details of each account. The older `ALPHA_PROVIDER=mistral` still
+works. An empty key is sent as `Bearer none`, which a keyless server ignores. To run two web processes from
+the start, add the two lines from "More than one web process" below before the first `up`.
+
+With nothing allowed to leave, `setup.sh` writes `SEARCH_LOCAL_ONLY=true`: a searched turn asks no public
+engine and none of the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), and a pasted
+link is fetched directly. This stack bundles no local Wikipedia archive, so such a turn finds no web results
+unless you point `KIWIX_URL` at one.
 
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.

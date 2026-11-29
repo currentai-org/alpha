@@ -749,9 +749,11 @@ jobs:
 
   # The README's tier-1 commands (your box + a model provider), replayed by .github/selfhost-readme-walk.sh
   # from an empty directory with every container of the reader's stack held to 2 CPUs and 2 GB, no swap.
-  # setup.sh is answered from the environment, naming a stand-in provider (aimock, outside that slice,
-  # .github/deploy-tier1-standin.compose.yaml), so no key is read. The answer must cite a web source, which
-  # takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to that answer.
+  # setup.sh is answered from the environment (data may leave, a provider account, will pay), naming a
+  # stand-in provider (aimock, outside that slice, .github/deploy-tier1-standin.compose.yaml), so no key is
+  # read. The walk runs inside the slice, so setup.sh reads 2 CPUs and 2 GB; it must recommend the provider
+  # for chat and say turns go unscreened, since Shieldstral doesn't fit. The answer must cite a web source,
+  # which takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to it.
   tier1-walk:
     name: the README's tier-1 walk reaches a cited answer on 2 CPUs and 2 GB in 5 minutes
     if: github.event_name != 'merge_group'
@@ -788,11 +790,22 @@ jobs:
           WALK_COMPOSE_ARGS: ""
           WALK_BUDGET_SECS: "300"
           COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
-          ALPHA_PROVIDER: other
+          ALPHA_PRESET: box-provider
+          ALPHA_KEYS: own-model-server
           ALPHA_BASE_URL: http://aimock:4010/v1
           ALPHA_API_KEY: stand-in-no-key
           ALPHA_MODELS: mistral-large-2610
-        run: .github/selfhost-readme-walk.sh README.md
+        run: |
+          "$GITHUB_WORKSPACE/.github/in-box.sh" \
+            .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
+
+      - name: setup.sh recommended the provider and said turns go unscreened
+        run: |
+          log=$RUNNER_TEMP/walk.log
+          grep -E '^This machine: 2 CPUs, 2\.0 GB' "$log"
+          grep -E '^Chat model +Your OpenAI-compatible server' "$log"
+          grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
+          grep -F 'No safety screen: turns go unscreened' "$log"
 
       - name: Memory the reader's stack used
         if: always()
@@ -857,7 +870,9 @@ jobs:
         working-directory: deploy
         env:
           COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
-          ALPHA_PROVIDER: other
+          ALPHA_PRESET: box-provider
+          ALPHA_KEYS: own-model-server
+          ALPHA_PICK: safety=shieldstral
           ALPHA_BASE_URL: http://aimock:4010/v1
           ALPHA_API_KEY: stand-in-no-key
           ALPHA_MODELS: mistral-large-2610
@@ -865,9 +880,8 @@ jobs:
           SAFETY_COMPOSE_ARGS: ""
         run: |
           ./setup.sh
-          sed -i 's/^COMPOSE_PROFILES=search,rerank$/COMPOSE_PROFILES=search,rerank,safety/' .env
           grep -q '^COMPOSE_PROFILES=search,rerank,safety$' .env
-          echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> .env
+          grep -q '^GUARD_SHADOW_URL=http://shieldstral:8080$' .env
           started=$(date +%s)
           docker compose up -d --wait --wait-timeout 1500
           echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -899,6 +913,90 @@ jobs:
             echo "::error title=tier-1 screen::a container was killed for memory inside the 6 GB box"
             exit 1
           fi
+
+  # The "laptop offline" preset on 4 CPUs and 6 GB: nothing may leave this machine, no accounts, no money.
+  # setup.sh runs inside that slice, so it reads 4 CPUs and 6 GB. It must offer only choices on this
+  # machine (the 1.5B local model, no search, which would send queries out), and name Shieldstral as not
+  # fitting beside the model, with its effect: turns go unscreened. The stack it writes must answer a
+  # guest turn from the local model. The box's memory peak is the local model's number in
+  # deploy/features.json. It downloads a 1.1 GB model, so a pull request runs it only when it changes
+  # deploy/ or this workflow; main always runs it.
+  tier1-local:
+    name: the laptop-offline preset recommends local choices only and answers on 4 CPUs and 6 GB
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Skip a pull request that leaves the deploy setup alone
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml)
+          if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Hold the reader's containers to 4 CPUs and 6 GB
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          printf '[Slice]\nAllowedCPUs=0-3\nMemoryMax=6G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start box.slice
+          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          sudo systemctl set-property --runtime docker.service AllowedCPUs=0-3
+
+      - name: setup.sh with nothing leaving offers local choices only, and says what doesn't fit
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        env:
+          ALPHA_PRESET: laptop-offline
+        run: |
+          "$GITHUB_WORKSPACE/.github/in-box.sh" \
+            ./setup.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          log=$RUNNER_TEMP/setup.log
+          grep -E '^This machine: 4 CPUs, [56]\.[0-9] GB' "$log"
+          grep -E '^Chat model +Qwen2\.5 1\.5B on CPU' "$log"
+          grep -E '^Web search +Local only' "$log"
+          grep -E 'not chosen: SearXNG: it would leave this machine' "$log"
+          grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
+          grep -F 'No safety screen: turns go unscreened' "$log"
+          grep -F 'Search stays on this machine (SEARCH_LOCAL_ONLY=true)' "$log"
+          grep -qx 'SEARCH_LOCAL_ONLY=true' .env
+          grep -qx 'OPENAI_BASE_URL=http://llama:8080/v1' .env
+          grep -qx 'COMPOSE_PROFILES=local,rerank' .env
+
+      - name: The local stack answers a guest turn
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        run: |
+          started=$(date +%s)
+          docker compose up -d --wait --wait-timeout 1500
+          echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          SMOKE_CHAT_PATH='' ./smoke.sh
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Memory the local stack used
+        if: always() && steps.scope.outputs.run == 'true'
+        run: |
+          peak=$(cat /sys/fs/cgroup/box.slice/memory.peak)
+          echo "box.slice memory.peak $((peak / 1048576)) MiB of 6144" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/box.slice/memory.events)" != 0 ]; then
+            echo "::error title=tier-1 local::a container was killed for memory inside the 6 GB box"
+            exit 1
+          fi
+          (cd deploy && docker compose logs --no-color --tail 60 web llama) || true
 
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It
