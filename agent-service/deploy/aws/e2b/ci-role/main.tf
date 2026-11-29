@@ -116,20 +116,20 @@ data "aws_iam_openid_connect_provider" "github" {
 
 locals {
   # alpha_environment and alpha_refs = the GitHub environment and workflow refs that may assume the role (trust.tf);
-  # host_names = StringLike patterns on the host's Name tag (the stack name ../main.tf sets). "potluck-e2b" is the
+  # host_names = StringLike patterns on the host's Name tag (the stack name ../main.tf sets). "alpha-e2b" is the
   # develop host exactly; the production pattern does not match it.
   all_roles = {
     develop = {
-      role_name         = "potluck-e2b-ci-develop"
+      role_name         = "alpha-e2b-ci-develop"
       alpha_environment = "agent-develop"
       alpha_refs        = ["refs/heads/main"]
-      host_names        = ["potluck-e2b", "potluck-e2b-develop*"]
+      host_names        = ["alpha-e2b", "alpha-e2b-develop*"]
     }
     production = {
-      role_name         = "potluck-e2b-ci-production"
+      role_name         = "alpha-e2b-ci-production"
       alpha_environment = "production"
       alpha_refs        = ["refs/heads/main", "refs/tags/v*"]
-      host_names        = ["potluck-e2b-production*"]
+      host_names        = ["alpha-e2b-production*"]
     }
   }
   roles = { for k, v in local.all_roles : k => v if contains(var.stacks, k) }

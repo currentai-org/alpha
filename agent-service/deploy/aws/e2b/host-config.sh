@@ -20,7 +20,7 @@ systemctl restart systemd-journald
 
 # The firewall lives in its own script and unit so a reboot re-applies it once Docker is up; nothing
 # here is persisted by iptables itself.
-cat > /usr/local/sbin/potluck-e2b-firewall <<'FW'
+cat > /usr/local/sbin/e2b-host-firewall <<'FW'
 #!/bin/bash
 set -euo pipefail
 # Defence in depth under E2B's own egress deny list, so a bug there is not the only thing in the way.
@@ -42,8 +42,8 @@ for net in 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192
 done
 iptables -C DOCKER-USER -i veth-+ -j POTLUCK_GUEST 2>/dev/null || iptables -I DOCKER-USER 1 -i veth-+ -j POTLUCK_GUEST
 FW
-chmod 700 /usr/local/sbin/potluck-e2b-firewall
-cat > /etc/systemd/system/potluck-e2b-firewall.service <<'UNIT'
+chmod 700 /usr/local/sbin/e2b-host-firewall
+cat > /etc/systemd/system/e2b-host-firewall.service <<'UNIT'
 [Unit]
 Description=E2B host firewall
 After=docker.service
@@ -52,12 +52,12 @@ Wants=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/potluck-e2b-firewall
+ExecStart=/usr/local/sbin/e2b-host-firewall
 
 [Install]
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 # Enabled for reboots, but run directly now: a start job here could wait on whatever boot unit is still running.
-systemctl enable potluck-e2b-firewall.service >/dev/null
-/usr/local/sbin/potluck-e2b-firewall
+systemctl enable e2b-host-firewall.service >/dev/null
+/usr/local/sbin/e2b-host-firewall

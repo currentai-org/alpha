@@ -17,7 +17,7 @@ variable "region" {
 variable "name_prefix" {
   description = "Names every resource: develop's stack is the prefix itself, any other stack is <prefix>-<stack>. The CI roles' host patterns (ci-role/) assume the default."
   type        = string
-  default     = "potluck-e2b"
+  default     = "alpha-e2b"
 }
 
 variable "extra_tags" {
@@ -39,7 +39,7 @@ variable "ami" {
 }
 
 variable "team_key_from_stack" {
-  description = "On a cutover from a baked image, the old stack's name (potluck-e2b, potluck-e2b-production): its team key is read from that stack's SSM parameter, because the image keeps it on disk. Empty mints a new key."
+  description = "On a cutover from a baked image, the old stack's name (alpha-e2b, alpha-e2b-production): its team key is read from that stack's SSM parameter, because the image keeps it on disk. Empty mints a new key."
   type        = string
   default     = ""
 }

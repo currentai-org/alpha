@@ -15,8 +15,8 @@ set -euo pipefail
 : "${STATE_BUCKET:?set STATE_BUCKET}" "${AGENT_HOST:?set AGENT_HOST}" "${GATEWAY_HOST:?set GATEWAY_HOST}"
 STACK=${STACK:?set STACK to develop or production}
 case "$STACK" in
-develop) E2B=potluck-e2b WS=default ;;
-production) E2B=potluck-e2b-production WS=production ;;
+develop) E2B=alpha-e2b WS=default ;;
+production) E2B=alpha-e2b-production WS=production ;;
 *) echo "STACK must be develop or production" >&2; exit 2 ;;
 esac
 PASS=${1:?say cert or apply}

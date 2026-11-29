@@ -16,8 +16,8 @@ set -euo pipefail
 : "${STATE_BUCKET:?set STATE_BUCKET}"
 STACK=${STACK:?set STACK to develop or production}
 case "$STACK" in
-develop) NAME=potluck-e2b WS=default VARFILE=() ;;
-production) NAME=potluck-e2b-production WS=production VARFILE=(-var-file=production.tfvars) ;;
+develop) NAME=alpha-e2b WS=default VARFILE=() ;;
+production) NAME=alpha-e2b-production WS=production VARFILE=(-var-file=production.tfvars) ;;
 *) echo "STACK must be develop or production" >&2; exit 2 ;;
 esac
 VARS=("${VARFILE[@]}" -var stack="$STACK" -var region="$REGION")

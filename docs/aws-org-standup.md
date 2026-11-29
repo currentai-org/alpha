@@ -134,7 +134,7 @@ roles with it. Get the repository's immutable OIDC subject prefix first:
       ALPHA_SUBJECT='repo:<owner>@<owner id>/<repo>@<repo id>' deploy/aws/standup/step1-ci-roles.sh
 
 The script passes `stacks=["<stack>"]`, so each account holds only its own environment's two roles: the template
-role `potluck-e2b-ci-<stack>` and the deploy role `potluck-agent-deploy-<stack>`. It uses the account's GitHub OIDC
+role `alpha-e2b-ci-<stack>` and the deploy role `alpha-agent-deploy-<stack>`. It uses the account's GitHub OIDC
 provider when one exists and creates it otherwise. A fork also passes
 `-var 'alpha={subject_prefix="...",workflow="<owner>/<repo>/.github/workflows/agent-service-deploy.yml"}'`.
 
@@ -156,7 +156,7 @@ before the production apply:
 | `role_arns` | `E2B_CI_ROLE_ARN_DEVELOP` | `E2B_CI_ROLE_ARN_PRODUCTION` |
 | `agent_role_arns` | `AGENT_AWS_DEPLOY_ROLE_ARN_DEVELOP` | `AGENT_AWS_DEPLOY_ROLE_ARN_PRODUCTION` |
 | step 0's bucket | `AGENT_AWS_STATE_BUCKET` | `AGENT_AWS_STATE_BUCKET` |
-| the E2B host group | `E2B_HOST_GROUP_DEVELOP=potluck-e2b` | `E2B_HOST_GROUP_PRODUCTION=potluck-e2b-production` |
+| the E2B host group | `E2B_HOST_GROUP_DEVELOP=alpha-e2b` | `E2B_HOST_GROUP_PRODUCTION=alpha-e2b-production` |
 
 Each environment also needs a read-only secrets-store token for its stack's config (`DOPPLER_TOKEN_AGENT_SERVICE_STG`
 or `_PRD`). If the environment already deploys a stack somewhere else, change its variables at that environment's
@@ -171,7 +171,7 @@ faces the internet; the agent reaches it over VPC peering from step 3. Its READM
     AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=develop deploy/aws/standup/step2-e2b-host.sh
 
 `STACK=production` reads `production.tfvars` (a larger host). Embed mints the team key, and the apply writes it to the
-SSM SecureString `/<stack name>/team-api-key` (`potluck-e2b` for develop, `potluck-e2b-production` for production),
+SSM SecureString `/<stack name>/team-api-key` (`alpha-e2b` for develop, `alpha-e2b-production` for production),
 where the agent deploy reads it. The key never passes through anyone's shell or the secrets store.
 
 The egress-log bucket `<stack name>-egress-logs-<account>` holds the names sandboxes looked up for 30 days; list it
@@ -346,9 +346,9 @@ Read from the `.tf` files and `.github/workflows/agent-service-deploy.yml`. `<su
 |---|---|---|---|---|---|---|
 | 1 | OIDC provider | `token.actions.githubusercontent.com`, audience `sts.amazonaws.com` | `e2b/ci-role` (or existing) | — | — | rows 3, 4 |
 | 2 | OIDC provider | `oidc.vercel.com/<vercel-team>`, team issuer mode | `custodial-kms` (`create_oidc_provider`) | — | — | row 10 |
-| 3 | Role | `potluck-e2b-ci-<stack>` (2 h sessions) | `e2b/ci-role` | row 1; `sub` `<subject>:environment:<env>`; `job_workflow_ref` `<workflow>@refs/heads/main` (production also `@refs/tags/v*`) | `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-sandbox`, `backend=e2b`, `Name` the stack's hosts; `ssm:GetCommandInvocation`; `autoscaling:DescribeAutoScalingGroups` | template build and contract suite |
-| 4 | Role | `potluck-agent-deploy-<stack>` (1 h) | `e2b/ci-role` | as row 3 | `s3:ListBucket` on the state bucket; `s3:GetObject` on the stack's agent state; `s3:PutObject` on `potluck-agent-<stack>-source-<account>/src/*`; `ssm:PutParameter` on `/potluck-agent-<stack>/{agent,gateway}/env`; `ssm:GetParameter` on the stack's E2B team-key parameters; `kms:Encrypt`, `Decrypt`, `GenerateDataKey` via S3 and SSM only; `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-service`, `stack=<stack>`; `ssm:GetCommandInvocation` | the deploy job |
-| 5 | Role and instance profile | `potluck-e2b`, `potluck-e2b-production` | `e2b` (the embed module) | `ec2.amazonaws.com` | its own config objects, its own Elastic IP, the SSM agent, health reports to its group | the E2B host |
+| 3 | Role | `alpha-e2b-ci-<stack>` (2 h sessions) | `e2b/ci-role` | row 1; `sub` `<subject>:environment:<env>`; `job_workflow_ref` `<workflow>@refs/heads/main` (production also `@refs/tags/v*`) | `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-sandbox`, `backend=e2b`, `Name` the stack's hosts; `ssm:GetCommandInvocation`; `autoscaling:DescribeAutoScalingGroups` | template build and contract suite |
+| 4 | Role | `alpha-agent-deploy-<stack>` (1 h) | `e2b/ci-role` | as row 3 | `s3:ListBucket` on the state bucket; `s3:GetObject` on the stack's agent state; `s3:PutObject` on `potluck-agent-<stack>-source-<account>/src/*`; `ssm:PutParameter` on `/potluck-agent-<stack>/{agent,gateway}/env`; `ssm:GetParameter` on the stack's E2B team-key parameters; `kms:Encrypt`, `Decrypt`, `GenerateDataKey` via S3 and SSM only; `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-service`, `stack=<stack>`; `ssm:GetCommandInvocation` | the deploy job |
+| 5 | Role and instance profile | `alpha-e2b`, `alpha-e2b-production` | `e2b` (the embed module) | `ec2.amazonaws.com` | its own config objects, its own Elastic IP, the SSM agent, health reports to its group | the E2B host |
 | 6 | Role and instance profile | `potluck-agent-<stack>-agent` | `agent` | `ec2.amazonaws.com` | the SSM agent; `ssm:GetParameter` on its env parameter; `kms:Decrypt` via SSM; `s3:GetObject` on its source bucket's `src/*` | the agent host |
 | 7 | Role and instance profile | `potluck-agent-<stack>-gateway` | `agent` | `ec2.amazonaws.com` | as row 6, for the gateway's env | the gateway host |
 | 8 | Role and instance profile | `potluck-storage-backup-production` | `storage-backup` | `ec2.amazonaws.com` | the SSM agent; its env parameter; `s3:GetObject` on its source; `s3:PutObject` on `snapshots/*`, no list, read or delete | the backup host |

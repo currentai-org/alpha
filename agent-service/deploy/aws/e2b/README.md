@@ -63,7 +63,7 @@ A replacement host starts from a fresh disk, where Embed rebuilds only its own `
 until someone runs the build. Bake each environment's host once the template is built and the contract suite passes,
 and before it serves anyone:
 
-    aws ec2 create-image --instance-id <id> --name potluck-e2b-<environment>-hermes-<date>
+    aws ec2 create-image --instance-id <id> --name alpha-e2b-<environment>-hermes-<date>
 
 The image holds that environment's team key and admin token (in `/opt/e2b/.env` and Embed's Postgres), and a paused
 sandbox's snapshot lives on the same disk. Image only a host with no running or paused sandboxes
@@ -83,7 +83,7 @@ next unused number (`production-2`), in a workspace of that name. `step2-e2b-hos
       -var ami=<the environment's baked image> -var team_key_from_stack=<the live stack's name>
     tofu apply <private dir>/e2b.tfplan
 
-`team_key_from_stack` names the stack that is live now (`potluck-e2b-production`, or a numbered one after an
+`team_key_from_stack` names the stack that is live now (`alpha-e2b-production`, or a numbered one after an
 earlier cutover); the new stack reads its team key from that stack's parameter and writes it to its own. Then:
 
 1. Check the new host: the `<new stack name>-host-config` association shows **Success**, `hermes` is listed, the
@@ -100,7 +100,7 @@ A host with no baked image (`ami` empty) mints a new key and needs `build-on-hos
 ## Template builds from CI
 
 `.github/workflows/agent-service-deploy.yml` rebuilds the template when run with `build_template`, assuming a role
-from `ci-role/`: `potluck-e2b-ci-develop` for the develop host and `potluck-e2b-ci-production` for production's.
+from `ci-role/`: `alpha-e2b-ci-develop` for the develop host and `alpha-e2b-ci-production` for production's.
 `ci-role/` has its own state in the same bucket, so a cutover's `tofu destroy` never takes the roles, and it finds
 hosts by tag, so a new host needs no change there. `deploy/aws/standup/step1-ci-roles.sh` applies it.
 
