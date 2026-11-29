@@ -498,6 +498,17 @@
 			"off": "The composer has no mic button.",
 			"placements": [
 				{
+					"id": "whisper",
+					"where": "local",
+					"what": "Whisper base on CPU (faster-whisper in whisper-asr-webservice), the dictation profile; amd64 and arm64",
+					"measured_by": "unmeasured",
+					"keys": [],
+					"money": "none",
+					"data": "each recording stays on this machine",
+					"open": "open weight (Whisper, MIT)",
+					"setup": "COMPOSE_PROFILES with dictation, TRANSCRIPTION_API=openai, TRANSCRIPTION_BASE_URL=http://transcribe:9000/v1, TRANSCRIPTION_MODEL=whisper-1"
+				},
+				{
 					"id": "hf",
 					"where": "saas",
 					"what": "Whisper on Hugging Face's inference router",
@@ -510,8 +521,7 @@
 					"setup": "TRANSCRIPTION_MODEL and HF_TOKEN (TRANSCRIPTION_BASE_URL for another host)",
 					"measured_by": "unmeasured"
 				}
-			],
-			"no_local": "No local speech-to-text profile yet: the route posts raw audio in Hugging Face's inference format, which a local server must speak."
+			]
 		},
 		{
 			"id": "google",

@@ -1102,6 +1102,86 @@ jobs:
         working-directory: deploy
         run: docker compose --profile speech logs --no-color --tail 80 speech || true
 
+  # Local dictation end to end on this commit's web image (.github/deploy-dictation-smoke.sh web): Kokoro
+  # speaks a sentence as WAV, web's /chat/api/transcribe sends it to the transcribe service in the
+  # OpenAI shape, and the words must come back. No Hugging Face token is set; aimock stands in for the
+  # chat model so web is healthy. The image is built here because the release image predates the route.
+  tier1-dictation:
+    name: the dictation profile transcribes a spoken sentence through web with no Hugging Face token
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    services:
+      # The image this commit builds is served from here, since web's pull_policy is always.
+      registry:
+        image: mirror.gcr.io/library/registry:2
+        ports: ["5000:5000"]
+    env:
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Skip a pull request that leaves the deploy setup and the transcribe route alone
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-dictation-smoke.sh web/src/routes/chat/api/transcribe/)
+          if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No deploy/ or transcribe route change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build this commit's image
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          image=localhost:5000/alpha:dictation
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
+          docker push "$image"
+          echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: A spoken sentence comes back as its words through web
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-dictation-smoke.sh web
+
+  # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe
+  # image must run natively and transcribe the sentence (.github/deploy-dictation-smoke.sh service).
+  # Web is left out; tier1-dictation covers the route.
+  tier1-dictation-arm64:
+    name: the dictation profile's transcribe service answers natively on arm64
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Skip a pull request that leaves the deploy setup and the transcribe route alone
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-dictation-smoke.sh web/src/routes/chat/api/transcribe/)
+          if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No deploy/ or transcribe route change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: A spoken sentence comes back as its words from the transcribe service
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-dictation-smoke.sh service
+
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It
   # clones this checkout in place of the README's URL, so a pull request walks its own tree, times every
