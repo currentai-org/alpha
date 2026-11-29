@@ -134,24 +134,26 @@ restored this way.
 
 ## What watches the hosted install
 
-The deploy smoke and the app's own scheduled job run from this repository. The other checks run from the
-maintainers' monitoring, outside it, and post to the same alerts channel.
+The deploy smoke, the app's own scheduled job and the two scheduled watchers (`synthetic-turn.yml` and
+`release-drift.yml`, in the `watchers` environment) run from this repository. The URL monitor runs from
+the maintainers' monitoring, outside it. A watcher posts when its check starts failing and again when it
+recovers (`.github/scripts/alert-on-change.sh`).
 
 | Check | How often | Where it tells |
 | --- | --- | --- |
 | The deploy smoke | every deploy | the run, the alerts channel on verdict 2 |
 | The app's scheduled job (`/chat/api/probes`, in `web/vercel.json`): the safety screen and the judge, each sent a probe through the real screening path | every 3 minutes, on production only | the alerts channel, after three failed probes in a row |
-| A real chat turn against production | scheduled every 20 minutes; GitHub delivers it about every 90, at worst about 4 hours apart | the alerts channel, after two failed runs |
-| The same turn against develop | hourly | the alerts channel |
+| A real guest chat turn against production (`synthetic-turn.yml`, the deploy smoke's turn) | scheduled every 30 minutes; GitHub delivers a schedule late under load, hours apart at worst | the alerts channel, on the first failed run |
+| The same turn against develop | scheduled hourly | the alerts channel |
 | `/chat/healthcheck` URL monitor | every 3 minutes | email |
-| The release watchdog: production serves the newest release | scheduled every 15 minutes, delivered later | the alerts channel, then a red run once it has drifted for over an hour |
+| Release drift (`release-drift.yml`): production's `/api/version` commit is the newest release tag's | scheduled every 30 minutes | the alerts channel and a red run, once it has drifted for over an hour |
 
 `/chat/healthcheck` answers 503 only when the model registry can't serve a turn. It answers 200 while a
 safety screen or the judge fails closed.
 
 **A build that is healthy but declines every turn.** On production, the scheduled job alerts in about 10
 minutes when the safety screen or the judge fails closed. A decline with any other cause shows only on the
-real chat turn, which can take about 5 hours in the worst case, or on the deploy smoke if a deploy caused it.
+real chat turn, which can take hours in the worst case, or on the deploy smoke if a deploy caused it.
 
 Develop has no alert after a deploy. Vercel runs the scheduled job only on a production deployment, and
 develop is a preview with no alerts webhook, so a screen that dies there after the smoke passed is not
