@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0-preview.10](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.9...v0.3.0-preview.10) (2026-11-29)
+
+No database migration. A local install that `deploy/setup.sh` wrote for the bundled CPU model should rerun it, or set `GENERATION_TIMEOUT_MS` and `SILENCE_TIMEOUT_MS` to 150000 in `.env`.
+
+### Features
+
+* **chat:** `/api/version` names the release, the commit and the edition (`hosted` or `selfhost`) the server runs, so `curl` tells you which build answers ([#87](https://github.com/currentai-org/alpha/pull/87))
+* **deploy:** `setup.sh` asks what may leave the machine, which accounts you have and whether you will pay, reads the machine's CPUs and memory, and recommends where each piece of the install runs. `deploy/features.json` lists each choice's memory, cost and where a person's data goes. The presets `laptop-offline`, `box-provider` and `my-cloud` are saved answers ([#74](https://github.com/currentai-org/alpha/pull/74))
+* **search:** `WIKIPEDIA_CHAIN` sets the order of the Kiwix archive and wikipedia.org. `kiwix,wikipedia` asks the archive first. `KIWIX_MODE` still works as an alias ([#85](https://github.com/currentai-org/alpha/pull/85))
+* **storage-backup:** a nightly copy of stored files into an S3-compatible store whose credentials may only write snapshots, with a Terraform deploy for AWS ([#96](https://github.com/currentai-org/alpha/pull/96), [#103](https://github.com/currentai-org/alpha/pull/103))
+
+### Bug Fixes
+
+* **deploy:** a stack `setup.sh` writes for the bundled CPU model gives it 150 s before its first token. Before, it kept the hosted 45 s limit, and a first turn on 4 CPUs could end with "took too long to respond" ([#110](https://github.com/currentai-org/alpha/pull/110))
+* **chat:** on a local CPU model, the conversation title is written after the answer. Before, the title call shared the model's cores with the answer and delayed its first token ([#112](https://github.com/currentai-org/alpha/pull/112))
+
 ## [0.3.0-preview.9](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.8...v0.3.0-preview.9) (2026-11-28)
 
 No database migration. To move a local install to Qwen2.5 1.5B, set block A's model lines from the new `.env.example`. An `.env` from an earlier release keeps 0.5B.
