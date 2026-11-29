@@ -39,7 +39,9 @@
 		"own-embedder": "an embeddings endpoint you run",
 		"own-e2b": "self-hosted E2B",
 		"own-speech": "a speech server you run",
-		"speech": "a speech provider key"
+		"speech": "a speech provider key",
+		"own-csam-scan": "a hash-matching CSAM scanner you run (HMA) and its hash banks",
+		"google-oauth": "a Google OAuth client of your own (console.cloud.google.com)"
 	},
 	"features": [
 		{
@@ -168,6 +170,38 @@
 					"open": "the provider's service",
 					"setup": "setup.sh",
 					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
+			"id": "uploads",
+			"name": "Uploads and the CSAM scan",
+			"required": false,
+			"off": "No pictures, audio or files in chat, and My files is off. setup.sh writes MULTIMODAL_ENABLED=false unless you choose otherwise.",
+			"placements": [
+				{
+					"id": "hma",
+					"where": "cloud",
+					"what": "Uploads checked by a hash-matching scanner you run (HMA, Meta's Hasher-Matcher-Actioner)",
+					"keys": [
+						"own-csam-scan"
+					],
+					"money": "your cloud's bill",
+					"data": "each uploaded picture goes to your scanner, which refuses the upload when it cannot answer",
+					"open": "open source (ThreatExchange HMA, BSD); the hash banks come from whoever grants them",
+					"setup": "setup.sh",
+					"measured_by": "unmeasured"
+				},
+				{
+					"id": "unscanned",
+					"where": "local",
+					"what": "Uploads with no CSAM scan (CSAM_SCAN=off)",
+					"keys": [],
+					"money": "none",
+					"data": "uploads stay on this machine unchecked, each picture logs a line saying so, and you own detecting and reporting CSAM",
+					"open": "nothing to run",
+					"setup": "setup.sh",
+					"measured_by": "in the base"
 				}
 			]
 		},
@@ -440,6 +474,69 @@
 					"data": "answer text goes to that provider",
 					"open": "whatever model it serves",
 					"setup": "READ_ALOUD_BASE_URL, READ_ALOUD_API_KEY",
+					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
+			"id": "dictation",
+			"name": "Dictation (speech to text)",
+			"required": false,
+			"off": "The composer has no mic button.",
+			"placements": [
+				{
+					"id": "hf",
+					"where": "saas",
+					"what": "Whisper on Hugging Face's inference router",
+					"keys": [
+						"hf"
+					],
+					"money": "Hugging Face's prices",
+					"data": "each recording goes to Hugging Face",
+					"open": "open weight (Whisper, MIT)",
+					"setup": "TRANSCRIPTION_MODEL and HF_TOKEN (TRANSCRIPTION_BASE_URL for another host)",
+					"measured_by": "unmeasured"
+				}
+			],
+			"no_local": "No local speech-to-text profile yet: the route posts raw audio in Hugging Face's inference format, which a local server must speak."
+		},
+		{
+			"id": "google",
+			"name": "Connect Google",
+			"required": false,
+			"off": "Settings → Connectors has no Connect Google, and no turn reads anyone's Google account.",
+			"placements": [
+				{
+					"id": "connector",
+					"where": "local",
+					"leaves": true,
+					"what": "Read-only Gmail, Calendar and Drive through google_workspace_mcp, with your own Google OAuth client",
+					"keys": [
+						"google-oauth"
+					],
+					"money": "none",
+					"data": "a person who connects their account has their mail, calendar and files read from Google into their turns; the connector stores nothing",
+					"open": "open source (google_workspace_mcp, MIT) over Google's APIs",
+					"setup": "selfhost/ (--profile google, GOOGLE_CONNECT_CLIENT_ID, GOOGLE_CONNECT_CLIENT_SECRET)",
+					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
+			"id": "mcp",
+			"name": "MCP servers",
+			"required": false,
+			"off": "Chat calls no MCP server's tools.",
+			"placements": [
+				{
+					"id": "servers",
+					"where": "cloud",
+					"what": "MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors",
+					"keys": [],
+					"money": "whatever each server charges",
+					"data": "a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it",
+					"open": "whatever each server is",
+					"setup": "MCP_SERVERS (a JSON array), or Settings → Connectors",
 					"measured_by": "unmeasured"
 				}
 			]

@@ -997,6 +997,9 @@ jobs:
           grep -qx 'COMPOSE_PROFILES=local,rerank' .env
           grep -qx 'GENERATION_TIMEOUT_MS=150000' .env
           grep -qx 'SILENCE_TIMEOUT_MS=150000' .env
+          # No terminal and no ALPHA_UPLOADS: uploads are written off, never left to the app's default.
+          grep -F 'ALPHA_UPLOADS is unset and there is no terminal to ask on, so uploads stay off.' "$log"
+          grep -qx 'MULTIMODAL_ENABLED=false' .env
 
       - name: Seed the stack's models volume from the cache
         if: steps.scope.outputs.run == 'true' && steps.models.outputs.cache-hit == 'true'

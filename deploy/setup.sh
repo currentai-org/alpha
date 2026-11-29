@@ -15,6 +15,9 @@
 #   ALPHA_LEAVE     nothing, or providers (turns and searches may go to the providers you have accounts with)
 #   ALPHA_KEYS      the accounts you have, comma-separated: mistral, publicai, own-model-server, postgres, s3, hf
 #   ALPHA_PAY       yes or no
+#   ALPHA_UPLOADS   off, unscanned or hma: whether people may upload pictures and files, and how they are checked
+#                   for child sexual abuse material (unset with no terminal to ask on: off). hma takes
+#                   ALPHA_CSAM_SCAN_URL and, if it needs one, ALPHA_CSAM_SCAN_TOKEN
 #   ALPHA_PICK      your own choice for some pieces, as piece=choice,...: e.g. safety=shieldstral,search=off
 #   ALPHA_API_KEY   the chat provider's key; ALPHA_BASE_URL for own-model-server; ALPHA_MODELS the allowlist
 #   ALPHA_DATABASE_URL, ALPHA_S3_ENDPOINT, ALPHA_S3_BUCKET, ALPHA_S3_REGION, ALPHA_S3_ACCESS_KEY,
@@ -88,6 +91,23 @@ if [ -z "$pay" ]; then
 fi
 case "$pay" in yes | no) ;; *) say "ALPHA_PAY is yes or no, not '$pay'"; exit 2 ;; esac
 
+# Uploads are never left to a default the operator did not see: off, on with no scan, or on with a scanner.
+uploads=${ALPHA_UPLOADS:-}
+if [ -z "$uploads" ]; then
+	if [ "$tty" = 1 ]; then
+		say "4. May people upload pictures and files? Each picture can be checked for child sexual abuse material (CSAM)."
+		say "  1) No: uploads off"
+		say "  2) Yes, with no scan: you own detecting and reporting CSAM"
+		say "  3) Yes, checked by a hash-matching scanner you run (HMA)"
+		ask a "[1]: "
+		case "${a:-1}" in 1) uploads=off ;; 2) uploads=unscanned ;; 3) uploads=hma ;; *) say "pick 1, 2 or 3"; exit 2 ;; esac
+	else
+		uploads=off
+		say "ALPHA_UPLOADS is unset and there is no terminal to ask on, so uploads stay off."
+	fi
+fi
+case "$uploads" in off | unscanned | hma) ;; *) say "ALPHA_UPLOADS is off, unscanned or hma, not '$uploads'"; exit 2 ;; esac
+
 # --- This machine: CPUs and memory, the smaller of what this shell and Docker each see --------------
 cpus=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)
 ram_mb=0
@@ -126,8 +146,9 @@ done <features.tsv
 features=() # the pieces, in the manifest's order (its rows come grouped by piece)
 for f in "${F[@]}"; do [ "${#features[@]}" -gt 0 ] && [ "${features[${#features[@]} - 1]}" = "$f" ] || features+=("$f"); done
 
-pick_of() { # the ALPHA_PICK choice for a piece, if any
+pick_of() { # the ALPHA_PICK choice for a piece, if any; uploads come from question 4
 	local kv
+	[ "$1" = uploads ] && { echo "$uploads"; return; }
 	for kv in ${ALPHA_PICK:+${ALPHA_PICK//,/ }}; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done
 	[ "$1" = search ] && [ "${ALPHA_SEARCH:-on}" = off ] && echo off
 	return 0
@@ -300,10 +321,22 @@ case "$(choice rerank)" in
 		;;
 esac
 if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety); add "GUARD_SHADOW_URL=http://shieldstral:8080"; fi
+case "$(choice uploads)" in
+	hma)
+		csam_url=${ALPHA_CSAM_SCAN_URL:-} csam_token=${ALPHA_CSAM_SCAN_TOKEN:-}
+		[ -n "$csam_url" ] || ask csam_url "Your HMA's base URL (https://...): "
+		case "$csam_url" in http://* | https://*) ;; *) say "the scanner's URL must start with http:// or https://"; exit 2 ;; esac
+		[ -n "$csam_token" ] || [ "$tty" = 0 ] || ask csam_token "Its bearer token, empty if it needs none (input hidden): " secret
+		add "CSAM_SCAN_PROVIDER=hma" "CSAM_SCAN_BASE_URL=$csam_url"
+		[ -z "$csam_token" ] || add "CSAM_SCAN_TOKEN=$csam_token"
+		;;
+	unscanned) add "CSAM_SCAN=off" ;;
+	*) add "MULTIMODAL_ENABLED=false" ;;
+esac
 
 umask 077
 {
-	echo "# Written by setup.sh on $(date -u +%Y-%m-%d) (leave=$leave, accounts=${keys:-none}, pay=$pay)."
+	echo "# Written by setup.sh on $(date -u +%Y-%m-%d) (leave=$leave, accounts=${keys:-none}, pay=$pay, uploads=$(choice uploads))."
 	echo "# features.json says what each piece costs; README.md says what each line does."
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	echo "CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)"
@@ -319,5 +352,10 @@ umask 077
 
 say ""
 say "Wrote deploy/.env. Next: docker compose up -d --wait"
+case "$(choice uploads)" in
+	off) say "Uploads are off (MULTIMODAL_ENABLED=false). To turn them on, decide how pictures are checked: features.json, \"uploads\"." ;;
+	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
+	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
+esac
 [ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."

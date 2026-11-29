@@ -20,7 +20,9 @@ SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
 ```
 
 `setup.sh` asks three things first: what may leave this machine, which accounts you already have, and
-whether you will pay a provider. Then it reads this machine's CPUs and memory, which only rule choices on
+whether you will pay a provider. A fourth decides uploads: off, on with no CSAM scan (you then own detecting
+and reporting it), or on and checked by a hash-matching scanner you run. With no terminal to ask on and no
+`ALPHA_UPLOADS`, uploads stay off, and `.env` says so. Then it reads this machine's CPUs and memory, which only rule choices on
 this machine in or out, and recommends one choice per piece from [`features.json`](features.json): what
 it costs, where your data goes, and what is lost for each piece it leaves off or that doesn't fit. Accept
 it, or press `c` to choose each piece. It writes `.env` with fresh random secrets and never overwrites one.
