@@ -1,0 +1,9 @@
+# Doppler keys the backup job takes (render-env.mjs). A trailing ? marks an optional key.
+# The bucket, region, endpoint and env label come from this stack's Terraform outputs, not from Doppler. There is no
+# S3 key: the job writes with the host's role (compute.tf).
+HF_BUCKETS_REPO
+BACKUP_HF_TOKEN
+SLACK_ALERT_WEBHOOK
+# Required: without it a run that never happens, or dies before it can report, alerts nobody (README, "Heartbeat").
+BACKUP_HEARTBEAT_URL
+BACKUP_MIN_FILES?

@@ -1,0 +1,120 @@
+#!/bin/bash
+# First boot of the backup host (compute.tf). Installs Docker, the run and release scripts, and the systemd timer that
+# runs the job once a day. It runs nothing yet: the first `deploy.sh` uploads source, writes the env parameter and
+# runs potluck-release, which builds the image here and arms the timer.
+set -euo pipefail
+
+dnf install -y -q docker
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'JSON'
+{ "log-driver": "json-file", "log-opts": { "max-size": "50m", "max-file": "5" } }
+JSON
+systemctl enable --now docker
+
+install -d -m 0755 /var/lib/potluck
+install -d -m 0700 /var/lib/potluck/src /var/lib/potluck/env
+
+# One run of the job from the release in /var/lib/potluck/current, with that release's env. A release's env is read
+# from SSM the first time it is needed and kept beside it (root only, on the encrypted root volume), so a rollback
+# runs the previous release with the env it last ran with.
+cat > /usr/local/sbin/potluck-env <<'ENV'
+#!/bin/bash
+set -euo pipefail
+sha=$1
+env=/var/lib/potluck/env/$sha
+umask 077
+if [ ! -s "$env" ]; then
+  aws ssm get-parameter --region ${region} --with-decryption --name '${env_param}' \
+    --query Parameter.Value --output text > "$env.tmp"
+  mv "$env.tmp" "$env"
+fi
+echo "$env"
+ENV
+chmod 0700 /usr/local/sbin/potluck-env
+
+cat > /usr/local/sbin/potluck-run <<'RUN'
+#!/bin/bash
+set -euo pipefail
+sha=$(cat /var/lib/potluck/current)
+env=$(/usr/local/sbin/potluck-env "$sha")
+docker rm -f potluck-backup >/dev/null 2>&1 || true
+# The job prints one JSON line per outcome ({"backup":"ok",...} or {"backup":"failed",...}) to the journal, and
+# alerts the webhook itself on failure. Its exit code is the unit's result.
+exec docker run --rm --name potluck-backup --env-file "$env" --memory 768m "potluck-storage-backup:$sha"
+RUN
+chmod 0700 /usr/local/sbin/potluck-run
+
+cat > /etc/systemd/system/potluck-backup.service <<'UNIT'
+[Unit]
+Description=Potluck storage backup, one run
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+ConditionPathExists=/var/lib/potluck/current
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/potluck-run
+# The preview store takes hours to copy (README, Measured); a run past this is stuck, not slow.
+TimeoutStartSec=8h
+UNIT
+
+# Persistent: a run missed while the host was down happens at the next boot instead of being skipped.
+cat > /etc/systemd/system/potluck-backup.timer <<'TIMER'
+[Unit]
+Description=Potluck storage backup, daily
+
+[Timer]
+OnCalendar=${schedule}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+TIMER
+systemctl daemon-reload
+
+# potluck-release <sha> | --previous
+# Builds the image for <sha> from the tarball deploy.sh uploaded, checks the image loads the job and the env carries
+# every setting the job requires, then switches to it and arms the timer. A failed check leaves the last good release
+# in place. It never starts a run: `deploy.sh --run-now` does that.
+cat > /usr/local/sbin/potluck-release <<'REL'
+#!/bin/bash
+set -euo pipefail
+cd /var/lib/potluck
+old=$(cat current 2>/dev/null || true)
+if [ "$1" = "--previous" ]; then
+  sha=$(cat previous)
+else
+  sha=$1
+  # A deploy, even of the release already in place, takes the env deploy.sh just wrote.
+  rm -f "env/$sha"
+  if ! docker image inspect "potluck-storage-backup:$sha" >/dev/null 2>&1; then
+    rm -rf "src/$sha" && mkdir -p "src/$sha"
+    aws s3 cp --region ${region} --quiet "s3://${bucket}/src/$sha.tar.gz" - | tar -xz -C "src/$sha"
+    docker build -q -t "potluck-storage-backup:$sha" "src/$sha"
+  fi
+fi
+
+docker run --rm "potluck-storage-backup:$sha" node -e \
+  "import('/app/backup.mjs').then((m) => process.exit(typeof m.main === 'function' ? 0 : 1))" \
+  || { echo "release.bad_image sha=$sha: backup.mjs does not load" >&2; exit 1; }
+env=$(/usr/local/sbin/potluck-env "$sha")
+missing=""
+for k in HF_BUCKETS_REPO BACKUP_HF_TOKEN BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_REGION BACKUP_ENV_LABEL; do
+  grep -q "^$k=." "$env" || missing="$missing $k"
+done
+[ -z "$missing" ] || { echo "release.bad_env sha=$sha: missing$missing" >&2; exit 1; }
+
+echo "$sha" > current
+[ -n "$old" ] && [ "$old" != "$sha" ] && echo "$old" > previous
+systemctl enable --now potluck-backup.timer >/dev/null
+echo "release.ok sha=$sha next=$(systemctl show potluck-backup.timer -p NextElapseUSecRealtime --value)"
+
+# Keep this release and the previous one; drop older images, sources and envs.
+keep="$sha $(cat previous 2>/dev/null || true)"
+for img in $(docker images potluck-storage-backup --format '{{.Tag}}'); do
+  case " $keep " in *" $img "*) ;; *) docker rmi -f "potluck-storage-backup:$img" >/dev/null || true ;; esac
+done
+for d in src/* env/*; do case " $keep " in *" $${d#*/} "*) ;; *) rm -rf "$d" ;; esac; done
+REL
+chmod 0700 /usr/local/sbin/potluck-release
