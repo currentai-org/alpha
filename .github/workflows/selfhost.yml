@@ -975,6 +975,8 @@ jobs:
           grep -qx 'SEARCH_LOCAL_ONLY=true' .env
           grep -qx 'OPENAI_BASE_URL=http://llama:8080/v1' .env
           grep -qx 'COMPOSE_PROFILES=local,rerank' .env
+          grep -qx 'GENERATION_TIMEOUT_MS=150000' .env
+          grep -qx 'SILENCE_TIMEOUT_MS=150000' .env
 
       - name: The local stack answers a guest turn
         if: steps.scope.outputs.run == 'true'
