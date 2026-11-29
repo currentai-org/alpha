@@ -102,9 +102,15 @@ never a person's, and any alert it sends is labelled `rehearsal`.
     terraform apply -var stack=rehearsal
     STACK=rehearsal ./deploy.sh && STACK=rehearsal ./deploy.sh --run-now
 
-Then the checks below. A preview-store run takes a few hours. To tear it down, `terraform state rm
-aws_s3_bucket.backup` (the snapshot bucket has `prevent_destroy`), `terraform destroy -var stack=rehearsal`, then
-empty and delete the snapshot bucket by hand.
+Then the checks below. A preview-store run of about 9,000 files took 72 minutes. To tear it down:
+
+1. Note the env parameter (`terraform output -json deploy | jq -r .env_param`), then run
+   `terraform state rm aws_s3_bucket.backup`, since the snapshot bucket has `prevent_destroy`.
+2. Run `terraform destroy -var stack=rehearsal`.
+3. Empty the snapshot bucket of every version and delete marker (it is versioned), then delete it.
+4. Delete that SSM parameter with `aws ssm delete-parameter`. `deploy.sh` writes it outside Terraform, so destroy
+   leaves it, and it holds the rehearsal's env.
+5. Delete the scratch state bucket, which also needs its versions removed.
 
 ## Verify a deploy
 
