@@ -451,6 +451,17 @@
 			"off": "Answers have no read-aloud button.",
 			"placements": [
 				{
+					"id": "kokoro",
+					"where": "local",
+					"what": "Kokoro-82M on CPU (Kokoro-FastAPI), the speech profile",
+					"measured_by": "unmeasured",
+					"keys": [],
+					"money": "none",
+					"data": "answer text stays on this machine",
+					"open": "open weight (Kokoro, Apache-2.0)",
+					"setup": "COMPOSE_PROFILES with speech, READ_ALOUD_BASE_URL=http://speech:8880/v1, READ_ALOUD_MODEL=kokoro"
+				},
+				{
 					"id": "own-speech",
 					"where": "local",
 					"what": "An OpenAI-compatible speech server you run (Kokoro)",

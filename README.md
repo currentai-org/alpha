@@ -113,6 +113,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | your cloud | The agent service with self-hosted E2B in your cloud | nothing here | self-hosted E2B | your cloud's bill | tasks and their files go to your sandbox hosts | open source (E2B, Apache-2.0) | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` (agent-service/) |
 | | a provider | none | | | | A hosted sandbox has not been checked. | | |
 | **Read-aloud** | off | | | | | Answers have no read-aloud button. | | |
+| | this machine | Kokoro-82M on CPU (Kokoro-FastAPI), the speech profile | unmeasured | nothing | none | answer text stays on this machine | open weight (Kokoro, Apache-2.0) | `COMPOSE_PROFILES` with speech, `READ_ALOUD_BASE_URL`=http://speech:8880/v1, `READ_ALOUD_MODEL`=kokoro |
 | | this machine | An OpenAI-compatible speech server you run (Kokoro) | unmeasured | a speech server you run | none | answer text stays on the machine it runs on | open weight (Kokoro, Apache-2.0) | `READ_ALOUD_BASE_URL` |
 | | a provider | A provider's OpenAI-compatible speech endpoint | nothing here | a speech provider key | that provider's prices | answer text goes to that provider | whatever model it serves | `READ_ALOUD_BASE_URL`, `READ_ALOUD_API_KEY` |
 | **Dictation (speech to text)** | off | | | | | The composer has no mic button. | | |
