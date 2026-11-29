@@ -122,10 +122,14 @@ A second stack (production beside a test stack) is the same steps in its own wor
 4. **Watch** agent-mode turns succeed in the agent's logs.
 5. **Roll back** a bad release with `./deploy.sh --rollback`, which returns both hosts to their previous release.
 
-`.github/workflows/agent-service-deploy.yml` runs `deploy.sh` from CI with a deploy role, a read-only Doppler service token for the stack's config, and the state bucket,
-all from repository variables and secrets. The bucket is `AGENT_AWS_STATE_BUCKET_DEVELOP` or `_PRODUCTION`, falling back to the shared `AGENT_AWS_STATE_BUCKET` when unset. It verifies with `fly/verify-deploy.sh` (the script keeps its old
-directory) and, when that fails, runs `deploy.sh --rollback` and verifies the build that was serving. A run with
-any of them missing fails rather than skipping.
+`.github/workflows/agent-service-deploy.yml` runs `deploy.sh` from CI, by hand (`workflow_dispatch`). Target
+`preview` deploys `main` to the develop pair from the `agent-develop` environment, which admits only `main`. Target
+`production` deploys the `v*` tag the run is on from the `production` environment, which admits only `v*` tags. Each
+environment holds its stack's deploy role and E2B role (`AGENT_AWS_DEPLOY_ROLE_ARN_*`, `E2B_CI_ROLE_ARN_*`), its host
+group (`E2B_HOST_GROUP_*`), the state bucket (`AGENT_AWS_STATE_BUCKET`), and a read-only Doppler service token for the
+stack's one config (`DOPPLER_TOKEN_AGENT_SERVICE_STG` or `_PRD`). It verifies with `fly/verify-deploy.sh` (the script
+keeps its old directory) and, when that fails, runs `deploy.sh --rollback` and verifies the build that was serving. A
+develop deploy then runs the sandbox contract suite on the develop E2B host. A run with any value missing fails.
 
 ## Changing a host
 
