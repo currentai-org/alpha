@@ -1,0 +1,24 @@
+{
+	"$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+	"_comment": "Three chat files where a silent mistake costs a turn: the background-generation poller, generation and the honesty stream. One combined run takes about 14 minutes. `plugins` names the runner because Stryker's auto-discovery finds nothing inside pnpm's child test-runner processes. The Svelte candidate needs VITEST_BROWSER=true and concurrency 1, since one Chromium per core can exhaust the machine. generate.ts's coverage reaches a database-backed spec, so a run needs Postgres (the workflows start one), and the whole-suite dry run with the browser project needs more than Stryker's 5-minute default. thresholds.break stays 0: a whole-file score is not the gate. mutation-pr.yml mutates only a pull request's changed lines and fails on a mutant there that survives or runs no test.",
+	"packageManager": "pnpm",
+	"plugins": ["@stryker-mutator/vitest-runner"],
+	"testRunner": "vitest",
+	"vitest": {
+		"configFile": "vite.config.ts"
+	},
+	"mutate": [
+		"src/lib/chat/components/BackgroundGenerationPoller.svelte",
+		"src/lib/chat/server/textGeneration/generate.ts",
+		"src/lib/chat/server/textGeneration/honestyStream.ts"
+	],
+	"reporters": ["html", "json", "clear-text", "progress"],
+	"coverageAnalysis": "perTest",
+	"dryRunTimeoutMinutes": 15,
+	"thresholds": {
+		"high": 80,
+		"low": 60,
+		"break": 0
+	},
+	"tempDirName": "stryker-tmp"
+}

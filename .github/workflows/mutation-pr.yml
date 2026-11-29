@@ -1,0 +1,126 @@
+name: Mutation testing (changed lines)
+
+# Stryker on the lines a pull request changes in the candidates web/stryker.conf.json names, so a change
+# that leaves a mutant alive is named while its author is in the file. web/scripts/mutation-diff.mjs picks
+# the changed ranges and writes the comment; a mutant on a changed line that survives or runs no test
+# fails the job. mutation-nightly.yml keeps the whole-file run for a manual dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "web/src/lib/chat/components/BackgroundGenerationPoller.svelte"
+      - "web/src/lib/chat/server/textGeneration/generate.ts"
+      - "web/src/lib/chat/server/textGeneration/honestyStream.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  stryker-changed:
+    name: Stryker (changed candidates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: write # the survivors comment
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aipotluck_test
+      PG_POOL_MAX: "1"
+      PG_CONNECT_TIMEOUT: "5"
+      PG_IDLE_TIMEOUT: "30"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Candidates this pull request changes
+        id: pick
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- web/)
+          files=$(jq -r '.mutate[]' web/stryker.conf.json | while read -r f; do
+            if printf '%s\n' "$changed" | grep -qxF "web/$f"; then printf '%s,' "$f"; fi
+          done)
+          files=${files%,}
+          ranges=""
+          if [ -n "$files" ]; then
+            ranges=$(node web/scripts/mutation-diff.mjs ranges --base "origin/$BASE_REF" --files "$files")
+          fi
+          echo "files=$ranges" >> "$GITHUB_OUTPUT"
+          echo "Changed ranges to mutate: ${ranges:-none}"
+      - name: Start PostgreSQL
+        if: steps.pick.outputs.files != ''
+        run: sudo docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=aipotluck_test mirror.gcr.io/library/postgres:16
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.pick.outputs.files != ''
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.pick.outputs.files != ''
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install
+        if: steps.pick.outputs.files != ''
+        run: pnpm install --frozen-lockfile --filter "./web..."
+      - name: Playwright, for the Svelte candidate's browser project
+        if: steps.pick.outputs.files != ''
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Env scaffold, messages and the test database
+        if: steps.pick.outputs.files != ''
+        working-directory: web
+        run: |
+          node scripts/gen-env-ci.mjs && cp .env.ci .env
+          for k in DATABASE_URL PG_POOL_MAX PG_CONNECT_TIMEOUT PG_IDLE_TIMEOUT; do
+            sed -i "s|^$k=.*|$k=${!k}|" .env
+          done
+          pnpm i18n:compile
+          for _ in $(seq 1 60); do sudo docker exec pg pg_isready -U postgres -d aipotluck_test > /dev/null 2>&1 && break; sleep 1; done
+          pnpm db:migrate
+      - name: Stryker on the changed lines
+        if: steps.pick.outputs.files != ''
+        working-directory: web
+        env:
+          FILES: ${{ steps.pick.outputs.files }}
+        run: VITEST_BROWSER=true pnpm exec stryker run --concurrency 1 --mutate "$FILES"
+      - name: Survivors on changed lines
+        id: verdict
+        if: steps.pick.outputs.files != ''
+        working-directory: web
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +e
+          node scripts/mutation-diff.mjs report --json reports/mutation/mutation.json --out mutation-comment.md --run-url "$RUN_URL"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat mutation-comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post or update the comment
+        if: steps.pick.outputs.files != '' && steps.verdict.outputs.code != ''
+        continue-on-error: true
+        working-directory: web
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("<!-- mutation-diff -->")) | .id' | tail -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@mutation-comment.md > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@mutation-comment.md > /dev/null
+          fi
+      - name: Fail on a survivor
+        if: steps.verdict.outputs.code != '' && steps.verdict.outputs.code != '0'
+        run: |
+          echo "::error::A mutant on a line this pull request changed survived or ran no test; the comment lists them."
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.pick.outputs.files != ''
+        continue-on-error: true
+        with:
+          name: stryker-mutation-report
+          path: web/reports/mutation/
