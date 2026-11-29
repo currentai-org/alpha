@@ -1355,33 +1355,97 @@ describe("endpointAgent (unit, mocked agent service)", () => {
 		return chunks.find((c) => c.generated_text)?.generated_text ?? "";
 	}
 
+	/** The answer after the reasoning panel, which is what a person reads without expanding anything. */
+	const answerPart = (text: string) => text.slice(text.lastIndexOf("</think>") + "</think>".length);
+	/** The reasoning panel's text. */
+	const reasoningPart = (text: string) => text.slice(0, text.lastIndexOf("</think>"));
+
 	it("treats UPPERCASE COMPLETED (no result) as success — casing is load-bearing", async () => {
 		const upper = await runWithDone({ state: "COMPLETED", verified: true });
 		expect(upper).toContain("Done.");
-		expect(upper).not.toContain("could not finish");
+		expect(upper).not.toContain("couldn't finish");
 		// the same frame with lowercase casing would be read as a non-completion — proving the consumer
 		// depends on the contract's UPPERCASE enum, so a backend that lowercased it would break here first.
 		const lower = await runWithDone({ state: "completed", verified: true });
-		expect(lower).toContain("could not finish");
+		expect(lower).toContain("couldn't finish");
 	});
 
-	it("handles a FAILED terminal gracefully (no throw, honest message)", async () => {
+	it("a FAILED task with no failure kind gets the generic sentence, not the bare state", async () => {
 		const failed = await runWithDone({ state: "FAILED", result: null });
-		expect(failed).toContain("could not finish");
-		expect(failed).toContain("FAILED");
+		expect(answerPart(failed).trim()).toBe(
+			"The agent couldn't finish this task. Nothing was changed. Try again, or ask without agent mode."
+		);
+		expect(failed).not.toContain("(FAILED)");
 	});
 
-	it("surfaces agent-service's own reason when a FAILED task carries one", async () => {
-		// The case this exists for: a moderation block or failure on the agent's OWN artifacts leaves
-		// `result` empty on a FAILED task — without `error`, the person sees only "(FAILED)" with no
-		// hint a safety check fired, let alone which one.
+	it("failure model_unavailable gets the model-didn't-answer sentence and keeps the raw error out of the answer", async () => {
 		const failed = await runWithDone({
 			state: "FAILED",
 			result: null,
+			failure: "model_unavailable",
+			error: "attempt 2: model gateway unavailable (RuntimeError)",
+		});
+		expect(answerPart(failed).trim()).toBe(
+			"The model didn't answer, so this task stopped. Nothing was changed. Try again in a few minutes."
+		);
+		expect(answerPart(failed)).not.toContain("RuntimeError");
+		expect(reasoningPart(failed)).toContain("attempt 2: model gateway unavailable (RuntimeError)");
+	});
+
+	it("failure blocked says a safety check held the result back, without the moderation detail", async () => {
+		const failed = await runWithDone({
+			state: "FAILED",
+			result: null,
+			failure: "blocked",
+			error: "blocked by moderation (artifacts): unit",
+		});
+		expect(answerPart(failed).trim()).toBe(
+			"A safety check held back this task's result, so it isn't shown. Try asking a different way."
+		);
+		expect(answerPart(failed)).not.toContain("blocked by moderation");
+	});
+
+	it("an unknown failure kind falls back to the generic sentence", async () => {
+		const failed = await runWithDone({ state: "FAILED", result: null, failure: "something_new", error: "x" });
+		expect(answerPart(failed)).toContain("The agent couldn't finish this task.");
+	});
+
+	it("a FAILED task's raw error goes to the reasoning panel, not the answer", async () => {
+		// a moderation block on the agent's OWN artifacts leaves `result` empty on a FAILED task; its
+		// reason stays readable in the panel while the answer carries the fixed sentence.
+		const failed = await runWithDone({
+			state: "FAILED",
+			result: null,
+			failure: "error",
 			error: "blocked by moderation (artifacts): sexual",
 		});
-		expect(failed).toContain("blocked by moderation (artifacts): sexual");
-		expect(failed).not.toContain("(FAILED)"); // the specific reason replaces the bare state, not appends to it
+		expect(answerPart(failed)).not.toContain("blocked by moderation");
+		expect(answerPart(failed)).toContain("The agent couldn't finish this task.");
+		expect(reasoningPart(failed)).toContain("note: blocked by moderation (artifacts): sexual");
+	});
+
+	it("a FAILED task that left a file is not told that nothing was changed", async () => {
+		const failed = await runWithDone({
+			state: "FAILED",
+			result: null,
+			failure: "model_unavailable",
+			error: "x",
+			artifacts: [{ name: "half.txt", bytes: 3, text: "abc" }],
+		});
+		expect(failed).toContain("The model didn't answer, so this task stopped. Try again in a few minutes.");
+		expect(failed).not.toContain("Nothing was changed");
+	});
+
+	it("a FAILED task with partial content shows that content, not the failure sentence", async () => {
+		const failed = await runWithDone({
+			state: "FAILED",
+			result: "Here is the first half.",
+			failure: "model_unavailable",
+			error: "x",
+		});
+		expect(answerPart(failed)).toContain("Here is the first half.");
+		expect(failed).not.toContain("didn't answer");
+		expect(failed).not.toContain("Nothing was changed");
 	});
 
 	it("surfaces a submit failure as an answer instead of throwing", async () => {
