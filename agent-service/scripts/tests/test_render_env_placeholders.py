@@ -24,7 +24,7 @@ def test_a_real_address_is_not_one_even_when_its_path_says_replace():
 def test_the_render_refuses_a_gateway_env_left_on_a_placeholder_url():
     try:
         render_env.render("gateway", {"PROVIDER_MISTRAL_BASE": "https://REPLACE-with-your-mistral-gateway/v1"},
-                          {}, [], set(), {"stack": "develop", "gateway_private": "http://10.0.0.1:8732"})
+                          {}, [], set(), {"stack": "develop", "gateway_private": "http://gateway.example.internal:8732"})
     except SystemExit as stop:
         assert "PROVIDER_MISTRAL_BASE" in str(stop)
     else:
