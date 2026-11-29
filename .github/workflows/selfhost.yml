@@ -796,7 +796,7 @@ jobs:
           ALPHA_API_KEY: stand-in-no-key
           ALPHA_MODELS: mistral-large-2610
         run: |
-          .github/in-box.sh \
+          "$GITHUB_WORKSPACE/.github/in-box.sh" \
             .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
 
       - name: setup.sh recommended the provider and said turns go unscreened
@@ -962,7 +962,7 @@ jobs:
         env:
           ALPHA_PRESET: laptop-offline
         run: |
-          .github/in-box.sh \
+          "$GITHUB_WORKSPACE/.github/in-box.sh" \
             ./setup.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/setup.log"
           log=$RUNNER_TEMP/setup.log
           grep -E '^This machine: 4 CPUs, [56]\.[0-9] GB' "$log"
