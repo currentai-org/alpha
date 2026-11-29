@@ -1,0 +1,17 @@
+{
+	"$comment": "What each deployed environment is supposed to serve. scripts/verify-prod-config.mjs asserts it from outside our infrastructure, on a schedule (.github/workflows/prod-config.yml). A value here is a claim about the deployment, so change it in the same pull request as the environment change that makes it true. env-manifest.mjs checks key presence and never values; this file is where the values live, and prodExpectations.spec.ts keeps searchTriggerStrategy inside the SearchTriggerStrategy union.",
+
+	"production": {
+		"$comment": "model, not margin: margin needs first-token logprobs, and the serving lane's backends do not return them reliably. classifySearchNeed (the model strategy) needs none. Switch to margin once a logprobs-capable backend is reliably in rotation.",
+		"baseUrl": "https://alpha.aipotluck.org",
+		"chatPath": "",
+		"searchTriggerStrategy": "model",
+		"isAdmin": false
+	},
+
+	"preview": {
+		"$comment": "No baseUrl: preview deployments get hashed hostnames, so --base is required. model for the same reason as production.",
+		"searchTriggerStrategy": "model",
+		"isAdmin": false
+	}
+}

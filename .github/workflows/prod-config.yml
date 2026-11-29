@@ -1,0 +1,76 @@
+name: Production config
+
+# Asserts that production serves the search-trigger strategy web/config/prod-config-expectations.json
+# commits to (web/scripts/verify-prod-config.mjs). A Doppler value can change under a later build
+# without any code change, and a PUBLIC_ value marked Sensitive reads as undefined, so the strategy can
+# drift with no deploy and no failing test. It reads only public pages: no secret is needed to run it.
+#
+# Its own workflow, not a step in synthetic-turn.yml: a wrong strategy does not stop anyone chatting,
+# so it alerts as a config problem, never as an outage.
+#
+# The watchers environment admits main alone, names the host in PRODUCTION_HOST and holds
+# SLACK_ALERT_WEBHOOK. Without the webhook (a fork) the alert step warns and posts nothing.
+# To prove the alert fires, dispatch it with expect set to a strategy production does not serve.
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+    inputs:
+      expect:
+        description: Strategy to demand instead of the committed one (proves the alert fires)
+        type: choice
+        options: [committed, heuristic, model, tool, margin]
+        default: committed
+
+permissions:
+  contents: read
+  actions: read # alert-on-change.sh reads earlier runs of this workflow
+
+concurrency:
+  group: prod-config
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Production serves the committed config
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      # The script has no dependencies, so there is no install to break.
+      - name: Verify served config
+        id: verify
+        shell: bash
+        working-directory: web
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          EXPECT: ${{ inputs.expect != 'committed' && inputs.expect || '' }}
+        run: |
+          [ -n "$HOST" ] || { echo "prod-config FAILED: PRODUCTION_HOST is not set in the watchers environment" | tee ../verify-output.txt; exit 1; }
+          node scripts/verify-prod-config.mjs --env production --base "https://$HOST" ${EXPECT:+--expect "$EXPECT"} 2>&1 | tee ../verify-output.txt
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: Production serves the committed config
+          STATE: ${{ steps.verify.outcome == 'success' && 'ok' || 'firing' }}
+          DRIFT: ${{ steps.verify.outputs.drift }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # drift is written only on a real mismatch; any other red is the check failing to reach a verdict.
+          if [ -n "$DRIFT" ]; then
+            WHAT="production is not serving web/config/prod-config-expectations.json"
+          else
+            WHAT=$(grep -m1 'FAILED' verify-output.txt 2>/dev/null | cut -c1-200 || true)
+            WHAT=${WHAT:-the config check could not reach a verdict; production may be fine}
+          fi
+          WHAT=$WHAT .github/scripts/alert-on-change.sh
