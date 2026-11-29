@@ -1,0 +1,9 @@
+{
+  "name": "storage-backup",
+  "private": true,
+  "type": "module",
+  "description": "Nightly copy of the custodial storage bucket to a store outside Hugging Face",
+  "scripts": { "start": "node backup.mjs", "test": "node --test" },
+  "engines": { "node": ">=22.12" },
+  "dependencies": { "@aws-sdk/credential-provider-node": "3.972.99", "@huggingface/hub": "2.17.0" }
+}

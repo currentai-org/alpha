@@ -1,0 +1,84 @@
+name: Storage backup
+
+# Tests storage-backup/, the nightly copy of people's stored files to an S3-compatible store outside
+# the one the app writes to. `test` is offline: the node:test suite, including a PutObject signature
+# checked byte for byte against one the AWS CLI produced. `s3-store` backs up an S3-compatible store the
+# way a self-hosted install keeps its files: no network beyond a SeaweedFS container on the runner, and
+# no credentials but a key made for the run (.github/custodial-backup-s3-smoke.sh).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "storage-backup/**"
+      - ".github/workflows/storage-backup.yml"
+      - ".github/custodial-backup-s3-smoke.sh"
+      - "web/scripts/backup-custodial.ts"
+      - "web/scripts/lib/custodialBackup.ts"
+      - "web/src/lib/chat/server/storage/custodialBackend.ts"
+  pull_request:
+    paths:
+      - "storage-backup/**"
+      - ".github/workflows/storage-backup.yml"
+      - ".github/custodial-backup-s3-smoke.sh"
+      - "web/scripts/backup-custodial.ts"
+      - "web/scripts/lib/custodialBackup.ts"
+      - "web/src/lib/chat/server/storage/custodialBackend.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Keyed on the sha for pushes, so one merge can't cancel another's run.
+  group: storage-backup-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: storage-backup unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: storage-backup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - run: node --test
+
+  # `pnpm backup:custodial` against a throwaway SeaweedFS: the run log names the store as s3, one file
+  # restores byte for byte, and a quarantined file stays out. Warn-only until its first runs here are read.
+  s3-store:
+    name: an S3 store backs up and one file restores
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "./web..."
+      - name: Back up an S3-compatible store and restore one file
+        shell: bash
+        run: |
+          set +e
+          ./.github/custodial-backup-s3-smoke.sh 2>&1 | tee backup-s3.log
+          code=${PIPESTATUS[0]}
+          {
+            echo "### custodial backup of an s3 store"
+            echo '```'
+            grep -E '^(ok|BACKUP)' backup-s3.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != 0 ]; then
+            echo "::warning title=custodial backup s3::the S3 backup smoke exited $code (warn-only for its first runs). Read this step's log."
+          fi
+          exit 0

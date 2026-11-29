@@ -1,0 +1,21 @@
+{
+ "source": "aws s3api put-object --if-none-match \"*\" (aws-cli/2.37.9, botocore) against a local capture server, with a session token; example credentials from the AWS SigV4 docs",
+ "endpoint": "http://127.0.0.1:47811",
+ "region": "eu-central-1",
+ "bucket": "potluck-backup",
+ "key": "snapshots/2026-09-30/users/u1/documents/a b(1)*.txt",
+ "accessKeyId": "AKIDEXAMPLE",
+ "secretAccessKey": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+ "sessionToken": "IQoJb3JpZ2luX2VjEXAMPLESESSIONTOKEN/with+chars=",
+ "method": "PUT",
+ "url": "/potluck-backup/snapshots/2026-09-30/users/u1/documents/a%20b%281%29%2A.txt",
+ "body": "Welcome to the backup.\n",
+ "headers": {
+  "x-amz-date": "20261125T101614Z",
+  "x-amz-security-token": "IQoJb3JpZ2luX2VjEXAMPLESESSIONTOKEN/with+chars=",
+  "x-amz-content-sha256": "fb7889a2449e6826a9422243eda873e10d0876d92f103503f7e53d197296197c",
+  "if-none-match": "*",
+  "content-type": "application/octet-stream",
+  "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261125/eu-central-1/s3/aws4_request, SignedHeaders=content-type;host;if-none-match;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=68ec609031f9e6a65bbf736e3a72346d1f946e14486c8535e5676a6538521d98"
+ }
+}
