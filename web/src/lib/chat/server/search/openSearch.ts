@@ -26,6 +26,7 @@ import { reconstructAbstract, detectWikiLang } from "./searchUtil";
 import { config } from "$lib/chat/server/config";
 import { captureServerException } from "$lib/chat/server/errorTracking";
 import { logger } from "$lib/chat/server/logger";
+import { MetricsServer } from "$lib/chat/server/metrics";
 import { replayAwareFetch } from "$lib/chat/server/openaiClient";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import {
@@ -260,9 +261,9 @@ async function searchMediaWiki(
 		}));
 }
 
-// Wikipedia: top search hits WITH intro extracts in a single generator query. With KIWIX_URL set, the
-// same slot answers from a Wikipedia ZIM archive on the self-hoster's own kiwix-serve instead
-// (searchKiwix), so it keeps working with no internet.
+// Wikipedia: top search hits WITH intro extracts in a single generator query. With KIWIX_URL set, a Wikipedia
+// ZIM archive on the self-hoster's own kiwix-serve (searchKiwix) can answer the same slot, so it keeps
+// working with no internet. WIKIPEDIA_CHAIN orders the two.
 function searchWikipedia(
 	query: string,
 	limit: number,
@@ -270,8 +271,7 @@ function searchWikipedia(
 	signal?: AbortSignal
 ): Promise<SearchCandidate[]> {
 	if (!(config.KIWIX_URL ?? "").trim()) return searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, signal);
-	if ((config.KIWIX_MODE ?? "").trim() === "only" || searchLocalOnly()) return searchKiwix(query, limit, signal);
-	return searchWikipediaThenKiwix(query, limit, lang, signal);
+	return runWikipediaChain(wikipediaChain(), query, limit, lang, signal);
 }
 
 /** SEARCH_LOCAL_ONLY=true keeps every search on the machine: the fan-out starts only engines that
@@ -286,29 +286,78 @@ function isLocalEngine(name: string): boolean {
 	return name === "wikipedia-en" && !!(config.KIWIX_URL ?? "").trim();
 }
 
-/** How long live Wikipedia gets before the archive answers instead, when KIWIX_MODE is "fallback". */
-const KIWIX_FALLBACK_AFTER_MS = 2000;
+export type WikipediaStep = "kiwix" | "wikipedia";
+const WIKIPEDIA_STEPS: readonly WikipediaStep[] = ["kiwix", "wikipedia"];
+/** Steps that send the question off the machine, which SEARCH_LOCAL_ONLY drops from any chain. */
+const LEAVES_THE_MACHINE: ReadonlySet<WikipediaStep> = new Set(["wikipedia"]);
 
-// KIWIX_MODE "fallback" (the default): live Wikipedia first, so a machine with the internet keeps every
-// article and today's text, and the archive only when wikipedia.org cannot be reached. A search that
-// reaches it and finds nothing stays empty: the archive holds a subset of the same articles.
-async function searchWikipediaThenKiwix(
+/** The Wikipedia lookup order, for a machine with KIWIX_URL set. WIKIPEDIA_CHAIN is a comma-separated
+ *  order of `kiwix` and `wikipedia`; unknown names and repeats are ignored. Unset, KIWIX_MODE decides as it
+ *  always has: `only` is kiwix alone, anything else is wikipedia,kiwix (live first). SEARCH_LOCAL_ONLY is the
+ *  ceiling over either: it drops every step that leaves the machine. */
+export function wikipediaChain(): WikipediaStep[] {
+	const named = (config.WIKIPEDIA_CHAIN ?? "")
+		.split(",")
+		.map((s) => s.trim().toLowerCase())
+		.filter((s): s is WikipediaStep => (WIKIPEDIA_STEPS as readonly string[]).includes(s));
+	let chain = [...new Set(named)];
+	if (chain.length === 0) chain = (config.KIWIX_MODE ?? "").trim() === "only" ? ["kiwix"] : ["wikipedia", "kiwix"];
+	return searchLocalOnly() ? chain.filter((s) => !LEAVES_THE_MACHINE.has(s)) : chain;
+}
+
+/** How long a step gets before the next one answers instead, for every step but the last. */
+const CHAIN_STEP_TIMEOUT_MS = 2000;
+
+export type FallThroughReason = "unreachable" | "timeout" | "error" | "no-results";
+
+function fallThroughReason(err: unknown): FallThroughReason {
+	if (err instanceof EngineHttpError) return "error";
+	if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) return "timeout";
+	return "unreachable";
+}
+
+// Each step answers, or the next one is asked, on a signal code can check: it could not be reached, it
+// timed out, it answered with an error, or it found nothing. A model's judgement never moves the chain.
+// The last step's answer stands, errors included, so a chain that runs out gives the turn the same
+// no-results or error path a single engine would, never a wider source.
+async function runWikipediaChain(
+	chain: WikipediaStep[],
 	query: string,
 	limit: number,
 	lang: string,
 	signal?: AbortSignal
 ): Promise<SearchCandidate[]> {
-	const live = signal
-		? AbortSignal.any([signal, AbortSignal.timeout(KIWIX_FALLBACK_AFTER_MS)])
-		: AbortSignal.timeout(KIWIX_FALLBACK_AFTER_MS);
-	try {
-		return await searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, live);
-	} catch (err) {
-		if (signal?.aborted) throw err;
-		if (err instanceof EngineHttpError && err.status < 500) throw err;
-		logger.info({ ...engineErrorFields(err) }, "[search] wikipedia.org unreachable, answering from the Kiwix archive");
-		return searchKiwix(query, limit, signal);
+	for (let i = 0; i < chain.length; i++) {
+		const step = chain[i];
+		const last = i === chain.length - 1;
+		const stepSignal = last
+			? signal
+			: signal
+				? AbortSignal.any([signal, AbortSignal.timeout(CHAIN_STEP_TIMEOUT_MS)])
+				: AbortSignal.timeout(CHAIN_STEP_TIMEOUT_MS);
+		const run = () =>
+			step === "kiwix"
+				? searchKiwix(query, limit, stepSignal)
+				: searchMediaWiki("wikipedia.org", "Wikipedia", query, limit, lang, stepSignal);
+		if (last) return run();
+		let reason: FallThroughReason;
+		let errFields: Record<string, unknown> = {};
+		try {
+			const hits = await run();
+			if (hits.length > 0) return hits;
+			reason = "no-results";
+		} catch (err) {
+			if (signal?.aborted) throw err;
+			reason = fallThroughReason(err);
+			errFields = engineErrorFields(err);
+		}
+		logger.info(
+			{ piece: "wikipedia", step, next: chain[i + 1], reason, ...errFields },
+			"[search] wikipedia lookup fell through to the next step"
+		);
+		MetricsServer.getMetrics().search.fallThroughTotal.inc({ piece: "wikipedia", step, reason });
 	}
+	return [];
 }
 
 // kiwix-serve (kiwix-tools, GPL-3.0, run as its own service) serves ZIM archives, offline copies of

@@ -361,9 +361,13 @@ docker compose --profile local --profile rerank --profile kiwix up --build
 ```
 
 With the internet up, search still asks live Wikipedia first and uses the archive only when
-wikipedia.org can't be reached (it gets 2 seconds), since the archive holds fewer articles and is as old
-as its `Date`. Set `KIWIX_MODE=only` to answer from the archive every time, so the question is never
-sent to wikipedia.org.
+wikipedia.org can't be reached, times out (2 seconds), errors or finds nothing, since the archive holds
+fewer articles and is as old as its `Date`. `WIKIPEDIA_CHAIN` changes that order:
+`WIKIPEDIA_CHAIN=kiwix,wikipedia` asks the archive first and wikipedia.org only when the archive has
+nothing, and `WIKIPEDIA_CHAIN=kiwix` never sends the question to wikipedia.org. Each hand-off from one to
+the next is a line in web's log and a count in `search_fall_through_total` on the metrics port
+(`METRICS_ENABLED=true`). The older `KIWIX_MODE` still works when `WIKIPEDIA_CHAIN` is unset: `only` is
+`kiwix`, `fallback` is the default order.
 
 Neither mode keeps a search on the machine. Depending on the question, web search also sends it to
 arXiv, Hugging Face, Wikinews and OpenAlex, and to your `SEARXNG_URL` or Firecrawl when one is set.
@@ -374,12 +378,13 @@ into a chat is still fetched, straight from this machine and never through Firec
 is what they asked for. The model provider still sees the question unless the model runs here too
 ([Fully local](#fully-local)).
 
-| Setting                    | Who is sent a search question                                             |
-| -------------------------- | ------------------------------------------------------------------------- |
-| no Kiwix                   | wikipedia.org, arXiv, Hugging Face, Wikinews, OpenAlex, SearXNG/Firecrawl |
-| Kiwix, `KIWIX_MODE` unset  | the same; the archive answers only when wikipedia.org can't be reached    |
-| Kiwix, `KIWIX_MODE=only`   | the same minus wikipedia.org                                              |
-| `SEARCH_LOCAL_ONLY=true`   | nobody: the Kiwix archive on this machine only                            |
+| Setting                                     | Who is sent a search question                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------- |
+| no Kiwix                                    | wikipedia.org, arXiv, Hugging Face, Wikinews, OpenAlex, SearXNG/Firecrawl         |
+| Kiwix, `WIKIPEDIA_CHAIN` unset              | the same; the archive answers only when wikipedia.org fails or finds nothing      |
+| Kiwix, `WIKIPEDIA_CHAIN=kiwix,wikipedia`    | the same, but wikipedia.org only when the archive fails or finds nothing          |
+| Kiwix, `WIKIPEDIA_CHAIN=kiwix`              | the same minus wikipedia.org (as `KIWIX_MODE=only`)                               |
+| `SEARCH_LOCAL_ONLY=true`, any chain         | nobody: the Kiwix archive on this machine only                                    |
 
 Larger archives cover more: `wikipedia_en_all_nopic` holds every English article without pictures in
 about 50 GB, and other languages have the same tiers. Only `KIWIX_BOOK`'s archive is searched.
