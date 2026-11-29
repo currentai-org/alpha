@@ -1,0 +1,72 @@
+name: DB compare
+
+# selfhost/db-compare/run.sh: ten identical chats on Open WebUI, LibreChat and Alpha, each on its default
+# store, then a dump of each store searched for a user canary and an answer canary. The table
+# (results.md) goes to the step summary, and the dumps and per-field counts to the artifact. It records
+# the results and asserts nothing about them, and it warns when an app's chats or dump did not complete.
+#
+# About 30 minutes, two image pulls and an Alpha build, so a pull request runs it only when labelled
+# `db-compare`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      alpha_image:
+        description: A published Alpha image to run (empty means build this checkout)
+        required: false
+        default: ""
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: db-compare-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Three apps' stores, compared
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'db-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OUT: ${{ github.workspace }}/db-compare-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Playwright
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile --filter "./web..."
+          pnpm exec playwright install --with-deps chromium
+      - name: Compare
+        shell: bash
+        env:
+          ALPHA_IMAGE: ${{ inputs.alpha_image }}
+        run: |
+          set +e
+          docker compose version
+          bash selfhost/db-compare/run.sh "$OUT" 2>&1 | tee db-compare.log
+          code=${PIPESTATUS[0]}
+          if [ -f "$OUT/results.md" ]; then cat "$OUT/results.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ "$code" != 0 ] || grep -qE 'chats failed|stopped' "$OUT/results.md" 2>/dev/null; then
+            echo "::warning title=db-compare::run.sh exited $code or an app's chats failed. Read db-compare.log and the artifact."
+          fi
+          cp db-compare.log "$OUT/" 2>/dev/null || true
+          exit 0
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: db-compare
+          path: db-compare-out/
+          retention-days: 30
+          if-no-files-found: warn

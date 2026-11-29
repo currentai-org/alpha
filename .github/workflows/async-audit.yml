@@ -1,0 +1,40 @@
+name: Async audit
+
+# `pnpm audit:async` (web/eslint.async-audit.mjs): no-floating-promises, no-misused-promises and
+# await-thenable over web/src/lib/chat/server/**, where an unawaited promise drops an error silently
+# (streaming, aborts, database calls). The typed lint takes about four minutes, so it runs on a pull
+# request that changes that tree, and weekly to catch a change elsewhere (a shared type or wrapper)
+# that alters it. It reports; it is not a required check.
+
+on:
+  pull_request:
+    paths: ["web/src/lib/chat/server/**", "web/eslint.async-audit.mjs", ".github/workflows/async-audit.yml"]
+  schedule:
+    - cron: "19 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit-async:
+    name: audit:async
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "./web..."
+      # The typed lint holds the whole chat server's program in memory, past Node's default heap.
+      - run: pnpm audit:async
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
