@@ -241,6 +241,8 @@ services:
       # empty unless .env sets it, and setup.sh writes them with the profiles. RERANK_MAX_DOCS and RERANK_DOC_CHARS size the
       # reranker's work to the CPU: setup.sh writes 6 and 300 below 4 cores, 12 and 600 otherwise.
       SEARXNG_URL: ${SEARXNG_URL:-}
+      # true keeps every web search on this machine (setup.sh writes it when nothing may leave).
+      SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
       FIRECRAWL_BASE_URL: ${FIRECRAWL_BASE_URL:-}
       RERANK_MODEL: ${RERANK_MODEL:-}

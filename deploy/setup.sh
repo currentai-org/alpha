@@ -151,6 +151,7 @@ for f in "${features[@]}"; do
 		if [ "${LEAVES[$i]}" = 1 ] && [ "$leave" = nothing ]; then r="it would leave this machine"
 		elif [ "${KEYS[$i]}" != - ] && ! has "$keys" "${KEYS[$i]%%,*}"; then r="it needs ${ACCT[$i]}"
 		elif [ "$pay" = no ] && [ "${MONEY[$i]}" != none ]; then r="it costs money"
+		elif [ "${P[$i]}" = local-only ] && [ "$leave" != nothing ]; then r="only when nothing may leave"
 		elif [ "${SETUP[$i]}" != setup.sh ]; then r="by hand: ${SETUP[$i]}"
 		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$left" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
 			r="it doesn't fit: it needs $(gb "${RAM[$i]}") and ${CPU[$i]} CPUs, and $(gb "$((left < 0 ? 0 : left))") and $cpus CPUs are left beside $spent"
@@ -279,6 +280,7 @@ if [ "$(choice files)" = own-bucket ]; then
 	add "BUNDLED_FILES=0" "CUSTODIAL_S3_ENDPOINT=$s3_endpoint" "CUSTODIAL_S3_BUCKET=$s3_bucket" "CUSTODIAL_S3_REGION=$s3_region"
 fi
 if [ "$(choice search)" = searxng ]; then profiles+=(search); add "SEARXNG_URL=http://searxng:8080"; fi
+if [ "$(choice search)" = local-only ]; then add "SEARCH_LOCAL_ONLY=true"; fi
 case "$(choice rerank)" in
 	local)
 		# The bundled reranker's batch, sized to the cores: on CPU it scores about 1,000 characters in 0.74 s
@@ -315,4 +317,4 @@ umask 077
 say ""
 say "Wrote deploy/.env. Next: docker compose up -d --wait"
 [ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."
-[ "$leave" != nothing ] || say "Searched turns still leave: Alpha's built-in sources ask Wikipedia, Wikinews, arXiv, OpenAlex and Hugging Face, and no setting stops that yet. Turn search off in the composer, or block this machine's outbound traffic."
+[ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."
