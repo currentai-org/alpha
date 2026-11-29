@@ -1,1 +1,6 @@
 node_modules/
+
+# Terraform's working files from deploy/aws: provider downloads, saved plans and any local state.
+deploy/aws/.terraform/
+deploy/aws/*.tfplan
+deploy/aws/terraform.tfstate*
