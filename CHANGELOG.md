@@ -8,11 +8,14 @@ No database migration. To move a local install to Qwen2.5 1.5B, set block A's mo
 
 * **deploy:** `deploy/setup.sh` starts a new install with your own model provider. It asks for Mistral, the Public AI Inference Utility or any OpenAI-compatible URL and key, generates the secrets, writes `.env`, and turns on SearXNG web search and cited sources. The README now leads with this path ([#70](https://github.com/currentai-org/alpha/pull/70))
 * **selfhost:** a `kiwix` profile searches Wikipedia from a local ZIM archive. Each citation links the archived article, the public page it copies and the archive's date. `KIWIX_MODE=fallback`, the default, asks wikipedia.org first and uses the archive when that fails. `KIWIX_MODE=only` never asks wikipedia.org. Search still asks Wikinews, arXiv, OpenAlex and Hugging Face either way ([#68](https://github.com/currentai-org/alpha/pull/68), [#72](https://github.com/currentai-org/alpha/pull/72), [#75](https://github.com/currentai-org/alpha/pull/75))
+* **search:** `SEARCH_LOCAL_ONLY=true` keeps every web search on the machine: search asks only the local Kiwix archive, and no other engine. The selfhost README has a table of what a search sends out in each mode ([#80](https://github.com/currentai-org/alpha/pull/80), [#76](https://github.com/currentai-org/alpha/pull/76))
+* **deploy:** `deploy/aws/` runs Alpha on AWS from the published image on one instance, with RDS and S3 by default, or with your own database and file storage ([#79](https://github.com/currentai-org/alpha/pull/79))
 * **selfhost:** `bundle.sh save` writes every image and model the chosen profiles need into one checked directory, and `bundle.sh load` installs from it on a machine with no internet ([#69](https://github.com/currentai-org/alpha/pull/69))
 * **selfhost:** a new local install runs Qwen2.5 1.5B, with 0.5B for low-memory machines. On 2 CPUs and 8 GB, 1.5B answered all six test questions, where 0.5B got three wrong ([#67](https://github.com/currentai-org/alpha/pull/67))
 
 ### Bug Fixes
 
+* **deploy:** the Mistral preset allows Mistral Small 4, which Mistral still lists ([#73](https://github.com/currentai-org/alpha/pull/73))
 * **selfhost:** `KIWIX_BIND` publishes the archive on the network, so citation links work for everyone using a shared install. Before, they pointed at each reader's own machine ([#71](https://github.com/currentai-org/alpha/pull/71))
 * **selfhost:** any local model served under its own `LOCAL_MODEL_ALIAS` gets the short CPU prompt and no second attempt. Before, only the 0.5B model did, and a 1.5B first turn ran out of time ([#65](https://github.com/currentai-org/alpha/pull/65))
 * **selfhost:** the docs say a turn limit over 155 s counts as 155 s, and that 1.5B needs more than 2 CPUs for a reliable first turn ([#64](https://github.com/currentai-org/alpha/pull/64), [#63](https://github.com/currentai-org/alpha/pull/63))
