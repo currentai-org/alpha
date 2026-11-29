@@ -4,10 +4,10 @@
 # leaves out a real model's answer (@no-replay), the real agent service, third-party services, a
 # linked bucket and the output screen.
 #
-# It lands as a measurement, not a gate. Each shard reports how many scenarios passed and failed,
-# and the job passes either way, so the first runs show which scenarios a local stack can carry
-# before any of them blocks a merge. A scenario that needs a hosted preview stays the hosted
-# suite's to run.
+# It lands as a measurement, not a gate. Each shard reports its pass and fail counts and the first
+# error line of each failure, and the job passes either way, so the first runs show which scenarios
+# a local stack can carry before any of them blocks a merge. A scenario that needs a hosted preview
+# stays the hosted suite's to run.
 #
 # It runs nightly on main, on dispatch, and on a pull request that edits this file or the runner.
 name: Scenario suite, local
@@ -34,13 +34,13 @@ concurrency:
 
 jobs:
   shard:
-    name: Scenario suite, local (shard ${{ matrix.shard }} of 4)
+    name: Scenario suite, local (shard ${{ matrix.shard }} of 8)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
@@ -76,6 +76,8 @@ jobs:
 
       - name: Scenarios, shard ${{ matrix.shard }}
         id: suite
+        # Ends before the job does, so the counting and upload steps below still run.
+        timeout-minutes: 45
         working-directory: web
         env:
           MOCK_E2E_GREP: ${{ inputs.grep || '.' }}
@@ -83,7 +85,7 @@ jobs:
         run: |
           set +e -o pipefail
           mkdir -p "$LOG_DIR"
-          ./scripts/mock-model-e2e.sh --shard=${{ matrix.shard }}/4 --reporter=list,json \
+          ./scripts/mock-model-e2e.sh --shard=${{ matrix.shard }}/8 --retries=0 --reporter=list \
             --output=test-results/scenario-suite-local-playwright 2>&1 | tee "$LOG_DIR/suite.log"
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           exit 0
@@ -98,10 +100,15 @@ jobs:
           LOG=test-results/scenario-suite-local/suite.log
           SUMMARY=$(grep -E '^\s+[0-9]+ (passed|failed|flaky|skipped|did not run)' "$LOG" 2>/dev/null | sed 's/^ *//' | paste -sd ',' - || true)
           {
-            echo "### Shard $SHARD of 4: exit ${CODE:-none}"
+            echo "### Shard $SHARD of 8: exit ${CODE:-none}"
             echo "${SUMMARY:-no Playwright summary line; read the suite step}"
             echo
-            grep -E '^\s+[0-9]+\) \[chromium\]' "$LOG" 2>/dev/null | sed 's/^ */- /' | cut -c1-200 || true
+            # Each failed test leaves an error-context.md as it fails, so the reasons survive a cut-off run.
+            echo "Failure reasons, by first error line:"
+            echo '```'
+            find test-results -name error-context.md -exec sh -c 'grep -m1 -E "^(Error|TimeoutError|    at |Test timeout)" "$1" || echo "(no error line)"' _ {} \; \
+              | sed -E 's/[0-9]+ms/Nms/g' | cut -c1-160 | sort | uniq -c | sort -rn | head -30
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "${CODE:-1}" != 0 ]; then
             echo "::warning title=scenario-suite-local shard $SHARD::the shard exited ${CODE:-without a code}; this suite measures and does not block yet"
@@ -112,6 +119,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scenario-suite-local-${{ matrix.shard }}
-          path: web/test-results/
+          # The reasons and logs, not the videos and traces: a full shard's recordings run past 1 GB.
+          path: |
+            web/test-results/**/error-context.md
+            web/test-results/scenario-suite-local/
+            web/test-results/mock-model-e2e/
           retention-days: 7
           if-no-files-found: warn
