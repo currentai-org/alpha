@@ -458,16 +458,24 @@ dns_gone() {
 
 # empty_and_delete_bucket BUCKET: delete every object version and delete marker, then the bucket.
 empty_and_delete_bucket() {
-	local b=$1 dir n f
+	local b=$1 dir n f last=-1 bypass=()
 	aws --region "$REGION" s3api head-bucket --bucket "$b" >/dev/null 2>&1 || { echo "   bucket $b already gone"; return 0; }
+	# S3 refuses the governance bypass on a bucket without Object Lock, so it goes only to a locked bucket.
+	if aws --region "$REGION" s3api get-object-lock-configuration --bucket "$b" >/dev/null 2>&1; then
+		bypass=(--bypass-governance-retention)
+	fi
 	dir=$(mktemp -d)
 	while :; do
 		aws --region "$REGION" s3api list-object-versions --bucket "$b" --max-items 5000 --output json > "$dir/v.json"
 		rm -f "$dir"/[0-9]*.json
 		n=$(py deletes "$dir/v.json" "$dir")
 		[ "$n" -gt 0 ] || break
+		# A pass that leaves the same count behind deleted nothing; stop rather than loop.
+		[ "$n" != "$last" ] || { echo "   $b: $n versions and markers will not delete"; rm -rf "$dir"; return 1; }
+		last=$n
 		for f in "$dir"/[0-9]*.json; do
-			aws --region "$REGION" s3api delete-objects --bucket "$b" --delete "file://$f" --bypass-governance-retention >/dev/null
+			aws --region "$REGION" s3api delete-objects --bucket "$b" --delete "file://$f" "${bypass[@]}" \
+				--query 'Errors[0].[Code,Message]' --output text
 		done
 		echo "   $b: deleted $n versions and markers"
 	done
