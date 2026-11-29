@@ -18,6 +18,7 @@ import type { Conversation } from "$lib/chat/types/Conversation";
 import type { Message } from "$lib/chat/types/Message";
 import { getReturnFromGenerator } from "$lib/chat/utils/getReturnFromGenerator";
 import { taskModel } from "$lib/chat/server/models";
+import { titlesAfterAnswer } from "$lib/chat/server/harnessProfiles";
 import { assistedByEnabled } from "$lib/chat/server/assistedByGate";
 import { assistedByEntry } from "$lib/chat/messageProvenance";
 import { m } from "$lib/paraglide/messages.js";
@@ -197,8 +198,9 @@ export function classifyTitle(
 }
 
 /** One retry when the title side-call fails (its 15s ceiling or an upstream error such as the
- *  gateway's "503 model substitution exhausted retries"). The title is generated after the answer has
- *  streamed, so the second attempt costs the reader no wait. A reply, even one classifyTitle will
+ *  gateway's "503 model substitution exhausted retries"). The title streams beside the answer (after it,
+ *  on a model titlesAfterAnswer names), and the sidebar shows the prompt's first words meanwhile, so the
+ *  second attempt costs the reader no wait. A reply, even one classifyTitle will
  *  reject, is never retried: that is the model answering, not the call failing. Exported for tests. */
 export async function titleWithOneRetry(attempt: () => Promise<string | null>): Promise<string | null> {
 	const first = await attempt();
@@ -371,4 +373,29 @@ export async function* titleUntilStopped(
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+/** When a turn's title call starts: beside the answer, or once the answer is done for a model
+ *  titlesAfterAnswer names (one local CPU server, which the two calls would otherwise share). Either
+ *  way titleUntilStopped ends it within its grace after Stop, with the prompt's first words. */
+export function scheduleTitle(
+	title: AsyncGenerator<MessageUpdate, undefined, undefined>,
+	modelId: string | undefined,
+	answered: AbortSignal,
+	stopped: AbortSignal,
+	conv: Conversation
+): AsyncGenerator<MessageUpdate, undefined, undefined> {
+	return titleUntilStopped(titlesAfterAnswer(modelId) ? onceAnswered(title, answered) : title, stopped, conv);
+}
+
+/** Yields `title` only after `answered` fires. An async generator's body runs on the first next(), so
+ *  the title's model call is not made before then. */
+async function* onceAnswered(
+	title: AsyncGenerator<MessageUpdate, undefined, undefined>,
+	answered: AbortSignal
+): AsyncGenerator<MessageUpdate, undefined, undefined> {
+	if (!answered.aborted) {
+		await new Promise<void>((resolve) => answered.addEventListener("abort", () => resolve(), { once: true }));
+	}
+	return yield* title;
 }
