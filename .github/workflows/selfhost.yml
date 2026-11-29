@@ -1034,6 +1034,74 @@ jobs:
           fi
           (cd deploy && docker compose logs --no-color --tail 60 web llama) || true
 
+  # deploy/compose.yaml's speech profile reads one sentence aloud on this machine with no Hugging Face token
+  # set. The request is the one web sends (readAloudSpeech.ts): READ_ALOUD_MODEL from the .env the
+  # features table says to write, the English Kokoro voice, MP3. It fails unless an MP3 comes back, and
+  # reports the speech container's memory for features.json. A pull request runs it only when it changes
+  # deploy/ or this workflow; main always runs it.
+  tier1-read-aloud:
+    name: the speech profile reads a sentence aloud with no Hugging Face token
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Skip a pull request that leaves the deploy setup alone
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml)
+          if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Start the speech profile with no Hugging Face token
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        run: |
+          sed -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" \
+            -e "s|^FILES_ACCESS_KEY=.*|FILES_ACCESS_KEY=$(openssl rand -hex 16)|" \
+            -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" \
+            -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://unused.invalid/v1|" .env.example > .env
+          # The two lines .env.example says to uncomment for this profile.
+          sed -n 's@^# \(READ_ALOUD_\(BASE_URL\|MODEL\)=.*\)@\1@p' .env.example | tail -n 2 >> .env
+          grep -qx 'READ_ALOUD_BASE_URL=http://speech:8880/v1' .env
+          grep -q '^READ_ALOUD_MODEL=.' .env
+          if grep -q '^HF_TOKEN=.' .env; then echo "::error title=read-aloud::.env sets HF_TOKEN"; exit 1; fi
+          started=$(date +%s)
+          docker compose --profile speech up -d --wait speech
+          echo "speech up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: One sentence comes back as MP3
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        run: |
+          model=$(sed -n 's/^READ_ALOUD_MODEL=//p' .env)
+          body=$(printf '{"input":"Alpha reads this sentence aloud on this machine.","model":"%s","voice":"af_heart","response_format":"mp3"}' "$model")
+          docker compose exec -T speech curl -fsS -X POST http://127.0.0.1:8880/v1/audio/speech \
+            -H 'Content-Type: application/json' -d "$body" -o /tmp/clip.mp3
+          docker compose cp speech:/tmp/clip.mp3 "$RUNNER_TEMP/clip.mp3"
+          bytes=$(stat -c %s "$RUNNER_TEMP/clip.mp3")
+          head=$(od -An -tx1 -N3 "$RUNNER_TEMP/clip.mp3" | tr -d ' ')
+          echo "clip: $bytes bytes, starts $head" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$bytes" -gt 4000 ] || { echo "::error title=read-aloud::the clip is $bytes bytes"; exit 1; }
+          case "$head" in 494433* | fff* ) ;; *) echo "::error title=read-aloud::the clip is not an MP3 ($head)"; exit 1 ;; esac
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The speech container's log
+        if: failure() && steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        run: docker compose --profile speech logs --no-color --tail 80 speech || true
+
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It
   # clones this checkout in place of the README's URL, so a pull request walks its own tree, times every

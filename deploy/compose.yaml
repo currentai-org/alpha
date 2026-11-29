@@ -188,6 +188,23 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `speech` profile: read-aloud on this machine, Kokoro-82M (Apache-2.0) behind Kokoro-FastAPI
+  # (Apache-2.0), an OpenAI-compatible /v1/audio/speech on CPU. It needs no Hugging Face token: the weights
+  # download anonymously into the `speech` volume on the first start. Web uses it once .env also sets
+  # READ_ALOUD_BASE_URL=http://speech:8880/v1 and READ_ALOUD_MODEL=kokoro (Kokoro-FastAPI's name for it).
+  speech:
+    profiles: [speech]
+    # remsky/kokoro-fastapi-cpu v0.10.0, the multi-arch index, pinned by digest.
+    image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44}
+    volumes: [speech:/app/api/src/models]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8880/v1/models"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.11} # x-release-please-version
@@ -201,6 +218,7 @@ services:
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
+      speech: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
@@ -314,3 +332,4 @@ volumes:
   db:
   files:
   models:
+  speech:
