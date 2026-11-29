@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0-preview.11](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.10...v0.3.0-preview.11) (2026-11-29)
+
+No database migration and no setting to change.
+
+### Bug Fixes
+
+* **agent:** a failed agent task says what happened in plain words. When the model doesn't answer, chat reads "The model didn't answer, so this task stopped" and suggests trying again; a safety check holding back the result says so; the service's raw error moves to the reasoning panel and the log. The agent service's done frame carries the reason as a typed `failure` field ([#119](https://github.com/currentai-org/alpha/pull/119))
+* **agent-service:** a deploy that routes only some model providers no longer stops on the placeholder values of the providers it doesn't use ([#117](https://github.com/currentai-org/alpha/pull/117))
+
 ## [0.3.0-preview.10](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.9...v0.3.0-preview.10) (2026-11-29)
 
 No database migration. A local install that `deploy/setup.sh` wrote for the bundled CPU model should rerun it, or set `GENERATION_TIMEOUT_MS` and `SILENCE_TIMEOUT_MS` to 150000 in `.env`.
