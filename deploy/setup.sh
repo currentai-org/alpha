@@ -321,6 +321,19 @@ case "$(choice rerank)" in
 		;;
 esac
 if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety); add "GUARD_SHADOW_URL=http://shieldstral:8080"; fi
+if [ "$(choice rag)" = local ]; then
+	# Document RAG on this machine: the embedder, and an editor's uploaded documents ground answers.
+	profiles+=(rag)
+	add "RAG_ENABLED=true" "RAG_ADMIN_ENABLED=true" \
+		"RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2" \
+		"RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080"
+	# The embedder's default image is amd64 only; an arm64 machine (an Apple Silicon Mac) gets its arm64 build.
+	arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m)
+	case "$arch" in aarch64 | arm64)
+		add "EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9@sha256:798cd7615e060a72ccbdf19aa0ada52289c6a0147490195bafaece6ce04d70f1"
+		;;
+	esac
+fi
 case "$(choice uploads)" in
 	hma)
 		csam_url=${ALPHA_CSAM_SCAN_URL:-} csam_token=${ALPHA_CSAM_SCAN_TOKEN:-}

@@ -361,7 +361,7 @@
 				{
 					"id": "local",
 					"where": "local",
-					"what": "multilingual MiniLM on CPU (text-embeddings-inference)",
+					"what": "multilingual MiniLM on CPU (text-embeddings-inference), amd64 and arm64",
 					"ram_gb": 1.6,
 					"cpus": 2,
 					"measured_by": "unmeasured",
@@ -369,7 +369,7 @@
 					"money": "none",
 					"data": "document text stays on this machine",
 					"open": "open weight (Apache-2.0)",
-					"setup": "selfhost/ (--profile rag)"
+					"setup": "setup.sh"
 				},
 				{
 					"id": "own-endpoint",

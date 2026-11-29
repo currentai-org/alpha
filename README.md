@@ -102,7 +102,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
 | | a provider | none | | | | No public provider serves Shieldstral or S1 today. | | |
 | **Document search (RAG embedder)** | off | | | | | Uploaded documents are not searched. | | |
-| | this machine | multilingual MiniLM on CPU (text-embeddings-inference) | 1.6 GB, 2 CPUs (unmeasured) | nothing | none | document text stays on this machine | open weight (Apache-2.0) | selfhost/ (--profile rag) |
+| | this machine | multilingual MiniLM on CPU (text-embeddings-inference), amd64 and arm64 | 1.6 GB, 2 CPUs (unmeasured) | nothing | none | document text stays on this machine | open weight (Apache-2.0) | `setup.sh` |
 | | your cloud | An embeddings endpoint you run | nothing here | an embeddings endpoint you run | your cloud's bill | document text goes to your endpoint | whatever model you serve | selfhost/ (`RAG_ENABLED`, `RAG_EMBEDDING_ENDPOINT_URL`, `RAG_EMBEDDING_MODEL`) |
 | | a provider | none | | | | A hosted embedder has not been checked. | | |
 | **Sign-in mail** | off | | | | | People sign in with email and password, and the address is never checked. | | |
