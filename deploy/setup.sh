@@ -400,7 +400,11 @@ if [ "$(choice agent)" = docker ]; then
 	say "Agent mode is on: the first up builds the agent image from ../agent-service, which takes several minutes."
 	say "  ../selfhost/README.md, \"Agent mode\", says what the sandbox does and does not isolate."
 	if [ "$(choice safety)" = off ]; then say "  Agent tasks go unscreened, like chat turns: no safety screen was chosen."
-	else say "  Each agent task goes through the same safety screen as chat; a screen that cannot answer refuses the task."; fi
+	else
+		say "  Each agent task goes through the same safety screen as chat; a screen that cannot answer refuses the task."
+		# Chat lets a turn through when the screen misses its time limit; an agent task is refused instead.
+		[ "$cpus" -ge 4 ] || say "  This machine has $cpus CPU(s). Below 4 the screen often misses its time limit, so expect many agent tasks to be refused."
+	fi
 fi
 case "$screen" in
 	"unscreened, none chosen") say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN." ;;
