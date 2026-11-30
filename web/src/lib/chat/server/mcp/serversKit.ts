@@ -31,6 +31,9 @@ import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
  */
 export const MAX_MCP_CALLS_PER_TURN = 4;
 
+/** The longest argument text a confirmation card shows. A write call with more is refused, never shown cut. */
+export const MAX_CONFIRM_ARGS_CHARS = 4000;
+
 /** Per call: connect and handshake. A slower server is reported as unreachable. */
 const CALL_TIMEOUT_MS = 10_000;
 /** The turn time a call leaves for the model to read its result and start the answer. Once the
@@ -128,6 +131,8 @@ export function mcpServersKit(opts: {
 	// Each answer is bound to the argument text the card showed: a call run under the same id with
 	// different arguments is refused, never run on the earlier yes.
 	const decisions = new Map<string, { decision: ConfirmDecision; args: string }>();
+	// Calls whose arguments are longer than a card can show in full: refused without a card.
+	const tooLongToShow = new Set<string>();
 	// Time a sandbox wait or an open confirmation card held the turn's clock (the route holds it
 	// while either is shown), so the turn's end has moved by this much.
 	let heldMs = 0;
@@ -149,11 +154,11 @@ export function mcpServersKit(opts: {
 		return true;
 	}
 
-	function confirmText(t: ServerTool, args: Record<string, unknown>): { title: string; summary: string } {
-		const shown = JSON.stringify(args);
+	// The card shows the whole call, never a cut of it: a yes covers only what the person could read.
+	function confirmText(t: ServerTool, shown: string): { title: string; summary: string } {
 		return {
 			title: `run ${t.tool} on ${t.server}`,
-			summary: `This tool may change something${t.annotations?.destructiveHint === true ? ", and the server marks it destructive" : ""}. It will be called with: ${shown.length > 400 ? `${shown.slice(0, 400)}…` : shown}`,
+			summary: `This tool may change something${t.annotations?.destructiveHint === true ? ", and the server marks it destructive" : ""}. It will be called with: ${shown}`,
 		};
 	}
 
@@ -167,7 +172,12 @@ export function mcpServersKit(opts: {
 				continue;
 			}
 			const args = parseToolArgs(call.arguments);
-			const { title, summary } = confirmText(t, args);
+			const shown = JSON.stringify(args);
+			if (shown.length > MAX_CONFIRM_ARGS_CHARS) {
+				tooLongToShow.add(call.id);
+				continue;
+			}
+			const { title, summary } = confirmText(t, shown);
 			const deadlineAt = now() + (opts.confirmWindowMs ?? CONFIRM_WINDOW_MS);
 			let confirmId: string;
 			try {
@@ -238,6 +248,11 @@ export function mcpServersKit(opts: {
 			);
 		}
 		if (!isReadOnly(t) && policyOf(t) !== "allow") {
+			if (tooLongToShow.has(call.id))
+				return done(
+					"declined",
+					`not run: its arguments are longer than ${MAX_CONFIRM_ARGS_CHARS} characters, too long to show the person in full for a yes, so nothing was changed. Say so, and offer a smaller change.`
+				);
 			const answered = decisions.get(call.id);
 			if (answered && answered.args !== call.arguments)
 				return done(
