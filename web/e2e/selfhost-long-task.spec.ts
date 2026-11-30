@@ -73,7 +73,7 @@ test('a long task said yes to finishes after the page is closed, and the reopene
 
 	const again = await context.newPage();
 	await dismissWelcome(again);
-	await again.goto(`/conversation/${conversationId}`, { waitUntil: 'domcontentloaded' });
+	await again.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'domcontentloaded' });
 	const excerpt = (last?.content ?? '')
 		.split('\n')
 		.find((l) => l.includes(pkg))!
