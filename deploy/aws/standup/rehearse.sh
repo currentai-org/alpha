@@ -248,21 +248,28 @@ check_doppler_keys() {
 		{ record 2 - FAIL "cannot list the keys in agent-service/$REHEARSAL_DOPPLER_CONFIG"; return 0; }
 	for l in "${ACCOUNTS[@]}"; do
 		[ -n "${A_STACK[$l]:-}" ] || continue
+		# The deploy's own render, run on the config's key names with a stand-in value for each, so every
+		# refusal it would make on a missing key or a toml placeholder no secret replaces shows here first.
 		missing=$(HAVE="$have" python3 - "$AGENT_ROOT" "${A_STACK[$l]}" <<'PY'
-import os, sys
+import os, sys, tomllib
 sys.path.insert(0, sys.argv[1])
-from render_env import stack_keys
-have, out = set(os.environ["HAVE"].split()), []
+from render_env import TOML, render, stack_keys
+secrets = {n: "set-in-doppler" for n in os.environ["HAVE"].split() + ["E2B_API_KEY"]}
+deploy = {"stack": sys.argv[2], "gateway_private": "x", "gateway_url": "x", "e2b_api_url": "x", "e2b_sandbox_url": "x"}
+out = []
 for role in ("agent", "gateway"):
     names, optional = stack_keys(role, sys.argv[2])
-    out += [n for n in names if n not in optional and n not in have and n != "E2B_API_KEY" and n not in out]
-print(" ".join(out))
+    try:
+        render(role, tomllib.loads(TOML[role].read_text()).get("env", {}), secrets, names, optional, deploy)
+    except SystemExit as stop:
+        out.append(f"{role}: {stop}")
+print("; ".join(out))
 PY
-		) || { record 2 "$l" FAIL "could not read the ${A_STACK[$l]} stack's key files"; continue; }
+		) || { record 2 "$l" FAIL "could not run the ${A_STACK[$l]} stack's env render"; continue; }
 		if [ -n "$missing" ]; then
-			record 2 "$l" FAIL "agent-service/$REHEARSAL_DOPPLER_CONFIG lacks $missing, which the ${A_STACK[$l]} deploy needs"
+			record 2 "$l" FAIL "agent-service/$REHEARSAL_DOPPLER_CONFIG would stop the ${A_STACK[$l]} deploy: $missing"
 		else
-			record 2 "$l" PASS "agent-service/$REHEARSAL_DOPPLER_CONFIG holds every key the ${A_STACK[$l]} deploy needs"
+			record 2 "$l" PASS "agent-service/$REHEARSAL_DOPPLER_CONFIG renders both roles for the ${A_STACK[$l]} deploy"
 		fi
 	done
 }
