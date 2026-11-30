@@ -126,4 +126,6 @@ export interface TextGenerationContext {
 	/** The composer's web search setting, read by a native turn to offer, force or withhold
 	 *  its search tools. The scaffolded path consumes it in the route instead. */
 	webSearchMode?: "off" | "auto" | "always";
+	/** The turn's generation id (W2), when the client sent one. A long task this turn queues waits on it. */
+	generationId?: string;
 }

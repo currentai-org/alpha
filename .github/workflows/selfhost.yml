@@ -1320,6 +1320,11 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    services:
+      # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
+      registry:
+        image: mirror.gcr.io/library/registry:2
+        ports: ["5000:5000"]
     env:
       POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
@@ -1334,15 +1339,23 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ agent-service/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml)
+          # The long-task turns also drive web's worker, sandbox and background-task code and the mock model.
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ agent-service/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
+            web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentMode.ts \
+            'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/e2e/mock-model/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No deploy/ or agent-service/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+            echo "No deploy/, agent-service/ or long-task change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or the newest release while that one is cut
+      # This commit's web, so the long-task turns test the code under review rather than the last release.
+      - name: Build this commit's image
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        run: |
+          image=localhost:5000/alpha:agent
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
+          docker push "$image"
+          echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: setup.sh writes the agent profile, and one agent task finishes in a sandbox
         if: steps.scope.outputs.run == 'true'

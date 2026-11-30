@@ -28,6 +28,7 @@ import {
 	normalizeLayoutSettings
 } from '$lib/chat/server/layoutData';
 import { maintenanceBanner as getMaintenanceBanner } from '$lib/website.server';
+import { longTasksAvailable } from '$lib/chat/server/mcp/backgroundTaskKit';
 import { workspaceScopeFor } from '$lib/chat/server/currentWorkspace';
 import { busyModels } from '$lib/chat/server/modelBusy';
 import { SERVER_BUSY_REFRESH_MS } from '$lib/chat/routing/busyHere';
@@ -158,6 +159,9 @@ export async function loadChatShellData(
 		// Vercel's geo header and never stored or logged; null off Vercel or when the header is missing.
 		visitorCountry: countryFromHeader(request?.headers.get('x-vercel-ip-country')),
 		safetyRules: ruleLabelCatalog(),
+		// A worker runs beside this web and takes long tasks (run_in_background): the conversation shows
+		// their state and offers Resume (BackgroundTaskNotice.svelte). False on a deploy with no worker.
+		longTasks: longTasksAvailable(),
 		// DO NOT DELETE AS UNUSED. No client component reads this today — the live search decision is
 		// made server-side in runSearch.ts — but it is the surface scripts/verify-prod-config.mjs reads
 		// off /chat/__data.json to assert which strategy production is actually serving, which is what

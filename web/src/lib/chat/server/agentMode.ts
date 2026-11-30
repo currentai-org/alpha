@@ -46,6 +46,7 @@ import { selfHostEdition } from "$lib/chat/server/edition";
 import { ensureFlagsPolled, flagEnabledForUser, flagEnabledOr } from "$lib/chat/server/flags";
 import { flagEmail } from "$lib/chat/server/flagEmail";
 import { logger } from "$lib/chat/server/logger";
+import { isPrivateHostname } from "$lib/chat/server/urlSafety";
 
 /** PostHog flag key. Owner: agent-service. Turns agent mode on or off for the deployment; the
  *  accounts that see it are chosen by the flag below. */
@@ -59,6 +60,39 @@ export const AGENT_MODE_ACCESS_FLAG = "agent-mode-access";
 /** The configured agent service address, or "" — a URL, NOT a feature gate. */
 export function agentServiceUrl(): string {
 	return ((Reflect.get(config, "AGENT_SERVICE_URL") as string | undefined) ?? "").trim();
+}
+
+/**
+ * May the agent service be reached over plain http at this address? Only on the stack's own network: a
+ * single-label compose service name (`agent`), localhost, or a loopback or private IP literal. Anywhere
+ * else the bearer token would cross the internet in cleartext.
+ */
+export function agentHttpHostIsLocal(url: URL): boolean {
+	const host = url.hostname;
+	const singleLabel = host.length > 0 && !host.includes(".") && !host.includes(":") && !host.startsWith("[");
+	return singleLabel || isPrivateHostname(host);
+}
+
+/**
+ * Refuses to start a self-host edition whose AGENT_SERVICE_URL is plain http to a host off its own
+ * network (agentHttpHostIsLocal): its token would go in cleartext on every agent task and sandbox call.
+ * Called once from server init.
+ */
+export function assertAgentServiceAddressAtBoot(): void {
+	if (!selfHostEdition()) return;
+	const raw = agentServiceUrl();
+	if (!raw) return;
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return;
+	}
+	if (url.protocol === "http:" && !agentHttpHostIsLocal(url)) {
+		throw new Error(
+			`AGENT_SERVICE_URL is plain http to ${url.hostname}, a host off this stack's network, so the agent token would be sent in cleartext. Use https, or the stack's own agent service (http://agent:8731).`
+		);
+	}
 }
 
 /** The configured agent service bearer token, or "" when the service's own auth is disabled.

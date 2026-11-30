@@ -103,6 +103,83 @@
 			}
 		},
 		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-SMOKE: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-SMOKE-RUN: write shapes/circle.py and shapes/square.py with an area function each, then run their tests."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-SMOKE: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-INTERRUPT: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-INTERRUPT-RUN: write shapes/circle.py and shapes/square.py with an area function each, then run their tests."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-INTERRUPT: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-SMOKE-RUN"
+			},
+			"response": {
+				"content": "The long task finished on the worker."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-INTERRUPT-RUN"
+			},
+			"response": {
+				"content": "The resumed long task finished on the worker."
+			},
+			"chaos": {
+				"latencyMs": 30000
+			}
+		},
+		{
 			"match": {},
 			"response": {
 				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."

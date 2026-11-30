@@ -2958,6 +2958,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						...(continueFrom ? { continueFrom } : {}),
 						harness,
 						webSearchMode,
+						...(generationId ? { generationId } : {}),
 						// A model Auto chose gives up sooner when silent, so the browser can ask Auto
 						// again inside the visitor's wait. A hand pick keeps its own give-up, or the watchdog.
 						endpoint: await turnModel.getEndpoint(

@@ -130,6 +130,24 @@ describe("a person's servers reach only their own turn", () => {
 	});
 });
 
+describe("a person's own server at a private address", () => {
+	it("is refused on a self-host, whose own agent service is reached at a private address", async () => {
+		vi.stubEnv("ALPHA_EDITION", "selfhost");
+		const reached = vi.fn(async () => new Response("{}", { status: 200 }));
+		vi.stubGlobal("fetch", reached);
+		try {
+			for (const url of ["http://10.0.0.5:8731/mcp/", "http://169.254.169.254/latest/meta-data/", "http://agent:8731/mcp/"]) {
+				const [server] = userServerConfigs([row({ url, credential: null })], { secret: SECRET });
+				await expect(server.fetch!(new URL(url), { method: "POST" })).rejects.toThrow();
+			}
+			expect(reached).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+		}
+	});
+});
+
 describe("serversForRequest puts own servers beside the operator's", () => {
 	it("adds them after the configured ones, and drops one whose name an operator server holds", () => {
 		cfg.MCP_SERVERS = JSON.stringify([{ name: "notes", url: "https://ops.example.com/mcp" }]);

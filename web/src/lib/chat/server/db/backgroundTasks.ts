@@ -89,3 +89,11 @@ export async function requeueBackgroundTask(id: string, conversationId: string):
 		.returning({ id: schema.backgroundTasks.id });
 	return rows.length > 0;
 }
+
+/** Puts a task the person resumed back to interrupted, when its job could not be sent: it stays resumable. */
+export async function reinterruptBackgroundTask(id: string): Promise<void> {
+	await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "interrupted", updatedAt: new Date() })
+		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.state, "queued")));
+}

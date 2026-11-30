@@ -956,20 +956,6 @@ export const FLAG_KEYS = defineFlagKeys([
 		specs: { on: "one-chat-sandbox.spec.ts", off: "one-chat-sandbox.spec.ts" },
 	},
 	{
-		key: "chat-agent-handoff",
-		scope: "account",
-		class: "feature",
-		codeDefault: "off",
-		selfHost: { onWhenEnv: ["AGENT_SERVICE_URL", "AGENT_SERVICE_TOKEN"] },
-		owner: "chat",
-		gates:
-			"whether a native turn that has the sandbox also gets hand_off_to_agent and check_agent_task (mcp/handoffKit.ts): after the person confirms on a card, the task goes to an agent-service /run in the same workdir, and its answer comes back into the turn",
-		whenAbsent:
-			"neither tool is offered and no /run is started from a chat turn; the sandbox's own tools are unchanged",
-		ticket: "CUR-4388",
-		specs: { on: "chat-agent-handoff.spec.ts", off: "chat-agent-handoff.spec.ts" },
-	},
-	{
 		key: "reply-language-rule",
 		scope: "account",
 		class: "fix",

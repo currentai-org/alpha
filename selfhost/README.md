@@ -583,7 +583,6 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |
-| `chat-agent-handoff` | on when all of its env is set | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` |
 | `clef-routing` | on when all of its env is set | `CLEF_BASE_URL`, `CLEF_API_KEY` |
 | `cms-snapshot-seed` | off | none |
 | `conversation-expiry` | off | none |

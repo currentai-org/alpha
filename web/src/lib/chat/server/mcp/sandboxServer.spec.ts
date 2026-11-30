@@ -27,7 +27,7 @@ afterEach(() => {
 	flags.on.clear();
 });
 
-const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok" };
+const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false };
 const locals = { sessionId: "visitor-1", user: { _id: "account-1" } } as unknown as App.Locals;
 
 describe("sandboxServerFor", () => {
@@ -52,6 +52,39 @@ describe("sandboxServerFor", () => {
 		expect(sandboxServerFor("conv-9", locals, { ...deps, enabled: () => false })).toBeUndefined();
 		expect(sandboxServerFor("conv-9", locals, { ...deps, url: () => "" })).toBeUndefined();
 		expect(sandboxServerFor("conv-9", locals, { ...deps, url: () => "http://agent.example.test" })).toBeUndefined();
+	});
+
+	it("on a self-host edition, reaches the stack's own agent service over http, and never another scheme", () => {
+		const http = { ...deps, url: () => "http://agent:8731", selfHost: () => true };
+		expect(sandboxServerFor("conv-9", locals, http)?.url).toBe("http://agent:8731/mcp/");
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "ftp://agent:8731" })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://10.0.0.5:8731" })?.url).toBe("http://10.0.0.5:8731/mcp/");
+	});
+
+	it("on a self-host edition, the stack's own agent service at a private address is reached, and a hosted one at a private address is still refused", async () => {
+		const reached = vi.fn(async () => new Response("{}", { status: 200 }));
+		vi.stubGlobal("fetch", reached);
+		try {
+			const own = sandboxServerFor("conv-9", locals, { ...deps, url: () => "http://10.0.0.5:8731", selfHost: () => true });
+			expect((await own!.fetch!(new URL("http://10.0.0.5:8731/mcp/"), { method: "POST" })).status).toBe(200);
+			expect(reached).toHaveBeenCalledTimes(1);
+			// The plain fetch is bound to the configured origin: any other private address is refused.
+			for (const other of ["http://10.0.0.6:8731/mcp/", "http://169.254.169.254/latest/meta-data/"]) {
+				await expect(own!.fetch!(new URL(other), { method: "POST" })).rejects.toThrow();
+			}
+			expect(reached).toHaveBeenCalledTimes(1);
+			const hosted = sandboxServerFor("conv-9", locals, { ...deps, url: () => "https://10.0.0.5:8731", selfHost: () => false });
+			await expect(hosted!.fetch!(new URL("https://10.0.0.5:8731/mcp/"), { method: "POST" })).rejects.toThrow();
+			expect(reached).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("on a self-host edition, never sends the token over http to a host off the stack's network", () => {
+		const http = { ...deps, selfHost: () => true };
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://agent.example.org:8731" })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://203.0.113.7:8731" })).toBeUndefined();
 	});
 
 	it("reads the one-chat-sandbox flag when no gate is injected", () => {
@@ -144,21 +177,23 @@ describe("the turn kit with the sandbox", () => {
 		expect(fx.calls).toEqual([]);
 	});
 
-	it("offers the handoff beside the sandbox only when chat-agent-handoff is on, and tells the model when to use it", async () => {
-		const { HANDOFF_CLAUSE } = await import("./handoffKit");
+	it("offers run_in_background beside the sandbox only where a worker runs, never on a task's own turn", async () => {
+		const { RUN_IN_BACKGROUND_CLAUSE } = await import("./backgroundTaskKit");
 		const fx = fixtureSandbox();
 		const opts = { withSandbox: true, sandboxFor: () => fx.server };
-		const off = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, handoffEnabled: () => false });
-		expect(off?.definitions.map((d) => d.function.name)).not.toContain("hand_off_to_agent");
-		expect(mcpToolsClause(off!)).not.toContain(HANDOFF_CLAUSE);
-		const on = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, handoffEnabled: () => true });
-		expect(on?.definitions.map((d) => d.function.name)).toEqual(
-			expect.arrayContaining(["sandbox__run_code", "hand_off_to_agent", "check_agent_task"])
-		);
-		expect(mcpToolsClause(on!)).toContain(HANDOFF_CLAUSE);
+		const names = (k: Awaited<ReturnType<typeof mcpServersKitForTurn>>) => k?.definitions.map((d) => d.function.name) ?? [];
+		const none = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, longTasks: { available: () => false } });
+		expect(names(none)).not.toContain("run_in_background");
+		expect(mcpToolsClause(none!)).not.toContain(RUN_IN_BACKGROUND_CLAUSE);
+		const on = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, longTasks: { available: () => true } });
+		expect(names(on)).toEqual(expect.arrayContaining(["sandbox__run_code", "run_in_background"]));
+		expect(mcpToolsClause(on!)).toContain(RUN_IN_BACKGROUND_CLAUSE);
 		// The sandbox's own calls still run through the MCP kit.
 		await drain(on!.beforeRun([runCode]));
 		expect((await on!.run(runCode)).mcpCall?.outcome).toBe("ok");
+		const taskTurn = { ...ctx, locals: { ...locals, backgroundTask: { id: "t1" } } as App.Locals };
+		const fromTask = await mcpServersKitForTurn(taskTurn, async () => ({}), async () => [], { ...opts, longTasks: { available: () => true } });
+		expect(names(fromTask)).not.toContain("run_in_background");
 	});
 
 	it("is not offered to a caller that did not ask for it (the router pre-pass)", async () => {

@@ -53,6 +53,8 @@ export async function initServer(): Promise<void> {
 	(await import("$lib/chat/server/guardGate")).logGuardPostureAtBoot();
 	// Each self-host feature left off for want of a setting is named in the boot log.
 	(await import("$lib/chat/server/flags")).logSelfHostFlagPostureAtBoot();
+	// A self-host's agent token never goes in cleartext to a host off its own network.
+	(await import("$lib/chat/server/agentMode")).assertAgentServiceAddressAtBoot();
 	// A self-host embedder under another model re-embeds the committed catalog now, not on the first turn.
 	(await import("$lib/chat/server/rag/localStore")).prepareLocalCatalog();
 	initExitHandler();

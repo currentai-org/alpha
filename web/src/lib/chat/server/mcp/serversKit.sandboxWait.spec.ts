@@ -101,7 +101,6 @@ describe("the sandbox_host_full fault", () => {
 		const kit = await mcpServersKitForTurn({ ...ctx, faultInjection: "sandbox_host_full" }, async () => ({}), async () => [], {
 			withSandbox: true,
 			sandboxFor: () => real.server,
-			handoffEnabled: () => false,
 		});
 		expect(kit?.definitions.map((d) => d.function.name)).toEqual(["sandbox__run_code"]);
 		expect(kit?.frames, "the kit has no frames, so the wait would never reach the live line").toBeDefined();
@@ -128,7 +127,6 @@ describe("the sandbox_call_hangs fault", () => {
 		const kit = await mcpServersKitForTurn({ ...ctx, faultInjection: "sandbox_call_hangs" }, async () => ({}), async () => [], {
 			withSandbox: true,
 			sandboxFor: offered,
-			handoffEnabled: () => false,
 		});
 		expect(kit?.definitions.map((d) => d.function.name)).toEqual(["sandbox__run_code"]);
 		const res = await kit!.run(RUN);

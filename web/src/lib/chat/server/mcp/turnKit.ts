@@ -35,7 +35,8 @@ import {
 	sandboxServerFor,
 	withSandboxDefaults,
 } from "./sandboxServer";
-import { chatAgentHandoffEnabled, HAND_OFF_TOOL, HANDOFF_CLAUSE, handoffKit } from "./handoffKit";
+import { backgroundTaskKit, longTasksAvailable, RUN_IN_BACKGROUND_CLAUSE, RUN_IN_BACKGROUND_TOOL } from "./backgroundTaskKit";
+import { enqueueLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
 import { withSandboxAllowance } from "./sandboxAllowance";
 import { isTeamAccount, isTestAccountEmail } from "$lib/chat/server/teamAccount";
 
@@ -51,8 +52,8 @@ const MCP_TOOLS_CLAUSE =
 export function mcpToolsClause(kit: Pick<McpServersKit, "blocked"> & Partial<Pick<McpServersKit, "definitions">>): string {
 	const names = (kit.definitions ?? []).map((d) => d.function.name);
 	const sandbox = names.some((n) => n.startsWith(`${SANDBOX_SERVER_NAME}__`));
-	const handoff = names.includes(HAND_OFF_TOOL) ? ` ${HANDOFF_CLAUSE}` : "";
-	const base = sandbox ? `${MCP_TOOLS_CLAUSE} ${SANDBOX_CLAUSE}${handoff}` : MCP_TOOLS_CLAUSE;
+	const longTask = names.includes(RUN_IN_BACKGROUND_TOOL) ? ` ${RUN_IN_BACKGROUND_CLAUSE}` : "";
+	const base = sandbox ? `${MCP_TOOLS_CLAUSE} ${SANDBOX_CLAUSE}${longTask}` : MCP_TOOLS_CLAUSE;
 	if (kit.blocked.length === 0) return base;
 	return `${base} The person turned these tools off, so they are not available: ${kit.blocked.join(", ")}. If asked for something only one of them does, say it is turned off and can be turned back on in Settings → Connectors.`;
 }
@@ -109,13 +110,16 @@ export async function mcpServersKitForTurn(
 		locals?: App.Locals;
 		/** When the route's watchdog ends this turn, so each call leaves the answer time to say it failed. */
 		turnDeadlineAt?: number;
+		/** This turn's generation, which a task it queues waits on. */
+		generationId?: string;
+		webSearchMode?: "off" | "auto" | "always";
 	},
 	readPolicies: PolicyReader = readMcpToolPolicies,
 	readOwn: typeof userMcpServersFor = userMcpServersFor,
 	opts: {
 		withSandbox?: boolean;
 		sandboxFor?: typeof sandboxServerFor;
-		handoffEnabled?: () => boolean;
+		longTasks?: { available?: () => boolean; enqueue?: typeof enqueueLongTaskFromWeb };
 		googleFor?: typeof googleServerFor;
 	} = {}
 ): Promise<McpServersKit | undefined> {
@@ -178,37 +182,36 @@ export async function mcpServersKitForTurn(
 					staff: isTeamAccount(ctx.locals?.user),
 				})
 			: built;
-	// With the sandbox offered, a long task can move to the agent in the same workdir.
-	if (!sandbox || !(opts.handoffEnabled ?? chatAgentHandoffEnabled)()) return kit;
-	const { "x-agent-session": sessionId, ...headers } = sandbox.headers;
-	return withHandoff(
+	// With the sandbox offered and a worker beside this web, a long task can run as the next turn. Never
+	// from a task's own turn, which would queue one task behind another without the person seeing either.
+	if (!sandbox || ctx.locals?.backgroundTask || !(opts.longTasks?.available ?? longTasksAvailable)()) return kit;
+	return withNativeKit(
 		kit,
-		handoffKit({
-			base: sandbox.origin,
-			headers,
-			fetch: sandbox.fetch,
-			sessionId: sessionId ?? ctx.conv._id.toString(),
+		backgroundTaskKit({
+			conversationId: ctx.conv._id.toString(),
+			...(ctx.generationId ? { originGenerationId: ctx.generationId } : {}),
+			...(ctx.webSearchMode ? { webSearchMode: ctx.webSearchMode } : {}),
+			enqueue: opts.longTasks?.enqueue ?? enqueueLongTaskFromWeb,
 			confirm: dbConfirmStore(ctx.conv._id),
 			...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
 		})
 	);
 }
 
-/** The MCP kit with the handoff's tools beside it. Each call goes to the kit that defines it, and both
+/** The MCP kit with a native kit's tools beside it. Each call goes to the kit that defines it, and both
  *  kits' confirmation cards are kept (composeKits keeps only the second kit's).
- *  @internal exported for handoffKit.spec */
-export function withHandoff(kit: McpServersKit, handoff: NativeToolKit): McpServersKit {
-	const names = new Set(handoff.definitions.map((d) => d.function.name));
+ *  @internal exported for backgroundTaskKit.spec */
+export function withNativeKit(kit: McpServersKit, native: NativeToolKit): McpServersKit {
+	const names = new Set(native.definitions.map((d) => d.function.name));
 	const ours = (c: StreamedToolCall) => names.has(c.name);
 	return {
 		...kit,
-		definitions: [...kit.definitions, ...handoff.definitions],
-		run: (c) => (ours(c) ? handoff.run(c) : kit.run(c)),
-		// The handoff starts a run that check_agent_task then reads, so the two never run side by side.
-		...(kit.sequential || handoff.sequential ? { sequential: true } : {}),
+		definitions: [...kit.definitions, ...native.definitions],
+		run: (c) => (ours(c) ? native.run(c) : kit.run(c)),
+		...(kit.sequential || native.sequential ? { sequential: true } : {}),
 		async *beforeRun(calls) {
 			yield* kit.beforeRun(calls.filter((c) => !ours(c)));
-			if (handoff.beforeRun) yield* handoff.beforeRun(calls.filter(ours));
+			if (native.beforeRun) yield* native.beforeRun(calls.filter(ours));
 		},
 	};
 }
