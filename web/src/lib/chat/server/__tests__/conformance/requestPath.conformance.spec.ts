@@ -200,6 +200,8 @@ import { POST } from "../../../../../routes/chat/conversation/[id]/+server";
 import { collections } from "$lib/chat/server/database";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import { cleanupTestData, createTestConversation, createTestUser } from "$lib/chat/server/api/__tests__/testHelpers";
+import { defaultLongTaskDeps, runLongTask } from "$lib/chat/server/worker/longTask";
+import { createBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
 
 let model: FakeModelServer;
 
@@ -357,10 +359,78 @@ const todayAdapter: LoopAdapter = {
 
 defineGuardConformance(todayAdapter);
 
-// Today's guards are wired in the POST handler, around textGeneration; no background worker runs a turn
-// through them. A worker-path adapter joins here once one exists.
+/**
+ * A long task's turn as the worker runs it: a queued background_tasks row, run by runLongTask with the
+ * production deps (the conversation's owner read from the database, the owner's request context, the
+ * keepalive), posting to the same handler as locals.backgroundTask. The only stand-in is a tee on the
+ * stream the worker drains, so the result shows what the generation log and a re-attached page see.
+ * A guard that let a background turn through would fail here and nowhere else.
+ */
+async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
+	h.fakes = fakes;
+	model.setScript(fakes.model);
+	let handle = input.after?.conversation as Handle | undefined;
+	if (!handle) {
+		const { locals } = await createTestUser();
+		const conv = await createTestConversation(locals, { model: MISTRAL, messages: [] });
+		handle = { convId: conv._id.toString(), locals };
+	}
+	const firstRequest = model.requests.length;
+	const taskId = crypto.randomUUID();
+	await createBackgroundTask({
+		id: taskId,
+		conversationId: handle.convId,
+		task: input.text,
+		webSearchMode: input.webSearch ? "auto" : "off",
+	});
+	const deps = await defaultLongTaskDeps();
+	let status = 0;
+	let read: Promise<MessageUpdate[]> = Promise.resolve([]);
+	await runLongTask(taskId, {
+		...deps,
+		post: async (event) => {
+			let res: Response;
+			try {
+				res = await deps.post(event);
+			} catch (e) {
+				status = (e as { status?: number }).status ?? 500;
+				throw e;
+			}
+			status = res.status;
+			if (!res.body) return res;
+			const [worker, seen] = res.body.tee();
+			read = readUpdates(new Response(seen));
+			return new Response(worker, { status: res.status, headers: res.headers });
+		},
+	});
+	const updates = status === 200 ? await read : [];
+	const modelRequests: ModelRequest[] = model.requests.slice(firstRequest);
+	const events = clientEvents(updates);
+	const persisted = await persistedOf(handle.convId);
+	const result: TurnResult = {
+		status,
+		events,
+		streamedText: events.flatMap((e) => (e.kind === "text" ? [e.text] : [])).join(""),
+		finalText: events.findLast((e) => e.kind === "final")?.text ?? "",
+		persisted: persisted.map(({ id: _id, ...m }) => m),
+		modelRequests,
+		toolCalls: toolCallsFrom(modelRequests),
+		confirmCards: [],
+		conversation: handle,
+		nextStepContext: async () => {
+			const probe = await runWorkerTurn({ text: "And then?", after: result }, { model: [{ text: "Next." }] });
+			return probe.modelRequests[0]?.messages ?? [];
+		},
+	};
+	return result;
+}
+
 defineGuardConformance({
 	name: "today's loop, background-worker path",
-	implemented: false,
-	reason: "today's guards are wired in the POST route handler around textGeneration, and no worker entry runs a chat turn through them",
+	implemented: true,
+	unsupported: {
+		"confirm-gate": todayAdapter.unsupported?.["confirm-gate"] ?? "",
+		"csam-scan": "a long task carries only the text the person confirmed; any image was scanned on the turn that attached it",
+	},
+	runTurn: runWorkerTurn,
 });

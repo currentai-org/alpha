@@ -963,6 +963,35 @@ export const generationEvents = pgTable(
 	]
 );
 
+// ── background_tasks (a long task the worker runs as a chat turn) ───────────────────────
+// A task the person confirmed in chat, run by the worker (worker/longTask.ts) through the same POST
+// handler a chat turn takes, so the conversation holds its answer even after the tab is closed. The
+// pg-boss job carries only this row's id: pg-boss's schema is left out of backups, so whatever "resume?"
+// needs after a restore lives here. Holds the task text, so it is deleted with its conversation.
+export const backgroundTasks = pgTable(
+	"background_tasks",
+	{
+		id: text("id").primaryKey(),
+		conversationId: text("conversation_id")
+			.notNull()
+			.references(() => conversations.id, { onDelete: "cascade" }),
+		/** The turn that started the task: the worker waits for it to end before posting. */
+		originGenerationId: text("origin_generation_id"),
+		/** The turn the worker ran for it, once it started one. */
+		generationId: text("generation_id"),
+		task: text("task").notNull(),
+		/** The search setting of the turn that started the task, which the task's own turn keeps. */
+		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
+		state: text("state", { enum: ["queued", "running", "done", "failed", "interrupted"] }).notNull(),
+		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index("background_tasks_conversation_idx").on(t.conversationId), index("background_tasks_state_idx").on(t.state, t.updatedAt)]
+);
+
+export type BackgroundTaskRow = typeof backgroundTasks.$inferSelect;
+
 // ── rag_documents (admin RAG upload — parent item) ───────────────────────────────
 // First-class normalized table (NOT the Mongo-shaped doc-store): the admin-authored
 // content path for the local "Potluck" RAG store. One row per uploaded item; its

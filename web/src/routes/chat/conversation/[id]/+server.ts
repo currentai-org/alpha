@@ -237,6 +237,7 @@ import {
 	raceScreenAwareDeadline,
 } from "$lib/chat/server/chat/generationDeadline";
 import {
+	BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
 	DEFAULT_AGENT_GENERATION_TIMEOUT_MS,
 	DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
 	DEFAULT_SILENCE_TIMEOUT_MS,
@@ -1640,7 +1641,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// agent is a distinct model (`potluck-agent`), never a `local:*` id.
 			const isLocalModel = isLocalModelId(model.id);
 			const genTimeout = turnGenerationTimeout(model.id, isAgentTurn);
-			const genTimeoutMs = watchdogDeadlineMs(genTimeout.effectiveMs, faultInjection, { isAgentTurn });
+			// A long task's turn runs on the worker, which keeps the conversation fresh while it runs
+			// (deadlineLadder.ts BACKGROUND_TASK_GENERATION_TIMEOUT_MS). Faults still shorten it.
+			const genTimeoutMs = watchdogDeadlineMs(
+				locals.backgroundTask ? BACKGROUND_TASK_GENERATION_TIMEOUT_MS : genTimeout.effectiveMs,
+				faultInjection,
+				{ isAgentTurn }
+			);
 			if (genTimeout.clamped)
 				logger.warn(
 					{

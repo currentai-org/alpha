@@ -88,6 +88,10 @@ export async function deleteConversationsCascade(
 		await tx
 			.delete(schema.generationEvents)
 			.where(inArray(schema.generationEvents.conversationId, conversationIds));
+		// A background task holds the task text the person confirmed: delete outright.
+		await tx
+			.delete(schema.backgroundTasks)
+			.where(inArray(schema.backgroundTasks.conversationId, conversationIds));
 		// Share links end with their conversation: a deleted chat must not stay readable
 		// through a link sent before. The FK cascades too; deleting here keeps it explicit.
 		await tx

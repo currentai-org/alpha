@@ -1290,6 +1290,9 @@ export const ENV_MANIFEST = {
 	WORKER_CLEANUP_FIRST_RUN_DELAY_MS: {
 		desc: "The worker (scripts/worker.ts) only: sends one cleanup this many ms after it starts, besides the daily 03:00 UTC run. For CI smokes; leave unset in production. Ignored unless a whole number of at least 1000.",
 	},
+	WORKER_LONG_TASK_CONCURRENCY: {
+		desc: "The worker (scripts/worker.ts) only: how many long tasks it runs at once. Each is a chat turn that may run code in the sandbox for up to 15 minutes. Default 2; anything but a whole number from 1 to 16 is 2.",
+	},
 	// Optional deploy knob for the per-inviting-user workspace-invite counter
 	// (db/workspaceInviteRate.ts). Unset -> 20/24h, the default is correct with no committed
 	// .env entry.

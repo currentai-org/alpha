@@ -115,6 +115,10 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "CUR-4716: stream-follow's event log holds the answer text while it streams, keyed to a conversation. deleteConversationsCascade deletes it with the conversation (wipeUserData goes through that), the producer deletes it two minutes after the turn ends, and cleanup.ts sweeps a leftover after ten.",
 	},
+	background_tasks: {
+		verdict: "wiped",
+		why: "A long task the worker runs in a conversation holds the task text the person confirmed. deleteConversationsCascade deletes it with the conversation (wipeUserData goes through that), and its foreign key cascades too.",
+	},
 	mcp_elicitations: {
 		verdict: "exempt",
 		why: "CUR-1017: a parked MCP elicitation, keyed to a conversation. Unlike aborted_generations it can hold real content (the user's own form answer), so deleteConversationsCascade deletes it outright alongside files/generations rather than leaving it to the TTL sweep — the sweep (24h) is a backstop for an unresolved or orphaned row, not the primary mechanism.",

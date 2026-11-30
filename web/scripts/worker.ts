@@ -9,6 +9,9 @@
  * files start the worker after web. SIGTERM stops taking jobs and lets a running one finish
  * for up to 20 seconds.
  *
+ * It also runs the long tasks a person hands off in chat (src/lib/chat/server/worker/longTask.ts), each
+ * as the conversation's next turn through the same handler a browser posts to.
+ *
  * It serves nothing, so its health is a heartbeat: WORKER_HEARTBEAT_FILE (/tmp/alpha-worker-heartbeat by
  * default) is written once the schedules are in place and again after every job, and the minute probes
  * make that once a minute. The compose files' healthcheck fails when the file is over 150 seconds old.
@@ -18,6 +21,7 @@ import { PgBoss } from "pg-boss";
 import { ready } from "../src/lib/chat/server/config";
 import { logger } from "../src/lib/chat/server/logger";
 import { SCHEDULED_JOBS, startSchedules, type ScheduledJob } from "../src/lib/chat/server/worker/schedules";
+import { startLongTasks } from "../src/lib/chat/server/worker/longTaskQueue";
 
 const STOP_TIMEOUT_MS = 20_000;
 const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE?.trim() || "/tmp/alpha-worker-heartbeat";
@@ -59,6 +63,7 @@ const jobs: ScheduledJob[] = SCHEDULED_JOBS.map((job) => ({
 	},
 }));
 await startSchedules(boss, jobs);
+await startLongTasks(boss, { onDone: heartbeat });
 heartbeat();
 logger.info({ jobs: SCHEDULED_JOBS.map((j) => `${j.name} ${j.cron} UTC`) }, "[worker] started");
 

@@ -197,6 +197,20 @@ export const SILENCE_CHECK_INTERVAL_MS = 5_000;
 export const MAX_SAFE_GENERATION_TIMEOUT_MS = 155_000;
 
 /**
+ * The generation watchdog for a long task's turn, which the worker runs (worker/longTask.ts), never a
+ * web request. Neither invariant above binds it the way it binds a request:
+ *
+ *   1. INVOCATION LIFETIME: the worker is a long-lived process with no platform kill.
+ *   2. CLAMP: the worker bumps `conversation.updatedAt` every TOUCH_EVERY_MS (30s) while the turn
+ *      runs, far inside GENERATION_STALE_MS, so a live task's turn is never declared dead, and one
+ *      whose worker died is, 230s after its last bump, as for a pod that died.
+ *
+ * The silence watchdog still ends a turn whose output and tool rounds stop. 15 minutes fits a
+ * write, run and fix task of SANDBOX_BACKGROUND_MAX_ROUNDS sandbox rounds at their 90s call cap.
+ */
+export const BACKGROUND_TASK_GENERATION_TIMEOUT_MS = 15 * 60_000;
+
+/**
  * The longest the input safety screen may run (guardGate.ts's operation-deadline cap).
  *
  * The route starts the generation watchdog's clock when the screen ends rather than when the

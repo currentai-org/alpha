@@ -41,6 +41,9 @@ declare global {
 			/** This render served a stand-in for the CMS (a snapshot, an older value, an empty nav), so the
 			 *  CDN may hold it only briefly (`$lib/cache/cdn.ts`). */
 			servedStandIn?: boolean;
+			/** Set only by the worker (worker/longTask.ts) when it posts a long task as a chat turn; a
+			 *  browser request never carries it. The turn runs with a background task's longer bounds. */
+			backgroundTask?: { id: string };
 		}
 
 		interface Error {
