@@ -10,7 +10,7 @@ vi.mock("$lib/chat/server/logger", () => ({
 vi.mock("$lib/chat/server/flags", () => ({ flagEnabledOr: () => true, ensureFlagsPolled: async () => {} }));
 vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
 
-const { mcpServersKit, ANSWER_MARGIN_MS } = await import("./serversKit");
+const { mcpServersKit, ANSWER_MARGIN_MS, MAX_CONFIRM_ARGS_CHARS } = await import("./serversKit");
 type ServerTool = import("./serverTools").ServerTool;
 type McpServerConfig = import("./servers").McpServerConfig;
 type ConfirmStore = import("./confirm").ConfirmStore;
@@ -98,5 +98,31 @@ describe("a confirmed write runs only with the arguments the person saw", () => 
 		const same = await kit.run(CALL);
 		expect(calls(), "the confirmed arguments themselves no longer run").toBe(1);
 		expect(JSON.stringify(same)).toContain("accent_color is now orange");
+	});
+});
+
+describe("a confirmation card shows the whole call", () => {
+	it("arguments past the old 400-character cut appear on the card in full", async () => {
+		const { kit } = kitWithClock(1_000, ANSWER_MARGIN_MS + 60_000);
+		const tail = "end-of-a-long-value";
+		const long = { ...CALL, id: "w2", arguments: JSON.stringify({ key: "note", value: `${"x".repeat(900)}${tail}` }) };
+		const frames: unknown[] = [];
+		for await (const f of kit.beforeRun([long])) frames.push(f);
+		expect(JSON.stringify(frames), "the card cut the arguments the person is asked to approve").toContain(tail);
+	});
+
+	it("a write too long to show in full gets no card and never reaches the server", async () => {
+		const { kit, calls } = kitWithClock(1_000, ANSWER_MARGIN_MS + 60_000);
+		const huge = {
+			...CALL,
+			id: "w3",
+			arguments: JSON.stringify({ key: "note", value: "x".repeat(MAX_CONFIRM_ARGS_CHARS + 1) }),
+		};
+		const frames: unknown[] = [];
+		for await (const f of kit.beforeRun([huge])) frames.push(f);
+		expect(frames, "a card opened for arguments it cannot show in full").toHaveLength(0);
+		const res = await kit.run(huge);
+		expect(calls(), "a write the person could not read in full reached the server").toBe(0);
+		expect(JSON.stringify(res)).toContain("too long to show the person in full");
 	});
 });
