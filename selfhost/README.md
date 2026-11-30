@@ -488,8 +488,8 @@ the app re-embeds its 63 passages with this one, in about 3 s on 2 cores, and lo
 `local catalog re-embedded`. The catalog's product and organisation pages are left out of retrieval
 under this model. A plain `docker compose --profile local up` starts no embedder and pays none of this.
 
-On 2 cores the reranker takes 4.3 s at the median and 5.8 s at p95 for a RAG question's five passages,
-inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000. CI runs this setup on a 2-core runner and checks that
+On 2 cores the reranker takes 1.7 s at the median and 2.4 s at p95 for a RAG question's five passages,
+inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000 even with Shieldstral screening the same turn on those cores. CI runs this setup on a 2-core runner and checks that
 a catalog question and an uploaded document's question each ground on passages the reranker verified
 in time (`.github/selfhost-rag-smoke.sh`).
 
@@ -964,8 +964,8 @@ throwaway container in its namespaces:
 - **Document RAG and the full web search engine** need `RAG_ENABLED` with an embeddings endpoint, and
   `FIRECRAWL_API_KEY`. `FIRECRAWL_BASE_URL` points search and scrape at your own Firecrawl (AGPL, same v2
   API) instead of api.firecrawl.dev. With `--profile rerank`, RAG scores its top five passages
-  with the bundled reranker and waits `RAG_RERANK_TIMEOUT_MS` (compose's 6000) for it: on 2 cores that takes 4.3 s
-  at the median and 5.8 s at p95, so keep it at 6000 or above there. A RAG rerank that misses it answers
+  with the bundled reranker and waits `RAG_RERANK_TIMEOUT_MS` (compose's 6000) for it: on 2 cores that takes 1.7 s
+  at the median and 2.4 s at p95, and a safety screen on the same cores can double it, so keep it at 6000 there. A RAG rerank that misses it answers
   from the embedder's similarity ranking alone, without the reranker's relevance check. A passage is kept
   at `RAG_RERANK_MIN_SCORE` (compose's 0.005) when it also scores `RAG_RERANK_RELATIVE_RATIO` (0.05) of
   the best one: the reranker scores French, Spanish and German right passages lower than English ones, and
