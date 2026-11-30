@@ -289,6 +289,8 @@ export function readme(counts: {
 	humanEvalRatings?: number;
 	/** An answer was streaming, or had just finished, when this export ran. */
 	streamingAnswers?: boolean;
+	/** How many memory notes the person keeps; absent or 0 when none. */
+	memoryNotes?: number;
 }): string {
 	return [
 		"# Your AI Potluck data",
@@ -313,6 +315,11 @@ export function readme(counts: {
 		...(counts.humanEvalRatings !== undefined
 			? [
 					`- \`human-evaluation.json\` holds the languages you evaluate models in, the level you declared, when you agreed to how ratings are used, and your ${counts.humanEvalRatings} rating${counts.humanEvalRatings === 1 ? "" : "s"}, each with the request and answer you rated.`,
+				]
+			: []),
+		...(counts.memoryNotes
+			? [
+					`- \`memory-notes.json\` holds your ${counts.memoryNotes} memory note${counts.memoryNotes === 1 ? "" : "s"} from Settings → Memory. Import it under Settings → Memory in any Alpha to take them with you.`,
 				]
 			: []),
 		...(counts.streamingAnswers

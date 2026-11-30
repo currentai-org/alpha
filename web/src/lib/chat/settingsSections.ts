@@ -20,6 +20,7 @@ import RiPulseLine from '~icons/ri/pulse-line';
 import RiFlagLine from '~icons/ri/flag-line';
 import RiPlugLine from '~icons/ri/plug-line';
 import RiArchiveLine from '~icons/ri/archive-line';
+import RiStickyNoteLine from '~icons/ri/sticky-note-line';
 
 /**
  * The settings section list, shared by the places that render it: the sidebar (which becomes the
@@ -59,6 +60,8 @@ export interface SettingsSectionInput {
 	humanEvalEnabled?: boolean;
 	/** The `mcp-servers` or `google-connector` flag (layout data's `mcpServersEnabled`, `googleConnectorEnabled`): Connectors shows with either on. */
 	connectorsEnabled?: boolean;
+	/** The `memory-notes` flag for a signed-in account (layout data's `memoryNotesEnabled`): Memory opens /chat/settings/memory. */
+	memoryNotesEnabled?: boolean;
 }
 
 /** The active model for the settings nav, from the layout data every chat page already carries. */
@@ -94,6 +97,7 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		humanEvalEnabled?: boolean;
 		mcpServersEnabled?: boolean;
 		googleConnectorEnabled?: boolean;
+		memoryNotesEnabled?: boolean;
 	};
 	return {
 		signedIn: Boolean(data.loginEnabled && data.user),
@@ -103,7 +107,8 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		devTools: settingsDevTools(pageData),
 		autoRoutingEnabled: data.autoRoutingEnabled === true,
 		humanEvalEnabled: data.humanEvalEnabled === true,
-		connectorsEnabled: data.mcpServersEnabled === true || data.googleConnectorEnabled === true
+		connectorsEnabled: data.mcpServersEnabled === true || data.googleConnectorEnabled === true,
+		memoryNotesEnabled: data.memoryNotesEnabled === true
 	};
 }
 
@@ -141,7 +146,8 @@ const SECTION_SLUGS = new Set([
 	'routing',
 	'contribute',
 	'evaluate',
-	'connectors'
+	'connectors',
+	'memory'
 ]);
 
 export function settingsSections(input: SettingsSectionInput): SettingsSection[] {
@@ -162,6 +168,8 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 
 	const list: SettingsSection[] = [
 		entry('personalization', m.product_personalization(), RiUserHeartLine),
+		// The person's memory notes, which a turn loads when they fit the message.
+		...(input.signedIn && input.memoryNotesEnabled ? [entry('memory', m.product_memory(), RiStickyNoteLine)] : []),
 		entry('appearance', m.product_appearance(), RiPaletteLine),
 		entry('data', m.product_dataPrivacy(), RiShieldUserLine),
 		// What this visitor reported and what the team decided. A guest's are kept by session.

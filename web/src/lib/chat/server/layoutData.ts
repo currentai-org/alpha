@@ -21,6 +21,7 @@ import { googleConnectorEnabled } from "$lib/chat/server/connectors/google";
 import { usageLimits } from "$lib/chat/server/usageLimits";
 import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { pastChatSearchEnabled } from "$lib/chat/server/pastChatSearchGate";
+import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
 import { historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
@@ -165,6 +166,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// The Personalization switch for past-chat search. Signed out there are no chats of an
 		// account to search, so it never shows.
 		pastChatSearchEnabled: Boolean(accountId) && pastChatSearchEnabled(),
+		// Settings → Memory and the notes a turn loads. Notes belong to an account, so signed out it never shows.
+		memoryNotesEnabled: Boolean(accountId) && memoryNotesEnabled(),
 		streamFollowEnabled: streamFollowEnabled(),
 		// The settings list's and an error notice's status links lead here, and are left out when it is null.
 		statusPageUrl: statusPageUrl(),

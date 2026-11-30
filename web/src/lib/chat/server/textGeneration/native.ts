@@ -28,6 +28,8 @@ import { searchesBeforeRound1 } from "../search/nativeSearchGate";
 import { SEARCH_QUERY_LANGUAGE_FLAG } from "../search/queryLanguage";
 import { readMessageLanguage } from "../declineCopy";
 import { pastChatsForTurn } from "../pastChatSearchGate";
+import { memoryForTurn, withMemory } from "../memory/forTurn";
+import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
 /**
  * The scaffolded turn's system prompt with the persona taken out and the base guards kept,
@@ -85,6 +87,8 @@ export async function toolTurnPrompt(
 	laneRewrites: Record<string, Array<[string, string]>>;
 	kit: NativeToolKit;
 	grounding: () => NativeGrounding;
+	/** The memory notes this turn loaded (memory/forTurn.ts), for the note under the answer. */
+	memoryNotes: LoadedMemoryNote[];
 }> {
 	const web = (ctx.webSearchMode ?? "off") !== "off";
 	// The link the person pasted, read through read_page (nativeTools.ts) as the pipeline turn
@@ -155,7 +159,9 @@ export async function toolTurnPrompt(
 	// The configured MCP servers' tools join this turn's own when the flag is on, and so does the
 	// conversation's sandbox when `one-chat-sandbox` is on.
 	const mcpKit = await mcpServersKitForTurn(ctx, undefined, undefined, { withSandbox: true });
-	const withExtra = extra?.trim() ? `${system}\n\n${extra}` : system;
+	// The person's memory notes that fit this message, read fresh so an edit or delete holds next turn.
+	const memory = await memoryForTurn(ctx.locals, ctx.messages.findLast((m) => m.from === "user")?.content ?? "");
+	const withExtra = withMemory(extra?.trim() ? `${system}\n\n${extra}` : system, memory);
 	const preprompt = mcpKit ? `${withExtra}\n\n${mcpToolsClause(mcpKit)}` : withExtra;
 	const searchFirst = searchesBeforeRound1({
 		mode: ctx.webSearchMode,
@@ -196,5 +202,6 @@ export async function toolTurnPrompt(
 		laneRewrites,
 		kit: mcpKit ? composeKits(baseKit, mcpKit) : baseKit,
 		grounding: () => baseKit.grounding(),
+		memoryNotes: memory.state === "on" ? memory.loaded : [],
 	};
 }

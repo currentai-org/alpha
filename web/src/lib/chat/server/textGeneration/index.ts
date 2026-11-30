@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { memoryForTurn, withMemory } from "../memory/forTurn";
 import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
 import { detectContentFreeChallenge, buildRecomputeMessages } from '../challengeGuard';
@@ -522,7 +523,9 @@ async function pipelinePrompt(ctx: TextGenerationContext, turnPrefs: TurnPrefere
 	}
 	// The person's Personalization text is read for this turn, not copied at creation.
 	const extra = effectivePreprompt(ctx.conv.preprompt, turnPrefs);
-	const basePreprompt = extra?.trim() ? `${persona}\n\n${extra}` : persona;
+	// The person's memory notes that fit this message, the same ones the native turn loads.
+	const memory = await memoryForTurn(ctx.locals, ctx.messages.findLast((m) => m.from === "user")?.content ?? "");
+	const basePreprompt = withMemory(extra?.trim() ? `${persona}\n\n${extra}` : persona, memory);
 
 	// Artifacts are opt-in per model (supportsArtifacts in the MODELS overrides), with a per-model user
 	// override from the model settings page.
@@ -558,6 +561,7 @@ async function pipelinePrompt(ctx: TextGenerationContext, turnPrefs: TurnPrefere
 		laneRewrites,
 		serving,
 		provenanceFacts,
+		memoryNotes: memory.state === "on" ? memory.loaded : [],
 		promptBlockOff,
 		calculateTool,
 		decoding: tuning.decoding
@@ -1011,6 +1015,8 @@ export async function* textGenerationWithoutTitle(
 		: { kind: 'pipeline' as const, ...(await pipelinePrompt(ctx, turnPrefs)) };
 	let preprompt = built.preprompt;
 	const calculateTool = built.kind === 'pipeline' && built.calculateTool;
+	// The memory notes this turn loaded, named before the answer so the note under it can say so.
+	if (built.memoryNotes.length) yield { type: MessageUpdateType.MemoryNotes, notes: built.memoryNotes };
 
 	// Read-aloud: maybeRunMcpTool seals a Kokoro clip of the text a turn speaks, or says why it can't.
 	// Fail-open: it never throws, so speech failing never blocks the answer.

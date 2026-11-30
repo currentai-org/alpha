@@ -21,6 +21,7 @@
 	import RiToggleLine from '~icons/ri/toggle-line';
 
 	import RiSettings from '~icons/ri/settings-line';
+	import RiStickyNoteLine from '~icons/ri/sticky-note-line';
 	import RiFlag from '~icons/ri/flag-line';
 	import RiFeedbackLine from '~icons/ri/feedback-line';
 	import RiShieldCheckLine from '~icons/ri/shield-check-line';
@@ -52,6 +53,8 @@
 	const languageLabel = $derived(interfaceLanguages.find((l) => l.value === page.data.locale)?.label ?? 'English');
 	const theme = getThemeContext();
 	const user = $derived(page.data.user as { name?: string } | undefined);
+	// The person's memory notes, beside Settings, where someone looking for what Alpha remembers looks.
+	const memoryNotesOffered = $derived(page.data.memoryNotesEnabled === true);
 	const displayName = $derived(user?.name ?? m.product_guest());
 	const initials = $derived(accountInitials(displayName));
 
@@ -270,6 +273,11 @@
 					<Menu.LinkItem href={`${base}/settings`}>
 						<RiSettings aria-hidden="true" /> {m.product_settings()}
 					</Menu.LinkItem>
+					{#if memoryNotesOffered}
+						<Menu.LinkItem href={`${base}/settings/memory`}>
+							<RiStickyNoteLine aria-hidden="true" /> {m.product_memory()}
+						</Menu.LinkItem>
+					{/if}
 					<!-- Workspaces are organisation-level, so they sit with the account (as in a typical chat app's
 					     organisation switcher does), not in the per-chat sidebar. -->
 					{#if user}

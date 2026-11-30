@@ -26,6 +26,8 @@ import { storedAttachmentKey } from "$lib/chat/server/storage/attachmentsToCusto
 import mimeTypes from "mime-types";
 import { logger } from "$lib/chat/server/logger";
 import { humanEvalExport } from "$lib/chat/server/db/humanEval";
+import { listMemoryNotes } from "$lib/chat/server/db/memoryNotes";
+import { memoryNotesFile } from "$lib/chat/shared/memoryNotesFile";
 import { resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import { tagNames } from "$lib/chat/server/db/conversationTags";
 import { generationEventsForConversations } from "$lib/chat/server/db/generationEvents";
@@ -155,6 +157,10 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 			zipfile.addBuffer(Buffer.from(JSON.stringify(humanEval, null, 2)), "human-evaluation.json");
 		}
 
+		// The person's memory notes, whatever the flag says now: they are the person's data either way.
+		const notes = await listMemoryNotes(accountId);
+		if (notes.length) zipfile.addBuffer(Buffer.from(memoryNotesFile(notes)), "memory-notes.json");
+
 		zipfile.addBuffer(
 			Buffer.from(
 				readme({
@@ -164,6 +170,7 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 					filesSkipped: Math.max(stats.nStoredSkipped, 0),
 					listingFailed: stats.nStoredSkipped < 0,
 					streamingAnswers: streamed.length > 0,
+					memoryNotes: notes.length,
 				})
 			),
 			"README.md"

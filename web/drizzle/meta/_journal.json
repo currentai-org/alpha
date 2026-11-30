@@ -351,6 +351,13 @@
       "when": 1795876367569,
       "tag": "0049_ip_pepper",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796025200143,
+      "tag": "0050_memory_notes",
+      "breakpoints": true
     }
   ]
 }

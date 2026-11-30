@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages.js';
+	import { base } from '$lib/chat/paths';
 	import { page } from '$app/state';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { Badge, Button, Select, Switch, Textarea, Toggle, ToggleGroup } from "@aipotluck/alpha-ds";
@@ -35,6 +36,7 @@
 	const settings = useSettingsStore();
 	// Layout data's `pastChatSearchEnabled` (signed in, past-chat-search flag on).
 	const pastChatsOffered = $derived(page.data.pastChatSearchEnabled === true);
+	const memoryNotesOffered = $derived(page.data.memoryNotesEnabled === true);
 	// Shown to anyone agent mode is open to: auto mode is the default, and this is the way back to a card per step.
 	const agentOffered = $derived(page.data.agentEnabled === true);
 
@@ -295,7 +297,7 @@
 			<!-- Section headings read the same on every settings page: a label, then a caption. -->
 			<h2 id="memory-heading" class="flex items-center gap-2 type-label text-fg-1">
 				{m.settings_memoryTitle()}
-				{#if !pastChatsOffered}<Badge>{m.settings_comingSoon()}</Badge>{/if}
+				{#if !pastChatsOffered && !memoryNotesOffered}<Badge>{m.settings_comingSoon()}</Badge>{/if}
 			</h2>
 			<p class="type-caption text-fg-2">
 				{pastChatsOffered ? m.settings_memoryHelpPastChats() : m.settings_memoryHelp()}
@@ -319,6 +321,17 @@
 					><Switch.Thumb /></Switch.Root>
 				</div>
 			{/if}
+			<!-- Memory notes, when the flag is on: the person's own notes replace the controls below that
+			     never worked. -->
+			{#if memoryNotesOffered}
+				<div class="flex items-center justify-between gap-4 py-4" data-testid="memory-notes-row">
+					<div class="flex flex-col gap-0.5">
+						<span class="type-body text-fg-1">Memory notes</span>
+						<span class="type-caption text-fg-3">Notes you write for Alpha to remember, used when they fit your message.</span>
+					</div>
+					<Button variant="secondary" size="sm" href={`${base}/settings/memory`}>Open</Button>
+				</div>
+			{:else}
 			<div class="flex items-center justify-between gap-4 py-4">
 				<div class="flex flex-col gap-0.5">
 					<span class="type-body text-fg-1">{m.settings_memoryRemember()}</span>
@@ -340,6 +353,7 @@
 				</div>
 				<Button variant="destructive" size="sm" disabled>{m.settings_delete()}</Button>
 			</div>
+			{/if}
 		</div>
 	</section>
 

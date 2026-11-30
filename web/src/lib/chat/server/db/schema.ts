@@ -1485,3 +1485,26 @@ export const ipPepper = pgTable(
 	},
 	(t) => [check("ip_pepper_single_row", sql`${t.id} = 1`)]
 );
+
+// ── memory_notes (a person's memory notes, Settings → Memory) ─────────────────────────────
+// Markdown the person writes, reads and edits. A turn loads the relevant ones before the request
+// (memory/loadNotes.ts), so the model never has to call a tool for them. `every_conversation` loads
+// a note on every turn; otherwise it loads only when it matches the message. The same table serves a
+// hosted deployment and a self-host, and the account export carries every row.
+export const memoryNotes = pgTable(
+	"memory_notes",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		title: text("title").notNull(),
+		body: text("body").notNull(),
+		everyConversation: boolean("every_conversation").notNull().default(true),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index("memory_notes_user_idx").on(t.userId)]
+);
+
+export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
