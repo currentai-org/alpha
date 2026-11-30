@@ -109,7 +109,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | your cloud | Your SMTP server, or any provider's SMTP relay | nothing here | an SMTP server or relay | your mail provider's bill | sign-in addresses and codes go to that mail server | the mail server you pick | `SMTP_URL`, `SMTP_FROM` |
 | | this machine | none | | | | Mail from this machine itself is not set up; the first account owns the install and sign-up closes. | | |
 | **Agent mode (sandbox)** | off | | | | | Agent mode is withheld. | | |
-| | this machine | The agent service with sandboxes on this machine's Docker | 1 GB, 1 CPUs (unmeasured) | nothing | none | files the agent writes stay in a sandbox on this machine | open source | `setup.sh`, if chosen |
+| | this machine | The agent service with sandboxes on this machine's Docker | 1 GB, 1 CPUs (`tier1-agent`) | nothing | none | files the agent writes stay in a sandbox on this machine | open source | `setup.sh`, if chosen |
 | | your cloud | The agent service with self-hosted E2B in your cloud | nothing here | self-hosted E2B | your cloud's bill | tasks and their files go to your sandbox hosts | open source (E2B, Apache-2.0) | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` (agent-service/) |
 | | a provider | none | | | | A hosted sandbox has not been checked. | | |
 | **Read-aloud** | off | | | | | Answers have no read-aloud button. | | |

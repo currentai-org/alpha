@@ -421,7 +421,7 @@
 					"what": "The agent service with sandboxes on this machine's Docker",
 					"cpus": 1,
 					"ram_gb": 1,
-					"measured_by": "unmeasured",
+					"measured_by": "tier1-agent (docker stats after one task: agent 102 MiB, gateway 54 MiB, sockguard 11 MiB; each sandbox capped at 1 GiB)",
 					"keys": [],
 					"money": "none",
 					"data": "files the agent writes stay in a sandbox on this machine",
