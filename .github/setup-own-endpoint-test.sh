@@ -77,13 +77,13 @@ done
 grep -q 'Side calls (titles, whether to search) run on the chat model' "$work/asked.log" ||
 	{ echo "FAIL: with no Mistral Small listed, setup.sh did not say where side calls run"; exit 1; }
 
-# A list that names a Mistral Small sends side calls to it, in .env and in the models file's task role.
+# A list that names a Mistral Small, here under a gateway's provider prefix, sends side calls to it, in .env and in the models file's task role.
 fresh small
 (cd "$work/small" && ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=yes ALPHA_UPLOADS=off \
-	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=big-reasoner,mistral-small-2603 \
+	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=big-reasoner,mistralai/mistral-small-2603 \
 	./setup.sh </dev/null >"$work/small.log" 2>&1)
-grep -qx 'TASK_MODEL=mistral-small-2603' "$work/small/.env" || { echo "FAIL: a listed Mistral Small is not TASK_MODEL"; chat "$work/small"; exit 1; }
-python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["roles"]; assert r["task"]=="mistral-small-2603" and r["default_chat"]=="big-reasoner", r' \
+grep -qx "TASK_MODEL=mistralai/mistral-small-2603" "$work/small/.env" || { echo "FAIL: a listed Mistral Small is not TASK_MODEL"; chat "$work/small"; exit 1; }
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["roles"]; assert r["task"]=="mistralai/mistral-small-2603" and r["default_chat"]=="big-reasoner", r' \
 	"$work/small/config/models.json" || { echo "FAIL: the models file's task role is not the listed Mistral Small"; exit 1; }
 if grep -q 'run on the chat model' "$work/small.log"; then echo "FAIL: setup.sh said side calls run on the chat model with a Mistral Small listed"; exit 1; fi
 
