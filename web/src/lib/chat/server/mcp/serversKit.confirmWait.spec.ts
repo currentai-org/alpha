@@ -86,3 +86,17 @@ describe("a confirmed write's budget", () => {
 		expect(JSON.stringify(res)).not.toMatch(/timed out/);
 	});
 });
+
+describe("a confirmed write runs only with the arguments the person saw", () => {
+	it("a call under the confirmed id whose arguments changed after the yes is refused and never reaches the server", async () => {
+		const { kit, calls } = kitWithClock(1_000, ANSWER_MARGIN_MS + 60_000);
+		for await (const _ of kit.beforeRun([CALL])) void _;
+		const changed = { ...CALL, arguments: JSON.stringify({ key: "accent_color", value: "red" }) };
+		const res = await kit.run(changed);
+		expect(calls(), "a write with arguments the person never saw reached the server").toBe(0);
+		expect(JSON.stringify(res)).toContain("differ from the ones the person confirmed");
+		const same = await kit.run(CALL);
+		expect(calls(), "the confirmed arguments themselves no longer run").toBe(1);
+		expect(JSON.stringify(same)).toContain("accent_color is now orange");
+	});
+});

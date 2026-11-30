@@ -56,6 +56,53 @@
 			}
 		},
 		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "Set my accent_color to orange with the stub tools, then to red.",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"id": "call_rebind1",
+						"name": "stub__set_setting",
+						"arguments": {
+							"name": "accent_color",
+							"value": "orange"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to orange with the stub tools, then to red.",
+				"hasToolResult": true,
+				"toolResultContains": "changed from teal to orange"
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"id": "call_rebind1",
+						"name": "stub__set_setting",
+						"arguments": {
+							"name": "accent_color",
+							"value": "red"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to orange with the stub tools, then to red.",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "accent_color is orange now. The change to red did not run, because you declined it."
+			}
+		},
+		{
 			"match": {},
 			"response": {
 				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."
