@@ -28,13 +28,15 @@ it costs, where your data goes, and what is lost for each piece it leaves off or
 it, or press `c` to choose each piece. It writes `.env` with fresh random secrets and never overwrites one.
 When it can't read the machine's size, it assumes 2 CPUs and 2 GB.
 
-Three presets are saved answers to those questions, with `ALPHA_PRESET`:
+The presets are saved answers to those questions, with `ALPHA_PRESET` (generated from `features.json`):
 
+<!-- presets-table:begin -->
 | Preset | What may leave | Accounts | Pays | What it sets up |
 | --- | --- | --- | --- | --- |
 | `laptop-offline` | nothing | none | no | the 1.5B model on this machine (the `local` profile), no web search |
 | `box-provider` | turns and searches | asked | yes | your provider for chat, SearXNG and the reranker here, Shieldstral where it fits |
 | `my-cloud` | turns and searches | your model server, Postgres and bucket | yes | those three, whose details it asks for, with SearXNG and the reranker here |
+<!-- presets-table:end -->
 
 The chat providers it knows:
 

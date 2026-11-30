@@ -1,5 +1,5 @@
 {
-	"about": "Where each piece of Alpha can run and what each choice costs. setup.sh recommends from this file, and web/scripts/features-table.mjs writes README.md's table and deploy/features.tsv from it (CI fails when they differ). ram_gb and cpus are what that placement adds to this machine, beside the base; measured_by names the CI job in .github/workflows/selfhost.yml that measured them, or says unmeasured. A placement with setup \"setup.sh\" is one setup.sh can write; any other names the .env lines to set by hand, or the directory that has it.",
+	"about": "Where each piece of Alpha can run and what each choice costs. setup.sh recommends from this file, and web/scripts/features-table.mjs writes README.md's table, deploy/README.md's presets table, deploy/features.tsv and deploy/presets.tsv from it (CI fails when they differ). presets are ALPHA_PRESET's saved answers: keys left out means setup.sh asks, and picks choose a placement unless ALPHA_PICK names that piece. ram_gb and cpus are what that placement adds to this machine, beside the base; measured_by names the CI job in .github/workflows/selfhost.yml that measured them, or says unmeasured. A placement with setup \"setup.sh\" is one setup.sh can write; any other names the .env lines to set by hand, or the directory that has it.",
 	"base": {
 		"what": "The app, Postgres and the file store",
 		"ram_gb": 0.5,
@@ -565,6 +565,35 @@
 					"measured_by": "unmeasured"
 				}
 			]
+		}
+	],
+	"presets": [
+		{
+			"id": "laptop-offline",
+			"leave": "nothing",
+			"pay": "no",
+			"keys": [],
+			"may_leave": "nothing",
+			"accounts": "none",
+			"sets_up": "the 1.5B model on this machine (the `local` profile), no web search"
+		},
+		{
+			"id": "box-provider",
+			"leave": "providers",
+			"pay": "yes",
+			"may_leave": "turns and searches",
+			"accounts": "asked",
+			"sets_up": "your provider for chat, SearXNG and the reranker here, Shieldstral where it fits"
+		},
+		{
+			"id": "my-cloud",
+			"leave": "providers",
+			"pay": "yes",
+			"keys": ["own-model-server", "postgres", "s3"],
+			"picks": ["db=own-postgres", "files=own-bucket"],
+			"may_leave": "turns and searches",
+			"accounts": "your model server, Postgres and bucket",
+			"sets_up": "those three, whose details it asks for, with SearXNG and the reranker here"
 		}
 	]
 }

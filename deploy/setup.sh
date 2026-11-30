@@ -30,6 +30,7 @@ cd "$(dirname "$0")"
 [ ! -e .env ] || { echo "deploy/.env exists; move it away to start over. Nothing written." >&2; exit 2; }
 command -v openssl >/dev/null || { echo "setup.sh needs openssl" >&2; exit 2; }
 [ -r features.tsv ] || { echo "setup.sh needs features.tsv beside it" >&2; exit 2; }
+[ -r presets.tsv ] || { echo "setup.sh needs presets.tsv beside it" >&2; exit 2; }
 
 say() { printf '%s\n' "$*" >&2; }
 tty=0
@@ -51,19 +52,25 @@ case "${ALPHA_PROVIDER:-}" in
 	*) say "ALPHA_PROVIDER is mistral, publicai or other, not '$ALPHA_PROVIDER'"; exit 2 ;;
 esac
 [ -z "${ALPHA_PROVIDER:-}" ] || { leave=${leave:-providers}; pay=${pay:-yes}; }
-case "${ALPHA_PRESET:-}" in
-	laptop-offline) leave=${leave:-nothing} pay=${pay:-no}; [ -n "$keys_set" ] || { keys="" keys_set=set; } ;;
-	box-provider) leave=${leave:-providers} pay=${pay:-yes} ;;
-	my-cloud)
-		leave=${leave:-providers} pay=${pay:-yes}; [ -n "$keys_set" ] || { keys=own-model-server,postgres,s3 keys_set=set; }
-		# The bundled database and file store come first in features.json and always fit, so this preset
-		# picks your own unless ALPHA_PICK names the piece.
-		case ",${ALPHA_PICK:-}" in *,db=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}db=own-postgres ;; esac
-		case ",${ALPHA_PICK:-}" in *,files=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}files=own-bucket ;; esac
-		;;
-	"") ;;
-	*) say "ALPHA_PRESET is laptop-offline, box-provider or my-cloud, not '$ALPHA_PRESET'"; exit 2 ;;
-esac
+# A preset's answers come from presets.tsv (generated from features.json); what you set yourself wins.
+if [ -n "${ALPHA_PRESET:-}" ]; then
+	preset_row=$(awk -F'\t' -v p="$ALPHA_PRESET" '!/^#/ && $1 == p' presets.tsv)
+	if [ -z "$preset_row" ]; then
+		say "ALPHA_PRESET is $(awk -F'\t' '!/^#/ { printf "%s%s", s, $1; s = ", " }' presets.tsv), not '$ALPHA_PRESET'"
+		exit 2
+	fi
+	IFS=$'\t' read -r _ p_leave p_pay p_keys p_picks <<< "$preset_row"
+	leave=${leave:-$p_leave} pay=${pay:-$p_pay}
+	[ -n "$keys_set" ] || [ "$p_keys" = "?" ] || { keys=${p_keys#-} keys_set=set; }
+	# A pick (my-cloud's own database and bucket, which would otherwise lose to the bundled ones that come
+	# first in features.json) applies unless ALPHA_PICK already names that piece.
+	if [ "$p_picks" != - ]; then
+		IFS=, read -ra p_pick_list <<< "$p_picks"
+		for pick in "${p_pick_list[@]}"; do
+			case ",${ALPHA_PICK:-}" in *,"${pick%%=*}"=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}$pick ;; esac
+		done
+	fi
+fi
 
 if [ -z "$leave" ]; then
 	say "1. What may leave this machine?"

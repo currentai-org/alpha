@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Writes README.md's "where each piece can run" table and deploy/features.tsv (what deploy/setup.sh
 // reads, so it needs no JSON parser) from deploy/features.json, so neither can drift from the manifest.
+// The same goes for the presets: deploy/README.md's presets table and deploy/presets.tsv, which setup.sh
+// reads for ALPHA_PRESET.
 //
 //   node scripts/features-table.mjs --write   rewrite both
-//   node scripts/features-table.mjs --check   exit 1 when either is stale or the manifest is malformed (default)
+//   node scripts/features-table.mjs --check   exit 1 when any is stale or the manifest is malformed (default)
 //
 // It also refuses a measured number whose measured_by names no job in .github/workflows/selfhost.yml.
 
@@ -14,6 +16,10 @@ const at = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const MANIFEST = at("deploy/features.json");
 const README = at("README.md");
 const TSV = at("deploy/features.tsv");
+const DEPLOY_README = at("deploy/README.md");
+const PRESETS_TSV = at("deploy/presets.tsv");
+const PRESETS_BEGIN = "<!-- presets-table:begin -->";
+const PRESETS_END = "<!-- presets-table:end -->";
 const WORKFLOW = at(".github/workflows/selfhost.yml");
 const BEGIN = "<!-- features-table:begin -->";
 const END = "<!-- features-table:end -->";
@@ -48,6 +54,21 @@ function problems() {
 			if (/[\t\n]/.test(JSON.stringify(p))) out.push(`${where} holds a tab or newline`);
 		}
 	}
+	for (const p of m.presets ?? []) {
+		const where = `preset ${p.id}`;
+		if (!/^[a-z0-9-]+$/.test(p.id ?? "")) out.push(`${where}: id is lowercase letters, digits and dashes`);
+		if (!["nothing", "providers"].includes(p.leave)) out.push(`${where}: leave is nothing or providers`);
+		if (!["yes", "no"].includes(p.pay)) out.push(`${where}: pay is yes or no`);
+		for (const k of ["may_leave", "accounts", "sets_up"]) if (!p[k]) out.push(`${where} has no ${k}`);
+		for (const k of p.keys ?? []) if (!m.accounts[k]) out.push(`${where}: account "${k}" is not in accounts`);
+		for (const pick of p.picks ?? []) {
+			const [f, c] = pick.split("=");
+			if (!m.features.some((g) => g.id === f && g.placements.some((x) => x.id === c)))
+				out.push(`${where}: pick "${pick}" names no feature placement`);
+		}
+		if (/[\t\n]/.test(JSON.stringify(p))) out.push(`${where} holds a tab or newline`);
+	}
+	if (!m.presets?.length) out.push("presets is empty");
 	return out;
 }
 
@@ -97,11 +118,25 @@ function renderTsv() {
 	return `${lines.join("\n")}\n`;
 }
 
-function withTable(readme, table) {
-	const i = readme.indexOf(BEGIN);
-	const j = readme.indexOf(END);
-	if (i < 0 || j < i) throw new Error(`README.md needs ${BEGIN} and ${END} around the features table`);
-	return `${readme.slice(0, i + BEGIN.length)}\n${table}\n${readme.slice(j)}`;
+function renderPresets() {
+	const rows = ["| Preset | What may leave | Accounts | Pays | What it sets up |", "| --- | --- | --- | --- | --- |"];
+	for (const p of m.presets) rows.push(`| \`${p.id}\` | ${p.may_leave} | ${p.accounts} | ${p.pay} | ${p.sets_up} |`);
+	return rows.join("\n");
+}
+
+// keys: "?" when the preset leaves the accounts question to setup.sh, "-" for none.
+function renderPresetsTsv() {
+	const lines = ["# GENERATED from deploy/features.json by web/scripts/features-table.mjs; do not edit. id leave pay keys picks"];
+	for (const p of m.presets)
+		lines.push([p.id, p.leave, p.pay, p.keys === undefined ? "?" : p.keys.join(",") || "-", (p.picks ?? []).join(",") || "-"].join("\t"));
+	return `${lines.join("\n")}\n`;
+}
+
+function withTable(readme, table, begin = BEGIN, end = END, name = "README.md") {
+	const i = readme.indexOf(begin);
+	const j = readme.indexOf(end);
+	if (i < 0 || j < i) throw new Error(`${name} needs ${begin} and ${end} around its generated table`);
+	return `${readme.slice(0, i + begin.length)}\n${table}\n${readme.slice(j)}`;
 }
 
 const bad = problems();
@@ -113,6 +148,8 @@ const write = process.argv.includes("--write");
 const want = [
 	[README, withTable(readFileSync(README, "utf8"), renderTable())],
 	[TSV, renderTsv()],
+	[DEPLOY_README, withTable(readFileSync(DEPLOY_README, "utf8"), renderPresets(), PRESETS_BEGIN, PRESETS_END, "deploy/README.md")],
+	[PRESETS_TSV, renderPresetsTsv()],
 ];
 const stale = want.filter(([p, text]) => {
 	let have = "";
@@ -121,11 +158,11 @@ const stale = want.filter(([p, text]) => {
 	} catch {}
 	return have !== text;
 });
-if (!stale.length) console.log(`README.md and deploy/features.tsv match deploy/features.json (${m.features.length} pieces)`);
+if (!stale.length) console.log(`README.md, deploy/README.md and both TSVs match deploy/features.json (${m.features.length} pieces, ${m.presets.length} presets)`);
 else if (write) {
 	for (const [p, text] of stale) writeFileSync(p, text);
 	console.log(`rewrote ${stale.map(([p]) => p.split("/").slice(-2).join("/")).join(" and ")}`);
 } else {
-	console.error("README.md's features table or deploy/features.tsv is stale: run `pnpm features:table:write` in web/ and commit the result");
+	console.error(`stale: ${stale.map(([p]) => p.slice(at("").length)).join(", ")}. Run \`pnpm features:table:write\` in web/ and commit the result`);
 	process.exit(1);
 }
