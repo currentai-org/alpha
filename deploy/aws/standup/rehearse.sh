@@ -45,6 +45,8 @@
 #     engineer's operating role for check 7), REHEARSAL_REPO (check 6; default from ALPHA_SUBJECT), REHEARSAL_DOPPLER_CONFIG (the deploy),
 #     REHEARSAL_DEPLOY_REF and REHEARSAL_UNMERGED_REASON (passed to the deploy scripts' AGENT_DEPLOY_REF and
 #     *_DEPLOY_UNMERGED), EMPTY_ALLOWED_ROLES (roles the empty listing does not count).
+#   TEARDOWN_RUN=<run folder>: tear down a run that was killed before its own teardown could run (SIGKILL, a host
+#     restart), from its ledger, with the same inputs. Nothing is applied, and the run still never counts.
 #   Step 5: BACKUP_PROFILE, and STATE_BUCKET_BACKUP with ADMIN_ROLE_PATTERNS_BACKUP when it is a third account;
 #     BACKUP_STACK (default rehearsal); REHEARSAL_BACKUP_DOPPLER_CONFIG and REHEARSAL_BACKUP_DOPPLER_PROJECT for its
 #     deploy and check 11; BACKUP_RUN_TIMEOUT_MIN (default 120).
@@ -166,7 +168,13 @@ preflight() {
 	[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || refuse "the checkout has changes; check 10 needs it clean at the start"
 	no_compliance_lock
 
-	RUN=$logdir/$(date -u +%Y%m%dT%H%M%SZ)
+	if [ -n "${TEARDOWN_RUN:-}" ]; then
+		[ -s "$TEARDOWN_RUN/ledger.tsv" ] && [ -f "$TEARDOWN_RUN/dot-terraform-before" ] ||
+			refuse "TEARDOWN_RUN $TEARDOWN_RUN holds no ledger.tsv and dot-terraform-before"
+		RUN=$(cd "$TEARDOWN_RUN" && pwd -P)
+	else
+		RUN=$logdir/$(date -u +%Y%m%dT%H%M%SZ)
+	fi
 	mkdir -p "$RUN/steps" "$RUN/tmp/plans" "$RUN/plugin-cache" "$RUN/tfdata"
 	chmod 700 "$RUN" "$RUN/tmp"
 	exec > >(tee -a "$RUN/run.log") 2>&1
@@ -177,11 +185,13 @@ preflight() {
 	[ "${#PLUGIN_SOCKETS}" -le 80 ] || refuse "no short directory for the providers' sockets: $PLUGIN_SOCKETS is ${#PLUGIN_SOCKETS} bytes"
 	export TMPDIR=$RUN/tmp TF_PLUGIN_CACHE_DIR=$RUN/plugin-cache TF=tofu TF_IN_AUTOMATION=1 PLUGIN_UNIX_SOCKET_DIR=$PLUGIN_SOCKETS
 	SUMMARY=$RUN/summary.tsv
-	printf 'check\taccount\tresult\tvalue\n' > "$SUMMARY"
-	: > "$RUN/ledger.tsv"
 	PYHELP=$TMPDIR/rehearse.py
 	write_pyhelper
-	find "$REPO_ROOT" -path "$REPO_ROOT/.git" -prune -o -type d -name .terraform -print > "$RUN/dot-terraform-before"
+	if [ -z "${TEARDOWN_RUN:-}" ]; then
+		printf 'check\taccount\tresult\tvalue\n' > "$SUMMARY"
+		: > "$RUN/ledger.tsv"
+		find "$REPO_ROOT" -path "$REPO_ROOT/.git" -prune -o -type d -name .terraform -print > "$RUN/dot-terraform-before"
+	fi
 	say "run folder $RUN"
 
 	# The provider downloads, plans and temporary files all land here.
@@ -1422,6 +1432,12 @@ main() {
 	trap 'exit 143' TERM
 	trap 'exit 129' HUP
 	preflight
+	if [ -n "${TEARDOWN_RUN:-}" ]; then
+		STARTED=1 FAILED=1
+		record teardown - NOTE "a teardown of a run that was killed before its own; the run does not count"
+		say "tearing down $RUN from its ledger"
+		exit 0
+	fi
 	local l
 	for l in "${ACCOUNTS[@]}"; do check_empty "$l" before; done
 	STARTED=1
