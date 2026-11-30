@@ -1,8 +1,8 @@
 /**
- * A self-hosted Alpha's own daily timer deletes expired guest conversations and guest files,
- * against the real database and the `local` custodial backend in a fresh directory (the store a
- * self-host's compose file can use). The schedule runs with its default run, the one the server starts
- * at boot, so this covers the in-process path end to end; only the first run's delay is shortened.
+ * The worker's cleanup job deletes expired guest conversations and guest files, against the real
+ * database, a real pg-boss in it, and the `local` custodial backend in a fresh directory (the store a
+ * self-host's compose file can use). The job runs with its default run, the one the worker schedules,
+ * sent one second after start as WORKER_CLEANUP_FIRST_RUN_DELAY_MS does for the CI smoke.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { existsSync, rmSync } from "node:fs";
@@ -29,7 +29,8 @@ vi.mock("$lib/chat/server/config", async (importOriginal) => {
 	};
 });
 
-import { startDailyCleanupSchedule } from "$lib/chat/server/dailyCleanupSchedule";
+import { PgBoss } from "pg-boss";
+import { SCHEDULED_JOBS, startSchedules } from "$lib/chat/server/worker/schedules";
 import { getDb } from "$lib/chat/server/db/client";
 import * as schema from "$lib/chat/server/db/schema";
 import { RETENTION_MS } from "$lib/chat/constants/retention";
@@ -51,7 +52,7 @@ async function storedFile(relPath: string, ageMs: number): Promise<string> {
 	return full;
 }
 
-describe.sequential("self-host daily cleanup schedule — deletes expired guest data in process", () => {
+describe.sequential("worker cleanup job — deletes expired guest data from the queue", () => {
 	beforeAll(async () => {
 		await cleanupTestData();
 	});
@@ -70,9 +71,17 @@ describe.sequential("self-host daily cleanup schedule — deletes expired guest 
 		const newFile = await storedFile(`guests/${sid}/conversations/c/s/new.txt`, DAY);
 		expect(await conversationExists(expired._id.toString())).toBe(true);
 
-		const stop = startDailyCleanupSchedule({ dev: false, onVercel: false, firstDelayMs: 10 });
-		expect(stop).not.toBeNull();
+		const connectionString = process.env.DATABASE_URL;
+		expect(connectionString).toBeTruthy();
+		// A schema of this test's own, so a worker running elsewhere on this database is not disturbed.
+		const boss = new PgBoss({ connectionString: connectionString!, schema: "pgboss_test", schedule: false });
+		await boss.start();
 		try {
+			await startSchedules(
+				boss,
+				SCHEDULED_JOBS.filter((j) => j.name === "cleanup"),
+				{ WORKER_CLEANUP_FIRST_RUN_DELAY_MS: "1000" }
+			);
 			await vi.waitFor(
 				async () => {
 					expect(existsSync(oldFile)).toBe(false);
@@ -81,7 +90,7 @@ describe.sequential("self-host daily cleanup schedule — deletes expired guest 
 				{ timeout: 20_000, interval: 200 }
 			);
 		} finally {
-			stop!();
+			await boss.stop({ graceful: false, close: true });
 		}
 		expect(await conversationExists(recent._id.toString())).toBe(true);
 		expect(existsSync(newFile)).toBe(true);

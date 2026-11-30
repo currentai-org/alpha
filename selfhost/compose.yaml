@@ -502,7 +502,7 @@ services:
     # Every variable in .env reaches the app, the ones not listed below too (RESEND_API_KEY, the OAuth
     # client ids, STATUS_PAGE_URL). A key under `environment:` wins over the same key here.
     env_file: [.env]
-    environment:
+    environment: &web-environment
       # development: no flag targets it and the CMS origin is not required (bootRequiredKeys in
       # web/config/env-manifest.mjs), where production and preview are the deployments we operate.
       DEPLOY_ENV: ${DEPLOY_ENV:-development}
@@ -607,7 +607,25 @@ services:
     # start (web/scripts/serve.mjs) takes it while the agent runs. Set AGENT_SERVICE_TOKEN and
     # AGENT_SERVICE_URL in .env instead to point web at an agent-service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.
-    volumes: [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
+    volumes: &web-volumes [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
+    restart: unless-stopped
+
+  # The background worker (web/scripts/worker.ts): the daily cleanup of expired data at 03:00 UTC and the
+  # minute probes, from a pg-boss queue in the database. Web's image, environment and volumes; it serves
+  # nothing, and starts once web has applied the migrations.
+  worker:
+    image: alpha-selfhost-web
+    # web's build makes this image; compose.release.yaml names the published one instead.
+    pull_policy: never
+    command: ["build/cli/worker.mjs"]
+    depends_on:
+      web: { condition: service_healthy }
+    # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
+    stop_grace_period: 30s
+    env_file: [.env]
+    environment: *web-environment
+    volumes: *web-volumes
+    healthcheck: { disable: true }
     restart: unless-stopped
 
 configs:

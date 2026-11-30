@@ -676,22 +676,21 @@ table); without it My files shows your store alone.
 
 ## Expired guest data
 
-The web server deletes expired data itself, once a day: guest conversations untouched for 30 days, guest
-files 30 days after upload, and the other short-lived records `cleanupExpired` in
-`web/src/lib/chat/server/db/cleanup.ts` lists. It needs no cron, no extra container and no `CRON_SECRET`.
-The first run comes a few minutes after the server starts, then one every 24 hours. Each replica runs its
-own, and a second run deletes nothing the first already did. The `deploy/compose.yaml` stack runs the same
-image and gets the same cleanup, whatever `ALPHA_EDITION` says. Only a server running on Vercel skips it,
-because a Vercel cron calls `/chat/api/cleanup` there instead.
+The `worker` service deletes expired data once a day, at 03:00 UTC: guest conversations untouched for 30
+days, guest files 30 days after upload, and the other short-lived records `cleanupExpired` in
+`web/src/lib/chat/server/db/cleanup.ts` lists. It also runs the health probes every minute. It runs web's
+image with web's settings, keeps its schedule in the database (schema `pgboss`), and needs no cron and no
+`CRON_SECRET`. The
+`deploy/compose.yaml` stack has the same service. A server running on Vercel has none: Vercel crons call
+`/chat/api/cleanup` and `/chat/api/probes` there instead.
 
-To confirm it ran, look for its lines in the web log:
+To confirm it ran, look for its lines in the worker's log:
 
 ```sh
-docker compose logs web | grep '\[cleanup\]'
+docker compose logs worker | grep '\[worker\]\|\[cleanup\]'
 ```
 
-`[cleanup] daily cleanup scheduled in this process` appears at start, and
-`[cleanup] daily cleanup finished` after each run, with `total` (rows deleted), `guestConversations`,
+`[worker] started` appears at start, and `[cleanup] daily cleanup finished` after each run, with `total` (rows deleted), `guestConversations`,
 `guestFilesDeleted`, and `expiredConversations` (what the `conversation-expiry` flag's sweep deleted; with
 that flag on, guest conversations are counted there instead of under `guestConversations`). A failed run logs `[cleanup] daily cleanup failed`, and the next day's run goes ahead.
 

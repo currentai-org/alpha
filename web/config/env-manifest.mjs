@@ -401,9 +401,6 @@ export const ENV_MANIFEST = {
 	CUSTODIAL_LOCAL_DIR: {
 		desc: "The absolute directory CUSTODIAL_STORAGE_BACKEND=local keeps files in. Back it up with the database: it holds every person's sealed files and their key objects.",
 	},
-	DAILY_CLEANUP_FIRST_RUN_DELAY_MS: {
-		desc: "Off Vercel only: a fixed delay in ms before the in-process daily cleanup's first run (dailyCleanupSchedule.ts), in place of the one-to-ten-minute jitter. For CI smokes; leave unset in production. Ignored unless a whole number of at least 1000.",
-	},
 	DATABASE_URL: {
 		req: true,
 		secret: true,
@@ -1286,6 +1283,9 @@ export const ENV_MANIFEST = {
 	},
 	WARM_THROTTLE_MS: {
 		desc: "Test only: overrides every warm-up check's throttle window. Leave unset in every deployment; a large value suppresses health checks. A non-numeric or non-positive value is ignored.",
+	},
+	WORKER_CLEANUP_FIRST_RUN_DELAY_MS: {
+		desc: "The worker (scripts/worker.ts) only: sends one cleanup this many ms after it starts, besides the daily 03:00 UTC run. For CI smokes; leave unset in production. Ignored unless a whole number of at least 1000.",
 	},
 	// Optional deploy knob for the per-inviting-user workspace-invite counter
 	// (db/workspaceInviteRate.ts). Unset -> 20/24h, the default is correct with no committed

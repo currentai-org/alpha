@@ -180,8 +180,8 @@ jobs:
           exit "$code"
 
       # The daily cleanup the README describes ("Expired guest data"), on the stack the smoke left up: a guest
-      # conversation and a guest file aged 40 days are deleted by the web server's own timer, with its first
-      # run brought to 5 s after a recreate, and a fresh one of each is kept (.github/selfhost-cleanup-smoke.sh).
+      # conversation and a guest file aged 40 days are deleted by the worker service, with one run sent 5 s
+      # after a recreate, and a fresh one of each is kept (.github/selfhost-cleanup-smoke.sh).
       # Before the restore, which wipes the stack. It warns and never fails the job until one run in this
       # repo has gone through it; a follow-up then lets its exit code through.
       - name: The daily cleanup deletes an expired guest conversation and guest file

@@ -1,7 +1,7 @@
 /**
- * Daily TTL garbage collection endpoint, invoked by the Vercel cron in vercel.json. A server off Vercel
- * has no such cron and runs the same cleanup on an in-process timer instead
- * ($lib/chat/server/dailyCleanupSchedule.ts); this route is the Vercel caller.
+ * Daily TTL garbage collection endpoint, invoked by the Vercel cron in vercel.json. Off Vercel the
+ * worker runs the same cleanup from its queue instead ($lib/chat/server/worker/schedules.ts); this
+ * route is the Vercel caller.
  *
  * Auth: Vercel cron sends `Authorization: Bearer ${CRON_SECRET}` when the CRON_SECRET env var is set
  * (https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs). We require it in production —
