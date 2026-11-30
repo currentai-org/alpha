@@ -238,3 +238,31 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 
 Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session, and
 `../selfhost/README.md` ("What to keep safe") lists what each piece protects.
+
+### Upgrade by itself
+
+`./update.sh` runs the steps above unattended. It reads the newest release tag, verifies that tag's
+image with cosign as "Verify the image" says, and pulls it while the old release still serves. Then it
+stops everything but the database, backs up, and starts the new release by digest, so the site is down
+for the minutes that takes. Only web's own `/chat/api/version` decides whether the new release came
+up; another service still downloading a model does not count against it. If web has not reported the
+new version within ten minutes, the new release may already have migrated the database, so the old
+release comes back on the backup: the database volume is emptied and restored, the other backed-up
+volumes are restored in place, and model caches are left alone. Nothing wrote after the backup, so
+nothing is lost. The failed release is skipped until a newer one is tagged. If even the rollback does
+not come up, the stack stays stopped and the restore commands are printed. A good update keeps the
+newest three backups (`ALPHA_UPDATE_KEEP_BACKUPS`). Each step is recorded in `.update-state` before it
+starts, so a run cut off by a reboot is finished or undone by the next one. It does not read the
+release notes, so read them.
+
+```sh
+sudo ./update.sh --install-timer   # every hour, as the checkout's owner; journalctl -u alpha-update shows each run
+./update.sh --check                # only say what it would do
+```
+
+On a release from before `update.sh` existed, copy it into `deploy/` from the repository's main
+branch first; it keeps itself there across checkouts. It takes only X.Y.Z releases unless `.env` sets
+`ALPHA_UPDATE_CHANNEL=preview`. It refuses when `DATABASE_URL` names a Postgres outside this stack,
+because its backup cannot hold that database, and when tracked files have local changes, which a
+checkout would refuse or overwrite. The timer runs as whoever owns the checkout, who must be in the
+`docker` group. Nothing outside the host can reach in: it pulls.

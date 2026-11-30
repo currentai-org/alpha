@@ -177,6 +177,7 @@ resource "aws_instance" "host" {
     caddy_image = var.caddy_image
     hostname    = local.hostname
     daily_cap   = var.daily_request_cap
+    channel     = var.update_channel
     params      = local.params
     answers     = file("${path.module}/presets/${var.preset}.env")
   })

@@ -58,4 +58,11 @@ echo "boot: compose up, $(docker compose ps --format '{{.Service}}={{.Health}}' 
 docker run -d --name caddy --restart unless-stopped --network host \
   -v caddy-data:/data -v caddy-config:/config \
   "${caddy_image}" caddy reverse-proxy --from "${hostname}" --to 127.0.0.1:3000
+# The hourly pull updater (deploy/update.sh): the host moves itself to each new signed release, so nothing
+# outside it holds a way in. A tag from before update.sh existed has none, so a host built on one gets no timer.
+if [ "${channel}" != off ] && [ -x ./update.sh ]; then
+  echo "ALPHA_UPDATE_CHANNEL=${channel}" >> .env
+  ./update.sh --install-timer
+  echo "boot: update timer on, channel ${channel}"
+fi
 echo "boot: done $(date -Is)"

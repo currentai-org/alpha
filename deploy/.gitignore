@@ -1,2 +1,7 @@
 # backup.sh writes here when run from this directory: database dumps and volume copies, never committed.
 backups/
+.update.lock
+.update-failed
+.update.sh.self
+.update-state
+.update-state.part
