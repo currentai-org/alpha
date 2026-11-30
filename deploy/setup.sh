@@ -20,6 +20,7 @@
 #                   ALPHA_CSAM_SCAN_URL and, if it needs one, ALPHA_CSAM_SCAN_TOKEN
 #   ALPHA_PICK      your own choice for some pieces, as piece=choice,...: e.g. safety=shieldstral,search=off
 #   ALPHA_API_KEY   the chat provider's key; ALPHA_BASE_URL for own-model-server; ALPHA_MODELS the allowlist
+#                   and ALPHA_MODELS_TOOLS=yes|no, whether those models call tools (yes when unset)
 #   ALPHA_DATABASE_URL, ALPHA_S3_ENDPOINT, ALPHA_S3_BUCKET, ALPHA_S3_REGION, ALPHA_S3_ACCESS_KEY,
 #   ALPHA_S3_SECRET_KEY, ALPHA_HF_TOKEN  the details of the accounts it uses
 # The older ALPHA_PROVIDER=mistral|publicai|other still works: it stands for that one account, and
@@ -28,6 +29,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 [ ! -e .env ] || { echo "deploy/.env exists; move it away to start over. Nothing written." >&2; exit 2; }
+[ ! -e config/models.json ] || { echo "deploy/config/models.json exists; move it away to start over. Nothing written." >&2; exit 2; }
 command -v openssl >/dev/null || { echo "setup.sh needs openssl" >&2; exit 2; }
 [ -r features.tsv ] || { echo "setup.sh needs features.tsv beside it" >&2; exit 2; }
 [ -r presets.tsv ] || { echo "setup.sh needs presets.tsv beside it" >&2; exit 2; }
@@ -300,6 +302,18 @@ case "$(choice chat)" in
 			ask models "Its model ids to offer, comma-separated (empty for every model it lists): "
 		fi
 		models=${models:-*}
+		# A model from a server of your own gets the app's tool loop (the sandbox, long tasks, calculate) only
+		# when the models file marks it, since a /models listing says nothing about tools. So with named ids,
+		# ask, defaulting to yes; with every listed model there is no id to mark.
+		tools=${ALPHA_MODELS_TOOLS:-}
+		if [ "$models" != "*" ] && [ -z "$tools" ]; then
+			tools=yes
+			if [ "$tty" = 1 ]; then
+				ask a "Do these models call tools (function calling)? [Y/n]: "
+				case "${a:-y}" in [Yy]*) ;; *) tools=no ;; esac
+			fi
+		fi
+		case "${tools:-no}" in yes | no) ;; *) say "ALPHA_MODELS_TOOLS is yes or no, not '$tools'"; exit 2 ;; esac
 		;;
 	local) base_url=http://llama:8080/v1 models=qwen2.5-1.5b-instruct ;;
 esac
@@ -402,8 +416,31 @@ umask 077
 	[ "${#lines[@]}" = 0 ] || printf '%s\n' "${lines[@]}"
 } >.env
 
+# The models file that marks the named models tool-capable: the same endpoint, key and models as .env,
+# which the app then reads from it instead (ALPHA_MODELS_FILE).
+# It names the key's variable, never the key, and the app reads it as the image's own user, which is not
+# yours, so it is world-readable where .env is not.
+if [ "${tools:-no}" = yes ]; then
+	mkdir -p config && chmod 755 config
+	{
+		printf '{\n\t"providers": [{ "name": "own", "api_base": "%s", "api_key_env": "OPENAI_API_KEY", "lists_models": true }],\n' "$base_url"
+		printf '\t"model_list": [\n'
+		IFS=, read -ra ids <<< "$models"
+		for i in "${!ids[@]}"; do
+			sep=,; [ "$i" -lt $((${#ids[@]} - 1)) ] || sep=
+			printf '\t\t{ "model_name": "%s", "litellm_params": { "model": "%s", "provider": "own" }, "model_info": { "supports_function_calling": true } }%s\n' "${ids[$i]}" "${ids[$i]}" "$sep"
+		done
+		printf '\t],\n\t"roles": { "default_chat": "%s", "task": "%s", "picker": [' "${ids[0]}" "${ids[0]}"
+		for i in "${!ids[@]}"; do printf '%s"%s"' "$([ "$i" = 0 ] || echo ', ')" "${ids[$i]}"; done
+		printf '] }\n}\n'
+	} >config/models.json
+	chmod 644 config/models.json
+	echo "ALPHA_MODELS_FILE=/config/models.json" >>.env
+fi
+
 say ""
 say "Wrote deploy/.env. Next: docker compose up -d --wait"
+[ "${tools:-no}" != yes ] || say "Wrote deploy/config/models.json too, marking ${models//,/, } tool-capable, so each gets the tool loop."
 case "$(choice uploads)" in
 	off) say "Uploads are off (MULTIMODAL_ENABLED=false). To turn them on, decide how pictures are checked: features.json, \"uploads\"." ;;
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;

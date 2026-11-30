@@ -426,6 +426,10 @@ services:
       MODEL_ALLOWLIST: ${MODEL_ALLOWLIST:-*}
       # The local profile's model id, so it gets the short CPU prompt. Empty when the model is hosted.
       LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-}
+      # A models file (../selfhost/config/models.example.json's shape) that replaces the endpoint, key and
+      # allowlist above. setup.sh writes /config/models.json when your own server's models call tools,
+      # since only that file can mark a model tool-capable.
+      ALPHA_MODELS_FILE: ${ALPHA_MODELS_FILE:-}
       # How long a turn may wait for the model, and for its first token (45 s each when empty). A CPU model
       # reads the prompt for tens of seconds first, so setup.sh writes 150000 for the local model, under the
       # app's own 155 s ceiling, as ../selfhost/compose.yaml does.
@@ -516,7 +520,8 @@ services:
       SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
-    volumes: &web-volumes ["agent-token:/agent-token:ro"]
+    # config/ holds the models file setup.sh writes when your own server's models call tools.
+    volumes: &web-volumes ["agent-token:/agent-token:ro", "./config:/config:ro"]
     restart: unless-stopped
 
   # Web's image and settings, running its background jobs from a queue in the database (schema pgboss):
