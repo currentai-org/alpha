@@ -241,6 +241,23 @@ describe("filterByEntityScope", () => {
 		).resolves.toEqual([control]);
 	});
 
+	it("keeps an uploaded document's hit without asking the classifier, and still judges a catalog hit", async () => {
+		const uploaded = {
+			title: "Ferry timetable",
+			snippet: "The Lantern Harbour ferry to Quillon Island leaves at 07:40.",
+			engine: "Potluck:Community" as const,
+		};
+		const catalog = { title: "safety screen (Safety)", snippet: "Our safety category.", engine: "Potluck" as const };
+		vi.mocked(generateFromDefaultEndpoint).mockClear();
+		mockReply("no");
+		mockReply("no");
+		mockReply("no");
+		await expect(
+			filterByEntityScope("When does the Quillon ferry leave?", [uploaded, catalog], undefined)
+		).resolves.toEqual([uploaded]);
+		expect(vi.mocked(generateFromDefaultEndpoint)).toHaveBeenCalledTimes(3);
+	});
+
 	it("one hit's classifier throwing doesn't drop a sibling hit's verdict", async () => {
 		const keptByVerdict = { title: "AI Potluck", snippet: "AI Potluck is a market map." };
 		const keptByFailOpen = { title: "safety screen (Safety)", snippet: "Our safety category." };
