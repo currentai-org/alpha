@@ -69,8 +69,12 @@ COPY --from=prod-deps --chown=1000:1000 /data/files /data/files
 WORKDIR /app/web
 # The base image runs node by absolute path and leaves it off PATH; on PATH, `docker exec <container>
 # node …` and the operator CLIs (`node build/cli/<name>.mjs`) work as on the images before this one.
+# UV_THREADPOOL_SIZE: Node resolves host names on libuv's pool, 4 threads by default. On a machine with no
+# internet whose DNS times out rather than refusing, the search engines' lookups of public hosts each hold a
+# thread for seconds, and the local archive's lookup (kiwix) waits behind them past the search deadline.
 ENV PATH=/nodejs/bin:/usr/local/bin:/usr/bin:/bin \
-	NODE_ENV=production PORT=3000 HOST=0.0.0.0 GIT_SHA=${GIT_SHA} GIT_REF=${GIT_REF} APP_SURFACE=${APP_SURFACE}
+	NODE_ENV=production PORT=3000 HOST=0.0.0.0 GIT_SHA=${GIT_SHA} GIT_REF=${GIT_REF} APP_SURFACE=${APP_SURFACE} \
+	UV_THREADPOOL_SIZE=16
 USER 1000:1000
 EXPOSE 3000
 # /chat/healthcheck answers 200 only when the model registry can serve a turn; a chat-surface build
