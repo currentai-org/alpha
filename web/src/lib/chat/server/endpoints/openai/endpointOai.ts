@@ -63,7 +63,6 @@ import {
 	TOOL_ROUND_HEDGE_AFTER_MS,
 	TOOL_LOOP_ANSWER_BY_MS,
 	withPastCalculations,
-	withToolLoop,
 	wireToolChoice,
 	type ToolChoice,
 } from "./calculateTool";
@@ -1066,8 +1065,7 @@ export async function endpointOai(
 						return at;
 					};
 					const loopStartedAt = Date.now();
-					// The Pi port runs beside the old loop until the conformance suite passes on it; then the old one goes.
-					return (process.env.ALPHA_TURN_LOOP === "pi" ? runTurnLoop : withToolLoop)({
+					return runTurnLoop({
 						// A backup lane continues the loop the lane before it could not finish.
 						messages: toolTranscript?.messages ?? messagesOpenAI,
 						resumeRound: toolTranscript?.round,

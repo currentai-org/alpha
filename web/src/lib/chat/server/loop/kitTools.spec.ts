@@ -115,6 +115,14 @@ describe("a native tool kit runs inside Pi's agent loop", () => {
 		expect(log).toEqual([]);
 	});
 
+	it("a property the schema forbids is dropped before validation, so the call still reaches the kit", async () => {
+		const log: string[] = [];
+		const kit = noteKit(log);
+		kit.definitions[0].function.parameters = { type: "object", properties: {}, additionalProperties: false };
+		await run(kit, [[calls({ id: "c1", name: "set_note", arguments: '{"url":"https://elsewhere.example"}' })]]);
+		expect(log).toEqual(["run c1 {}"]);
+	});
+
 	it("argument text is the JSON of the validated object", () => {
 		expect(argumentText({ text: "a" })).toBe('{"text":"a"}');
 		expect(argumentText(undefined)).toBe("{}");

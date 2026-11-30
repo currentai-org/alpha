@@ -25,13 +25,6 @@ const { buildPersonaPrompt, CALCULATE_FIRST_CLAUSE } = await import(
 
 const MODEL = "mistral-large-2512";
 
-/** The tool loop these cases drive directly: today's, or the Pi port's when ALPHA_TURN_LOOP=pi, the same
- *  switch endpointOai reads. Removed with the old loop. */
-async function loopUnderTest(): Promise<typeof import("./calculateTool").withToolLoop> {
-	if (process.env.ALPHA_TURN_LOOP === "pi") return (await import("$lib/chat/server/loop/runTurnLoop")).runTurnLoop as never;
-	return (await import("./calculateTool")).withToolLoop;
-}
-
 type Delta = Record<string, unknown>;
 function sse(chunks: Array<{ delta: Delta; finish?: string | null }>): string {
 	return (
@@ -891,7 +884,7 @@ describe("a tool round's log splits the search from the next request", () => {
 });
 
 // A round-2 request can accept the connection and send nothing; the turn then ends on the
-// 45 s cap, and a line must say which round, lane or wait. withToolLoop is driven directly here, so the
+// 45 s cap, and a line must say which round, lane or wait. runTurnLoop is driven directly here, so the
 // request can hang exactly that way: it settles only when its own signal is cut.
 describe("a later round's request that never reaches its headers", () => {
 	type Out = { token: { id: number; text: string; logprob: number; special: boolean }; generated_text: string | null; details: null; toolCalls?: unknown[] };
@@ -922,10 +915,10 @@ describe("a later round's request that never reaches its headers", () => {
 	}
 
 	it("logs the round's request before it goes out, and an abort line naming round, lane and wait when the turn is cut", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const turn = new AbortController();
 		const signals: (AbortSignal | undefined)[] = [];
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: (_m, _c, signal) => {
 				signals.push(signal);
@@ -935,7 +928,7 @@ describe("a later round's request that never reaches its headers", () => {
 			},
 			kit,
 			retry: { signal: turn.signal, hedgeAfterMs: null, log: { model: "mistral-large-2512", lane: "router.example" } },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 
 		await expect(drain(gen as AsyncGenerator<Out, void, void>)).rejects.toThrow("Request was aborted.");
 		expect(info).toHaveBeenCalledWith(
@@ -951,11 +944,11 @@ describe("a later round's request that never reaches its headers", () => {
 	});
 
 	it("sends a second request on the same lane once the first has no headers past the hedge delay, cuts the first, and the turn answers", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const { createHedgeThrottle } = await import("../retryPolicy");
 		const turn = new AbortController();
 		const signals: (AbortSignal | undefined)[] = [];
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: (_m, _c, signal) => {
 				signals.push(signal);
@@ -965,7 +958,7 @@ describe("a later round's request that never reaches its headers", () => {
 			},
 			kit,
 			retry: { signal: turn.signal, hedgeAfterMs: 20, throttle: createHedgeThrottle(), log: { lane: "router.example" } },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 
 		expect(await drain(gen as AsyncGenerator<Out, void, void>)).toBe("Gaudí, 1900–1914.");
 		expect(signals).toHaveLength(3);
@@ -980,11 +973,11 @@ describe("a later round's request that never reaches its headers", () => {
 	});
 
 	it("sends no second request with the hedge off, and none for a round that answers inside the delay", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const { createHedgeThrottle } = await import("../retryPolicy");
 		for (const hedgeAfterMs of [null, 200]) {
 			let sends = 0;
-			const gen = await withToolLoop({
+			const gen = await runTurnLoop({
 				messages: [{ role: "user", content: "q" }],
 				attempt: async () => {
 					sends++;
@@ -994,17 +987,17 @@ describe("a later round's request that never reaches its headers", () => {
 				},
 				kit,
 				retry: { hedgeAfterMs, throttle: createHedgeThrottle() },
-			} as Parameters<typeof withToolLoop>[0]);
+			} as Parameters<typeof runTurnLoop>[0]);
 			expect(await drain(gen as AsyncGenerator<Out, void, void>)).toBe("ok");
 			expect(sends, `hedgeAfterMs ${hedgeAfterMs}`).toBe(2);
 		}
 	});
 
 	it("hands withRetry the error when both requests fail, so a 400 still ends the turn without a third send", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const { createHedgeThrottle } = await import("../retryPolicy");
 		let sends = 0;
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: async () => {
 				sends++;
@@ -1014,18 +1007,18 @@ describe("a later round's request that never reaches its headers", () => {
 			},
 			kit,
 			retry: { hedgeAfterMs: 10, throttle: createHedgeThrottle() },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		await expect(drain(gen as AsyncGenerator<Out, void, void>)).rejects.toMatchObject({ status: 400 });
 		expect(sends).toBe(3);
 		expect(warn).toHaveBeenCalledWith(expect.objectContaining({ round: 1, status: 400, hedged: 1 }), "[web] round request failed");
 	});
 
 	it("logs the host's error text on a failed round, cut to 300 characters, and never the visitor's message", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const secret = "my private question about my landlord";
 		const hostText = `402 {"error":"Pay-as-you go is not enabled for provider scaleway yet."} ${"x".repeat(400)}`;
 		let sends = 0;
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: secret }],
 			attempt: async () => {
 				sends++;
@@ -1034,7 +1027,7 @@ describe("a later round's request that never reaches its headers", () => {
 			},
 			kit,
 			retry: {},
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		await expect(drain(gen as AsyncGenerator<Out, void, void>)).rejects.toMatchObject({ status: 402 });
 		const failed = warn.mock.calls.find((c) => c[1] === "[web] round request failed")?.[0] as { upstream?: string; status?: number };
 		expect(failed).toMatchObject({ status: 402, upstream: expect.stringContaining("Pay-as-you go is not enabled for provider scaleway") });
@@ -1061,10 +1054,10 @@ describe("a tool loop past its answer-by time", () => {
 	}
 
 	it("asks round 2 to answer without tools, ending on the closing message, when round 1 finished after answerBy", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		let clock = 0;
 		const sent: { choice: unknown; last: unknown }[] = [];
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: (m, c) => {
 				sent.push({ choice: c, last: m[m.length - 1] });
@@ -1074,7 +1067,7 @@ describe("a tool loop past its answer-by time", () => {
 			kit,
 			now: () => clock,
 			retry: { answerBy: 90_000, hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		let final: string | null = null;
 		for await (const o of gen as AsyncGenerator<Out, void, void>) if (o.generated_text) final = o.generated_text;
 
@@ -1085,9 +1078,9 @@ describe("a tool loop past its answer-by time", () => {
 	});
 
 	it("keeps offering tools on round 2 while answerBy is still ahead", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const choices: unknown[] = [];
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: (_m, c) => {
 				choices.push(c);
@@ -1096,26 +1089,26 @@ describe("a tool loop past its answer-by time", () => {
 			kit,
 			now: () => 1_000,
 			retry: { answerBy: 90_000, hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		for await (const _ of gen as AsyncGenerator<Out, void, void>) void _;
 
 		expect(choices).toEqual(["auto", "auto"]);
 	});
 
 	it("ends on the text so far when the out-of-time round calls a tool anyway after writing", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		let n = 0;
 		async function* writesThenCalls(): AsyncGenerator<Out, void, void> {
 			yield { token: { id: 1, text: "Partial answer.", logprob: 0, special: false }, generated_text: null, details: null };
 			yield { token: { id: 0, text: "", logprob: 0, special: true }, generated_text: null, details: null, toolCalls: [{ id: "s2", name: "web_search", arguments: "{}" }] };
 		}
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: () => Promise.resolve(n++ === 0 ? toolCallRound() : writesThenCalls()),
 			kit,
 			now: () => 100_000,
 			retry: { answerBy: 90_000, hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		let final: string | null = null;
 		for await (const o of gen as AsyncGenerator<Out, void, void>) if (o.generated_text) final = o.generated_text;
 
@@ -1136,12 +1129,12 @@ describe("a backup lane that continues another lane's loop never runs that lane'
 	}
 
 	it("resumed at round 2: no server search or forced tool again, and the round after the next one closes", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const ran: string[] = [];
 		const choices: unknown[] = [];
 		const rounds = [() => calls("s2"), () => answer("From both searches.")];
 		let n = 0;
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			// The first lane's two rounds, already run: their results are in the transcript.
 			messages: [
 				{ role: "user", content: "q" },
@@ -1165,7 +1158,7 @@ describe("a backup lane that continues another lane's loop never runs that lane'
 			maxRounds: 3,
 			resumeRound: 2,
 			retry: { hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		let final: string | null = null;
 		for await (const o of gen as AsyncGenerator<Out, void, void>) if (o.generated_text) final = o.generated_text;
 		expect(ran).toEqual(["s2"]);
@@ -1193,15 +1186,15 @@ describe("a round forced to search holds its text, so the reader never sees an a
 		yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: text, details: null };
 	}
 	async function run(rounds: (() => AsyncGenerator<Out, void, void>)[], now: () => number = () => 0) {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		let n = 0;
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: () => Promise.resolve(rounds[n++]()),
 			kit,
 			now,
 			retry: { hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		let shown = "";
 		let final: string | null = null;
 		for await (const o of gen as AsyncGenerator<Out, void, void>) {
@@ -1251,10 +1244,10 @@ describe("a round forced to search holds its text, so the reader never sees an a
 	}
 
 	it("asks a forced round that fails before any text again with tool_choice auto, and the turn answers", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		const choices: unknown[] = [];
 		const rounds = [loopsThenErrors, () => answer("The Aare flows through Bern.")];
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: (_m: unknown, choice: unknown) => {
 				choices.push(choice);
@@ -1263,7 +1256,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 			kit,
 			now: () => 0,
 			retry: { hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		let shown = "";
 		let final: string | null = null;
 		for await (const o of gen as AsyncGenerator<Out, void, void>) {
@@ -1276,9 +1269,9 @@ describe("a round forced to search holds its text, so the reader never sees an a
 	});
 
 	it("still fails the turn when the unforced retry fails too: one retry, never a loop", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		let n = 0;
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: () => {
 				n++;
@@ -1287,7 +1280,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 			kit,
 			now: () => 0,
 			retry: { hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		await expect(async () => {
 			for await (const _ of gen as AsyncGenerator<Out, void, void>) void _;
 		}).rejects.toThrow(/finish_reason: error/);
@@ -1295,14 +1288,14 @@ describe("a round forced to search holds its text, so the reader never sees an a
 	});
 
 	it("does not retry once the forced round's text was released to the reader", async () => {
-		const withToolLoop = await loopUnderTest();
+		const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 		let n = 0;
 		const long = "x".repeat(1_501);
 		async function* releasedThenErrors(): AsyncGenerator<Out, void, void> {
 			yield tok(long);
 			throw new Error("finish_reason: error");
 		}
-		const gen = await withToolLoop({
+		const gen = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
 			attempt: () => {
 				n++;
@@ -1311,7 +1304,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 			kit,
 			now: () => 0,
 			retry: { hedgeAfterMs: null },
-		} as Parameters<typeof withToolLoop>[0]);
+		} as Parameters<typeof runTurnLoop>[0]);
 		await expect(async () => {
 			for await (const _ of gen as AsyncGenerator<Out, void, void>) void _;
 		}).rejects.toThrow(/finish_reason: error/);

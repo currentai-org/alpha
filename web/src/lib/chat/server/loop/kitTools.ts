@@ -16,6 +16,16 @@ export function argumentText(args: unknown): string {
 	return JSON.stringify(args ?? {});
 }
 
+/** Arguments with the properties a schema forbids taken out, so a call that adds one (a URL to a tool
+ *  that only ever opens the person's own link) reaches the tool, which decides what to do, instead of
+ *  failing validation. Whatever else is wrong still fails it. */
+export function withoutUndeclared(parameters: object, args: unknown): unknown {
+	const schema = parameters as { additionalProperties?: unknown; properties?: Record<string, unknown> };
+	if (schema.additionalProperties !== false || !args || typeof args !== "object" || Array.isArray(args)) return args;
+	const declared = new Set(Object.keys(schema.properties ?? {}));
+	return Object.fromEntries(Object.entries(args).filter(([k]) => declared.has(k)));
+}
+
 function asStreamedCall(id: string, name: string, args: unknown): StreamedToolCall {
 	return { id, name, arguments: argumentText(args) };
 }
@@ -31,6 +41,7 @@ export function kitTools(kit: NativeToolKit): AgentTool<object, NativeToolResult
 		description: f.description,
 		parameters: f.parameters,
 		executionMode,
+		prepareArguments: (args: unknown) => withoutUndeclared(f.parameters, args) as never,
 		async execute(toolCallId, params): Promise<AgentToolResult<NativeToolResult>> {
 			const result = await kit.run(asStreamedCall(toolCallId, f.name, params));
 			return { content: [{ type: "text", text: result.content }], details: result };

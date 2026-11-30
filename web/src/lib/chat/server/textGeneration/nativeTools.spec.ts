@@ -358,7 +358,9 @@ describe("citation numbers are one namespace across every search in the turn", (
 		await run(nativeToolKit({ locals: undefined, web: false, engines: e as never }));
 		expect(e.web).not.toHaveBeenCalled();
 		const tool = (sent[1].messages as Array<{ role: string; content: string }>).find((m) => m.role === "tool");
-		expect(tool?.content).toMatch(/no tool named web_search/);
+		// The model is told the tool does not exist; Pi's loop answers it before the kit is reached.
+		expect(tool?.content).toMatch(/web_search/);
+		expect(tool?.content).toMatch(/not found|no tool named/);
 	});
 });
 

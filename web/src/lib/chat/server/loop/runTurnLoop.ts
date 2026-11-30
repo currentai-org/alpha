@@ -1,5 +1,6 @@
-// One answer's tool loop, run by Pi's agent loop: the drop-in for withToolLoop (calculateTool.ts), with
-// the same inputs and the same output stream, so endpointOai swaps one call for the other.
+// One answer's tool loop, run by Pi's agent loop (@earendil-works/pi-agent-core, pinned exactly). It takes
+// the request's messages, a function that sends one request, and the tool kit, and returns the chunk
+// stream endpointOai streams. No HTTP types: a worker can call it as the request path does.
 //
 // Pi owns the turn: it reads each request's stream (piStreamFn), validates and runs the calls (kitTools),
 // and sends the next request with their results. This file decides what each request is (forced, auto,
