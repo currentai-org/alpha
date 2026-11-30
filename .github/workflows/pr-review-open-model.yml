@@ -8,11 +8,15 @@ name: Open-model review
 # still blocks nothing. pr-review.yml, the reviewer with the verdict, is separate.
 #
 # The model key is the secret PR_REVIEW_MODEL_KEY in the GitHub environment pr-review, which only the
-# review job below names. For now it is a temporary Mistral key with a spend limit, until a capped key on
-# the organization's own model gateway replaces it. The environment's variables PR_REVIEW_MODEL_BASE (the
-# endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id, default
-# mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
+# review job below names: a capped key on the organization's own model gateway. The environment's variables
+# PR_REVIEW_MODEL_BASE (the endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id,
+# default mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
 # the job says so in a notice, makes no model call and ends green.
+#
+# The model must answer one non-streamed call inside the gateway's 60 s edge timeout. A reasoning model
+# does not: Kimi-K3 at a 4096-token output spent it all on reasoning and returned nothing, and at 16000 the
+# gateway answered 504 after 60 s. zai-org/GLM-5.3 is not served there at all. mistralai/mistral-large-2512
+# answers in seconds, so it is the one set.
 #
 # It runs on pull_request_target so it can read a fork's pull request, and it never checks out or runs
 # the pull request's code: the gate job checks out only this repository's main for gate.sh, and PR-Agent
