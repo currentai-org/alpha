@@ -25,8 +25,9 @@ The `CUR-` and `SOL-` ids in comments and tests refer to the project's internal 
 
 ## Run it with Docker Compose
 
-Most installs run Alpha on their own machine and send turns to a model provider they trust. `deploy/`
-does that from the signed, prebuilt image: the app, Postgres, a file store, and web search with sources
+To self-host Alpha, start here. Most installs run Alpha on their own machine and send turns to a model
+provider they trust. `deploy/` does that from the signed, prebuilt image: the app, Postgres, a file store,
+and web search with sources
 (SearXNG and a small reranker on CPU), with one provider URL and key. You need git, `openssl`, Docker with
 Compose v2.20 or newer, run by a user who may use `docker`, 2 GB of free RAM, 2 CPUs, about 10 GB of
 free disk, and a key from an OpenAI-compatible provider. `setup.sh` offers two:
@@ -136,7 +137,8 @@ on the Public AI Inference Utility) or open weight (Mistral's).
 
 ### Offline, with no account at all
 
-`selfhost/` runs Alpha with a small open model on CPU too, with no key and none of our hosted services.
+`selfhost/` builds Alpha from source, and with no key it runs a small open model on CPU, with none of our
+hosted services. For an install with a provider key, `deploy/` above is shorter and runs the signed image.
 The bundled model is Qwen2.5 1.5B; `selfhost/README.md` names a smaller one for a low-memory machine. It
 builds from this checkout, so it needs about 4 GB of free RAM (6 GB once, for the image build), about
 15 GB of free disk, and internet access for the first start, which pulls images and downloads the model
