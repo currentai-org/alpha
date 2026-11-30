@@ -17,7 +17,7 @@ vi.mock("$lib/chat/server/flags", () => ({
 const { parseMcpServers } = await import("./servers");
 const { listServerTools, resetServerToolsCache } = await import("./serverTools");
 const { mcpServersKit, MAX_MCP_CALLS_PER_TURN } = await import("./serversKit");
-const { withToolLoop } = await import("$lib/chat/server/endpoints/openai/calculateTool");
+const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 const { answerMcpRequest } = await import("./e2eStub");
 type McpFixture = import("./e2eStub").McpFixture;
 const { fakeConfirm } = await import("./testFixtures");
@@ -326,7 +326,7 @@ describe("the multi-call loop", () => {
 		const tools = await listServerTools(servers);
 		const kit = mcpServersKit({ tools, servers, confirm: fakeConfirm(() => "accept") });
 		const out = await drain(
-			await withToolLoop({
+			await runTurnLoop({
 				messages: [{ role: "user", content: "read my accent, then set it to teal" }],
 				attempt: scriptedAttempt([
 					[call("c1", "a__read_a", { name: "accent" })],
@@ -348,7 +348,7 @@ describe("the multi-call loop", () => {
 		const kit = mcpServersKit({ tools, servers });
 		const loopForever = Array.from({ length: 9 }, (_, i) => [call(`r${i}`, "a__read_a", { name: "accent" })]);
 		const out = await drain(
-			await withToolLoop({
+			await runTurnLoop({
 				messages: [{ role: "user", content: "keep reading" }],
 				attempt: scriptedAttempt([...loopForever, "stopped"]),
 				kit,
