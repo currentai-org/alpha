@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import type { LoadedMemoryNote } from "./Message";
 import type { InferenceProvider } from "@huggingface/inference";
 import type { RagSource } from "./Rag";
 import type { SearchSource } from "./Search";
@@ -23,6 +24,7 @@ export type MessageUpdate =
 	| MessageNameNoticeUpdate
 	| MessageAttachmentNoticeUpdate
 	| MessageHistoryNoticeUpdate
+	| MessageMemoryNotesUpdate
 	| MessageAgentRouteNoticeUpdate
 	| MessageSupportNoticeUpdate
 	| MessageFixedReplyUpdate
@@ -58,6 +60,7 @@ export enum MessageUpdateType {
 	NameNotice = "nameNotice",
 	AttachmentNotice = "attachmentNotice",
 	HistoryNotice = "historyNotice",
+	MemoryNotes = "memoryNotes",
 	AgentRouteNotice = "agentRouteNotice",
 	SupportNotice = "supportNotice",
 	FixedReply = "fixedReply",
@@ -363,6 +366,13 @@ interface MessageAttachmentNoticeUpdate {
 
 // The chat was longer than the answering model's context, so this many of its oldest
 // exchanges were left out of the request (endpoints/openai/fitHistory.ts). Emitted only when > 0.
+// The person's memory notes this turn loaded before the request (memory/forTurn.ts), named with why
+// each one loaded. Emitted once, before the answer, only when at least one note loaded.
+interface MessageMemoryNotesUpdate {
+	type: MessageUpdateType.MemoryNotes;
+	notes: LoadedMemoryNote[];
+}
+
 interface MessageHistoryNoticeUpdate {
 	type: MessageUpdateType.HistoryNotice;
 	leftOut: number;

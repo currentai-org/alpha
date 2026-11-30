@@ -1015,6 +1015,8 @@ export async function* textGenerationWithoutTitle(
 		: { kind: 'pipeline' as const, ...(await pipelinePrompt(ctx, turnPrefs)) };
 	let preprompt = built.preprompt;
 	const calculateTool = built.kind === 'pipeline' && built.calculateTool;
+	// The memory notes this turn loaded, named before the answer so the note under it can say so.
+	if (built.memoryNotes.length) yield { type: MessageUpdateType.MemoryNotes, notes: built.memoryNotes };
 
 	// Read-aloud: maybeRunMcpTool seals a Kokoro clip of the text a turn speaks, or says why it can't.
 	// Fail-open: it never throws, so speech failing never blocks the answer.

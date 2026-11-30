@@ -60,6 +60,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { catalogName } from '$lib/chat/routing/repick';
 	import HistoryNotice from './HistoryNotice.svelte';
 	import PastChatsNotice from './PastChatsNotice.svelte';
+	import MemoryNotesNotice from './MemoryNotesNotice.svelte';
 	import AgentRouteNotice from './AgentRouteNotice.svelte';
 	import SearchUnfinishedNotice from './SearchUnfinishedNotice.svelte';
 	import SearchEmptyNotice from './SearchEmptyNotice.svelte';
@@ -1161,6 +1162,11 @@ Modified by Current AI from huggingface/chat-ui.
 			<!-- the answer searched the person's own earlier chats; the note names each one. -->
 			{#if pastChatSources.length && !loading}
 				<PastChatsNotice sources={pastChatSources} />
+			{/if}
+
+			<!-- the person's memory notes this answer was written with, and why each was read. -->
+			{#if message.memoryNotes?.length && !loading}
+				<MemoryNotesNotice notes={message.memoryNotes} />
 			{/if}
 
 			<!-- older exchanges were left out so the chat fit the model's context. -->

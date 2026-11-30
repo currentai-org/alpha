@@ -1416,6 +1416,9 @@ Modified by Current AI from huggingface/chat-ui.
 				} else if (update.type === MessageUpdateType.AgentRouteNotice) {
 					// Auto's route check failed, so the selected model answered. Persists on reload.
 					messageToWriteTo.agentRouteFailed = true;
+				} else if (update.type === MessageUpdateType.MemoryNotes) {
+					// The memory notes this turn loaded, named under the answer. Persists on reload.
+					messageToWriteTo.memoryNotes = update.notes;
 				} else if (update.type === MessageUpdateType.HistoryNotice) {
 					// Older exchanges were left out so the chat fit the model. Persists on reload.
 					messageToWriteTo.historyLeftOut = update.leftOut;

@@ -7,11 +7,12 @@
 // notes cannot crowd out the conversation.
 
 import MiniSearch from "minisearch";
+import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
 export type NoteForTurn = { id: string; title: string; body: string; everyConversation: boolean };
 
 /** Why a note loaded, as the provenance panel under the answer shows it. */
-export type LoadedNote = { id: string; title: string; reason: "every-conversation" | "matched"; matched?: string[] };
+export type LoadedNote = LoadedMemoryNote;
 
 /** Notes one turn may load that matched the message (every-conversation notes come on top). */
 export const MATCHED_NOTES_PER_TURN = 3;

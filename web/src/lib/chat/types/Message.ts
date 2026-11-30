@@ -397,6 +397,10 @@ export type Message = Partial<Timestamps> & {
 	// context. Absent when nothing was left out. Persisted so the note under the answer survives reload.
 	historyLeftOut?: number;
 
+	// The person's memory notes the turn loaded, with why each loaded. Absent when none did. Persisted
+	// so the note under the answer survives reload.
+	memoryNotes?: LoadedMemoryNote[];
+
 	// Agent was on Auto and the agent service's route check failed or timed out, so the selected
 	// model answered without anyone deciding the turn was ordinary. Persisted so the note survives reload.
 	agentRouteFailed?: true;
@@ -571,3 +575,6 @@ export type GroundcheckOutcome =
 	| "detect-failed"
 	| "revise-failed"
 	| "stood-down";
+
+/** A memory note one turn loaded, as the note under the answer names it (memory/loadNotes.ts). */
+export type LoadedMemoryNote = { id: string; title: string; reason: "every-conversation" | "matched"; matched?: string[] };

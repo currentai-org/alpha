@@ -298,6 +298,11 @@ export async function applyMessageUpdate(
 		message.historyLeftOut = event.leftOut;
 	}
 
+	// The memory notes this turn loaded. Stamped so the note under the answer survives reload.
+	else if (event.type === MessageUpdateType.MemoryNotes) {
+		message.memoryNotes = event.notes;
+	}
+
 	// Agent tool-execution provenance — the agent observed at least one real ACP tool run this
 	// turn. Stamp message.agentTools so the grounding classifier can tell it apart from "recall" after
 	// reload, mirroring WritePolicy above. Only a genuinely tool-running turn ever stamps
