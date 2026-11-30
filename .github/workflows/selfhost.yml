@@ -703,8 +703,8 @@ jobs:
       - name: An upgrade's pull skips the images the stack builds itself
         working-directory: deploy
         run: |
-          stubs=$(grep -oE '\$\{[A-Z_]+:\?' compose.yaml | sort -u | sed 's/^\${//;s/:?$/=stub/')
-          env $stubs docker compose --profile '*' pull --dry-run
+          mapfile -t stubs < <(grep -oE '\$\{[A-Z_]+:\?' compose.yaml | sort -u | sed 's/^\${//;s/:?$/=stub/')
+          env "${stubs[@]}" docker compose --profile '*' pull --dry-run
       - name: The stack answers a guest turn
         run: ./.github/deploy-compose-smoke.sh
       - name: The hosted edition's declines fail the check
