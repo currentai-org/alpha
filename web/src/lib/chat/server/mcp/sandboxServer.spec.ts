@@ -61,6 +61,21 @@ describe("sandboxServerFor", () => {
 		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://10.0.0.5:8731" })?.url).toBe("http://10.0.0.5:8731/mcp/");
 	});
 
+	it("on a self-host edition, the stack's own agent service at a private address is reached, and a hosted one at a private address is still refused", async () => {
+		const reached = vi.fn(async () => new Response("{}", { status: 200 }));
+		vi.stubGlobal("fetch", reached);
+		try {
+			const own = sandboxServerFor("conv-9", locals, { ...deps, url: () => "http://10.0.0.5:8731", selfHost: () => true });
+			expect((await own!.fetch!(new URL("http://10.0.0.5:8731/mcp/"), { method: "POST" })).status).toBe(200);
+			expect(reached).toHaveBeenCalledTimes(1);
+			const hosted = sandboxServerFor("conv-9", locals, { ...deps, url: () => "https://10.0.0.5:8731", selfHost: () => false });
+			await expect(hosted!.fetch!(new URL("https://10.0.0.5:8731/mcp/"), { method: "POST" })).rejects.toThrow();
+			expect(reached).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("on a self-host edition, never sends the token over http to a host off the stack's network", () => {
 		const http = { ...deps, selfHost: () => true };
 		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://agent.example.org:8731" })).toBeUndefined();

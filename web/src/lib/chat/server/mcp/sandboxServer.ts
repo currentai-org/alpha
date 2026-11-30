@@ -69,7 +69,9 @@ export function sandboxServerFor(
 		url: url.href,
 		headers: { ...agentServiceHeaders((deps.token ?? agentServiceToken)(), locals), "x-agent-session": conversationId },
 		origin: url.origin,
-		fetch: originScopedFetch(url.origin),
+		// The operator's own agent service on this host's network sits at a private address, which
+		// ssrfSafeFetch refuses. Its address comes from config, never from a person, so only that path skips it.
+		fetch: originScopedFetch(url.origin, localHttp ? (u, init) => fetch(u, init) : undefined),
 		progressIsSandboxWait: true,
 		callTimeoutMs: SANDBOX_CALL_TIMEOUT_MS,
 	};
