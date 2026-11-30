@@ -6,6 +6,7 @@ import { APP_SURFACE } from "$lib/surface";
 import { config } from "$lib/chat/server/config";
 import { mistralChatLane, ticketBranchAllowlist } from "$lib/chat/server/mistralKey";
 import { pickerSpec } from "$lib/chat/server/primaryModel";
+import { selfHostEdition } from "$lib/chat/server/edition";
 import { multimodalConfigured } from "$lib/chat/server/textOnly";
 import type { ChatTemplateInput } from "$lib/chat/types/Template";
 import { z } from "zod";
@@ -462,7 +463,12 @@ export const resolveTaskModel = (
 // characterise the checkpoint a default turn gets. Keep this string equal to what a default turn
 // actually gets.
 // On a Vercel deployment the list comes from config/inference.ts; see pickerSpec.
-const resolveAllowlistSpec = (): string => ticketBranchAllowlist(pickerSpec() || "swiss-ai/apertus-v1.5-70b");
+// A self-host (ALPHA_EDITION=selfhost) with MODEL_ALLOWLIST unset offers every model its OPENAI_BASE_URL
+// lists, as both compose files already default it ("*"). That endpoint is the one model source a self-host
+// always has; the Apertus default names a model its endpoint rarely serves, the allowlist then matches
+// nothing, and the registry never builds, so every side call (the entity-scope guard among them) fails open.
+const resolveAllowlistSpec = (): string =>
+	ticketBranchAllowlist(pickerSpec() || (selfHostEdition() ? "*" : "swiss-ai/apertus-v1.5-70b"));
 
 // Fetch + validate an upstream OpenAI-compatible /models catalog. Bounded by a timeout and retried a
 // few times so a transient network blip or a scale-from-zero cold start doesn't fail the fetch on the
