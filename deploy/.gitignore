@@ -3,3 +3,5 @@ backups/
 .update.lock
 .update-failed
 .update.sh.self
+.update-state
+.update-state.part
