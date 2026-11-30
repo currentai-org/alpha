@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0-preview.14](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.13...v0.3.0-preview.14) (2026-11-30)
+
+One database migration, which web applies on start: a `background_tasks` table. `DAILY_CLEANUP_FIRST_RUN_DELAY_MS` is gone, since the worker runs the daily cleanup; delete it from `.env` if you set it. `deploy/compose.yaml` now starts the `worker` service too; `docker compose up -d` after the pull brings it up.
+
+### Features
+
+* **chat:** a long job runs in the background. The model offers `run_in_background`, the person confirms on a card, and the task runs on the worker as the conversation's next turn, through the same screens and tool loop, with no tab open. A notice above the composer shows it running, and Resume queues an interrupted one again. `WORKER_LONG_TASKS=off` keeps every task in the turn ([#167](https://github.com/currentai-org/alpha/pull/167), [#170](https://github.com/currentai-org/alpha/pull/170))
+* **agent:** on the Docker sandbox, `AGENT_SANDBOX_EGRESS_HOSTS` lists the hosts a task's code may reach. Each conversation gets its own egress proxy that refuses and logs every other host and never dials a private address ([#168](https://github.com/currentai-org/alpha/pull/168))
+* **deploy:** `deploy/compose.yaml` runs the worker, and web drops its in-process cleanup timer. `backup.sh` and `restore.sh` stop the worker too ([#169](https://github.com/currentai-org/alpha/pull/169))
+* **deploy:** `setup.sh` asks which model ids to offer from a server of your own, and whether they call tools. On yes it writes `config/models.json` marking each one, so those models get the tool loop ([#173](https://github.com/currentai-org/alpha/pull/173), [#175](https://github.com/currentai-org/alpha/pull/175))
+* **deploy:** each preset in `deploy/README.md` says what machine it fits and where one is running ([#172](https://github.com/currentai-org/alpha/pull/172))
+
+### Bug Fixes
+
+* **chat:** a self-host's Mistral models, and models an operator marks `supports_function_calling`, get their own tool loop: connected tools, the sandbox, long tasks and `calculate` ([#174](https://github.com/currentai-org/alpha/pull/174))
+
 ## [0.3.0-preview.13](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.12...v0.3.0-preview.13) (2026-11-30)
 
 One database migration, which web applies on start: a `memory_notes` table. No setting to change. A new `worker` service starts with the stack from the same image; `docker compose up -d` after the pull brings it up.
