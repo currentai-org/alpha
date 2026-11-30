@@ -47,7 +47,8 @@ The chat providers it knows:
 | `own-model-server` | yours | every model its `GET /models` lists | your provider |
 
 Every answer can come from the environment, so a script can run it, for example
-`ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh`. The variables are listed at the
+`ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh`, or for any OpenAI-compatible
+endpoint `ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=https://.../v1 ALPHA_API_KEY=... ./setup.sh`. The variables are listed at the
 top of `setup.sh`: `ALPHA_LEAVE`, `ALPHA_KEYS`, `ALPHA_PAY`, `ALPHA_PICK` (your own choice for a piece, as
 `safety=shieldstral,search=off`), and the details of each account. The older `ALPHA_PROVIDER=mistral` still
 works. An empty key is sent as `Bearer none`, which a keyless server ignores. To run two web processes from
