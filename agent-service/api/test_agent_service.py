@@ -262,6 +262,18 @@ def test_a_finished_turn_killed_by_our_own_teardown_is_not_a_failure_but_an_unfi
     assert app._teardown_exit(1, "end_turn") == 1, "a real nonzero exit after end_turn is not discounted"
 
 
+def test_a_finished_docker_sandbox_turn_killed_at_teardown_exits_137_and_is_not_a_failure():
+    """The Docker sandbox ends a session with `kill -KILL` on the engine, and Docker records 137. Scored as
+    a failure, every spec-less agent task on a self-host's own Docker ended FAILED after a finished turn."""
+    finished = app._teardown_exit(137, "end_turn")
+    assert app._detect_run_failure(finished, "The answer is 4.", "", True, 5) is None, \
+        "137 after end_turn is the Docker sandbox's teardown kill, not a failure"
+    assert app._detect_run_failure(app._teardown_exit(137, "max_tokens"), "partial", "", True, 3) is not None, \
+        "137 before the agent ended its turn is still a kill (out of memory, or the step timeout)"
+    assert app._detect_run_failure(app._teardown_exit(137, None), "", "", True, 3) is not None, \
+        "137 with no stop reason is still a failure"
+
+
 def test_a_finished_e2b_turn_killed_at_teardown_exits_minus_one_and_is_not_a_failure():
     """E2B's envd reports the kill `open_stdio` sends a still-running `hermes acp` as -1. Scored as a
     failure, every spec-less chat turn on E2B failed all three attempts and the visitor saw an error."""
