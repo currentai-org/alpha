@@ -82,6 +82,8 @@ SKIP_STEPS=" $(printf '%s' "${SKIP_STEPS:-}" | tr ',' ' ') "
 . "$STANDUP/empty-account.sh"
 
 declare -A A_PROFILE=() A_ACCT=() A_BUCKET=() A_PATTERNS=() A_STACK=() A_AGENT=() A_GATEWAY=() A_PART=() HOME_OF=()
+# ROOTS_LEFT[label]: the roots whose destroy left resources in state, so step 9 keeps that account's state bucket.
+declare -A ROOTS_LEFT=()
 ACCOUNTS=()
 STARTED=0 FAILED=0 IN_TEARDOWN=0 TEARDOWN_FAILED=0 LISTING_FAILED=0
 RUN=
@@ -1257,7 +1259,12 @@ destroy_root() {
 	else TEARDOWN_FAILED=1; show_tail; record teardown "$l" FAIL "destroy ${root#"$REPO_ROOT"/} workspace $ws exit $RC"; fi
 	n=$(tf "$l" "$key" "$root" state list 2>/dev/null | wc -l)
 	if [ "$n" = 0 ]; then record 4-destroy "$l" PASS "${root#"$REPO_ROOT"/} $ws: state lists 0 resources"
-	else TEARDOWN_FAILED=1; record 4-destroy "$l" FAIL "${root#"$REPO_ROOT"/} $ws: state still lists $n"; fi
+	else
+		TEARDOWN_FAILED=1; record 4-destroy "$l" FAIL "${root#"$REPO_ROOT"/} $ws: state still lists $n"
+		ROOTS_LEFT[$l]+=" ${root#"$REPO_ROOT"/}:$ws"
+		# The workspace is kept: its state is what a second teardown destroys from.
+		return 0
+	fi
 	if [ "$ws" != default ]; then
 		tf "$l" "$key" "$root" workspace select default >/dev/null
 		td "$l" "delete workspace $ws of ${root#"$REPO_ROOT"/}" tf "$l" "$key" "$root" workspace delete "$ws"
@@ -1371,7 +1378,14 @@ teardown_account() {
 
 	for id in $(rows created-boundary "$l"); do td "$l" "delete the stand-in boundary policy" aws iam delete-policy --policy-arn "$id"; done
 
-	# 9. Step 0's state: the bucket with every version, then the key (7 days) and its alias.
+	# 9. Step 0's state: the bucket with every version, then the key (7 days) and its alias. Never while a root's
+	# state still lists resources: the bucket holds that state and the key decrypts it, and without both the only way
+	# to remove what is left is by hand. A second teardown of the same run (TEARDOWN_RUN) destroys from them.
+	if [ -n "${ROOTS_LEFT[$l]:-}" ]; then
+		TEARDOWN_FAILED=1
+		record teardown "$l" FAIL "kept the state bucket and its key: still in state:${ROOTS_LEFT[$l]}; run TEARDOWN_RUN=$RUN again once the cause is fixed"
+		return 0
+	fi
 	for id in $(rows created-state-bucket "$l"); do td "$l" "empty and delete state bucket $id" empty_and_delete_bucket "$id"; done
 	while IFS=$'\t' read -r id alias; do
 		[ -n "$id" ] || continue
