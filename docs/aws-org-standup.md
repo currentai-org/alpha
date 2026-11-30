@@ -229,13 +229,14 @@ copy. Only `production` is stood up. There is no step script; plan and apply by 
     export AWS_PROFILE=<admin-profile for the backup account>
     tofu init -backend-config=bucket=<that account's state bucket> -backend-config=region=<region>
     tofu workspace select -or-create production
-    tofu plan -out=<private dir>/backup.tfplan -var stack=production
+    tofu plan -out=<private dir>/backup.tfplan -var stack=production -var object_lock_days=30
     tofu apply <private dir>/backup.tfplan
 
 The job writes with the host's instance role, which may only `PutObject` under `snapshots/`, so there is no access
 key. Every PUT carries `If-None-Match: *` and the bucket refuses one without it, so a leaked credential can add files
-but cannot overwrite a snapshot. Object Lock is off unless `object_lock_days` is set, and its length is not yet
-decided, so leave it unset here: it can only be set at the first apply. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
+but cannot overwrite a snapshot. `object_lock_days=30` turns on S3 Object Lock in governance mode for 30 days, the
+same as the 30-day expiry, so no snapshot can be deleted before it expires except by an admin who passes the
+governance bypass. It can only be set at the first apply. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
 run (its README).
 
 ## Step 6. The custodial KMS keys
