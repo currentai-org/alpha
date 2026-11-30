@@ -51,6 +51,7 @@
 		"db:push": "./scripts/drizzle-kit.sh push",
 		"env:check": "node scripts/check-prod-env.mjs",
 		"probe:output-asker-context": "node scripts/output-asker-context-calibration.mjs",
+		"eval:rag-collision": "vite-node --options.transformMode.ssr='/.*/' evals/rag-name-collision.ts",
 		"verify:cleanup": "vite-node --options.transformMode.ssr='/.*/' scripts/verify-cleanup.ts",
 		"verify:drizzle-slice": "vite-node --options.transformMode.ssr='/.*/' scripts/verify-drizzle-slice.ts",
 		"db:verify": "vite-node --options.transformMode.ssr='/.*/' scripts/verify-db-schema.ts",

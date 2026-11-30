@@ -35,7 +35,7 @@
       "type": "function",
       "function": {
         "name": "search_catalog",
-        "description": "Search AI Potluck's catalog of open source AI projects, organizations, models and datasets, and the documents about them. Use for questions about the open AI ecosystem, a named project, or AI Potluck itself. Returns numbered sources to cite.",
+        "description": "Search AI Potluck's catalog of open source AI projects, organizations, models and datasets, the documents about them, and the documents this deployment's operator added. Use for questions about the open AI ecosystem, a named project, AI Potluck itself, or anything the operator's documents may cover. Returns numbered sources to cite.",
         "parameters": {
           "type": "object",
           "properties": {

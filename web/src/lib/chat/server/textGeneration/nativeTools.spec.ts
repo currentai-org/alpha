@@ -234,6 +234,27 @@ describe("citation numbers are one namespace across every search in the turn", (
 		const last = outputs.filter((o) => o.toolSources).at(-1)?.toolSources;
 		expect(last?.webSearch?.sources.map((s) => s.n)).toEqual([3, 4]);
 	});
+	it("tells the model that passages from the operator's uploaded documents are the operator's, and says nothing on a catalog-only result", async () => {
+		const e = engines();
+		const catalog = e.catalog.getMockImplementation()!;
+		e.catalog.mockImplementation(async (q: string, l: unknown, startAt?: number) => {
+			const r = await catalog(q, l, startAt);
+			return q === "ferry"
+				? { ...r, sources: [{ ...r.sources[0], engine: "Potluck:Community" }] }
+				: { ...r, sources: [{ ...r.sources[0], engine: "Potluck" }] };
+		});
+		const sent = stub([
+			call("search_catalog", { query: "ferry" }, "c1"),
+			call("search_catalog", { query: "project X" }, "c2"),
+			answer("It leaves at 07:40 [1]."),
+		]);
+		await run(nativeToolKit({ locals: undefined, web: false, engines: e as never }));
+		const toolMsgs = (sent[2].messages as Array<{ role: string; content: string }>).filter((m) => m.role === "tool");
+		expect(toolMsgs[0].content).toMatch(/^Sources labelled Potluck:Community come from documents this deployment's operator added/);
+		expect(toolMsgs[0].content).toContain("CATALOG EVIDENCE for ferry");
+		expect(toolMsgs[1].content).toMatch(/^CATALOG EVIDENCE for project X/);
+	});
+
 	// Large 4 on a self-host box: thinking, a close, thinking again with the answer in it, then a plain
 	// stop. The reader got a reasoning panel and "No answer was produced".
 	it("asks once more, with no tools, when the final round's answer ended up inside reasoning", async () => {

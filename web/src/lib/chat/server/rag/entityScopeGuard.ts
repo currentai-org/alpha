@@ -29,6 +29,9 @@ import { stripThink } from "$lib/chat/server/stripThink";
 import { withTimeout } from "./evidence";
 import type { RagSource } from "$lib/chat/types/Rag";
 
+/** The engine adminStore gives an uploaded document's hits (toCommunitySource). */
+const UPLOADED_ENGINE: RagSource["engine"] = "Potluck:Community";
+
 /** PostHog flag key. Owner: chat. New capability, no prior env-string state to fall back to —
  *  unreached PostHog means off, same shape as every other flag here except conversation-titles. */
 export const ENTITY_SCOPE_GUARD_FLAG = "rag-entity-scope-guard";
@@ -224,19 +227,24 @@ async function keepsHitOnEntityScope(
  *  Runs CLASSIFY_SAMPLES classifier calls per hit, in parallel, each on its own fail-open timeout —
  *  a slow or down classifier degrades to today's behavior (every hit kept), never to fewer hits
  *  than today. */
-export async function filterByEntityScope<T extends Pick<RagSource, "title" | "snippet">>(
-	query: string,
-	hits: T[],
-	locals: App.Locals | undefined
-): Promise<T[]> {
+export async function filterByEntityScope<
+	T extends Pick<RagSource, "title" | "snippet"> & { engine?: RagSource["engine"] },
+>(query: string, hits: T[], locals: App.Locals | undefined): Promise<T[]> {
 	if (hits.length === 0) {
 		return hits;
 	}
-	const verdicts = await Promise.all(hits.map((hit) => keepsHitOnEntityScope(query, hit, locals)));
+	// A document an operator or workspace uploaded is kept unjudged. The guard exists for catalog
+	// chunks colliding with questions about other named companies; on an uploaded document it
+	// dropped the operator's own ferry timetable for a question about that ferry that didn't repeat
+	// the harbour's name (3 of 5 on a self-host box, with the classifier pinned).
+	const verdicts = await Promise.all(
+		hits.map((hit) => (hit.engine === UPLOADED_ENGINE ? Promise.resolve(true) : keepsHitOnEntityScope(query, hit, locals)))
+	);
 	const kept = hits.filter((_, i) => verdicts[i]);
 	if (kept.length !== hits.length) {
+		const droppedFrom = [...new Set(hits.filter((_, i) => !verdicts[i]).map((h) => h.engine ?? "unknown"))];
 		logger.info(
-			{ retrieved: hits.length, kept: kept.length },
+			{ retrieved: hits.length, kept: kept.length, droppedFrom },
 			"[rag] entity-scope guard dropped a hit whose evidence was about a different entity"
 		);
 	}
