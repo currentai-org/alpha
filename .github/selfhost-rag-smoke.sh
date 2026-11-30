@@ -67,6 +67,11 @@ ask() {
 	after=$(web_logs | grep -c 'relevance gate applied' || true)
 	[ "$after" -gt "$before" ] || {
 		web_logs | grep '\[rag\]\|\[rerank\]' | tail -n 20 >&2 || true
+		# What the turn itself said (the mock model's text, a refusal, a status), and the web log around it.
+		echo "--- the turn's last events:" >&2
+		grep -o '"type":"[a-zA-Z]*"[^}]*' "$tmp/turn" | tail -n 15 | cut -c1-300 >&2 || true
+		echo "--- web log during the turn:" >&2
+		web_logs | tail -n 40 | cut -c1-300 >&2 || true
 		fail "the turn logged no RAG relevance gate, so retrieval found nothing or the reranker is off"
 	}
 	gate=$(web_logs | grep 'relevance gate applied' | tail -n 1)
