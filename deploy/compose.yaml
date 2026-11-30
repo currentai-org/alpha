@@ -253,6 +253,139 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `agent` profile (setup.sh writes it when you choose agent=docker): agent mode, which lets the
+  # model run code and write files for the people signed in to this stack, each conversation in a hardened
+  # container of its own (agent-service/api/sandbox_docker.py) on this machine's Docker. It is the same four
+  # services as ../selfhost/compose.yaml's agent profile, and ../selfhost/README.md, "Agent mode", says what the
+  # sandbox does and does not isolate: read it before anyone else uses the stack. Tasks are not screened.
+  #
+  # sockguard (MIT) is the only service that mounts the Docker socket. It refuses a host bind mount, a privileged
+  # container, host namespaces, added capabilities and devices; the policy is ../selfhost/sockguard.yaml, which the
+  # self-host CI's socket-proxy job tests. DOCKER_SOCK_GID is the socket's numeric group, which setup.sh writes.
+  sockguard:
+    profiles: [agent]
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
+    command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    group_add: ["${DOCKER_SOCK_GID:-999}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ../selfhost/sockguard.yaml:/etc/sockguard/sockguard.yaml:ro
+    environment:
+      # Plain TCP on the compose network, never published; both acknowledgements are sockguard's own.
+      SOCKGUARD_LISTEN_ADDRESS: ":2375"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    healthcheck:
+      test: ["CMD", "/sockguard", "verify"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # One image runs agent-init, gateway and agent, and each sandbox starts from it too. No release publishes it
+  # yet, so it is built here from ../agent-service (several minutes, once). agent-init makes the stack's agent
+  # secrets on the first start and never overwrites them: the key that signs web's token and the key the agent and
+  # gateway share. Delete the agent-secrets and agent-token volumes to rotate both.
+  agent-init:
+    profiles: [agent]
+    build:
+      context: ../agent-service
+      dockerfile: deploy/Dockerfile
+    image: alpha-deploy-agent
+    entrypoint:
+      - python
+      - -c
+      - |
+        import pathlib, secrets, jwt
+        d = pathlib.Path("/secrets")
+        def keep(name):
+            p = d / name
+            if not p.exists():
+                p.write_text(secrets.token_hex(32))
+                p.chmod(0o644)
+            return p.read_text().strip()
+        key = keep("webui-secret-key")
+        keep("proxy-admin-key")
+        out = pathlib.Path("/agent-token/token")
+        out.write_text(jwt.encode({"sub": "alpha-web"}, key, algorithm="HS256"))
+        out.chmod(0o644)
+        print("agent secrets ready")
+    volumes: [agent-secrets:/secrets, agent-token:/agent-token]
+
+  # The model gateway: a sandbox never holds your model key, only a one-task grant this service honours and
+  # forwards to OPENAI_BASE_URL, the endpoint chat uses. It is the only thing a sandbox's network can reach.
+  gateway:
+    profiles: [agent]
+    image: alpha-deploy-agent
+    pull_policy: never # agent-init builds it
+    container_name: alpha-deploy-agent-gateway
+    depends_on:
+      agent-init: { condition: service_completed_successfully }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        export PROXY_ADMIN_KEY="$$(cat /secrets/proxy-admin-key)"
+        exec python openwebui_env.py
+    environment:
+      GATEWAY_PRIVATE_HOST: 0.0.0.0
+      MODEL_PROVIDERS: stack
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes: [agent-secrets:/secrets:ro]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8732/healthz').status==200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # The agent service, never published: web reaches it at http://agent:8731 with agent-init's token.
+  agent:
+    profiles: [agent]
+    image: alpha-deploy-agent
+    pull_policy: never # agent-init builds it
+    depends_on:
+      agent-init: { condition: service_completed_successfully }
+      gateway: { condition: service_healthy }
+      sockguard: { condition: service_healthy }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        export WEBUI_SECRET_KEY="$$(cat /secrets/webui-secret-key)" PROXY_ADMIN_KEY="$$(cat /secrets/proxy-admin-key)"
+        exec /usr/local/bin/entrypoint.sh python serve.py
+    environment:
+      AGENT_SANDBOX_BACKEND: docker
+      DOCKER_HOST: tcp://sockguard:2375
+      AGENT_SANDBOX_IMAGE: alpha-deploy-agent
+      AGENT_SANDBOX_ALLOW_TAG: "1"
+      AGENT_SANDBOX_GATEWAY_CONTAINER: alpha-deploy-agent-gateway
+      AGENT_GATEWAY_PUBLIC_URL: http://gateway:8733
+      AGENT_MODEL_PROXY_URL: http://gateway:8732
+      # A model your endpoint serves; setup.sh writes chat's first model.
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_ACP: "1"
+      AGENT_ENGINE: ${AGENT_ENGINE:-kilo}
+      AGENT_DB_PATH: /data/tasks.db
+      # Each task is screened through web's own screen (POST /chat/api/safety/screen, with whatever screen chat
+      # uses) when SAFETY_SCREEN_TOKEN is set, which setup.sh does when you choose a safety screen with agent mode.
+      # A screen that cannot answer refuses the task. With no screen chosen, tasks go unscreened and setup.sh says so.
+      SAFETY_SCREEN_URL: ${SAFETY_SCREEN_TOKEN:+http://web:3000/chat/api/safety/screen}
+      SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
+      AGENT_MODERATION_DISABLED: ${AGENT_MODERATION_DISABLED:-1}
+    volumes: [agent-secrets:/secrets:ro, agent-data:/data]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8731/healthz').status==200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.11} # x-release-please-version
@@ -269,6 +402,8 @@ services:
       speech: { condition: service_healthy, required: false }
       embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
+      agent-init: { condition: service_completed_successfully, required: false }
+      agent: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
@@ -373,8 +508,15 @@ services:
       TRANSCRIPTION_API: ${TRANSCRIPTION_API:-}
       TRANSCRIPTION_API_KEY: ${TRANSCRIPTION_API_KEY:-}
       MCP_SERVERS: ${MCP_SERVERS:-}
+      # Agent mode: with the `agent` profile the image's start (web/scripts/serve.mjs) reads agent-init's token
+      # from the agent-token volume and calls http://agent:8731. Set both to use an agent service of your own.
+      AGENT_SERVICE_URL: ${AGENT_SERVICE_URL:-}
+      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-}
+      # The bearer the agent service screens its tasks with (POST /chat/api/safety/screen); unset, that route refuses.
+      SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
+    volumes: ["agent-token:/agent-token:ro"]
     restart: unless-stopped
 
 configs:
@@ -399,3 +541,6 @@ volumes:
   speech:
   transcribe:
   embeddings:
+  agent-secrets:
+  agent-token:
+  agent-data:

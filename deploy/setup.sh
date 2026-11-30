@@ -356,6 +356,16 @@ if [ "$(choice rag)" = local ]; then
 		;;
 	esac
 fi
+if [ "$(choice agent)" = docker ]; then
+	# Agent mode on this machine's Docker: sandboxes go through sockguard, which needs the socket's group.
+	profiles+=(agent)
+	sock_gid=$(stat -c %g /var/run/docker.sock 2>/dev/null || stat -f %g /var/run/docker.sock 2>/dev/null || echo 0)
+	agent_model=${ALPHA_AGENT_MODEL:-${models%%,*}}
+	[ "$agent_model" != "*" ] || ask agent_model "The model id agent tasks run on, one your server serves: "
+	add "DOCKER_SOCK_GID=$sock_gid" "AGENT_MODEL=$agent_model"
+	# With a screen chosen, each agent task goes through it too, by web's screen route and a token only the two share.
+	if [ "$(choice safety)" != off ]; then add "SAFETY_SCREEN_TOKEN=$(openssl rand -hex 32)" "AGENT_MODERATION_DISABLED=0"; fi
+fi
 case "$(choice uploads)" in
 	hma)
 		csam_url=${ALPHA_CSAM_SCAN_URL:-} csam_token=${ALPHA_CSAM_SCAN_TOKEN:-}
@@ -393,6 +403,16 @@ case "$(choice uploads)" in
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac
+if [ "$(choice agent)" = docker ]; then
+	say "Agent mode is on: the first up builds the agent image from ../agent-service, which takes several minutes."
+	say "  ../selfhost/README.md, \"Agent mode\", says what the sandbox does and does not isolate."
+	if [ "$(choice safety)" = off ]; then say "  Agent tasks go unscreened, like chat turns: no safety screen was chosen."
+	else
+		say "  Each agent task goes through the same safety screen as chat; a screen that cannot answer refuses the task."
+		# Chat lets a turn through when the screen misses its time limit; an agent task is refused instead.
+		[ "$cpus" -ge 4 ] || say "  This machine has $cpus CPU(s). Below 4 the screen often misses its time limit, so expect many agent tasks to be refused."
+	fi
+fi
 case "$screen" in
 	"unscreened, none chosen") say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN." ;;
 	unscreened*)
