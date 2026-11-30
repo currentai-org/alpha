@@ -384,13 +384,15 @@ export function nativeToolKit(opts: {
 
 	const preSearchQuery = opts.preSearch?.query.trim().slice(0, PRE_SEARCH_MAX_CHARS);
 	const documentsQuery = linkedUrl ? undefined : opts.searchDocumentsFirst?.trim().slice(0, PRE_SEARCH_MAX_CHARS);
-	// Web first, so the documents' numbers follow the web's as they did when both ran before the turn.
+	// Documents first. Their search holds the first numbering turn, so it starts at once, while the web
+	// search (which fetches when called and waits only to number) runs beside it. Web first, the document
+	// search would wait for the whole web search.
 	const firstCalls: StreamedToolCall[] = [
-		...(offerSearch && !linkedUrl && preSearchQuery
-			? [{ id: PRE_SEARCH_CALL_ID, name: WEB_SEARCH_TOOL.function.name, arguments: JSON.stringify({ query: preSearchQuery }) }]
-			: []),
 		...(documentsQuery
 			? [{ id: PRE_SEARCH_DOCUMENTS_CALL_ID, name: SEARCH_CATALOG_TOOL.function.name, arguments: JSON.stringify({ query: documentsQuery }) }]
+			: []),
+		...(offerSearch && !linkedUrl && preSearchQuery
+			? [{ id: PRE_SEARCH_CALL_ID, name: WEB_SEARCH_TOOL.function.name, arguments: JSON.stringify({ query: preSearchQuery }) }]
 			: []),
 	];
 	const preSearchCalls: StreamedToolCall[] | undefined = firstCalls.length ? firstCalls : undefined;

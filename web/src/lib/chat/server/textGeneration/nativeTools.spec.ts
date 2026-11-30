@@ -155,24 +155,37 @@ describe("a native turn offers its tools and runs the ones the model calls", () 
 
 	// Mistral Large 4 called search_catalog on 0 of 5 questions about an uploaded document, so with document
 	// search on the server searches the documents itself, as it did when the turn retrieved before answering.
-	it("searches the operator's documents in the first round, numbered after the web's, without the model calling search_catalog", async () => {
-		const sent = stub([answer("The ferry leaves from Pier 7 [3].")]);
+	it("searches the operator's documents in the first round beside the web search, numbered ahead of it, without the model calling search_catalog", async () => {
+		const sent = stub([answer("The ferry leaves from Pier 7 [1].")]);
 		const e = engines();
+		let webDone = false;
+		let catalogStartedBeforeWebDone = false;
+		const web = e.web.getMockImplementation()!;
+		e.web.mockImplementation(async (q: string, o?: WebOpts) => {
+			await new Promise((r) => setTimeout(r, 20));
+			webDone = true;
+			return web(q, o);
+		});
+		const catalog = e.catalog.getMockImplementation()!;
+		e.catalog.mockImplementation(async (q: string, l: unknown, startAt?: number) => {
+			catalogStartedBeforeWebDone = !webDone;
+			return catalog(q, l, startAt);
+		});
 		const outputs = await run(
 			nativeToolKit({ locals: undefined, web: true, preSearch: { query: "ferry to Quillon" }, searchDocumentsFirst: "ferry to Quillon", engines: e as never })
 		);
-		expect(e.seen).toEqual([
-			{ engine: "web", query: "ferry to Quillon" },
-			{ engine: "catalog", query: "ferry to Quillon", startAt: 2 },
-		]);
+		expect(catalogStartedBeforeWebDone).toBe(true);
+		expect(e.seen).toContainEqual({ engine: "catalog", query: "ferry to Quillon", startAt: 0 });
 		expect(sent).toHaveLength(1);
 		expect(sent[0].tool_choice).toBe("auto");
 		const tools = (sent[0].messages as Array<{ role: string; content: string }>).filter((m) => m.role === "tool");
 		expect(tools.map((m) => m.content)).toEqual([
-			expect.stringContaining("WEB EVIDENCE for ferry to Quillon"),
 			expect.stringContaining("CATALOG EVIDENCE for ferry to Quillon"),
+			expect.stringContaining("WEB EVIDENCE for ferry to Quillon"),
 		]);
-		expect(outputs.filter((o) => o.toolSources).at(-1)?.toolSources?.rag?.sources.map((s) => s.n)).toEqual([3]);
+		const last = outputs.filter((o) => o.toolSources).at(-1)?.toolSources;
+		expect(last?.rag?.sources.map((s) => s.n)).toEqual([1]);
+		expect(last?.webSearch?.sources.map((s) => s.n)).toEqual([2, 3]);
 	});
 
 	it("searches the documents first with web search off", async () => {
