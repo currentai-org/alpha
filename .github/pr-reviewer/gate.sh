@@ -14,6 +14,9 @@
 #   PERMISSION    on a labeled event, the sender's permission from
 #                 GET repos/{owner}/{repo}/collaborators/{sender}/permission (admin, maintain, write,
 #                 triage, read, none); empty when it was not looked up or the lookup failed
+#   AUTHOR_PERMISSION  the pull request author's permission from the same endpoint, looked up when
+#                 ASSOCIATION is not OWNER, MEMBER or COLLABORATOR: a member whose org membership is
+#                 private arrives as CONTRIBUTOR. Empty when not looked up or the lookup failed
 #
 # Output: decision=run, decision=skip-notice or decision=remove-label, and reason=<one sentence>, on
 # stdout and appended to $GITHUB_OUTPUT when it is set. It always exits 0.
@@ -26,6 +29,7 @@ draft=${DRAFT:-false}
 added=${LABEL:-}
 has_label=${HAS_LABEL:-false}
 permission=${PERMISSION:-}
+author_permission=${AUTHOR_PERMISSION:-}
 
 decide() {
 	printf 'decision=%s\nreason=%s\n' "$1" "$2"
@@ -39,6 +43,9 @@ case "$association" in
 	OWNER | MEMBER | COLLABORATOR) member=1 ;;
 	*) member=0 ;;
 esac
+# The event's association reads CONTRIBUTOR for an org member who keeps membership private, so the
+# author's own permission on this repository decides as well.
+case "$author_permission" in admin | maintain | write) member=1 ;; esac
 
 if [ "$member" = 0 ] && [ "$action" = synchronize ]; then
 	if [ "$has_label" = true ]; then
