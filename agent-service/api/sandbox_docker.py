@@ -12,6 +12,8 @@ create that binds a host path, runs privileged, shares a host namespace, adds a 
   environment with nothing from the image's own, and no host mount. The image is pinned by digest (`DockerConfig.image` must carry `@sha256:`).
 - The run-code tier has no network at all. The agent tier gets an internal network of its own, with no route out,
   and the model gateway's container joined to it under the gateway's host name: the one destination e2b allows.
+- When egress is configured and the conversation's policy lists hosts, an iron-proxy container of its own joins that
+  network as its only way out (`sandbox_egress.py`): listed hosts only, credentials added at the proxy.
 - The workspace lives in tmpfs, so there is no pause: a stopped container would lose it. `pause` is a no-op, and
   the idle sweep removes a container unused past the limit. `reap` removes every container and network this backend
   made, and the service runs it at start, since a restarted service cannot reattach to a process it started.
@@ -50,11 +52,24 @@ from sandbox_backend import (
     sandbox_env,
 )
 from sandbox_e2b import WORK, _AsyncProc, stdin_writer, workspace_path
+from sandbox_egress import (
+    CA_FILE,
+    DEFAULT_DENY_CIDRS,
+    EGRESS_HOST,
+    PROXY_START,
+    PROXY_USER,
+    EgressPolicy,
+    PolicyFor,
+    proxy_env,
+    sandbox_proxy_env,
+)
 
 HOME = "/home/user"
 _BOUNDARY = "\x1e"
 _LABEL = "org.aipotluck.sandbox"  # on every container and network this backend makes; `reap` and `sweep` read it
 _PREFIX = "alpha-sbx-"
+_EGRESS_PREFIX = "alpha-egr-"
+_CA_WAIT_SECS = 20.0  # the proxy generates its CA at start; RSA-4096 takes a second or two
 _CHUNK = 48 * 1024  # raw bytes per write call: 64 KiB of base64, half of Linux's 128 KiB cap on one argument
 _TEARDOWN_SECS = 10.0
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
@@ -75,6 +90,12 @@ class DockerConfig:
     gateway_host: str = ""  # the agent tier's one destination, by the name its URL uses
     gateway_container: str = ""  # the gateway's container, joined to each agent sandbox's network
     api_version: str = "1.43"  # pinned, so the client never asks /version first
+    # Egress through a proxy of each conversation's own (sandbox_egress.py). Both set, or neither: no route out.
+    egress_image: str = ""  # iron-proxy, repo@sha256:...
+    egress_network: str = ""  # an existing network with a route out, which each proxy joins
+    egress_hosts: tuple[str, ...] = ()  # every conversation's list unless the backend is given a policy
+    egress_deny_cidrs: tuple[str, ...] = DEFAULT_DENY_CIDRS
+    egress_upstream_ca: str = ""  # PEM of a CA the proxy also trusts upstream (an internal certificate authority)
 
     def __post_init__(self) -> None:
         if not self.docker_host.startswith("tcp://"):
@@ -83,6 +104,10 @@ class DockerConfig:
             raise ValueError("AGENT_SANDBOX_IMAGE is pinned by digest (name@sha256:...)")
         if bool(self.gateway_host) != bool(self.gateway_container):
             raise ValueError("the agent tier's gateway needs both its host name and its container")
+        if bool(self.egress_image) != bool(self.egress_network):
+            raise ValueError("egress needs both the proxy image and the network it reaches out on")
+        if self.egress_image and "@sha256:" not in self.egress_image:
+            raise ValueError("the egress proxy image is pinned by digest (name@sha256:...)")
 
 
 def _status(e: BaseException) -> int | None:
@@ -93,10 +118,15 @@ def _name(key: str) -> str:
     return _PREFIX + key
 
 
+def _egress_name(key: str) -> str:
+    return _EGRESS_PREFIX + key
+
+
 class DockerBackend:
     name = "docker"
 
-    def __init__(self, cfg: DockerConfig, *, client: Any = None, log_event: Callable[..., None] | None = None):
+    def __init__(self, cfg: DockerConfig, *, client: Any = None, log_event: Callable[..., None] | None = None,
+                 egress_policy: PolicyFor | None = None):
         if client is None:
             import docker  # lazy: only this backend needs the package
 
@@ -107,6 +137,9 @@ class DockerBackend:
         self._key_locks = [threading.Lock() for _ in range(64)]
         self._last_use: dict[str, float] = {}  # key -> wall time of its last connect; lost on restart, as is the sandbox
         self._clock: Callable[[], float] = time.time
+        hosts = EgressPolicy(hosts=tuple(cfg.egress_hosts))
+        self._egress_policy: PolicyFor = egress_policy or (lambda _principal, _conversation: hosts)
+        self._egress_keys: set[str] = set()  # sandboxes whose code goes out through a proxy; the env names it
 
     def _log(self, event: str, **fields: object) -> None:
         if self._log_event is not None:
@@ -138,12 +171,19 @@ class DockerBackend:
             "RestartPolicy": {"Name": "no"},
         }
 
-    def _labels(self, key: str, tier: Tier, owner: str) -> dict[str, str]:
-        return {_LABEL: "1", f"{_LABEL}.key": key, f"{_LABEL}.tier": tier.value, f"{_LABEL}.owner": owner}
+    def _labels(self, key: str, tier: Tier, owner: str, *, egress: bool = False) -> dict[str, str]:
+        labels = {_LABEL: "1", f"{_LABEL}.key": key, f"{_LABEL}.tier": tier.value, f"{_LABEL}.owner": owner}
+        if egress:
+            labels[f"{_LABEL}.egress"] = "1"
+        return labels
 
-    def _env(self) -> list[str]:
-        """The code's whole environment, the same fixed set the host-local runner gives (`sandbox_env`)."""
-        return [f"{k}={v}" for k, v in sandbox_env(HOME).items()]
+    def _env(self, key: str = "") -> list[str]:
+        """The code's whole environment, the same fixed set the host-local runner gives (`sandbox_env`), plus the
+        proxy's variables for a sandbox that has one."""
+        env = sandbox_env(HOME)
+        if key in self._egress_keys:
+            env = {**env, **sandbox_proxy_env(HOME, self._cfg.gateway_host)}
+        return [f"{k}={v}" for k, v in env.items()]
 
     # -- lifecycle --------------------------------------------------------------------------------------------
 
@@ -160,12 +200,15 @@ class DockerBackend:
         info = self._inspect(_name(key))
         if info is None:
             return None
-        if (info.get("Config", {}).get("Labels") or {}).get(f"{_LABEL}.tier") != tier.value:
+        labels = info.get("Config", {}).get("Labels") or {}
+        if labels.get(f"{_LABEL}.tier") != tier.value:
             raise SandboxError("this conversation's sandbox was made for another tier")
         if not (info.get("State") or {}).get("Running"):
             # Stopped (a daemon restart, an OOM kill): its tmpfs workspace is gone, so start clean.
             self._remove(key)
             return None
+        if labels.get(f"{_LABEL}.egress") == "1":
+            self._egress_keys.add(key)
         self._last_use[key] = self._clock()
         return Handle(key=key, tier=tier, ref=info["Id"])
 
@@ -176,7 +219,7 @@ class DockerBackend:
             found = self.find(principal, conversation, tier)
             if found is not None:
                 return found
-            return self._create(key, tier, owner_for(principal))
+            return self._create(key, tier, owner_for(principal), principal, conversation)
 
     def _network_for(self, key: str, tier: Tier) -> str:
         """"none" for run-code; for the agent tier an internal network of the sandbox's own with the gateway on it."""
@@ -196,18 +239,24 @@ class DockerBackend:
                 raise SandboxError("the sandbox could not reach the model gateway; try again") from e
         return net
 
-    def _create(self, key: str, tier: Tier, owner: str) -> Handle:
+    def _create(self, key: str, tier: Tier, owner: str, principal: str = "", conversation: str = "") -> Handle:
         c = self._cfg
         network = self._network_for(key, tier)
+        ca = ""
+        if network != "none" and c.egress_image:
+            policy = self._egress_policy(principal, conversation)
+            if policy.hosts:
+                ca = self._start_egress(key, network, owner, policy)
+                self._egress_keys.add(key)
         try:
             created = self._api.create_container(
                 c.image,
-                entrypoint=["env", "-i", *self._env(), "sh", "-c", _PID1],
+                entrypoint=["env", "-i", *self._env(key), "sh", "-c", _PID1],
                 command=[],
                 user=c.user,
                 working_dir=HOME,
-                environment=self._env(),
-                labels=self._labels(key, tier, owner),
+                environment=self._env(key),
+                labels=self._labels(key, tier, owner, egress=bool(ca)),
                 name=_name(key),
                 hostname="sandbox",
                 host_config=self.host_config(tier, network),
@@ -219,6 +268,7 @@ class DockerBackend:
                     self._last_use[key] = self._clock()
                     return Handle(key=key, tier=tier, ref=info["Id"])
             self._log("sandbox.create_failed", tier=tier.value, status=_status(e), detail=str(e)[:300])
+            self._remove(key)
             raise SandboxError("the sandbox could not be started; try again") from e
         cid = created["Id"]
         self._api.start(cid)
@@ -226,14 +276,75 @@ class DockerBackend:
         self._last_use[key] = self._clock()
         # From the home directory: an exec whose working directory does not exist yet fails before it runs.
         res = self._run(h, ["mkdir", "-p", WORK], 30, workdir=HOME)
+        if res.code == 0 and ca:
+            # The proxy's CA, the code's only trust root: every TLS connection it makes ends at the proxy.
+            res = self._run(h, ["sh", "-c", 'printf %s "$1" | base64 -d > "$2"', "_",
+                                base64.b64encode(ca.encode()).decode(), f"{HOME}/{CA_FILE}"], 30, workdir=HOME)
         if res.code != 0:
             self._log("sandbox.create_failed", tier=tier.value, status=res.code, detail=res.stderr[:300])
             self._remove(key)
             raise SandboxError("the sandbox could not be started; try again")
         return h
 
+    def _start_egress(self, key: str, network: str, owner: str, policy: EgressPolicy) -> str:
+        """Start the conversation's proxy on its network and the outbound one, and return its CA certificate."""
+        c = self._cfg
+        name = _egress_name(key)
+        labels = {_LABEL: "1", f"{_LABEL}.key": key, f"{_LABEL}.role": "egress", f"{_LABEL}.owner": owner}
+        uid = PROXY_USER.split(":")[0]
+        try:
+            created = self._api.create_container(
+                c.egress_image,
+                entrypoint=["sh", "-c", PROXY_START],
+                command=[],
+                user=PROXY_USER,
+                environment=proxy_env(policy, deny_cidrs=c.egress_deny_cidrs, upstream_ca=c.egress_upstream_ca),
+                labels=labels,
+                name=name,
+                hostname=EGRESS_HOST,
+                host_config={
+                    "Privileged": False,
+                    "CapDrop": ["ALL"],
+                    "SecurityOpt": ["no-new-privileges:true"],
+                    "ReadonlyRootfs": True,
+                    "Tmpfs": {"/tmp": f"rw,nosuid,nodev,noexec,size=16m,uid={uid},gid={uid},mode=0700"},  # noqa: S108
+                    "NanoCpus": int(0.5 * 1e9),
+                    "Memory": 128 * 1024 * 1024,
+                    "MemorySwap": 128 * 1024 * 1024,
+                    "PidsLimit": 64,
+                    "NetworkMode": c.egress_network,
+                    "Init": False,
+                    "RestartPolicy": {"Name": "no"},
+                },
+            )
+            self._api.connect_container_to_network(created["Id"], network, aliases=[EGRESS_HOST])
+            self._api.start(created["Id"])
+        except Exception as e:
+            if _status(e) == 409 and (info := self._inspect(name)) is not None:
+                created = {"Id": info["Id"]}  # another process started it first: read that one's CA
+            else:
+                self._log("sandbox.egress_failed", status=_status(e), detail=str(e)[:300])
+                self._remove(key)
+                raise SandboxError("the sandbox's network could not be set up; try again") from e
+        deadline = time.monotonic() + _CA_WAIT_SECS
+        while True:
+            try:
+                eid = self._api.exec_create(created["Id"], ["cat", "/tmp/ca.crt"], stdout=True, stderr=True,  # noqa: S108
+                                            user=PROXY_USER)["Id"]
+                out, _err = self._api.exec_start(eid, demux=True)
+                if self._api.exec_inspect(eid).get("ExitCode") == 0 and b"BEGIN CERTIFICATE" in (out or b""):
+                    self._log("sandbox.egress_started", hosts=len(policy.hosts), credentials=len(policy.credentials))
+                    return out.decode()
+            except Exception:  # noqa: BLE001 — not up yet; the deadline below decides
+                pass
+            if time.monotonic() >= deadline:
+                self._log("sandbox.egress_failed", detail="the proxy wrote no CA certificate")
+                self._remove(key)
+                raise SandboxError("the sandbox's network could not be set up; try again")
+            time.sleep(0.25)
+
     def _remove(self, key: str) -> bool:
-        """Remove the key's container and network. True if a container went."""
+        """Remove the key's container, its proxy and its network. True if the sandbox container went."""
         gone = False
         try:
             self._api.remove_container(_name(key), force=True)
@@ -241,8 +352,15 @@ class DockerBackend:
         except Exception as e:  # 404: already gone
             if _status(e) != 404:
                 raise SandboxError("a sandbox of this conversation could not be removed; the idle sweep will retry") from e
+        if self._cfg.egress_image:
+            try:
+                self._api.remove_container(_egress_name(key), force=True)
+            except Exception as e:  # 404: this conversation had none
+                if _status(e) != 404:
+                    raise SandboxError("a sandbox of this conversation could not be removed; the idle sweep will retry") from e
         self._remove_network(_name(key))
         self._last_use.pop(key, None)
+        self._egress_keys.discard(key)
         return gone
 
     def _remove_network(self, net: str) -> None:
@@ -277,7 +395,7 @@ class DockerBackend:
         for info in self._ours():
             labels = info.get("Labels") or {}
             key = labels.get(f"{_LABEL}.key", "")
-            if not key or key in keep:
+            if not key or key in keep or key in killed:
                 continue
             unused = now - self._last_use.get(key, float(info.get("Created", now)))
             limit = older_than_secs
@@ -285,7 +403,8 @@ class DockerBackend:
                 limit = min(limit, running_older_than_secs)
             if unused > limit:
                 with contextlib.suppress(SandboxError):
-                    if self._remove(key):
+                    # A proxy goes with its sandbox; one left alone (its sandbox already gone) goes on its own.
+                    if self._remove(key) or labels.get(f"{_LABEL}.role") == "egress":
                         killed.append(key)
         return killed
 
@@ -303,7 +422,8 @@ class DockerBackend:
         return n
 
     def pool_load(self) -> dict[int, int]:
-        return {1: sum(1 for i in self._ours() if i.get("State") == "running")}
+        return {1: sum(1 for i in self._ours()
+                       if i.get("State") == "running" and (i.get("Labels") or {}).get(f"{_LABEL}.role") != "egress")}
 
     # -- commands ---------------------------------------------------------------------------------------------
 
@@ -311,7 +431,7 @@ class DockerBackend:
               workdir: str = WORK) -> str:
         # `env -i`: an image's own ENV lines (a base image's GPG_KEY, say) would otherwise reach every command,
         # since Docker merges a container's environment into the image's and has no way to drop a name.
-        environment = [*self._env(), *(f"{k}={v}" for k, v in (env or {}).items())]
+        environment = [*self._env(h.key), *(f"{k}={v}" for k, v in (env or {}).items())]
         return self._api.exec_create(h.ref, ["env", "-i", *environment, *argv], stdin=stdin, stdout=True,
                                      stderr=True, user=self._cfg.user, workdir=workdir)["Id"]
 

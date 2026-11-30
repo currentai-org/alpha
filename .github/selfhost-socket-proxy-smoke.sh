@@ -13,7 +13,10 @@
 #     run-code reaches no network, a timeout stops a command, stdio for agent mode) and the live hardening tests
 #     (test_sandbox_docker_live.py: uid 1000, no capability, no-new-privileges, read-only root, the agent tier
 #     reaches the gateway and nothing else, and a privileged create, a host-root bind and a root exec sent the
-#     way the backend sends them come back 403), with none skipped.
+#     way the backend sends them come back 403), with none skipped;
+#   - an agent conversation with an egress list reaches its listed host through its own iron-proxy and is refused
+#     an unlisted one, with the refusal in that proxy's log; the credential the proxy adds reaches the upstream and
+#     never the code's environment; and two conversations with different lists reach only their own hosts.
 # Each refused create differs from the passing one by that one flag, so the refusal is for that flag.
 # Run from the repository root by the self-host CI workflow (job socket-proxy). Linux only: it
 # reaches the proxy at its container address, which Docker Desktop does not route to the host.
@@ -32,10 +35,11 @@ created=()
 cleanup() {
 	for id in "${created[@]}"; do docker rm -f "$id" >/dev/null 2>&1 || true; done
 	docker network rm "$project-probe" >/dev/null 2>&1 || true
-	docker rm -f "$project-gateway" >/dev/null 2>&1 || true
+	docker rm -f "$project-gateway" "$project-echo" >/dev/null 2>&1 || true
 	# Anything the backend tests left, by the label every sandbox and its network carries.
 	docker ps -aq --filter label=org.aipotluck.sandbox=1 | xargs -r docker rm -f >/dev/null 2>&1 || true
 	docker network ls -q --filter label=org.aipotluck.sandbox=1 | xargs -r docker network rm >/dev/null 2>&1 || true
+	docker network rm "$project-out" >/dev/null 2>&1 || true
 	compose logs --no-color sockguard >"${SOCKET_PROXY_LOG:-/dev/null}" 2>&1 || true
 	compose down -v >/dev/null 2>&1 || true
 }
@@ -111,10 +115,43 @@ docker run -d --name "$project-gateway" "$image" sleep 600 >/dev/null
 venv=$(mktemp -d)
 setup python3 -m venv "$venv"
 setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.1.0
-echo "sandbox backend: $sandbox_image through $proxy"
+# Egress: each agent conversation's own iron-proxy (agent-service/api/sandbox_egress.py), pulled straight from the
+# daemon and named by digest. Its upstream is an echo server answering with the headers it received, as
+# allowed.example.test and other.example.test, over HTTPS (port 443, a certificate from a CA made here) and plain
+# HTTP (port 80), on an outbound network the proxies join.
+egress_image=${EGRESS_PROXY_IMAGE:-docker.io/ironsh/iron-proxy:0.61.0@sha256:973b7adf44a12ded3b58cf67af35a80a8304d82bef0fb943e6467fe4f4020573}
+setup docker pull -q "$egress_image" >/dev/null
+certs=$(mktemp -d)
+setup openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=egress smoke CA" \
+	-keyout "$certs/ca.key" -out "$certs/ca.crt" 2>/dev/null
+setup openssl req -newkey rsa:2048 -nodes -subj "/CN=allowed.example.test" -keyout "$certs/leaf.key" \
+	-out "$certs/leaf.csr" 2>/dev/null
+printf 'subjectAltName=DNS:allowed.example.test,DNS:other.example.test\n' >"$certs/san.ext"
+setup openssl x509 -req -in "$certs/leaf.csr" -CA "$certs/ca.crt" -CAkey "$certs/ca.key" -CAcreateserial -days 1 \
+	-extfile "$certs/san.ext" -out "$certs/leaf.crt" 2>/dev/null
+chmod 644 "$certs"/*
+docker network create "$project-out" >/dev/null
+echo_server='
+import http.server, json, ssl, threading
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({k.lower(): v for k, v in self.headers.items()}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+tls = http.server.ThreadingHTTPServer(("", 443), H)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain("/certs/leaf.crt", "/certs/leaf.key")
+tls.socket = ctx.wrap_socket(tls.socket, server_side=True)
+threading.Thread(target=tls.serve_forever, daemon=True).start()
+http.server.ThreadingHTTPServer(("", 80), H).serve_forever()
+'
+docker run -d --name "$project-echo" --network "$project-out" --network-alias allowed.example.test \
+	--network-alias other.example.test -v "$certs:/certs:ro" "$sandbox_tag" python3 -c "$echo_server" >/dev/null
+echo "sandbox backend: $sandbox_image through $proxy, egress through $egress_image"
 set +e
 DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$sandbox_image \
-	SANDBOX_CONTRACT_GATEWAY=$project-gateway "$venv/bin/python" -m pytest -p no:cacheprovider -v -s -rs \
+	SANDBOX_CONTRACT_GATEWAY=$project-gateway EGRESS_PROXY_IMAGE=$egress_image EGRESS_NETWORK=$project-out \
+	EGRESS_UPSTREAM_CA_FILE=$certs/ca.crt EGRESS_LOG_DOCKER_HOST=unix:///var/run/docker.sock \
+	"$venv/bin/python" -m pytest -p no:cacheprovider -v -s -rs \
 	../agent-service/api/test_sandbox_backend_contract.py ../agent-service/api/test_sandbox_docker_live.py \
 	>"$venv/sandbox-backend.log" 2>&1
 code=$?

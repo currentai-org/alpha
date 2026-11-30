@@ -400,3 +400,139 @@ def test_open_stdio_bridges_the_exec_socket_and_kills_the_process_on_exit():
     ours.close()
     assert proc is not None
 
+
+
+# -- egress through a proxy of the conversation's own (sandbox_egress.py) -----------------------------------------
+
+PROXY_IMAGE = "docker.io/ironsh/iron-proxy:0.61.0@sha256:" + "b" * 64
+CA_PEM = "-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n"
+
+
+def egress_backend(policy=None, **cfg):
+    from sandbox_egress import Credential, EgressPolicy
+
+    api = FakeApi()
+    api.exec_answer = lambda argv: (CA_PEM.encode(), b"", 0) if argv == ["cat", "/tmp/ca.crt"] else (b"", b"", 0)
+    conf = {"docker_host": "tcp://sockguard:2375", "image": IMAGE, "gateway_host": "gateway",
+            "gateway_container": "alpha-agent-proxy-1", "egress_image": PROXY_IMAGE,
+            "egress_network": "alpha-sandbox-egress", **cfg}
+    if policy is None:
+        policy = EgressPolicy(hosts=("api.example.org", "*.files.example.org"),
+                              credentials=(Credential(host="api.example.org", value="real-secret-123"),))
+    return DockerBackend(DockerConfig(**conf), client=api, egress_policy=lambda _p, _c: policy), api
+
+
+def test_egress_config_needs_both_a_pinned_proxy_image_and_its_outbound_network():
+    with pytest.raises(ValueError, match="egress needs both"):
+        DockerConfig(docker_host="tcp://sockguard:2375", image=IMAGE, egress_image=PROXY_IMAGE)
+    with pytest.raises(ValueError, match="digest"):
+        DockerConfig(docker_host="tcp://sockguard:2375", image=IMAGE, egress_image="ironsh/iron-proxy:latest",
+                     egress_network="out")
+
+
+def test_an_agent_sandbox_with_listed_hosts_gets_a_hardened_proxy_as_its_only_way_out():
+    import json
+
+    b, api = egress_backend()
+    b.connect("alice", "conv1", Tier.AGENT)
+    key = key_for("alice", "conv1")
+    net = "alpha-sbx-" + key
+    proxy, sandbox = api.called("create_container")
+    (_, (image,), pk) = proxy
+    assert image == PROXY_IMAGE and pk["name"] == "alpha-egr-" + key
+    hc = pk["host_config"]
+    assert hc["NetworkMode"] == "alpha-sandbox-egress"  # out, on the operator's network
+    assert (hc["Privileged"], hc["CapDrop"], hc["ReadonlyRootfs"]) == (False, ["ALL"], True)
+    assert hc["SecurityOpt"] == ["no-new-privileges:true"] and pk["user"] == "65534:65534"
+    for k in ("Binds", "Mounts", "Devices", "CapAdd", "PidMode"):
+        assert k not in hc
+    joins = [c[1] for c in api.called("connect_container_to_network")]
+    assert ("c-alpha-egr-" + key, net) in joins  # in, on the conversation's own internal network
+    alias = [c[2]["aliases"] for c in api.called("connect_container_to_network") if c[1][0] == "c-alpha-egr-" + key]
+    assert alias == [["egress"]]
+    env = dict(e.split("=", 1) for e in pk["environment"])
+    config = json.loads(env["EGRESS_CONFIG"])
+    allow = next(t for t in config["transforms"] if t["name"] == "allowlist")["config"]["domains"]
+    assert allow == ["api.example.org", "*.files.example.org"]
+    secret, = next(t for t in config["transforms"] if t["name"] == "secrets")["config"]["secrets"]
+    assert secret["source"] == {"type": "env", "var": "EGRESS_SECRET_0"}
+    assert secret["rules"] == [{"host": "api.example.org", "require_tls": True}]
+    # The secret is in the proxy's environment alone: not in its config, and nowhere in the sandbox.
+    assert env["EGRESS_SECRET_0"] == "real-secret-123" and "real-secret-123" not in env["EGRESS_CONFIG"]
+    assert "10.0.0.0/8" in config["proxy"]["upstream_deny_cidrs"]  # the stack's own services are never dialled
+    sk = sandbox[2]
+    assert sk["labels"]["org.aipotluck.sandbox.egress"] == "1"
+    senv = dict(e.split("=", 1) for e in sk["environment"])
+    assert senv["HTTPS_PROXY"] == senv["http_proxy"] == "http://egress:8080"
+    assert senv["NO_PROXY"] == "gateway"  # the model gateway stays a direct hop on the internal network
+    assert senv["SSL_CERT_FILE"] == senv["REQUESTS_CA_BUNDLE"] == "/home/user/.egress-ca.pem"
+    assert not any("real-secret-123" in e for e in sk["environment"] + sk["entrypoint"])
+    # The proxy's CA is written into the sandbox, and every later exec carries the proxy's variables.
+    wrote = [x for x in api.execs.values() if "/home/user/.egress-ca.pem" in x["cmd"]]
+    assert wrote and base64.b64decode(wrote[0]["cmd"][-2]).decode() == CA_PEM
+    h = b.connect("alice", "conv1", Tier.AGENT)
+    b.exec(h, ["true"], 5)
+    assert "HTTPS_PROXY=http://egress:8080" in list(api.execs.values())[-1]["cmd"]
+
+
+def test_a_conversation_with_no_listed_hosts_gets_no_proxy_and_keeps_no_route_out():
+    from sandbox_egress import EgressPolicy
+
+    b, api = egress_backend(policy=EgressPolicy())
+    b.connect("alice", "conv1", Tier.AGENT)
+    sandbox, = api.called("create_container")
+    assert not any(e.startswith("HTTPS_PROXY=") for e in sandbox[2]["environment"])
+
+
+def test_a_run_code_sandbox_never_gets_a_proxy():
+    b, api = egress_backend()
+    b.connect("alice", "conv1", Tier.RUN_CODE)
+    sandbox, = api.called("create_container")
+    assert sandbox[2]["host_config"]["NetworkMode"] == "none"
+
+
+def test_two_conversations_each_get_a_proxy_of_their_own_on_their_own_network():
+    from sandbox_egress import EgressPolicy
+
+    lists = {"conv1": EgressPolicy(hosts=("one.example.org",)), "conv2": EgressPolicy(hosts=("two.example.org",))}
+    api = FakeApi()
+    api.exec_answer = lambda argv: (CA_PEM.encode(), b"", 0) if argv == ["cat", "/tmp/ca.crt"] else (b"", b"", 0)
+    b = DockerBackend(DockerConfig(docker_host="tcp://sockguard:2375", image=IMAGE, gateway_host="gateway",
+                                   gateway_container="gw", egress_image=PROXY_IMAGE, egress_network="out"),
+                      client=api, egress_policy=lambda _p, c: lists[c])
+    b.connect("alice", "conv1", Tier.AGENT)
+    b.connect("alice", "conv2", Tier.AGENT)
+    proxies = {k["name"]: k for (_, _, k) in api.called("create_container") if k["name"].startswith("alpha-egr-")}
+    for conv, host in (("conv1", "one.example.org"), ("conv2", "two.example.org")):
+        key = key_for("alice", conv)
+        env = dict(e.split("=", 1) for e in proxies["alpha-egr-" + key]["environment"])
+        assert host in env["EGRESS_CONFIG"] and len(proxies) == 2
+        joined = {c[1][1] for c in api.called("connect_container_to_network") if c[1][0] == "c-alpha-egr-" + key}
+        assert joined == {"alpha-sbx-" + key}  # its own conversation's network, and no other
+
+
+def test_destroy_removes_the_proxy_with_its_sandbox_and_pool_load_counts_only_sandboxes():
+    b, api = egress_backend()
+    b.connect("alice", "conv1", Tier.AGENT)
+    assert b.pool_load() == {1: 1}
+    assert b.destroy("alice", "conv1") == 1
+    assert not api.containers_by_name and not api.networks_by_name
+
+
+def test_a_proxy_that_never_writes_its_ca_is_a_worded_error_and_leaves_nothing(monkeypatch):
+    import sandbox_docker
+
+    monkeypatch.setattr(sandbox_docker, "_CA_WAIT_SECS", 0.0)
+    b, api = egress_backend()
+    api.exec_answer = lambda argv: (b"", b"cat: can't open", 1)
+    with pytest.raises(SandboxError, match="network could not be set up"):
+        b.connect("alice", "conv1", Tier.AGENT)
+    assert not api.containers_by_name and not api.networks_by_name
+
+
+def test_a_credential_needs_its_host_on_the_allowlist():
+    from sandbox_egress import Credential, EgressPolicy
+
+    with pytest.raises(ValueError, match="allowlist"):
+        EgressPolicy(hosts=("a.example.org",), credentials=(Credential(host="b.example.org", value="x"),))
+    EgressPolicy(hosts=("*.example.org",), credentials=(Credential(host="b.example.org", value="x"),))
