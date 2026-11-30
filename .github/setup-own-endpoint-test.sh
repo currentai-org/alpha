@@ -15,7 +15,7 @@ url=https://models.example.test/v1 key=sk-own-endpoint-test models=model-one,mod
 
 fresh() { mkdir "$work/$1" && cp "$here"/deploy/{setup.sh,features.tsv,presets.tsv} "$work/$1/"; }
 # The chat lines, without the per-run random secrets and the size-dependent pieces.
-chat() { grep -E '^(OPENAI_BASE_URL|OPENAI_API_KEY|MODEL_ALLOWLIST|ALPHA_MODELS_FILE)=' "$1/.env" | sort; }
+chat() { grep -E '^(OPENAI_BASE_URL|OPENAI_API_KEY|MODEL_ALLOWLIST|ALPHA_MODELS_FILE|TASK_MODEL)=' "$1/.env" | sort; }
 
 # The scripted route the README gives.
 fresh scripted
@@ -73,4 +73,25 @@ assert all(e["model_info"] == {"supports_function_calling": True} and e["litellm
 assert m["roles"] == {"default_chat": ids[0], "task": ids[0], "picker": ids}, m["roles"]
 PY
 done
+# With no Mistral Small listed, side calls stay on the chat model, and setup.sh says how to move them.
+grep -q 'Side calls (titles, whether to search) run on the chat model' "$work/asked.log" ||
+	{ echo "FAIL: with no Mistral Small listed, setup.sh did not say where side calls run"; exit 1; }
+
+# A list that names a Mistral Small, here under a gateway's provider prefix, sends side calls to it, in .env and in the models file's task role.
+fresh small
+(cd "$work/small" && ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=yes ALPHA_UPLOADS=off \
+	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=big-reasoner,mistralai/mistral-small-2603 \
+	./setup.sh </dev/null >"$work/small.log" 2>&1)
+grep -qx "TASK_MODEL=mistralai/mistral-small-2603" "$work/small/.env" || { echo "FAIL: a listed Mistral Small is not TASK_MODEL"; chat "$work/small"; exit 1; }
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["roles"]; assert r["task"]=="mistralai/mistral-small-2603" and r["default_chat"]=="big-reasoner", r' \
+	"$work/small/config/models.json" || { echo "FAIL: the models file's task role is not the listed Mistral Small"; exit 1; }
+if grep -q 'run on the chat model' "$work/small.log"; then echo "FAIL: setup.sh said side calls run on the chat model with a Mistral Small listed"; exit 1; fi
+
+# The Mistral preset sends side calls to Mistral Small.
+fresh mistral
+(cd "$work/mistral" && ALPHA_LEAVE=providers ALPHA_KEYS=mistral ALPHA_PAY=yes ALPHA_UPLOADS=off \
+	ALPHA_PICK=agent=off ALPHA_API_KEY=$key ./setup.sh </dev/null >/dev/null 2>&1)
+grep -qx 'TASK_MODEL=mistral-small-2603' "$work/mistral/.env" || { echo "FAIL: the Mistral preset wrote no TASK_MODEL=mistral-small-2603"; chat "$work/mistral"; exit 1; }
+
 echo "ok: at a terminal and from the environment, setup.sh writes the same endpoint, key and models, and marks them tool-capable"
+echo "ok: side calls go to a listed Mistral Small (own server and the Mistral preset), and setup.sh says so when none is listed"
