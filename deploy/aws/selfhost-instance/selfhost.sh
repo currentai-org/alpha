@@ -60,9 +60,10 @@ init() {
 
 # A digest for a public image tag, from the registry's own API (no docker needed).
 digest() { # digest REGISTRY REPO TAG
-	local reg=$1 repo=$2 t=$3 token auth=https://$1/token
-	[ "$reg" != registry-1.docker.io ] || auth=https://auth.docker.io/token
-	token=$(curl -fsS "$auth?service=${reg/registry-1./}&scope=repository:$repo:pull" | jq -r '.token // .access_token')
+	local reg=$1 repo=$2 t=$3 token auth=https://$1/token service=$1
+	# Docker Hub's tokens come from auth.docker.io, for the service named registry.docker.io.
+	[ "$reg" != registry-1.docker.io ] || { auth=https://auth.docker.io/token; service=registry.docker.io; }
+	token=$(curl -fsS "$auth?service=$service&scope=repository:$repo:pull" | jq -r '.token // .access_token')
 	curl -fsSI -H "Authorization: Bearer $token" \
 		-H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
 		"https://$reg/v2/$repo/manifests/$t" | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}'
