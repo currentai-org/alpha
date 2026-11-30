@@ -177,10 +177,14 @@
 					<details class="text-small text-fg-3">
 						<summary class="cursor-pointer">Details</summary>
 						<span class="block">{title || kind}</span>
-						{#if summary}<span class="block break-all">{summary}</span>{/if}
+						{#if summary}<span class="block max-h-64 overflow-y-auto whitespace-pre-wrap break-all">{summary}</span>{/if}
 					</details>
 				{:else if summary}
-					<span class="text-[length:var(--ap-text-2)] text-[color:var(--ap-ink-3)]">{summary}</span>
+					<span
+						data-agent-confirm-summary
+						class="block max-h-64 overflow-y-auto whitespace-pre-wrap break-all text-[length:var(--ap-text-2)] text-[color:var(--ap-ink-3)]"
+						>{summary}</span
+					>
 				{/if}
 			</div>
 		</div>
