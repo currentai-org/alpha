@@ -7,14 +7,14 @@
 // retry and hedge on the same lane, and turns Pi's events back into the chunks the endpoint streams.
 //
 // Not ported yet, and covered by withToolLoop until the conformance suite passes here: the forced
-// round's held text, the second try of a forced round that fails unforced, and the round after the cap
-// that runs its calls once more when nothing has been written.
+// round's held text, and the second try of a forced round that fails unforced.
 
 import { agentLoop, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import type OpenAI from "openai";
 import { logger } from "$lib/chat/server/logger";
 import {
+	answerFromCalculations,
 	closingRound,
 	MAX_CALCULATE_ROUNDS,
 	roundHedgeThrottle,
@@ -133,6 +133,10 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			const chat = [...messages, ...roundsAsChat(context.messages.slice(1))];
 			const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
 			const round = n;
+			let retries = 0;
+			const nextStarted = now();
+			const ranFor = lastRound;
+			logger.info({ leg: `${kit.label}-tool`, round, searchMs: ranFor.searchMs, ...retry.log }, `[${kit.label}] round request sent`);
 			const choice: ToolChoice = round < maxRounds && !outOfTime ? "auto" : "none";
 			closing = choice === "none";
 			if (outOfTime && round < maxRounds) logger.info({ leg: `${kit.label}-tool`, round, ...retry.log }, `[${kit.label}] tool loop out of time; asking for the answer now`);
@@ -145,8 +149,28 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 							throttle: retry.throttle ?? roundHedgeThrottle,
 							onHedge: () => logger.info({ leg: `${kit.label}-tool`, round, ...retry.log }, `[${kit.label}] round request has no headers yet; sending a second alongside it on the same lane`),
 						}),
-					{ policy: retry.policy ?? TOOL_ROUND_RETRY, deadlineAt: retry.deadlineAt, signal: retry.signal, now, sleep: retry.sleep, random: retry.random }
-				).catch((error: unknown) => {
+					{
+						policy: retry.policy ?? TOOL_ROUND_RETRY,
+						deadlineAt: retry.deadlineAt,
+						signal: retry.signal,
+						now,
+						sleep: retry.sleep,
+						random: retry.random,
+						onRetry: ({ delayMs, hostAsked, status }) => {
+							retries++;
+							logger.warn({ leg: `${kit.label}-tool`, round, retry: retries, status, delayMs, hostAsked }, `[${kit.label}] round request failed; retrying on the same lane`);
+						},
+					}
+				).then((stream) => {
+					// Evaluation is microseconds; the cost of a round is the next request reaching its headers.
+					const ms = now() - ranFor.startedAt;
+					logger.info(
+						{ leg: `${kit.label}-tool`, round, ms, searchMs: ranFor.searchMs, nextRequestMs: now() - nextStarted, calls: ranFor.calls, retries, ...retry.log, tools: ranFor.tools, errors: ranFor.errors },
+						`[${kit.label}] round`
+					);
+					emit(frame({ calculateToolMs: ms, toolRunMs: ranFor.searchMs }));
+					return stream;
+				}).catch((error: unknown) => {
 					// Still over the cap with no answer text on screen: the next lane can pick the transcript up.
 					failure = isRateLimited(error) && before.trim() === "" ? new ToolRoundHandoff(error, chat, n) : error;
 					throw error;
@@ -169,6 +193,14 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		return chunksToPiStream(tapped, ORIGIN as never, (side) => emit(frame(side)), retry.signal);
 	};
 
+	// The tool run the next request follows, for its round line.
+	let lastRound = { startedAt: 0, searchMs: 0, calls: 0, tools: "", errors: 0 };
+	// The closing round called a tool anyway: whether the turn ends on what streamed, and the evaluated
+	// total it ends on when nothing was written.
+	let endHere = false;
+	let rescued = false;
+	let fallback = "";
+	let lastCalculations: NonNullable<NativeToolResult["calculation"]>[] = [];
 	const confirm = kitBeforeToolCall(kit, (f) => emit(frame(f)));
 	let roundStarted = 0;
 	let results: NativeToolResult[] = [];
@@ -183,7 +215,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				// Asked to answer without tools and called one anyway: end the turn on what streamed rather than
 				// loop, since a further request is latency the reader pays for nothing.
 				beforeToolCall: async (ctx) => {
-					if (closing) return { block: true, terminate: true, reason: "Tool use is finished for this turn." };
+					if (endHere) return { block: true, terminate: true, reason: "Tool use is finished for this turn." };
 					return confirm?.(ctx);
 				},
 			},
@@ -207,7 +239,22 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				emit({ token: { id: 0, text: delta, logprob: 0, special: false }, generated_text: null, details: null });
 			} else if (ev.type === "message_end" && (ev.message as { role: string }).role === "assistant") {
 				const calls = (ev.message as AssistantMessage).content.filter((c): c is ToolCall => c.type === "toolCall");
-				if (!calls.length || closing) continue;
+				if (!calls.length) continue;
+				if (closing) {
+					const written = (before + roundText).replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim() !== "";
+					if (written || rescued) {
+						// End the turn on what streamed rather than loop: a further request is latency the reader
+						// pays for nothing. With nothing written, the results code already evaluated are stated.
+						logger.warn({ leg: `${kit.label}-tool`, calls: calls.length }, "[calculate] tool called after the round cap; ending the turn on the text so far");
+						endHere = true;
+						fallback = written ? "" : answerFromCalculations(lastCalculations);
+						if (fallback) emit({ token: { id: -1, text: fallback, logprob: 0, special: false }, generated_text: null, details: null });
+						continue;
+					}
+					// Nothing written yet: run the calls once more and ask again for the answer, rather than end empty.
+					rescued = true;
+					logger.warn({ leg: `${kit.label}-tool`, calls: calls.length }, "[calculate] tool called after the round cap with nothing written; running it once more");
+				}
 				before += roundText;
 				roundText = "";
 				roundStarted = now();
@@ -236,15 +283,23 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				const mcpCalls = results.flatMap((r) => (r.mcpCall ? [r.mcpCall] : []));
 				if (mcpCalls.length) emit(frame({ mcpCalls }));
 				const calculations = results.flatMap((r) => (r.calculation ? [r.calculation] : []));
-				if (calculations.length) emit(frame({ calculations }));
+				if (calculations.length) {
+					lastCalculations = calculations;
+					emit(frame({ calculations }));
+				}
 				const webSearch = results.findLast((r) => r.webSearch)?.webSearch;
 				const rag = results.findLast((r) => r.rag)?.rag;
 				const searchFailed = webSearch ? undefined : results.find((r) => r.searchFailed)?.searchFailed;
 				const searchEmpty = webSearch || searchFailed ? undefined : results.some((r) => r.searchEmpty) || undefined;
 				if (webSearch || rag || searchFailed || searchEmpty)
 					emit(frame({ toolSources: { ...(webSearch ? { webSearch } : {}), ...(rag ? { rag } : {}), ...(searchFailed ? { searchFailed } : {}), ...(searchEmpty ? { searchEmpty } : {}) } }));
-				const ms = now() - roundStarted;
-				emit(frame({ calculateToolMs: ms, toolRunMs: ms }));
+				lastRound = {
+					startedAt: roundStarted,
+					searchMs: now() - roundStarted,
+					calls: ev.toolResults.length,
+					tools: ev.toolResults.map((r) => r.toolName).join(","),
+					errors: calculations.filter((c) => c.error !== undefined).length,
+				};
 			}
 		}
 		const messagesOut = await events.result();
@@ -253,7 +308,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			queue.push({ error: failure ?? new Error(last.errorMessage ?? "the model request failed") });
 			return;
 		}
-		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + roundText, details: lastDetails });
+		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + roundText + fallback, details: lastDetails });
 		queue.push({ end: true });
 	};
 	void pump().catch((error: unknown) => queue.push({ error }));

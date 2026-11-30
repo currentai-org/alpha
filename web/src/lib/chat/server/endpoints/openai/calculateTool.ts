@@ -273,7 +273,7 @@ function addClockTimes(expression: string): string | null {
 
 /** The answer a turn ends on when the model never wrote one: each evaluated expression and its result,
  *  or nothing when no call evaluated, which leaves the turn's own "couldn't answer". */
-function answerFromCalculations(calculations: readonly Calculation[]): string {
+export function answerFromCalculations(calculations: readonly Calculation[]): string {
 	const answered = calculations.filter((c) => c.result !== undefined);
 	return answered.map((c) => `${c.expression} = ${c.result}`).join("\n\n");
 }
