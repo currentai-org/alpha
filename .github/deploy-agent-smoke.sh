@@ -40,7 +40,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=off \
+ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2610 ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=off \
 	ALPHA_PICK=agent=docker ./setup.sh < /dev/null | tee setup.log
 grep -q '^COMPOSE_PROFILES=.*\bagent\b' .env || fail "setup.sh with agent=docker did not add the agent profile"
 grep -qx "DOCKER_SOCK_GID=$(stat -c %g /var/run/docker.sock)" .env || fail "setup.sh did not write the Docker socket's group"
