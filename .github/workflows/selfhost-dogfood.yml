@@ -1,0 +1,81 @@
+name: Self-host hosts answer
+
+# Each standing self-host host (deploy/aws/selfhost-instance/, one per preset at <preset>.selfhost.aipotluck.org)
+# runs the stranger's journey once a night as a signed-out guest: deploy/smoke.sh's health check, model list and
+# one web-searched turn that must cite a source, with the conversation deleted afterwards. The job also reads the
+# host's /chat/api/version and warns when it serves an older preview than the newest published one: hosts are
+# rebuilt by `selfhost.sh up`, not upgraded in place, so a lag is a reminder, not a failure.
+#
+# Add a preset to the matrix when its host stands, and remove it when `selfhost.sh down` takes it away.
+# The watchers environment admits main alone and holds SLACK_ALERT_WEBHOOK; without it the alert step posts nothing.
+
+on:
+  schedule:
+    - cron: "40 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # alert-on-change.sh reads earlier runs of this workflow
+
+concurrency:
+  group: selfhost-dogfood
+  cancel-in-progress: false
+
+jobs:
+  journey:
+    name: ${{ matrix.preset }} answers a cited turn
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [box-provider]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # "Newest" is the newest version tag whose image is published, not the newest GitHub release: a preview
+      # can be tagged and pushed before its release notes are. `-` becomes `~` so 0.3.0 sorts after its previews.
+      - name: Read the version it serves
+        shell: bash
+        env:
+          HOST: ${{ matrix.preset }}.selfhost.aipotluck.org
+        run: |
+          served=$(curl -fsS --max-time 15 "https://$HOST/chat/api/version" | jq -r .version) || served=""
+          image=${GITHUB_REPOSITORY,,}
+          token=$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:$image:pull" | jq -r .token)
+          newest=""
+          for v in $(git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY.git" 'v[0-9]*' \
+            | sed 's#.*refs/tags/v##' | tr - '~' | sort -rV | tr '~' - | sed -n 1,10p); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$image/manifests/$v")
+            [ "$code" = 200 ] && { newest=$v; break; }
+            sleep 1
+          done
+          echo "https://$HOST serves ${served:-nothing}; the newest published image is ${newest:-unknown}"
+          if [ -n "$served" ] && [ -n "$newest" ] && [ "$served" != "$newest" ]; then
+            echo "::warning::$HOST serves $served, not the newest published $newest; rebuild it with selfhost.sh up"
+          fi
+      - name: Run the guest journey
+        id: smoke
+        shell: bash
+        env:
+          SMOKE_BASE: https://${{ matrix.preset }}.selfhost.aipotluck.org
+          SMOKE_WEB_SEARCH: always
+          SMOKE_DELETE: "1"
+          SMOKE_READY_TRIES: "6"
+        run: deploy/smoke.sh 2>&1 | tee smoke-output.txt
+      - name: Post on a change
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: ${{ matrix.preset }} answers a cited turn
+          STATE: ${{ steps.smoke.outcome == 'success' && 'ok' || 'firing' }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          WHAT=$(grep -m1 'SMOKE FAIL' smoke-output.txt 2>/dev/null | cut -c1-200 || true)
+          WHAT=${WHAT:-the ${{ matrix.preset }} self-host host did not finish the journey} .github/scripts/alert-on-change.sh
