@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PgBoss } from "pg-boss";
 
 const db = vi.hoisted(() => ({
 	createBackgroundTask: vi.fn(async () => {}),
@@ -12,7 +13,11 @@ vi.mock("./longTask", () => ({ LONG_TASK_QUEUE: "long-task" }));
 
 import { enqueueLongTask, resumeLongTask } from "./longTaskQueue";
 
-const boss = (send: () => Promise<unknown> = async () => "job-1") => ({ send: vi.fn(send) });
+// The queue only calls send; the double stands in for that one method of PgBoss.
+const boss = (fn: () => Promise<unknown> = async () => "job-1") => {
+	const send = vi.fn(fn);
+	return { send } as unknown as Pick<PgBoss, "send"> & { send: typeof send };
+};
 
 describe("resuming an interrupted task", () => {
 	beforeEach(() => {

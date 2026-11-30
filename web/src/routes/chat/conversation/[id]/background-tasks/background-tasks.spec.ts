@@ -23,7 +23,7 @@ function post(body: unknown) {
 	return POST({ request, locals: {} as App.Locals, params: { id: owned.toString() } } as never);
 }
 
-async function statusOf(p: Promise<Response>): Promise<number> {
+async function statusOf(p: Response | Promise<Response>): Promise<number> {
 	try {
 		return (await p).status;
 	} catch (e) {
