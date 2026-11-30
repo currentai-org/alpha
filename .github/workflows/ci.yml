@@ -398,8 +398,8 @@ jobs:
   # A pull request's title, body and commit messages become public history, where an edited body or a
   # rewritten commit stays readable. public-text-check.sh runs the forbidden-text patterns over each of
   # them. In the merge queue the pull request is named by the queue branch and its text is fetched again
-  # there, so a body edited after its checks ran is still read. Warn-only on its first runs: a hit is a
-  # warning on the run until a follow-up removes the wrapper.
+  # there, so a body edited after its checks ran is still read. A fail-level hit fails the job; fix the
+  # text (edit the body or title, reword the commit), never the pattern.
   pr-text:
     name: leak check (PR and commit text)
     runs-on: ubuntu-latest
@@ -485,5 +485,6 @@ jobs:
           done
           echo "Read pull request #$PR_NUMBER: title, body and $read_commits of $n commits (merge commits skipped)."
           if [ "$fail" -ne 0 ]; then
-            echo "::warning::The PR and commit text check exited $fail (warn-only on its first runs); see the step log for each hit."
+            echo "::error::The PR and commit text check exited $fail; see the step log for each hit, then edit the text and rerun."
+            exit "$fail"
           fi
