@@ -13,10 +13,10 @@ name: Open-model review
 # default mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
 # the job says so in a notice, makes no model call and ends green.
 #
-# The model must answer one non-streamed call inside the gateway's 60 s edge timeout. A reasoning model
-# does not: Kimi-K3 at a 4096-token output spent it all on reasoning and returned nothing, and at 16000 the
-# gateway answered 504 after 60 s. zai-org/GLM-5.3 is not served there at all. mistralai/mistral-large-2512
-# answers in seconds, so it is the one set.
+# The call streams. The gateway's edge answers 504 when no byte arrives in 60 s, and a reasoning model thinks
+# longer than that before it writes: non-streamed, Kimi-K3 at 16000 output tokens got that 504, and at 4096 it
+# spent the whole budget on reasoning and returned nothing. Streamed, its first byte comes in about a second.
+# zai-org/GLM-5.3 is not served on the gateway at all.
 #
 # It runs on pull_request_target so it can read a fork's pull request, and it never checks out or runs
 # the pull request's code: the gate job checks out only this repository's main for gate.sh, and PR-Agent
@@ -142,7 +142,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           OPENAI_KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
           OPENAI.API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
-          config.model: openai/${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+          # A fixed OpenAI-compatible provider, so the model id reaches the endpoint as it is written, and every
+          # call to an endpoint whose base holds /v1 (each one this job names) streams.
+          config.model: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+          LITELLM.CUSTOM_LLM_PROVIDER: openai
+          LITELLM.FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
+          LITELLM.FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'
           # One model, one call per review: no fallback model, no chunked review of a large diff.
           config.fallback_models: "[]"
           config.num_retries: "1"
