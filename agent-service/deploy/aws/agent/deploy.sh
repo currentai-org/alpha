@@ -118,11 +118,19 @@ REGION=$(out region)
 # release and, on failure, the container's log tail and whether it rolled back.
 release() {
   local role=$1 arg=$2 id cmd status
+  local err _
   id=$(out instance_id "$role")
-  cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
-    --comment "potluck-release $role $arg" --timeout-seconds 1800 \
-    --parameters "commands=[\"/usr/local/sbin/potluck-release $arg\"],executionTimeout=[\"1800\"]" \
-    --query Command.CommandId --output text)
+  # A host booted minutes ago may not have registered with SSM yet, which SSM answers with InvalidInstanceId; that
+  # is retried for ten minutes, any other refusal stops the deploy.
+  for _ in $(seq 1 40); do
+    cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
+      --comment "potluck-release $role $arg" --timeout-seconds 1800 \
+      --parameters "commands=[\"/usr/local/sbin/potluck-release $arg\"],executionTimeout=[\"1800\"]" \
+      --query Command.CommandId --output text 2> "$work/send.err") && break
+    err=$(cat "$work/send.err")
+    case "$err" in *InvalidInstanceId*) sleep 15 ;; *) echo "$err" >&2; return 1 ;; esac
+  done
+  [ -n "${cmd:-}" ] || { echo "== $role ($id) never registered with SSM in ten minutes: $err" >&2; return 1; }
   echo "== $role ($id): potluck-release $arg"
   while :; do
     sleep 10

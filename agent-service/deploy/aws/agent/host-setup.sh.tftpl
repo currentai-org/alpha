@@ -135,3 +135,8 @@ fi
 exit 1
 REL
 chmod 0700 /usr/local/sbin/potluck-release
+
+# The SSM agent asked for this role's credentials seconds after boot, before they may have been usable, and then
+# backs off for a long time. With them working now, it is restarted so deploy.sh's first release can reach it.
+for _ in $(seq 1 60); do aws sts get-caller-identity --region ${region} > /dev/null 2>&1 && break; sleep 5; done
+systemctl restart amazon-ssm-agent

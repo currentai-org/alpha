@@ -193,6 +193,8 @@ resource "aws_instance" "host" {
   private_ip             = each.value.ip
   vpc_security_group_ids = [each.value.sg]
   iam_instance_profile   = aws_iam_instance_profile.host[each.key].name
+  # The SSM agent starts seconds after boot; with its role's policies not yet written it registers nowhere.
+  depends_on = [aws_iam_role_policy.ssm_agent, aws_iam_role_policy.host]
 
   metadata_options {
     http_tokens                 = "required"
