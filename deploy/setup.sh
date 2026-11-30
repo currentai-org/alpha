@@ -370,7 +370,8 @@ case "$screen" in
 	"unscreened, none chosen") say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN." ;;
 	unscreened*)
 		say "Warning: the safety screen is $screen."
-		say "  To screen every turn, run it on a server with 4 CPUs or a GPU you run and set GUARD_SHADOW_URL (deploy/README.md)."
+		say "  The boot log says SELF-HOST, SCREEN TOO SLOW. To screen every turn, run it on a server with 4 CPUs"
+		say "  or a GPU you run and set GUARD_SHADOW_URL (deploy/README.md)."
 		;;
 esac
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."
