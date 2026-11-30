@@ -880,7 +880,8 @@ jobs:
           SAFETY_COMPOSE_ARGS: ""
         run: |
           ./setup.sh
-          grep -q '^COMPOSE_PROFILES=search,rerank,safety$' .env
+          # The embedder fits beside the screen on this box, so setup.sh adds document RAG too.
+          grep -q '^COMPOSE_PROFILES=search,rerank,safety,rag$' .env
           grep -q '^GUARD_SHADOW_URL=http://shieldstral:8080$' .env
           started=$(date +%s)
           docker compose up -d --wait --wait-timeout 1500
@@ -994,7 +995,10 @@ jobs:
           grep -F 'Search stays on this machine (SEARCH_LOCAL_ONLY=true)' "$log"
           grep -qx 'SEARCH_LOCAL_ONLY=true' .env
           grep -qx 'OPENAI_BASE_URL=http://llama:8080/v1' .env
-          grep -qx 'COMPOSE_PROFILES=local,rerank' .env
+          # The embedder (1.6 GB) fits beside the local model on 6 GB, so document RAG is chosen too, and the
+          # memory check below covers it.
+          grep -qx 'COMPOSE_PROFILES=local,rerank,rag' .env
+          grep -qx 'RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080' .env
           grep -qx 'GENERATION_TIMEOUT_MS=150000' .env
           grep -qx 'SILENCE_TIMEOUT_MS=150000' .env
           # No terminal and no ALPHA_UPLOADS: uploads are written off, never left to the app's default.
