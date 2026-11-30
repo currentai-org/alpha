@@ -418,8 +418,10 @@ umask 077
 
 # The models file that marks the named models tool-capable: the same endpoint, key and models as .env,
 # which the app then reads from it instead (ALPHA_MODELS_FILE).
+# It names the key's variable, never the key, and the app reads it as the image's own user, which is not
+# yours, so it is world-readable where .env is not.
 if [ "${tools:-no}" = yes ]; then
-	mkdir -p config
+	mkdir -p config && chmod 755 config
 	{
 		printf '{\n\t"providers": [{ "name": "own", "api_base": "%s", "api_key_env": "OPENAI_API_KEY", "lists_models": true }],\n' "$base_url"
 		printf '\t"model_list": [\n'
@@ -432,6 +434,7 @@ if [ "${tools:-no}" = yes ]; then
 		for i in "${!ids[@]}"; do printf '%s"%s"' "$([ "$i" = 0 ] || echo ', ')" "${ids[$i]}"; done
 		printf '] }\n}\n'
 	} >config/models.json
+	chmod 644 config/models.json
 	echo "ALPHA_MODELS_FILE=/config/models.json" >>.env
 fi
 

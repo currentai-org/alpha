@@ -59,6 +59,9 @@ for run in scripted asked; do
 		echo "$want"
 		exit 1
 	fi
+	# The image's user is not the one who ran setup.sh, so the file and its directory are world-readable.
+	perms=$(stat -c '%a' "$work/$run/config" "$work/$run/config/models.json" | tr '\n' ' ')
+	[ "$perms" = "755 644 " ] || { echo "FAIL: the $run run's config/ and models.json are mode $perms, not 755 and 644"; exit 1; }
 	# The file parses, uses this endpoint and key variable, marks each named model, and opens on the first.
 	python3 - "$work/$run/config/models.json" "$url" "$models" <<'PY' || { echo "FAIL: the $run run's config/models.json"; cat "$work/$run/config/models.json"; exit 1; }
 import json, sys
