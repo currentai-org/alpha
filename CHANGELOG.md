@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0-preview.16](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.15...v0.3.0-preview.16) (2026-11-30)
+
+No database migration and no setting to change. If you run the agent profile, `deploy/update.sh` can upgrade your stack from this release on; until you are on it, upgrade by hand with `docker compose pull --ignore-buildable`.
+
+Uploaded documents: the change promised in preview.15 for questions that leave the document's subject out is not in this release. It waits on a test case that reproduces the miss.
+
+### Bug Fixes
+
+* **chat:** when the model writes its whole final answer inside its reasoning, the turn asks once more without tools, so the answer is shown instead of an empty reply. Tested by replay; first live counts come from the `answered` log ([#193](https://github.com/currentai-org/alpha/pull/193))
+* **deploy:** an upgrade's pull skips the agent image the stack builds itself, so `update.sh` no longer rolls back every upgrade on a stack with the agent profile on ([#194](https://github.com/currentai-org/alpha/pull/194))
+
 ## [0.3.0-preview.15](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.14...v0.3.0-preview.15) (2026-11-30)
 
 No database migration. If your model list offers Mistral Small, re-run `deploy/setup.sh` or set `TASK_MODEL` to it, so side calls (titles, whether to search, query spelling) stop running on Large 4. The bundled reranker file changes, and `docker compose up -d` after the pull fetches it.
