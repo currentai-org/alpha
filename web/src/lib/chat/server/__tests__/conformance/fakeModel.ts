@@ -6,7 +6,7 @@
 // Loop-neutral on purpose: any loop that can be pointed at an OpenAI-compatible base URL (today's
 // endpointOai, or a port of the loop to another library) runs against the same script.
 
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /** One message as the model receives it, in the chat-completions shape. */
@@ -135,7 +135,7 @@ export type FakeModelServer = {
 export async function startFakeModel(): Promise<FakeModelServer> {
 	let script: ModelScript = [{ text: "ok" }];
 	const requests: ModelRequest[] = [];
-	const server: Server = createServer(async (req, res) => {
+	const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
 		const raw = await readBody(req);
 		// The model API's completions endpoint; nothing else is served.
 		if (!req.url?.endsWith("/completions")) {
@@ -157,6 +157,9 @@ export async function startFakeModel(): Promise<FakeModelServer> {
 			return;
 		}
 		res.writeHead(200, { "content-type": "text/event-stream" }).end(streamBody(record.model, round, index));
+	};
+	const server: Server = createServer((req, res) => {
+		void handle(req, res);
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const { port } = server.address() as AddressInfo;
