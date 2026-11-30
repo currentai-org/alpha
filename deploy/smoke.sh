@@ -23,7 +23,13 @@ BASE="${SMOKE_BASE:-http://localhost:${PORT:-3000}}"
 # Where chat's routes are: /chat on the site build, the root on a chat-surface one. `-`, not `:-`, so
 # an empty value means the root.
 CHAT="${SMOKE_CHAT_PATH-/chat}"
-PROMPT="${SMOKE_PROMPT:-Reply with one short sentence: what is the capital of France?}"
+# With web search asked for, the default asks for a current fact, so the answer has a reason to cite what the
+# search found: a model answers the capital of France from memory and cites nothing.
+if [ -n "${SMOKE_WEB_SEARCH:-}" ]; then
+	PROMPT="${SMOKE_PROMPT:-Search the web and cite your source: what is the latest stable Linux kernel version?}"
+else
+	PROMPT="${SMOKE_PROMPT:-Reply with one short sentence: what is the capital of France?}"
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 jar="$tmp/jar"
