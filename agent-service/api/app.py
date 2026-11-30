@@ -1101,7 +1101,9 @@ def _teardown_exit(returncode: int | None, acp_stop: str | None) -> int | None:
 
 
 # -15: bwrap's SIGTERM after the 2s stdin-close grace. -1: E2B's code for a process its kill ended.
-_TEARDOWN_SIGNAL_EXITS = frozenset({-15, -1})
+# 137: the Docker sandbox's teardown, which sends the engine `kill -KILL` (sandbox_docker._kill_proc) and
+# reads Docker's ExitCode, 128 + SIGKILL.
+_TEARDOWN_SIGNAL_EXITS = frozenset({-15, -1, 137})
 
 
 def _detect_run_failure(returncode: int | None, stdout: str, stderr: str, gateway_on: bool, model_calls: int,
