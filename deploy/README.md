@@ -236,3 +236,23 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 
 Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session, and
 `../selfhost/README.md` ("What to keep safe") lists what each piece protects.
+
+### Upgrade by itself
+
+`./update.sh` runs the steps above unattended. It reads the newest release tag, verifies that tag's
+image with cosign as "Verify the image" says, backs up, checks out the tag and starts its image by
+digest. If `/chat/api/version` has not reported the new version within ten minutes, it puts the old
+release back on the same data and skips the failed one until a newer one is tagged. It never deletes
+data by itself: if the old release will not start either, it stops the stack and prints the restore
+commands, since restoring loses what was written after the backup. It does not read the release
+notes, so read them.
+
+```sh
+sudo ./update.sh --install-timer   # every hour, from systemd; journalctl -u alpha-update shows each run
+./update.sh --check                # only say what it would do
+```
+
+On a release from before `update.sh` existed, copy it into `deploy/` from the repository's main
+branch first; it keeps itself there across checkouts. It takes only X.Y.Z releases unless `.env` sets
+`ALPHA_UPDATE_CHANNEL=preview`. It refuses when
+`DATABASE_URL` names a Postgres outside this stack, because its backup cannot hold that database. Nothing outside the host can reach in: it pulls.

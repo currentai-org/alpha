@@ -188,6 +188,8 @@ jobs:
         run: .github/deploy-compose-image.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
+      - name: the self-host updater puts a failed release back without deleting data
+        run: deploy/update.test.sh
       - name: a snapshot that cannot be made stops the deploy before it migrates
         run: .github/scripts/neon-snapshot.test.sh
       - name: the open-model reviewer reads no outsider's pull request until a writer labels it

@@ -51,6 +51,16 @@ variable "domain" {
   default     = "selfhost.aipotluck.org"
 }
 
+variable "update_channel" {
+  description = "ALPHA_UPDATE_CHANNEL for deploy/update.sh's hourly timer: preview follows every pre-release, stable only X.Y.Z, off installs no timer"
+  type        = string
+  default     = "preview"
+  validation {
+    condition     = contains(["preview", "stable", "off"], var.update_channel)
+    error_message = "update_channel is preview, stable or off."
+  }
+}
+
 variable "daily_request_cap" {
   description = "GLOBAL_DAILY_REQUEST_CAP on the host: chat turns a day across the site, guests included, since the key is paid"
   type        = number
