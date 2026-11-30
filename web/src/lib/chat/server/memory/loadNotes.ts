@@ -3,10 +3,12 @@
 //
 // A note marked "use in every conversation" always loads. Any other note loads when it matches the
 // message: BM25 from MiniSearch (the same ranking past-chat search uses, rag/pastChats.ts), with no
-// stemming, so it needs no per-language setup. Everything loaded is capped, so a long note or many
-// notes cannot crowd out the conversation.
+// stemming. Words are split by the runtime's Unicode word segmenter, which splits Chinese and Japanese
+// text into words where splitting on spaces would leave a sentence as one token. Everything loaded is
+// capped, so a long note or many notes cannot crowd out the conversation.
 
 import MiniSearch from "minisearch";
+import * as stopword from "stopword";
 import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
 export type NoteForTurn = { id: string; title: string; body: string; everyConversation: boolean };
@@ -20,6 +22,35 @@ export const MATCHED_NOTES_PER_TURN = 3;
 export const NOTE_CHARS_PER_TURN = 6_000;
 /** A match scoring under this share of the best one is noise next to it. */
 const RELATIVE_FLOOR = 0.3;
+
+const segmenter = new Intl.Segmenter("und", { granularity: "word" });
+/** The words of `text`, lower-cased, in any script the runtime segments. */
+export function words(text: string): string[] {
+	return [...segmenter.segment(text)].filter((s) => s.isWordLike).map((s) => s.segment.toLocaleLowerCase());
+}
+
+// The stopword package's lists, one per language (ISO 639-3 keys), lower-cased once.
+const STOPWORD_LISTS: ReadonlySet<string>[] = Object.entries(stopword)
+	.filter(([key, list]) => key.length === 3 && Array.isArray(list))
+	.map(([, list]) => new Set((list as string[]).map((w) => w.toLocaleLowerCase())));
+
+/**
+ * Whether a word of this message is too common to make a match on its own ("the", "what", "的"). A
+ * person with two or three notes gives BM25's IDF nothing to rank against, so the message's common
+ * words come from the lists of the languages it is written in: the lists holding the most of its words.
+ * Lists are chosen per message, so a word common in one language and a name in another ("Kim", "EU")
+ * stays a match in a message that is not in the first.
+ */
+export function commonWordsOf(messageWords: readonly string[]): (word: string) => boolean {
+	let best = 0;
+	let lists: ReadonlySet<string>[] = [];
+	for (const list of STOPWORD_LISTS) {
+		const n = messageWords.filter((w) => list.has(w)).length;
+		if (n > best) [best, lists] = [n, [list]];
+		else if (n === best && n > 0) lists.push(list);
+	}
+	return (word) => lists.some((list) => list.has(word));
+}
 
 /** The notes this turn loads, in the order the request carries them: every-conversation notes first,
  *  oldest first, then the best matches. Stops before the note that would pass the character cap. */
@@ -38,13 +69,16 @@ export function selectNotes(notes: readonly NoteForTurn[], message: string): { n
 	const rest = notes.filter((n) => !n.everyConversation);
 	const query = message.trim();
 	if (!rest.length || !query) return out;
-	// Words of three letters or fewer never make a match on their own ("the", "my", "de", "und"): a
-	// length rule holds in any language that spaces its words, where a stop-word list holds in one. The
-	// cost is a short real word ("cat"); a note the person always wants loads on every conversation.
-	const processTerm = (term: string) => (term.length > 3 ? term.toLowerCase() : null);
-	const index = new MiniSearch<NoteForTurn>({ fields: ["title", "body"], storeFields: [], idField: "id", processTerm });
+	const common = commonWordsOf(words(query));
+	const index = new MiniSearch<NoteForTurn>({
+		fields: ["title", "body"],
+		storeFields: [],
+		idField: "id",
+		tokenize: words,
+		processTerm: (term) => term,
+	});
 	index.addAll(rest);
-	const hits = index.search(query, { boost: { title: 2 } });
+	const hits = index.search(query, { boost: { title: 2 }, processTerm: (term) => (common(term) ? null : term) });
 	const best = hits[0]?.score ?? 0;
 	const byId = new Map(rest.map((n) => [n.id, n]));
 	let matched = 0;

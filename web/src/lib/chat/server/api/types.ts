@@ -70,6 +70,8 @@ export interface FeatureFlags {
 	thunderboltExportEnabled: boolean;
 	/** The past-chat search switch in Personalization, for a signed-in account with past-chat-search on. */
 	pastChatSearchEnabled: boolean;
+	// Settings → Memory and the account menu's Memory entry (memory/forTurn.ts), for a signed-in account.
+	memoryNotesEnabled: boolean;
 	/** The page may follow a dropped turn through the generation follow route (stream-follow flag). */
 	streamFollowEnabled: boolean;
 	/** Where the status links lead (statusPage.ts statusPageUrl()); null on a self-host with no STATUS_PAGE_URL, and then no link shows. */

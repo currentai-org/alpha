@@ -37,7 +37,9 @@ async function askInNewChat(page: Page, entry: string): Promise<Locator> {
 	await composer.fill(QUESTION);
 	await sendOpensConversation(page);
 	const answer = page.locator('[data-message-role="assistant"]').last();
-	await expect(turnDone(answer), 'the chat never finished its answer').toBeVisible({ timeout: 150_000 });
+	await expect(turnDone(answer), 'the chat never finished its answer').toBeVisible({
+		timeout: 150_000
+	});
 	return answer;
 }
 
@@ -45,30 +47,45 @@ async function askInNewChat(page: Page, entry: string): Promise<Locator> {
 async function writeNoteFromFrontPage(page: Page, title: string, body: string) {
 	await page.goto(chatPath('/'), { waitUntil: 'load' });
 	await (await accountMenuItem(page, 'Memory', { timeout: 30_000 })).click();
-	await expect(page.getByTestId('memory-page'), 'the account menu did not open Memory').toBeVisible({ timeout: 20_000 });
+	await expect(page.getByTestId('memory-page'), 'the account menu did not open Memory').toBeVisible(
+		{ timeout: 20_000 }
+	);
 	await expect(page.getByTestId('memory-empty'), 'a fresh account already has notes').toBeVisible();
 	const form = page.getByTestId('memory-new-form');
 	await form.getByLabel('Title').fill(title);
 	await form.getByLabel('Note').fill(body);
-	await expect(form.getByRole('checkbox', { name: 'Use in every conversation' }), 'a new note is not used everywhere by default').toBeChecked();
+	await expect(
+		form.getByRole('checkbox', { name: 'Use in every conversation' }),
+		'a new note is not used everywhere by default'
+	).toBeChecked();
 	await form.getByRole('button', { name: 'Save note' }).click();
-	await expect(page.getByTestId('memory-note-title'), 'the saved note is not listed').toHaveText(title, { timeout: 15_000 });
+	await expect(page.getByTestId('memory-note-title'), 'the saved note is not listed').toHaveText(
+		title,
+		{ timeout: 15_000 }
+	);
 }
 
 async function editNote(page: Page, title: string, changes: { title?: string; body?: string }) {
 	await page.goto(chatPath('/settings/memory'), { waitUntil: 'load' });
 	await page.getByRole('button', { name: `Edit ${title}` }).click();
-	const editing = page.getByTestId('memory-note').filter({ has: page.getByRole('button', { name: 'Cancel' }) });
+	const editing = page
+		.getByTestId('memory-note')
+		.filter({ has: page.getByRole('button', { name: 'Cancel' }) });
 	if (changes.title) await editing.getByLabel('Title').fill(changes.title);
 	if (changes.body) await editing.getByLabel('Note').fill(changes.body);
 	await editing.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(page.getByTestId('memory-note-title'), 'the edit did not save').toHaveText(changes.title ?? title, { timeout: 15_000 });
+	await expect(page.getByTestId('memory-note-title'), 'the edit did not save').toHaveText(
+		changes.title ?? title,
+		{ timeout: 15_000 }
+	);
 }
 
 async function deleteNote(page: Page, title: string) {
 	await page.goto(chatPath('/settings/memory'), { waitUntil: 'load' });
 	await page.getByRole('button', { name: `Delete ${title}` }).click();
-	await expect(page.getByTestId('memory-empty'), 'the note was not deleted').toBeVisible({ timeout: 15_000 });
+	await expect(page.getByTestId('memory-empty'), 'the note was not deleted').toBeVisible({
+		timeout: 15_000
+	});
 }
 
 /** The note under an answer naming the memory notes it used, opened if it starts folded. */
@@ -91,15 +108,24 @@ test(
 
 		await writeNoteFromFrontPage(page, 'My bicycle', 'My bicycle is called Velo. It is green.');
 		let answer = await askInNewChat(page, chatEntry());
-		await expect((await memoryNote(answer)).getByTestId('memory-notes-note-item'), 'the note does not name the memory note').toContainText('My bicycle');
+		await expect(
+			(await memoryNote(answer)).getByTestId('memory-notes-note-item'),
+			'the note does not name the memory note'
+		).toContainText('My bicycle');
 
 		await editNote(page, 'My bicycle', { title: 'My green bicycle' });
 		answer = await askInNewChat(page, chatEntry());
-		await expect((await memoryNote(answer)).getByTestId('memory-notes-note-item'), 'the next answer names the note as it was before the edit').toContainText('My green bicycle');
+		await expect(
+			(await memoryNote(answer)).getByTestId('memory-notes-note-item'),
+			'the next answer names the note as it was before the edit'
+		).toContainText('My green bicycle');
 
 		await deleteNote(page, 'My green bicycle');
 		answer = await askInNewChat(page, chatEntry());
-		await expect(answer.getByTestId('memory-notes-note'), 'an answer after the delete still says it used memory notes').toHaveCount(0);
+		await expect(
+			answer.getByTestId('memory-notes-note'),
+			'an answer after the delete still says it used memory notes'
+		).toHaveCount(0);
 	}
 );
 
@@ -117,15 +143,22 @@ test(
 
 		await writeNoteFromFrontPage(page, 'My bicycle', `My bicycle is called ${first}. It is green.`);
 		let answer = await askInNewChat(page, answerShapeEntry());
-		await expect(answer, 'the answer does not carry the name kept only in the memory note').toContainText(first);
+		await expect(
+			answer,
+			'the answer does not carry the name kept only in the memory note'
+		).toContainText(first);
 
 		await editNote(page, 'My bicycle', { body: `My bicycle is called ${second}. It is green.` });
 		answer = await askInNewChat(page, answerShapeEntry());
-		await expect(answer, 'the answer still reads the note as it was before the edit').toContainText(second);
+		await expect(answer, 'the answer still reads the note as it was before the edit').toContainText(
+			second
+		);
 		await expect(answer).not.toContainText(first);
 
 		await deleteNote(page, 'My bicycle');
 		answer = await askInNewChat(page, answerShapeEntry());
-		await expect(answer, 'the answer after the delete still knows the name').not.toContainText(second);
+		await expect(answer, 'the answer after the delete still knows the name').not.toContainText(
+			second
+		);
 	}
 );

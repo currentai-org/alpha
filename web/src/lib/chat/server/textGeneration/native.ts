@@ -29,6 +29,7 @@ import { SEARCH_QUERY_LANGUAGE_FLAG } from "../search/queryLanguage";
 import { readMessageLanguage } from "../declineCopy";
 import { pastChatsForTurn } from "../pastChatSearchGate";
 import { memoryForTurn, withMemory } from "../memory/forTurn";
+import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
 /**
  * The scaffolded turn's system prompt with the persona taken out and the base guards kept,
@@ -86,6 +87,8 @@ export async function toolTurnPrompt(
 	laneRewrites: Record<string, Array<[string, string]>>;
 	kit: NativeToolKit;
 	grounding: () => NativeGrounding;
+	/** The memory notes this turn loaded (memory/forTurn.ts), for the note under the answer. */
+	memoryNotes: LoadedMemoryNote[];
 }> {
 	const web = (ctx.webSearchMode ?? "off") !== "off";
 	// The link the person pasted, read through read_page (nativeTools.ts) as the pipeline turn

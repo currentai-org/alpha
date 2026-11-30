@@ -17,6 +17,27 @@ describe("a turn loads the person's relevant memory notes, and says why each one
 		expect(selectNotes(notes, "what is the capital of Peru")).toEqual([]);
 	});
 
+	it("a word held only in a note matches in any language, short names included", () => {
+		const notes = [
+			note("tokyo", "住所", "我住在东京。"),
+			note("rio", "Move", "I'm moving to Rio in March."),
+			note("kim", "Family", "Kim is my sister."),
+			note("eu", "Work", "I work on EU policy."),
+			note("garden", "Garden", "Tomatoes in the south bed."),
+		];
+		const ids = (message: string) => selectNotes(notes, message).map((g) => g.loaded.id);
+		expect(ids("东京今天天气怎么样？")).toEqual(["tokyo"]);
+		expect(ids("Any cheap flights to Rio?")).toEqual(["rio"]);
+		expect(ids("What gift would Kim like?")).toEqual(["kim"]);
+		expect(ids("Summarise the new EU rules for me")).toEqual(["eu"]);
+	});
+
+	it("the common words of the message's own language never make a match on their own", () => {
+		const notes = [note("garden", "Garden", "Tomatoes in the south bed."), note("tokyo", "住所", "我住在东京。")];
+		expect(selectNotes(notes, "what is the capital of Peru")).toEqual([]);
+		expect(selectNotes(notes, "我想学做饭")).toEqual([]);
+	});
+
 	it("at most three matched notes load, and loading stops before the character cap", () => {
 		const many = Array.from({ length: 6 }, (_, i) => note(`n${i}`, `Trip ${i}`, "trip to Porto"));
 		expect(selectNotes(many, "porto trip")).toHaveLength(3);

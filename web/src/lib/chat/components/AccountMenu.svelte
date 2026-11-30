@@ -274,7 +274,7 @@
 						<RiSettings aria-hidden="true" /> {m.product_settings()}
 					</Menu.LinkItem>
 					{#if memoryNotesOffered}
-						<Menu.LinkItem href={`${base}/settings/memory`} data-testid="account-menu-memory">
+						<Menu.LinkItem href={`${base}/settings/memory`}>
 							<RiStickyNoteLine aria-hidden="true" /> {m.product_memory()}
 						</Menu.LinkItem>
 					{/if}
