@@ -1144,6 +1144,20 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-997",
 	},
 	{
+		key: "memory-notes",
+		scope: "account",
+		specs: { on: "memory-notes.spec.ts", off: "memory-coming-soon.spec.ts" },
+		codeDefault: "off",
+		selfHost: "on",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"Settings → Memory, the person's own Markdown notes (db/memoryNotes.ts), and, for a signed-in account whose history is not sealed, loading the relevant notes into each turn before the request (memory/forTurn.ts), with a \"Used your memory notes\" panel naming them under the answer",
+		whenAbsent:
+			"dark: no Memory page or menu entry, no note loads on any turn, and Personalization's memory section stays Coming soon",
+		ticket: "vision-memory-files",
+	},
+	{
 		key: "past-chat-search",
 		scope: "account",
 		specs: { on: "past-chat-search.spec.ts", off: "memory-coming-soon.spec.ts" },
