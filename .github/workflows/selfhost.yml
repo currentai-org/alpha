@@ -1152,9 +1152,11 @@ jobs:
 
   # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe
   # image must run natively and transcribe the sentence (.github/deploy-dictation-smoke.sh service).
-  # Web is left out; tier1-dictation covers the route.
+  # Then, with both models cached, the internet is cut, speech and transcribe restart, and the round trip
+  # must work again, as on a workshop laptop with no network. Web is left out; tier1-dictation covers the
+  # route.
   tier1-dictation-arm64:
-    name: the dictation profile's transcribe service answers natively on arm64
+    name: the voice profiles answer natively on arm64, and again after a restart with no internet
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
