@@ -163,6 +163,12 @@ jobs:
           pr_reviewer.enable_review_labels_security: "false"
           pr_reviewer.enable_review_labels_effort: "false"
           pr_reviewer.require_ticket_analysis_review: "false"
+          # Its first reviews flagged trade-offs the diff's own comments state, and an operator's own .env value
+          # as an injection risk. Only a defect tied to a failing input counts.
+          pr_reviewer.extra_instructions: >-
+            Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
+            comments already state is not a finding. A value the operator sets in their own .env is not an
+            injection risk. If nothing qualifies, say "no issues".
           # The gate already chose this event, so PR-Agent reviews on every action this workflow takes.
           github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize", "labeled"]'
           github_action_config.auto_review: "true"
