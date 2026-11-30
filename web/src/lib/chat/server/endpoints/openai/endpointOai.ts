@@ -63,10 +63,10 @@ import {
 	TOOL_ROUND_HEDGE_AFTER_MS,
 	TOOL_LOOP_ANSWER_BY_MS,
 	withPastCalculations,
-	withToolLoop,
 	wireToolChoice,
 	type ToolChoice,
 } from "./calculateTool";
+import { runTurnLoop } from "$lib/chat/server/loop/runTurnLoop";
 import type { InlineToolParameters } from "./inlineToolReference";
 import { HEDGE_TOOL_ROUNDS_FLAG } from "../failover";
 import { upstreamFetch } from "../../upstreamFetch";
@@ -1065,7 +1065,7 @@ export async function endpointOai(
 						return at;
 					};
 					const loopStartedAt = Date.now();
-					return withToolLoop({
+					return runTurnLoop({
 						// A backup lane continues the loop the lane before it could not finish.
 						messages: toolTranscript?.messages ?? messagesOpenAI,
 						resumeRound: toolTranscript?.round,

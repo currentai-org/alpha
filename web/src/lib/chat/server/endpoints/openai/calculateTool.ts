@@ -20,18 +20,11 @@ import { evaluateArithmetic, evaluateExactInteger } from "$lib/chat/server/textG
 import { rolesNeedFlattening } from "../../modelProfiles";
 import {
 	createHedgeThrottle,
-	isRateLimited,
-	statusOf,
-	TOOL_ROUND_RETRY,
-	upstreamErrorText,
-	withRetry,
 	type HedgeThrottle,
 	type RetryPolicy,
 } from "../retryPolicy";
-import { framesWhile } from "../toolFrames";
 import type {
 	NativeToolKit,
-	NativeToolResult,
 	StreamedToolCall,
 	TextGenerationStreamOutputSimplified,
 } from "../types";
@@ -273,7 +266,7 @@ function addClockTimes(expression: string): string | null {
 
 /** The answer a turn ends on when the model never wrote one: each evaluated expression and its result,
  *  or nothing when no call evaluated, which leaves the turn's own "couldn't answer". */
-function answerFromCalculations(calculations: readonly Calculation[]): string {
+export function answerFromCalculations(calculations: readonly Calculation[]): string {
 	const answered = calculations.filter((c) => c.result !== undefined);
 	return answered.map((c) => `${c.expression} = ${c.result}`).join("\n\n");
 }
@@ -366,82 +359,16 @@ export const CALCULATE_KIT: NativeToolKit = {
 	},
 };
 
-/**
- * Runs the answer as a tool loop over a kit (the native harness offers web search, catalog
- * search and calculate; the scaffolded harness offers calculate alone). `attempt` sends one request with
- * the tools offered and returns its transformed stream; `toolChoice` is "auto" for the first MAX rounds
- * and "none" after, so the last request has to answer in words. The tools stay in the request on that
- * round because some hosts reject a transcript carrying tool calls when no tools are declared.
- *
- * The first request goes out before this returns, so a lane that fails to connect throws from the
- * endpoint call exactly as it does without tools, and withFailover sees the same error. Calls in one round run concurrently, or in order for a `sequential` kit; each round's sources reach the UI before
- * the next request goes out, so the source cards are on screen while the model writes from them.
- *
- * Later rounds go out after the lane has committed, so withFailover never sees their errors. They retry
- * here instead, on the same lane under TOOL_ROUND_RETRY and inside `retry.deadlineAt`; moving
- * to another model mid-answer would splice two models' text into one reply. Nor does withFailover's hedge
- * see them, so a later round hedges here, on the same lane, when `retry.hedgeAfterMs` is set.
- */
-export async function withToolLoop(opts: {
-	messages: ChatMessage[];
-	/** `signal`, when given, is this request's own: a hedged round cuts the loser without cutting the turn. */
-	attempt: (
-		messages: ChatMessage[],
-		toolChoice: ToolChoice,
-		signal?: AbortSignal
-	) => Promise<AsyncGenerator<Output, void, void>>;
-	kit: NativeToolKit;
-	maxRounds?: number;
-	now?: () => number;
-	/** How a later round retries: the turn's deadline and cancel signal, plus test seams. */
-	retry?: ToolRoundRetry;
-	/** The round `messages` already reached, when this lane continues another lane's loop. */
-	resumeRound?: number;
-}): Promise<AsyncGenerator<Output, void, void>> {
-	const maxRounds = opts.maxRounds ?? MAX_CALCULATE_ROUNDS;
-	const now = opts.now ?? Date.now;
-	const startRound = opts.resumeRound ?? 0;
-	// A resumed loop already ran its first round's tool, so it is never forced to call one again.
-	const firstChoice: ToolChoice =
-		startRound >= maxRounds
-			? "none"
-			: opts.kit.firstRoundTool && startRound === 0
-				? { type: "function", function: { name: opts.kit.firstRoundTool } }
-				: "auto";
-	// Calls the server runs before round 1 stand in for a round the model already made, so the
-	// first request is the loop's second and goes out on "auto" once their results are in the transcript.
-	const first =
-		opts.kit.firstRoundCalls?.length && startRound === 0 && typeof firstChoice === "string" && firstChoice === "auto"
-			? serverRound(opts.kit.firstRoundCalls)
-			: await opts.attempt(closingRound(opts.messages, firstChoice), firstChoice);
-	return loop(
-		first,
-		opts.messages,
-		opts.attempt,
-		opts.kit,
-		maxRounds,
-		now,
-		opts.retry ?? {},
-		startRound,
-		typeof firstChoice === "object"
-	);
-}
-
-/** A round the server made for the model: it calls these tools and writes nothing. */
-async function* serverRound(calls: StreamedToolCall[]): AsyncGenerator<Output, void, void> {
-	yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, toolCalls: calls };
-}
-
 // A round forced to call a tool can still write first: Mistral Large 4 can write a whole answer and
 // then call web_search, so the reader would get that answer and then the searched one. The forced
 // round's text is held, and dropped when the round ends in its call. It is released to stream once
 // it passes either bound, so a runaway round still reaches the loop-cut. The time bound stays well
 // under the page's 8 s silence watchdog (+page.svelte FIRST_TOKEN_TIMEOUT_MS), which nothing re-arms
 // during the hold.
-const FORCED_ROUND_HOLD_MS = 4_000;
-const FORCED_ROUND_HOLD_CHARS = 1_500;
+export const FORCED_ROUND_HOLD_MS = 4_000;
+export const FORCED_ROUND_HOLD_CHARS = 1_500;
 
-type ToolRoundRetry = {
+export type ToolRoundRetry = {
 	deadlineAt?: number;
 	/** When the loop stops offering tools: the next round is the closing one. Omitted: no
 	 *  time limit, only `maxRounds`. */
@@ -468,11 +395,9 @@ const CLOSING_ROUND_MESSAGE =
 	"Tool use is finished for this turn. Answer the question now from the tool results above, in prose, in the language the question was asked in. Do not call or mention a tool. If the results do not cover something, say so.";
 
 /** The messages to send for a round: a round that may not call a tool ends on the closing message. */
-function closingRound(messages: ChatMessage[], choice: ToolChoice): ChatMessage[] {
+export function closingRound(messages: ChatMessage[], choice: ToolChoice): ChatMessage[] {
 	return choice === "none" ? [...messages, { role: "user", content: CLOSING_ROUND_MESSAGE }] : messages;
 }
-
-const ROUND_BREAK = "\n\n";
 
 /** A later round that has not reached response headers after 12 s gets a second request. A round
  *  that never reaches them would end the turn on the 45 s cap; a second request sent at 12 s still
@@ -484,7 +409,7 @@ export const TOOL_ROUND_HEDGE_AFTER_MS = 12_000;
 export const TOOL_LOOP_ANSWER_BY_MS = 90_000;
 
 // Per-instance, as failover.ts keeps its own: a broad outage stops tool-round hedges without touching round one's.
-const roundHedgeThrottle = createHedgeThrottle();
+export const roundHedgeThrottle = createHedgeThrottle();
 
 /**
  * Sends one round's request; with `hedgeAfterMs` set and no headers by then, sends a second alongside
@@ -492,7 +417,7 @@ const roundHedgeThrottle = createHedgeThrottle();
  * attemptLane does the same for round one). A rejection while the other is still in flight
  * is waited out; when both fail, the last error goes to withRetry, which decides as before.
  */
-async function sendRound<T extends AsyncGenerator<Output, void, void>>(
+export async function sendRound<T extends AsyncGenerator<Output, void, void>>(
 	send: (signal?: AbortSignal) => Promise<T>,
 	opts: { hedgeAfterMs: number | null; turnSignal?: AbortSignal; throttle: HedgeThrottle; onHedge: () => void }
 ): Promise<T> {
@@ -552,328 +477,4 @@ async function sendRound<T extends AsyncGenerator<Output, void, void>>(
 		lastError = raced.error;
 	}
 	throw lastError;
-}
-
-async function* loop(
-	first: AsyncGenerator<Output, void, void>,
-	initial: ChatMessage[],
-	attempt: (m: ChatMessage[], c: ToolChoice, signal?: AbortSignal) => Promise<AsyncGenerator<Output, void, void>>,
-	kit: NativeToolKit,
-	maxRounds: number,
-	now: () => number,
-	retry: ToolRoundRetry,
-	startRound = 0,
-	holdFirstRound = false
-): AsyncGenerator<Output, void, void> {
-	let messages = initial;
-	let stream = first;
-	let round = startRound;
-	// Text streamed by rounds that ended in a tool call. It already reached the reader, so the final
-	// generated_text carries it too, or the persisted answer would drop what was on screen.
-	let before = "";
-	// The round after the cap may run its calls once more when nothing has been written yet,
-	// and the last results evaluated are what an answer can still be built from.
-	let rescued = false;
-	// Whether the round being read was asked to answer without tools: past the round cap, or past
-	// `retry.answerBy`.
-	let closing = round >= maxRounds;
-	// Cleared when a forced first round fails and is asked again unforced.
-	let holding = holdFirstRound;
-	let lastCalculations: Calculation[] = [];
-	for (;;) {
-		let roundText = "";
-		let calls: StreamedToolCall[] | undefined;
-		// Without a break, a round that ends on "mudança." and calls a tool runs straight into the next
-		// round's "Confirmação", on screen and in the stored answer. The break goes in only where neither
-		// side already has whitespace, judged on the visible text: reasoning is not what the reader sees.
-		const shown = before.replace(/<think>[\s\S]*?<\/think>/g, "");
-		let joinPending = shown !== "" && !/\s$/.test(shown);
-		// The forced round's output, held until it calls its tool or passes a bound.
-		let held: Output[] | null = holding && round === startRound ? [] : null;
-		let heldChars = 0;
-		const holdStarted = now();
-		try {
-		for await (const out of stream) {
-			if (out.toolCalls) {
-				calls = out.toolCalls;
-				continue;
-			}
-			if (held) {
-				const final = out.generated_text !== null && out.generated_text !== undefined;
-				if (!final) {
-					held.push(out);
-					if (!out.token.special) {
-						roundText += out.token.text;
-						heldChars += out.token.text.length;
-					}
-				}
-				if (!final && heldChars <= FORCED_ROUND_HOLD_CHARS && now() - holdStarted <= FORCED_ROUND_HOLD_MS) continue;
-				yield* held;
-				held = null;
-				if (!final) continue;
-			}
-			if (out.generated_text !== null && out.generated_text !== undefined) {
-				yield { ...out, generated_text: before + out.generated_text };
-				continue;
-			}
-			if (!out.token.special && out.token.text !== "") {
-				if (joinPending && !/^\s/.test(out.token.text)) {
-					before += ROUND_BREAK;
-					yield { ...out, token: { ...out.token, text: ROUND_BREAK } };
-				}
-				joinPending = false;
-			}
-			if (!out.token.special) roundText += out.token.text;
-			yield out;
-		}
-		} catch (error) {
-			// Mistral Medium 3.5, forced to web_search, can loop on its own answer instead of calling the
-			// tool and end the stream on finish_reason "error". Nothing of the forced round reached the
-			// reader while it was held, so the round is asked once more with the choice left to the model,
-			// which answers the same question cleanly. The turn's own cancel and a 429 keep their paths.
-			if (held === null || retry.signal?.aborted || isRateLimited(error)) throw error;
-			logger.warn(
-				{ leg: `${kit.label}-tool`, round, chars: heldChars, ms: now() - holdStarted, status: statusOf(error), ...retry.log },
-				"[native] forced round failed before any text reached the reader; asking again without forcing the tool"
-			);
-			holding = false;
-			stream = await attempt(messages, "auto");
-			continue;
-		}
-		if (!calls) {
-			if (held) yield* held;
-			return;
-		}
-		if (held) {
-			// Never shown, so it stays out of the answer; the transcript below still carries it.
-			if (heldChars > 0)
-				logger.info(
-					{ leg: `${kit.label}-tool`, round, chars: heldChars, ms: now() - holdStarted },
-					"[native] forced round's text held back: the round called its tool"
-				);
-		} else before += roundText;
-		const written = before.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim() !== "";
-		if (closing && (written || rescued)) {
-			// Asked to answer without the tool and called it anyway. End the turn on what streamed rather
-			// than loop: a further request is latency the reader pays for nothing.
-			logger.warn(
-				{ leg: `${kit.label}-tool`, round, calls: calls.length },
-				"[calculate] tool called after the round cap; ending the turn on the text so far"
-			);
-			// With nothing written, ending on the text so far is "couldn't answer". The results
-			// code already evaluated are the answer the model kept trying to reach, so they are stated.
-			const fallback = written ? "" : answerFromCalculations(lastCalculations);
-			if (fallback) {
-				before += fallback;
-				yield { token: { id: -1, text: fallback, logprob: 0, special: false }, generated_text: null, details: null };
-			}
-			yield {
-				token: { id: -1, text: "", logprob: 0, special: true },
-				generated_text: before,
-				details: null,
-			};
-			return;
-		}
-		if (closing) {
-			// Calls made after the cap with nothing written: run the calls once more and ask
-			// again for the answer, rather than end the turn empty.
-			rescued = true;
-			logger.warn(
-				{ leg: `${kit.label}-tool`, round, calls: calls.length },
-				"[calculate] tool called after the round cap with nothing written; running it once more"
-			);
-		}
-		round++;
-		const started = now();
-		// Before the tools run, since a search is the slow part of the round and the reader waits on it.
-		const toolRetrieval = kit.retrievalOf?.(calls);
-		if (toolRetrieval)
-			yield {
-				token: { id: -1, text: "", logprob: 0, special: true },
-				generated_text: null,
-				details: null,
-				toolRetrieval,
-			};
-		// A tool that may change something waits here for the person's yes, before any call runs.
-		if (kit.beforeRun) {
-			for await (const frame of kit.beforeRun(calls)) {
-				yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, ...frame };
-			}
-		}
-		// A kit whose tools share state runs them in order, so a read sees the write the model put before it.
-		const searchStarted = now();
-		const running = kit.sequential
-			? (async () => {
-					const out: NativeToolResult[] = [];
-					for (const c of calls) out.push(await kit.run(c));
-					return out;
-				})()
-			: Promise.all(calls.map((c) => kit.run(c)));
-		// What a call shows while it runs (a sandbox waiting for a slot) reaches the live line now.
-		if (kit.frames) {
-			for await (const frame of framesWhile(running, kit.frames)) {
-				yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, ...frame };
-			}
-		}
-		const results = await running;
-		// The tools' own run, apart from the second request below: ms is the sum of the two.
-		const searchMs = now() - searchStarted;
-		const mcpCalls = results.flatMap((r) => (r.mcpCall ? [r.mcpCall] : []));
-		if (mcpCalls.length > 0)
-			yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, mcpCalls };
-		const calculations = results.flatMap((r) => (r.calculation ? [r.calculation] : []));
-		if (calculations.length > 0) lastCalculations = calculations;
-		messages = [
-			...messages,
-			{
-				role: "assistant",
-				// What the round said, without its reasoning: the model thought that, it did not say it.
-				content: roundText.replace(/<think>[\s\S]*?<\/think>/g, ""),
-				tool_calls: calls.map((c) => ({
-					id: c.id,
-					type: "function" as const,
-					function: { name: c.name, arguments: c.arguments },
-				})),
-			},
-			...calls.map(
-				(c, i): ChatMessage => ({
-					role: "tool",
-					tool_call_id: c.id,
-					content: results[i].content,
-				})
-			),
-		];
-		// Shown before the next request goes out, so the expression is on screen while the model writes.
-		if (calculations.length > 0)
-			yield {
-				token: { id: -1, text: "", logprob: 0, special: true },
-				generated_text: null,
-				details: null,
-				calculations,
-			};
-		// Each result carries the turn's sources so far, so the last one that has any is the whole set.
-		const webSearch = results.findLast((r) => r.webSearch)?.webSearch;
-		const rag = results.findLast((r) => r.rag)?.rag;
-		// A search in this round that did not finish, unless the turn has web sources anyway.
-		const searchFailed = webSearch ? undefined : results.find((r) => r.searchFailed)?.searchFailed;
-		// A search in this round that finished and found nothing, unless the turn has web sources anyway or
-		// another search of the round did not finish (the unfinished note is the stronger claim).
-		const searchEmpty = webSearch || searchFailed ? undefined : results.some((r) => r.searchEmpty) || undefined;
-		if (webSearch || rag || searchFailed || searchEmpty)
-			yield {
-				token: { id: -1, text: "", logprob: 0, special: true },
-				generated_text: null,
-				details: null,
-				toolSources: {
-					...(webSearch ? { webSearch } : {}),
-					...(rag ? { rag } : {}),
-					...(searchFailed ? { searchFailed } : {}),
-					...(searchEmpty ? { searchEmpty } : {}),
-				},
-			};
-		// A model can keep searching until the turn runs into its ceiling with no answer. Past
-		// `answerBy`, the next round answers from what it has.
-		const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
-		if (outOfTime && round < maxRounds)
-			logger.info(
-				{ leg: `${kit.label}-tool`, round, ...retry.log },
-				`[${kit.label}] tool loop out of time; asking for the answer now`
-			);
-		const choice: ToolChoice = round < maxRounds && !outOfTime ? "auto" : "none";
-		closing = choice === "none";
-		let retries = 0;
-		let hedged = 0;
-		const nextStarted = now();
-		// Logged before the request, so a round that never answers still says where it waited.
-		logger.info(
-			{ leg: `${kit.label}-tool`, round, searchMs, ...retry.log },
-			`[${kit.label}] round request sent`
-		);
-		try {
-			const hedgeAfterMs = retry.hedgeAfterMs ?? null;
-			stream = await withRetry(
-				() =>
-					sendRound((signal) => attempt(closingRound(messages, choice), choice, signal), {
-						hedgeAfterMs,
-						turnSignal: retry.signal,
-						throttle: retry.throttle ?? roundHedgeThrottle,
-						onHedge: () => {
-							hedged++;
-							logger.info(
-								{ leg: `${kit.label}-tool`, round, hedgeAfterMs, elapsedMs: now() - nextStarted, ...retry.log },
-								`[${kit.label}] round request has no headers yet; sending a second alongside it on the same lane`
-							);
-						},
-					}),
-				{
-				policy: retry.policy ?? TOOL_ROUND_RETRY,
-				deadlineAt: retry.deadlineAt,
-				signal: retry.signal,
-				now,
-				sleep: retry.sleep,
-				random: retry.random,
-				onRetry: ({ delayMs, hostAsked, status }) => {
-					retries++;
-					logger.warn(
-						{ leg: `${kit.label}-tool`, round, retry: retries, status, delayMs, hostAsked },
-						`[${kit.label}] round request failed; retrying on the same lane`
-					);
-				},
-			});
-		} catch (error) {
-			// Logged for a round that fails or stalls. `aborted` is the turn's own cancel or cap.
-			logger.warn(
-				{
-					leg: `${kit.label}-tool`,
-					round,
-					elapsedMs: now() - nextStarted,
-					searchMs,
-					retries,
-					hedged,
-					status: statusOf(error),
-					// The host's error text, so a 402's reason is in the log and not only its status.
-					upstream: upstreamErrorText(error),
-					aborted: retry.signal?.aborted === true,
-					...retry.log,
-				},
-				`[${kit.label}] round request failed`
-			);
-			// Still over the cap after the retries. With no answer text on screen yet, the next
-			// lane can pick the transcript up; with some, it would splice two models' answers, so it ends here.
-			if (isRateLimited(error) && before.trim() === "") {
-				logger.warn(
-					{ leg: `${kit.label}-tool`, round, retries },
-					`[${kit.label}] round still rate-limited after retries, before any answer text; handing off`
-				);
-				throw new ToolRoundHandoff(error, messages, round);
-			}
-			throw error;
-		}
-		// Evaluation is microseconds; the cost of a round is the second request reaching its headers.
-		const nextRequestMs = now() - nextStarted;
-		const ms = now() - started;
-		logger.info(
-			{
-				leg: `${kit.label}-tool`,
-				round,
-				ms,
-				searchMs,
-				nextRequestMs,
-				calls: calls.length,
-				retries,
-				hedged,
-				...retry.log,
-				tools: calls.map((c) => c.name).join(","),
-				errors: calculations.filter((c) => c.error !== undefined).length,
-			},
-			`[${kit.label}] round`
-		);
-		yield {
-			token: { id: -1, text: "", logprob: 0, special: true },
-			generated_text: null,
-			details: null,
-			calculateToolMs: ms,
-			toolRunMs: searchMs,
-		};
-	}
 }

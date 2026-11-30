@@ -286,7 +286,7 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 	/** Set only on the announcement withFailover yields before a cross-model backup lane. */
 	failover?: { from: string; to: string; reason: FailoverReason; cause?: FailoverCause };
 	/** The model ended this request with tool calls (only when the request offered a tool).
-	 *  Consumed by withToolLoop; never reaches generate.ts. */
+	 *  Consumed by runTurnLoop; never reaches generate.ts. */
 	toolCalls?: { id: string; name: string; arguments: string }[];
 	/** A tool round is about to retrieve this, so the live line can say what is running. */
 	toolRetrieval?: ToolRetrieval;
