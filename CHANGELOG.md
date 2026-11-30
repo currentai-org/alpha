@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0-preview.12](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.11...v0.3.0-preview.12) (2026-11-30)
+
+No database migration and no setting to change. The agent image is now published as `ghcr.io/currentai-org/alpha-workspace`.
+
+### Features
+
+* **deploy:** `deploy/setup.sh` offers agent mode on your own Docker, with each task in a sandbox container. When you pick a safety screen, agent tasks are screened through it too ([#142](https://github.com/currentai-org/alpha/pull/142))
+* **deploy:** presets (laptop-offline, box-provider, my-cloud) come from `deploy/features.json`, which also writes their table in `deploy/README.md` ([#147](https://github.com/currentai-org/alpha/pull/147))
+* **deploy:** local read-aloud and dictation profiles that need no Hugging Face token, on amd64 and arm64, and a local document search profile ([#130](https://github.com/currentai-org/alpha/pull/130), [#132](https://github.com/currentai-org/alpha/pull/132), [#133](https://github.com/currentai-org/alpha/pull/133))
+* **selfhost:** a host can move itself to each new signed release ([#151](https://github.com/currentai-org/alpha/pull/151))
+* **storage-backup:** snapshots can be guarded against deletion with S3 Object Lock ([#126](https://github.com/currentai-org/alpha/pull/126))
+* **release:** each release tag publishes a GitHub release with these notes, and the agent image is built for amd64 and arm64, attested and signed ([#143](https://github.com/currentai-org/alpha/pull/143), [#146](https://github.com/currentai-org/alpha/pull/146))
+
+### Bug Fixes
+
+* **agent-service:** on the Docker sandbox, a task whose model finished its turn no longer ends as failed ([#150](https://github.com/currentai-org/alpha/pull/150))
+* **web:** on a machine with no internet, a searched turn cites the local Wikipedia archive again. Before, when DNS timed out instead of refusing, the archive search missed its deadline ([#152](https://github.com/currentai-org/alpha/pull/152))
+* **deploy:** an existing installation keeps its stack and role names on rerun, and `selfhost.sh` gets a Docker Hub token it accepts ([#121](https://github.com/currentai-org/alpha/pull/121), [#141](https://github.com/currentai-org/alpha/pull/141))
+
 ## [0.3.0-preview.11](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.10...v0.3.0-preview.11) (2026-11-29)
 
 No database migration and no setting to change.
