@@ -6,7 +6,7 @@ vi.mock("./logger", () => ({ logger: { error: (...a: unknown[]) => error(...a), 
 const cfg = vi.hoisted(() => ({}) as Record<string, unknown>);
 vi.mock("./config", () => ({ config: cfg }));
 
-const { contextTokensFor, firstChunkMsFor, hedgesFor, tricksFor, takesCompactFence, generationTimeoutMsFor, silentGiveUpMsFor, flattensRolesUnprobed, opensReasoningUntagged, replyLanguageRuleFits, restatesRuleAfterFence, takesStrictLane } =
+const { contextTokensFor, documentsNativeTools, firstChunkMsFor, hedgesFor, tricksFor, takesCompactFence, generationTimeoutMsFor, silentGiveUpMsFor, flattensRolesUnprobed, opensReasoningUntagged, replyLanguageRuleFits, restatesRuleAfterFence, takesStrictLane } =
 	await import("./harnessProfiles");
 const qualification = (await import("./data/model-qualification.json")).default as { checks: Record<string, unknown> };
 const { hfPinnedProvider } = await import("./endpoints/openai/providerPin");
@@ -48,6 +48,16 @@ describe("harness profiles", () => {
 		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.0-Instruct:plgrid")).toBe(true);
 		// A sibling build does not inherit a row by sharing a prefix.
 		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.0-Instruct-preview")).toBe(false);
+	});
+
+	it("gives an id with the gateway's publisher prefix the bare id's row, as Auto matches it, so Large 4 picked by Auto keeps its tools", () => {
+		error.mockClear();
+		// The Public AI gateway serves Large 4 as `mistralai/mistral-large-2610`; Auto maps the catalog's
+		// `mistral-large-2610` onto it, and a turn there must get the same native tools as the default.
+		expect(documentsNativeTools("mistralai/mistral-large-2610")).toBe(true);
+		expect(contextTokensFor("mistralai/mistral-large-2610")).toBe(contextTokensFor("mistral-large-2610"));
+		expect(documentsNativeTools("mistralai/mistral-medium-2604")).toBe(true);
+		expect(error).not.toHaveBeenCalled();
 	});
 
 	it("gives an unlisted model the plain harness and logs it once, never another model's profile", () => {
