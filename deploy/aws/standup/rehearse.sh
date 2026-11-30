@@ -729,11 +729,15 @@ drift() {
 	[ "$new" != None ] && [ "$new" != "$old" ] || record 14 "$l" FAIL "no replacement instance in 20 minutes"
 	aid=$(aws --region "$REGION" ssm list-associations --association-filter-list key=Name,value="$name-host-config" \
 		--query 'Associations[0].AssociationId' --output text)
+	# A host that joins the association's targets gets its run recorded against the instance, not as a new
+	# association execution, so the new host's own status is the one read.
 	st=none
 	for _ in $(seq 1 40); do
-		read -r when st < <(aws --region "$REGION" ssm describe-association-executions --association-id "$aid" \
-			--query 'AssociationExecutions[0].[CreatedTime,Status]' --output text 2>/dev/null || echo "0 none")
+		read -r when st < <(aws --region "$REGION" ssm describe-instance-associations-status --instance-id "$new" \
+			--query "InstanceAssociationStatusInfos[?AssociationId=='$aid'] | [0].[ExecutionDate,Status]" \
+			--output text 2>/dev/null || echo "0 none")
 		[ "$(date -u -d "$when" +%s 2>/dev/null || echo 0)" -lt "$t" ] || case "$st" in Success | Failed) break ;; esac
+		st=none
 		sleep 30
 	done
 	[ "$st" = Success ] || record 14 "$l" FAIL "the association on $new ended $st"
