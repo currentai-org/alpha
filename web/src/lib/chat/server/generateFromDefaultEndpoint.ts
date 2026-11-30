@@ -8,6 +8,7 @@ import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUp
 import type { EndpointMessage } from "./endpoints/types";
 import { flattenForApertus } from "./endpoints/openai/flattenForApertus";
 import { rolesNeedFlattening } from "./modelProfiles";
+import { stripThink } from "./stripThink";
 
 /** Ceiling on ANY side-call through this function, applied whether or not the caller passes a signal.
  *
@@ -65,6 +66,7 @@ export async function* generateFromDefaultEndpoint({
 	provider,
 	reasoningEffort,
 	disableThinking,
+	keepThink = false,
 	skipGatewayCache,
 	isMultimodal,
 	signal,
@@ -90,6 +92,11 @@ export async function* generateFromDefaultEndpoint({
 	reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high";
 	/** Forwarded as `thinking: {type: "disabled"}` — see EndpointParameters.disableThinking. */
 	disableThinking?: boolean;
+	/** Return the reply as the model wrote it, think block and all. Every side call gets it removed by
+	 *  default: a model that reasons inline (Mistral Large 4 behind an OpenAI-compatible server) opens with
+	 *  `<think>`, and a 24- or 40-token budget ends inside it, so a title or a corrected search query
+	 *  would be the model's reasoning. The panel route that reports a capped reasoning run keeps it. */
+	keepThink?: boolean;
 	/** Forwarded to the endpoint; see EndpointParameters.skipGatewayCache. */
 	skipGatewayCache?: boolean;
 	/** Send the user messages' image files as image parts. Left undefined, the model's own registration
@@ -190,7 +197,7 @@ export async function* generateFromDefaultEndpoint({
 						generated_text = generated_text.slice(0, -stop.length).trimEnd();
 					}
 				}
-				return generated_text;
+				return keepThink ? generated_text : stripThink(generated_text);
 			}
 			yield {
 				type: MessageUpdateType.Stream,
