@@ -26,6 +26,7 @@ allowBuilds:
   core-js: false
   esbuild: true
   free-email-domains: false
+  protobufjs: false
   sharp: true
   unrs-resolver: true
 
