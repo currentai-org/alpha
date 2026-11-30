@@ -520,6 +520,8 @@ services:
       SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
+      # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
+      WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
     # config/ holds the models file setup.sh writes when your own server's models call tools.
     volumes: &web-volumes ["agent-token:/agent-token:ro", "./config:/config:ro"]
     restart: unless-stopped
