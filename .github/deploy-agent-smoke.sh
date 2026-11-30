@@ -140,7 +140,8 @@ long_turn() { # <tag>: one native turn that queues a long task once the card is 
 	wait "$pid" || true
 	echo "$c"
 }
-last_answer() { curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$1" | jq -r '[.messages[] | select(.from=="assistant") | .content] | last // empty'; }
+# The route answers in superjson, so the conversation sits under .json.
+last_answer() { curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$1" | jq -r '[.json.messages[] | select(.from=="assistant") | .content] | last // empty'; }
 
 lt_started=$(date +%s)
 c1=$(long_turn LONGTASK-SMOKE)
