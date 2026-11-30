@@ -295,6 +295,7 @@ services:
       context: ../agent-service
       dockerfile: deploy/Dockerfile
     image: alpha-deploy-agent
+    pull_policy: never # built here, never published
     entrypoint:
       - python
       - -c
@@ -388,7 +389,7 @@ services:
 
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.14} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.15} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
@@ -424,6 +425,9 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:?set OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-none}
       MODEL_ALLOWLIST: ${MODEL_ALLOWLIST:-*}
+      # The model for side calls (a title, whether to search, a query's spelling), one MODEL_ALLOWLIST names.
+      # setup.sh writes the first Mistral Small listed; empty, side calls run on the first model.
+      TASK_MODEL: ${TASK_MODEL:-}
       # The local profile's model id, so it gets the short CPU prompt. Empty when the model is hosted.
       LOCAL_MODEL_ALIAS: ${LOCAL_MODEL_ALIAS:-}
       # A models file (../selfhost/config/models.example.json's shape) that replaces the endpoint, key and
@@ -530,7 +534,7 @@ services:
   # the daily cleanup of expired guest data at 03:00 UTC and the health probes every minute
   # (../selfhost/README.md, "Expired guest data"). It serves nothing and publishes no port.
   worker:
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.14} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.15} # x-release-please-version
     pull_policy: always
     command: ["build/cli/worker.mjs"]
     # After web is healthy, so web's start has applied the database migrations first.

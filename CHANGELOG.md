@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0-preview.15](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.14...v0.3.0-preview.15) (2026-11-30)
+
+No database migration. If your model list offers Mistral Small, re-run `deploy/setup.sh` or set `TASK_MODEL` to it, so side calls (titles, whether to search, query spelling) stop running on Large 4. The bundled reranker file changes, and `docker compose up -d` after the pull fetches it.
+
+Uploaded documents: an answer now uses your document when the question names the document's subject. A question that leaves the subject out can still miss it; the fix for that follows in the next preview.
+
+### Bug Fixes
+
+* **chat:** a native turn searches the operator's documents in its first round, beside the web search, so a self-host's answers use uploaded documents again ([#188](https://github.com/currentai-org/alpha/pull/188))
+* **rag:** the entity-scope guard runs on its own small model on a gateway whose model ids carry a publisher prefix ([#189](https://github.com/currentai-org/alpha/pull/189))
+* **deploy:** `setup.sh` sends side calls to Mistral Small when your list offers it ([#183](https://github.com/currentai-org/alpha/pull/183))
+* **harness:** a gateway id with a publisher prefix reads the bare id's settings, so a large task Auto sends to Large 4 keeps its tools ([#186](https://github.com/currentai-org/alpha/pull/186))
+* **chat:** a side call's reply has the model's think block removed, so a conversation is no longer titled with the start of its reasoning ([#180](https://github.com/currentai-org/alpha/pull/180))
+* **selfhost:** the bundled reranker is the Q4_K_M file, so the document relevance check finishes in time on two cores ([#177](https://github.com/currentai-org/alpha/pull/177))
+* **chat:** the finish log line says whether an answer's reasoning was left open by the provider's thinking stream or by text the model wrote, counts only ([#190](https://github.com/currentai-org/alpha/pull/190))
+
+### Documentation
+
+* the README starts from tasks, and self-hosting starts in `deploy/` ([#162](https://github.com/currentai-org/alpha/pull/162), [#181](https://github.com/currentai-org/alpha/pull/181))
+
 ## [0.3.0-preview.14](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.13...v0.3.0-preview.14) (2026-11-30)
 
 One database migration, which web applies on start: a `background_tasks` table. `DAILY_CLEANUP_FIRST_RUN_DELAY_MS` is gone, since the worker runs the daily cleanup; delete it from `.env` if you set it. `deploy/compose.yaml` now starts the `worker` service too; `docker compose up -d` after the pull brings it up.

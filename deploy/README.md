@@ -51,7 +51,7 @@ Every answer can come from the environment, so a script can run it, for example
 endpoint `ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=https://.../v1 ALPHA_API_KEY=... ALPHA_MODELS=<id>,<id> ./setup.sh`. The variables are listed at the
 top of `setup.sh`: `ALPHA_LEAVE`, `ALPHA_KEYS`, `ALPHA_PAY`, `ALPHA_PICK` (your own choice for a piece, as
 `safety=shieldstral,search=off`), and the details of each account. The older `ALPHA_PROVIDER=mistral` still
-works. An empty key is sent as `Bearer none`, which a keyless server ignores. Named models from a server of your own get the tool loop (the sandbox, long tasks, calculate) only when marked as calling tools: `setup.sh` asks, defaulting to yes (`ALPHA_MODELS_TOOLS`), and writes `config/models.json` marking them. To run two web processes from
+works. An empty key is sent as `Bearer none`, which a keyless server ignores. Named models from a server of your own get the tool loop (the sandbox, long tasks, calculate) only when marked as calling tools: `setup.sh` asks, defaulting to yes (`ALPHA_MODELS_TOOLS`), and writes `config/models.json` marking them. Side calls (a title, whether to search, a query's spelling) run on `TASK_MODEL`, which `setup.sh` sets to the first Mistral Small the list names, since a reasoning model can spend a side call's few tokens thinking and return nothing; with none listed, set it to a fast model you offer (`ALPHA_TASK_MODEL`). To run two web processes from
 the start, add the two lines from "More than one web process" below before the first `up`.
 
 With nothing allowed to leave, `setup.sh` writes `SEARCH_LOCAL_ONLY=true`: a searched turn asks no public
@@ -104,7 +104,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.14`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.15`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -169,11 +169,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.14 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.15 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.14 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.15 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -181,7 +181,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.14 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.15 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->

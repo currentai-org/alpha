@@ -21,6 +21,7 @@
 #   ALPHA_PICK      your own choice for some pieces, as piece=choice,...: e.g. safety=shieldstral,search=off
 #   ALPHA_API_KEY   the chat provider's key; ALPHA_BASE_URL for own-model-server; ALPHA_MODELS the allowlist
 #                   and ALPHA_MODELS_TOOLS=yes|no, whether those models call tools (yes when unset)
+#   ALPHA_TASK_MODEL the model for side calls (titles, whether to search); the first Mistral Small listed when unset
 #   ALPHA_DATABASE_URL, ALPHA_S3_ENDPOINT, ALPHA_S3_BUCKET, ALPHA_S3_REGION, ALPHA_S3_ACCESS_KEY,
 #   ALPHA_S3_SECRET_KEY, ALPHA_HF_TOKEN  the details of the accounts it uses
 # The older ALPHA_PROVIDER=mistral|publicai|other still works: it stands for that one account, and
@@ -318,6 +319,14 @@ case "$(choice chat)" in
 	local) base_url=http://llama:8080/v1 models=qwen2.5-1.5b-instruct ;;
 esac
 case "$base_url" in http://* | https://*) ;; *) say "the base URL must start with http:// or https://"; exit 2 ;; esac
+# Side calls (a title, whether to search, a query's spelling) run on TASK_MODEL with a few dozen tokens. A
+# reasoning model such as Mistral Large 4 can spend them all thinking and return nothing, so they go to the
+# first Mistral Small the list names. ALPHA_TASK_MODEL picks another; with none, they run on the first model.
+task=${ALPHA_TASK_MODEL:-}
+if [ -z "$task" ] && [ "$models" != "*" ]; then
+	IFS=, read -ra listed <<< "$models"
+	for m in "${listed[@]}"; do case "$m" in *mistral-small*) task=$m; break ;; esac; done
+fi
 if [ "$(choice chat)" = local ]; then
 	key="" profiles+=(local)
 	add "LOCAL_MODEL_ALIAS=qwen2.5-1.5b-instruct"
@@ -412,6 +421,7 @@ umask 077
 	echo "OPENAI_BASE_URL=$base_url"
 	echo "OPENAI_API_KEY=$key"
 	echo "MODEL_ALLOWLIST=$models"
+	[ -z "$task" ] || echo "TASK_MODEL=$task"
 	echo "COMPOSE_PROFILES=$(IFS=,; echo "${profiles[*]:-}")"
 	[ "${#lines[@]}" = 0 ] || printf '%s\n' "${lines[@]}"
 } >.env
@@ -430,7 +440,7 @@ if [ "${tools:-no}" = yes ]; then
 			sep=,; [ "$i" -lt $((${#ids[@]} - 1)) ] || sep=
 			printf '\t\t{ "model_name": "%s", "litellm_params": { "model": "%s", "provider": "own" }, "model_info": { "supports_function_calling": true } }%s\n' "${ids[$i]}" "${ids[$i]}" "$sep"
 		done
-		printf '\t],\n\t"roles": { "default_chat": "%s", "task": "%s", "picker": [' "${ids[0]}" "${ids[0]}"
+		printf '\t],\n\t"roles": { "default_chat": "%s", "task": "%s", "picker": [' "${ids[0]}" "${task:-${ids[0]}}"
 		for i in "${!ids[@]}"; do printf '%s"%s"' "$([ "$i" = 0 ] || echo ', ')" "${ids[$i]}"; done
 		printf '] }\n}\n'
 	} >config/models.json
@@ -440,6 +450,9 @@ fi
 
 say ""
 say "Wrote deploy/.env. Next: docker compose up -d --wait"
+if [ -z "$task" ] && [ "$(choice chat)" != local ]; then
+	say "Side calls (titles, whether to search) run on the chat model, since no Mistral Small is listed. If it reasons before answering, set TASK_MODEL in .env to a fast model MODEL_ALLOWLIST names."
+fi
 [ "${tools:-no}" != yes ] || say "Wrote deploy/config/models.json too, marking ${models//,/, } tool-capable, so each gets the tool loop."
 case "$(choice uploads)" in
 	off) say "Uploads are off (MULTIMODAL_ENABLED=false). To turn them on, decide how pictures are checked: features.json, \"uploads\"." ;;
