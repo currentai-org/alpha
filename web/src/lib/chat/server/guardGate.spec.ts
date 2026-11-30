@@ -25,6 +25,7 @@ import {
 	guardOperationDeadlineMs,
 	inputJudgesFor,
 	S1_SAFETY_JUDGE_FLAG,
+	selfHostScreenTooSlow,
 	type GuardScreenDeps,
 } from "./guardGate";
 import { makeShieldstralJudge, SHIELDSTRAL_MODEL } from "./detectors/shieldstral";
@@ -1409,4 +1410,45 @@ describe("guardGate — an am/yo/ha/sw turn is judged by S1 or Shieldstral and b
 			expect(urls.filter((u) => !u.startsWith(S1))).toEqual([]);
 		}
 	);
+});
+
+describe("a self-host Shieldstral screen on fewer than 4 CPUs says at boot that turns go partly unscreened", () => {
+	beforeEach(() => {
+		vi.stubEnv("ALPHA_EDITION", "selfhost");
+		vi.stubEnv("GUARD_SHADOW_URL", "http://shieldstral:8080");
+	});
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		forcedFlags.delete(S1_SAFETY_JUDGE_FLAG);
+	});
+
+	it("warns once on 2 CPUs, naming the CPU count and the fix", () => {
+		const log = spyLogger();
+		expect(selfHostScreenTooSlow(2, log)).toBe(true);
+		expect(log.warn).toHaveBeenCalledTimes(1);
+		const [fields, line] = log.warn.mock.calls[0];
+		expect(fields).toMatchObject({ gateSource: "guard", cpus: 2 });
+		expect(line).toContain("SELF-HOST, SCREEN TOO SLOW");
+		expect(line).toContain("on 2 CPUs and needs 4");
+		expect(line).toContain("GUARD_SHADOW_URL");
+	});
+
+	it("stays quiet on 4 CPUs", () => {
+		const log = spyLogger();
+		expect(selfHostScreenTooSlow(4, log)).toBe(false);
+		expect(log.warn).not.toHaveBeenCalled();
+	});
+
+	it("stays quiet on a hosted edition, with no Shieldstral, or when S1 screens text", () => {
+		const log = spyLogger();
+		vi.stubEnv("ALPHA_EDITION", "hosted");
+		expect(selfHostScreenTooSlow(2, log)).toBe(false);
+		vi.stubEnv("ALPHA_EDITION", "selfhost");
+		vi.stubEnv("GUARD_SHADOW_URL", "");
+		expect(selfHostScreenTooSlow(2, log)).toBe(false);
+		vi.stubEnv("GUARD_SHADOW_URL", "http://shieldstral:8080");
+		forcedFlags.set(S1_SAFETY_JUDGE_FLAG, true);
+		expect(selfHostScreenTooSlow(2, log)).toBe(false);
+		expect(log.warn).not.toHaveBeenCalled();
+	});
 });

@@ -39,6 +39,7 @@
 // curated rules.json KEYS (the same chat-block-* namespace Coop actions use), resolved to reviewed copy
 // by ruleLabel.ts. Query text and scores appear only in server-side logs.
 
+import { availableParallelism } from "node:os";
 import { isTestDeployment } from "$lib/chat/server/deployEnv";
 import { MAX_INPUT_SCREEN_MS } from "$lib/chat/utils/deadlineLadder";
 import { withAskerContext } from "$lib/chat/server/guardPolicyCore.mjs";
@@ -193,10 +194,31 @@ export function selfHostWithoutScreen(log: Pick<MinimalLogger, "warn"> = default
 	return true;
 }
 
-/** Called once from server init beside logCoopPostureAtBoot, so a self-host with no classifier says so
- *  in the boot log, before the first turn. */
+/** Fewer CPUs than this and Shieldstral on CPU misses its deadline on most turns (deploy/features.json,
+ *  "safety", measured by tier1-safety). */
+export const SHIELDSTRAL_MIN_CPUS = 4;
+
+/** A self-host edition whose text screen is Shieldstral on a machine with fewer than
+ *  SHIELDSTRAL_MIN_CPUS. The screen is configured, so SELF-HOST, NO SCREEN never fires, but most of its
+ *  content queries come back unknown and open: say so at warn level, once, from boot. `cpus` is the
+ *  CPUs this container may use, which on one Docker host are the ones the safety profile shares. */
+export function selfHostScreenTooSlow(
+	cpus: number = availableParallelism(),
+	log: Pick<MinimalLogger, "warn"> = defaultLogger
+): boolean {
+	if (!isSelfHostEdition() || flagEnabledOr(S1_SAFETY_JUDGE_FLAG, () => false) || !shieldstralConfigured()) return false;
+	if (cpus >= SHIELDSTRAL_MIN_CPUS) return false;
+	log.warn(
+		{ gateSource: "guard", cpus },
+		`[guard] SELF-HOST, SCREEN TOO SLOW: Shieldstral screens chat text on ${cpus} CPUs and needs ${SHIELDSTRAL_MIN_CPUS} — most turns miss its deadline, and a content check that misses it lets the turn through unscreened (child-safety checks still close). Run it with ${SHIELDSTRAL_MIN_CPUS} CPUs or on a GPU you run (GUARD_SHADOW_URL, deploy/README.md).`
+	);
+	return true;
+}
+
+/** Called once from server init beside logCoopPostureAtBoot, so a self-host with no classifier, or with
+ *  one too slow for this machine, says so in the boot log, before the first turn. */
 export function logGuardPostureAtBoot(): void {
-	selfHostWithoutScreen();
+	if (!selfHostWithoutScreen()) selfHostScreenTooSlow();
 }
 
 let s1Judge: S1UnitJudge | undefined;

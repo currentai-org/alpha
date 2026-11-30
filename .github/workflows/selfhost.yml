@@ -807,6 +807,26 @@ jobs:
           grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
           grep -F 'No safety screen: turns go unscreened' "$log"
 
+      # Shieldstral misses its deadline below 4 CPUs, so choosing it here must say once, and in the config,
+      # that turns go unscreened. A copy of deploy/ keeps the walk's own .env.
+      - name: Shieldstral chosen on 2 CPUs is written and said to be unscreened
+        env:
+          ALPHA_PRESET: box-provider
+          ALPHA_KEYS: own-model-server
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_PICK: safety=shieldstral
+        run: |
+          cp -r deploy "$RUNNER_TEMP/forced" && rm -f "$RUNNER_TEMP/forced/.env"
+          .github/in-box.sh "$RUNNER_TEMP/forced/setup.sh" </dev/null > "$RUNNER_TEMP/forced.log" 2>&1
+          cat "$RUNNER_TEMP/forced.log"
+          env="$RUNNER_TEMP/forced/.env"
+          grep -E '^This machine: 2 CPUs' "$RUNNER_TEMP/forced.log"
+          grep -q '^COMPOSE_PROFILES=.*safety' "$env"
+          grep -qx '# Safety screen: unscreened on 2 CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened.' "$env"
+          n=$(grep -c '^Warning: the safety screen is unscreened on 2 CPUs' "$RUNNER_TEMP/forced.log")
+          [ "$n" = 1 ] || { echo "::error::the unscreened warning printed $n times, not once"; exit 1; }
+
       - name: Memory the reader's stack used
         if: always()
         run: |
