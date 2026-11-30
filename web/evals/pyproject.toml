@@ -12,3 +12,11 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.ruff.lint]
+# The checks these probes were written against: unused or undefined names, dead statements and silent
+# excepts. Not a style pass.
+select = ["F401", "F811", "F821", "F841", "B018", "S110", "S112", "E9"]

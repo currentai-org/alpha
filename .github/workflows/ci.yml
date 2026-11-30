@@ -157,6 +157,31 @@ jobs:
           AGENT_TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/agent_tasks_test
         run: make test
 
+  # The Inspect probes under web/evals: lint, and the provider's offline tests against a fake conversation API.
+  # No network and no secret; the probes themselves run live from their own workflows.
+  evals:
+    name: evals tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web/evals
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+      - name: Install
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run --frozen ruff check inspect_tasks
+      - name: Test
+        run: uv run --frozen pytest -q -p no:cacheprovider inspect_tasks
+
   # The workflows themselves: actionlint for syntax, expressions and embedded shell, zizmor for the
   # security mistakes (template injection, over-broad permissions, unpinned actions, credential leaks).
   workflows:
