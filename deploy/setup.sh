@@ -262,6 +262,14 @@ for f in chat db files; do
 	[ "$(choice $f)" != off ] || { say "Nothing setup.sh can write fits the $f piece with these answers. Nothing written."; exit 2; }
 done
 
+# The safety screen, as the config and the last lines will say it. Shieldstral chosen on fewer than 4 CPUs
+# misses its 10 s deadline, and a turn whose screen misses it goes on unscreened (features.json, "safety").
+case "$(choice safety)" in
+	off) screen="unscreened, none chosen" ;;
+	shieldstral) if [ "$cpus" -lt 4 ]; then screen="unscreened on $cpus CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened"; else screen="Shieldstral on this machine"; fi ;;
+	*) screen="$(choice safety)" ;;
+esac
+
 # --- Write .env -------------------------------------------------------------------------------------
 profiles=() lines=()
 add() { lines+=("$@"); }
@@ -338,6 +346,7 @@ umask 077
 {
 	echo "# Written by setup.sh on $(date -u +%Y-%m-%d) (leave=$leave, accounts=${keys:-none}, pay=$pay, uploads=$(choice uploads))."
 	echo "# features.json says what each piece costs; README.md says what each line does."
+	echo "# Safety screen: $screen."
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	echo "CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)"
 	echo "FILES_ACCESS_KEY=$files_access"
@@ -357,5 +366,11 @@ case "$(choice uploads)" in
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac
-[ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."
+case "$screen" in
+	"unscreened, none chosen") say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN." ;;
+	unscreened*)
+		say "Warning: the safety screen is $screen."
+		say "  To screen every turn, run it on a server with 4 CPUs or a GPU you run and set GUARD_SHADOW_URL (deploy/README.md)."
+		;;
+esac
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."
