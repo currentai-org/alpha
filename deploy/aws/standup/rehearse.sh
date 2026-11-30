@@ -28,6 +28,7 @@
 #   AGENT_HOST_NONPROD, GATEWAY_HOST_NONPROD, AGENT_HOST_PROD, GATEWAY_HOST_PROD   step 3's names.
 #   DNS_HOOK                               an executable called as `$DNS_HOOK add|remove <name> CNAME <value>`.
 #   LOG_DIR                                where the run folder goes; outside this checkout.
+#   REHEARSAL_PLUGIN_CACHE                 a provider cache shared across runs; default one per run, deleted with it.
 #   REGION                                 default eu-central-1.
 #   SKIP_STEPS                             any of: 5 6 7 deploy contract drift (space or comma separated).
 #   MIN_AVAILABLE_MB                       E2B host MemAvailable floor after boot, default 2048.
@@ -177,7 +178,10 @@ preflight() {
 	else
 		RUN=$logdir/$(date -u +%Y%m%dT%H%M%SZ)
 	fi
-	mkdir -p "$RUN/steps" "$RUN/tmp/plans" "$RUN/plugin-cache" "$RUN/tfdata"
+	# Provider binaries go in one cache per run unless REHEARSAL_PLUGIN_CACHE names a shared one, which a run never
+	# deletes. The lock files' checksums decide what is used either way, so sharing changes nothing that gets applied.
+	PLUGIN_CACHE=${REHEARSAL_PLUGIN_CACHE:-$RUN/plugin-cache}
+	mkdir -p "$RUN/steps" "$RUN/tmp/plans" "$PLUGIN_CACHE" "$RUN/tfdata"
 	chmod 700 "$RUN" "$RUN/tmp"
 	exec > >(tee -a "$RUN/run.log") 2>&1
 	# Each provider listens on a Unix socket in its temporary directory, and Linux caps a socket path at 107 bytes. A run
@@ -185,7 +189,7 @@ preflight() {
 	# plugin message"), so the sockets get a short directory of their own.
 	PLUGIN_SOCKETS=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/rehearse.XXXXXX")
 	[ "${#PLUGIN_SOCKETS}" -le 80 ] || refuse "no short directory for the providers' sockets: $PLUGIN_SOCKETS is ${#PLUGIN_SOCKETS} bytes"
-	export TMPDIR=$RUN/tmp TF_PLUGIN_CACHE_DIR=$RUN/plugin-cache TF=tofu TF_IN_AUTOMATION=1 PLUGIN_UNIX_SOCKET_DIR=$PLUGIN_SOCKETS
+	export TMPDIR=$RUN/tmp TF_PLUGIN_CACHE_DIR=$PLUGIN_CACHE TF=tofu TF_IN_AUTOMATION=1 PLUGIN_UNIX_SOCKET_DIR=$PLUGIN_SOCKETS
 	SUMMARY=$RUN/summary.tsv
 	PYHELP=$TMPDIR/rehearse.py
 	write_pyhelper
