@@ -441,7 +441,7 @@ async function* serverRound(calls: StreamedToolCall[]): AsyncGenerator<Output, v
 const FORCED_ROUND_HOLD_MS = 4_000;
 const FORCED_ROUND_HOLD_CHARS = 1_500;
 
-type ToolRoundRetry = {
+export type ToolRoundRetry = {
 	deadlineAt?: number;
 	/** When the loop stops offering tools: the next round is the closing one. Omitted: no
 	 *  time limit, only `maxRounds`. */
@@ -468,7 +468,7 @@ const CLOSING_ROUND_MESSAGE =
 	"Tool use is finished for this turn. Answer the question now from the tool results above, in prose, in the language the question was asked in. Do not call or mention a tool. If the results do not cover something, say so.";
 
 /** The messages to send for a round: a round that may not call a tool ends on the closing message. */
-function closingRound(messages: ChatMessage[], choice: ToolChoice): ChatMessage[] {
+export function closingRound(messages: ChatMessage[], choice: ToolChoice): ChatMessage[] {
 	return choice === "none" ? [...messages, { role: "user", content: CLOSING_ROUND_MESSAGE }] : messages;
 }
 
@@ -484,7 +484,7 @@ export const TOOL_ROUND_HEDGE_AFTER_MS = 12_000;
 export const TOOL_LOOP_ANSWER_BY_MS = 90_000;
 
 // Per-instance, as failover.ts keeps its own: a broad outage stops tool-round hedges without touching round one's.
-const roundHedgeThrottle = createHedgeThrottle();
+export const roundHedgeThrottle = createHedgeThrottle();
 
 /**
  * Sends one round's request; with `hedgeAfterMs` set and no headers by then, sends a second alongside
@@ -492,7 +492,7 @@ const roundHedgeThrottle = createHedgeThrottle();
  * attemptLane does the same for round one). A rejection while the other is still in flight
  * is waited out; when both fail, the last error goes to withRetry, which decides as before.
  */
-async function sendRound<T extends AsyncGenerator<Output, void, void>>(
+export async function sendRound<T extends AsyncGenerator<Output, void, void>>(
 	send: (signal?: AbortSignal) => Promise<T>,
 	opts: { hedgeAfterMs: number | null; turnSignal?: AbortSignal; throttle: HedgeThrottle; onHedge: () => void }
 ): Promise<T> {

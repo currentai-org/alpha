@@ -67,6 +67,7 @@ import {
 	wireToolChoice,
 	type ToolChoice,
 } from "./calculateTool";
+import { runTurnLoop } from "$lib/chat/server/loop/runTurnLoop";
 import type { InlineToolParameters } from "./inlineToolReference";
 import { HEDGE_TOOL_ROUNDS_FLAG } from "../failover";
 import { upstreamFetch } from "../../upstreamFetch";
@@ -1065,7 +1066,8 @@ export async function endpointOai(
 						return at;
 					};
 					const loopStartedAt = Date.now();
-					return withToolLoop({
+					// The Pi port runs beside the old loop until the conformance suite passes on it; then the old one goes.
+					return (process.env.ALPHA_TURN_LOOP === "pi" ? runTurnLoop : withToolLoop)({
 						// A backup lane continues the loop the lane before it could not finish.
 						messages: toolTranscript?.messages ?? messagesOpenAI,
 						resumeRound: toolTranscript?.round,

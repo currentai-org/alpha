@@ -1,0 +1,268 @@
+// One answer's tool loop, run by Pi's agent loop: the drop-in for withToolLoop (calculateTool.ts), with
+// the same inputs and the same output stream, so endpointOai swaps one call for the other.
+//
+// Pi owns the turn: it reads each request's stream (piStreamFn), validates and runs the calls (kitTools),
+// and sends the next request with their results. This file decides what each request is (forced, auto,
+// or the closing round, past the round cap or the answer deadline), sends later rounds with today's
+// retry and hedge on the same lane, and turns Pi's events back into the chunks the endpoint streams.
+//
+// Not ported yet, and covered by withToolLoop until the conformance suite passes here: the forced
+// round's held text, the second try of a forced round that fails unforced, and the round after the cap
+// that runs its calls once more when nothing has been written.
+
+import { agentLoop, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import type OpenAI from "openai";
+import { logger } from "$lib/chat/server/logger";
+import {
+	closingRound,
+	MAX_CALCULATE_ROUNDS,
+	roundHedgeThrottle,
+	sendRound,
+	ToolRoundHandoff,
+	type ToolChoice,
+	type ToolRoundRetry,
+} from "$lib/chat/server/endpoints/openai/calculateTool";
+import { isRateLimited, TOOL_ROUND_RETRY, withRetry } from "$lib/chat/server/endpoints/retryPolicy";
+import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
+import { argumentText, kitBeforeToolCall, kitTools } from "./kitTools";
+import { chunksToPiStream } from "./piStreamFn";
+
+type Output = TextGenerationStreamOutputSimplified;
+type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+type Attempt = (messages: ChatMessage[], toolChoice: ToolChoice, signal?: AbortSignal) => Promise<AsyncGenerator<Output, void, void>>;
+
+export interface TurnLoopInput {
+	/** The request's messages as the endpoint built them: system prompt, history, this question. */
+	messages: ChatMessage[];
+	/** Sends one request with the tools offered and returns its chunk stream. `signal`, when given, is
+	 *  this request's own, so a hedged round cuts the loser without cutting the turn. */
+	attempt: Attempt;
+	kit: NativeToolKit;
+	maxRounds?: number;
+	now?: () => number;
+	retry?: ToolRoundRetry;
+}
+
+const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
+const ROUND_BREAK = "\n\n";
+const THINK = /<think>[\s\S]*?<\/think>/g;
+const frame = (fields: Partial<Output>): Output => ({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, ...fields });
+
+/** The rounds Pi added after the opening prompt, as the OpenAI messages a later request carries. */
+export function roundsAsChat(messages: readonly AgentMessage[]): ChatMessage[] {
+	return messages.flatMap((m): ChatMessage[] => {
+		const msg = m as { role: string };
+		if (msg.role === "assistant") {
+			const a = m as AssistantMessage;
+			const text = a.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("").replace(THINK, "");
+			const calls = a.content.filter((c): c is ToolCall => c.type === "toolCall");
+			if (!calls.length) return [{ role: "assistant", content: text }];
+			return [
+				{
+					role: "assistant",
+					content: text,
+					tool_calls: calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: argumentText(c.arguments) } })),
+				},
+			];
+		}
+		if (msg.role === "toolResult") {
+			const r = m as { toolCallId: string; content: { type: string; text?: string }[] };
+			return [{ role: "tool", tool_call_id: r.toolCallId, content: r.content.map((c) => c.text ?? "").join("") }];
+		}
+		return [];
+	});
+}
+
+/** A round the server made for the model: it calls these tools and writes nothing. */
+async function* serverRound(calls: StreamedToolCall[]): AsyncGenerator<Output, void, void> {
+	yield frame({ toolCalls: calls });
+}
+
+/** A queue the event pump writes and the output generator reads. */
+function channel<T>() {
+	const items: T[] = [];
+	let wake: (() => void) | undefined;
+	return {
+		push(item: T) {
+			items.push(item);
+			wake?.();
+		},
+		async *drain(): AsyncGenerator<T, void, void> {
+			for (;;) {
+				while (items.length) yield items.shift() as T;
+				await new Promise<void>((r) => (wake = r));
+				wake = undefined;
+			}
+		},
+	};
+}
+
+type Item = { out: Output } | { end: true } | { error: unknown };
+
+export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<Output, void, void>> {
+	const { messages, attempt, kit } = input;
+	const maxRounds = input.maxRounds ?? MAX_CALCULATE_ROUNDS;
+	const now = input.now ?? Date.now;
+	const retry = input.retry ?? {};
+	const firstChoice: ToolChoice =
+		maxRounds <= 0 ? "none" : kit.firstRoundTool ? { type: "function", function: { name: kit.firstRoundTool } } : "auto";
+	// The first request goes out before this returns, so a lane that fails to connect throws here, where
+	// withFailover sees it, exactly as it does on a turn with no tools.
+	const serverRan = Boolean(kit.firstRoundCalls?.length) && firstChoice === "auto";
+	const first = serverRan ? serverRound(kit.firstRoundCalls ?? []) : await attempt(closingRound(messages, firstChoice), firstChoice);
+
+	const queue = channel<Item>();
+	const emit = (out: Output) => queue.push({ out });
+	let requests = 0;
+	// Whether the request being read was the closing round: past the cap or past `retry.answerBy`.
+	let closing = firstChoice === "none";
+	let failure: unknown;
+	let lastDetails: Output["details"] = null;
+	// Text from rounds that ended in a tool call: it already reached the reader, so the final
+	// generated_text carries it too.
+	let before = "";
+	let roundText = "";
+	let joinPending = false;
+
+	const streamFn = (_model: unknown, context: { messages: AgentMessage[] }) => {
+		const n = requests++;
+		let source: () => Promise<AsyncIterable<Output>>;
+		if (n === 0) source = async () => first;
+		else {
+			const chat = [...messages, ...roundsAsChat(context.messages.slice(1))];
+			const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
+			const round = n;
+			const choice: ToolChoice = round < maxRounds && !outOfTime ? "auto" : "none";
+			closing = choice === "none";
+			if (outOfTime && round < maxRounds) logger.info({ leg: `${kit.label}-tool`, round, ...retry.log }, `[${kit.label}] tool loop out of time; asking for the answer now`);
+			source = () =>
+				withRetry(
+					() =>
+						sendRound((signal) => attempt(closingRound(chat, choice), choice, signal), {
+							hedgeAfterMs: retry.hedgeAfterMs ?? null,
+							turnSignal: retry.signal,
+							throttle: retry.throttle ?? roundHedgeThrottle,
+							onHedge: () => logger.info({ leg: `${kit.label}-tool`, round, ...retry.log }, `[${kit.label}] round request has no headers yet; sending a second alongside it on the same lane`),
+						}),
+					{ policy: retry.policy ?? TOOL_ROUND_RETRY, deadlineAt: retry.deadlineAt, signal: retry.signal, now, sleep: retry.sleep, random: retry.random }
+				).catch((error: unknown) => {
+					// Still over the cap with no answer text on screen: the next lane can pick the transcript up.
+					failure = isRateLimited(error) && before.trim() === "" ? new ToolRoundHandoff(error, chat, n) : error;
+					throw error;
+				});
+		}
+		const tapped = async (): Promise<AsyncIterable<Output>> => {
+			const stream = await source();
+			return (async function* () {
+				try {
+					for await (const chunk of stream) {
+						if (chunk.details) lastDetails = chunk.details;
+						yield chunk;
+					}
+				} catch (error) {
+					failure ??= error;
+					throw error;
+				}
+			})();
+		};
+		return chunksToPiStream(tapped, ORIGIN as never, (side) => emit(frame(side)), retry.signal);
+	};
+
+	const confirm = kitBeforeToolCall(kit, (f) => emit(frame(f)));
+	let roundStarted = 0;
+	let results: NativeToolResult[] = [];
+	const pump = async () => {
+		const events = agentLoop(
+			[{ role: "user", content: "", timestamp: now() } as AgentMessage],
+			{ messages: [], tools: kitTools(kit) },
+			{
+				model: { id: ORIGIN.model, api: ORIGIN.api, provider: ORIGIN.provider } as never,
+				convertToLlm: (m) => m as never,
+				toolExecution: kit.sequential ? "sequential" : "parallel",
+				// Asked to answer without tools and called one anyway: end the turn on what streamed rather than
+				// loop, since a further request is latency the reader pays for nothing.
+				beforeToolCall: async (ctx) => {
+					if (closing) return { block: true, terminate: true, reason: "Tool use is finished for this turn." };
+					return confirm?.(ctx);
+				},
+			},
+			retry.signal,
+			streamFn as never
+		);
+		let toolsDone: (() => void) | undefined;
+		for await (const ev of events) {
+			if (ev.type === "message_start" && (ev.message as { role: string }).role === "assistant") {
+				const shown = before.replace(THINK, "");
+				joinPending = shown !== "" && !/\s$/.test(shown);
+				roundText = "";
+			} else if (ev.type === "message_update" && ev.assistantMessageEvent.type === "text_delta") {
+				const delta = ev.assistantMessageEvent.delta;
+				if (joinPending && !/^\s/.test(delta)) {
+					before += ROUND_BREAK;
+					emit(frame({ token: { id: -1, text: ROUND_BREAK, logprob: 0, special: false } }));
+				}
+				joinPending = false;
+				roundText += delta;
+				emit({ token: { id: 0, text: delta, logprob: 0, special: false }, generated_text: null, details: null });
+			} else if (ev.type === "message_end" && (ev.message as { role: string }).role === "assistant") {
+				const calls = (ev.message as AssistantMessage).content.filter((c): c is ToolCall => c.type === "toolCall");
+				if (!calls.length || closing) continue;
+				before += roundText;
+				roundText = "";
+				roundStarted = now();
+				results = [];
+				const streamed = calls.map((c) => ({ id: c.id, name: c.name, arguments: argumentText(c.arguments) }));
+				const toolRetrieval = kit.retrievalOf?.(streamed);
+				if (toolRetrieval) emit(frame({ toolRetrieval }));
+				// What a call shows while it runs (a sandbox waiting for a slot) reaches the live line now.
+				if (kit.frames) {
+					const frames = kit.frames;
+					const done = new Promise<void>((r) => (toolsDone = r));
+					void (async () => {
+						for (;;) {
+							const which = await Promise.race([frames.next().then(() => "frame" as const), done.then(() => "done" as const)]);
+							for (const f of frames.take()) emit(frame(f));
+							if (which === "done") return;
+						}
+					})();
+				}
+			} else if (ev.type === "tool_execution_end") {
+				const r = (ev.result as { details?: NativeToolResult }).details;
+				if (r) results.push(r);
+			} else if (ev.type === "turn_end" && ev.toolResults.length && results.length) {
+				toolsDone?.();
+				toolsDone = undefined;
+				const mcpCalls = results.flatMap((r) => (r.mcpCall ? [r.mcpCall] : []));
+				if (mcpCalls.length) emit(frame({ mcpCalls }));
+				const calculations = results.flatMap((r) => (r.calculation ? [r.calculation] : []));
+				if (calculations.length) emit(frame({ calculations }));
+				const webSearch = results.findLast((r) => r.webSearch)?.webSearch;
+				const rag = results.findLast((r) => r.rag)?.rag;
+				const searchFailed = webSearch ? undefined : results.find((r) => r.searchFailed)?.searchFailed;
+				const searchEmpty = webSearch || searchFailed ? undefined : results.some((r) => r.searchEmpty) || undefined;
+				if (webSearch || rag || searchFailed || searchEmpty)
+					emit(frame({ toolSources: { ...(webSearch ? { webSearch } : {}), ...(rag ? { rag } : {}), ...(searchFailed ? { searchFailed } : {}), ...(searchEmpty ? { searchEmpty } : {}) } }));
+				const ms = now() - roundStarted;
+				emit(frame({ calculateToolMs: ms, toolRunMs: ms }));
+			}
+		}
+		const messagesOut = await events.result();
+		const last = messagesOut.findLast((m) => (m as { role: string }).role === "assistant") as AssistantMessage | undefined;
+		if (last && (last.stopReason === "error" || last.stopReason === "aborted")) {
+			queue.push({ error: failure ?? new Error(last.errorMessage ?? "the model request failed") });
+			return;
+		}
+		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + roundText, details: lastDetails });
+		queue.push({ end: true });
+	};
+	void pump().catch((error: unknown) => queue.push({ error }));
+
+	return (async function* () {
+		for await (const item of queue.drain()) {
+			if ("out" in item) yield item.out;
+			else if ("end" in item) return;
+			else throw item.error;
+		}
+	})();
+}
