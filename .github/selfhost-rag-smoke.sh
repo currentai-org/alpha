@@ -65,6 +65,9 @@ ask() {
 	curl -sN --max-time "${SMOKE_TURN_TIMEOUT:-300}" -c "$jar" -b "$jar" -H "origin: $BASE" \
 		-F "data=$data" "$BASE/conversation/$cid" > "$tmp/turn" || fail "turn request failed (curl exit $?)"
 	after=$(web_logs | grep -c 'relevance gate applied' || true)
+	# Pass or fail, the plan this turn ran under and the retrieval it did, for comparing the two.
+	web_logs | grep '\[generation\] timing\|\[retrieval\] timing\|\[rag\]' | tail -n 4 |
+		jq -cR 'fromjson? // . | if type == "object" then {message, retrieval, totalRetrievalMs, searched, retrieved, kept} | with_entries(select(.value != null)) else . end' >&2 || true
 	[ "$after" -gt "$before" ] || {
 		web_logs | grep '\[rag\]\|\[rerank\]' | tail -n 20 >&2 || true
 		# What the turn itself said (the mock model's text, a refusal, a status), and the web log around it.
