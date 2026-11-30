@@ -43,6 +43,8 @@ const REPLACED_ENV = [
 export type OperatorModels = {
 	path: string;
 	config: InferenceConfig;
+	/** Models the file marks tool-capable (`model_info.supports_function_calling`). */
+	toolModels: string[];
 	/** The env values the file sets. An empty string clears a setting. */
 	env: Record<string, string>;
 	/** Env vars that held a value before the file replaced them, names only. */
@@ -144,7 +146,17 @@ function loadOperatorModels(
 		[ROLE_ENV.aggregator]: roles.aggregator ?? "",
 	};
 	const replaced = REPLACED_ENV.filter((k) => (env[k] ?? "").trim() && env[k] !== out[k]);
-	return { path, config, env: out, replaced };
+	const toolModels = config.model_list.filter((m) => m.model_info.supports_function_calling === true).map((m) => m.model_name);
+	return { path, config, env: out, replaced, toolModels };
+}
+
+// The loaded file's tool-capable models, for the catalog. An OpenAI-compatible server's `/models` says
+// nothing about tools, so on a self-host the operator's file is the only place that can.
+let operatorToolModels: ReadonlySet<string> = new Set();
+
+/** Whether the operator's models file marks `modelId` tool-capable. */
+export function operatorMarksTools(modelId: string): boolean {
+	return operatorToolModels.has(modelId);
 }
 
 /**
@@ -159,5 +171,6 @@ export function applyOperatorModels(
 	if (!path) return null;
 	const loaded = loadOperatorModels(path, env, read);
 	Object.assign(env, loaded.env);
+	operatorToolModels = new Set(loaded.toolModels);
 	return loaded;
 }

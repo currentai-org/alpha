@@ -12,7 +12,8 @@ import { catalogByGatewayId } from "$lib/chat/routing/catalog";
 import { isHfRouter } from "$lib/chat/server/endpoints/openai/providerPin";
 import { logger } from "$lib/chat/server/logger";
 import { HF_PROVIDER_PIN } from "$lib/chat/server/modelProfiles";
-import { declaresToolCalls } from "$lib/chat/server/harnessProfiles";
+import { declaresToolCalls, documentsNativeTools } from "$lib/chat/server/harnessProfiles";
+import { operatorMarksTools } from "$lib/chat/server/env/operatorModels";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "$lib/chat/server/models";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { configKey } from "$lib/chat/server/endpointKey";
@@ -149,10 +150,14 @@ export function toModelConfigs(
 			? catalogued.readsImages
 			: inputModalities.includes("image") || inputModalities.includes("vision");
 
-		// Tool support from any provider that lists it, or from the model's row: the LiteLLM gateway lists
-		// no providers, so without the row every gateway model reads as tool-less.
+		// Tool support from any provider that lists it, from the model's row, or from the operator's models
+		// file: the LiteLLM gateway and an OpenAI-compatible server list no providers, so without one of the
+		// others every model they serve reads as tool-less.
 		const supportsTools =
-			Boolean((m.providers ?? []).some((p) => p?.supports_tools === true)) || declaresToolCalls(m.id);
+			Boolean((m.providers ?? []).some((p) => p?.supports_tools === true)) ||
+			declaresToolCalls(m.id) ||
+			documentsNativeTools(m.id) ||
+			operatorMarksTools(m.id);
 		return {
 			id: m.id,
 			name: m.id,
