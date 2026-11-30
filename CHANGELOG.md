@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0-preview.13](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.12...v0.3.0-preview.13) (2026-11-30)
+
+One database migration, which web applies on start: a `memory_notes` table. No setting to change. A new `worker` service starts with the stack from the same image; `docker compose up -d` after the pull brings it up.
+
+### Features
+
+* **chat:** memory notes. Under Settings → Memory, also in the account menu, a signed-in person writes notes that each answer reads when they fit the message, in any language. A note under the answer names the notes it used. The account export carries them as `memory-notes.json`, and the Memory page reads that file back in. On by default on a self-host ([#163](https://github.com/currentai-org/alpha/pull/163))
+* **worker:** a background worker runs the daily cleanup of expired data and the minute probes from a job queue in the database, so they no longer depend on a hosting platform's cron. `selfhost/backup.sh` leaves the queue out, and the worker rebuilds it at start ([#164](https://github.com/currentai-org/alpha/pull/164))
+* **chat:** the answer's tool loop runs on Pi's agent loop (`@earendil-works/pi-agent-core`, pinned) ([#161](https://github.com/currentai-org/alpha/pull/161))
+
+### Bug Fixes
+
+* **mcp:** a connector's confirmation card shows the whole call and scrolls, so a long write still gets a card; a call too long to show is refused with a request to make it in smaller parts ([#157](https://github.com/currentai-org/alpha/pull/157), [#158](https://github.com/currentai-org/alpha/pull/158))
+
 ## [0.3.0-preview.12](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.11...v0.3.0-preview.12) (2026-11-30)
 
 No database migration and no setting to change. The agent image is now published as `ghcr.io/currentai-org/alpha-workspace`.
