@@ -827,16 +827,20 @@ step5() {
 	[ "$RC" = 0 ] || { show_tail; record 11 "$l" FAIL "storage-backup deploy.sh exit $RC"; }
 	run_logged "$l-backup-run-now" env "${e[@]}" bash "$BACKUP_ROOT/deploy.sh" --run-now
 	[ "$RC" = 0 ] || { show_tail; record 11 "$l" FAIL "deploy.sh --run-now exit $RC"; }
-	local manifest=None
+	local manifest=""
 	say "waiting up to ${BACKUP_RUN_TIMEOUT_MIN:-120} minutes for a manifest under snapshots/"
 	for _ in $(seq 1 "${BACKUP_RUN_TIMEOUT_MIN:-120}"); do
-		# shellcheck disable=SC2016 # JMESPath backticks
+		# Every key, across every page, then the first manifest. A JMESPath filter in --query runs once per
+		# page, so with more than one page of objects it prints "None" per page and never reads as empty.
 		manifest=$(aws --region "$REGION" s3api list-objects-v2 --bucket "$bucket" --prefix snapshots/ \
-			--query 'Contents[?ends_with(Key, `/MANIFEST.json`)] | [0].Key' --output text 2>/dev/null || echo None)
-		[ "$manifest" = None ] || break
+			--query 'Contents[].Key' --output text 2>/dev/null | tr '\t' '\n' | grep -m 1 '/MANIFEST\.json$' || true)
+		[ -z "$manifest" ] || break
 		sleep 60
 	done
-	[ "$manifest" != None ] || record 11 "$l" FAIL "no snapshots/*/MANIFEST.json in ${BACKUP_RUN_TIMEOUT_MIN:-120} minutes"
+	if [ -z "$manifest" ]; then
+		record 11 "$l" FAIL "no snapshots/*/MANIFEST.json in ${BACKUP_RUN_TIMEOUT_MIN:-120} minutes"
+		return 0
+	fi
 	record 11 "$l" PASS "a run landed $manifest"
 	: > "$TMPDIR/empty"
 	local out
