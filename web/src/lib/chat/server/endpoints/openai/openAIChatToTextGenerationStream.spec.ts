@@ -633,3 +633,68 @@ describe("openAIChatToTextGenerationStream — a tool call's name reaches dispat
 		warn.mockRestore();
 	});
 });
+
+// 7 hosted answers in 14 days ended inside an unclosed <think>, so the guest saw no answer. The
+// finish line names which channel opened it, since the two causes need different fixes.
+describe("the [generation] finish line names where a never-closed reasoning block came from", () => {
+	async function leftOpen(parts: Chunk[]) {
+		const info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
+		try {
+			await collect(stream(parts));
+			const finish = info.mock.calls.find((c) => c[1] === "[generation] finish");
+			return (finish?.[0] as { reasoningLeftOpen?: string }).reasoningLeftOpen;
+		} finally {
+			info.mockRestore();
+		}
+	}
+	const thinking = (text: string) => [{ type: "thinking", thinking: [{ type: "text", text }] }];
+
+	it("says thinking when the round ends while its thinking parts are still open", async () => {
+		expect(
+			await leftOpen([
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+				{ choices: [{ delta: { content: thinking("Plan it.") as any }, finish_reason: null }] },
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+				{ choices: [{ delta: { content: thinking(" The ferry leaves at 07:40.") as any }, finish_reason: "stop" }] },
+			])
+		).toBe("thinking");
+	});
+
+	it("says text when the model wrote an opening tag into its answer and never closed it", async () => {
+		expect(
+			await leftOpen([
+				{ choices: [{ delta: { content: "<think>Plan it." }, finish_reason: null }] },
+				{ choices: [{ delta: { content: " The ferry leaves at 07:40." }, finish_reason: "stop" }] },
+			])
+		).toBe("text");
+	});
+
+	it("flags reasoning that started again after its block closed", async () => {
+		const info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
+		try {
+			await collect(
+				stream([
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+					{ choices: [{ delta: { content: thinking("Plan it.") as any }, finish_reason: null }] },
+					{ choices: [{ delta: { content: "</think>" }, finish_reason: null }] },
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+					{ choices: [{ delta: { content: thinking("It leaves at 07:40.") as any }, finish_reason: "stop" }] },
+				])
+			);
+			const finish = info.mock.calls.find((c) => c[1] === "[generation] finish")?.[0] as Record<string, unknown>;
+			expect(finish.reasoningResumedAfterClose).toBe(true);
+			expect(finish.reasoningLeftOpen).toBe("thinking");
+		} finally {
+			info.mockRestore();
+		}
+	});
+
+	it("says nothing on a round whose reasoning closed", async () => {
+		expect(
+			await leftOpen([
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+				{ choices: [{ delta: { content: [...thinking("Plan it."), { type: "text", text: "07:40." }] as any }, finish_reason: "stop" }] },
+			])
+		).toBeUndefined();
+	});
+});

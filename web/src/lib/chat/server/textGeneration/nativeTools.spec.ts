@@ -255,6 +255,33 @@ describe("citation numbers are one namespace across every search in the turn", (
 		expect(toolMsgs[1].content).toMatch(/^CATALOG EVIDENCE for project X/);
 	});
 
+	// Large 4 on a self-host box: thinking, a close, thinking again with the answer in it, then a plain
+	// stop. The reader got a reasoning panel and "No answer was produced".
+	it("asks once more, with no tools, when the final round's answer ended up inside reasoning", async () => {
+		const e = engines();
+		const lost = sse([
+			{ delta: { role: "assistant", reasoning: "Plan the reply." } },
+			{ delta: { content: "</think>" } },
+			{ delta: { reasoning: "Draft: it leaves at 07:40 [1]." } },
+			{ delta: {}, finish: "stop" },
+		]);
+		const sent = stub([call("search_catalog", { query: "ferry" }, "c1"), lost, answer("It leaves at 07:40 [1].")]);
+		const outputs = await run(nativeToolKit({ locals: undefined, web: false, engines: e as never }));
+		expect(sent).toHaveLength(3);
+		expect(sent[2].tool_choice ?? "none").toBe("none");
+		const final = outputs.find((o) => o.generated_text)?.generated_text ?? "";
+		expect(final.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim()).toBe("It leaves at 07:40 [1].");
+		expect(final.split("<think>").length).toBe(final.split("</think>").length);
+	});
+
+	it("does not ask again when the final round wrote a visible answer after its reasoning", async () => {
+		const e = engines();
+		const fine = sse([{ delta: { role: "assistant", reasoning: "Plan." } }, { delta: { content: "It leaves at 07:40 [1]." } }, { delta: {}, finish: "stop" }]);
+		const sent = stub([call("search_catalog", { query: "ferry" }, "c1"), fine, answer("never sent")]);
+		await run(nativeToolKit({ locals: undefined, web: false, engines: e as never }));
+		expect(sent).toHaveLength(2);
+	});
+
 	it("numbers the second search after the first, sends each evidence back, and streams the sources", async () => {
 		const e = engines();
 		const sent = stub([

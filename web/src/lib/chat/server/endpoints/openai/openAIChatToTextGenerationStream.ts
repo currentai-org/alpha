@@ -49,6 +49,11 @@ export function withTruncationNotice(text: string, truncated: boolean | undefine
  * InlineToolReferenceStrip, which drops it with the arguments that follow.
  */
 let loggedListContent = false;
+/** How many times `tag` occurs in `text`. */
+function tagCount(text: string, tag: string): number {
+	return text.split(tag).length - 1;
+}
+
 function contentText(value: unknown): { text: string; thinking: string } {
 	if (typeof value === "string") return { text: value, thinking: "" };
 	if (!Array.isArray(value)) return { text: "", thinking: "" };
@@ -127,6 +132,9 @@ export async function* openAIChatToTextGenerationStream(
 	let nullNameToolArgs = "";
 	let metadataYielded = false;
 	let thinkOpen = false;
+	// Set when reasoning starts again after its block closed: Large 4 can put its answer there.
+	let thinkClosedOnce = false;
+	let reasoningResumedAfterClose = false;
 	// A GLM side call goes out without its reasoning. Decided from the body's own model id or the lane's
 	// served-model seed, whichever names GLM first; both are known by the first chunk. The visitor's
 	// answer keeps it, so it lands in the collapsed Working panel and never in the answer.
@@ -383,6 +391,7 @@ export async function* openAIChatToTextGenerationStream(
 			combined = thinkFilter.push(content) + (last ? thinkFilter.flush() : "");
 		} else if (reasoning && reasoning.length > 0) {
 			if (!thinkOpen) {
+				if (thinkClosedOnce) reasoningResumedAfterClose = true;
 				combined += "<think>" + reasoning;
 				thinkOpen = true;
 			} else {
@@ -397,9 +406,11 @@ export async function* openAIChatToTextGenerationStream(
 				// close once without duplicating the tag
 				combined += "</think>";
 				thinkOpen = false;
+				thinkClosedOnce = true;
 			} else if (thinkOpen) {
 				combined += "</think>" + answerText;
 				thinkOpen = false;
+				thinkClosedOnce = true;
 			} else {
 				combined += answerText;
 			}
@@ -467,6 +478,16 @@ export async function* openAIChatToTextGenerationStream(
 						(untaggedHold?.copiedChars ?? 0) +
 						(dropReasoning ? thinkFilter.stripped : 0),
 					truncated,
+					// A finished round whose reasoning never closed shows no answer (the client reads everything
+					// after an unclosed <think> as reasoning). Which channel opened it decides the fix: the
+					// provider's reasoning field or thinking parts ("thinking"), or a literal tag the model wrote
+					// into its answer text ("text"). Absent on a balanced round.
+					...(thinkOpen
+						? { reasoningLeftOpen: "thinking" }
+						: tagCount(generatedText, "<think>") > tagCount(generatedText, "</think>")
+							? { reasoningLeftOpen: "text" }
+							: {}),
+					...(reasoningResumedAfterClose ? { reasoningResumedAfterClose: true } : {}),
 					// Length only: the reasoning restates the prompt, so its text is not logged either.
 					...(dropReasoning ? { reasoningStripped: thinkFilter.stripped } : {}),
 					// Where the time went and who served it, so "why was this slow" is an Axiom query
