@@ -22,6 +22,7 @@ import { ready } from "../src/lib/chat/server/config";
 import { logger } from "../src/lib/chat/server/logger";
 import { SCHEDULED_JOBS, startSchedules, type ScheduledJob } from "../src/lib/chat/server/worker/schedules";
 import { startLongTasks } from "../src/lib/chat/server/worker/longTaskQueue";
+import { adoptAgentToken } from "./lib/agentToken.mjs";
 
 const STOP_TIMEOUT_MS = 20_000;
 const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE?.trim() || "/tmp/alpha-worker-heartbeat";
@@ -39,6 +40,8 @@ function heartbeat(): void {
 const env = process.env;
 if (!env.AWS_ACCESS_KEY_ID && env.FILES_ACCESS_KEY) env.AWS_ACCESS_KEY_ID = env.FILES_ACCESS_KEY;
 if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KEY = env.FILES_SECRET_KEY;
+// The agent profile's token, as web's start takes it: a long task's sandbox calls need it.
+await adoptAgentToken(env, (msg) => logger.info(`[worker] ${msg}`));
 
 const connectionString = env.DATABASE_URL?.trim();
 if (!connectionString) {
