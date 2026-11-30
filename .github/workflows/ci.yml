@@ -101,6 +101,45 @@ jobs:
         working-directory: web
         run: pnpm test:ci:fast
 
+  # The specs that need a database: the conversation API, the background-task queue and the guard
+  # conformance suite's background-worker path among them. vite.config.ts lists them (STATEFUL_SERVER_SPECS).
+  web-unit-stateful:
+    name: web unit tests (database)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: aipotluck_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/aipotluck_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Compile messages
+        working-directory: web
+        run: pnpm i18n:compile
+      - name: Migrate the test database
+        working-directory: web
+        run: pnpm db:migrate
+      - name: Unit tests (server, with a database)
+        working-directory: web
+        run: pnpm test:ci:stateful
+
   web-build:
     name: web build
     runs-on: ubuntu-latest
