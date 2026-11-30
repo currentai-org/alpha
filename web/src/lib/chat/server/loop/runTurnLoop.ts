@@ -53,6 +53,8 @@ export interface TurnLoopInput {
 const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
 const ROUND_BREAK = "\n\n";
 const THINK = /<think>[\s\S]*?<\/think>/g;
+// A think block, or an unclosed one running to the end of the text.
+const OPEN_OR_CLOSED_THINK = /<think>[\s\S]*?(<\/think>|$)/g;
 const frame = (fields: Partial<Output>): Output => ({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, ...fields });
 
 /** The rounds Pi added after the opening prompt, as the OpenAI messages a later request carries. */
@@ -379,8 +381,40 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			queue.push({ error: failure ?? new Error(last.errorMessage ?? "the model request failed") });
 			return;
 		}
-		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + roundText + fallback, details: lastDetails });
+		const recovered = fallback ? "" : await answerLostInReasoning(messagesOut, last);
+		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + roundText + fallback + recovered, details: lastDetails });
 		queue.push({ end: true });
+	};
+
+	// Mistral Large 4 can resume its thinking stream after the block closed and end the round there, so
+	// the answer it wrote lands inside reasoning and the reader sees "No answer was produced". Where the
+	// reasoning ends and the answer starts can't be told from the text, so the final round is asked once
+	// more, with no tools; the lost text stays in the reasoning panel above the new answer.
+	const answerLostInReasoning = async (out: AgentMessage[], last: AssistantMessage | undefined): Promise<string> => {
+		const text = before + roundText;
+		if (!last || !text.includes("<think>") || text.replace(OPEN_OR_CLOSED_THINK, "").trim() !== "") return "";
+		const unclosed = text.lastIndexOf("<think>") > text.lastIndexOf("</think>");
+		const rounds = out.slice(1, out.lastIndexOf(last));
+		const started = now();
+		let written = unclosed ? "</think>" : "";
+		if (unclosed) emit({ token: { id: 0, text: "</think>", logprob: 0, special: false }, generated_text: null, details: null });
+		try {
+			const stream = await attempt(closingRound([...messages, ...roundsAsChat(rounds)], "none"), "none", retry.signal);
+			for await (const chunk of stream) {
+				if (chunk.details) lastDetails = chunk.details;
+				if (chunk.token.special || !chunk.token.text) continue;
+				written += chunk.token.text;
+				emit({ token: { id: 0, text: chunk.token.text, logprob: 0, special: false }, generated_text: null, details: null });
+			}
+		} catch (error) {
+			logger.warn({ leg: `${kit.label}-tool`, status: statusOf(error), ...retry.log }, "[native] asking again for an answer lost in reasoning failed");
+		}
+		// A counter for how often this fires and whether the second ask produced an answer.
+		logger.warn(
+			{ leg: `${kit.label}-tool`, unclosed, answered: written.replace(OPEN_OR_CLOSED_THINK, "").trim() !== "", ms: now() - started, ...retry.log },
+			"[native] final round's answer was lost in reasoning; asked once more without tools"
+		);
+		return written;
 	};
 	void pump().catch((error: unknown) => queue.push({ error }));
 
