@@ -178,6 +178,24 @@ describe("classifyEntityMatch model pin", () => {
 		);
 	});
 
+	it("pins to the publisher-prefixed id a gateway registers the same model under", async () => {
+		pin.config.ENTITY_SCOPE_MODEL = "mistral-small-2603";
+		pin.models.push({ id: "mistralai/mistral-large-4" }, { id: "mistralai/mistral-small-2603" });
+		mockReply("yes");
+		await classifyEntityMatch("Is there a Sunday boat to Quillon in January?", hit, undefined);
+		expect(generateFromDefaultEndpoint).toHaveBeenCalledWith(
+			expect.objectContaining({ modelId: "mistralai/mistral-small-2603", disableThinking: true })
+		);
+	});
+
+	it("does not pin to a different model that merely shares the id's ending", async () => {
+		pin.config.ENTITY_SCOPE_MODEL = QWEN;
+		pin.models.push({ id: `other/${QWEN}` });
+		mockReply("yes");
+		await classifyEntityMatch("What is OpenAI working on right now?", hit, undefined);
+		expect(vi.mocked(generateFromDefaultEndpoint).mock.calls[0][0].modelId).toBeUndefined();
+	});
+
 	it("falls back to the default endpoint, with no thinking field and a logged error, when ENTITY_SCOPE_MODEL is set but unregistered", async () => {
 		// models.ts registers the lane only when base URL and key are both set, so an id alone must
 		// not route: generateFromDefaultEndpoint would silently swap in the task model anyway, and

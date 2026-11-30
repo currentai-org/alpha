@@ -82,6 +82,14 @@ function entityScopeModelId(): string | undefined {
 	if (id && models.some((m) => m.id === id)) {
 		return id;
 	}
+	// A gateway that prefixes its ids with the publisher ("mistralai/mistral-small-2603") registers
+	// the same model under that id. Unpinned, the guard runs on the chat model, which may reason
+	// through its 3-token budget; on a self-host with Large 4 it dropped an uploaded document's only
+	// hit on 3 of 5 questions.
+	const prefixed = id && !id.includes("/") ? models.find((m) => m.id.endsWith(`/${id}`)) : undefined;
+	if (prefixed) {
+		return prefixed.id;
+	}
 	if (!warnedUnpinned) {
 		warnedUnpinned = true;
 		logger.error(
