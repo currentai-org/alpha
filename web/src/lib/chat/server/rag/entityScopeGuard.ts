@@ -238,7 +238,7 @@ export async function filterByEntityScope<
 	// dropped the operator's own ferry timetable for a question about that ferry that didn't repeat
 	// the harbour's name (3 of 5 on a self-host box, with the classifier pinned).
 	const verdicts = await Promise.all(
-		hits.map((hit) => (hit.engine === UPLOADED_ENGINE ? true : keepsHitOnEntityScope(query, hit, locals)))
+		hits.map((hit) => (hit.engine === UPLOADED_ENGINE ? Promise.resolve(true) : keepsHitOnEntityScope(query, hit, locals)))
 	);
 	const kept = hits.filter((_, i) => verdicts[i]);
 	if (kept.length !== hits.length) {
