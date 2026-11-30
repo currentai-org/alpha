@@ -129,6 +129,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/__tests__/dailyCleanupSchedule.stateful.spec.ts',
 	'src/routes/chat/conversation/[id]/report/report.spec.ts',
 	'src/routes/chat/conversation/[id]/server.turn.spec.ts',
+	// the guard conformance suite on today's request path: the real turn, a scripted model on loopback.
+	'src/lib/chat/server/__tests__/conformance/requestPath.conformance.spec.ts',
 	'src/routes/chat/api/v2/export/export.spec.ts',
 	'src/lib/chat/server/mcp/elicitation.spec.ts',
 	'src/lib/chat/utils/tree/treeHelpers.spec.ts',
