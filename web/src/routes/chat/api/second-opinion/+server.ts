@@ -196,6 +196,8 @@ async function askPanelist(
 				generateFromDefaultEndpoint({
 					messages: [...earlier, question.message],
 					...(question.isMultimodal ? { isMultimodal: true } : {}),
+					// The raw reply: stripThink below, and droppedUnclosedThink tells a capped reasoning run apart.
+					keepThink: true,
 					preprompt,
 					generateSettings: { max_tokens: maxTokens, temperature: 0 },
 					// This route's own cap, not the default side-call ceiling — a panelist is allowed

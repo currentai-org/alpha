@@ -13,7 +13,7 @@ import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 
 // vi.mock is hoisted above any top-level const, so the fakes it references must be built inside
 // vi.hoisted rather than declared alongside it.
-const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, gatewayModel, apertusModel, seen } =
+const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, gatewayModel, apertusModel, thinkingModel, seen } =
 	vi.hoisted(() => {
 	function fakeModel(id: string) {
 		// getEndpoint resolves to an ENDPOINT FUNCTION (params) => AsyncGenerator, not to the generator
@@ -99,7 +99,22 @@ const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, 
 			})
 		),
 	};
+	// A model that reasons inline, the way Mistral Large 4 answers through an OpenAI-compatible server:
+	// its reply opens with <think>, and a side call's small budget can end before </think>.
+	const thinkingModel = {
+		id: "mistralai/mistral-large-4",
+		parameters: {},
+		reply: "",
+		getEndpoint: vi.fn(async () =>
+			vi.fn(async () =>
+				(async function* () {
+					yield { token: { id: 0, text: "", logprob: 0, special: true }, generated_text: thinkingModel.reply };
+				})()
+			)
+		),
+	};
 	return {
+		thinkingModel,
 		gatewayModel,
 		apertusModel,
 		agentModel: fakeModel("potluck-agent"),
@@ -112,7 +127,7 @@ const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, 
 });
 
 vi.mock("$lib/chat/server/models", () => ({
-	models: [agentModel, otherModel, hangingModel, refusingModel, gatewayModel, apertusModel],
+	models: [agentModel, otherModel, hangingModel, refusingModel, gatewayModel, apertusModel, thinkingModel],
 	defaultModel: fallbackTaskModel,
 	taskModel: fallbackTaskModel,
 }));
@@ -432,5 +447,33 @@ describe("a side call to Apertus goes out as one user message", () => {
 		expect(endpoint).toHaveBeenCalledWith(
 			expect.objectContaining({ preprompt: "system text", messages: [{ from: "user", content: "hi" }] })
 		);
+	});
+});
+
+describe("a side call's reply never carries the model's reasoning", () => {
+	const ask = (keepThink?: boolean) =>
+		getReturnFromGenerator(
+			generateFromDefaultEndpoint({
+				messages: [{ from: "user", content: "Search the web and cite your source: latest stable Linux kernel?" }],
+				modelId: thinkingModel.id,
+				generateSettings: { max_tokens: 24 },
+				...(keepThink ? { keepThink } : {}),
+				locals: undefined,
+			})
+		);
+
+	it("returns nothing when the budget ends inside the think block, so a title falls back to the person's words", async () => {
+		thinkingModel.reply = "<think>The user wants me to write a short title for a question about";
+		expect(await ask()).toBe("");
+	});
+
+	it("returns only what follows a closed think block", async () => {
+		thinkingModel.reply = "<think>Short noun phrase.</think>Latest stable Linux kernel";
+		expect(await ask()).toBe("Latest stable Linux kernel");
+	});
+
+	it("hands the raw reply to a caller that asks for it", async () => {
+		thinkingModel.reply = "<think>The user wants me to";
+		expect(await ask(true)).toBe("<think>The user wants me to");
 	});
 });
