@@ -652,9 +652,9 @@ describe("the [generation] finish line names where a never-closed reasoning bloc
 	it("says thinking when the round ends while its thinking parts are still open", async () => {
 		expect(
 			await leftOpen([
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
 				{ choices: [{ delta: { content: thinking("Plan it.") as any }, finish_reason: null }] },
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
 				{ choices: [{ delta: { content: thinking(" The ferry leaves at 07:40.") as any }, finish_reason: "stop" }] },
 			])
 		).toBe("thinking");
@@ -672,7 +672,7 @@ describe("the [generation] finish line names where a never-closed reasoning bloc
 	it("says nothing on a round whose reasoning closed", async () => {
 		expect(
 			await leftOpen([
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
 				{ choices: [{ delta: { content: [...thinking("Plan it."), { type: "text", text: "07:40." }] as any }, finish_reason: "stop" }] },
 			])
 		).toBeUndefined();
