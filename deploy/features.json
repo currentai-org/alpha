@@ -356,20 +356,20 @@
 			"id": "rag",
 			"name": "Document search (RAG embedder)",
 			"required": false,
-			"off": "Uploaded documents are not searched.",
+			"off": "Answers don't search the built-in catalog or the documents an editor uploads.",
 			"placements": [
 				{
 					"id": "local",
 					"where": "local",
-					"what": "multilingual MiniLM on CPU (text-embeddings-inference), amd64 and arm64",
+					"what": "multilingual MiniLM on CPU (text-embeddings-inference), amd64 and arm64; searches the built-in catalog and documents an editor uploads, not files attached in chat",
 					"ram_gb": 1.6,
 					"cpus": 2,
-					"measured_by": "unmeasured",
+					"measured_by": "tier1-rag (docker stats: 1.4 GiB at boot on amd64 and arm64; 1.6 GiB is the load peak selfhost/ measured)",
 					"keys": [],
 					"money": "none",
 					"data": "document text stays on this machine",
 					"open": "open weight (Apache-2.0)",
-					"setup": "setup.sh"
+					"setup": "setup.sh, if chosen"
 				},
 				{
 					"id": "own-endpoint",

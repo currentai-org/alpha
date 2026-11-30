@@ -173,6 +173,7 @@ for f in "${features[@]}"; do
 		elif [ "${KEYS[$i]}" != - ] && ! has "$keys" "${KEYS[$i]%%,*}"; then r="it needs ${ACCT[$i]}"
 		elif [ "$pay" = no ] && [ "${MONEY[$i]}" != none ]; then r="it costs money"
 		elif [ "${P[$i]}" = local-only ] && [ "$leave" != nothing ]; then r="only when nothing may leave"
+		elif [ "${SETUP[$i]}" = "setup.sh, if chosen" ]; then r="off unless you choose it: ALPHA_PICK=$f=${P[$i]}, or c at the prompt"
 		elif [ "${SETUP[$i]}" != setup.sh ]; then r="by hand: ${SETUP[$i]}"
 		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$left" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
 			r="it doesn't fit: it needs $(gb "${RAM[$i]}") and ${CPU[$i]} CPUs, and $(gb "$((left < 0 ? 0 : left))") and $cpus CPUs are left beside $spent"
@@ -228,7 +229,7 @@ if [ "$tty" = 1 ]; then
 		[Cc]*)
 			for j in "${!features[@]}"; do
 				opts=()
-				for i in "${!F[@]}"; do [ "${F[$i]}" = "${features[$j]}" ] && [ "${SETUP[$i]}" = setup.sh ] && opts+=("$i"); done
+				for i in "${!F[@]}"; do [ "${F[$i]}" = "${features[$j]}" ] && case "${SETUP[$i]}" in setup.sh | "setup.sh, if chosen") opts+=("$i") ;; esac; done
 				[ "${REQ[${opts[0]:-0}]}" = 1 ] || opts+=("")
 				[ "${#opts[@]}" -gt 1 ] || continue
 				say "${N[${opts[0]}]}:"

@@ -59,7 +59,7 @@ const adds = (p) => {
 	return size ? `${size} (${by})` : by;
 };
 const needs = (p) => (p.keys?.length ? p.keys.map((k) => m.accounts[k]).join("; ") : "nothing");
-const setup = (p) => (p.setup === "setup.sh" ? "`setup.sh`" : p.setup.replace(/\b([A-Z][A-Z0-9_]{2,})\b/g, "`$1`"));
+const setup = (p) => (p.setup === "setup.sh" ? "`setup.sh`" : p.setup === "setup.sh, if chosen" ? "`setup.sh`, if chosen" : p.setup.replace(/\b([A-Z][A-Z0-9_]{2,})\b/g, "`$1`"));
 
 function renderTable() {
 	const rows = [
