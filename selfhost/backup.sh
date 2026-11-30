@@ -64,9 +64,10 @@ else
 fi
 
 # The running containers of the services that write to the volumes below (selfhost's SeaweedFS is
-# `seaweedfs`, deploy's is `files`), in the order they start again: what web calls before web.
+# `seaweedfs`, deploy's is `files`), in the order they start again: what web calls before web, and the
+# worker, whose daily cleanup deletes rows and files, after it.
 writers=()
-for svc in seaweedfs files gateway agent web; do
+for svc in seaweedfs files gateway agent web worker; do
 	while read -r id; do [ -n "$id" ] && writers+=("$id"); done < <(docker ps -q \
 		--filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc")
 done

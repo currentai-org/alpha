@@ -199,7 +199,7 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
 serves, and `files.tar.gz`, the `files` volume that holds SeaweedFS's data, that is people's files. It
-stops `web` and `files` for the seconds the volume copy takes. Keep copies somewhere other than this
+stops `web`, `worker` and `files` for the seconds the volume copy takes. Keep copies somewhere other than this
 machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
 
 To restore, start a fresh stack and load the backup into it:
@@ -223,7 +223,7 @@ undo them. Back up first, every time.
    migration and every breaking configuration change in it.
 2. Back up the database and the `files` volume, which holds SeaweedFS's data, that is people's files:
    `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes `backups/<UTC time>/` here, with `db.sql.gz` and
-   `files.tar.gz`. It stops `web` and `files` for the seconds the volume copy takes.
+   `files.tar.gz`. It stops `web`, `worker` and `files` for the seconds the volume copy takes.
 3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
 5. `SMOKE_CHAT_PATH= ./smoke.sh` sends one guest turn to the upgraded stack.
