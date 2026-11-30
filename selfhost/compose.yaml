@@ -610,8 +610,9 @@ services:
     volumes: &web-volumes [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
     restart: unless-stopped
 
-  # The background worker (web/scripts/worker.ts): the daily cleanup of expired data at 03:00 UTC and the
-  # minute probes, from a pg-boss queue in the database. Web's image, environment and volumes; it serves
+  # The background worker (web/scripts/worker.ts): the daily cleanup of expired data at 03:00 UTC, the
+  # minute probes, and long tasks a person hands off in chat (WORKER_LONG_TASK_CONCURRENCY at once, default
+  # 2), from a pg-boss queue in the database. Web's image, environment and volumes; it serves
   # nothing. It starts after web, which applies the migrations, and does not wait for web to be healthy:
   # web stays unhealthy while the model provider is down, and the cleanup must still run. A job that runs
   # before the migrations finish logs its failure and the next one goes ahead.
@@ -622,7 +623,8 @@ services:
     command: ["build/cli/worker.mjs"]
     depends_on:
       web: { condition: service_started }
-    # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
+    # Stops taking jobs on SIGTERM and lets a running one finish within this grace period. A long task still
+    # running when it ends is marked interrupted, never run again on its own.
     stop_grace_period: 30s
     env_file: [.env]
     environment: *web-environment
