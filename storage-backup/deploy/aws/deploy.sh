@@ -139,4 +139,5 @@ aws ssm put-parameter --region "$REGION" --name "$(out env_param)" --type Secure
 rm -f "$work/job.env"
 echo "== env written ($(out env_param))"
 
-on_host "/usr/local/sbin/potluck-release $SHA"
+# A host launched by the apply just before this may still be in its first boot, which installs potluck-release.
+on_host "cloud-init status --wait > /dev/null; /usr/local/sbin/potluck-release $SHA"
