@@ -118,6 +118,9 @@ In each workload account.
    delegated GuardDuty administrator, an existing analyzer). It refuses to run in the management account. Every
    unwrap of a person's file key is a KMS `Decrypt` that the trail records with the person's id, so give the trail an
    explicit retention and list it in the processing record. Budgets are your own practice; nothing here creates one.
+   The trail bucket is named from the account id and Region. In an account whose trail bucket was deleted within the
+   last hour or two, as a torn-down rehearsal leaves it, S3 can still hold the name and `CreateBucket` answers
+   `BucketAlreadyExists`; run the script again later.
 
 In the keys and backup accounts, do items 1 and 3, and for the backups run item 2 too.
 
