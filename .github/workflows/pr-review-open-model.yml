@@ -18,6 +18,12 @@ name: Open-model review
 # spent the whole budget on reasoning and returned nothing. Streamed, its first byte comes in about a second.
 # zai-org/GLM-5.3 is not served on the gateway at all.
 #
+# Its review is advice and blocks nothing. Graded on Kimi-K3 (streamed, about a minute a review): it raised
+# nothing false on the agent-mode deploy pull request, and it missed a planted defect, a test grepping stdout for
+# a notice setup.sh prints to stderr. PR-Agent reads the diff and the lines around it, never the rest of the
+# repository, so a contract that lives in another file (here, that say() writes to stderr) is invisible to it.
+# Catching that needs a reviewer that can read the repository.
+#
 # It runs on pull_request_target so it can read a fork's pull request, and it never checks out or runs
 # the pull request's code: the gate job checks out only this repository's main for gate.sh, and PR-Agent
 # reads the diff from the API. Because pull_request_target is outside the fork-approval setting, the gate
