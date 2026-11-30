@@ -1,9 +1,10 @@
 name: agent-service image
 
 # On a release tag, builds the agent service's single app/proxy image (agent-service/deploy/Dockerfile) for amd64 and
-# arm64 and pushes it to ghcr.io/currentai-org/agent-service: the image an Argo-managed deployment of the agent
-# service pulls by tag, and the one deploy/compose.yaml's agent profile names. The image name is fixed rather than
-# derived from this repository, because that deployment already names it.
+# arm64 and pushes it to ghcr.io/currentai-org/alpha-workspace, the agent workspace image a self-hoster pulls by tag.
+# The metadata step's labels carry org.opencontainers.image.source, which links the package to this repository.
+# Nothing pulled the earlier name, ghcr.io/currentai-org/agent-service, from this workflow: the hosted deployment
+# pulls its own registry's copy, and deploy/ and selfhost/ build the image locally.
 #
 # Only v*.*.* tags push. Each release is tagged twice: as the git tag (v0.3.0) and as the bare version (0.3.0).
 # `latest` moves only on a release that is not a prerelease. Each platform builds on its own runner and is pushed
@@ -21,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/currentai-org/agent-service
+  IMAGE: ghcr.io/currentai-org/alpha-workspace
 
 jobs:
   build:
