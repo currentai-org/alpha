@@ -42,7 +42,6 @@ import {
 import { parsePlan, PLAN_TOOL, planSystemFor, planTranscript, type TurnPlan } from "./turnPlan";
 import { FOLLOW_UP_SYSTEM, FOLLOW_UP_TOOL, followUpNote, followUpTranscript, parseFollowUp, type FollowUpRead } from "./followUp";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
-import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 import { calculatesOnPlannedMath } from "$lib/chat/server/harnessProfiles";
 
 export { followUpNote };
@@ -55,13 +54,12 @@ export const mathRoutingEnabled = (): boolean => flagEnabledOr(MATH_ROUTING_FLAG
  * Whether this turn's model gets a plan call at all. A model that can call tools answers its
  * own arithmetic, through the native `calculate` tool when that is on, so routing its math turns to the
  * route model would hand the answer to a different model for no reason. Only a model that cannot call
- * tools, Apertus today, is planned. The agent model declares no tools either, but it computes in its own
- * sandbox, and a ledger would hand its turn to the route model with no agent run.
+ * tools, Apertus today, is planned.
  * A tool-calling model whose row sets `calculateOnPlannedMath` is planned too, see
  * {@link plannedMathForcesCalculate}.
  */
 export const plansTurnFor = (model: { id?: string; supportsTools?: boolean }): boolean =>
-	model.id !== AGENT_MODEL_ID && (!model.supportsTools || plannedMathForcesCalculate(model));
+	!model.supportsTools || plannedMathForcesCalculate(model);
 
 /**
  * Whether a plan that finds math on this model's turn forces its answer to call `calculate`, rather

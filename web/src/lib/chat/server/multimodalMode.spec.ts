@@ -24,7 +24,7 @@ vi.mock("$lib/chat/server/logger", () => ({
 }));
 
 // Dynamic, inside the tests: a static import is hoisted above the mock factories and would evaluate
-// the module before `cfg` exists. Same shape as agentMode.spec.ts.
+// the module before `cfg` exists.
 const load = () => import("./multimodalMode");
 
 beforeEach(async () => {

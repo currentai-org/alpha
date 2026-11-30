@@ -48,9 +48,7 @@ test(
 		test.setTimeout(300_000);
 		await setFlagOverrides(context, baseURL!, {
 			'history-key-enrollment': true,
-			'history-seal-writes': true,
-			// The router sends some prompts to the agent; this test is about the chat turn.
-			'agent-mode': false
+			'history-seal-writes': true
 		});
 		await signInAsFreshUser(page);
 		await composerHydrated(page);

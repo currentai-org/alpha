@@ -28,9 +28,6 @@ import { WINDOW_WORDS } from "$lib/chat/server/textGeneration/loopCut";
 // (mocked on the model below) returns whatever `h.endpoint.current` yields for the active test.
 const h = vi.hoisted(() => ({
 	endpoint: { current: null as null | (() => AsyncGenerator<TextGenerationStreamOutputSimplified>) },
-	// Which way resolveAgentRoute answers for the active test. Default "selected" (an ordinary turn);
-	// a test flips it to "agent" to exercise the agent branch of the generation-deadline split.
-	agentRoute: { route: "selected" as "selected" | "agent", failed: false },
 	forceDeadline: false,
 	deadlineCalls: 0,
 	screenStarted: undefined as Promise<void> | undefined,
@@ -135,29 +132,25 @@ vi.mock("$lib/chat/server/models", () => {
 		// getEndpoint returns the Endpoint FUNCTION ((params) => AsyncGenerator); generate() invokes it.
 		getEndpoint: async () => h.endpoint.current,
 	};
-	// The agent is a second registered model, served by the same fake endpoint — the deadline split
-	// keys off the RESOLVED model id, so the only thing that has to be real here is the id.
-	const agentModel = { ...testModel, id: "potluck-agent", name: "potluck-agent" };
-	// A third, LOCAL model, same fake endpoint — its own deadline split keys off `model.id`
+	// A second, LOCAL model, same fake endpoint — its own deadline split keys off `model.id`
 	// starting with LOCAL_MODEL_ID_PREFIX (+server.ts's `isLocalModel`), so again the id is all that has
 	// to be real. Placed directly in the static registry rather than routed through the real
 	// resolveLocalModelsForUser/DB/discovery path — that path has its own thorough coverage in
 	// localModels.spec.ts; this suite only needs to prove the ROUTE reacts to the id correctly.
 	// "local:" is LOCAL_MODEL_ID_PREFIX's literal value, hardcoded rather than imported — a vi.mock
-	// factory can't reference an outer module import (same reason AGENT_MODEL_ID is re-hardcoded as a
-	// literal in the resolveAgentRoute mock below instead of imported from the real module).
+	// factory can't reference an outer module import.
 	const localModel = { ...testModel, id: "local:test-local", name: "test-local" };
 	// A side-call model (the task model, the compare panel, the backup lane all register this way):
 	// registered and servable, but `unlisted`, so no visitor may pick it.
 	const hiddenModel = { ...testModel, id: "hidden-side-call", name: "hidden-side-call", unlisted: true };
 	return {
-		models: [testModel, agentModel, localModel, hiddenModel],
+		models: [testModel, localModel, hiddenModel],
 		defaultModel: testModel,
 		taskModel: testModel,
 		smallModel: testModel,
 		validModelIdSchema: { safeParse: () => ({ success: true, data: "test-model" }), optional: () => ({}) },
 		// The create route's model check (getEffectiveValidModelIdSchema) reads it.
-		isSelectableModel: (m: { id: string; unlisted?: boolean }) => m.id !== "potluck-agent" && !m.unlisted,
+		isSelectableModel: (m: { id: string; unlisted?: boolean }) => !m.unlisted,
 		publishRegistry: () => {},
 		applyLiveRegistry: () => {},
 		ensureModelsReady: async () => {},
@@ -352,7 +345,6 @@ vi.mock("$lib/chat/server/chat/parseRequest", () => ({
 		webSearchMode: parsed.webSearchMode ?? "off",
 		speakAll: false,
 		speakMode: undefined,
-		agentMode: "off",
 		uploadedFiles: parsed.uploadedFiles,
 		leftOutFiles: parsed.leftOutFiles,
 		attachmentNotice: parsed.attachmentNotice,
@@ -381,17 +373,6 @@ vi.mock("$lib/chat/server/storage/custodialStorage", async (importOriginal) => {
 			sealing.recipients.size > 0 ? ({ read: async () => null, write: async () => {} } as never) : actual.custodialKeyBucket(),
 	};
 });
-
-vi.mock("$lib/chat/server/chat/resolveAgentRoute", () => ({
-	// AGENT_MODEL_ID must be re-exported: the route imports it to decide which generation deadline
-	// this turn gets. A mock that omits it makes every turn look ordinary — including agent ones.
-	AGENT_MODEL_ID: "potluck-agent",
-	resolveAgentRoute: vi.fn(async ({ models }: { models: Array<{ id: string }> }) =>
-		h.agentRoute.route === "agent"
-			? { route: "agent", reason: "test", model: models.find((m) => m.id === "potluck-agent") }
-			: { route: "selected", ...(h.agentRoute.failed ? { failed: true } : {}) }
-	),
-}));
 
 // Real modules (DB, generations, textGeneration, persistence, auth, logger) load unmocked.
 import { PATCH, POST } from "./+server";
@@ -424,7 +405,6 @@ import { sealedHistoryForTurn } from "$lib/chat/crypto/openedHistory";
 // freeze; deleting it reproduces the no-context path where runInBackground awaits inline under VERCEL.
 const REQ_CTX = Symbol.for("@vercel/request-context");
 import {
-	DEFAULT_AGENT_GENERATION_TIMEOUT_MS,
 	DEFAULT_GENERATION_TIMEOUT_MS,
 	DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
 	DEFAULT_SILENCE_TIMEOUT_MS,
@@ -505,8 +485,6 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 
 	afterEach(async () => {
 		infoSpy.mockRestore();
-		h.agentRoute.route = "selected";
-		h.agentRoute.failed = false;
 		h.forceDeadline = false;
 		h.deadlineCalls = 0;
 		h.screenStarted = undefined;
@@ -662,33 +640,9 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(reloaded!.messages.find((m) => m.from === "assistant")?.leftOutFiles).toBeUndefined();
 	});
 
-	// Auto's route check failed, so the selected model answers. The note is streamed and
-	// stored on the answer, so a reload keeps it.
-	// e2e-moved: scenarios/agent-route-unreachable.spec.ts › on Auto, a failed route check puts the agent-unreachable note on the answer, and it survives a reload
-	it("a failed route check streams the agent-unreachable note and stores it on the answer", async () => {
-		h.endpoint.current = completingEndpoint(["Lisbon"], "Lisbon");
-		h.agentRoute.failed = true;
-		const updates = await collectUpdates(await makePost());
-		expect(updates.filter((u) => u.type === MessageUpdateType.AgentRouteNotice)).toHaveLength(1);
-		const reloaded = await collections.conversations.findOne({ _id: new ObjectId(convId) });
-		expect(reloaded!.messages.find((m) => m.from === "assistant")?.agentRouteFailed).toBe(true);
-	});
-
-	it("a route check that answers puts no agent-unreachable note on the answer", async () => {
-		h.endpoint.current = completingEndpoint(["Lisbon"], "Lisbon");
-		const updates = await collectUpdates(await makePost());
-		expect(updates.some((u) => u.type === MessageUpdateType.AgentRouteNotice)).toBe(false);
-		const reloaded = await collections.conversations.findOne({ _id: new ObjectId(convId) });
-		expect(reloaded!.messages.find((m) => m.from === "assistant")?.agentRouteFailed).toBeUndefined();
-	});
-
-	// Server-authoritative backstop. `createTestConversation` writes straight to the DB, the way a
-	// stale or legacy row (or any future write path that misses the models.ts schema exclusion) would arrive
-	// here, bypassing every validated write endpoint on purpose, to prove the turn-resolution check catches it
-	// independently of them. `agentMode.ts` is intentionally unmocked in this file, so this exercises the REAL
-	// agentModeEnabledForUser: this run's deployEnv() isn't preview or production, so it returns false
-	// deterministically, with no network call.
-	it("a conversation whose model is the agent, from a non-cleared caller, is served on the default instead", async () => {
+	// `createTestConversation` writes straight to the DB, the way a stored row naming a model the registry
+	// no longer has arrives, bypassing every validated write endpoint on purpose.
+	it("a stored conversation naming the retired agent model is served on the default instead", async () => {
 		await collections.conversations.updateOne(
 			{ _id: new ObjectId(convId) },
 			{ $set: { model: "potluck-agent" } }
@@ -702,7 +656,7 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(outcome).toBeDefined();
 		expect(
 			outcome!.model,
-			"a non-cleared caller must never be served by the agent, however conv.model got set"
+			"a model id the registry no longer has falls back to the default"
 		).toBe("test-model");
 	});
 
@@ -1022,12 +976,11 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 	});
 
 	// ── the generation-deadline split ───────────────────────────────────────────────────
-	// deadlineLadder.spec.ts proves the RESOLVER honours a per-kind fallback. These two prove the
-	// ROUTE asks it the right question — that `isAgentTurn` is read after agent routing reassigns
-	// `model`, and that each branch reaches the watchdog. Asserted through the real `[turn] outcome`
+	// deadlineLadder.spec.ts proves the RESOLVER honours a per-kind fallback. These prove the
+	// ROUTE asks it the right question, and that each branch reaches the watchdog. Asserted through the real `[turn] outcome`
 	// log, which carries the genTimeoutMs the watchdog was actually armed with.
 
-	it("an ordinary turn is armed with the ORDINARY deadline, not the agent's longer one", async () => {
+	it("an ordinary turn is armed with the ORDINARY deadline", async () => {
 		// The widening direction, and the one that fails silently: a longer deadline never breaks a
 		// test, it just holds hung ordinary turns open ~3x longer in production.
 		h.endpoint.current = completingEndpoint(["ok"], "ok");
@@ -1038,7 +991,6 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		const outcome = turnOutcomeRecord(infoSpy);
 		expect(outcome!.model).toBe("test-model");
 		expect(outcome!.genTimeoutMs).toBe(DEFAULT_GENERATION_TIMEOUT_MS);
-		expect(outcome!.genTimeoutMs).not.toBe(DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
 		// For an ordinary turn the two coincide by design: the split is a no-op here, since every
 		// real watchdog firing on this path is silence from the first token, never a slow-but-streaming
 		// turn caught mid-flight.
@@ -1046,30 +998,9 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 		expect(outcome!.silenceTimeoutMs).toBe(outcome!.genTimeoutMs);
 	});
 
-	it("an agent turn is armed with the AGENT deadline with no env var set anywhere", async () => {
-		// The narrowing direction. AGENT_GENERATION_TIMEOUT_MS is unset in this process, so this also pins the
-		// claim that agent turns are correct WITHOUT config: if the fallback ever stops being wired, agent work
-		// that is already finished and verified gets killed at 45s and nothing else in the suite would
-		// notice.
-		h.agentRoute.route = "agent";
-		h.endpoint.current = completingEndpoint(["ok"], "ok");
-
-		const res = await makePost();
-		await drain(res);
-
-		const outcome = turnOutcomeRecord(infoSpy);
-		expect(outcome!.model, "agent routing must have reassigned the model").toBe("potluck-agent");
-		expect(outcome!.genTimeoutMs).toBe(DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
-		// The actual point, made assertable: on an agent turn the silence window stays at the
-		// ordinary 45s default while the total backstop sits at up to 155s — the two genuinely diverge
-		// here, which is what lets a stuck agent turn be caught long before the total ceiling.
-		expect(outcome!.silenceTimeoutMs).toBe(DEFAULT_SILENCE_TIMEOUT_MS);
-		expect(outcome!.silenceTimeoutMs as number).toBeLessThan(outcome!.genTimeoutMs as number);
-	});
-
 	it("a local-model turn is armed with the LOCAL deadline — a cold Ollama-style load is not a hang", async () => {
 		// Own conversation (not the shared `convId`/"test-model" one from beforeEach) so the model id
-		// itself — not agent routing — is what puts this turn on the local branch.
+		// itself is what puts this turn on the local branch.
 		const localConv = await createTestConversation(locals, {
 			model: `${LOCAL_MODEL_ID_PREFIX}test-local`,
 			messages: [],

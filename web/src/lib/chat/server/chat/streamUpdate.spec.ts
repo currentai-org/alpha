@@ -391,10 +391,10 @@ describe("applyMessageUpdate", () => {
 		});
 	});
 
-	it("records a differing served model/route for a non-router model (agent executor), non-empty-wins", async () => {
+	it("records a differing served model/route for a non-router model, non-empty-wins", async () => {
 		const ctx = makeCtx({ model: { isRouter: false } });
-		// The agent selects "potluck-agent" but serves a different executor — its done.model
-		// correction carries route+model (no provider yet).
+		// A model whose served backend differs from its id sends a route+model correction
+		// (no provider yet).
 		await applyMessageUpdate(
 			{
 				type: MessageUpdateType.RouterMetadata,

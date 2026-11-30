@@ -1,10 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { ObjectId } from "bson";
-import { deriveAgentSubject } from "$lib/chat/server/endpoints/agent/endpointAgent";
+import { deriveAgentSubject } from "$lib/chat/server/agentService";
 
 const agentServiceUrl = vi.fn(() => "http://agent.test");
 const agentServiceToken = vi.fn(() => "tok");
-vi.mock("$lib/chat/server/agentMode", () => ({
+vi.mock("$lib/chat/server/agentService", async (orig) => ({
+	...(await orig<typeof import("$lib/chat/server/agentService")>()),
 	agentServiceUrl: () => agentServiceUrl(),
 	agentServiceToken: () => agentServiceToken(),
 }));
@@ -63,7 +64,7 @@ describe.sequential("migrateAgentTrust", () => {
 		expect(init?.method).toBe("POST");
 		expect(init?.headers).toMatchObject({ authorization: "Bearer tok" });
 		const body = JSON.parse(init?.body as string);
-		// SAME derivation endpointAgent.ts uses for a real turn — a different one here would migrate
+		// SAME derivation the sandbox uses (agentService.ts) — a different one here would migrate
 		// rows agent-service's own subject derivation would never look for.
 		expect(body).toEqual({
 			old_subject: deriveAgentSubject("tok", "anon-session-1"),

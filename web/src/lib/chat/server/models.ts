@@ -13,7 +13,6 @@ import { z } from "zod";
 import endpoints from "./endpoints/endpoints";
 import { endpointOAIParametersSchema } from "./endpoints/openai/endpointOai";
 import { isHfRouter } from "./endpoints/openai/providerPin";
-import { endpointAgentParametersSchema } from "./endpoints/agent/endpointAgent";
 import {
 	configKey,
 	endpointApiKey,
@@ -30,8 +29,6 @@ import { firstChunkMsFor, hedgesFor, silentGiveUpMsFor } from "$lib/chat/server/
 import type { Endpoint } from "./endpoints/types";
 
 import JSON5 from "json5";
-import { agentServiceUrl } from "$lib/chat/server/agentMode";
-import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 import {
 	onRegistryPollLanded,
 	resolveRegistryGates,
@@ -96,7 +93,6 @@ const registryEndpointSchema = z.discriminatedUnion("type", [
 	endpointOAIParametersSchema
 		.omit({ apiKey: true })
 		.extend({ apiKey: z.literal(LOCAL_ENDPOINT_API_KEY).optional() }),
-	endpointAgentParametersSchema.omit({ apiKey: true }),
 ]);
 export type RegistryEndpoint = z.infer<typeof registryEndpointSchema>;
 
@@ -264,7 +260,7 @@ const fetchPreprompt = async (url: string): Promise<string | undefined> => {
 };
 
 // Exported for localModels.ts — the per-user local-inference-endpoint builder reuses these
-// two exactly the way maybeAddCompareModels/maybeAddAgentModel below already do, rather than
+// two exactly the way maybeAddCompareModels below already does, rather than
 // duplicating the chatPromptRender/endpoint-lane construction logic.
 export const processModel = async (m: ModelConfig) => ({
 	...m,
@@ -284,27 +280,6 @@ export function shorterGiveUp(own: number | null, turn: number | null): number |
 	return Math.min(own, turn);
 }
 
-/**
- * The input `endpoints.agent` is built from for a model's agent lane: the registry endpoint plus the
- * call-time `model` and the key read from `apiKeyEnv`.
- *
- * @remarks
- * Shared by the turn's lane and Stop's cancel. The bare registry entry fails the schema on
- * the missing `model` and carries no service token, so a cancel built from it never reaches the task.
- * One builder keeps the two from drifting.
- */
-export function agentLaneInput<M, E extends { apiKeyEnv?: string }>(m: M, endpoint: E) {
-	return { ...endpoint, apiKey: endpointApiKey(endpoint), model: m };
-}
-
-/** The agent model's lane input for a call made outside a turn, such as Stop's cancel; undefined
- *  when this deployment has no agent model or it has no agent endpoint. */
-export function agentModelLaneInput() {
-	const m = models.find((candidate) => candidate.id === AGENT_MODEL_ID);
-	const endpoint = m?.endpoints?.find((e) => e.type === "agent");
-	return m && endpoint?.type === "agent" ? agentLaneInput(m, endpoint) : undefined;
-}
-
 export const addEndpoint = (m: Awaited<ReturnType<typeof processModel>>) => ({
 	...m,
 	/** `giveUpMs` shortens this turn's give-up on a silent last lane; it never lengthens the model's own
@@ -317,8 +292,7 @@ export const addEndpoint = (m: Awaited<ReturnType<typeof processModel>>) => ({
 		if (!m.endpoints || m.endpoints.length === 0) {
 			throw new Error("No endpoints configured. This build requires OpenAI-compatible endpoints.");
 		}
-		// OpenAI-compatible models (the catalog default) + the Potluck agent endpoint (Story B:
-		// the agent service behind chat-ui's stream — see endpoints/agent/endpointAgent.ts).
+		// OpenAI-compatible models, the only endpoint type this build serves.
 		// The key is read from config here, per lane build, and handed to the endpoint; the registry
 		// object only names its env var. No apiKeyEnv → the endpoint's own default key.
 		const buildLane = async (
@@ -328,10 +302,7 @@ export const addEndpoint = (m: Awaited<ReturnType<typeof processModel>>) => ({
 				const apiKey = endpointApiKey(endpoint) ?? endpoint.apiKey;
 				return await endpoints.openai({ ...endpoint, apiKey, model: m });
 			}
-			if (endpoint.type === "agent") {
-				return await endpoints.agent(agentLaneInput(m, endpoint));
-			}
-			// Unreachable per the discriminated union (openai|agent both handled above); runtime-only guard.
+			// Unreachable per the schema (openai only); runtime-only guard.
 			throw new Error(
 				`Unsupported endpoint type '${(endpoint as { type: string }).type}' in this build`
 			);
@@ -389,18 +360,13 @@ export let defaultModel!: ProcessedModel;
 export let taskModel!: ProcessedModel;
 export let validModelIdSchema: z.ZodType<string> = z.string();
 
-// The agent is registered in `models[]` so `resolveAgentRoute`'s internal lookup and turn-
-// serving logic can find its config, but it is never a directly-selectable model — the AgentMode toggle
-// is the only path onto it (resolveAgentRoute.ts). Excluding it here, at the one place this schema is
-// built, means every current and future caller that validates a client-supplied model id against it
-// rejects the agent id, without each call site needing its own check.
 /**
- * Whether a visitor may pick this model for a conversation or a turn. The agent and every `unlisted`
+ * Whether a visitor may pick this model for a conversation or a turn. Every `unlisted`
  * entry (side-call, compare-panel and backup models) are registered so the server can call them, never
  * so a visitor can chat on them: a PATCH naming one is refused.
  */
 export const isSelectableModel = (m: Pick<ProcessedModel, "id" | "unlisted">): boolean =>
-	m.id !== AGENT_MODEL_ID && !m.unlisted;
+	!m.unlisted;
 
 const createValidModelIdSchema = (modelList: ProcessedModel[]): z.ZodType<string> => {
 	if (modelList.length === 0) {
@@ -631,75 +597,6 @@ const maybeAddRouterAlias = async (
 
 	// Put alias first
 	return [aliasModel, ...decorated];
-};
-
-// Append the Potluck agent model (Story B) when the agent mode is on. Gated so it appears ONLY
-// where configured (off by default → safe for the alpha). The agent endpoint streams the service's
-// /run + SSE into chat-ui's token stream (plan/steps as a <think> block, verified result as the
-// answer).
-//
-// The gate is agentModeEnabled() (agentMode.ts): deployEnv() === "preview" | "production" decides
-// on/off first, THEN AGENT_MODE_FLAG is read from PostHog; AGENT_SERVICE_URL is config, and
-// a missing URL on an allowed env is a loud config error inside that call, not a silent gate. It is the SAME call
-// layoutData.ts makes for `agentEnabled`, so the registry and the UI toggle cannot disagree about
-// whether this feature exists. Because the gate returns false unless the URL is present,
-// `agentServiceUrl()` below is guaranteed non-empty here. NOTE: this runs during registry build, once
-// per instance; flipping deployEnv or the flag re-gates the surface at the next rebuild/poll.
-//
-// `unlisted: true`: the agent is registered here so `resolveAgentRoute`'s internal lookup and
-// turn-serving logic can find its config, but it is never a directly-selectable model — no gallery
-// entry, no picker row, rejected by `createValidModelIdSchema` (models.ts, above). The
-// composer's AgentMode toggle (stores/agentMode.ts) is the only path onto it, for every user including a
-// cleared tester — it's a per-turn setting layered on whatever real chat model the conversation actually
-// has, not a peer choice in the model list.
-//
-// The gate's answer arrives as an argument. Every registry gate needs a `refreshFlags()` ahead of its
-// read, so a cold instance doesn't cache "no agent" for its whole life, and one copy per gate is how one
-// of them gets dropped, so resolveRegistryGates owns the poll and hands every gate its answer
-// (modelGates.ts).
-const maybeAddAgentModel = async (
-	decorated: ProcessedModel[],
-	enabled: boolean
-): Promise<ProcessedModel[]> => {
-	if (!enabled) {
-		return decorated;
-	}
-	const agentUrl = agentServiceUrl();
-
-	// Neutral provenance: the agent backend is not fixed to any one model (it has been Apertus and is
-	// currently a Mistral checkpoint), so DON'T hardcode a model brand here. Leave empty when
-	// AGENT_SERVICE_MODEL is unset — the endpoint corrects the badge at runtime from the service's own
-	// done.model (identity.ts renders whatever actually served, drift-proof), so the label can't go stale.
-	const agentModelName = (
-		(Reflect.get(config, "AGENT_SERVICE_MODEL") as string | undefined) ?? ""
-	).trim();
-	const agentRaw = {
-		id: "potluck-agent",
-		name: "potluck-agent",
-		displayName:
-			((Reflect.get(config, "AGENT_SERVICE_DISPLAY_NAME") as string | undefined) ?? "").trim() ||
-			"Potluck Agent",
-		description:
-			"Runs your task as a multi-step agent — sandboxed and metered server-side — and shows its plan and steps as it works.",
-		preprompt: "",
-		endpoints: [
-			{
-				type: "agent" as const,
-				baseURL: agentUrl,
-				// agentServiceToken()'s var; blank → no Authorization header, as before.
-				apiKeyEnv: "AGENT_SERVICE_TOKEN",
-				provenanceModel: agentModelName,
-			},
-		],
-		unlisted: true,
-	} as ModelConfig;
-	const agentModel = {
-		...addEndpoint(await processModel(agentRaw)),
-		isRouter: false as boolean,
-		hasInferenceAPI: false,
-	} as ProcessedModel;
-	logger.info({ baseURL: agentUrl }, "[models] Registered Potluck agent model (potluck-agent)");
-	return [...decorated, agentModel];
 };
 
 /** A model the picker never offers (a compare target or a side call), on one OpenAI-compatible
@@ -1034,7 +931,6 @@ const buildModelsFromCatalog = async (
 
 	let decorated = await processConfigs(configs);
 	decorated = await maybeAddRouterAlias(decorated, baseURL, gates.routerAlias);
-	decorated = await maybeAddAgentModel(decorated, gates.agent);
 	decorated = await maybeAddCompareModels(decorated, direct, gates.sideCallLane);
 	return decorated;
 };
@@ -1177,7 +1073,7 @@ const reportInferenceTopology = async (registry: ProcessedModel[]): Promise<void
 
 // Build (or rebuild) the model registry from the LIVE catalog and publish it into the live exports.
 // Models a visitor can actually choose and send a message to. NOT the same as the registry's length:
-// buildModelsFromCatalog appends the agent model and the compare panel AFTER the
+// buildModelsFromCatalog appends the compare panel AFTER the
 // allowlisted chat models, all of them `unlisted`, so a build whose allowlist matched NOTHING still
 // returns five entries. An emptiness guard that counts those as a healthy registry lets `initModels`
 // publish it without throwing, `ensureModelsReady` skip the retry, and `applyLiveRegistry` republish it
@@ -1222,7 +1118,7 @@ const INIT_RETRY_COOLDOWN_MS = 15_000;
  * so the first request after the upstream recovers heals the instance in place.
  */
 export const ensureModelsReady = async (): Promise<void> => {
-	// Servable, not total. A registry of only the agent and the compare panel is non-empty and serves
+	// Servable, not total. A registry of only the compare panel is non-empty and serves
 	// nobody, and returning early on it would skip the retry below, so
 	// an instance that lost its catalog once would stay dead for its whole life. The tradeoff is deliberate
 	// — a request now errors and triggers a heal instead of rendering a page that says "No models
@@ -1265,7 +1161,7 @@ export const applyLiveRegistry = (
 	snapshotModels: ProcessedModel[],
 	liveModels: ProcessedModel[]
 ): boolean => {
-	// Servable, not total — see servableModels above. A live build carrying only the agent and the
+	// Servable, not total — see servableModels above. A live build carrying only the
 	// compare panel has nothing a visitor can send a message to, and replacing a working snapshot with
 	// it is strictly worse than keeping what already serves.
 	if (servableModels(liveModels).length === 0) return false;
@@ -1297,11 +1193,10 @@ const refreshFromLive = async (snapshotModels: ProcessedModel[]): Promise<void> 
 
 const gatesEqual = (a: RegistryGates, b: RegistryGates): boolean =>
 	a.routerAlias === b.routerAlias &&
-	a.agent === b.agent &&
 	a.sideCallLane === b.sideCallLane;
 
 /**
- * Re-derive the three registry gates against a fresh flag poll, and rebuild + republish the registry
+ * Re-derive the registry gates against a fresh flag poll, and rebuild + republish the registry
  * ONLY when a gate's value actually changed since the last check.
  *
  * `ensureModelsReady` builds the registry exactly ONCE per process — that's deliberate (see its own

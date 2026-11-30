@@ -37,7 +37,6 @@ export function appendTurnMessages(
 	conv: Conversation,
 	opts: {
 		isRetry?: boolean;
-		attach?: boolean;
 		/** Finish the assistant message `messageId`, which the time limit cut off. */
 		isContinue?: boolean;
 		messageId?: Message["id"];
@@ -95,22 +94,7 @@ export function appendTurnMessages(
 		return { messageToWriteToId: continuedId, messagesForPrompt: prompt, continueFrom };
 	}
 
-	if (opts.attach) {
-		const target = conv.messages.find((message) => message.id === messageId);
-		if (!target) error(404, "Message not found");
-		if (target.from !== "assistant" || !target.agentRun || target.agentRun.closed) {
-			error(409, "This message has no agent task to re-attach to");
-		}
-		Object.assign(target, {
-			content: "",
-			updates: [],
-			interrupted: false,
-			updatedAt: new Date(),
-		});
-		messageToWriteToId = target.id;
-		messagesForPrompt = buildSubtree(conv, target.id);
-		messagesForPrompt.pop(); // the prompt is everything up to the answer being rewritten
-	} else if (isRetry && messageId) {
+	if (isRetry && messageId) {
 		// two cases, if we're retrying a user message with a newPrompt set,
 		// it means we're editing a user message
 		// if we're retrying on an assistant message, newPrompt cannot be set

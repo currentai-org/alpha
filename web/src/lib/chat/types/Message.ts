@@ -176,17 +176,14 @@ export type Message = Partial<Timestamps> & {
 		counts?: Record<string, number>;
 	};
 
-	// The agent-service task this turn ran as, and the Fly machine that holds it. The run keeps
-	// going when the tab closes (agent-service ends only the event stream), so this is the handle a later
-	// visit uses to re-attach to it or collect its result.
+	// The agent-service task an earlier agent turn ran as, and the machine that held it. Kept on
+	// stored answers as their record; chat no longer re-attaches to it.
 	agentRun?: {
 		taskId: string;
 		machineId?: string;
-		/** Nothing is left to re-attach to: the person pressed Stop, which cancels the task, or
-		 *  agent-service no longer holds it. */
+		/** The task ended: the person pressed Stop, or agent-service no longer held it. */
 		closed?: boolean;
-		/** the run was submitted to outlive its request, so a request ending (its watchdog, a
-		 *  drop) hands it to the page instead of ending it, and the page follows it. Set once, at submit. */
+		/** The run was submitted to outlive its request. */
 		handoff?: boolean;
 	};
 

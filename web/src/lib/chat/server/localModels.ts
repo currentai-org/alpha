@@ -239,7 +239,7 @@ export async function checkLocalEndpointModels(
 	return modelIds;
 }
 
-/** Hand-builds a single discovered model the same way maybeAddCompareModels/maybeAddAgentModel build a
+/** Hand-builds a single discovered model the same way maybeAddCompareModels builds a
  *  non-catalog model in models.ts: a minimal ModelConfig cast through the same processModel/addEndpoint
  *  pipeline every catalog model goes through, so streaming/failover/error-handling all come for free.
  *
@@ -307,7 +307,7 @@ async function buildLocalProcessedModel(
  * This user's local model(s) across ALL their configured endpoints, or `[]` — no signed-in user on
  * `locals`, no DB rows, the feature flag is off, or every endpoint reported zero models (or is
  * unreachable). Fail-open/additive by design, same posture as every other optional model source in
- * models.ts (maybeAddCompareModels/maybeAddAgentModel): a user with nothing configured (or whose
+ * models.ts (maybeAddCompareModels): a user with nothing configured (or whose
  * local server is briefly unreachable) just sees the ordinary catalog, never an error — and one
  * endpoint being down never hides another endpoint's models (each is discovered independently).
  */

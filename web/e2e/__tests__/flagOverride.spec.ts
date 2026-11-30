@@ -14,7 +14,7 @@ describe('setFlagOverrides key check', () => {
 
 	it('accepts registered keys', () => {
 		expect(() =>
-			assertKnownFlagKeys({ 'document-attachments': true, 'agent-mode': false })
+			assertKnownFlagKeys({ 'document-attachments': true, 'conversation-expiry': false })
 		).not.toThrow();
 	});
 });

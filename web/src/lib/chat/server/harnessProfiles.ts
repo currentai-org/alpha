@@ -388,12 +388,10 @@ function harnessProfileKey(modelId: string): string {
 }
 
 /**
- * Ids that are not catalog entries and so never get a row: a user's own `local:` endpoint, and the
- * agent route (`potluck-agent`, models.ts). A miss on one is expected and logs at warn, which keeps it
- * out of axiom-alert's server-errors count.
+ * Ids that are not catalog entries and so never get a row: a user's own `local:` endpoint. A miss on
+ * one is expected and logs at warn, which keeps it out of axiom-alert's server-errors count.
  */
-const AGENT_MODEL_ID = "potluck-agent";
-const rowNeverExpected = (modelId: string) => isLocalModelId(modelId) || modelId === AGENT_MODEL_ID;
+const rowNeverExpected = (modelId: string) => isLocalModelId(modelId);
 
 /**
  * The extras this model gets. An unlisted model gets the plain harness. Looked up by the id a turn

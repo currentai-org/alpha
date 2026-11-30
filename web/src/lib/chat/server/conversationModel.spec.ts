@@ -7,14 +7,14 @@ import { resolveConversationModel } from "./conversationModel";
 
 const REGISTRY = [
 	{ id: "swiss-ai/apertus-v1.5-70b" },
-	{ id: "potluck-agent" },
+	{ id: "mistral-large-2512" },
 ] as const satisfies readonly { id: string }[];
 const DEFAULT = REGISTRY[0];
 
 describe("resolveConversationModel", () => {
 	it("serves the conversation's own model, and reports no substitution, when the id still resolves", () => {
-		const r = resolveConversationModel(REGISTRY, DEFAULT, "potluck-agent");
-		expect(r.model.id).toBe("potluck-agent");
+		const r = resolveConversationModel(REGISTRY, DEFAULT, "mistral-large-2512");
+		expect(r.model.id).toBe("mistral-large-2512");
 		expect(r.retiredId).toBeUndefined();
 	});
 
@@ -23,6 +23,12 @@ describe("resolveConversationModel", () => {
 		const r = resolveConversationModel(REGISTRY, DEFAULT, "swiss-ai/apertus-70b-instruct");
 		expect(r.model.id).toBe("swiss-ai/apertus-v1.5-70b");
 		expect(r.retiredId).toBe("swiss-ai/apertus-70b-instruct");
+	});
+
+	it("continues a conversation stored on the retired agent model on the default, and names the agent id", () => {
+		const r = resolveConversationModel(REGISTRY, DEFAULT, "potluck-agent");
+		expect(r.model.id).toBe("swiss-ai/apertus-v1.5-70b");
+		expect(r.retiredId).toBe("potluck-agent");
 	});
 
 	it("reports a retired id for a conversation with no stored model at all, rather than treating it as a hit", () => {

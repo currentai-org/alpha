@@ -862,10 +862,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
 		await setFlagOverrides(context, baseURL!, {
-			'custodial-storage-view': true,
-			// This test is about where the attachment goes, not agent mode (the reason data-portability.spec.ts
-			// gives).
-			'agent-mode': false
+			'custodial-storage-view': true
 		});
 		await signInAsFreshUser(page);
 

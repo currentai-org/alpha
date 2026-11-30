@@ -100,27 +100,10 @@ describe("layoutData", () => {
 		const locals = createTestLocals({ isAdmin: true });
 		const flags = await getLayoutFeatureFlags(locals);
 		expect(flags.isAdmin).toBe(true);
-		// The deploy env under test is neither preview nor production, so the per-user agent gate is
-		// closed; the deploy env decides it.
-		expect(flags.agentEnabled).toBe(false);
 		expect(flags).toHaveProperty("loginEnabled");
-		expect(flags).toHaveProperty("agentEnabled");
 	});
 
-	// agentModeDefault mirrors agentEnabled — "off" for anyone the per-user gate closes for,
-	// since there's nothing to default a hidden toggle to. The "auto" case is just deployEnv() ===
-	// preview/production — covered directly by
-	// agentMode.spec.ts's agentModeEnabledForUser tests rather than duplicated here, since this field
-	// is a thin derivation of that same function.
-	it("getLayoutFeatureFlags.agentModeDefault is off when the per-user gate is closed", async () => {
-		const locals = createTestLocals();
-		const flags = await getLayoutFeatureFlags(locals);
-		expect(flags.agentModeDefault).toBe("off");
-	});
-
-	// The agent model is registered `unlisted: true` — this is the general filter that excludes
-	// it (models.ts), so proving no unlisted model ever survives here holds regardless of whether this
-	// test run's environment happens to have the agent registered at all.
+	// Side-call, compare-panel and backup models are registered `unlisted: true`; none reaches the picker.
 	it("getLayoutModels never returns an unlisted model, for any locals", async () => {
 		const locals = createTestLocals();
 		const result = await getLayoutModels(locals);

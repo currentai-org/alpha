@@ -5,9 +5,7 @@
  * implies (that change is what that costs when it drifts). Deliberately NOT
  * `localInferenceEndpointsEnabled && <pangolin config>` collapsed into one question: managed endpoints need a whole separate piece of
  * infra (Pangolin, see pangolin/README.md) that the base feature never did, and keeping this a
- * second, independently-named gate is what let catch registration/access drift for
- * agent-mode (agentMode.ts's `agentModeEnabled` vs `agentModeEnabledForUser`) — the same
- * precedent applies here: a future reason to turn managed off while direct stays on (or vice versa)
+ * second, independently-named gate means a future reason to turn managed off while direct stays on (or vice versa)
  * should be a one-line change to THIS function, not an unpicking of a shared one.
  */
 import { config } from "$lib/chat/server/config";
@@ -62,7 +60,7 @@ export function managedLocalInferenceEndpointsEnabled(): boolean {
 
 /** Is every Pangolin env var actually present? Sync, no network — config presence only, not
  *  reachability. A missing var on an otherwise-enabled deployment is a LOUD config error (logged),
- *  never a silent off, matching agentModeEnabled()'s posture. */
+ *  never a silent off. */
 export function pangolinConfigured(): boolean {
 	const missing = [
 		["PANGOLIN_API_URL", pangolinApiUrl()],

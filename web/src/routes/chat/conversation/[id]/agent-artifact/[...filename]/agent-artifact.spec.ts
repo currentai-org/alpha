@@ -8,7 +8,8 @@ vi.mock("$lib/chat/server/files/downloadFile", async (orig) => ({
 	...(await orig<typeof import("$lib/chat/server/files/downloadFile")>()),
 	downloadFile: (...args: unknown[]) => download(...args),
 }));
-vi.mock("$lib/chat/server/agentMode", () => ({
+vi.mock("$lib/chat/server/agentService", async (orig) => ({
+	...(await orig<typeof import("$lib/chat/server/agentService")>()),
 	agentServiceUrl: () => "http://agent.test",
 	agentServiceToken: () => "",
 }));

@@ -222,8 +222,7 @@ export function calculationAppended(
 // one confirmation, so this ACCUMULATES rather than replaces — server and client both fold updates
 // through the same two functions so the array can never drift between the persisted and live view.
 //
-// Opens a new entry. Deduped by confirmId: agent-service's own SSE delivery can redeliver a frame (the
-// heartbeat/reconnect path in endpointAgent.ts reads the same buffer), and a second identical "awaiting"
+// Opens a new entry. Deduped by confirmId: a stream can redeliver a frame, and a second identical "awaiting"
 // frame for a call already open must not spawn a second Allow/Deny prompt for the same decision.
 export function agentConfirmOpened(
 	existing: NonNullable<Message["agentConfirmations"]> | undefined,

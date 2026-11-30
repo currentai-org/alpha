@@ -4,7 +4,7 @@
  * The registry is long-lived and serialized wherever a model object goes: a route sent it with
  * `endpoints[].apiKey` set. Here every keyed lane the registry builds is
  * configured at once (gateway, catalog backup, Mistral direct with its backup,
- * Mistral side calls, compare panel, agent), the real registry boots, and its serialization is checked
+ * Mistral side calls, compare panel), the real registry boots, and its serialization is checked
  * for every key value. The lane builds are then checked to send the same key each lane sent before.
  *
  * Idioms mirror models.sideCall.spec.ts: `config` is a Proxy over a mutable object, `$app/env`
@@ -31,7 +31,6 @@ const KEY_NAMES = [
 	"HF_TOKEN",
 	"MISTRAL_API_KEY",
 	"SECOND_OPINION_API_KEY",
-	"AGENT_SERVICE_TOKEN",
 ] as const;
 const KEYS = Object.fromEntries(
 	KEY_NAMES.map((name, i) => [name, `fixture-${name.toLowerCase()}-${i + 1}${i + 1}${i + 1}${i + 1}`])
@@ -58,13 +57,6 @@ vi.mock("$lib/chat/server/config", () => {
 	return { config, ready: Promise.resolve() };
 });
 
-// Agent mode registers only on preview and production. Only this module is told so: a real deploy env
-// would also swap MODEL_ALLOWLIST for the committed picker (primaryModel.ts).
-vi.mock("$lib/chat/server/deployEnv", async (importOriginal) => ({
-	...(await importOriginal<typeof import("$lib/chat/server/deployEnv")>()),
-	deployEnv: () => "preview",
-}));
-
 vi.mock("$app/env", () => ({ building: true, dev: false, browser: false, version: "test" }));
 
 vi.mock("$lib/chat/server/data/models-snapshot.json", () => ({
@@ -79,7 +71,7 @@ vi.mock("./endpoints/endpoints", () => {
 			H.builds.push({ type, baseURL: input.baseURL, apiKey: input.apiKey, modelId: input.modelId });
 			return async () => (async function* () {})();
 		};
-	const endpoints = { openai: record("openai"), agent: record("agent") };
+	const endpoints = { openai: record("openai") };
 	return { default: endpoints, endpoints };
 });
 
@@ -114,10 +106,8 @@ beforeEach(() => {
 		TASK_MODEL: MISTRAL_SMALL,
 		SECOND_OPINION_BASE_URL: COMPARE_BASE,
 		COMPARE_PANEL: PANELIST,
-		AGENT_SERVICE_URL: "https://agent.test",
 	});
-	for (const flag of ["side-call-own-lane", "agent-mode"])
-		H.flagsOn.add(flag);
+	H.flagsOn.add("side-call-own-lane");
 	vi.stubEnv("CI_HERMETIC", "true");
 	vi.stubGlobal(
 		"fetch",
@@ -147,7 +137,7 @@ describe("model registry keys", () => {
 		const ids = mod.models.map((m) => m.id);
 		// Every keyed lane is in the registry, so the check below covers each of them.
 		expect(ids).toEqual(
-			expect.arrayContaining([CHAT_MODEL, MISTRAL_LARGE, MISTRAL_SMALL, PANELIST, "potluck-agent"])
+			expect.arrayContaining([CHAT_MODEL, MISTRAL_LARGE, MISTRAL_SMALL, PANELIST])
 		);
 
 		const serialized = JSON.stringify(mod.models);
@@ -158,7 +148,6 @@ describe("model registry keys", () => {
 			"FALLBACK_API_KEY",
 			"MISTRAL_API_KEY",
 			"SECOND_OPINION_API_KEY",
-			"AGENT_SERVICE_TOKEN",
 		]) {
 			expect(serialized).toContain(`"apiKeyEnv":"${name}"`);
 		}
@@ -181,41 +170,6 @@ describe("model registry keys", () => {
 		expect(await keysFor(MISTRAL_LARGE)).toEqual([[MISTRAL_BASE, KEYS.MISTRAL_API_KEY]]);
 		expect(await keysFor(MISTRAL_SMALL)).toEqual([[MISTRAL_BASE, KEYS.MISTRAL_API_KEY]]);
 		expect(await keysFor(PANELIST)).toEqual([[COMPARE_BASE, KEYS.SECOND_OPINION_API_KEY]]);
-		expect(await keysFor("potluck-agent")).toEqual([["https://agent.test", KEYS.AGENT_SERVICE_TOKEN]]);
-	});
-
-	// Stop must not build the cancel from the bare registry entry, which has no `model` and no
-	// key: the schema would throw before any DELETE went out, and the task would run on and save its file.
-	it("Stop's cancel reaches agent-service with the token and visitor subject the turn's own submit sends", async () => {
-		const mod = await boot();
-		const { cancelAgentTask, agentServiceHeaders } = await import("./endpoints/agent/endpointAgent");
-		const sent: Array<{ url: string; method?: string; headers: Record<string, string> }> = [];
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (url: string, init: RequestInit = {}) => {
-				sent.push({ url: String(url), method: init.method, headers: init.headers as Record<string, string> });
-				return new Response(JSON.stringify({ id: "task-1", state: "CANCELED" }), { status: 200 });
-			})
-		);
-		const locals = { sessionId: "visitor-session" } as App.Locals;
-
-		const input = mod.agentModelLaneInput();
-		expect(input, "the registry has an agent model, so Stop has an input to cancel with").toBeDefined();
-		const status = await cancelAgentTask(input!, locals, { taskId: "task-1", machineId: "m-1" });
-
-		expect(status).toBe(200);
-		const turnHeaders = agentServiceHeaders(KEYS.AGENT_SERVICE_TOKEN, locals);
-		expect(sent).toEqual([
-			{
-				url: "https://agent.test/run/task-1",
-				method: "DELETE",
-				headers: expect.objectContaining({
-					authorization: `Bearer ${KEYS.AGENT_SERVICE_TOKEN}`,
-					"x-agent-subject": turnHeaders["x-agent-subject"],
-					"Fly-Force-Instance-Id": "m-1",
-				}),
-			},
-		]);
 	});
 
 	it("leaves the catalog backup on the default key when FALLBACK_API_KEY is unset, as before", async () => {
@@ -242,12 +196,10 @@ describe("model registry keys", () => {
 	it("types a registry endpoint so it cannot hold a string key", () => {
 		type Endpoint = NonNullable<ModelConfig["endpoints"]>[number];
 		type OpenAIEndpoint = Extract<Endpoint, { type: "openai" }>;
-		type AgentEndpoint = Extract<Endpoint, { type: "agent" }>;
 		const key: string = KEYS.OPENAI_API_KEY;
 		// The openai lane allows only the local endpoint's fixed placeholder (localModels.ts).
 		// @ts-expect-error a provider key value has no place on a registry endpoint
 		const openaiKey: OpenAIEndpoint["apiKey"] = key;
-		const agentHasNoKey: "apiKey" extends keyof AgentEndpoint ? false : true = true;
-		expect([openaiKey, agentHasNoKey]).toEqual([key, true]);
+		expect(openaiKey).toBe(key);
 	});
 });

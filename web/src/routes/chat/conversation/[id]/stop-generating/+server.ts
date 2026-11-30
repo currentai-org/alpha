@@ -8,8 +8,6 @@ import { readGeneration } from "$lib/chat/server/generations";
 import { logger } from "$lib/chat/server/logger";
 import { planStopClamp } from "$lib/chat/server/chat/stopClamp";
 import { conversationSealer, SealedHistoryError, sealedHistoryHttpError } from "$lib/chat/server/chat/sealedTurn";
-import { agentModelLaneInput } from "$lib/chat/server/models";
-import { cancelAgentTask } from "$lib/chat/server/endpoints/agent/endpointAgent";
 import { error } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { ObjectId } from "bson";
@@ -95,9 +93,6 @@ export async function POST({ params, locals, request }) {
 			logger.error(err, "[stop] could not apply the stop point to a finished answer");
 			clamp = { kind: "failed" };
 		}
-		await closeAgentRun(conversationId, stopPoint.generationId, locals).catch((err) =>
-			logger.warn(err, "[stop] could not cancel the stopped turn's agent task")
-		);
 	}
 
 	if (clamp?.kind === "needs_body") {
@@ -165,53 +160,4 @@ async function settledGeneration(generationId: string) {
 		generation = await readGeneration(generationId);
 	}
 	return generation;
-}
-
-/**
- * Cancel the agent task a stopped turn started, and mark its handle closed.
- *
- * @remarks
- * A run outlives its tab, so aborting the turn's stream no longer ends it, and a reload would
- * re-attach to a run the person asked to stop. Read after the generation settles, because the
- * turn's own finalize writes the message (and its `agentRun`) as it unwinds. The conversation was
- * already found under `authCondition`, which is the visitor check agent-service cannot make.
- */
-async function closeAgentRun(
-	conversationId: ObjectId,
-	generationId: string,
-	locals: App.Locals
-) {
-	const generation = await settledGeneration(generationId);
-	if (!generation?.messageId) return;
-	const conversation = await collections.conversations.findOne({ _id: conversationId });
-	const message = conversation?.messages.find((m) => m.id === generation.messageId);
-	const run = message?.agentRun;
-	if (!conversation || !message || !run || run.closed) return;
-
-	// The same input the turn's lane was built from, so the cancel carries the service token and the
-	// visitor's subject. A bare registry entry fails the schema and no cancel is sent.
-	const config = agentModelLaneInput();
-	const startedAt = Date.now();
-	const status = config ? await cancelAgentTask(config, locals, run) : undefined;
-	const ms = Date.now() - startedAt;
-	// 200 is a cancel or a task already finished, 404 a task the service no longer holds. Anything else
-	// (a 401 or 403) leaves the task running, so the handle stays open and a reload still shows it.
-	if (status !== undefined && status !== 200 && status !== 404) {
-		logger.warn({ taskId: run.taskId, status, ms }, "[stop] agent-service refused to cancel the stopped turn's task");
-		return;
-	}
-	if (!config) logger.warn({ taskId: run.taskId }, "[stop] no agent endpoint configured; the stopped turn's task was not cancelled");
-	else logger.info({ taskId: run.taskId, status, ms }, "[stop] cancelled the stopped turn's agent task");
-
-	await collections.conversations.updateOne(
-		{ _id: conversationId },
-		{
-			$set: {
-				messages: conversation.messages.map((m) =>
-					m.id === message.id ? { ...m, agentRun: { ...run, closed: true } } : m
-				),
-				updatedAt: new Date(),
-			},
-		}
-	);
 }

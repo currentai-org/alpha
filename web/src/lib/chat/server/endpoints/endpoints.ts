@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
 import { endpointOai } from "./openai/endpointOai";
-import { endpointAgent } from "./agent/endpointAgent";
 
 // The endpoint type surface (Endpoint, EndpointParameters, EndpointMessage,
 // TextGenerationStreamOutputSimplified) lives in ./types — a leaf module the endpoint
@@ -11,7 +10,6 @@ import { endpointAgent } from "./agent/endpointAgent";
 // list of all endpoint generators
 export const endpoints = {
 	openai: endpointOai,
-	agent: endpointAgent,
 };
 
 // The registry's endpoint schema is models.ts's registryEndpointSchema, which holds a key's env var

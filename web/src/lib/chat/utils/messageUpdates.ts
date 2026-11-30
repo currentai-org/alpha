@@ -12,7 +12,6 @@ import {
 } from "$lib/chat/types/MessageUpdate";
 import type { StreamingMode } from "$lib/chat/types/Settings";
 import type { SearchContext } from "$lib/chat/types/Search";
-import type { AgentMode } from "$lib/chat/stores/agentMode";
 import type { AutoRouteNote } from "$lib/chat/routing/state";
 import type { WebSearchMode } from "$lib/chat/stores/webSearchMode";
 import type { SpeakMode } from "$lib/chat/stores/speakMode";
@@ -35,8 +34,6 @@ type MessageUpdateRequestOptions = {
 	messageId?: string;
 	isRetry: boolean;
 	isContinue?: boolean;
-	// Re-attach `messageId` to the agent task it already started.
-	agentAttach?: boolean;
 	// Client-chosen id for this generation run, echoed back by stop-generating
 	// so the server can match a stop point to the run it belongs to
 	generationId?: string;
@@ -63,10 +60,6 @@ type MessageUpdateRequestOptions = {
 	// on a read-aloud request, always = speak every answer. Mirrors webSearchMode's tri-state so the
 	// server can honor "off" (which `speakAll` alone can't express — it collapses off and auto to false).
 	speakMode?: SpeakMode;
-	// Agent toggle for this turn (composer Agent control): "off" = normal model, "on" = force the agent,
-	// "auto" = the server asks the agent service's /route classifier whether to route. The send path reads
-	// $agentMode and forwards it; the server's resolveAgentRoute consumes it.
-	agentMode?: AgentMode;
 	// Auto chose this turn's model in the browser; the server keeps it on the answer.
 	autoRoute?: AutoRouteNote;
 	// Mint + adopt a FRESH generationId for a retry AFTER a 5xx (a dead claim). The caller owns the id (the
@@ -465,7 +458,6 @@ export async function fetchMessageUpdates(
 				inputs: opts.inputs,
 				id: opts.messageId,
 				is_retry: opts.isRetry,
-				agent_attach: opts.agentAttach,
 				is_continue: Boolean(opts.isContinue),
 				generationId,
 				newMessageIds: opts.newMessageIds,
@@ -474,7 +466,6 @@ export async function fetchMessageUpdates(
 				webSearchMode: opts.webSearchMode,
 				speakAll: opts.speakAll,
 				speakMode: opts.speakMode,
-				agentMode: opts.agentMode,
 				autoRoute: opts.autoRoute,
 				// Sealed history this tab opened, for the server to check and read.
 				history,

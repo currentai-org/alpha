@@ -7,7 +7,7 @@
 // It is offered only where a worker runs (WORKER_LONG_TASKS, which compose sets on web beside its worker
 // service): a task queued with no worker to take it would sit queued forever.
 import { logger } from "$lib/chat/server/logger";
-import { agentServiceUrl } from "$lib/chat/server/agentMode";
+import { agentServiceUrl } from "$lib/chat/server/agentService";
 import { selfHostEdition } from "$lib/chat/server/edition";
 import type { NativeToolKit, NativeToolResult, StreamedToolCall } from "$lib/chat/server/endpoints/types";
 import { parseToolArgs } from "./schema";

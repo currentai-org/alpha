@@ -1,5 +1,4 @@
-import { agentServiceUrl, agentServiceToken } from "$lib/chat/server/agentMode";
-import { deriveAgentSubject } from "$lib/chat/server/endpoints/agent/endpointAgent";
+import { agentServiceUrl, agentServiceToken, deriveAgentSubject } from "$lib/chat/server/agentService";
 import { logger } from "$lib/chat/server/logger";
 
 // agent-service keeps a fully separate SQLite store (agent-service/api/store.py) for

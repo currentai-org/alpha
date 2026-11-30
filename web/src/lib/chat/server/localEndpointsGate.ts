@@ -16,8 +16,7 @@ export const LOCAL_INFERENCE_FLAG = "local-inference";
  * flag rules ask for: the flag decides on/off, and an env var is what the feature needs to RUN
  * once it is on.
  *
- * It is a flag rather than a plain `deployEnv === "preview"` check: agentMode.ts gates
- * on `deployEnv` AND polls AGENT_MODE_FLAG. A DB row keyed by user does not replace the flag for
+ * It is a flag rather than a plain `deployEnv === "preview"` check. A DB row keyed by user does not replace the flag for
  * per-user targeting: flags.ts passes the properties the database already knows into the evaluation,
  * and the person-selection stays in the flag's release conditions rather than in this repo.
  *

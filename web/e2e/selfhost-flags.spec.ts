@@ -124,8 +124,7 @@ test('the boot log names each service-backed feature left off and the setting th
 		['s1-safety-judge', 'ZENTROPI_S1_ENDPOINT_URL'],
 		['violence-recheck', 'GUARD_SHADOW_URL'],
 		['support-signal-classifier', 'GUARD_SHADOW_URL'],
-		['read-aloud', 'READ_ALOUD_BASE_URL'],
-		['agent-run-handoff', 'AGENT_SERVICE_URL']
+		['read-aloud', 'READ_ALOUD_BASE_URL']
 	];
 	for (const [flag, env] of wants) {
 		expect(log, `the boot log names ${flag} and ${env}`).toMatch(

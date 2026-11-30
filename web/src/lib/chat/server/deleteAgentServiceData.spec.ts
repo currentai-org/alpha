@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({ url: "http://agent.test/" as string | undefined, token: "t" as string | undefined }));
-vi.mock("$lib/chat/server/agentMode", () => ({
+vi.mock("$lib/chat/server/agentService", () => ({
 	agentServiceUrl: () => env.url,
 	agentServiceToken: () => env.token,
-}));
-vi.mock("$lib/chat/server/endpoints/agent/endpointAgent", () => ({
 	deriveAgentSubject: (_token: string, visitor: string) => `subj-${visitor}`,
 }));
 

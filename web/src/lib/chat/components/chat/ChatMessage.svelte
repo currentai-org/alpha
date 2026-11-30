@@ -1193,7 +1193,6 @@ Modified by Current AI from huggingface/chat-ui.
 				{#each message.agentConfirmations as confirmation (confirmation.confirmId)}
 					<AgentConfirmPrompt
 						conversationId={page.params.id ?? ''}
-						taskId={confirmation.taskId}
 						confirmId={confirmation.confirmId}
 						kind={confirmation.kind}
 						title={confirmation.title}

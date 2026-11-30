@@ -32,8 +32,8 @@ export const chatRequestSchema = z.object({
 	// finish the assistant message `id`, which the time limit cut off: a new answer beside it that starts
 	// with its text and goes on from there. No prompt rides along.
 	is_continue: z.optional(z.boolean()),
-	// re-attach the assistant message `id` to the agent task it already started, after the tab
-	// that started it closed. No prompt rides along; the task's replayed events rewrite the message.
+	// Sent by a page loaded before agent runs were removed, asking to re-attach an answer to its
+	// agent task. Parsed only so parseRequest can refuse it rather than treat it as a new turn.
 	agent_attach: z.optional(z.boolean()),
 	selectedMcpServerNames: z.optional(z.array(z.string())),
 	selectedMcpServers: z
@@ -60,10 +60,6 @@ export const chatRequestSchema = z.object({
 	// `speakAll` alone can't express "off" (it collapses off and auto to false), so the server must read
 	// this to honor an explicit off. Consumed in textGeneration (effectiveSpeakMode).
 	speakMode: z.optional(z.enum(["off", "auto", "always"])),
-	// Agent toggle for this turn (composer Agent control): off = normal model, on = force the agent,
-	// auto = server asks the agent service's /route classifier. A per-turn client preference. The server's
-	// resolveAgentRoute consumes it (see conversation/[id]/+server.ts).
-	agentMode: z.optional(z.enum(["off", "auto", "on"])),
 	// Open-web search preference for this turn (composer globe control), replacing the old boolean.
 	//   off    = never search; auto = community/RAG first, web only if community is insufficient AND the
 	//   margin gate fires; always = web always runs (skips the margin gate). The server sequences

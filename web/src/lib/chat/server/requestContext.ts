@@ -37,10 +37,6 @@ export interface RequestContext {
 	 *  a stored verdict that shieldstral.ts's guardRefreshDue marks due, off-peak. Undefined
 	 *  on any request without the fault-inject token. */
 	guardLive?: boolean;
-	/** This send asked for the in-process stand-in for agent-service (faultInjection.ts's
-	 *  resolveFakeAgent), read by endpointAgent.ts when it submits a new task. Undefined on any request
-	 *  without the fault-inject token. */
-	fakeAgent?: import("$lib/chat/server/endpoints/agent/fakeAgentService").FakeAgentRequest;
 	/** This send asked for the `history_mac_key_rotated` fault, read by sealedTurn.ts's macRing, so the
 	 *  turn checks and writes MACs as a deployment does after its MAC key is rotated. Undefined on any
 	 *  request without the fault-inject token. */
@@ -81,8 +77,8 @@ export function updateRequestContext(updates: Partial<Omit<RequestContext, "requ
 
 /**
  * Run `fn` as the deployment, not as the current request: the same context with its `fuzzOverride` and
- * `accountFlags` removed. For anything built once and shared by every visitor (a spec's
- * `agent-mode: false` cookie on a warm request would otherwise rebuild the registry without the agent for all).
+ * `accountFlags` removed. For anything built once and shared by every visitor (a spec's override
+ * cookie on a warm request would otherwise rebuild the shared registry with its answer for all).
  */
 export function runAsDeployment<T>(fn: () => T): T {
 	const store = asyncLocalStorage.getStore();

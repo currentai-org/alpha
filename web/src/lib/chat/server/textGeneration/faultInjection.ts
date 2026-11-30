@@ -56,9 +56,7 @@
 // fails the gap map dataset read in gapMap/pageRead.ts, so a product or org page renders
 // from the committed snapshot. `question_save_delayed`
 // holds the question's first write in the chat route for QUESTION_SAVE_DELAY_MS, so a spec can
-// reload before the server has saved the turn. `agent_turn_deadline_20s` shortens an agent
-// turn's generation watchdog to 20s in the conversation route, so the route gives up on a run
-// agent-service is still doing, which is the turn a reload re-attaches to. `answer_holds_midway`,
+// reload before the server has saved the turn. `answer_holds_midway`,
 // in textGeneration/index.ts, streams a fixed first sentence and holds the turn open before
 // the rest, so a spec can cut the visitor's connection while an answer is certainly still streaming. `chat_500` fails
 // the conversation send with a 500 before any stream exists. `stream_truncates_midway` lets
@@ -118,11 +116,7 @@
 // endpoints/openai/modelReplay.ts, answers the answer's model calls from a committed recording when one
 // matches the request and records the live response when none does, so a spec that reads provenance or
 // a stream filter runs the whole pipeline without a live answer. `model_replay_none` does the
-// same and fails any call with no recording, so a run proves it made no live model call. `agent_route_down` makes the
-// chat route's call to the agent service's /route classifier fail as an unreachable service does, so a
-// spec on Agent: Auto sees the note a visitor gets when nobody could decide whether the turn needed it.
-// `agent_route_screened` answers that call with the agent service's input-screen 403, so a
-// spec sees a refused prompt get no such note: the service was reached and gave a verdict.
+// same and fails any call with no recording, so a run proves it made no live model call.
 // `answer_recites_preamble`, in textGeneration/index.ts, streams the fenced turn's preamble in
 // place of an answer with no model call, and the honesty stream's one retry then answers as
 // `canned_reply`, so a spec sees the recital replaced on screen without a live model.
@@ -138,11 +132,6 @@
 
 import { isTestDeployment } from "$lib/chat/server/deployEnv";
 import type { ReplayMode } from "$lib/chat/server/endpoints/openai/modelReplay";
-import {
-	FAKE_AGENT_KNOBS,
-	type FakeAgentKnob,
-	type FakeAgentRequest,
-} from "$lib/chat/server/endpoints/agent/fakeAgentService";
 import { hmacSha256, timingSafeEqual } from "$lib/chat/server/crypto";
 import { config } from "$lib/chat/server/config";
 import { updateRequestContext } from "$lib/chat/server/requestContext";
@@ -220,7 +209,6 @@ export const FAULT_NAMES = [
 	// The homepage gains a Cards block above a same-tone Promo Banner (siteFault.ts), so a spec scrolls that seam under block lag.
 	"home_cards_promo_pair",
 	"question_save_delayed",
-	"agent_turn_deadline_20s",
 	"output_screen_blocks",
 	"output_screen_blocks_rule",
 	"tts_canned_clip_output_blocked",
@@ -282,8 +270,6 @@ export const FAULT_NAMES = [
 	// live line's wait and then the result.
 	"sandbox_host_full",
 	"input_screen_unfinished",
-	"agent_route_down",
-	"agent_route_screened",
 	"answer_recites_preamble",
 	"groundcheck_removes_claim",
 	"answer_streams_past_cap",
@@ -329,9 +315,6 @@ export const SESSION_RATE_LIMIT_FAULT = { limit: 1, windowMs: 30_000 } as const;
  *  the third send is refused; the spec's account is fresh, so nothing else has counted. */
 export const DAILY_TURN_CAP_FAULT = 2;
 
-/** The generation watchdog an agent turn gets under `agent_turn_deadline_20s`. */
-const AGENT_TURN_DEADLINE_FAULT_MS = 20_000;
-
 /** The generation watchdog a turn gets under `generation_timeout`. The fault exercises the
  *  watchdog's abort path, which does not depend on how long the watchdog waits, and the live line must
  *  have counted a few seconds before the abort (it appears at 5s). The real 45s would make the spec
@@ -343,14 +326,12 @@ const GENERATION_TIMEOUT_FAULT_MS = 15_000;
 const STREAMS_PAST_CAP_FAULT_MS = 4_000;
 
 /** The generation watchdog's deadline for this turn: `configuredMs`, unless a fault that shortens the
- *  watchdog applies to this kind of turn. `primary_lane_hangs` keeps the real one, since the backup lane
+ *  watchdog applies. `primary_lane_hangs` keeps the real one, since the backup lane
  *  the silent-lane deadline moves the turn to has to answer inside it. */
 export function watchdogDeadlineMs(
 	configuredMs: number,
-	fault: FaultInjectionName | null,
-	opts: { isAgentTurn: boolean }
+	fault: FaultInjectionName | null
 ): number {
-	if (opts.isAgentTurn && fault === "agent_turn_deadline_20s") return AGENT_TURN_DEADLINE_FAULT_MS;
 	if (fault === "generation_timeout" || fault === "answer_cut_at_ceiling")
 		return Math.min(configuredMs, GENERATION_TIMEOUT_FAULT_MS);
 	if (fault === "answer_streams_past_cap") return Math.min(configuredMs, STREAMS_PAST_CAP_FAULT_MS);
@@ -415,16 +396,6 @@ export async function adoptReplayMode(req: Request): Promise<ReplayMode | null> 
 export async function resolveGuardLive(req: Request): Promise<boolean> {
 	if (req.headers.get("x-e2e-guard") !== "live") return false;
 	return carriesFaultInjectToken(req);
-}
-
-/** Whether this send's agent turn goes to the in-process stand-in for agent-service
- *  (endpoints/agent/fakeAgentService.ts), behind the same gate as a fault. Read from its own
- *  `x-e2e-agent: fake[;knob…]` header, so a spec can still inject one named fault beside it. */
-export async function resolveFakeAgent(req: Request): Promise<FakeAgentRequest | null> {
-	const [mode, ...rest] = (req.headers.get("x-e2e-agent") ?? "").split(";").map((s) => s.trim());
-	if (mode !== "fake") return null;
-	if (!(await carriesFaultInjectToken(req))) return null;
-	return { knobs: rest.filter((k): k is FakeAgentKnob => (FAKE_AGENT_KNOBS as readonly string[]).includes(k)) };
 }
 
 /** The busy-mark scope a spec asks for, from `x-e2e-busy-scope` behind the same gate as a

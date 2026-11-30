@@ -46,22 +46,11 @@ const THINK_CLOSE = "</think>";
 const THINK_TAG_RE = /(<\/?think>)/;
 
 /**
- * `skipReasoning`: leave everything inside `<think>…</think>` unread. An agent turn's reasoning block is
- * its step trace, and the agent narrates between steps in near-identical sentences ("Created
- * x.xlsx…", "x.xlsx is in your folder…") while it checks its own file. Read as a loop, that trace would
- * be cut before `</think>`, and a finished file turn would show "No answer". The agent service bounds the
- * trace itself with step and frame caps.
- */
-export interface LoopCutOptions {
-	skipReasoning?: boolean;
-}
-
-/**
  * Reads text as it arrives. `push` returns the latest span once the last WINDOW_WORDS words have added
  * MAX_NEW or fewer spans this answer had not already used, else null.
  * @internal exported for the specs
  */
-export function createLoopCounter(options: LoopCutOptions = {}) {
+export function createLoopCounter() {
 	const seen = new Set<string>();
 	const words: string[] = [];
 	const fresh: boolean[] = [];
@@ -115,7 +104,6 @@ export function createLoopCounter(options: LoopCutOptions = {}) {
 					endReasoning();
 					continue;
 				}
-				if (inReasoning && options.skipReasoning) continue;
 				const parts = segment.split(FENCE);
 				for (let i = 0; i < parts.length; i++) {
 					if (i > 0) inFence = !inFence;
@@ -143,14 +131,13 @@ export function createLoopCounter(options: LoopCutOptions = {}) {
  */
 export async function* cutRepetitionLoop(
 	source: AsyncIterable<MessageUpdate>,
-	language?: Promise<DeclineLanguage>,
-	options: LoopCutOptions = {}
+	language?: Promise<DeclineLanguage>
 ): AsyncGenerator<MessageUpdate> {
 	if (!loopCutEnabled()) {
 		yield* source;
 		return;
 	}
-	const counter = createLoopCounter(options);
+	const counter = createLoopCounter();
 	let streamed = "";
 	for await (const event of source) {
 		if (event.type !== MessageUpdateType.Stream) {

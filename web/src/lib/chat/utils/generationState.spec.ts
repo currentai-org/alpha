@@ -10,18 +10,14 @@ import {
 	type MessageUpdate,
 } from "$lib/chat/types/MessageUpdate";
 import {
-	agentRunReattachDeadline,
-	agentRunToReattach,
 	classifyWatchdogFire,
 	deriveMessageStatus,
 	streamClosedBeforeAnswer,
 	GENERATION_STALE_MS,
-	handedOffAgentRun,
 	isAssistantGenerationTerminal,
 	isConversationGenerationActive,
 	isGenerationStale,
 	isTurnStillRunning,
-	ownRequestHandingOff,
 	reattachView,
 	serverSnapshotHasAnswer,
 	shouldShowEmptyAnswerNotice,
@@ -30,7 +26,6 @@ import {
 	stoppedTurnMissingFromSnapshot,
 } from "./generationState";
 import { MAX_TRACK_DURATION_MS } from "$lib/chat/stores/backgroundGenerations.svelte";
-import { AGENT_RUN_CEILING_MS } from "./deadlineLadder";
 
 function assistantMessage(overrides: Partial<Message> = {}): Message {
 	return {
@@ -637,32 +632,6 @@ describe("shouldShowEmptyAnswerNotice", () => {
 	});
 });
 
-describe("agentRunToReattach", () => {
-	const answer = (over: Partial<Message>): Message =>
-		({ id: "a", from: "assistant", content: "Stopped early.", ...over }) as Message;
-	const question = { id: "q", from: "user", content: "run it" } as Message;
-
-	test("picks up an interrupted agent answer whose task is still open", () => {
-		const last = answer({ interrupted: true, agentRun: { taskId: "t1" } });
-		expect(agentRunToReattach([question, last])).toBe(last);
-	});
-
-	test("leaves alone an answer that finished, has no task, or whose task is closed", () => {
-		for (const last of [
-			answer({ agentRun: { taskId: "t1" } }),
-			answer({ interrupted: true }),
-			answer({ interrupted: true, agentRun: { taskId: "t1", closed: true } }),
-		]) {
-			expect(agentRunToReattach([question, last])).toBeUndefined();
-		}
-	});
-
-	test("only the answer at the end of the thread: an older interrupted run is not resumed under a newer turn", () => {
-		const older = answer({ interrupted: true, agentRun: { taskId: "t1" } });
-		expect(agentRunToReattach([question, older, { ...question, id: "q2" }])).toBeUndefined();
-	});
-});
-
 describe("reattachView", () => {
 	const shown = { content: "Paragraph one.\n\nParagraph two." };
 	const stream = { type: MessageUpdateType.Stream, token: "Paragraph one." } as MessageUpdate;
@@ -712,70 +681,6 @@ describe("reattachView", () => {
 		);
 		expect(view).toEqual({ content: shown.content, updates: [stream, interruptedEnd], interrupted: true });
 		expect(deriveMessageStatus({ ...assistantMessage(), ...view })).toBe("incomplete");
-	});
-});
-
-describe("agentRunReattachDeadline", () => {
-	test("counts the run's ceiling from when its answer was first written, not from now", () => {
-		const createdAt = new Date("2026-10-12T20:00:00Z");
-		expect(agentRunReattachDeadline({ createdAt }, Date.parse("2026-10-12T20:02:00Z"))).toBe(
-			createdAt.getTime() + AGENT_RUN_CEILING_MS
-		);
-	});
-
-	test("reads a serialized timestamp, and counts from now when there is none", () => {
-		expect(agentRunReattachDeadline({ createdAt: "2026-10-12T20:00:00Z" as unknown as Date }, 0)).toBe(
-			Date.parse("2026-10-12T20:00:00Z") + AGENT_RUN_CEILING_MS
-		);
-		expect(agentRunReattachDeadline({}, 1_000)).toBe(1_000 + AGENT_RUN_CEILING_MS);
-	});
-});
-
-describe("handedOffAgentRun", () => {
-	const run = { type: MessageUpdateType.AgentRun, taskId: "t1", handoff: true } as MessageUpdate;
-	const unmarkedRun = { type: MessageUpdateType.AgentRun, taskId: "t1" } as MessageUpdate;
-	const interruptedEnd = { type: MessageUpdateType.FinalAnswer, text: "", interrupted: true } as MessageUpdate;
-	const cleanEnd = { type: MessageUpdateType.FinalAnswer, text: "done", interrupted: false } as MessageUpdate;
-	const error = { type: MessageUpdateType.Status, status: MessageUpdateStatus.Error, message: "x" } as MessageUpdate;
-
-	test("an answer stored interrupted with its run still open is a handoff the page follows", () => {
-		expect(handedOffAgentRun([run, interruptedEnd])).toBe(true);
-	});
-
-	test("a finished run, a closed run, an errored turn and an ordinary turn are not", () => {
-		expect(handedOffAgentRun([run, cleanEnd])).toBe(false);
-		expect(handedOffAgentRun([run, { ...run, closed: true } as MessageUpdate, interruptedEnd])).toBe(false);
-		expect(handedOffAgentRun([run, interruptedEnd, error])).toBe(false);
-		expect(handedOffAgentRun([interruptedEnd])).toBe(false);
-		expect(handedOffAgentRun(undefined)).toBe(false);
-	});
-
-	// the page follows on the server's stored word alone. The live check failed because the
-	// page's own flag copy, read at tab load, said off while the server handed the run off.
-	test("the run's stored handoff bit alone decides a follow: an interrupted run not submitted to hand off is never followed", () => {
-		expect(handedOffAgentRun([unmarkedRun, interruptedEnd])).toBe(false);
-		expect(handedOffAgentRun([run, interruptedEnd])).toBe(true);
-	});
-});
-
-describe("ownRequestHandingOff", () => {
-	const question = { from: "user", id: "user-1", content: "q", children: [] } as unknown as Message;
-	const run = { type: MessageUpdateType.AgentRun, taskId: "t1", handoff: true } as MessageUpdate;
-	const interruptedEnd = { type: MessageUpdateType.FinalAnswer, text: "", interrupted: true } as MessageUpdate;
-	const handedOff = assistantMessage({ updates: [run, interruptedEnd], interrupted: true });
-
-	// The handed-off answer arrives before the request closes; a page that read the turn as over in
-	// that gap offered Retry on a run still waiting at its approval card.
-	test("a turn handing its run off stays loading while this tab's request is still open", () => {
-		expect(isConversationGenerationActive([question, handedOff])).toBe(false);
-		expect(ownRequestHandingOff([question, handedOff], true)).toBe(true);
-	});
-
-	test("once the request has closed, or for any other ending, the turn is left to settle", () => {
-		expect(ownRequestHandingOff([question, handedOff], false)).toBe(false);
-		const interruptedNoHandoff = assistantMessage({ updates: [interruptedEnd], interrupted: true });
-		expect(ownRequestHandingOff([question, interruptedNoHandoff], true)).toBe(false);
-		expect(ownRequestHandingOff([question], true)).toBe(false);
 	});
 });
 

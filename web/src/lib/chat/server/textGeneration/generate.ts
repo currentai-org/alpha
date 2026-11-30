@@ -120,7 +120,6 @@ async function* generateImpl(
 		continueFrom,
 		unhardenedUserText,
 		clientInstructions,
-		agentAttach,
 		calculateTool,
 		calculateFirst,
 		nativeTools,
@@ -220,7 +219,6 @@ async function* generateImpl(
 				opts?.turn ? { agentTurn: opts.turn } : {}
 			),
 		...(clientInstructions ? { clientInstructions } : {}),
-		...(agentAttach ? { agentAttach } : {}),
 		...(laneRewrites ? { laneRewrites } : {}),
 		...(faultInjection === "primary_lane_down" ? { failPrimaryLane: true } : {}),
 		...(faultInjection === "primary_lane_hangs" ? { hangPrimaryLane: true } : {}),
@@ -666,9 +664,6 @@ async function* generateImpl(
 				interrupted = false;
 				text = text.slice(0, text.length - stopToken.length);
 			}
-			// An agent run handed off to the page is still going, so its answer is stored interrupted: that is
-			// what a later visit, and the page that sent it, re-attach to (generationState.ts agentRunToReattach).
-			if (output.agentHandoff) interrupted = true;
 
 			let finalAnswer = text;
 			if (modelReasoning && modelReasoning.type === "regex" && modelReasoning.regex) {

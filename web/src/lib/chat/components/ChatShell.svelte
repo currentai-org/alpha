@@ -14,7 +14,6 @@
 
 	import { ERROR_MESSAGES, error, errorHeld, isRateLimitMessage } from '$lib/chat/stores/errors';
 	import { createSettingsStore } from '$lib/chat/stores/settings';
-	import { applyServerDefault as applyAgentModeServerDefault } from '$lib/chat/stores/agentMode';
 	import { setHapticsEnabled } from '$lib/chat/utils/haptics';
 
 	import ChatAppLayout from '$lib/chat/components/ChatAppLayout.svelte';
@@ -369,8 +368,6 @@
 	});
 
 	onMount(async () => {
-		applyAgentModeServerDefault(data.agentModeDefault);
-
 		if (publicConfig.isHuggingChat && data.user?.username) {
 			fetch(`https://huggingface.co/api/users/${data.user.username}/overview`)
 				.then((res) => res.json())

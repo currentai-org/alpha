@@ -579,15 +579,14 @@ export interface MessageAgentToolsUpdate {
 	counts?: Record<string, number>;
 }
 
-// The agent-service task id this turn submitted, and the Fly machine holding its state. The run
-// outlives the request, so the message keeps the handle a later visit needs to re-attach to it.
+// The agent-service task id an earlier agent turn submitted, and the machine that held its state.
+// Stored answers still carry it; nothing emits it now.
 interface MessageAgentRunUpdate {
 	type: MessageUpdateType.AgentRun;
 	taskId: string;
 	machineId?: string;
 	closed?: boolean;
-	/** the run was submitted to outlive its request (`agent-run-handoff`). Decided once, at
-	 *  submit, and read from here by every later request and by the page, never re-read from the flag. */
+	/** The run was submitted to outlive its request. */
 	handoff?: boolean;
 }
 
@@ -608,7 +607,7 @@ export type UnrunCodeReason =
 // ambiguous between "ACP off, correctly silent" and "the agent genuinely executed nothing" — a client
 // reading "nothing ran" out of that absence would assert exactly the negative that comment refuses to.
 //
-// This asserts it positively, from the one place that can tell the two apart: endpointAgent's own
+// This asserted it positively, from the one place that could tell the two apart: the agent endpoint's own
 // unrun-code check, which already decides whether to prepend UNRUN_CODE_NOTICE to the answer. Emitted on
 // exactly the turns that prose fires on and no others, so the reasoning panel's header and the sentence
 // directly beneath it cannot disagree. The header's "Computing…"/"Computed" label tracks whether the
@@ -621,8 +620,7 @@ export interface MessageUnrunCodeUpdate {
 
 // Emitted mid-run when agent-service pauses a tool call on ACP_PERMISSION_POLICY=confirm and needs a
 // human answer ("the confirmation IS the security boundary, so it must be legible").
-// `taskId` names which agent-service task the eventual allow/deny click resolves (the agent-confirm
-// route has no other way to find it); `confirmId` names which of that task's paused calls. `kind`/
+// `taskId` names which agent-service task the call belonged to; `confirmId` names which of that task's paused calls. `kind`/
 // `title`/`summary` are agent-service's own redacted description of the call (acp_client.py's
 // _describe_tool_call) — never raw tool input/output. Accumulates onto message.agentConfirmations
 // rather than replacing a single field, since one turn can pause more than once.
@@ -641,8 +639,8 @@ export interface MessageAgentConfirmUpdate {
 	 *  processes don't share a clock, so agent-service never sends an epoch itself). Absent on an
 	 *  older/coarse build that predates this field; the UI falls back to its old static copy. */
 	deadlineAt?: number;
-	/** "mcp" when this asks before an MCP tool runs; the answer goes to the elicitation route,
-	 *  not agent-confirm. Absent for agent-service's gates. */
+	/** "mcp" when this asks before an MCP tool runs; the answer goes to the elicitation route.
+	 *  Absent on a gate agent-service opened in a stored agent answer, which can no longer be answered. */
 	channel?: "agent" | "mcp";
 }
 

@@ -191,10 +191,6 @@ vi.mock("$lib/chat/server/multimodalMode", async (importOriginal) => ({
 	multimodalEnabled: () => true,
 	modelTakesImagesNow: (m: { multimodal?: boolean }) => m.multimodal === true,
 }));
-vi.mock("$lib/chat/server/chat/resolveAgentRoute", () => ({
-	AGENT_MODEL_ID: "potluck-agent",
-	resolveAgentRoute: vi.fn(async () => ({ route: "selected" })),
-}));
 
 import { POST } from "../../../../../routes/chat/conversation/[id]/+server";
 import { collections } from "$lib/chat/server/database";

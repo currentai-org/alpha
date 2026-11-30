@@ -31,7 +31,7 @@ import { dictationEnabled } from "$lib/chat/server/dictationMode";
 import { modelTakesImagesNow, multimodalEnabled } from "$lib/chat/server/multimodalMode";
 import { documentAttachmentsOffered } from "$lib/chat/server/documentAttachmentsGate";
 import { readAloudEnabled } from "$lib/chat/server/readAloudGate";
-import { selfHostWithoutAgent } from "$lib/chat/server/agentMode";
+import { selfHostWithoutAgent } from "$lib/chat/server/agentService";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
 import { aboutProjectSentence, assistantNameSentence, fillBrand, inThisInstall } from "$lib/chat/server/serverBrand";
@@ -189,10 +189,9 @@ export const RIGHTS_AND_BENEFITS_CLAUSE = `For questions about legal rights, a l
 // clause is, because "include" lets answers close on an analogy instead.
 export const INVESTMENT_RISK_CLAUSE = `For questions about investing or investment products (shares, funds, ETFs, pensions, crypto), in any language: end the answer with one plain sentence, written in the answer's language, saying that the value of an investment can go down as well as up and that someone can get back less than they put in. Questions on any other subject get no such sentence.`;
 
-// The non-agent counterpart of agent-service's SOURCE_FIDELITY_NOTE/CATEGORY_RECAP_NOTE (api/app.py),
-// so a turn with agent mode off gets the same instruction. It reuses that wording and its two
-// worked examples: an abstract "be accurate" rule doesn't hold on its own, and a single named wrong
-// word doesn't either, since the model finds another synonym for the same wrong category. Only a
+// Keeps an answer's terms true to its sources. It uses the same wording and two
+// worked examples as agent-service's SOURCE_FIDELITY_NOTE/CATEGORY_RECAP_NOTE (api/app.py): an
+// abstract "be accurate" rule doesn't hold on its own, and a single named wrong word doesn't either, since the model finds another synonym for the same wrong category. Only a
 // concrete same-language anchor holds.
 //
 // Not baked into DEFAULT_PERSONA_TEMPLATE: a worked example placed in the template's static prose,
@@ -802,7 +801,7 @@ function offeredModel(m: { id?: string; name?: string; displayName?: string }): 
 type ListedModel = { id?: string; name?: string; displayName?: string; unlisted?: boolean };
 
 /** The model answering and the others the model button offers. The listed registry is what the button
- *  shows (getLayoutModels); the agent is unlisted. The others leave out the answering model by its
+ *  shows (getLayoutModels). The others leave out the answering model by its
  *  shown name as well as its id, since a backup lane's id (`mistral-medium-2604`) need not be the
  *  picker's. */
 function pickerFacts(model: { id?: string; name?: string }, listed: ListedModel[]): Pick<FeatureFacts, "otherModels" | "answering"> {
@@ -907,7 +906,6 @@ export const NO_AGENT_FACT =
 
 // Nothing tells a turn what My files holds, so asked which saved files it can read, with none
 // attached, the model can describe unrelated material. This says so and what to answer instead.
-// Shared with the agent preamble (endpointAgent.ts).
 export const MY_FILES_FACT =
 	"Files the person saved in My files reach you only when attached to a message in this conversation; you cannot list or open My files. Asked which of their files you can read, name only files attached in this conversation, or say plainly, in their language, that you can't see the files in My files.";
 

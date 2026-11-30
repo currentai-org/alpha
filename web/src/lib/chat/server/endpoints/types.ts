@@ -28,9 +28,6 @@ export interface EndpointParameters {
 	generateSettings?: Partial<Model["parameters"]>;
 	isMultimodal?: boolean;
 	conversationId?: ObjectId;
-	/** An agent task this message already started, to re-attach to instead of submitting a new
-	 *  one. Only the agent endpoint reads it. `handoff` is what the run was submitted with. */
-	agentAttach?: { taskId: string; machineId?: string; handoff?: boolean };
 	/**
 	 * The answer language the person fixed in settings, as an `ANSWER_LANGUAGES` code
 	 * (answerPreferences.ts), or unset when the answer follows the question. The chat prompts carry it
@@ -333,15 +330,11 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 	/** The agent-service task this turn submitted, and the machine it runs on. Stored on the
 	 *  message so a later visit can re-attach to a run the tab that started it no longer watches. */
 	agentRun?: { taskId: string; machineId?: string; closed?: boolean; handoff?: boolean };
-	/** On the terminal chunk: the turn stopped reading a run that is still going and handed it to the page,
-	 *  which re-attaches to it (deadlineLadder.ts agentHandoffAt). The answer is stored interrupted. */
-	agentHandoff?: boolean;
 	/** A file the agent wrote this turn, saved with the conversation. `agentPath` is its path in
 	 *  the agent's workdir, the name the reply's download link carries. */
 	agentFile?: { name: string; sha: string; mime: string; agentPath: string; agentTurn?: string };
 	/** agent-service opened a confirmation gate mid-run (ACP_PERMISSION_POLICY=confirm) and is
-	 *  paused waiting for a human answer. `taskId` is required to resolve it — the agent-confirm route
-	 *  has no other way to name which agent-service task the click belongs to. */
+	 *  paused waiting for a human answer, or an MCP tool asks before it runs (`channel: "mcp"`). */
 	agentConfirm?: {
 		taskId: string;
 		confirmId: string;
@@ -349,7 +342,7 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 		title: string;
 		summary: string;
 		/** Epoch ms this confirmation auto-denies at, stamped from agent-service's own
-		 *  confirm_timeout_secs at the point this process received the frame (see endpointAgent.ts) — not
+		 *  confirm_timeout_secs at the point this process received the frame — not
 		 *  an agent-service timestamp, since the two clocks aren't the same clock. Absent on an older/coarse
 		 *  frame shape that carries no timeout_secs. */
 		deadlineAt?: number;

@@ -113,3 +113,45 @@ describe("conversation page load when the chat on screen reloads with no connect
 		expect(isHttpError(thrown) && thrown.status).toBe(503);
 	});
 });
+
+describe("conversation page load of a chat that holds a past agent answer", () => {
+	const ID = "66f1c2a9b3e4a5b6c7d8e9f3";
+	const answer = {
+		id: "a-1",
+		from: "assistant",
+		content: "Done. [report.csv](/chat/conversation/66f1c2a9b3e4a5b6c7d8e9f3/agent-artifact/report.csv)",
+		updates: [
+			{ type: "agentRun", taskId: "task-1", machineId: "m-1" },
+			{ type: "agentStep", index: 0, tool: "write_file", total: 1 },
+			{ type: "agentTools", toolKinds: ["edit"], counts: { edit: 1 } },
+			{ type: "finalAnswer", text: "Done.", interrupted: false },
+		],
+		agentRun: { taskId: "task-1", machineId: "m-1" },
+		agentTools: { toolKinds: ["edit"], counts: { edit: 1 } },
+		files: [{ type: "hash", name: "report.csv", value: "a".repeat(64), mime: "text/csv", agentPath: "report.csv" }],
+	};
+	const conversation = {
+		id: ID,
+		title: "Report",
+		model: "mistral-large-2512",
+		modelId: "mistral-large-2512",
+		shared: false,
+		messages: [{ id: "q-1", from: "user", content: "Make me a report" }, answer],
+	};
+
+	it("opens it on its own model with the past agent answer, its updates and its file as stored", async () => {
+		const fetch = vi.fn(async () => new Response(superjson.stringify(conversation), { status: 200 }));
+		const event = {
+			params: { id: ID },
+			depends: () => {},
+			fetch,
+			url: new URL(`http://localhost:5173/chat/conversation/${ID}`),
+			parent: async () => ({}),
+		} as unknown as LoadEvent;
+		const data = (await load(event)) as typeof conversation;
+		expect(data.model).toBe("mistral-large-2512");
+		expect(data.messages[1]).toEqual(answer);
+		// Opening it asks for the conversation and nothing else: no re-attach to the old task.
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+});

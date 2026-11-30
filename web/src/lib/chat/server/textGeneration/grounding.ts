@@ -666,8 +666,8 @@ export async function hardenLastUserTurn(
 	const userTexts = messages.filter((m) => m.from === "user").map((m) => m.content ?? "");
 	const cat = groundConversation(userTexts);
 	// Polled before the read because this runs on the per-request path and preview has no warm cron,
-	// so an unpolled snapshot would answer from the fallback on a cold start (native.ts and agentMode.ts
-	// pair the poll and the read the same way).
+	// so an unpolled snapshot would answer from the fallback on a cold start (native.ts pairs the poll
+	// and the read the same way).
 	await ensureFlagsPolled();
 	const languageRule = languageRuleOverride ?? replyLanguageRuleEnabled();
 	const lengthFirst = lengthFirstBrevityEnabled();

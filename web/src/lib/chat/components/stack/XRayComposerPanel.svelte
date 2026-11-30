@@ -124,7 +124,7 @@
 	<!-- Nothing sent yet: there's no answer to describe, so X-ray is just the stack. -->
 	{#if !answer}
 		<div class="-mr-4 xray-body" data-xray-stack-only>
-			<StackXRay {messages} active={loading} agentAvailable={page.data.agentEnabled} autoAvailable={page.data.autoRoutingEnabled} storageRegion={page.data.storageRegion} />
+			<StackXRay {messages} active={loading} autoAvailable={page.data.autoRoutingEnabled} storageRegion={page.data.storageRegion} />
 		</div>
 	{:else}
 		<!-- Every tab's body is the same height (the panel's maximum, matching the stack map's), so X-ray
@@ -170,7 +170,7 @@
 			</Tabs.Panel>
 			<div class="min-h-0 flex-1" class:hidden={tab !== 'stack'}>
 				<div class="-mr-4 xray-body">
-					<StackXRay {messages} active={loading} agentAvailable={page.data.agentEnabled} autoAvailable={page.data.autoRoutingEnabled} storageRegion={page.data.storageRegion} />
+					<StackXRay {messages} active={loading} autoAvailable={page.data.autoRoutingEnabled} storageRegion={page.data.storageRegion} />
 				</div>
 			</div>
 		</Tabs.Root>

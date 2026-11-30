@@ -12,8 +12,7 @@
 // and Claude Code, Cursor and Claude.ai all run sandboxed code without asking per call.
 // A tool here that ever gains network goes back behind the card.
 import { flagEnabledOr } from "$lib/chat/server/flags";
-import { agentHttpHostIsLocal, agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentMode";
-import { agentServiceHeaders } from "$lib/chat/server/endpoints/agent/endpointAgent";
+import { agentHttpHostIsLocal, agentServiceHeaders, agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentService";
 import { selfHostEdition } from "$lib/chat/server/edition";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 import { originScopedFetch, type McpServerConfig } from "./servers";
@@ -46,7 +45,7 @@ function oneChatSandboxEnabled(): boolean {
  *  deployment has no agent service, or its address is not https. A self-host edition may reach it over
  *  http on its own network only (agentHttpHostIsLocal), as its agent profile does at http://agent:8731. A
  *  guest never gets it, whatever the
- *  flag's release conditions say: running code is for signed-in accounts, as agent mode is. */
+ *  flag's release conditions say: running code is for signed-in accounts. */
 export function sandboxServerFor(
 	conversationId: string,
 	locals: App.Locals | undefined,

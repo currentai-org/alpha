@@ -19,7 +19,7 @@ const { originScopedFetch } = await import("./servers");
 const { resetServerToolsCache } = await import("./serverTools");
 const { mcpServersKitForTurn, mcpToolsClause } = await import("./turnKit");
 const { sandboxServerFor, SANDBOX_CLAUSE } = await import("./sandboxServer");
-const { deriveAgentSubject } = await import("$lib/chat/server/endpoints/agent/endpointAgent");
+const { deriveAgentSubject } = await import("$lib/chat/server/agentService");
 type McpServerConfig = import("./servers").McpServerConfig;
 
 afterEach(() => {

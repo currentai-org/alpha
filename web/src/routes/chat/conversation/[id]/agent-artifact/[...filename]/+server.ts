@@ -1,23 +1,17 @@
 import { error } from "@sveltejs/kit";
 import { z } from "zod";
 import type { RequestHandler } from "./$types";
-import { agentServiceUrl, agentServiceToken } from "$lib/chat/server/agentMode";
-import { agentServiceHeaders } from "$lib/chat/server/endpoints/agent/endpointAgent";
+import { agentServiceHeaders, agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentService";
 import { loadOwnedConversation } from "$lib/chat/server/loadOwnedConversation";
 import { collections } from "$lib/chat/server/database";
-import {
-	fakeAgentAllowed,
-	fakeAgentArtifact,
-	isFakeAgentTaskId,
-} from "$lib/chat/server/endpoints/agent/fakeAgentService";
 import type { ObjectId } from "bson";
 import { logger } from "$lib/chat/server/logger";
 import { hasUnsafePathSegment } from "$lib/chat/server/pathSafety";
 import mimeTypes from "mime-types";
 import { downloadFile } from "$lib/chat/server/files/downloadFile";
 
-// Proxies a file an agent turn produced out of agent-service's still-alive session
-// workdir — the server round-trip renderArtifacts links to once a turn completes.
+// Serves a file a past agent turn produced: the copy saved with the conversation when there is one,
+// otherwise agent-service's still-alive session workdir. Past agent answers link here.
 // Same threat model as the sibling `output/[sha256]` route (arbitrary agent-authored bytes served
 // same-origin), same CSP, but an entirely different data path: a proxied agent-service fetch, not
 // a Postgres blob read. There is no separate retention mechanism here — the file's survival is
@@ -55,24 +49,17 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	const saved = savedSha ? await savedArtifactBytes(convId, filename, savedSha) : undefined;
 	if (saved) return artifactResponse(new Response(new Uint8Array(saved)), filename);
 
-	const fakeBytes = await fakeArtifactBytes(convId, filename);
-	if (fakeBytes !== undefined) {
-		if (fakeBytes === null) error(404, GONE);
-		return artifactResponse(new Response(fakeBytes), filename);
-	}
-
 	const baseURL = agentServiceUrl();
 	if (!baseURL) {
-		// AGENT_SERVICE_URL unset is the same class of loud misconfiguration agentModeEnabled() guards
-		// elsewhere — log it, but don't leak internal config state to the response; from the caller's
-		// side this is indistinguishable from "not available".
+		// Log it, but don't leak internal config state to the response; from the caller's side this is
+		// indistinguishable from "not available".
 		logger.warn("[agent-artifact] AGENT_SERVICE_URL is unset; no workdir to serve the file from");
 		error(404, GONE);
 	}
 
 	const token = agentServiceToken();
-	// Same derivation endpointAgent.ts used for the turn that created this session — a different one
-	// means agent-service's get_session_workdir, keyed on this exact principal, finds nothing.
+	// Same subject derivation the turn that created this session used — a different one means
+	// agent-service's get_session_workdir, keyed on this exact principal, finds nothing.
 	const headers = agentServiceHeaders(token, locals);
 
 	const encodedPath = filename
@@ -129,23 +116,6 @@ async function savedArtifactBytes(
 		);
 		return undefined;
 	}
-}
-
-/**
- * A file a scenario run's stand-in agent wrote (fakeAgentService.ts), found by the fake task id
- * on this conversation's newest agent turn. `undefined` when there is no such turn, or on production,
- * where the stand-in never runs and this costs no read; `null` when there is one but it wrote no file
- * by that name.
- */
-async function fakeArtifactBytes(convId: ObjectId, filename: string): Promise<string | null | undefined> {
-	if (!fakeAgentAllowed()) return undefined;
-	const conv = await collections.conversations.findOne({ _id: convId });
-	const taskId = (conv?.messages ?? [])
-		.map((m) => m.agentRun?.taskId)
-		.filter(isFakeAgentTaskId)
-		.at(-1);
-	if (!taskId) return undefined;
-	return fakeAgentArtifact(taskId, filename);
 }
 
 function artifactResponse(upstream: Response, filename: string): Response {

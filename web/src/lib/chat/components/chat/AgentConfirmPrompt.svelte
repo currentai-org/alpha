@@ -22,7 +22,6 @@
 
 	interface Props {
 		conversationId: string;
-		taskId: string;
 		confirmId: string;
 		kind: string;
 		title: string;
@@ -35,22 +34,25 @@
 		 *  predates agent-service reporting its own timeout — the static fallback copy covers that case. */
 		deadlineAt?: number;
 		/** "mcp" when this asks before an MCP tool runs. Its answer goes to the elicitation
-		 *  route, which the confirming turn polls, instead of agent-service's agent-confirm. */
+		 *  route, which the confirming turn polls. Any other card is from a stored agent answer. */
 		channel?: 'agent' | 'mcp';
 	}
 	let {
 		conversationId,
-		taskId,
 		confirmId,
 		kind,
 		title,
 		summary,
 		plain,
-		decision,
+		decision: givenDecision,
 		reason,
 		deadlineAt,
 		channel,
 	}: Props = $props();
+
+	// Only an MCP confirmation can still be answered, through the elicitation route. A gate
+	// agent-service opened on a stored answer belongs to a task chat no longer runs, so it reads as canceled.
+	const decision = $derived(givenDecision ?? (channel === 'mcp' ? undefined : 'canceled'));
 
 	let sending: 'allow' | 'deny' | null = $state(null);
 	let card: HTMLDivElement | undefined = $state();
@@ -95,7 +97,7 @@
 		return () => pendingConfirm.resolve(confirmId);
 	});
 
-	// The route (agent-confirm/+server.ts) tags every thrown error with a stable `reason` alongside
+	// A refusal carries a stable `reason` alongside
 	// its message specifically so this doesn't collapse different causes into one generic
 	// string — an ownership mismatch, a dead task and an unreachable service all need someone to do
 	// something different about them, and only one of those someones is "click retry."
@@ -110,21 +112,14 @@
 		sending = choice;
 		sendError = null;
 		try {
-			const res =
-				channel === 'mcp'
-					? await fetch(`${base}/conversation/${conversationId}/elicitation`, {
-							method: 'POST',
-							headers: { 'content-type': 'application/json' },
-							body: JSON.stringify({
-								elicitationId: confirmId,
-								action: choice === 'allow' ? 'accept' : 'decline',
-							}),
-						})
-					: await fetch(`${base}/conversation/${conversationId}/agent-confirm`, {
-							method: 'POST',
-							headers: { 'content-type': 'application/json' },
-							body: JSON.stringify({ taskId, confirmId, decision: choice }),
-						});
+			const res = await fetch(`${base}/conversation/${conversationId}/elicitation`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					elicitationId: confirmId,
+					action: choice === 'allow' ? 'accept' : 'decline',
+				}),
+			});
 			if (res.ok) return;
 			// 409 (already resolved) is not a failure to report — the confirm_result frame already
 			// carries, or is about to carry, the real outcome. Leave the buttons disabled; the SSE

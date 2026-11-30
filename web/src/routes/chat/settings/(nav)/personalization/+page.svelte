@@ -37,8 +37,6 @@
 	// Layout data's `pastChatSearchEnabled` (signed in, past-chat-search flag on).
 	const pastChatsOffered = $derived(page.data.pastChatSearchEnabled === true);
 	const memoryNotesOffered = $derived(page.data.memoryNotesEnabled === true);
-	// Shown to anyone agent mode is open to: auto mode is the default, and this is the way back to a card per step.
-	const agentOffered = $derived(page.data.agentEnabled === true);
 
 	// The structured answer settings (answerPreferences.ts). Each row shows the resolved
 	// value, a Default badge while the row is unset, and a Reset that unsets it. Every change saves at
@@ -356,26 +354,4 @@
 			{/if}
 		</div>
 	</section>
-
-	{#if agentOffered}
-		<section class="flex flex-col gap-3" aria-labelledby="agent-heading">
-			<div class="flex flex-col gap-1">
-				<h2 id="agent-heading" class="type-label text-fg-1">{m.settings_agentTitle()}</h2>
-				<p class="type-caption text-fg-2">{m.settings_agentHelp()}</p>
-			</div>
-			<div data-surface="2" class="flex flex-col border border-line-2 bg-surface-2 px-4 rounded-card">
-				<div class="flex items-center justify-between gap-4 py-4" data-testid="agent-ask-every-step-row">
-					<div class="flex flex-col gap-0.5">
-						<span id="agent-ask-every-step-label" class="type-body text-fg-1">{m.settings_agentAskEveryStep()}</span>
-						<span class="type-caption text-fg-3">{m.settings_agentAskEveryStepHelp()}</span>
-					</div>
-					<Switch.Root
-						aria-labelledby="agent-ask-every-step-label"
-						checked={$settings.agentAskEveryStep === true}
-						onCheckedChange={(v: boolean) => settings.update((s) => ({ ...s, agentAskEveryStep: v }))}
-					><Switch.Thumb /></Switch.Root>
-				</div>
-			</div>
-		</section>
-	{/if}
 </div>

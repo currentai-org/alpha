@@ -97,7 +97,6 @@ import { mergeAsyncGenerators } from '$lib/chat/utils/mergeAsyncGenerators';
 import type { TextGenerationContext } from './types';
 import { resolveSpeakMode } from '$lib/chat/server/speak';
 import { readAloudEnabled } from '$lib/chat/server/readAloudGate';
-import { AGENT_MODEL_ID } from '$lib/chat/server/chat/resolveAgentRoute';
 import { todayLine, zonesNamedIn } from './datetimeTool';
 import { laneModelIds } from '$lib/chat/server/endpoints/failover';
 import { SCAFFOLDED_FENCE_OPENING } from './fencePreamble';
@@ -935,11 +934,6 @@ export async function* textGenerationWithoutTitle(
 		.map((m) => m.content ?? '')
 		.at(-1);
 
-	// Same check +server.ts uses to select endpointAgent.ts as this turn's endpoint. It is needed below
-	// to keep an ungrounded read-aloud call from firing while an agent turn's only visible content is
-	// still its <think> step-narration placeholder.
-	const isAgentTurn = ctx.model.id === AGENT_MODEL_ID;
-
 	// Effective speak preference for this turn — the SINGLE source of truth for every TTS decision below
 	// (read-aloud intent, the tool router's TTS selection, and speak-all). `speakMode` is authoritative
 	// when the client sent it; a present "off" MUST win even over a stale/contradictory speakAll:true
@@ -997,10 +991,9 @@ export async function* textGenerationWithoutTitle(
 		ctx.conv.userId?.toString()
 	);
 	preprocessMs = Date.now() - ppStart;
-	// The person's message before the fence: the agent endpoint's copy of the turn (see
-	// EndpointParameters.unhardenedUserText) and where a tool turn finds a pasted link.
+	// The person's message before the fence: where a tool turn finds a pasted link.
 	const unhardenedUserText = processedMessages.findLast((m) => m.from === 'user')?.content;
-	// The system text the visitor wrote, which the agent endpoint carries into its task prompt.
+	// The system text the visitor wrote (EndpointParameters.clientInstructions).
 	const clientInstructions = clientAuthoredInstructions(
 		ctx.conv.preprompt,
 		ctx.model.preprompt,
@@ -1051,7 +1044,7 @@ export async function* textGenerationWithoutTitle(
 	// that trips isReadAloudIntent.
 	const readAloud = ttsAllowed && !!lastUserText && isReadAloudIntent(lastUserText);
 	let ttsHeld: Promise<McpToolResult | McpSkipped | McpElicitationPending | null> | undefined;
-	// Set below only when readAloud fires on an agent turn with no grounded synthesizeText — see the
+	// Set below only when readAloud fires with no grounded synthesizeText — see the
 	// deferred-fire block after the generation loop, where finalText (and therefore capForSpeech) exists.
 	let deferredReadAloud = false;
 	if (lastUserText) {
@@ -1082,11 +1075,8 @@ export async function* textGenerationWithoutTitle(
 		}
 		if (readAloud && !synthesizeText) {
 			// No text to speak yet ("say good morning in French aloud"), so read the answer once it exists,
-			// the way speak-all does: a decline in it plays nothing. Agent turns stream their real answer
-			// behind a <think> step-narration block that opens with a fixed placeholder (endpointAgent.ts),
-			// so they wait for finalText too, and keep the willingness framing the held path gives.
+			// the way speak-all does: a decline in it plays nothing.
 			deferredReadAloud = true;
-			if (isAgentTurn) preprompt = injectReadAloudJudgment(preprompt);
 		} else if (readAloud) {
 			// Start it, don't await; don't emit the Mcp/audio yet (held until the model's verdict, below).
 			ttsHeld = maybeRunMcpTool(lastUserText, {
@@ -1109,9 +1099,7 @@ export async function* textGenerationWithoutTitle(
 	// loop gets them there; any other model gets the router pre-pass, whose results reach the prompt as
 	// data. The single-Space pass above is untouched either way.
 	let mcpServersTools: NativeToolKit | undefined;
-	// An agent turn reaches MCP servers through agent-service's own configuration, not here.
-	const mcpKit =
-		lastUserText && !isAgentTurn && !toolTurn ? await mcpServersKitForTurn(ctx) : undefined;
+	const mcpKit = lastUserText && !toolTurn ? await mcpServersKitForTurn(ctx) : undefined;
 	if (mcpKit && lastUserText) {
 		if (ctx.model.supportsTools && !answersNativeFirst(ctx.model.id ?? ctx.model.name)) {
 			mcpServersTools = composeKits(calculateTool ? CALCULATE_KIT : undefined, mcpKit);
@@ -1198,13 +1186,13 @@ export async function* textGenerationWithoutTitle(
 	// carries those guards in the system role, so its message gets the fence alone.
 	const hardenStart = Date.now();
 	// One rule per set answer setting, after the fence of the latest user turn, minus the rules
-	// the model's row leaves out. The agent reads the person's own words, not this turn, so it gets none.
-	const settingsDigest = isAgentTurn ? undefined : answerDigestFor(answer, digestOmitFor(ctx.model.id ?? ctx.model.name));
+	// the model's row leaves out.
+	const settingsDigest = answerDigestFor(answer, digestOmitFor(ctx.model.id ?? ctx.model.name));
 	// A turn written in a different language from the answer before it names that language after the
 	// fence, for a model measured carrying the earlier language into the switched turn. A fixed answer
 	// language already names one there, so it wins.
 	const switched =
-		languageRuleOn && !isAgentTurn && built.kind !== 'tools' && !fixedLanguage(answer) && namesSwitchedLanguage(ctx.model.id ?? ctx.model.name)
+		languageRuleOn && built.kind !== 'tools' && !fixedLanguage(answer) && namesSwitchedLanguage(ctx.model.id ?? ctx.model.name)
 			? await switchedLanguageNote(ctx.messages, readMessageLanguage)
 			: undefined;
 	if (switched) {
@@ -1217,14 +1205,12 @@ export async function* textGenerationWithoutTitle(
 		// only through the system prompt, and an English opener copied from a style rule after the fence
 		// can take the whole answer into English. The fixed language therefore also sits with the digest,
 		// and so does the reply-language sentence when the rule is on for this tool turn (languageRuleOn).
-		const fixed = isAgentTurn ? undefined : fixedLanguage(answer);
-		const languageSentence = isAgentTurn
-			? undefined
-			: fixed
-				? fixedLanguageSentence(languageName(fixed))
-				: languageRuleOn
-					? REPLY_LANGUAGE_SENTENCE
-					: undefined;
+		const fixed = fixedLanguage(answer);
+		const languageSentence = fixed
+			? fixedLanguageSentence(languageName(fixed))
+			: languageRuleOn
+				? REPLY_LANGUAGE_SENTENCE
+				: undefined;
 		const toolDigest = languageSentence ? [digest, languageSentence].filter(Boolean).join('\n') : digest;
 		const last = processedMessages.findLast((m) => m.from === 'user');
 		// A model that obeys the fenced message over the guard before it gets the rule again after the
@@ -1308,8 +1294,7 @@ export async function* textGenerationWithoutTitle(
 			unhardenedUserText,
 			clientInstructions,
 			calculateTool,
-			// The agent endpoint words its own preamble from this; the chat prompts above
-			// already carry the language.
+			// The chat prompts above already carry the language; this names it to the endpoint.
 			replyLanguage: fixedLanguage(answer),
 			modelDecoding: usesModelDecoding(ctx.harness),
 			...(built.kind === 'tools'

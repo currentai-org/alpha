@@ -63,12 +63,12 @@ vi.mock("$lib/chat/server/vercelBackground", () => ({
 	}),
 }));
 
-import { AGENT_MODE_FLAG } from "./agentMode";
 import { getRequestContext, runWithRequestContext, updateRequestContext } from "./requestContext";
 import { refreshFlags } from "./flags";
 import {
 	REGISTRY_POLL_CAP_MS,
 	ROUTER_ALIAS_FLAG,
+	SIDE_CALL_OWN_LANE_FLAG,
 	onRegistryPollLanded,
 	resolveRegistryGates,
 	routerAliasEnabled,
@@ -76,11 +76,8 @@ import {
 import { logger } from "./logger";
 import { DEPLOYMENT_SCOPED_FLAG_KEYS } from "./flagKeys";
 
-// agentModeEnabled() reads deployEnv() (process.env.DEPLOY_ENV / VERCEL_ENV) directly, not
-// through the mocked `config`/`flags` modules above — this file didn't need to touch either var before
-// that change, so without an explicit save/restore the `agent: false` assertions below would only hold
-// by accident of whatever the test runner's ambient environment happens to be. Force non-preview by
-// default; the one test that wants agent:true sets VERCEL_ENV itself.
+// Some gates read deployEnv() (DEPLOY_ENV / VERCEL_ENV) directly, not through the mocked modules
+// above, so each test starts from a known non-preview env.
 const savedDeployEnv = process.env.DEPLOY_ENV;
 const savedVercelEnv = process.env.VERCEL_ENV;
 
@@ -102,13 +99,13 @@ afterEach(() => {
 
 // The registry is built once and shared by every visitor after, so each flag it reads must be
 // marked deployment-scoped, or flagEnabledOr would hand it the answer of whichever account's request
-// happened to build it. Read off the gates actually called, on preview where agent-mode is read too.
+// happened to build it. Read off the gates actually called.
 describe("resolveRegistryGates — every flag it reads is deployment-scoped", () => {
 	it("reads no flag that a signed-in account's own answer could change", async () => {
 		process.env.VERCEL_ENV = "preview";
 		await resolveRegistryGates();
 		const read = h.calls.filter((c) => c.startsWith("read:")).map((c) => c.slice(5));
-		expect(read).toContain(AGENT_MODE_FLAG);
+		expect(read).toContain(ROUTER_ALIAS_FLAG);
 		expect(read.filter((k) => !DEPLOYMENT_SCOPED_FLAG_KEYS.has(k))).toEqual([]);
 	});
 });
@@ -130,7 +127,7 @@ describe("resolveRegistryGates — a poll that never settles cannot hold a cold 
 		await vi.advanceTimersByTimeAsync(REGISTRY_POLL_CAP_MS - 1);
 		expect(gates, "answered before the cap: the poll was not awaited at all").toBeUndefined();
 		await vi.advanceTimersByTimeAsync(1);
-		expect(gates).toMatchObject({ routerAlias: false, agent: false });
+		expect(gates).toMatchObject({ routerAlias: false, sideCallLane: false });
 	});
 
 	// The registry built from those fallbacks keeps them, and previews get no warm cron to re-check, so
@@ -201,9 +198,6 @@ describe("resolveRegistryGates — the poll happens before any gate is read", ()
 				"instance's whole life, so on a cold instance (always, in preview) every gate would pin to " +
 				"its fallback and a flag that is ON would report as off."
 		).toBe("refreshFlags");
-		// agent isn't in this list because THIS test's env is development, and agentModeEnabled()
-		// short-circuits on deployEnv before it reads anything (the check, still there). On
-		// preview or production it does read `agent-mode` and does appear — asserted below.
 		expect(h.calls.slice(1)).toEqual([
 			`read:${ROUTER_ALIAS_FLAG}`,
 			"read:side-call-own-lane",
@@ -212,7 +206,7 @@ describe("resolveRegistryGates — the poll happens before any gate is read", ()
 
 	it("answers every gate off when PostHog defines none of them and the env isn't preview", async () => {
 		const gates = await resolveRegistryGates();
-		expect(gates).toEqual({ routerAlias: false, agent: false, sideCallLane: false });
+		expect(gates).toEqual({ routerAlias: false, sideCallLane: false });
 	});
 
 	it("carries each flag's answer through to its own field", async () => {
@@ -220,64 +214,23 @@ describe("resolveRegistryGates — the poll happens before any gate is read", ()
 		h.answers.set(ROUTER_ALIAS_FLAG, true);
 
 		const gates = await resolveRegistryGates();
-		expect(gates).toEqual({ routerAlias: true, agent: false, sideCallLane: false });
-	});
-
-	it("answers agent:true on preview with the flag on and a service URL configured", async () => {
-		process.env.VERCEL_ENV = "preview";
-		h.env.AGENT_SERVICE_URL = "https://agent.test";
-		h.answers.set(AGENT_MODE_FLAG, true);
-
-		const gates = await resolveRegistryGates();
-		expect(gates.agent).toBe(true);
-		// The read has to happen AFTER the poll, same as the other two. the agent gate
-		// took no part in the snapshot, so nothing here could have caught it being read too early.
-		expect(h.calls.indexOf(`read:${AGENT_MODE_FLAG}`)).toBeGreaterThan(h.calls.indexOf("refreshFlags"));
+		expect(gates).toEqual({ routerAlias: true, sideCallLane: false });
 	});
 
 	it("ignores the building request's override cookie and account answers, since every visitor shares the result", async () => {
-		process.env.VERCEL_ENV = "preview";
-		h.env.AGENT_SERVICE_URL = "https://agent.test";
-		h.answers.set(AGENT_MODE_FLAG, true);
+		h.answers.set(SIDE_CALL_OWN_LANE_FLAG, true);
 
 		const gates = await runWithRequestContext(
 			async () => {
-				updateRequestContext({ accountFlags: new Map([[AGENT_MODE_FLAG, false]]) });
+				updateRequestContext({ accountFlags: new Map([[SIDE_CALL_OWN_LANE_FLAG, false]]) });
 				return resolveRegistryGates();
 			},
-			{ fuzzOverride: { [AGENT_MODE_FLAG]: false } }
+			{ fuzzOverride: { [SIDE_CALL_OWN_LANE_FLAG]: false } }
 		);
 		expect(
-			gates.agent,
-			"a spec's agent-mode:false cookie on a warm request rebuilt develop's registry without the " +
-				"agent, and every agent turn on that instance answered on the selected model (CUR-3701)"
+			gates.sideCallLane,
+			"one request's override cookie rebuilt the shared registry with its own answer"
 		).toBe(true);
-	});
-
-	it("answers agent:false on preview with a service URL configured but the flag OFF", async () => {
-		process.env.VERCEL_ENV = "preview";
-		h.env.AGENT_SERVICE_URL = "https://agent.test";
-		h.answers.set(AGENT_MODE_FLAG, false);
-
-		const gates = await resolveRegistryGates();
-		expect(
-			gates.agent,
-			"the flag no longer decides whether agent mode is reachable — turning it off in PostHog " +
-				"would leave the model registered and the composer toggle live, and hiding agent mode " +
-				"would be back to needing a deploy (CUR-1440)."
-		).toBe(false);
-	});
-
-	it("answers agent:false when PostHog defines no agent-mode flag, even on preview", async () => {
-		process.env.VERCEL_ENV = "preview";
-		h.env.AGENT_SERVICE_URL = "https://agent.test";
-
-		const gates = await resolveRegistryGates();
-		expect(
-			gates.agent,
-			"an absent flag has to fall back OFF. A cold instance and a deleted flag are the same " +
-				"observable here, and the safe answer for both is to withhold the surface."
-		).toBe(false);
 	});
 });
 

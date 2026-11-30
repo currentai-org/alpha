@@ -37,8 +37,7 @@ export interface StackXRayLayer {
 	 * Per-user reachability, for a product ALSO gated by a per-request feature flag —
 	 * `undefined` for every product not behind one, which is every product except the one(s) named in
 	 * `FLAG_GATED_PRODUCTS` below. Where it applies, `status: "building"` alone can't distinguish "not
-	 * built yet" from "built, but not for you": a visitor without agent-mode access saw the exact same
-	 * `agent-service` row as one with it. This field is what StackXRayLayerCard renders as
+	 * built yet" from "built, but not for you". This field is what StackXRayLayerCard renders as
 	 * present-and-unavailable instead of a silent absence.
 	 */
 	available?: boolean;
@@ -60,14 +59,13 @@ const OWN_LINKS: Record<string, { href: string; label: string }> = {
 };
 
 /**
- * Options carrying per-request flag state resolved server-side (layoutData.ts's `agentEnabled`,
- * itself `agentModeEnabledForUser(locals)`) — deliberately a plain boolean prop, not a flag read in
+ * Options carrying per-request flag state resolved server-side (layoutData.ts) — deliberately a
+ * plain boolean prop, not a flag read in
  * this module or in StackXRay.svelte. Availability is a per-user, per-request fact; only the caller
  * that has `locals` can answer it, and passing the resolved value keeps this module free of any
  * dependency on the server flag/PostHog stack, in either direction.
  */
 export interface StackXRayAvailability {
-	agentAvailable?: boolean;
 	/** The `auto-routing` flag as layoutData.ts resolved it: Auto is this app's model chooser. */
 	autoAvailable?: boolean;
 }
@@ -84,9 +82,7 @@ const COMPUTE_ROW_IDLE = true;
 /** Products additionally gated by a feature flag, mapped to the field in StackXRayAvailability that
  *  resolves it. Every product not listed here is available whenever its `status` says so — most of
  *  the roadmap's declared set isn't behind a per-user flag at all. */
-const FLAG_GATED_PRODUCTS: Partial<Record<string, keyof StackXRayAvailability>> = {
-	"agent-service": "agentAvailable",
-};
+const FLAG_GATED_PRODUCTS: Partial<Record<string, keyof StackXRayAvailability>> = {};
 
 /** Where the row's product name links: the chat's own home when the product is this chat, else the
  *  roadmap's URL as written. */
@@ -190,9 +186,8 @@ export function deriveStackXRayLayers(
 		const osProduct = product.os_product?.trim() || undefined;
 		const productAttribution = touched ? formatProductAttribution(product) : undefined;
 		const availabilityField = FLAG_GATED_PRODUCTS[product.name];
-		// Fail-closed when the caller didn't pass the flag's resolved value at all — same posture as
-		// agent-mode-access's own documented default (flagKeys.ts): "a per-person gate that cannot
-		// reach PostHog must not guess that the person is allowed".
+		// Fail-closed when the caller didn't pass the flag's resolved value at all: a per-person gate
+		// that cannot reach PostHog must not guess that the person is allowed.
 		const available = availabilityField ? (availability[availabilityField] ?? false) : undefined;
 
 		const layer: StackXRayLayer = {

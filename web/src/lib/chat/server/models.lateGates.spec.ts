@@ -14,7 +14,7 @@ const MODEL_ID = "test-org/model-a";
 const H = vi.hoisted(() => ({
 	cfg: {} as Record<string, string>,
 	snap: { current: {} as unknown },
-	gates: { routerAlias: false, agent: false, sideCallLane: false } as Record<
+	gates: { routerAlias: false, sideCallLane: false } as Record<
 		string,
 		unknown
 	>,

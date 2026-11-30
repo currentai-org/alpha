@@ -5,7 +5,6 @@ import type { Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { setFlagOverrides } from './helpers/flagOverride';
 import { signInAsFreshUser } from './helpers/session';
 import { freshTestEmail } from './helpers/signIn';
 import { chatEntry } from './helpers/chatEntry';
@@ -89,7 +88,7 @@ async function conversationMessages(page: Page, id: string) {
 test(
 	"the account page downloads Open WebUI's chat file, and the importer brings it into a fresh account with every branch, pin and archive at parity",
 	{ tag: ['@preview-only'] },
-	async ({ page, context, baseURL }) => {
+	async ({ page }) => {
 		test.setTimeout(360_000);
 		const databaseUrl = process.env.SCENARIO_DATABASE_URL;
 		if (!databaseUrl) {
@@ -97,10 +96,6 @@ test(
 				'SCENARIO_DATABASE_URL is unset: the importer has to write to the database this preview reads'
 			);
 		}
-		await setFlagOverrides(context, baseURL!, {
-			// The router sends some prompts to the agent; this test is about the file.
-			'agent-mode': false
-		});
 		await signInAsFreshUser(page);
 		const stamp = Date.now();
 		const models = (await (await page.request.get('/chat/api/models')).json()) as {

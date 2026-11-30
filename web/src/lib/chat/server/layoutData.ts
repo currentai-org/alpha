@@ -1,7 +1,6 @@
 import { ObjectId } from "bson";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import type { env as publicEnv } from "$env/dynamic/public";
-import { agentModeEnabledForUser } from "$lib/chat/server/agentMode";
 import { seesDeveloperTools } from "$lib/chat/server/adminRoles";
 import { loginEnabled, authCondition } from "$lib/chat/server/auth";
 import { config } from "$lib/chat/server/config";
@@ -118,19 +117,10 @@ export async function getLayoutPublicConfig(): Promise<LayoutPublicConfig> {
 }
 
 export async function getLayoutFeatureFlags(locals: App.Locals): Promise<FeatureFlags> {
-	// Hoisted so agentEnabled and the new agentModeDefault agree by construction rather than
-	// each calling agentModeEnabledForUser independently — one named binding is clearer than two inline
-	// calls that happen to return the same thing. It is also one PostHog round-trip: this gate is
-	// per-account, and this function runs on every chat page load.
-	//
-	// Two per-account PostHog reads, run together rather than in sequence — this function is on the
-	// chat page-load path. Signed out there is no account id to evaluate the storage gate against, so
-	// that read is skipped: the surface needs an account anyway.
+	// A per-account PostHog read on the chat page-load path. Signed out there is no account id to
+	// evaluate the storage gate against, so that read is skipped: the surface needs an account anyway.
 	const accountId = locals.user?._id?.toString();
-	const [agentAllowed, custodialStorageAllowed] = await Promise.all([
-		agentModeEnabledForUser(locals),
-		accountId ? custodialStorageViewEnabledForUser(accountId) : Promise.resolve(false),
-	]);
+	const custodialStorageAllowed = accountId ? await custodialStorageViewEnabledForUser(accountId) : false;
 	return {
 		enableAssistants: config.ENABLE_ASSISTANTS === "true",
 		loginEnabled: loginEnabled(),
@@ -151,12 +141,6 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// May THIS visitor send an image? The `multimodal` flag per account (team accounts only
 		// on preview). My files reads it to decide whether to offer images at all.
 		imageInputEnabled: multimodalEnabled(),
-		// Per-user: the toggle renders only for a cleared tester, not the whole deployment. The
-		// model list and turn resolution gate the same identity, so all three surfaces agree.
-		agentEnabled: agentAllowed,
-		// Seed a cleared tester's first-ever visit into "auto" rather than "off" — see
-		// stores/agentMode.ts. Never touches a returning tester's own past choice.
-		agentModeDefault: agentAllowed ? "auto" : "off",
 		// Deployment-wide. Both client surfaces — the in-message player and the composer
 		// toggle's `hidden` class — read THIS value rather than the const, so they cannot disagree with
 		// the server's synthesis decision about whether the feature is on.
@@ -232,9 +216,6 @@ export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsRes
 		// shared registry above, since that array is process-wide; appended here, per-request, so it
 		// only ever appears for the user whose DB row it came from.
 		const local = await resolveLocalModelsForUser(_locals);
-		// The agent model is registered `unlisted: true` (models.ts), so this one filter already
-		// excludes it for every caller — it's never a directly-selectable model,
-		// see resolveAgentRoute.ts.
 		// Parsed, not just mapped: the schema strips whatever `providers` and `parameters` carry
 		// beyond the fields it names.
 		const listed = [...registry, ...local]

@@ -740,22 +740,6 @@ describe("generate — final-chunk abort / interrupted / stop-token handling", (
 		});
 	});
 
-	it("stores an agent run handed off to the page as interrupted, even on a special final token", async () => {
-		const updates = await collect(
-			testCtx({
-				model: testModel({ stop: [] }),
-				endpoint: endpointYielding([
-					{ token: specialToken(), generated_text: "still working", agentHandoff: true },
-				]),
-			})
-		);
-		expect(updates).toContainEqual({
-			type: MessageUpdateType.FinalAnswer,
-			text: "still working",
-			interrupted: true,
-		});
-	});
-
 	it("trims trailing whitespace off the final answer without touching a leading space (kills a trimStart mutant)", async () => {
 		const updates = await collect(
 			testCtx({

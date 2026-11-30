@@ -65,9 +65,9 @@ vi.mock("$lib/chat/server/db/turnOutcomes", () => ({
 // The warm cron is what keeps BOTH the flag snapshot AND the model registry built from it fresh on a
 // schedule — "warmAll actually calls it" is a real contract, not an implementation
 // detail. `ensureModelsReady` builds the registry once per process at first request (a cold-start
-// patch: a fresh instance would otherwise read an empty snapshot and cache "no agent model" for its
+// patch: a fresh instance would otherwise read an empty snapshot and cache every flag as off for its
 // whole life) — but never rebuilds it again on its own, so without this cron leg a flag flip never
-// reaches a registry-derived surface (router-alias/agent-mode) for the rest of that
+// reaches a registry-derived surface (router-alias) for the rest of that
 // process's life, which in practice can span more than one deploy.
 const refreshRegistryGatesIfChangedMock = vi.fn(
 	async (): Promise<{ changed: boolean; gates: { routerAlias: boolean; agent: boolean; sideCallLane: boolean } }> => ({
@@ -91,13 +91,6 @@ vi.mock("$lib/chat/server/errorTracking", () => ({
 	captureServerException: captureServerExceptionMock,
 }));
 
-// Same shape as the error-rate leg above — an in-process counter owned by
-// resolveAgentRoute.ts, mocked so a test can set the count directly. The counter's own
-// increment/reset/reason-classification behavior is covered in resolveAgentRoute.spec.ts.
-const takeAgentRouteFailureCountMock = vi.fn(() => 0);
-vi.mock("$lib/chat/server/chat/resolveAgentRoute", () => ({
-	takeAgentRouteFailureCount: takeAgentRouteFailureCountMock,
-}));
 const warmModerationMock = vi.fn(async () => {});
 // The review-plane config leg: which Coop keys are unset, and whether this process is a deployment.
 const coopReviewConfigMissingMock = vi.fn((): string[] => []);
@@ -182,8 +175,6 @@ beforeEach(() => {
 	takeErrorCountMock.mockClear();
 	takeErrorCountMock.mockReturnValue(0);
 	captureServerExceptionMock.mockClear();
-	takeAgentRouteFailureCountMock.mockClear();
-	takeAgentRouteFailureCountMock.mockReturnValue(0);
 	embedMock.mockClear();
 	embedMock.mockResolvedValue([0.1]);
 	executeMock.mockClear();
@@ -1188,43 +1179,6 @@ describe("warmErrorRate — unhandled server exceptions", () => {
 	});
 });
 
-// The auto-route classifier fails OPEN (answers normally) rather than throwing, so
-// warmErrorRate's own counter never sees it — this leg exists because that failure mode was
-// otherwise invisible to every other probe in this file.
-describe("warmAgentRouteFailureRate — auto-route classifier fail-open rate", () => {
-	it("reports HEALTHY below the threshold", async () => {
-		takeAgentRouteFailureCountMock.mockReturnValue(4); // threshold is 5
-		const { warmAgentRouteFailureRate } = await import("./warm");
-		await warmAgentRouteFailureRate();
-		expect(recordProbeMock.mock.calls[0]?.[0]).toBe("agent-route:failure-rate");
-		expect(recordProbeMock.mock.calls[0]?.[1]).toBe(true);
-	});
-
-	it("reports UNHEALTHY at the threshold", async () => {
-		takeAgentRouteFailureCountMock.mockReturnValue(5);
-		const { warmAgentRouteFailureRate } = await import("./warm");
-		await warmAgentRouteFailureRate();
-		expect(recordProbeMock.mock.calls[0]?.[1]).toBe(false);
-	});
-
-	// Load-bearing for the same reason as the error-rate leg above: a probe that only reports
-	// when unhealthy can never clear a firing alert once the classifier recovers.
-	it("reports on a ZERO tick too, which is what clears a firing alert", async () => {
-		takeAgentRouteFailureCountMock.mockReturnValue(0);
-		const { warmAgentRouteFailureRate } = await import("./warm");
-		await warmAgentRouteFailureRate();
-		expect(recordProbeMock).toHaveBeenCalledTimes(1);
-		expect(recordProbeMock.mock.calls[0]?.[1]).toBe(true);
-	});
-
-	it("drains the counter exactly once per tick, so the value is a rate and not a total", async () => {
-		takeAgentRouteFailureCountMock.mockReturnValue(1);
-		const { warmAgentRouteFailureRate } = await import("./warm");
-		await warmAgentRouteFailureRate();
-		expect(takeAgentRouteFailureCountMock).toHaveBeenCalledTimes(1);
-	});
-});
-
 describe("warmTurnOutcomeRate — burn rate split by the layer each failed turn died in", () => {
 	const call = (key: string) => recordProbeMock.mock.calls.find(([k]) => k === key);
 	type W = OutcomeAgg["counts"];
@@ -1458,7 +1412,6 @@ describe("warm groups — page ping, process keepalive, scheduled job", () => {
 		expect(refreshRegistryGatesIfChangedMock).toHaveBeenCalledTimes(1);
 		expect(executeMock).toHaveBeenCalledTimes(1);
 		expect(takeErrorCountMock).toHaveBeenCalledTimes(1);
-		expect(takeAgentRouteFailureCountMock).toHaveBeenCalledTimes(1);
 		expect(warmModerationMock).not.toHaveBeenCalled();
 		expect(deploymentLegsRan()).toBe(0);
 	});

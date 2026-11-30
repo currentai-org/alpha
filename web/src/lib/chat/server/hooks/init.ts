@@ -54,7 +54,7 @@ export async function initServer(): Promise<void> {
 	// Each self-host feature left off for want of a setting is named in the boot log.
 	(await import("$lib/chat/server/flags")).logSelfHostFlagPostureAtBoot();
 	// A self-host's agent token never goes in cleartext to a host off its own network.
-	(await import("$lib/chat/server/agentMode")).assertAgentServiceAddressAtBoot();
+	(await import("$lib/chat/server/agentService")).assertAgentServiceAddressAtBoot();
 	// A self-host says whether long tasks are available, and what turns them on when they are not.
 	(await import("$lib/chat/server/mcp/backgroundTaskKit")).logLongTaskPostureAtBoot();
 	// A self-host embedder under another model re-embeds the committed catalog now, not on the first turn.

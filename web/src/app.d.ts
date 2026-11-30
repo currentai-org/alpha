@@ -52,7 +52,7 @@ declare global {
 			errorId?: ReturnType<typeof crypto.randomUUID>;
 			/** Stable machine-readable cause code, set by routes whose client needs to tell error
 			 *  causes apart rather than show one generic failure message for all of them (e.g.
-			 *  agent-confirm's flag-off vs ownership-mismatch vs not-found). Optional —
+			 *  an elicitation answer's ownership mismatch vs not-found). Optional —
 			 *  most routes only set `message`. */
 			reason?: string;
 			/** On a 429 that knows its window: whole seconds until a retry can pass. */

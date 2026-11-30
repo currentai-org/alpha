@@ -1,5 +1,4 @@
-import { agentServiceUrl, agentServiceToken } from "$lib/chat/server/agentMode";
-import { deriveAgentSubject } from "$lib/chat/server/endpoints/agent/endpointAgent";
+import { agentServiceUrl, agentServiceToken, deriveAgentSubject } from "$lib/chat/server/agentService";
 import { logger } from "$lib/chat/server/logger";
 import type { User } from "$lib/chat/types/User";
 

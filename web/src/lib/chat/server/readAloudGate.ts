@@ -10,7 +10,7 @@ import { speechConfigured } from "$lib/chat/server/mcp/readAloudSpeech";
 // it cannot import `flags.ts` — that is server-only. The const therefore survives as this flag's
 // FALLBACK rather than being replaced: a deployment that never reaches PostHog behaves exactly as it
 // does today, which is off. This module is the server-side half; the client half arrives through
-// `getLayoutFeatureFlags`, the same seam `agentEnabled` already uses.
+// `getLayoutFeatureFlags`.
 //
 // ── ONE gate ────────────────────────────────────────────────────────────────────────────────────
 // Two independent switches must not both gate the feature. The const forces the effective speak mode

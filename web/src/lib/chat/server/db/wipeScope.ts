@@ -8,7 +8,7 @@ import { and, count, eq, inArray, ne, or, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { getDb } from "./client";
 import { countCustodialFilesForWipe } from "$lib/chat/server/storage/custodialStorage";
-import { agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentMode";
+import { agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentService";
 import { logger } from "$lib/chat/server/logger";
 import * as schema from "./schema";
 import type { WipePreview } from "$lib/chat/types/WipeSummary";

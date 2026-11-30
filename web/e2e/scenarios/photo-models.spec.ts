@@ -60,8 +60,7 @@ async function pickerRow(page: Page, name: RegExp): Promise<Locator> {
 test.beforeEach(async ({ context, baseURL }) => {
 	await setFlagOverrides(context, baseURL!, {
 		multimodal: true,
-		'document-attachments': true,
-		'agent-mode': false
+		'document-attachments': true
 	});
 });
 
@@ -164,7 +163,6 @@ test(
 		await setFlagOverrides(context, baseURL!, {
 			multimodal: true,
 			'document-attachments': true,
-			'agent-mode': false,
 			'auto-routing': true
 		});
 		const composer = await openSignedIn(page, '/chat');

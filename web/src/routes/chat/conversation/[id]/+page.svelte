@@ -64,7 +64,6 @@ Modified by Current AI from huggingface/chat-ui.
 	} from "$lib/chat/messageProvenance";
 	import { webSearchMode } from "$lib/chat/stores/webSearchMode";
 	import { speakMode } from "$lib/chat/stores/speakMode";
-	import { agentMode } from "$lib/chat/stores/agentMode";
 	import { synthesizingAudioFor, currentPhase } from "$lib/chat/stores/speakState";
 	import { pendingChatInput } from "$lib/chat/stores/pendingChatInput";
 	import { refusedEdit } from "$lib/chat/stores/refusedEdit";
@@ -108,11 +107,7 @@ Modified by Current AI from huggingface/chat-ui.
 		armSilenceWatchdog,
 		classifyWatchdogFire,
 		streamClosedBeforeAnswer,
-		agentRunToReattach,
-		agentRunReattachDeadline,
 		endsTheTurn,
-		handedOffAgentRun,
-		ownRequestHandingOff,
 		reattachView,
 		isConversationGenerationActive,
 		isGenerationStale,
@@ -187,11 +182,9 @@ Modified by Current AI from huggingface/chat-ui.
 	// message existed) replaced `messages` mid-stream: the new turn vanished from the screen and its
 	// live status log moved onto the previous answer.
 	let localTurnSyncHoldOwner: symbol | undefined;
-	// An attach that ended without the run's answer hands its hold here rather than releasing
-	// it, so nothing swaps in the server's emptied copy before the next attach; followAgentRun releases it.
+	// A follow that ended without the turn's answer hands its hold here rather than releasing
+	// it, so nothing swaps in the server's emptied copy before the next follow; followGeneration releases it.
 	const REATTACH_HOLD = Symbol("reattach");
-	// Between two attaches to the same run, so a run that keeps cutting off does not loop hot.
-	const REATTACH_PAUSE_MS = 1_000;
 	// a dropped plain turn is followed through the generation follow route. A follow stream can
 	// end before the turn does (its own lifetime, another drop), so it goes again a few times, inside the
 	// window a turn can run (the platform's 300 s), before the saved-copy poller takes over.
@@ -336,7 +329,6 @@ Modified by Current AI from huggingface/chat-ui.
 		prompt,
 		messageId = messagesPath.at(-1)?.id ?? undefined,
 		isRetry = false,
-		attach: attachRequested = false,
 		follow,
 		resendFiles,
 		autoRoute,
@@ -345,8 +337,6 @@ Modified by Current AI from huggingface/chat-ui.
 		prompt?: string;
 		messageId?: string;
 		isRetry?: boolean;
-		/** Re-attach this agent answer to the task it started, rewriting it in place. */
-		attach?: boolean;
 		/**
 		 * Follow this answer's generation through the follow route after its stream dropped. Works
 		 * like an attach: the replay goes into an off-screen copy that takes over once it has caught up with
@@ -371,7 +361,8 @@ Modified by Current AI from huggingface/chat-ui.
 	}): Promise<void> {
 		// A new turn silences the last answer's read-aloud rather than talking over the next one.
 		stopPlayback();
-		const attach = attachRequested || follow !== undefined;
+		// A follow rewrites an answer already on screen from its generation's replayed log.
+		const attach = follow !== undefined;
 		// Time-to-first-token watchdog state (see where it's armed, below). Declared
 		// at function scope so the finally can always dispose it.
 		let watchdogHandle: ReturnType<typeof armSilenceWatchdog> | undefined;
@@ -398,9 +389,6 @@ Modified by Current AI from huggingface/chat-ui.
 		// once, the first time a path asks, since every path that asks runs after the stream has ended.
 		let reattachDecision: boolean | undefined;
 		let reattachDeadline = 0;
-		// A new turn whose agent run outlasted the request: the server handed the run off to this page
-		// (handedOffAgentRun), which follows it the way an attach does. Decided in the finally.
-		let handedOff = false;
 		// The answer a new turn writes, for that decision; an attach has its own copy above.
 		let turnAnswer: Message | undefined;
 		// set when this plain turn's stream dropped and the page will follow its generation once
@@ -414,7 +402,7 @@ Modified by Current AI from huggingface/chat-ui.
 		const turnLoading = conversationLoading(attachConvId);
 		const willReattach = () =>
 			(reattachDecision ??=
-				(attach || handedOff || followHandoff !== undefined) &&
+				(attach || followHandoff !== undefined) &&
 				!followUnavailable &&
 				!follow?.last &&
 				// A follow that has been handed the turn's final answer has nothing left to follow, even an
@@ -516,14 +504,12 @@ Modified by Current AI from huggingface/chat-ui.
 			let newUserId: Message["id"] | undefined = undefined;
 
 			if (attach && messageId) {
-				// The server empties this same message and rebuilds it from the task's replayed events. The
-				// page streams those into a copy and keeps showing the answer until the copy catches up
+				// The follow route replays this message's generation log from the start. The
+				// page streams that into a copy and keeps showing the answer until the copy catches up
 				// (see reattachView), minus whatever ended the last attempt, so it reads as running.
 				const target = messages.find((message) => message.id === messageId);
 				if (target) {
-					reattachDeadline = follow
-						? Date.now() + FOLLOW_WINDOW_MS
-						: agentRunReattachDeadline(target, Date.now(), target.agentRun?.handoff === true);
+					reattachDeadline = Date.now() + FOLLOW_WINDOW_MS;
 					Object.assign(target, {
 						updates: (target.updates ?? []).filter((update) => !endsTheTurn(update)),
 						interrupted: false,
@@ -817,7 +803,7 @@ Modified by Current AI from huggingface/chat-ui.
 
 			// the stream dropped on a plain turn the server is still writing. Hand it to the follow
 			// route once this request has settled (see the finally), when the flag is on and the person has not
-			// stopped it. Not an agent turn, which re-attaches to its own task, and not a follow itself.
+			// stopped it. Not a follow itself.
 			beginFollow = (fallback: () => void) => {
 				const generationId = activeGenerationId;
 				if (
@@ -825,7 +811,6 @@ Modified by Current AI from huggingface/chat-ui.
 					!generationId ||
 					attach ||
 					!turnAnswer ||
-					turnAnswer.agentRun ||
 					$isAborted ||
 					stopRequestedFor === attachConvId ||
 					page.params.id !== attachConvId
@@ -879,8 +864,7 @@ Modified by Current AI from huggingface/chat-ui.
 			// detector: it fires only on TOTAL silence. A legitimately slow turn — e.g. a grounded
 			// answer doing >8s of retrieval before the first token, or an agent turn computing
 			// silently between narration steps — keeps re-arming and is never false-tripped; the
-			// agent relay specifically pulses a keepalive at least every 4s for exactly this reason
-			// (see endpointAgent.ts's HEARTBEAT_MS). The dead-connection regime it guards against
+			// server pulses a keepalive for exactly this reason. The dead-connection regime it guards against
 			// produces no updates at all, so there is nothing to re-arm it with — in EITHER regime,
 			// which is why the fire handler no longer bails out once content has streamed (see
 			// classifyWatchdogFire for what changed and why).
@@ -1000,7 +984,6 @@ Modified by Current AI from huggingface/chat-ui.
 						messageId,
 						isRetry,
 						isContinue: continueAnswer || undefined,
-						agentAttach: attach || undefined,
 						generationId: activeGenerationId,
 						newMessageIds: attach ? undefined : { user: newUserId, assistant: messageToWriteToId },
 						files: attach || continueAnswer ? undefined : isRetry ? userMessage?.files : base64Files,
@@ -1011,9 +994,6 @@ Modified by Current AI from huggingface/chat-ui.
 						// new server reads so it can honor "off" (which speakAll alone collapses into "auto").
 						speakAll: get(speakMode) === "always",
 						speakMode: get(speakMode),
-						// The stored preference outlives a sign-out, and the server refuses a guest's "on",
-						// so it is sent only to an account the composer offers agent mode to.
-						agentMode: page.data.agentEnabled ? get(agentMode) : "off",
 						// A retry carries Auto's note only when it is Auto picking again.
 						autoRoute:
 							attach || (isRetry && !autoRoute?.repickedFrom)
@@ -1633,21 +1613,8 @@ Modified by Current AI from huggingface/chat-ui.
 		} finally {
 			repickWait.set(null);
 			clearOwnPendingTurn?.();
-			// A new agent turn whose run was handed off reads as running until the page re-attaches to it.
-			if (turnAnswer && handedOffAgentRun(turnAnswer.updates)) {
-				handedOff = true;
-				// This turn follows its own run below, after its save lands; the reload effect stays out.
-				followedAgentRuns.add(turnAnswer.id);
-				reattachDeadline = agentRunReattachDeadline(turnAnswer, Date.now(), true);
-			}
 			// An attach either goes again, keeping what is shown, or settles the answer now.
 			const reattaching = willReattach();
-			if (handedOff && reattaching && turnAnswer) {
-				Object.assign(turnAnswer, {
-					updates: (turnAnswer.updates ?? []).filter((update) => !endsTheTurn(update)),
-					interrupted: false,
-				});
-			}
 			attachWantsAnother = reattaching;
 			// a follow reports how it ended to followGeneration, which decides on the saved-copy poller.
 			if (follow) lastFollowEnd = cleanFinalSeen || finalAnswerAt ? "final" : "gave-up";
@@ -1804,11 +1771,8 @@ Modified by Current AI from huggingface/chat-ui.
 						localTurnSyncHold = false;
 					}
 				}
-				// The handed-off run is followed from here, as a reload would follow it.
-				if (handedOff && attachWantsAnother && turnAnswer)
-					void followAgentRun(attachConvId, turnAnswer.id, { pauseFirst: true });
 				// a dropped plain turn is followed live; the poller is what it falls back to.
-				else if (followHandoff && attachWantsAnother && turnAnswer)
+				if (followHandoff && attachWantsAnother && turnAnswer)
 					void followGeneration(attachConvId, turnAnswer.id, followHandoff);
 			}
 		}
@@ -1965,38 +1929,7 @@ Modified by Current AI from huggingface/chat-ui.
 				messages.map((m) => m.id)
 			);
 			if (awaited) void followPendingTurn(convId, awaited);
-			// An agent run outlives the tab that started it. Coming back to one, pick it up again:
-			// the answer fills in from the task's events, finished or still going.
-			const reattach = agentRunToReattach(messagesPath);
-			const followedHere =
-				reattach?.agentRun?.handoff === true && followedAgentRuns.has(reattach.id);
-			if (reattach && !followedHere) await followAgentRun(convId, reattach.id);
 		}
-	});
-
-	// Agent runs followed since this conversation was opened, so each is followed once per visit; the
-	// component outlives a client navigation, so the set is cleared on a change of conversation.
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping read inside untrack, never rendered
-	const followedAgentRuns = new Set<string>();
-	let followedAgentRunsConv = "";
-
-	// A page loaded while another request was still reading the run (a reload mid-follow) tracks that
-	// request in the background; when it hands the run off in turn, follow the run from here rather than
-	// leave the "still working" text up until the next reload. A run not submitted to hand off is left alone.
-	$effect(() => {
-		const conv = convId;
-		const reattach = agentRunToReattach(messagesPath);
-		untrack(() => {
-			if (conv !== followedAgentRunsConv) {
-				followedAgentRuns.clear();
-				followedAgentRunsConv = conv;
-			}
-		});
-		if (!reattach || $loading || reattach.agentRun?.handoff !== true) return;
-		untrack(() => {
-			if (writeMessageInFlight || followedAgentRuns.has(reattach.id)) return;
-			void followAgentRun(convId, reattach.id);
-		});
 	});
 
 	/**
@@ -2031,35 +1964,6 @@ Modified by Current AI from huggingface/chat-ui.
 			settled = lastFollowEnd === "final";
 			// Stopped, or left the page: nothing to hand on.
 			if (!settled && page.params.id === id && stopRequestedFor !== id) handoff.fallback();
-		} finally {
-			attachWantsAnother = false;
-			if (localTurnSyncHoldOwner === REATTACH_HOLD) {
-				localTurnSyncHoldOwner = undefined;
-				localTurnSyncHold = false;
-			}
-		}
-	}
-
-	/**
-	 * Re-attach to an agent run until it hands back its answer or reaches its ceiling. An
-	 * attach stream can end before the run does: the request's own deadline, or a silence the page reads
-	 * as a dead connection. The answer stays on screen and running between attempts; only the last
-	 * attempt settles it, as finished or interrupted.
-	 */
-	async function followAgentRun(id: string, messageId: string, opts: { pauseFirst?: boolean } = {}) {
-		followedAgentRuns.add(messageId);
-		try {
-			// A run handed off by the turn that started it: let that turn's own save land first.
-			if (opts.pauseFirst) {
-				await new Promise((resolve) => setTimeout(resolve, REATTACH_PAUSE_MS));
-				if (page.params.id !== id || stopRequestedFor === id) return;
-			}
-			for (;;) {
-				await writeMessage({ messageId, attach: true });
-				if (!attachWantsAnother) return;
-				await new Promise((resolve) => setTimeout(resolve, REATTACH_PAUSE_MS));
-				if (page.params.id !== id || stopRequestedFor === id) return;
-			}
 		} finally {
 			attachWantsAnother = false;
 			if (localTurnSyncHoldOwner === REATTACH_HOLD) {
@@ -2351,12 +2255,10 @@ Modified by Current AI from huggingface/chat-ui.
 			(untrack(() => writeMessageInFlight) || !isGenerationStale(data.updatedAt));
 		if (stopRequestedFor === convId) {
 			$loading = false;
-		} else if (streaming || pending || ownRequestHandingOff(messages, untrack(() => writeMessageInFlight))) {
+		} else if (streaming || pending) {
 			// `pending` covers the pre-stream phase (safety check, sources) before the first token.
 			// Leaving it out let a re-run here clear `$loading` mid-phase, which showed Send instead
 			// of Stop and let a second message in while the first was still starting.
-			// A handed-off agent turn's interrupted answer lands before its request closes; until then the
-			// run is still going, so the turn must not offer Retry over its open approval card.
 			$loading = true;
 		} else {
 			$loading = false;
