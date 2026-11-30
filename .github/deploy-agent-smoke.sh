@@ -2,7 +2,7 @@
 # Agent mode on deploy/compose.yaml as setup.sh writes it. setup.sh runs with agent=docker, the chat model is
 # swapped for aimock (.github/deploy-aimock.compose.yaml, with .github/deploy-agent.compose.yaml for the CI-only
 # settings), and one signed-in agent turn must then finish: the answer is aimock's, the task's row in tasks.db
-# reaches `done`, and the task ran in a sandbox container the docker backend made through sockguard. Each
+# reaches COMPLETED, and the task ran in a sandbox container the docker backend made through sockguard. Each
 # agent service's memory is printed for features.json's agent row.
 #
 #   .github/deploy-agent-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
@@ -101,7 +101,7 @@ import json, sqlite3
 r = sqlite3.connect("/data/tasks.db").execute("select id, state, model_calls from tasks order by created_at desc limit 1").fetchone()
 print(json.dumps(r))')
 echo "latest task: $row" | tee -a "$summary"
-[ "$(jq -r '.[1] // empty' <<< "$row")" = "done" ] || fail "the agent task did not reach done: ${row:-no row}"
+[ "$(jq -r '.[1] // empty' <<< "$row")" = "COMPLETED" ] || fail "the agent task did not end COMPLETED: ${row:-no row}"
 n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
 [ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the task did not run in a sandbox"
 echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
