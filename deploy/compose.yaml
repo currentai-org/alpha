@@ -407,7 +407,7 @@ services:
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
-    environment:
+    environment: &web-environment
       # The bundled Postgres, or yours (with BUNDLED_DB=0).
       DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}
       # The self-host edition. Unset, the image runs as the hosted service, which fails closed on every
@@ -516,7 +516,31 @@ services:
       SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
-    volumes: ["agent-token:/agent-token:ro"]
+    volumes: &web-volumes ["agent-token:/agent-token:ro"]
+    restart: unless-stopped
+
+  # Web's image and settings, running its background jobs from a queue in the database (schema pgboss):
+  # the daily cleanup of expired guest data at 03:00 UTC and the health probes every minute
+  # (../selfhost/README.md, "Expired guest data"). It serves nothing and publishes no port.
+  worker:
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.13} # x-release-please-version
+    pull_policy: always
+    command: ["build/cli/worker.mjs"]
+    # After web is healthy, so web's start has applied the database migrations first.
+    depends_on:
+      web: { condition: service_healthy }
+    # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
+    stop_grace_period: 30s
+    environment: *web-environment
+    volumes: *web-volumes
+    # Healthy while its heartbeat file is under 150 s old: written at start and after every job, and the
+    # probes run every minute. The image's own check asks web's port, which the worker lacks.
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "const f=process.env.WORKER_HEARTBEAT_FILE||'/tmp/alpha-worker-heartbeat';try{process.exit(Date.now()-require('fs').statSync(f).mtimeMs<150000?0:1)}catch{process.exit(1)}"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     restart: unless-stopped
 
 configs:

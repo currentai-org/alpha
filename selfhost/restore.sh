@@ -49,9 +49,10 @@ for vol in files objects agent-secrets agent-data; do
 	vols+=("$vol")
 done
 
-# Started again in this order: the file store and the agent's gateway before what calls them.
+# Started again in this order: the file store and the agent's gateway before what calls them. The worker
+# stops too: its cleanup must not delete from a database half restored.
 writers=()
-for svc in seaweedfs files gateway agent web; do
+for svc in seaweedfs files gateway agent web worker; do
 	while read -r id; do [ -n "$id" ] && writers+=("$id"); done < <(docker ps -q \
 		--filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc")
 done

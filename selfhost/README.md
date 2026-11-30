@@ -684,10 +684,8 @@ image with web's settings, keeps its schedule in the database (schema `pgboss`),
 `CRON_SECRET`. A server running on Vercel has none: Vercel crons call `/chat/api/cleanup` and
 `/chat/api/probes` there instead.
 
-Until the `deploy/compose.yaml` stack gains the `worker` service, which needs a released image that
-includes it, the web server also runs the same cleanup on its own daily timer, as it did before the
-worker: a few minutes after it starts, then every 24 hours. That covers the deploy stack, and on this
-stack a second run deletes nothing the first already did.
+The `deploy/compose.yaml` stack runs the same `worker` service. A stack without one (web alone, off
+Vercel) deletes nothing on its own, so run the worker beside web wherever it serves.
 
 To confirm it ran, look for its lines in the worker's log:
 

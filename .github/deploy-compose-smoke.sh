@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Boots deploy/compose.yaml as a self-hoster would, with aimock as the model
 # (.github/deploy-aimock.compose.yaml), and runs deploy/smoke.sh against it: one guest turn that must come
-# back as the mock model's answer, not as an error or a safety decline. Run from the repository root.
+# back as the mock model's answer, not as an error or a safety decline, with the worker up beside web.
+# Run from the repository root.
 #
 #   .github/deploy-compose-smoke.sh                       # the image deploy/compose.yaml names
 #   ALPHA_IMAGE=ghcr.io/...@sha256:... .github/deploy-compose-smoke.sh
@@ -26,6 +27,9 @@ cleanup() {
 	rm -f .env
 }
 trap cleanup EXIT
+# --wait includes the worker's heartbeat healthcheck; its start line says it took its queue.
 docker compose up -d --wait --wait-timeout 600
 docker compose images web
+docker compose logs --no-color worker | grep -q '\[worker\] started' || { echo "the worker never logged its start" >&2; docker compose logs --no-color worker >&2; exit 1; }
+docker compose stats --no-stream --format '{{.Name}} {{.MemUsage}}' worker web || true
 SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
