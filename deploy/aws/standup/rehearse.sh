@@ -87,6 +87,9 @@ RUN=
 refuse() { echo "refused: $*" >&2; exit 2; }
 skipped() { [[ "$SKIP_STEPS" == *" $1 "* ]]; }
 upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
+# The step scripts print "No changes." on its own line, but tofu can leave a colour reset unterminated
+# before it, so the line is matched with colour codes stripped.
+said_no_changes() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -qx 'No changes.'; }
 
 # use_account LABEL: point the AWS CLI and the step scripts at that account.
 use_account() {
@@ -366,7 +369,7 @@ tofu_step() {
 
 	# With no terminal and no APPLY, exit 0 means the plan had no changes (CHANGED=0); any change would exit 3.
 	run_logged "$name-3-rerun" env -u APPLY -u PLAN_JSON TF_DATA_DIR="$data" "$@"
-	if [ "$RC" = 0 ] && grep -qx 'No changes.' "$LOG"; then
+	if [ "$RC" = 0 ] && said_no_changes "$LOG"; then
 		record 4-replan "$l" PASS "$step: re-run exit 0, No changes."
 	else
 		show_tail
@@ -729,7 +732,7 @@ drift() {
 	[ "$st" = Success ] || record 14 "$l" FAIL "the association on $new ended $st"
 	host_checks "$l"
 	run_logged "$l-drift-e2b" env -u APPLY -u PLAN_JSON TF_DATA_DIR="$(tfdata "$l" e2b)" bash "$STANDUP/step2-e2b-host.sh"
-	if [ "$RC" = 0 ] && grep -qx 'No changes.' "$LOG"; then record 14 "$l" PASS "E2B root: No changes after replacing $old with $new"
+	if [ "$RC" = 0 ] && said_no_changes "$LOG"; then record 14 "$l" PASS "E2B root: No changes after replacing $old with $new"
 	else show_tail; record 14 "$l" FAIL "E2B root re-plan exit $RC after the replacement"; fi
 	plan=$TMPDIR/plans/$l-drift.json
 	scp_args "$l" "$AGENT_ROOT"
