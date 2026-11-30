@@ -126,8 +126,10 @@ services:
   # no reranker every searched turn answers without sources. It does nothing until .env also sets
   # RERANK_MODEL, RERANK_ENDPOINT_URL=http://rerank:8080 and RERANK_SCORES=logits (the web search
   # lines in .env.example): llama.cpp returns the raw logit, which the app turns into a 0-1 relevance.
-  # The GGUF is a community conversion pinned by commit (gpustack/bge-reranker-v2-m3-GGUF, Q8_0,
-  # sha256 a43c7c9b...aaa1d3).
+  # The GGUF is a community conversion pinned by commit (gpustack/bge-reranker-v2-m3-GGUF, Q4_K_M,
+  # sha256 e186a244...8b3673). Q4_K_M scores a RAG question's five passages in about 56% of Q8_0's time
+  # and keeps the right passage as often in English, French, Spanish and German
+  # (web/evals/embedder-compare.mjs rerank).
   rerank:
     profiles: [rerank]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
@@ -137,9 +139,9 @@ services:
       - --port
       - "8080"
       - --model-url
-      - ${RERANK_MODEL_URL:-https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf}
+      - ${RERANK_MODEL_URL:-https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q4_K_M.gguf}
       - --model
-      - /models/${RERANK_MODEL_FILE:-bge-reranker-v2-m3-Q8_0-3093af0.gguf}
+      - /models/${RERANK_MODEL_FILE:-bge-reranker-v2-m3-Q4_K_M-3093af0.gguf}
       - --alias
       - BAAI/bge-reranker-v2-m3
       - --reranking
@@ -596,9 +598,9 @@ services:
       RERANK_MAX_DOCS: ${RERANK_MAX_DOCS:-12}
       RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-600}
       RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-8000}
-      # Document RAG scores its top five passages with the same reranker: about 320 characters each took
-      # 4.3 s at the median and 5.8 s at p95 on 2 cores (1.1 s on 8). Past this deadline RAG answers on the
-      # embedder's similarity alone, so it sits above the 2-core p95 (the app's own default is 3 s).
+      # Document RAG scores its top five passages with the same reranker: about 320 characters each take
+      # 1.7 s at the median and 2.4 s at p95 on 2 cores. Past this deadline RAG answers on the embedder's
+      # similarity alone, so it leaves room for a safety screen sharing those cores (the app's own default is 3 s).
       RAG_RERANK_TIMEOUT_MS: ${RAG_RERANK_TIMEOUT_MS:-6000}
       # The bundled reranker scores French, Spanish and German right passages lower than English ones, so
       # RAG keeps a passage at 0.005 when it also scores at least 5% of the best one. On the committed eval
