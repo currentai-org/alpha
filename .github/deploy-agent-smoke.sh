@@ -44,7 +44,7 @@ export ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2
 
 # With a safety screen chosen too, each agent task is screened through web's screen route: compose's rendered
 # agent service carries the route and the token web gets, and moderation is on. Rendered only; nothing starts.
-ALPHA_PICK=agent=docker,safety=shieldstral ./setup.sh < /dev/null > "$work/screened.log"
+ALPHA_PICK=agent=docker,safety=shieldstral ./setup.sh < /dev/null > "$work/screened.log" 2>&1
 grep -q 'Each agent task goes through the same safety screen as chat' "$work/screened.log" ||
 	fail "setup.sh with a screen did not say agent tasks are screened"
 docker compose config --format json > "$work/screened.json"
@@ -55,7 +55,7 @@ jq -e '.services.agent.environment as $a | .services.web.environment as $w
 echo "with a screen chosen: agent tasks screen through web's /chat/api/safety/screen, moderation on" | tee -a "$summary"
 rm .env
 
-ALPHA_PICK=agent=docker ./setup.sh < /dev/null | tee setup.log
+ALPHA_PICK=agent=docker ./setup.sh < /dev/null 2>&1 | tee setup.log
 grep -q '^COMPOSE_PROFILES=.*\bagent\b' .env || fail "setup.sh with agent=docker did not add the agent profile"
 grep -qx "DOCKER_SOCK_GID=$(stat -c %g /var/run/docker.sock)" .env || fail "setup.sh did not write the Docker socket's group"
 grep -qx 'AGENT_MODEL=mistral-large-2610' .env || fail "setup.sh did not write chat's first model as AGENT_MODEL"
