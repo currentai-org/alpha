@@ -68,6 +68,11 @@ describe("sandboxServerFor", () => {
 			const own = sandboxServerFor("conv-9", locals, { ...deps, url: () => "http://10.0.0.5:8731", selfHost: () => true });
 			expect((await own!.fetch!(new URL("http://10.0.0.5:8731/mcp/"), { method: "POST" })).status).toBe(200);
 			expect(reached).toHaveBeenCalledTimes(1);
+			// The plain fetch is bound to the configured origin: any other private address is refused.
+			for (const other of ["http://10.0.0.6:8731/mcp/", "http://169.254.169.254/latest/meta-data/"]) {
+				await expect(own!.fetch!(new URL(other), { method: "POST" })).rejects.toThrow();
+			}
+			expect(reached).toHaveBeenCalledTimes(1);
 			const hosted = sandboxServerFor("conv-9", locals, { ...deps, url: () => "https://10.0.0.5:8731", selfHost: () => false });
 			await expect(hosted!.fetch!(new URL("https://10.0.0.5:8731/mcp/"), { method: "POST" })).rejects.toThrow();
 			expect(reached).toHaveBeenCalledTimes(1);
