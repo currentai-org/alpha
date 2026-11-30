@@ -9,6 +9,7 @@
 #
 # What it writes:
 #   db.sql.gz              pg_dump --clean --if-exists, so restore.sh replaces what a fresh database holds;
+#                          without the worker's job queue (schema pgboss), which the worker rebuilds at start
 #                          left out, with a line saying so, when DATABASE_URL names a Postgres outside the stack
 #   <volume>.tar.gz        one per volume the stack has of: files (people's files on the local store,
 #                          key objects included), objects (the s3 profile's SeaweedFS), agent-secrets and
@@ -53,7 +54,7 @@ started=$(date +%s)
 if [ -n "$external" ]; then
 	echo "skip database: DATABASE_URL points at a Postgres outside this stack ($external); back it up with that server's own tools, such as pg_dump run against it"
 else
-	docker compose exec -T db pg_dump -U alpha -d alpha --clean --if-exists | gzip > "$out/db.sql.gz.part"
+	docker compose exec -T db pg_dump -U alpha -d alpha --clean --if-exists --exclude-schema=pgboss | gzip > "$out/db.sql.gz.part"
 	# pipefail fails the line above if pg_dump fails. pg_dump ends a whole dump with this line, so a
 	# truncated one fails here too.
 	gzip -dc "$out/db.sql.gz.part" | tail -n 5 | grep -q '^-- PostgreSQL database dump complete' \

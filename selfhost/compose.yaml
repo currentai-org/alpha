@@ -612,14 +612,16 @@ services:
 
   # The background worker (web/scripts/worker.ts): the daily cleanup of expired data at 03:00 UTC and the
   # minute probes, from a pg-boss queue in the database. Web's image, environment and volumes; it serves
-  # nothing, and starts once web has applied the migrations.
+  # nothing. It starts after web, which applies the migrations, and does not wait for web to be healthy:
+  # web stays unhealthy while the model provider is down, and the cleanup must still run. A job that runs
+  # before the migrations finish logs its failure and the next one goes ahead.
   worker:
     image: alpha-selfhost-web
     # web's build makes this image; compose.release.yaml names the published one instead.
     pull_policy: never
     command: ["build/cli/worker.mjs"]
     depends_on:
-      web: { condition: service_healthy }
+      web: { condition: service_started }
     # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
     stop_grace_period: 30s
     env_file: [.env]

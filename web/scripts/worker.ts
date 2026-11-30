@@ -6,7 +6,7 @@
  *
  * It reads the same environment as web and needs only DATABASE_URL to start. pg-boss creates and
  * migrates its own schema, `pgboss`, on start; web's migrations own every other table, so the compose
- * files start the worker once web is healthy. SIGTERM stops taking jobs and lets a running one finish
+ * files start the worker after web. SIGTERM stops taking jobs and lets a running one finish
  * for up to 20 seconds.
  *
  * It serves nothing, so its health is a heartbeat: WORKER_HEARTBEAT_FILE (/tmp/alpha-worker-heartbeat by

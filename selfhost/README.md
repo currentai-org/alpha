@@ -734,7 +734,8 @@ build both ignore it):
 ./backup.sh                 # or ./backup.sh /path/to/backups/today
 ```
 
-It holds `db.sql.gz`, a `pg_dump --clean --if-exists` of the database taken while the app serves, and a
+It holds `db.sql.gz`, a `pg_dump --clean --if-exists` of the database taken while the app serves (all
+but the worker's job queue, schema `pgboss`, which the worker sets up again when it starts), and a
 tarball of each of these volumes the stack has: `files`, `objects` (the `s3` profile), `agent-secrets`
 and `agent-data` (the `agent` profile). The services that write to those volumes stop for the seconds
 the copy takes, then start again. The `models` volume is not copied: the model downloads again. Run it
