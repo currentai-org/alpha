@@ -1295,7 +1295,7 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-rag-smoke.sh .github/selfhost-rag-smoke.sh)
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-rag-smoke.sh .github/selfhost-rag-smoke.sh web/e2e/mock-model/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
