@@ -31,5 +31,5 @@ trap cleanup EXIT
 docker compose up -d --wait --wait-timeout 600
 docker compose images web
 docker compose logs --no-color worker | grep -q '\[worker\] started' || { echo "the worker never logged its start" >&2; docker compose logs --no-color worker >&2; exit 1; }
-docker compose stats --no-stream --format '{{.Name}} {{.MemUsage}}' worker web || true
+docker stats --no-stream --format 'memory: {{.Name}} {{.MemUsage}}' $(docker compose ps -q worker web)
 SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
