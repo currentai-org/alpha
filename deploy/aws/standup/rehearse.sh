@@ -196,6 +196,7 @@ preflight() {
 	[ "${A_ACCT[nonprod]}" != "${A_ACCT[prod]}" ] || refuse "NONPROD_PROFILE and PROD_PROFILE name the same account"
 	if [ -n "${BACKUP_PROFILE:-}" ] && ! skipped 5; then place backup "$BACKUP_PROFILE"; fi
 	if [ -n "${KEYS_PROFILE:-}" ] && ! skipped 6; then place keys "$KEYS_PROFILE"; fi
+	check_doppler_keys
 	local l
 	for l in "${ACCOUNTS[@]}"; do echo "account $l: ${A_ACCT[$l]}"; done
 }
@@ -231,6 +232,36 @@ check_tools() {
 		command -v "$t" >/dev/null || record 2 - FAIL "$t is not installed"
 	done
 	record 2 - PASS "present: ${need[*]}"
+}
+
+# Check 2, the deploy's keys: every key the agent and gateway env renders require for each account's stack is in
+# REHEARSAL_DOPPLER_CONFIG, read with render_env.py's own stack_keys, so a gap stops the run here instead of at the
+# deploy after the applies. The E2B key is left out: deploy.sh reads it from the stack's own parameter (with_e2b_key).
+check_doppler_keys() {
+	[ -n "${REHEARSAL_DOPPLER_CONFIG:-}" ] && ! skipped deploy || return 0
+	local l have missing
+	have=$(doppler secrets --project agent-service --config "$REHEARSAL_DOPPLER_CONFIG" --only-names --json |
+		python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') ||
+		{ record 2 - FAIL "cannot list the keys in agent-service/$REHEARSAL_DOPPLER_CONFIG"; return 0; }
+	for l in "${ACCOUNTS[@]}"; do
+		[ -n "${A_STACK[$l]:-}" ] || continue
+		missing=$(HAVE="$have" python3 - "$AGENT_ROOT" "${A_STACK[$l]}" <<'PY'
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from render_env import stack_keys
+have, out = set(os.environ["HAVE"].split()), []
+for role in ("agent", "gateway"):
+    names, optional = stack_keys(role, sys.argv[2])
+    out += [n for n in names if n not in optional and n not in have and n != "E2B_API_KEY" and n not in out]
+print(" ".join(out))
+PY
+		) || { record 2 "$l" FAIL "could not read the ${A_STACK[$l]} stack's key files"; continue; }
+		if [ -n "$missing" ]; then
+			record 2 "$l" FAIL "agent-service/$REHEARSAL_DOPPLER_CONFIG lacks $missing, which the ${A_STACK[$l]} deploy needs"
+		else
+			record 2 "$l" PASS "agent-service/$REHEARSAL_DOPPLER_CONFIG holds every key the ${A_STACK[$l]} deploy needs"
+		fi
+	done
 }
 
 # Check 1 and 13: the empty-account listing.
