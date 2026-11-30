@@ -754,6 +754,64 @@ jobs:
   # read. The walk runs inside the slice, so setup.sh reads 2 CPUs and 2 GB; it must recommend the provider
   # for chat and say turns go unscreened, since Shieldstral doesn't fit. The answer must cite a web source,
   # which takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to it.
+  # The my-cloud preset: your model server, your Postgres and your bucket, played by aimock and two stand-in
+  # containers (.github/deploy-my-cloud-standin.compose.yaml). setup.sh must write BUNDLED_DB=0 and
+  # BUNDLED_FILES=0, the bundled db and files must never start, and a guest turn must answer with the
+  # app's tables in the stand-in Postgres.
+  tier1-my-cloud:
+    name: the my-cloud preset answers a guest turn on your own Postgres and bucket
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: The image the stack names, or the newest release while that one is cut
+        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      - name: setup.sh with my-cloud picks your own database and bucket, and the stack answers a guest turn
+        working-directory: deploy
+        env:
+          ALPHA_PRESET: my-cloud
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_MODELS: mistral-large-2610
+          ALPHA_S3_ENDPOINT: http://cloud-bucket:8333
+          ALPHA_S3_BUCKET: cloud-files
+          ALPHA_S3_REGION: us-east-1
+          ALPHA_UPLOADS: "off"
+        run: |
+          pw=$(openssl rand -hex 16)
+          export MYCLOUD_DB_PASSWORD="$pw" ALPHA_DATABASE_URL="postgres://cloud:$pw@cloud-postgres:5432/cloud"
+          ALPHA_S3_ACCESS_KEY=$(openssl rand -hex 16) ALPHA_S3_SECRET_KEY=$(openssl rand -hex 32)
+          export ALPHA_S3_ACCESS_KEY ALPHA_S3_SECRET_KEY
+          ./setup.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          grep -E '^Database +Postgres in your cloud account' "$RUNNER_TEMP/setup.log"
+          grep -E '^Files +An S3-compatible bucket' "$RUNNER_TEMP/setup.log"
+          grep -qx 'BUNDLED_DB=0' .env
+          grep -qx 'BUNDLED_FILES=0' .env
+          grep -qx 'CUSTODIAL_S3_ENDPOINT=http://cloud-bucket:8333' .env
+          export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-my-cloud-standin.compose.yaml"
+          docker compose up -d --wait --wait-timeout 900
+          running=$(docker compose ps --format '{{.Service}}' | sort | tr '\n' ' ')
+          echo "running: $running"
+          case " $running" in *" db "* | *" files "*) echo "::error::a bundled db or files service started beside your own"; exit 1 ;; esac
+          SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
+          tables=$(docker compose exec -T cloud-postgres psql -U cloud -d cloud -tAc "select count(*) from information_schema.tables where table_schema = 'public'")
+          echo "tables in the stand-in Postgres: $tables"
+          [ "$tables" -gt 0 ] || { echo "::error::the app wrote no tables to your Postgres"; exit 1; }
+      - name: Logs on failure
+        if: failure()
+        working-directory: deploy
+        run: |
+          export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-my-cloud-standin.compose.yaml"
+          docker compose ps -a || true
+          docker compose logs --no-color --tail 80 web cloud-postgres cloud-bucket || true
+
   tier1-walk:
     name: the README's tier-1 walk reaches a cited answer on 2 CPUs and 2 GB in 5 minutes
     if: github.event_name != 'merge_group'
@@ -806,6 +864,26 @@ jobs:
           grep -E '^Chat model +Your OpenAI-compatible server' "$log"
           grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
           grep -F 'No safety screen: turns go unscreened' "$log"
+
+      # Shieldstral misses its deadline below 4 CPUs, so choosing it here must say once, and in the config,
+      # that turns go unscreened. A copy of deploy/ keeps the walk's own .env.
+      - name: Shieldstral chosen on 2 CPUs is written and said to be unscreened
+        env:
+          ALPHA_PRESET: box-provider
+          ALPHA_KEYS: own-model-server
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_PICK: safety=shieldstral
+        run: |
+          cp -r deploy "$RUNNER_TEMP/forced" && rm -f "$RUNNER_TEMP/forced/.env"
+          .github/in-box.sh "$RUNNER_TEMP/forced/setup.sh" </dev/null > "$RUNNER_TEMP/forced.log" 2>&1
+          cat "$RUNNER_TEMP/forced.log"
+          env="$RUNNER_TEMP/forced/.env"
+          grep -E '^This machine: 2 CPUs' "$RUNNER_TEMP/forced.log"
+          grep -q '^COMPOSE_PROFILES=.*safety' "$env"
+          grep -qx '# Safety screen: unscreened on 2 CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened.' "$env"
+          n=$(grep -c '^Warning: the safety screen is unscreened on 2 CPUs' "$RUNNER_TEMP/forced.log")
+          [ "$n" = 1 ] || { echo "::error::the unscreened warning printed $n times, not once"; exit 1; }
 
       - name: Memory the reader's stack used
         if: always()

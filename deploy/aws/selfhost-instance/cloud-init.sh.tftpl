@@ -1,0 +1,61 @@
+#!/bin/bash
+# First boot of a self-host dogfood host (main.tf): the README's own steps, unattended. It installs what the
+# README asks for (git, openssl, Docker with Compose v2), clones the release tag, runs deploy/setup.sh with this
+# preset's answers, starts deploy/compose.yaml pinned to the image digest, and puts Caddy in front for TLS.
+# Progress and the outcome go to /var/log/alpha-selfhost-boot.log; selfhost.sh reads it over SSM.
+set -euo pipefail
+exec > >(tee -a /var/log/alpha-selfhost-boot.log) 2>&1
+echo "boot: start $(date -Is)"
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q ca-certificates curl git jq openssl
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+. /etc/os-release
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt-get update -q
+apt-get install -y -q docker-ce docker-ce-cli containerd.io docker-compose-plugin
+snap install aws-cli --classic
+echo "boot: docker $(docker --version), compose $(docker compose version --short)"
+
+# The model endpoint and key, from this preset's SSM parameters into root-only memory; never into this log.
+# A preset that sends nothing out (laptop-offline) has neither parameter.
+param() { /snap/bin/aws ssm get-parameter --region ${region} --with-decryption --name "${params}/$1" --query Parameter.Value --output text 2>/dev/null || true; }
+ALPHA_API_KEY=$(param model-key)
+ALPHA_BASE_URL=$(param model-url)
+[ -n "$ALPHA_API_KEY" ] || unset ALPHA_API_KEY
+[ -n "$ALPHA_BASE_URL" ] || unset ALPHA_BASE_URL
+export ALPHA_API_KEY ALPHA_BASE_URL
+
+git clone -q --depth 1 --branch "v${tag}" https://github.com/currentai-org/alpha.git /opt/alpha
+cd /opt/alpha/deploy
+echo "boot: cloned v${tag} at $(git rev-parse --short HEAD)"
+
+umask 077
+cat > /root/answers.env <<'ANSWERS'
+${answers}
+ANSWERS
+set -a
+. /root/answers.env
+set +a
+./setup.sh < /dev/null
+unset ALPHA_API_KEY ALPHA_BASE_URL
+# What the README says to set behind a TLS proxy, and the tag's image pinned by digest.
+{
+  echo "PUBLIC_ORIGIN=https://${hostname}"
+  echo "ALLOW_INSECURE_COOKIES=false"
+  echo "ALPHA_IMAGE=${image}"
+  # A public host on a paid key: guests can chat, so the whole site stops at this many turns a day.
+  echo "GLOBAL_DAILY_REQUEST_CAP=${daily_cap}"
+} >> .env
+echo "boot: setup.sh wrote .env with profiles $(sed -n 's/^COMPOSE_PROFILES=//p' .env)"
+
+docker compose up -d --wait
+echo "boot: compose up, $(docker compose ps --format '{{.Service}}={{.Health}}' | tr '\n' ' ')"
+
+docker run -d --name caddy --restart unless-stopped --network host \
+  -v caddy-data:/data -v caddy-config:/config \
+  "${caddy_image}" caddy reverse-proxy --from "${hostname}" --to 127.0.0.1:3000
+echo "boot: done $(date -Is)"

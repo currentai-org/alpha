@@ -1,0 +1,28 @@
+# CI only (selfhost.yml's tier1-my-cloud job): the Postgres and the bucket a my-cloud reader names in
+# setup.sh, played by containers outside the bundled ones. setup.sh writes BUNDLED_DB=0 and BUNDLED_FILES=0,
+# so deploy/compose.yaml's own db and files never start, and these are the only database and file store
+# web can reach. Added through COMPOSE_FILE after deploy-aimock.compose.yaml.
+services:
+  cloud-postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    environment:
+      POSTGRES_USER: cloud
+      POSTGRES_PASSWORD: ${MYCLOUD_DB_PASSWORD:?}
+      POSTGRES_DB: cloud
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloud -d cloud"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  cloud-bucket:
+    # The image and mode deploy/compose.yaml's files service pins, under another name and bucket.
+    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+    command: mini
+    environment:
+      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?}
+      S3_BUCKET: cloud-files
+  web:
+    depends_on:
+      cloud-postgres: { condition: service_healthy }
+      cloud-bucket: { condition: service_started }

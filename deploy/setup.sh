@@ -54,7 +54,13 @@ esac
 case "${ALPHA_PRESET:-}" in
 	laptop-offline) leave=${leave:-nothing} pay=${pay:-no}; [ -n "$keys_set" ] || { keys="" keys_set=set; } ;;
 	box-provider) leave=${leave:-providers} pay=${pay:-yes} ;;
-	my-cloud) leave=${leave:-providers} pay=${pay:-yes}; [ -n "$keys_set" ] || { keys=own-model-server,postgres,s3 keys_set=set; } ;;
+	my-cloud)
+		leave=${leave:-providers} pay=${pay:-yes}; [ -n "$keys_set" ] || { keys=own-model-server,postgres,s3 keys_set=set; }
+		# The bundled database and file store come first in features.json and always fit, so this preset
+		# picks your own unless ALPHA_PICK names the piece.
+		case ",${ALPHA_PICK:-}" in *,db=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}db=own-postgres ;; esac
+		case ",${ALPHA_PICK:-}" in *,files=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}files=own-bucket ;; esac
+		;;
 	"") ;;
 	*) say "ALPHA_PRESET is laptop-offline, box-provider or my-cloud, not '$ALPHA_PRESET'"; exit 2 ;;
 esac
@@ -263,6 +269,14 @@ for f in chat db files; do
 	[ "$(choice $f)" != off ] || { say "Nothing setup.sh can write fits the $f piece with these answers. Nothing written."; exit 2; }
 done
 
+# The safety screen, as the config and the last lines will say it. Shieldstral chosen on fewer than 4 CPUs
+# misses its 10 s deadline, and a turn whose screen misses it goes on unscreened (features.json, "safety").
+case "$(choice safety)" in
+	off) screen="unscreened, none chosen" ;;
+	shieldstral) if [ "$cpus" -lt 4 ]; then screen="unscreened on $cpus CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened"; else screen="Shieldstral on this machine"; fi ;;
+	*) screen="$(choice safety)" ;;
+esac
+
 # --- Write .env -------------------------------------------------------------------------------------
 profiles=() lines=()
 add() { lines+=("$@"); }
@@ -360,6 +374,7 @@ umask 077
 {
 	echo "# Written by setup.sh on $(date -u +%Y-%m-%d) (leave=$leave, accounts=${keys:-none}, pay=$pay, uploads=$(choice uploads))."
 	echo "# features.json says what each piece costs; README.md says what each line does."
+	echo "# Safety screen: $screen."
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	echo "CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)"
 	echo "FILES_ACCESS_KEY=$files_access"
@@ -380,5 +395,12 @@ case "$(choice uploads)" in
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac
 [ "$(choice agent)" != docker ] || say "Agent mode is on: the first up builds the agent image from ../agent-service, which takes several minutes. Agent tasks are not screened, and ../selfhost/README.md, \"Agent mode\", says what the sandbox does and does not isolate."
-[ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."
+case "$screen" in
+	"unscreened, none chosen") say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN." ;;
+	unscreened*)
+		say "Warning: the safety screen is $screen."
+		say "  The boot log says SELF-HOST, SCREEN TOO SLOW. To screen every turn, run it on a server with 4 CPUs"
+		say "  or a GPU you run and set GUARD_SHADOW_URL (deploy/README.md)."
+		;;
+esac
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."
