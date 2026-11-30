@@ -47,6 +47,10 @@ jobs:
       - name: Features table is current
         working-directory: web
         run: pnpm features:table
+      # deploy/setup.sh asked at a terminal for a server of your own (URL, model ids, key) writes the same
+      # chat settings as the ALPHA_KEYS=own-model-server route the README gives.
+      - name: setup.sh asks for your own endpoint and writes what the scripted route writes
+        run: .github/setup-own-endpoint-test.sh
 
   web-check:
     name: web type check
