@@ -70,7 +70,9 @@ export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PW
 started=$(date +%s)
 docker compose up -d --build --wait --wait-timeout 1500
 echo "stack up in $(($(date +%s) - started)) s, agent image built from ../agent-service" | tee -a "$summary"
-docker compose logs --no-color --no-log-prefix web 2>&1 | grep -q 'agent mode: token from /agent-token/token' ||
+# Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
+docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
+grep -q 'agent mode: token from /agent-token/token' "$work/web.log" ||
 	fail "web did not take agent-init's token from the agent-token volume"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at boot: /' | tee -a "$summary"
 
