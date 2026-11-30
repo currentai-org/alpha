@@ -71,7 +71,7 @@ ask() {
 		echo "--- the turn's last events:" >&2
 		grep -o '"type":"[a-zA-Z]*"[^}]*' "$tmp/turn" | tail -n 15 | cut -c1-300 >&2 || true
 		echo "--- web log during the turn:" >&2
-		web_logs | tail -n 40 | cut -c1-300 >&2 || true
+		web_logs | tail -n 60 | jq -cR 'fromjson? // . | if type == "object" then del(.level, .time, .pid, .hostname, .commit, .branch, .instance, .request_id, .url, .status_code) else . end' | cut -c1-600 >&2 || true
 		fail "the turn logged no RAG relevance gate, so retrieval found nothing or the reranker is off"
 	}
 	gate=$(web_logs | grep 'relevance gate applied' | tail -n 1)
