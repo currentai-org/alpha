@@ -14,6 +14,7 @@
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentMode";
 import { agentServiceHeaders } from "$lib/chat/server/endpoints/agent/endpointAgent";
+import { selfHostEdition } from "$lib/chat/server/edition";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 import { originScopedFetch, type McpServerConfig } from "./servers";
 import type { ServerTool } from "./serverTools";
@@ -42,12 +43,14 @@ function oneChatSandboxEnabled(): boolean {
 }
 
 /** The sandbox server for this conversation, or undefined for a guest, when the flag is off, the
- *  deployment has no agent service, or its address is not https. A guest never gets it, whatever the
+ *  deployment has no agent service, or its address is not https. A self-host edition may reach it over
+ *  http, as its agent profile does (http://agent:8731 on the stack's own network, where agent mode already
+ *  sends the same token). A guest never gets it, whatever the
  *  flag's release conditions say: running code is for signed-in accounts, as agent mode is. */
 export function sandboxServerFor(
 	conversationId: string,
 	locals: App.Locals | undefined,
-	deps: { enabled?: () => boolean; url?: () => string; token?: () => string } = {}
+	deps: { enabled?: () => boolean; url?: () => string; token?: () => string; selfHost?: () => boolean } = {}
 ): McpServerConfig | undefined {
 	if (!locals?.user?._id) return undefined;
 	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return undefined;
@@ -59,7 +62,7 @@ export function sandboxServerFor(
 	} catch {
 		return undefined;
 	}
-	if (url.protocol !== "https:") return undefined;
+	if (url.protocol !== "https:" && !(url.protocol === "http:" && (deps.selfHost ?? selfHostEdition)())) return undefined;
 	return {
 		name: SANDBOX_SERVER_NAME,
 		url: url.href,

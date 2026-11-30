@@ -27,7 +27,7 @@ afterEach(() => {
 	flags.on.clear();
 });
 
-const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok" };
+const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false };
 const locals = { sessionId: "visitor-1", user: { _id: "account-1" } } as unknown as App.Locals;
 
 describe("sandboxServerFor", () => {
@@ -52,6 +52,12 @@ describe("sandboxServerFor", () => {
 		expect(sandboxServerFor("conv-9", locals, { ...deps, enabled: () => false })).toBeUndefined();
 		expect(sandboxServerFor("conv-9", locals, { ...deps, url: () => "" })).toBeUndefined();
 		expect(sandboxServerFor("conv-9", locals, { ...deps, url: () => "http://agent.example.test" })).toBeUndefined();
+	});
+
+	it("on a self-host edition, reaches the stack's own agent service over http, and never another scheme", () => {
+		const http = { ...deps, url: () => "http://agent:8731", selfHost: () => true };
+		expect(sandboxServerFor("conv-9", locals, http)?.url).toBe("http://agent:8731/mcp/");
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "ftp://agent:8731" })).toBeUndefined();
 	});
 
 	it("reads the one-chat-sandbox flag when no gate is injected", () => {
