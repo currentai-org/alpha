@@ -5,3 +5,5 @@ backups/
 .update.sh.self
 .update-state
 .update-state.part
+# setup.sh writes the models file here when your own server's models call tools.
+config/

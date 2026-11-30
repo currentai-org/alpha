@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deploy/setup.sh, answered at a terminal by someone with their own OpenAI-compatible endpoint, writes the
 # same chat settings as the scripted route: ALPHA_KEYS=own-model-server with ALPHA_BASE_URL, ALPHA_API_KEY
-# and ALPHA_MODELS. Both run in copies of deploy/, and the interactive one types its answers into a
+# and ALPHA_MODELS. Both mark the named models tool-capable in config/models.json, the only place the app
+# learns that a model from your own server calls tools, and ALPHA_MODELS_TOOLS=no writes no such file. Both run in copies of deploy/, and the interactive one types its answers into a
 # pseudo-terminal through util-linux `script`, so every prompt is the real one.
 #
 #   .github/setup-own-endpoint-test.sh
@@ -14,7 +15,7 @@ url=https://models.example.test/v1 key=sk-own-endpoint-test models=model-one,mod
 
 fresh() { mkdir "$work/$1" && cp "$here"/deploy/{setup.sh,features.tsv,presets.tsv} "$work/$1/"; }
 # The chat lines, without the per-run random secrets and the size-dependent pieces.
-chat() { grep -E '^(OPENAI_BASE_URL|OPENAI_API_KEY|MODEL_ALLOWLIST)=' "$1/.env" | sort; }
+chat() { grep -E '^(OPENAI_BASE_URL|OPENAI_API_KEY|MODEL_ALLOWLIST|ALPHA_MODELS_FILE)=' "$1/.env" | sort; }
 
 # The scripted route the README gives.
 fresh scripted
@@ -22,9 +23,9 @@ fresh scripted
 	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=$models ./setup.sh </dev/null >/dev/null 2>&1)
 
 # The same answers at a terminal: turns may leave, the third account (a server of your own), will pay,
-# uploads off, choose each piece is declined, then the URL, the model ids and the key.
+# uploads off, choose each piece is declined, then the URL, the model ids, yes they call tools, and the key.
 fresh asked
-answers=$(printf '%s\n' 2 3 y 1 "" "$url" "$models" "$key")
+answers=$(printf '%s\n' 2 3 y 1 "" "$url" "$models" y "$key")
 (cd "$work/asked" && printf '%s\n' "$answers" |
 	ALPHA_PICK=agent=off script -qec ./setup.sh /dev/null >"$work/asked.log" 2>&1) || {
 	echo "FAIL: setup.sh at a terminal exited non-zero; its output:"
@@ -36,8 +37,19 @@ grep -q "other OpenAI-compatible\|model server of your own" "$work/asked.log" ||
 	{ echo "FAIL: the accounts question never offered a model server of your own"; cat "$work/asked.log"; exit 1; }
 grep -q "model ids to offer" "$work/asked.log" ||
 	{ echo "FAIL: setup.sh never asked which model ids to offer"; cat "$work/asked.log"; exit 1; }
+grep -q "call tools" "$work/asked.log" ||
+	{ echo "FAIL: setup.sh never asked whether the models call tools"; cat "$work/asked.log"; exit 1; }
 
-want=$(printf '%s\n' "MODEL_ALLOWLIST=$models" "OPENAI_API_KEY=$key" "OPENAI_BASE_URL=$url")
+# The scripted route with tools declined.
+fresh no-tools
+(cd "$work/no-tools" && ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=yes ALPHA_UPLOADS=off \
+	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=$models ALPHA_MODELS_TOOLS=no \
+	./setup.sh </dev/null >/dev/null 2>&1)
+if [ -e "$work/no-tools/config/models.json" ] || grep -q ALPHA_MODELS_FILE "$work/no-tools/.env"; then
+	echo "FAIL: ALPHA_MODELS_TOOLS=no still wrote a models file"; exit 1
+fi
+
+want=$(printf '%s\n' "ALPHA_MODELS_FILE=/config/models.json" "MODEL_ALLOWLIST=$models" "OPENAI_API_KEY=$key" "OPENAI_BASE_URL=$url")
 for run in scripted asked; do
 	got=$(chat "$work/$run")
 	if [ "$got" != "$want" ]; then
@@ -47,5 +59,15 @@ for run in scripted asked; do
 		echo "$want"
 		exit 1
 	fi
+	# The file parses, uses this endpoint and key variable, marks each named model, and opens on the first.
+	python3 - "$work/$run/config/models.json" "$url" "$models" <<'PY' || { echo "FAIL: the $run run's config/models.json"; cat "$work/$run/config/models.json"; exit 1; }
+import json, sys
+m = json.load(open(sys.argv[1]))
+ids = sys.argv[3].split(",")
+assert m["providers"] == [{"name": "own", "api_base": sys.argv[2], "api_key_env": "OPENAI_API_KEY", "lists_models": True}], m["providers"]
+assert [e["model_name"] for e in m["model_list"]] == ids, m["model_list"]
+assert all(e["model_info"] == {"supports_function_calling": True} and e["litellm_params"] == {"model": e["model_name"], "provider": "own"} for e in m["model_list"]), m["model_list"]
+assert m["roles"] == {"default_chat": ids[0], "task": ids[0], "picker": ids}, m["roles"]
+PY
 done
-echo "ok: at a terminal and from the environment, setup.sh writes the same endpoint, key and models"
+echo "ok: at a terminal and from the environment, setup.sh writes the same endpoint, key and models, and marks them tool-capable"
