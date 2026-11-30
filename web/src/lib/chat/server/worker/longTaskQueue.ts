@@ -2,7 +2,12 @@
 // The run itself is longTask.ts.
 import type { PgBoss } from "pg-boss";
 import { logger } from "$lib/chat/server/logger";
-import { createBackgroundTask, finishBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
+import {
+	createBackgroundTask,
+	finishBackgroundTask,
+	reinterruptBackgroundTask,
+	requeueBackgroundTask,
+} from "$lib/chat/server/db/backgroundTasks";
 import { defaultLongTaskDeps, interruptStaleTasks, LONG_TASK_QUEUE, runLongTask, type LongTaskDeps, type LongTaskJob } from "./longTask";
 
 /** pg-boss's hold on a job before it hands it out again. Far past any task's turn; retries are off anyway. */
@@ -64,9 +69,20 @@ export async function enqueueLongTask(
 	}
 }
 
-/** Queues an interrupted task again, after the person chose to resume it. */
-export async function resendLongTask(boss: Pick<PgBoss, "send">, taskId: string): Promise<void> {
-	await boss.send(LONG_TASK_QUEUE, { taskId } satisfies LongTaskJob);
+/**
+ * Queues an interrupted task again, after the person chose to resume it. False when the task is not this
+ * conversation's or is not interrupted (already resumed, or finished). A job that cannot be sent leaves
+ * the task interrupted, so the person can try again.
+ */
+export async function resumeLongTask(boss: Pick<PgBoss, "send">, taskId: string, conversationId: string): Promise<boolean> {
+	if (!(await requeueBackgroundTask(taskId, conversationId))) return false;
+	try {
+		await boss.send(LONG_TASK_QUEUE, { taskId } satisfies LongTaskJob);
+	} catch (err) {
+		await reinterruptBackgroundTask(taskId).catch(() => {});
+		throw err;
+	}
+	return true;
 }
 
 let webBoss: Promise<Pick<PgBoss, "send">> | undefined;
@@ -102,4 +118,9 @@ function sendOnlyBoss(): Promise<Pick<PgBoss, "send">> {
 /** Queues a task from a chat turn (mcp/backgroundTaskKit.ts). */
 export async function enqueueLongTaskFromWeb(task: Parameters<typeof createBackgroundTask>[0]): Promise<void> {
 	await enqueueLongTask(await sendOnlyBoss(), task);
+}
+
+/** Resumes an interrupted task from the conversation page (conversation/[id]/background-tasks). */
+export async function resumeLongTaskFromWeb(taskId: string, conversationId: string): Promise<boolean> {
+	return resumeLongTask(await sendOnlyBoss(), taskId, conversationId);
 }

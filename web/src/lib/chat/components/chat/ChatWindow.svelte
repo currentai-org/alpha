@@ -89,6 +89,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import ChatIntroduction from './ChatIntroduction.svelte';
 	import GuestRetentionNotice from './GuestRetentionNotice.svelte';
 	import ConversationExpiryBanner from './ConversationExpiryBanner.svelte';
+	import BackgroundTaskNotice from './BackgroundTaskNotice.svelte';
 	import { SELF_HOST_URL, expiryWarningShows } from '$lib/chat/constants/retention';
 	import UploadedFile from './UploadedFile.svelte';
 	import { compactPastedLinks, expandLinks } from '$lib/chat/utils/composerLinks';
@@ -1580,6 +1581,10 @@ Modified by Current AI from huggingface/chat-ui.
 		     new chat. -->
 		{#if expiresAt && !shared && page.params.id && expiryWarningShows(expiresAt, new Date())}
 			<ConversationExpiryBanner conversationId={page.params.id} {expiresAt} leafId={messages.at(-1)?.id} />
+		{/if}
+		<!-- A long task this chat queued for the worker: on its way, or interrupted with Resume. -->
+		{#if page.data.longTasks && !shared && page.params.id}
+			<BackgroundTaskNotice conversationId={page.params.id} />
 		{/if}
 		{#if $attachmentRefusal}
 			{@const refusal = $attachmentRefusal}
