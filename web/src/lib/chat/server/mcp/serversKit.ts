@@ -31,8 +31,10 @@ import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
  */
 export const MAX_MCP_CALLS_PER_TURN = 4;
 
-/** The longest argument text a confirmation card shows. A write call with more is refused, never shown cut. */
-export const MAX_CONFIRM_ARGS_CHARS = 4000;
+/** The longest argument text a confirmation card shows. The card scrolls, so this bounds only what one
+ *  card stores and streams: about a dozen pages, room for a document or a long email. A write call with
+ *  more is refused, never shown cut. */
+export const MAX_CONFIRM_ARGS_CHARS = 50_000;
 
 /** Per call: connect and handshake. A slower server is reported as unreachable. */
 const CALL_TIMEOUT_MS = 10_000;
@@ -251,7 +253,7 @@ export function mcpServersKit(opts: {
 			if (tooLongToShow.has(call.id))
 				return done(
 					"declined",
-					`not run: its arguments are longer than ${MAX_CONFIRM_ARGS_CHARS} characters, too long to show the person in full for a yes, so nothing was changed. Say so, and offer a smaller change.`
+					`not run: its arguments are longer than ${MAX_CONFIRM_ARGS_CHARS} characters, too long to show the person in full for a yes, so nothing was changed. Say so, and offer to make the change in smaller parts.`
 				);
 			const answered = decisions.get(call.id);
 			if (answered && answered.args !== call.arguments)
