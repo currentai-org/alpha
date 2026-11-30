@@ -267,3 +267,8 @@ branch first; it keeps itself there across checkouts. It takes only X.Y.Z releas
 because its backup cannot hold that database, and when tracked files have local changes, which a
 checkout would refuse or overwrite. The timer runs as whoever owns the checkout, who must be in the
 `docker` group. Nothing outside the host can reach in: it pulls.
+
+Every release pull request proves this script moves hosts to the release before its tag is cut: the
+`Self-host update.sh` workflow runs it, unmodified, from the newest release and from the oldest that ships
+it (v0.3.0-preview.12), with and without the agent profile, on a stack holding a guest's and an account's
+conversation, and fails unless it reports serving the new release with both conversations intact.
