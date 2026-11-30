@@ -28,7 +28,7 @@ cleanup() {
 	code=$?
 	if [ "$code" != 0 ]; then
 		docker compose ps -a >&2 || true
-		for s in agent gateway sockguard web; do
+		for s in agent gateway sockguard web worker; do
 			echo "--- $s log" >&2
 			docker compose logs --no-color --no-log-prefix --tail 60 "$s" 2>&1 | cut -c1-600 >&2 || true
 		done
@@ -108,4 +108,66 @@ n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
 [ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the task did not run in a sandbox"
 echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the task: /' | tee -a "$summary"
+
+# Long tasks (run_in_background): a native turn's model asks to run a task in the background, the smoke says
+# yes on the card the way the browser does, and the worker runs the task as the conversation's next turn. Then
+# a second task whose turn aimock holds for 30 s: the worker is killed mid-turn, the task becomes interrupted,
+# and Resume (the conversation's background-tasks route) runs it to the end.
+sql() { docker compose exec -T db psql -U alpha -d alpha -tAc "$1"; }
+task_state() { sql "select state from background_tasks where conversation_id = '$1' order by created_at desc limit 1"; }
+wait_state() { # <conversation> <state> <seconds>
+	for _ in $(seq 1 "$3"); do [ "$(task_state "$1")" = "$2" ] && return 0; sleep 1; done
+	fail "the long task in $1 did not reach $2 within $3 s (now: $(task_state "$1"))"
+}
+long_turn() { # <tag>: one native turn that queues a long task once the card is answered yes; prints the conversation
+	local c d
+	c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+		-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
+	[ -n "$c" ] || fail "no conversation for the $1 turn"
+	d=$(jq -cn --arg p "$1: build the shapes package" --arg id "$(newid)" --arg a "$(newid)" \
+		'{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
+	curl -sN --max-time 200 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$d" "$BASE/conversation/$c" > "$work/$1.turn" &
+	local pid=$! confirm=""
+	for _ in $(seq 1 60); do
+		confirm=$(jq -rR 'fromjson? | select(.type=="agentConfirm" and .channel=="mcp") | .confirmId' < "$work/$1.turn" | head -n 1)
+		[ -n "$confirm" ] && break
+		sleep 1
+	done
+	[ -n "$confirm" ] || { kill "$pid" 2>/dev/null; fail "the $1 turn showed no run-in-background card: $(head -c 400 "$work/$1.turn")"; }
+	code=$(curl -s -o "$work/$1.confirm" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+		-d "{\"elicitationId\":\"$confirm\",\"action\":\"accept\"}" "$BASE/conversation/$c/elicitation")
+	[ "$code" = 200 ] || fail "answering the card yes answered $code: $(head -c 300 "$work/$1.confirm")"
+	wait "$pid" || true
+	echo "$c"
+}
+last_answer() { curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$1" | jq -r '[.messages[] | select(.from=="assistant") | .content] | last // empty'; }
+
+lt_started=$(date +%s)
+c1=$(long_turn LONGTASK-SMOKE)
+wait_state "$c1" done 120
+grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
+	fail "the long task's turn is not the conversation's last answer: $(last_answer "$c1" | cut -c1-200)"
+echo "long task: queued from a turn, ran on the worker as the next turn in $(($(date +%s) - lt_started)) s" | tee -a "$summary"
+
+c2=$(long_turn LONGTASK-INTERRUPT)
+wait_state "$c2" running 60
+sleep 5
+docker compose kill worker > /dev/null
+killed=$(date +%s)
+docker compose up -d worker > /dev/null
+# A running task nobody touches for three minutes lost its worker; the worker's sweep marks it every minute.
+wait_state "$c2" interrupted 330
+echo "long task: worker killed mid-turn, the task read interrupted after $(($(date +%s) - killed)) s" | tee -a "$summary"
+code=$(curl -s -o "$work/tasks" -w '%{http_code}' --max-time 20 -b "$jar" "$BASE/conversation/$c2/background-tasks")
+[ "$code" = 200 ] && [ "$(jq -r '.tasks | last | .state' "$work/tasks")" = interrupted ] ||
+	fail "the conversation does not show the interrupted task ($code): $(head -c 300 "$work/tasks")"
+tid=$(jq -r '.tasks | last | .id' "$work/tasks")
+code=$(curl -s -o "$work/resume" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d "{\"taskId\":\"$tid\",\"action\":\"resume\"}" "$BASE/conversation/$c2/background-tasks")
+[ "$code" = 200 ] || fail "Resume answered $code: $(head -c 300 "$work/resume")"
+wait_state "$c2" done 240
+grep -qF "The resumed long task finished on the worker." <<< "$(last_answer "$c2")" ||
+	fail "the resumed task's turn is not the conversation's last answer: $(last_answer "$c2" | cut -c1-200)"
+echo "long task: resumed after the interruption and ran to the end" | tee -a "$summary"
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 echo "DEPLOY AGENT PASS"
