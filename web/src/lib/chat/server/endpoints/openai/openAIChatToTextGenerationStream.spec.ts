@@ -669,6 +669,26 @@ describe("the [generation] finish line names where a never-closed reasoning bloc
 		).toBe("text");
 	});
 
+	it("flags reasoning that started again after its block closed", async () => {
+		const info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
+		try {
+			await collect(
+				stream([
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+					{ choices: [{ delta: { content: thinking("Plan it.") as any }, finish_reason: null }] },
+					{ choices: [{ delta: { content: "</think>" }, finish_reason: null }] },
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test chunk carries Mistral's list-shaped content, which the SDK type does not declare
+					{ choices: [{ delta: { content: thinking("It leaves at 07:40.") as any }, finish_reason: "stop" }] },
+				])
+			);
+			const finish = info.mock.calls.find((c) => c[1] === "[generation] finish")?.[0] as Record<string, unknown>;
+			expect(finish.reasoningResumedAfterClose).toBe(true);
+			expect(finish.reasoningLeftOpen).toBe("thinking");
+		} finally {
+			info.mockRestore();
+		}
+	});
+
 	it("says nothing on a round whose reasoning closed", async () => {
 		expect(
 			await leftOpen([
