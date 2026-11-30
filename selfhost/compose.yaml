@@ -620,6 +620,8 @@ services:
       GOOGLE_CONNECT_CLIENT_SECRET: ${GOOGLE_CONNECT_CLIENT_SECRET:-}
       GOOGLE_CONNECTOR_URL: ${GOOGLE_CONNECTOR_URL:-http://google:8000/mcp}
       PUBLIC_APP_DESCRIPTION: ${PUBLIC_APP_DESCRIPTION:-An open AI chat, self-hosted}
+      # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
+      WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
     # With --profile agent, agent-init leaves the token for agent-service in agent-token, and the image's
     # start (web/scripts/serve.mjs) takes it while the agent runs. Set AGENT_SERVICE_TOKEN and
     # AGENT_SERVICE_URL in .env instead to point web at an agent-service of your own. serve.mjs also

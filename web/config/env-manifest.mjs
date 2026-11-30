@@ -1287,6 +1287,9 @@ export const ENV_MANIFEST = {
 	WORKER_CLEANUP_FIRST_RUN_DELAY_MS: {
 		desc: "The worker (scripts/worker.ts) only: sends one cleanup this many ms after it starts, besides the daily 03:00 UTC run. For CI smokes; leave unset in production. Ignored unless a whole number of at least 1000.",
 	},
+	WORKER_LONG_TASKS: {
+		desc: "Web only: \"on\" where a worker runs beside it (compose sets it), so a chat turn with the sandbox may queue a long task for the worker (run_in_background). Unset, the tool is not offered: a queued task with no worker would never run.",
+	},
 	WORKER_LONG_TASK_CONCURRENCY: {
 		desc: "The worker (scripts/worker.ts) only: how many long tasks it runs at once. Each is a chat turn that may run code in the sandbox for up to 15 minutes. Default 2; anything but a whole number from 1 to 16 is 2.",
 	},

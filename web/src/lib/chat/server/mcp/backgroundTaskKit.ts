@@ -1,0 +1,150 @@
+// Chat moves a long task to the worker. A native turn with the sandbox runs six tool rounds, enough for a
+// short write-and-run task but not for a multi-file package. `run_in_background` queues the task, after the
+// person confirms on a card, and the worker runs it as the conversation's next turn once this answer ends
+// (worker/longTask.ts): the same handler, the same guards, 15 minutes and 30 sandbox rounds, in the same
+// workdir, with the tab open or closed.
+//
+// It is offered only where a worker runs (WORKER_LONG_TASKS, which compose sets on web beside its worker
+// service): a task queued with no worker to take it would sit queued forever.
+import { logger } from "$lib/chat/server/logger";
+import type { NativeToolKit, NativeToolResult, StreamedToolCall } from "$lib/chat/server/endpoints/types";
+import { parseToolArgs } from "./schema";
+import { awaitConfirmation, CONFIRM_WINDOW_MS, type ConfirmDecision, type ConfirmStore } from "./confirm";
+
+export const RUN_IN_BACKGROUND_TOOL = "run_in_background";
+const SERVER = "worker";
+/** The longest task text kept: the person reads it on the card, and the next turn reads it as its message. */
+const MAX_TASK_CHARS = 8_000;
+
+/** Whether a worker runs beside this web, to take what the tool queues. */
+export function longTasksAvailable(env: Record<string, string | undefined> = process.env): boolean {
+	return ["1", "on", "true"].includes((env.WORKER_LONG_TASKS ?? "").trim().toLowerCase());
+}
+
+/** What the model is told when the tool is offered. */
+export const RUN_IN_BACKGROUND_CLAUSE = `For a task too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop, call ${RUN_IN_BACKGROUND_TOOL} with the whole task. It asks the person first, then the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep short tasks, and anything you can finish in a few steps, in the sandbox.`;
+
+const definitions: NativeToolKit["definitions"] = [
+	{
+		type: "function",
+		function: {
+			name: RUN_IN_BACKGROUND_TOOL,
+			description:
+				"Queue a long, multi-step task to run as this conversation's next turn, with more time and sandbox steps, after the person confirms. Use only when the task needs more steps than a few sandbox calls.",
+			parameters: {
+				type: "object",
+				properties: {
+					task: {
+						type: "string",
+						description: "The whole task, self-contained: what to build or change, and how to check it is done.",
+					},
+				},
+				required: ["task"],
+			},
+		},
+	},
+];
+
+export interface BackgroundTaskDeps {
+	conversationId: string;
+	/** This turn's generation: the task's turn waits for it to end before it starts. */
+	originGenerationId?: string;
+	webSearchMode?: "off" | "auto" | "always";
+	/** Records the task and queues it (longTaskQueue.ts enqueueLongTask). */
+	enqueue(task: {
+		id: string;
+		conversationId: string;
+		originGenerationId?: string;
+		task: string;
+		webSearchMode?: "off" | "auto" | "always";
+	}): Promise<void>;
+	confirm?: ConfirmStore;
+	now?: () => number;
+	sleep?: (ms: number) => Promise<void>;
+	newId?: () => string;
+	confirmWindowMs?: number;
+	signal?: AbortSignal;
+}
+
+type Confirm = NonNullable<NativeToolKit["beforeRun"]>;
+
+export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
+	const now = deps.now ?? Date.now;
+	const decisions = new Map<string, ConfirmDecision>();
+	// One task per turn: a second call would queue a turn behind a turn the person has not seen yet.
+	let queued: string | undefined;
+
+	const beforeRun: Confirm = async function* (calls) {
+		for (const c of calls) {
+			if (c.name !== RUN_IN_BACKGROUND_TOOL) continue;
+			if (!deps.confirm) {
+				decisions.set(c.id, "deny");
+				continue;
+			}
+			const task = String(parseToolArgs(c.arguments).task ?? "").slice(0, MAX_TASK_CHARS);
+			const title = "run this task in the background";
+			const summary = `It runs after this answer as the next turn in this conversation, for up to 15 minutes, in this conversation's workspace with the files written so far. You can close the page; its answer appears here. Saying yes also lets it write files and run code there; it has no internet. The task: ${task.length > 400 ? `${task.slice(0, 400)}…` : task}`;
+			const deadlineAt = now() + (deps.confirmWindowMs ?? CONFIRM_WINDOW_MS);
+			let confirmId: string;
+			try {
+				confirmId = await deps.confirm.open({ server: SERVER, tool: RUN_IN_BACKGROUND_TOOL, args: { task }, message: title });
+			} catch (e) {
+				logger.warn(
+					{ leg: "long-task", err: e instanceof Error ? e.message : String(e) },
+					"[long-task] could not open a confirmation; the task is not queued"
+				);
+				decisions.set(c.id, "deny");
+				continue;
+			}
+			yield { agentConfirm: { taskId: "", confirmId, kind: "mcp", title, summary, deadlineAt, channel: "mcp" } };
+			const decision = await awaitConfirmation(deps.confirm, confirmId, deadlineAt, {
+				now,
+				...(deps.sleep ? { sleep: deps.sleep } : {}),
+				...(deps.signal ? { signal: deps.signal } : {}),
+			});
+			decisions.set(c.id, decision);
+			yield {
+				agentConfirmResult: { confirmId, decision: decision === "allow" ? "allow" : "deny", reason: decision },
+			};
+		}
+	};
+
+	async function run(c: StreamedToolCall): Promise<NativeToolResult> {
+		const started = now();
+		const done = (outcome: string, content: string, extra: Record<string, unknown> = {}): NativeToolResult => {
+			const ms = now() - started;
+			logger.info({ leg: "long-task", tool: c.name, outcome, ms, ...extra }, "[long-task] call");
+			return { content, mcpCall: { server: SERVER, tool: c.name, outcome, ms } };
+		};
+		if (c.name !== RUN_IN_BACKGROUND_TOOL) return done("unknown_tool", `error: there is no tool named "${c.name}"`);
+		const decision = decisions.get(c.id) ?? "deny";
+		if (decision === "timeout") return done("timeout", "not queued: the person did not confirm in time. Say so.");
+		if (decision !== "allow")
+			return done("declined", "not queued: the person declined, so the task will not run. Say so, and offer to keep going here.");
+		if (queued) return done("already_queued", `not queued: task ${queued} is already queued from this turn. One task per turn.`);
+		const task = String(parseToolArgs(c.arguments).task ?? "")
+			.trim()
+			.slice(0, MAX_TASK_CHARS);
+		if (!task) return done("failed", "error: the call needs the task to run.");
+		const id = (deps.newId ?? (() => crypto.randomUUID()))();
+		try {
+			await deps.enqueue({
+				id,
+				conversationId: deps.conversationId,
+				...(deps.originGenerationId ? { originGenerationId: deps.originGenerationId } : {}),
+				task,
+				...(deps.webSearchMode ? { webSearchMode: deps.webSearchMode } : {}),
+			});
+		} catch (e) {
+			return done("failed", "error: the task could not be queued. Say so.", { err: e instanceof Error ? e.message : "unknown" });
+		}
+		queued = id;
+		return done(
+			"queued",
+			`Queued task ${id}. It starts as the next turn of this conversation once this answer ends, and its answer appears there. Tell the person in a sentence that it is queued and that they may close the page. Do not start the task yourself in this answer.`,
+			{ taskChars: task.length }
+		);
+	}
+
+	return { label: "long-task", definitions, run, beforeRun, sequential: true };
+}

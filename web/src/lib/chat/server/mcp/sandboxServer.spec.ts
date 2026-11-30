@@ -144,21 +144,23 @@ describe("the turn kit with the sandbox", () => {
 		expect(fx.calls).toEqual([]);
 	});
 
-	it("offers the handoff beside the sandbox only when chat-agent-handoff is on, and tells the model when to use it", async () => {
-		const { HANDOFF_CLAUSE } = await import("./handoffKit");
+	it("offers run_in_background beside the sandbox only where a worker runs, never on a task's own turn", async () => {
+		const { RUN_IN_BACKGROUND_CLAUSE } = await import("./backgroundTaskKit");
 		const fx = fixtureSandbox();
 		const opts = { withSandbox: true, sandboxFor: () => fx.server };
-		const off = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, handoffEnabled: () => false });
-		expect(off?.definitions.map((d) => d.function.name)).not.toContain("hand_off_to_agent");
-		expect(mcpToolsClause(off!)).not.toContain(HANDOFF_CLAUSE);
-		const on = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, handoffEnabled: () => true });
-		expect(on?.definitions.map((d) => d.function.name)).toEqual(
-			expect.arrayContaining(["sandbox__run_code", "hand_off_to_agent", "check_agent_task"])
-		);
-		expect(mcpToolsClause(on!)).toContain(HANDOFF_CLAUSE);
+		const names = (k: Awaited<ReturnType<typeof mcpServersKitForTurn>>) => k?.definitions.map((d) => d.function.name) ?? [];
+		const none = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, longTasks: { available: () => false } });
+		expect(names(none)).not.toContain("run_in_background");
+		expect(mcpToolsClause(none!)).not.toContain(RUN_IN_BACKGROUND_CLAUSE);
+		const on = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { ...opts, longTasks: { available: () => true } });
+		expect(names(on)).toEqual(expect.arrayContaining(["sandbox__run_code", "run_in_background"]));
+		expect(mcpToolsClause(on!)).toContain(RUN_IN_BACKGROUND_CLAUSE);
 		// The sandbox's own calls still run through the MCP kit.
 		await drain(on!.beforeRun([runCode]));
 		expect((await on!.run(runCode)).mcpCall?.outcome).toBe("ok");
+		const taskTurn = { ...ctx, locals: { ...locals, backgroundTask: { id: "t1" } } as App.Locals };
+		const fromTask = await mcpServersKitForTurn(taskTurn, async () => ({}), async () => [], { ...opts, longTasks: { available: () => true } });
+		expect(names(fromTask)).not.toContain("run_in_background");
 	});
 
 	it("is not offered to a caller that did not ask for it (the router pre-pass)", async () => {

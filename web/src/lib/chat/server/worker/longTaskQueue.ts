@@ -2,7 +2,7 @@
 // The run itself is longTask.ts.
 import type { PgBoss } from "pg-boss";
 import { logger } from "$lib/chat/server/logger";
-import { createBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
+import { createBackgroundTask, finishBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
 import { defaultLongTaskDeps, interruptStaleTasks, LONG_TASK_QUEUE, runLongTask, type LongTaskDeps, type LongTaskJob } from "./longTask";
 
 /** pg-boss's hold on a job before it hands it out again. Far past any task's turn; retries are off anyway. */
@@ -55,10 +55,51 @@ export async function enqueueLongTask(
 	task: Parameters<typeof createBackgroundTask>[0]
 ): Promise<void> {
 	await createBackgroundTask(task);
-	await boss.send(LONG_TASK_QUEUE, { taskId: task.id } satisfies LongTaskJob);
+	try {
+		await boss.send(LONG_TASK_QUEUE, { taskId: task.id } satisfies LongTaskJob);
+	} catch (err) {
+		// Nothing will take a task whose job was never sent, so it must not read as queued.
+		await finishBackgroundTask(task.id, "failed").catch(() => {});
+		throw err;
+	}
 }
 
 /** Queues an interrupted task again, after the person chose to resume it. */
 export async function resendLongTask(boss: Pick<PgBoss, "send">, taskId: string): Promise<void> {
 	await boss.send(LONG_TASK_QUEUE, { taskId } satisfies LongTaskJob);
+}
+
+let webBoss: Promise<Pick<PgBoss, "send">> | undefined;
+
+/**
+ * The web side's pg-boss: it only sends. The worker owns the schema (migrates it, supervises, runs the
+ * schedules), so this one starts with all of that off. One per process, started on the first task.
+ */
+function sendOnlyBoss(): Promise<Pick<PgBoss, "send">> {
+	webBoss ??= (async () => {
+		const { PgBoss } = await import("pg-boss");
+		const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+		if (!connectionString) throw new Error("DATABASE_URL is not set");
+		const boss = new PgBoss({
+			connectionString,
+			schema: "pgboss",
+			application_name: "alpha-web",
+			supervise: false,
+			schedule: false,
+			migrate: false,
+			createSchema: false,
+		});
+		boss.on("error", (err) => logger.warn({ err: err instanceof Error ? err.message : String(err) }, "[long-task] pg-boss error"));
+		await boss.start();
+		return boss;
+	})().catch((err) => {
+		webBoss = undefined;
+		throw err;
+	});
+	return webBoss;
+}
+
+/** Queues a task from a chat turn (mcp/backgroundTaskKit.ts). */
+export async function enqueueLongTaskFromWeb(task: Parameters<typeof createBackgroundTask>[0]): Promise<void> {
+	await enqueueLongTask(await sendOnlyBoss(), task);
 }
