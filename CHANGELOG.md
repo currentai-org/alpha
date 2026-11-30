@@ -2,7 +2,7 @@
 
 ## [0.3.0-preview.16](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.15...v0.3.0-preview.16) (2026-11-30)
 
-No database migration and no setting to change. If you run the agent profile, `deploy/update.sh` can upgrade your stack from this release on; until you are on it, upgrade by hand with `docker compose pull --ignore-buildable`.
+No database migration and no setting to change. If you run the agent profile, `deploy/update.sh` now upgrades your stack to this release: it checks out the new release's files before pulling, so the fix applies on the way up from preview.15 or earlier. Upgrading to preview.15 itself with the script rolls back on such a stack, so go straight to this one.
 
 Uploaded documents: the change promised in preview.15 for questions that leave the document's subject out is not in this release. It waits on a test case that reproduces the miss.
 
