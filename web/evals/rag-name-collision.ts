@@ -21,6 +21,7 @@ import { rerankByRelevance, rerankEnabled, rerankModel } from "$lib/chat/server/
 import { ragRerankMinScore, ragRerankTimeoutMs, localMinScore } from "$lib/chat/server/rag/env";
 import { filterByEntityScope } from "$lib/chat/server/rag/entityScopeGuard";
 import { config } from "$lib/chat/server/config";
+import type { RagSource } from "$lib/chat/types/Rag";
 
 // A script has no request, so it passes the classifier the same minimal locals a background call would.
 const EVAL_LOCALS: App.Locals = {
@@ -82,6 +83,46 @@ function strayHits(hits: Hit[], orgs: string[]): Hit[] {
  */
 const OURS = ["What is AI Potluck?", "Who runs Current AI?", "What is this site?"];
 
+/**
+ * Documents an operator uploaded (engine "Potluck:Community"), written for this probe, each named like a
+ * catalog entity. Asked about by that name, or about its subject without the name, the document must reach
+ * the prompt: it survives the rerank and the entity-scope guard beside whatever the committed store returns.
+ */
+const UPLOADED: { q: string; doc: { title: string; snippet: string } }[] = [
+	{
+		q: "How do I book a study room in Aurora?",
+		doc: {
+			title: "Aurora room booking guide",
+			snippet:
+				"Aurora is the Northfield Library's room-booking system. Sign in with your library card, pick a study room and a two-hour slot, and confirm. Bookings open seven days ahead.",
+		},
+	},
+	{
+		q: "What does Falcon say to do when the database is down?",
+		doc: {
+			title: "Falcon incident runbook",
+			snippet:
+				"Falcon is the operations team's incident runbook. When the database is down: page the on-call engineer, switch the app to read-only mode, and post a status update within ten minutes.",
+		},
+	},
+	{
+		q: "How many days of leave does Bloom give new staff?",
+		doc: {
+			title: "Bloom staff handbook: leave",
+			snippet:
+				"Bloom is a community garden co-operative. New staff get 20 days of paid leave a year, rising to 25 after three years. Book leave with your team lead at least two weeks ahead.",
+		},
+	},
+	{
+		q: "Can I cancel a study room booking?",
+		doc: {
+			title: "Aurora room booking guide",
+			snippet:
+				"Aurora is the Northfield Library's room-booking system. To cancel a study room booking, open My bookings and choose Cancel; a slot cancelled less than an hour ahead counts as a no-show.",
+		},
+	},
+];
+
 type Row = {
 	q: string;
 	retrieved: number;
@@ -94,29 +135,22 @@ type Row = {
 	keptHits: Hit[];
 };
 
-async function probe(q: string): Promise<Row> {
-	const hits = await queryLocalStore(q);
+async function probe(q: string, extra: Awaited<ReturnType<typeof queryLocalStore>> = []): Promise<Row> {
+	const hits = [...(await queryLocalStore(q)), ...extra];
 	const bestCosine = hits.reduce((m, h) => Math.max(m, h.score ?? 0), 0);
 	const winner = hits[0]?.title ?? "—";
-	if (!hits.length || !rerankEnabled()) {
-		return {
-			q,
-			retrieved: hits.length,
-			bestCosine,
-			rerankKept: hits.length,
-			kept: hits.length,
-			bestRerank: null,
-			verified: false,
-			winner,
-			keptHits: hits,
-		};
+	if (!hits.length) {
+		return { q, retrieved: 0, bestCosine, rerankKept: 0, kept: 0, bestRerank: null, verified: false, winner, keptHits: [] };
 	}
-	// Same call shape rerankRagHits uses: the snippet that would ground the answer is the text scored.
-	const { items, verified } = await rerankByRelevance(
-		q,
-		hits.map((h) => ({ ...h, title: h.title ?? "", snippet: h.snippet ?? "" })),
-		{ minScore: ragRerankMinScore(), timeoutMs: ragRerankTimeoutMs(), allowEmpty: true }
-	);
+	// Same call shape rerankRagHits uses: the snippet that would ground the answer is the text scored. With
+	// the reranker off, rag/index.ts still runs the guard on the cosine hits, and so does this.
+	const { items, verified } = rerankEnabled()
+		? await rerankByRelevance(
+				q,
+				hits.map((h) => ({ ...h, title: h.title ?? "", snippet: h.snippet ?? "" })),
+				{ minScore: ragRerankMinScore(), timeoutMs: ragRerankTimeoutMs(), allowEmpty: true }
+			)
+		: { items: hits, verified: false };
 	// Same call shape rag/index.ts uses post-rerank: relevance and entity attribution are
 	// different axes, so a hit surviving rerank still needs checking against the entity the query names.
 	const scoped = await filterByEntityScope(q, items, EVAL_LOCALS);
@@ -196,15 +230,30 @@ for (const q of OURS) {
 	console.log(line(r, !authored.length, kept));
 }
 
+
+console.log(`\n=== uploaded documents named like a catalog entity — MUST ground ===`);
+const uploads: Row[] = [];
+const lostUploads: Row[] = [];
+for (const { q, doc } of UPLOADED) {
+	const upload = { engine: "Potluck:Community", title: doc.title, snippet: doc.snippet, url: "" } as RagSource;
+	const r = await probe(q, [upload] as Awaited<ReturnType<typeof queryLocalStore>>);
+	uploads.push(r);
+	const keptDoc = r.keptHits.some((h) => h.title === doc.title);
+	if (!keptDoc) lostUploads.push(r);
+	const kept = r.keptHits.length ? `\n        kept: ${r.keptHits.map((h) => h.title ?? "?").join(", ")}` : "";
+	console.log(line(r, !keptDoc, kept));
+}
+
 const grounded = colliders.filter((r) => r.kept > 0);
 const clearedCosine = colliders.filter((r) => r.retrieved > 0);
-const unverified = [...colliders, ...ours].filter((r) => r.retrieved > 0 && !r.verified);
+const unverified = [...colliders, ...ours, ...uploads].filter((r) => r.retrieved > 0 && !r.verified);
 
 console.log(
 	`\ncolliders clearing cosine : ${clearedCosine.length}/${COLLIDERS.length}` +
 		`\ncolliders REACHING prompt : ${grounded.length}/${COLLIDERS.length}   (own catalog entries allowed)` +
 		`\ncolliders grounded WRONG  : ${strayColliders.length}/${COLLIDERS.length}   <- the bug` +
-		`\ncontrols lost             : ${lostControls.length}/${OURS.length}`
+		`\ncontrols lost             : ${lostControls.length}/${OURS.length}` +
+		`\nuploaded documents lost   : ${lostUploads.length}/${UPLOADED.length}`
 );
 if (unverified.length) {
 	// A green run on the degrade path is not evidence the gate works — say so loudly rather than
@@ -215,4 +264,6 @@ if (unverified.length) {
 			` path, not the gate. Treat the result as inconclusive.`
 	);
 }
-process.exit(strayColliders.length > 0 || lostControls.length > 0 || unverified.length > 0 ? 1 : 0);
+process.exit(
+	strayColliders.length > 0 || lostControls.length > 0 || lostUploads.length > 0 || unverified.length > 0 ? 1 : 0
+);
