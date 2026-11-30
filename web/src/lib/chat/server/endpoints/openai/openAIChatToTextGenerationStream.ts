@@ -49,6 +49,11 @@ export function withTruncationNotice(text: string, truncated: boolean | undefine
  * InlineToolReferenceStrip, which drops it with the arguments that follow.
  */
 let loggedListContent = false;
+/** How many times `tag` occurs in `text`. */
+function tagCount(text: string, tag: string): number {
+	return text.split(tag).length - 1;
+}
+
 function contentText(value: unknown): { text: string; thinking: string } {
 	if (typeof value === "string") return { text: value, thinking: "" };
 	if (!Array.isArray(value)) return { text: "", thinking: "" };
@@ -467,6 +472,15 @@ export async function* openAIChatToTextGenerationStream(
 						(untaggedHold?.copiedChars ?? 0) +
 						(dropReasoning ? thinkFilter.stripped : 0),
 					truncated,
+					// A finished round whose reasoning never closed shows no answer (the client reads everything
+					// after an unclosed <think> as reasoning). Which channel opened it decides the fix: the
+					// provider's reasoning field or thinking parts ("thinking"), or a literal tag the model wrote
+					// into its answer text ("text"). Absent on a balanced round.
+					...(thinkOpen
+						? { reasoningLeftOpen: "thinking" }
+						: tagCount(generatedText, "<think>") > tagCount(generatedText, "</think>")
+							? { reasoningLeftOpen: "text" }
+							: {}),
 					// Length only: the reasoning restates the prompt, so its text is not logged either.
 					...(dropReasoning ? { reasoningStripped: thinkFilter.stripped } : {}),
 					// Where the time went and who served it, so "why was this slow" is an Axiom query
