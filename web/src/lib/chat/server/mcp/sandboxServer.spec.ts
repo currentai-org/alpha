@@ -201,6 +201,23 @@ describe("the sandbox turn's limits", () => {
 		expect(composeKits(CALCULATE_KIT, kit!).sequential).toBe(true);
 	});
 
+	it("a long task's turn on the worker gets 80 calls and 30 rounds, and only that turn", async () => {
+		const { composeKits } = await import("./serversKit");
+		const { CALCULATE_KIT } = await import("$lib/chat/server/endpoints/openai/calculateTool");
+		const fx = fixtureSandbox();
+		const bg = { ...ctx, locals: { ...locals, backgroundTask: { id: "t1" } } as App.Locals };
+		const kit = await mcpServersKitForTurn(bg, async () => ({}), async () => [], { withSandbox: true, sandboxFor: () => fx.server });
+		const calls = Array.from({ length: 81 }, (_, i) => ({ ...runCode, id: `b${i}` }));
+		await drain(kit!.beforeRun(calls));
+		const outcomes = [];
+		for (const c of calls) outcomes.push((await kit!.run(c)).mcpCall?.outcome);
+		expect(outcomes).toEqual([...Array(80).fill("ok"), "capped"]);
+		expect(composeKits(CALCULATE_KIT, kit!).maxRounds).toBe(30);
+		// A browser's turn in the same conversation keeps the ordinary caps.
+		const fg = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], { withSandbox: true, sandboxFor: () => fx.server });
+		expect(composeKits(CALCULATE_KIT, fg!).maxRounds).toBe(6);
+	});
+
 	it("a kit without the sandbox keeps the default rounds and the 4-call cap", async () => {
 		const { mcpServersKit, composeKits } = await import("./serversKit");
 		const { listServerTools } = await import("./serverTools");

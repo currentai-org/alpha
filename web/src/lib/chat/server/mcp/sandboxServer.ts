@@ -29,6 +29,10 @@ export const SANDBOX_MAX_ROUNDS = 6;
 /** 16 calls: Large 3 through chat makes one call per file, so a multi-step task needs about 12
  *  calls. Six rounds stay the bound. */
 export const SANDBOX_MAX_CALLS = 16;
+/** A long task's turn on the worker (locals.backgroundTask): room to write, run, read the failure and
+ *  fix it several times over, inside BACKGROUND_TASK_GENERATION_TIMEOUT_MS. */
+export const SANDBOX_BACKGROUND_MAX_ROUNDS = 30;
+export const SANDBOX_BACKGROUND_MAX_CALLS = 80;
 /** One sandbox call. agent-service waits up to 60 s (E2B_BUSY_WAIT_SECS) for a slot on a full host,
  *  and the code then gets its 7 s, so the SDK's 60 s default would cut off a call that was about to run. */
 const SANDBOX_CALL_TIMEOUT_MS = 90_000;

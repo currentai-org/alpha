@@ -38,6 +38,9 @@ export interface LongTaskDeps {
 	post(event: { request: Request; locals: App.Locals; params: { id: string }; getClientAddress: () => string }): Promise<Response>;
 	/** A generation's status, to wait on the origin turn and to read the task turn's outcome. */
 	generationStatus(id: string): Promise<"in_flight" | "complete" | "error" | null>;
+	/** Marks the conversation written, so a page does not declare the task's long turn dead
+	 *  (GENERATION_STALE_MS is measured against the conversation's updatedAt). */
+	keepAlive(conversationId: string): Promise<void>;
 	/** Runs `fn` as the owner's request, so account-scoped flags read as they do for that person. */
 	asOwner<T>(locals: App.Locals, fn: () => Promise<T>): Promise<T>;
 	now?: () => number;
@@ -63,12 +66,16 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 		return "skipped";
 	}
 	const started = now();
+	// Set once the task's own turn is posted. Before that the origin turn keeps the conversation fresh.
+	const turn = { posted: false };
 	const toucher = setInterval(() => {
 		touchBackgroundTask(task.id).catch((err) => logger.warn({ err, taskId }, "[long-task] could not mark the task alive"));
+		if (turn.posted)
+			deps.keepAlive(task.conversationId).catch((err) => logger.warn({ err, taskId }, "[long-task] could not keep the conversation fresh"));
 	}, deps.touchEveryMs ?? TOUCH_EVERY_MS);
 	(toucher as { unref?: () => void }).unref?.();
 	try {
-		const outcome = await runTurn(task, deps, now, sleep);
+		const outcome = await runTurn(task, deps, now, sleep, turn);
 		await finishBackgroundTask(task.id, outcome);
 		logger.info({ taskId, outcome, ms: now() - started, generationId: task.generationId }, "[long-task] finished");
 		return outcome;
@@ -85,7 +92,8 @@ async function runTurn(
 	task: BackgroundTask,
 	deps: LongTaskDeps,
 	now: () => number,
-	sleep: (ms: number) => Promise<void>
+	sleep: (ms: number) => Promise<void>,
+	turn: { posted: boolean }
 ): Promise<"done" | "failed"> {
 	// The turn that called the tool is still finishing its answer, and the next turn hangs under it.
 	if (task.originGenerationId) {
@@ -106,6 +114,7 @@ async function runTurn(
 	const locals: App.Locals = { ...target.locals, backgroundTask: { id: task.id } };
 	const status = await deps.asOwner(locals, async () => {
 		let res: Response;
+		turn.posted = true;
 		try {
 			res = await deps.post({ request, locals, params: { id: task.conversationId }, getClientAddress: () => "127.0.0.1" });
 		} catch (e) {
@@ -146,6 +155,10 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 	return {
 		post: (event) => POST(event as never) as Promise<Response>,
 		generationStatus: async (id) => (await readGeneration(id))?.status ?? null,
+		async keepAlive(conversationId) {
+			if (!ObjectId.isValid(conversationId)) return;
+			await collections.conversations.updateOne({ _id: new ObjectId(conversationId) }, { $set: { updatedAt: new Date() } });
+		},
 		async target(conversationId) {
 			if (!ObjectId.isValid(conversationId)) return null;
 			const conv = await collections.conversations.findOne({ _id: new ObjectId(conversationId) });

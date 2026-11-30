@@ -26,6 +26,8 @@ import { googleServerFor } from "$lib/chat/server/connectors/google";
 import { routerLane } from "./router";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
 import {
+	SANDBOX_BACKGROUND_MAX_CALLS,
+	SANDBOX_BACKGROUND_MAX_ROUNDS,
 	SANDBOX_CLAUSE,
 	SANDBOX_MAX_CALLS,
 	SANDBOX_MAX_ROUNDS,
@@ -148,7 +150,13 @@ export async function mcpServersKitForTurn(
 		servers,
 		policies,
 		...(sandbox
-			? { shownServers: [sandbox.name], maxCalls: SANDBOX_MAX_CALLS, maxRounds: SANDBOX_MAX_ROUNDS, sequential: true }
+			? {
+					shownServers: [sandbox.name],
+					...(ctx.locals?.backgroundTask
+						? { maxCalls: SANDBOX_BACKGROUND_MAX_CALLS, maxRounds: SANDBOX_BACKGROUND_MAX_ROUNDS }
+						: { maxCalls: SANDBOX_MAX_CALLS, maxRounds: SANDBOX_MAX_ROUNDS }),
+					sequential: true,
+				}
 			: {}),
 		confirm: dbConfirmStore(ctx.conv._id),
 		...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),

@@ -41,6 +41,7 @@ function deps(over: Partial<LongTaskDeps> = {}) {
 		},
 		generationStatus: async (id) => statuses.get(id) ?? null,
 		asOwner: (_locals, fn) => fn(),
+		keepAlive: async () => {},
 		newId: () => "g-task",
 		sleep: async () => {},
 		...over,
@@ -103,6 +104,48 @@ describe("a long task runs as the conversation's next turn", () => {
 			return new Response("{}\n", { status: 200 });
 		};
 		expect(await runLongTask("t1", errored.d)).toBe("failed");
+	});
+
+	it("keeps the conversation fresh while its turn runs, so a page never declares a live task dead", async () => {
+		vi.useFakeTimers();
+		try {
+			queued({ originGenerationId: "g-origin" });
+			const kept: string[] = [];
+			let releaseTurn!: () => void;
+			const turnHeld = new Promise<void>((r) => (releaseTurn = r));
+			let originPolls = 0;
+			const { d, statuses } = deps({ keepAlive: async (id) => void kept.push(id), touchEveryMs: 1_000 });
+			const inner = d.generationStatus;
+			d.generationStatus = async (id) => (id === "g-origin" ? (++originPolls < 3 ? "in_flight" : "complete") : inner(id));
+			let waitingOnOrigin!: () => void;
+			const originWait = new Promise<void>((r) => (waitingOnOrigin = r));
+			d.sleep = async () => {
+				waitingOnOrigin();
+				await new Promise<void>((r) => setTimeout(r, 2_000));
+			};
+			d.post = async (event) => {
+				const data = JSON.parse(String((await event.request.formData()).get("data")));
+				await turnHeld;
+				statuses.set(data.generationId, "complete");
+				return new Response("{}\n", { status: 200 });
+			};
+			const run = runLongTask("t1", d);
+			await originWait;
+			await vi.advanceTimersByTimeAsync(1_500);
+			// The origin turn is still running: it keeps the conversation fresh itself.
+			expect(kept).toEqual([]);
+			await vi.advanceTimersByTimeAsync(6_000);
+			const during = kept.length;
+			expect(during).toBeGreaterThan(0);
+			expect(kept.every((id) => id === "c1")).toBe(true);
+			releaseTurn();
+			expect(await run).toBe("done");
+			await vi.advanceTimersByTimeAsync(5_000);
+			// Stopped with the turn: a task that ended leaves the conversation's clock alone.
+			expect(kept.length).toBe(during);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("fails the task when its conversation is gone", async () => {
