@@ -295,7 +295,6 @@ services:
       context: ../agent-service
       dockerfile: deploy/Dockerfile
     image: alpha-deploy-agent
-    pull_policy: never # built here, never published
     entrypoint:
       - python
       - -c
