@@ -18,7 +18,9 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 /** Each operator CLI: the name operators run (`node build/cli/<name>.mjs`) and its source. */
 export const OPERATOR_CLIS = {
-	'import-open-webui': 'scripts/import-open-webui.ts'
+	'import-open-webui': 'scripts/import-open-webui.ts',
+	// Not a CLI an operator types, but built the same way: the compose files' `worker` service runs it.
+	worker: 'scripts/worker.ts'
 } as const;
 
 const prodDependencies = new Set(

@@ -1287,6 +1287,9 @@ export const ENV_MANIFEST = {
 	WARM_THROTTLE_MS: {
 		desc: "Test only: overrides every warm-up check's throttle window. Leave unset in every deployment; a large value suppresses health checks. A non-numeric or non-positive value is ignored.",
 	},
+	WORKER_CLEANUP_FIRST_RUN_DELAY_MS: {
+		desc: "The worker (scripts/worker.ts) only: sends one cleanup this many ms after it starts, besides the daily 03:00 UTC run. For CI smokes; leave unset in production. Ignored unless a whole number of at least 1000.",
+	},
 	// Optional deploy knob for the per-inviting-user workspace-invite counter
 	// (db/workspaceInviteRate.ts). Unset -> 20/24h, the default is correct with no committed
 	// .env entry.

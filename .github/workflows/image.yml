@@ -304,7 +304,7 @@ jobs:
       # The daily cleanup on the image deploy/compose.yaml pulls: the same check selfhost.yml runs on a
       # build (.github/selfhost-cleanup-smoke.sh), here on the pulled digest. It warns and never fails the
       # job until one release has run it on a pulled digest; a follow-up then lets its exit code through,
-      # so a release whose server never deletes expired guest data gets no version tag.
+      # so a release whose worker never deletes expired guest data gets no version tag.
       - name: The daily cleanup deletes an expired guest conversation and guest file
         env:
           COMPOSE_FILE: compose.yaml:compose.release.yaml

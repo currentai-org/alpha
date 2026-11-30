@@ -74,7 +74,8 @@ export async function initServer(): Promise<void> {
 	}
 
 	// Off Vercel there is no cron to call /chat/api/cleanup, so this process deletes expired guest
-	// data on its own daily timer. On Vercel the cron runs it and no timer starts.
+	// data on its own daily timer. On Vercel the cron runs it and no timer starts. The worker
+	// (scripts/worker.ts) runs the same cleanup; this timer goes once deploy/compose.yaml runs it too.
 	const stopCleanup = startDailyCleanupSchedule({ dev });
 	if (stopCleanup) {
 		onExit(stopCleanup);

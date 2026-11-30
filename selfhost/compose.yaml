@@ -502,7 +502,7 @@ services:
     # Every variable in .env reaches the app, the ones not listed below too (RESEND_API_KEY, the OAuth
     # client ids, STATUS_PAGE_URL). A key under `environment:` wins over the same key here.
     env_file: [.env]
-    environment:
+    environment: &web-environment
       # development: no flag targets it and the CMS origin is not required (bootRequiredKeys in
       # web/config/env-manifest.mjs), where production and preview are the deployments we operate.
       DEPLOY_ENV: ${DEPLOY_ENV:-development}
@@ -607,7 +607,34 @@ services:
     # start (web/scripts/serve.mjs) takes it while the agent runs. Set AGENT_SERVICE_TOKEN and
     # AGENT_SERVICE_URL in .env instead to point web at an agent-service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.
-    volumes: [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
+    volumes: &web-volumes [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
+    restart: unless-stopped
+
+  # The background worker (web/scripts/worker.ts): the daily cleanup of expired data at 03:00 UTC and the
+  # minute probes, from a pg-boss queue in the database. Web's image, environment and volumes; it serves
+  # nothing. It starts after web, which applies the migrations, and does not wait for web to be healthy:
+  # web stays unhealthy while the model provider is down, and the cleanup must still run. A job that runs
+  # before the migrations finish logs its failure and the next one goes ahead.
+  worker:
+    image: alpha-selfhost-web
+    # web's build makes this image; compose.release.yaml names the published one instead.
+    pull_policy: never
+    command: ["build/cli/worker.mjs"]
+    depends_on:
+      web: { condition: service_started }
+    # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
+    stop_grace_period: 30s
+    env_file: [.env]
+    environment: *web-environment
+    volumes: *web-volumes
+    # Healthy while its heartbeat file (scripts/worker.ts) is under 150 s old: written at start and after
+    # every job, and the probes run every minute. The image's own check asks web's port, which it lacks.
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "const f=process.env.WORKER_HEARTBEAT_FILE||'/tmp/alpha-worker-heartbeat';try{process.exit(Date.now()-require('fs').statSync(f).mtimeMs<150000?0:1)}catch{process.exit(1)}"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     restart: unless-stopped
 
 configs:

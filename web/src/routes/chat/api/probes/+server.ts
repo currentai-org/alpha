@@ -4,8 +4,8 @@ import { cronAuthorized } from "$lib/chat/server/cronAuth";
 import type { RequestHandler } from "./$types";
 
 // The scheduled job: health and SLO probes, pruning, the upstream warm and the external
-// heartbeat, once a minute. vercel.json's cron calls it on Vercel; on any other host a scheduler does
-// (scripts/jelastic/install-crons.sh, or a compose or Kubernetes cron that curls it with the bearer).
+// heartbeat, once a minute. vercel.json's cron calls it on Vercel; off Vercel the worker runs warmAll
+// from its queue instead ($lib/chat/server/worker/schedules.ts) and nothing calls this route.
 // One call per tick for the whole deployment: each process keeps its own state fresh by itself
 // (keepalive.ts), so this does not need to reach every process.
 //

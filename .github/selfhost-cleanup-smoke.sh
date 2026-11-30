@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The daily cleanup on a running self-host stack, as selfhost/README.md describes it ("Expired guest
-# data"): the web server deletes expired guest conversations on its own timer, with no cron. Two guest
+# data"): the worker service deletes expired guest conversations from its queue, with no cron. Two guest
 # conversations are started over HTTP; one is aged 40 days in the database, past the 30-day retention.
-# The web service is then recreated with DAILY_CLEANUP_FIRST_RUN_DELAY_MS=5000 in selfhost/.env, so its
-# first run comes 5 seconds after boot instead of 1 to 10 minutes. The aged conversation must be gone,
-# the fresh one must remain, and the web log must carry `[cleanup] daily cleanup finished`.
+# The worker is then recreated with WORKER_CLEANUP_FIRST_RUN_DELAY_MS=5000 in selfhost/.env, so it runs
+# one cleanup 5 seconds after start instead of at 03:00 UTC. The aged conversation must be gone, the
+# fresh one must remain, and the worker log must carry `[cleanup] daily cleanup finished`.
 #
 # Guest files get the same check when the web service stores files on local disk: two files under one
 # guest's folder in the `files` volume, one with its mtime set 40 days back (the local backend dates a
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/../selfhost"
 # shellcheck disable=SC2206 # split on purpose: "--profile local --profile s3" is four arguments
 profiles=(${CLEANUP_PROFILES:---profile local})
 BASE="http://localhost:${PORT:-3000}"
-KNOB=DAILY_CLEANUP_FIRST_RUN_DELAY_MS
+KNOB=WORKER_CLEANUP_FIRST_RUN_DELAY_MS
 work=$(mktemp -d)
 jar="$work/jar"
 restore_env() { [ -f .env ] && sed -i "/^$KNOB=/d" .env; rm -rf "$work"; }
@@ -74,17 +74,17 @@ else
 	echo "skip guest files: the web service stores files on '${backend:-unset}', whose upload date cannot be set back"
 fi
 
-# 2. Recreate web with a 5-second first run.
+# 2. Recreate the worker with a cleanup 5 seconds after it starts.
 sed -i "/^$KNOB=/d" .env
 echo "$KNOB=5000" >> .env
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-dc up -d --no-deps --force-recreate --wait --wait-timeout 300 web
-echo "ok   web recreated with $KNOB=5000"
+dc up -d --no-deps --force-recreate worker
+echo "ok   worker recreated with $KNOB=5000"
 
 # 3. Wait for the run, then read what it left.
 line=""
 for _ in $(seq 1 36); do
-	logs=$(dc logs --no-color --no-log-prefix --since "$since" web 2>&1 || true)
+	logs=$(dc logs --no-color --no-log-prefix --since "$since" worker 2>&1 || true)
 	if grep -q '\[cleanup\] daily cleanup failed' <<<"$logs"; then
 		fail "the run logged: $(grep -m1 '\[cleanup\] daily cleanup failed' <<<"$logs" | cut -c1-400)"
 	fi
@@ -93,9 +93,9 @@ for _ in $(seq 1 36); do
 	sleep 5
 done
 [ -n "$line" ] || fail "no '[cleanup] daily cleanup finished' line within 180 s of the recreate"
-grep -q '\[cleanup\] daily cleanup scheduled in this process' <<<"$logs" \
-	|| fail "the run finished but the boot line '[cleanup] daily cleanup scheduled in this process' is missing"
-echo "ok   web log: $(cut -c1-400 <<<"$line")"
+grep -q '\[worker\] started' <<<"$logs" \
+	|| fail "the run finished but the worker's start line '[worker] started' is missing"
+echo "ok   worker log: $(cut -c1-400 <<<"$line")"
 [ "$(rows "$expired")" = 0 ] || fail "the aged guest conversation $expired is still in the database"
 echo "ok   aged guest conversation $expired deleted"
 [ "$(rows "$fresh")" = 1 ] || fail "the fresh guest conversation $fresh was deleted too"
