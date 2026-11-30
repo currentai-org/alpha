@@ -194,10 +194,10 @@ preflight() {
 	fi
 	say "run folder $RUN"
 
-	# The provider downloads, plans and temporary files all land here.
+	# The provider downloads, plans and temporary files all land here. A teardown reuses the run's own downloads.
 	local free_kb
 	free_kb=$(df -Pk "$RUN" | awk 'NR == 2 {print $4}')
-	[ "$free_kb" -ge $((8 * 1024 * 1024)) ] ||
+	[ -n "${TEARDOWN_RUN:-}" ] || [ "$free_kb" -ge $((8 * 1024 * 1024)) ] ||
 		refuse "$((free_kb / 1024 / 1024)) GB free on the filesystem holding $RUN; 8 GB needed for the provider cache and plans"
 
 	check_tools
