@@ -17,6 +17,7 @@ import { isLocalModelId } from "../identity";
 import { config } from "./config";
 import { logger } from "./logger";
 import { splitWireId } from "./modelProfiles";
+import { servedKey } from "../routing/catalog";
 import type { DigestRule } from "./textGeneration/answerClauses";
 
 /**
@@ -388,7 +389,10 @@ const rowNeverExpected = (modelId: string) => isLocalModelId(modelId) || modelId
 function harnessProfileFor(modelId: string | undefined, { requested = true } = {}): HarnessProfile {
 	if (!modelId) return PLAIN;
 	const key = harnessProfileKey(modelId);
-	const row = rowFor(key);
+	// A gateway that prefixes the publisher (`mistralai/mistral-large-2610`) serves the same entry as
+	// the bare id, and Auto already matches the two with servedKey; a row keyed with its prefix
+	// (`swiss-ai/…`) still matches first.
+	const row = rowFor(key) ?? rowFor(servedKey(key));
 	if (row) return row;
 	if (requested && !reportedUnlisted.has(key)) {
 		reportedUnlisted.add(key);
