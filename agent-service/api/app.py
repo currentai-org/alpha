@@ -8371,7 +8371,12 @@ def _build_docker_backend():
                      pids=int(env.get("AGENT_SANDBOX_PIDS", "256") or 256),
                      tmpfs_mb=int(env.get("AGENT_SANDBOX_TMPFS_MB", "512") or 512),
                      gateway_host=urlparse(AGENT_GATEWAY_PUBLIC_URL).hostname or "",
-                     gateway_container=env["AGENT_SANDBOX_GATEWAY_CONTAINER"]),
+                     gateway_container=env["AGENT_SANDBOX_GATEWAY_CONTAINER"],
+                     # Egress through a proxy of each conversation's own (sandbox_egress.py); no hosts, no route out.
+                     egress_image=env.get("AGENT_SANDBOX_EGRESS_IMAGE", ""),
+                     egress_network=env.get("AGENT_SANDBOX_EGRESS_NETWORK", ""),
+                     egress_hosts=tuple(h.strip() for h in env.get("AGENT_SANDBOX_EGRESS_HOSTS", "").split(",")
+                                        if h.strip())),
         log_event=_log_event)
     try:
         backend.reap()

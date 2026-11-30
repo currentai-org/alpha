@@ -186,7 +186,13 @@ starts agent-service, its model gateway and a socket proxy beside the app, and w
   every Linux capability dropped, `no-new-privileges`, a read-only root filesystem, a 512 MB in-memory
   home that holds its files, 1 CPU, 1 GB of memory and 256 processes, and no host path mounted. Its network
   has no route out: it reaches the model gateway and nothing else, so it cannot download packages or
-  call the internet. Containers are created through a socket proxy (sockguard) that refuses a host bind
+  call the internet. To let tasks reach some hosts, list them in `AGENT_SANDBOX_EGRESS_HOSTS` in `.env`.
+  Each conversation then gets an egress proxy of its own (iron-proxy, Apache-2.0) as its network's only way
+  out. Listed hosts answer, everything else is refused and logged in that proxy's log, and private
+  addresses are never dialled. The proxy decrypts the conversation's HTTPS with a certificate authority it
+  makes at start, which the sandbox trusts. The `socket-proxy` job checks that an unlisted host is refused,
+  that a credential the proxy adds never reaches the code, and that two conversations' lists stay apart.
+  Containers are created through a socket proxy (sockguard) that refuses a host bind
   mount, a privileged container, host namespaces, added capabilities and devices. The self-host CI's
   `socket-proxy` job fails when any of these gets through it: a host-root bind (by `-v`, by `--mount`
   or as a local-driver volume), a bind of the Docker socket, a privileged container, an added

@@ -413,6 +413,9 @@ services:
       agent-init: { condition: service_completed_successfully }
       gateway: { condition: service_healthy }
       sockguard: { condition: service_healthy }
+      egress-image: { condition: service_completed_successfully }
+    # The default network, and the outbound one each conversation's egress proxy joins (made here by compose).
+    networks: [default, sandbox-egress]
     entrypoint:
       - sh
       - -c
@@ -425,6 +428,11 @@ services:
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
       AGENT_SANDBOX_GATEWAY_CONTAINER: alpha-agent-gateway
+      # The hosts a task's code may reach, comma-separated (`*.example.org` allowed), through an iron-proxy of
+      # each conversation's own; anything else is refused and logged. Empty: no route out but the model gateway.
+      AGENT_SANDBOX_EGRESS_HOSTS: ${AGENT_SANDBOX_EGRESS_HOSTS:-}
+      AGENT_SANDBOX_EGRESS_IMAGE: ${EGRESS_PROXY_IMAGE:-docker.io/ironsh/iron-proxy:0.61.0@sha256:973b7adf44a12ded3b58cf67af35a80a8304d82bef0fb943e6467fe4f4020573}
+      AGENT_SANDBOX_EGRESS_NETWORK: alpha-sandbox-egress
       AGENT_GATEWAY_PUBLIC_URL: http://gateway:8733
       AGENT_MODEL_PROXY_URL: http://gateway:8732
       # The model chat answers with; set AGENT_MODEL in .env to run tasks on another model your endpoint serves.
@@ -446,6 +454,15 @@ services:
       retries: 30
       start_period: 20s
     restart: unless-stopped
+
+  # Only with --profile agent: pulls the egress proxy image (iron-proxy, ironsh/iron-proxy, Apache-2.0) and exits.
+  # The agent service starts each conversation's proxy from it through sockguard, whose policy refuses pulls.
+  egress-image:
+    profiles: [agent]
+    image: ${EGRESS_PROXY_IMAGE:-docker.io/ironsh/iron-proxy:0.61.0@sha256:973b7adf44a12ded3b58cf67af35a80a8304d82bef0fb943e6467fe4f4020573}
+    command: ["version"]
+    network_mode: none
+    restart: "no"
 
   # Only with --profile google: Connect Google, a person's own Gmail, Calendar and Drive, read-only, in chat.
   # taylorwilsdon/google_workspace_mcp (MIT) as an MCP server in external-provider mode: the web service
@@ -654,6 +671,11 @@ configs:
       search:
         safe_search: 1
         formats: [html, json]
+
+networks:
+  # Each agent conversation's egress proxy joins this one to reach out; the sandboxes never do.
+  sandbox-egress:
+    name: alpha-sandbox-egress
 
 volumes:
   db:
