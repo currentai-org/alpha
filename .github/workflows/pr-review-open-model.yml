@@ -154,8 +154,11 @@ jobs:
           LITELLM.CUSTOM_LLM_PROVIDER: openai
           LITELLM.FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
           LITELLM.FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'
-          # One model, one call per review: no fallback model, no chunked review of a large diff.
-          config.fallback_models: "[]"
+          # When the first model posts nothing (Kimi-K3 ends at finish_reason "length" with an empty answer on
+          # a diff past the input budget), Mistral Large on the same gateway, key and endpoint takes one more
+          # call. It is not a reasoning model, so the output budget goes to the review. No chunked review of a
+          # large diff.
+          config.fallback_models: '["mistralai/mistral-large-2512"]'
           config.num_retries: "1"
           config.retry_same_model_on_timeout: "false"
           config.ai_timeout: "120"
