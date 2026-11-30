@@ -125,7 +125,9 @@ export function mcpServersKit(opts: {
 	// Call ids admitted under the cap, in the order the model made them.
 	const admitted = new Set<string>();
 	const refused = new Set<string>();
-	const decisions = new Map<string, ConfirmDecision>();
+	// Each answer is bound to the argument text the card showed: a call run under the same id with
+	// different arguments is refused, never run on the earlier yes.
+	const decisions = new Map<string, { decision: ConfirmDecision; args: string }>();
 	// Time a sandbox wait or an open confirmation card held the turn's clock (the route holds it
 	// while either is shown), so the turn's end has moved by this much.
 	let heldMs = 0;
@@ -161,7 +163,7 @@ export function mcpServersKit(opts: {
 			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run().
 			if (!t || isReadOnly(t) || policyOf(t) !== "ask" || !admit(call)) continue;
 			if (!opts.confirm) {
-				decisions.set(call.id, "deny");
+				decisions.set(call.id, { decision: "deny", args: call.arguments });
 				continue;
 			}
 			const args = parseToolArgs(call.arguments);
@@ -175,7 +177,7 @@ export function mcpServersKit(opts: {
 					{ leg: "mcp-servers", server: t.server, tool: t.tool, err: e instanceof Error ? e.message : String(e) },
 					"[mcp-servers] could not open a confirmation; the call does not run"
 				);
-				decisions.set(call.id, "deny");
+				decisions.set(call.id, { decision: "deny", args: call.arguments });
 				continue;
 			}
 			yield {
@@ -187,7 +189,7 @@ export function mcpServersKit(opts: {
 				...(opts.sleep ? { sleep: opts.sleep } : {}),
 				...(opts.signal ? { signal: opts.signal } : {}),
 			});
-			decisions.set(call.id, decision);
+			decisions.set(call.id, { decision, args: call.arguments });
 			// The route holds the turn's clock while the card is open (genDeadline.setHumanWaiting), so the
 			// calls after it get that time back too: a write the person approved after a long read still runs.
 			heldMs += now() - started;
@@ -236,7 +238,13 @@ export function mcpServersKit(opts: {
 			);
 		}
 		if (!isReadOnly(t) && policyOf(t) !== "allow") {
-			const decision = decisions.get(call.id) ?? "deny";
+			const answered = decisions.get(call.id);
+			if (answered && answered.args !== call.arguments)
+				return done(
+					"declined",
+					"not run: these arguments differ from the ones the person confirmed, so nothing was changed. Say so, and ask again if the change is still wanted."
+				);
+			const decision = answered?.decision ?? "deny";
 			if (decision === "timeout")
 				return done("timeout", "not run: the person did not confirm in time, so nothing was changed. Say so.");
 			if (decision !== "allow")
