@@ -8,11 +8,15 @@ name: Open-model review
 # still blocks nothing. pr-review.yml, the reviewer with the verdict, is separate.
 #
 # The model key is the secret PR_REVIEW_MODEL_KEY in the GitHub environment pr-review, which only the
-# review job below names. For now it is a temporary Mistral key with a spend limit, until a capped key on
-# the organization's own model gateway replaces it. The environment's variables PR_REVIEW_MODEL_BASE (the
-# endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id, default
-# mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
+# review job below names: a capped key on the organization's own model gateway. The environment's variables
+# PR_REVIEW_MODEL_BASE (the endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id,
+# default mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
 # the job says so in a notice, makes no model call and ends green.
+#
+# The call streams. The gateway's edge answers 504 when no byte arrives in 60 s, and a reasoning model thinks
+# longer than that before it writes: non-streamed, Kimi-K3 at 16000 output tokens got that 504, and at 4096 it
+# spent the whole budget on reasoning and returned nothing. Streamed, its first byte comes in about a second.
+# zai-org/GLM-5.3 is not served on the gateway at all.
 #
 # It runs on pull_request_target so it can read a fork's pull request, and it never checks out or runs
 # the pull request's code: the gate job checks out only this repository's main for gate.sh, and PR-Agent
@@ -138,7 +142,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           OPENAI_KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
           OPENAI.API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
-          config.model: openai/${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+          # A fixed OpenAI-compatible provider, so the model id reaches the endpoint as it is written, and every
+          # call to an endpoint whose base holds /v1 (each one this job names) streams.
+          config.model: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+          LITELLM.CUSTOM_LLM_PROVIDER: openai
+          LITELLM.FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
+          LITELLM.FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'
           # One model, one call per review: no fallback model, no chunked review of a large diff.
           config.fallback_models: "[]"
           config.num_retries: "1"
@@ -159,6 +168,12 @@ jobs:
           pr_reviewer.enable_review_labels_security: "false"
           pr_reviewer.enable_review_labels_effort: "false"
           pr_reviewer.require_ticket_analysis_review: "false"
+          # Its first reviews flagged trade-offs the diff's own comments state, and an operator's own .env value
+          # as an injection risk. Only a defect tied to a failing input counts.
+          pr_reviewer.extra_instructions: >-
+            Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
+            comments already state is not a finding. A value the operator sets in their own .env is not an
+            injection risk. If nothing qualifies, say "no issues".
           # The gate already chose this event, so PR-Agent reviews on every action this workflow takes.
           github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize", "labeled"]'
           github_action_config.auto_review: "true"
