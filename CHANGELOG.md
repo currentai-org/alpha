@@ -9,6 +9,7 @@ Uploaded documents: the change promised in preview.15 for questions that leave t
 ### Bug Fixes
 
 * **chat:** when the model writes its whole final answer inside its reasoning, the turn asks once more without tools, so the answer is shown instead of an empty reply. Tested by replay; first live counts come from the `answered` log ([#193](https://github.com/currentai-org/alpha/pull/193))
+* **models:** a self-host with `MODEL_ALLOWLIST` unset offers every model its endpoint lists, as the compose files already default it, so a process started outside compose still builds its model list and the entity-scope guard runs ([#196](https://github.com/currentai-org/alpha/pull/196))
 * **deploy:** an upgrade's pull skips the agent image the stack builds itself, so `update.sh` no longer rolls back every upgrade on a stack with the agent profile on ([#194](https://github.com/currentai-org/alpha/pull/194))
 
 ## [0.3.0-preview.15](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.14...v0.3.0-preview.15) (2026-11-30)
