@@ -293,7 +293,13 @@ case "$(choice chat)" in
 	own-server)
 		base_url=${ALPHA_BASE_URL:-}
 		[ -n "$base_url" ] || ask base_url "Your model server's base URL, ending in /v1: "
-		models=${ALPHA_MODELS:-*}
+		# The models to offer: asked on a terminal, since a server can list models it should not offer;
+		# empty, or no terminal to ask on, offers every model its GET /models lists.
+		models=${ALPHA_MODELS-}
+		if [ -z "${ALPHA_MODELS+set}" ] && [ "$tty" = 1 ]; then
+			ask models "Its model ids to offer, comma-separated (empty for every model it lists): "
+		fi
+		models=${models:-*}
 		;;
 	local) base_url=http://llama:8080/v1 models=qwen2.5-1.5b-instruct ;;
 esac
