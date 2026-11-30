@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-	rows: new Map<string, { id: string; conversationId: string; originGenerationId: string | null; generationId: string | null; task: string; state: string }>(),
+	rows: new Map<string, { id: string; conversationId: string; originGenerationId: string | null; generationId: string | null; task: string; webSearchMode: string; state: string }>(),
 	touched: [] as Array<{ id: string; generationId?: string }>,
 }));
 vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
@@ -25,7 +25,7 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 import { runLongTask, type LongTaskDeps } from "./longTask";
 
 function queued(over: Partial<{ originGenerationId: string }> = {}) {
-	db.rows.set("t1", { id: "t1", conversationId: "c1", originGenerationId: over.originGenerationId ?? null, generationId: null, task: "build the package", state: "queued" });
+	db.rows.set("t1", { id: "t1", conversationId: "c1", originGenerationId: over.originGenerationId ?? null, generationId: null, task: "build the package", webSearchMode: "auto", state: "queued" });
 }
 
 function deps(over: Partial<LongTaskDeps> = {}) {
@@ -61,7 +61,7 @@ describe("a long task runs as the conversation's next turn", () => {
 		expect(await runLongTask("t1", d)).toBe("done");
 		expect(posted).toHaveLength(1);
 		expect(posted[0].id).toBe("c1");
-		expect(posted[0].data).toMatchObject({ inputs: "build the package", id: "m-assistant", generationId: "g-task" });
+		expect(posted[0].data).toMatchObject({ inputs: "build the package", id: "m-assistant", generationId: "g-task", webSearchMode: "auto" });
 		expect(posted[0].locals.backgroundTask).toEqual({ id: "t1" });
 		expect(db.rows.get("t1")).toMatchObject({ state: "done", generationId: "g-task" });
 	});

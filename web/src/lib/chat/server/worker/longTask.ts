@@ -109,7 +109,7 @@ async function runTurn(
 	task.generationId = generationId;
 	await touchBackgroundTask(task.id, generationId);
 	const form = new FormData();
-	form.set("data", JSON.stringify({ inputs: task.task, id: target.parentId, generationId }));
+	form.set("data", JSON.stringify({ inputs: task.task, id: target.parentId, generationId, webSearchMode: task.webSearchMode }));
 	const request = new Request(`http://worker.invalid/chat/conversation/${task.conversationId}`, { method: "POST", body: form });
 	const locals: App.Locals = { ...target.locals, backgroundTask: { id: task.id } };
 	const status = await deps.asOwner(locals, async () => {

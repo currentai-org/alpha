@@ -12,10 +12,11 @@ export async function createBackgroundTask(task: {
 	conversationId: string;
 	originGenerationId?: string;
 	task: string;
+	webSearchMode?: BackgroundTask["webSearchMode"];
 }): Promise<void> {
 	await getDb()
 		.insert(schema.backgroundTasks)
-		.values({ ...task, originGenerationId: task.originGenerationId ?? null, state: "queued" });
+		.values({ ...task, originGenerationId: task.originGenerationId ?? null, webSearchMode: task.webSearchMode ?? "off", state: "queued" });
 }
 
 export async function readBackgroundTask(id: string): Promise<BackgroundTask | null> {

@@ -980,6 +980,8 @@ export const backgroundTasks = pgTable(
 		/** The turn the worker ran for it, once it started one. */
 		generationId: text("generation_id"),
 		task: text("task").notNull(),
+		/** The search setting of the turn that started the task, which the task's own turn keeps. */
+		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
 		state: text("state", { enum: ["queued", "running", "done", "failed", "interrupted"] }).notNull(),
 		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -1,5 +1,5 @@
 {
-  "id": "db31794b-212e-4caf-84fa-43bb333826ce",
+  "id": "e0c886f8-a4d6-446c-89b3-b6d921e2205b",
   "prevId": "41b3f32b-3bf5-4884-974c-1be7b40ab0ed",
   "version": "7",
   "dialect": "postgresql",
@@ -364,6 +364,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "web_search_mode": {
+          "name": "web_search_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'off'"
         },
         "state": {
           "name": "state",

@@ -52,7 +52,7 @@ export async function startLongTasks(
 /** Records a task and queues it. The row is written first, so a job never names a task that is not there. */
 export async function enqueueLongTask(
 	boss: Pick<PgBoss, "send">,
-	task: { id: string; conversationId: string; originGenerationId?: string; task: string }
+	task: Parameters<typeof createBackgroundTask>[0]
 ): Promise<void> {
 	await createBackgroundTask(task);
 	await boss.send(LONG_TASK_QUEUE, { taskId: task.id } satisfies LongTaskJob);

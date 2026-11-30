@@ -4,6 +4,7 @@ CREATE TABLE "background_tasks" (
 	"origin_generation_id" text,
 	"generation_id" text,
 	"task" text NOT NULL,
+	"web_search_mode" text DEFAULT 'off' NOT NULL,
 	"state" text NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
