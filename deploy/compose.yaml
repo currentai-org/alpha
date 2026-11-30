@@ -371,9 +371,12 @@ services:
       AGENT_ACP: "1"
       AGENT_ENGINE: ${AGENT_ENGINE:-kilo}
       AGENT_DB_PATH: /data/tasks.db
-      # The service's own screen is the hosted chat endpoint, which a self-host does not point it at, so tasks
-      # go unscreened here, as in ../selfhost/.
-      AGENT_MODERATION_DISABLED: "1"
+      # Each task is screened through web's own screen (POST /chat/api/safety/screen, with whatever screen chat
+      # uses) when SAFETY_SCREEN_TOKEN is set, which setup.sh does when you choose a safety screen with agent mode.
+      # A screen that cannot answer refuses the task. With no screen chosen, tasks go unscreened and setup.sh says so.
+      SAFETY_SCREEN_URL: ${SAFETY_SCREEN_TOKEN:+http://web:3000/chat/api/safety/screen}
+      SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
+      AGENT_MODERATION_DISABLED: ${AGENT_MODERATION_DISABLED:-1}
     volumes: [agent-secrets:/secrets:ro, agent-data:/data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8731/healthz').status==200 else 1)"]
@@ -509,6 +512,8 @@ services:
       # from the agent-token volume and calls http://agent:8731. Set both to use an agent service of your own.
       AGENT_SERVICE_URL: ${AGENT_SERVICE_URL:-}
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-}
+      # The bearer the agent service screens its tasks with (POST /chat/api/safety/screen); unset, that route refuses.
+      SAFETY_SCREEN_TOKEN: ${SAFETY_SCREEN_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
     volumes: ["agent-token:/agent-token:ro"]
