@@ -426,7 +426,7 @@
 					"money": "none",
 					"data": "files the agent writes stay in a sandbox on this machine",
 					"open": "open source",
-					"setup": "selfhost/ (--profile agent)"
+					"setup": "setup.sh, if chosen"
 				},
 				{
 					"id": "e2b",

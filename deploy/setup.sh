@@ -335,6 +335,14 @@ if [ "$(choice rag)" = local ]; then
 		;;
 	esac
 fi
+if [ "$(choice agent)" = docker ]; then
+	# Agent mode on this machine's Docker: sandboxes go through sockguard, which needs the socket's group.
+	profiles+=(agent)
+	sock_gid=$(stat -c %g /var/run/docker.sock 2>/dev/null || stat -f %g /var/run/docker.sock 2>/dev/null || echo 0)
+	agent_model=${ALPHA_AGENT_MODEL:-${models%%,*}}
+	[ "$agent_model" != "*" ] || ask agent_model "The model id agent tasks run on, one your server serves: "
+	add "DOCKER_SOCK_GID=$sock_gid" "AGENT_MODEL=$agent_model"
+fi
 case "$(choice uploads)" in
 	hma)
 		csam_url=${ALPHA_CSAM_SCAN_URL:-} csam_token=${ALPHA_CSAM_SCAN_TOKEN:-}
@@ -371,5 +379,6 @@ case "$(choice uploads)" in
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac
+[ "$(choice agent)" != docker ] || say "Agent mode is on: the first up builds the agent image from ../agent-service, which takes several minutes. Agent tasks are not screened, and ../selfhost/README.md, \"Agent mode\", says what the sandbox does and does not isolate."
 [ "$(choice safety)" != off ] || say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN."
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."

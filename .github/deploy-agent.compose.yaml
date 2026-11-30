@@ -1,0 +1,18 @@
+# CI-only override for deploy/compose.yaml's agent profile (.github/workflows/selfhost.yml, the tier1-agent job,
+# through .github/deploy-agent-smoke.sh). A self-hoster's `docker compose up` never reads this file.
+#
+# The chat model is aimock (.github/deploy-aimock.compose.yaml, which the job adds before this file), so the
+# agent's task runs on aimock's catch-all answer through the gateway. The service's derive and judge side calls
+# are off, since a fixed answer cannot write a spec. Open sign-up lets the job make the account an agent turn
+# needs.
+services:
+  agent:
+    environment:
+      AGENT_AUTODERIVE_VERIFY: "0"
+      AGENT_JUDGE_VERIFY: "0"
+  gateway:
+    depends_on:
+      aimock: { condition: service_started }
+  web:
+    environment:
+      ALPHA_OPEN_SIGNUP: "true"
