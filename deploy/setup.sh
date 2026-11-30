@@ -54,7 +54,13 @@ esac
 case "${ALPHA_PRESET:-}" in
 	laptop-offline) leave=${leave:-nothing} pay=${pay:-no}; [ -n "$keys_set" ] || { keys="" keys_set=set; } ;;
 	box-provider) leave=${leave:-providers} pay=${pay:-yes} ;;
-	my-cloud) leave=${leave:-providers} pay=${pay:-yes}; [ -n "$keys_set" ] || { keys=own-model-server,postgres,s3 keys_set=set; } ;;
+	my-cloud)
+		leave=${leave:-providers} pay=${pay:-yes}; [ -n "$keys_set" ] || { keys=own-model-server,postgres,s3 keys_set=set; }
+		# The bundled database and file store come first in features.json and always fit, so this preset
+		# picks your own unless ALPHA_PICK names the piece.
+		case ",${ALPHA_PICK:-}" in *,db=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}db=own-postgres ;; esac
+		case ",${ALPHA_PICK:-}" in *,files=*) ;; *) ALPHA_PICK=${ALPHA_PICK:+$ALPHA_PICK,}files=own-bucket ;; esac
+		;;
 	"") ;;
 	*) say "ALPHA_PRESET is laptop-offline, box-provider or my-cloud, not '$ALPHA_PRESET'"; exit 2 ;;
 esac
