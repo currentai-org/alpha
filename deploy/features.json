@@ -575,7 +575,8 @@
 			"keys": [],
 			"may_leave": "nothing",
 			"accounts": "none",
-			"sets_up": "the 1.5B model on this machine (the `local` profile), no web search"
+			"sets_up": "the 1.5B model on this machine (the `local` profile), no web search",
+			"box": 2
 		},
 		{
 			"id": "box-provider",
@@ -583,7 +584,9 @@
 			"pay": "yes",
 			"may_leave": "turns and searches",
 			"accounts": "asked",
-			"sets_up": "your provider for chat, SearXNG and the reranker here, Shieldstral where it fits"
+			"sets_up": "your provider for chat, SearXNG and the reranker here, Shieldstral where it fits",
+			"box": 0,
+			"runs_at": "box-provider.selfhost.aipotluck.org"
 		},
 		{
 			"id": "my-cloud",
@@ -593,7 +596,8 @@
 			"picks": ["db=own-postgres", "files=own-bucket"],
 			"may_leave": "turns and searches",
 			"accounts": "your model server, Postgres and bucket",
-			"sets_up": "those three, whose details it asks for, with SearXNG and the reranker here"
+			"sets_up": "those three, whose details it asks for, with SearXNG and the reranker here",
+			"box": 0
 		}
 	]
 }
