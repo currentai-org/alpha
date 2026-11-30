@@ -231,7 +231,8 @@ copy. Only `production` is stood up. There is no step script; plan and apply by 
 
 The job writes with the host's instance role, which may only `PutObject` under `snapshots/`, so there is no access
 key. Every PUT carries `If-None-Match: *` and the bucket refuses one without it, so a leaked credential can add files
-but cannot overwrite a snapshot. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
+but cannot overwrite a snapshot. Object Lock is off unless `object_lock_days` is set, and its length is not yet
+decided, so leave it unset here: it can only be set at the first apply. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
 run (its README).
 
 ## Step 6. The custodial KMS keys
