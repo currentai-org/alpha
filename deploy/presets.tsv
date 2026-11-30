@@ -1,0 +1,4 @@
+# GENERATED from deploy/features.json by web/scripts/features-table.mjs; do not edit. id leave pay keys picks
+laptop-offline	nothing	no	-	-
+box-provider	providers	yes	?	-
+my-cloud	providers	yes	own-model-server,postgres,s3	db=own-postgres,files=own-bucket
