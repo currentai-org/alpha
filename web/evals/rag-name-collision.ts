@@ -84,11 +84,49 @@ function strayHits(hits: Hit[], orgs: string[]): Hit[] {
 const OURS = ["What is AI Potluck?", "Who runs Current AI?", "What is this site?"];
 
 /**
- * Documents an operator uploaded (engine "Potluck:Community"), written for this probe, each named like a
- * catalog entity. Asked about by that name, or about its subject without the name, the document must reach
- * the prompt: it survives the rerank and the entity-scope guard beside whatever the committed store returns.
+ * Documents an operator uploaded (engine "Potluck:Community"), written for this probe: a short timetable,
+ * and three named like a catalog entity. Asked about by name or without it, each document must reach the
+ * prompt: it survives the rerank and the entity-scope guard beside whatever the committed store returns.
+ * The rerank timeout is the product's own (RAG_RERANK_TIMEOUT_MS), so set it as the stack does.
  */
 const UPLOADED: { q: string; doc: { title: string; snippet: string } }[] = [
+	// A one-line timetable, asked five ways. On a self-host box the guard dropped it on the second,
+	// third and fifth.
+	{
+		q: "When does the ferry to Quillon Island leave from Lantern Harbour?",
+		doc: {
+			title: "lantern",
+			snippet: "The Lantern Harbour ferry to Quillon Island leaves at 07:40 from Pier 7; the Sunday service is cancelled in January.",
+		},
+	},
+	{
+		q: "is there a Sunday boat to Quillon in January?",
+		doc: {
+			title: "lantern",
+			snippet: "The Lantern Harbour ferry to Quillon Island leaves at 07:40 from Pier 7; the Sunday service is cancelled in January.",
+		},
+	},
+	{
+		q: "I uploaded a note about a ferry. What time does it leave and from which pier?",
+		doc: {
+			title: "lantern",
+			snippet: "The Lantern Harbour ferry to Quillon Island leaves at 07:40 from Pier 7; the Sunday service is cancelled in January.",
+		},
+	},
+	{
+		q: "What's the departure time for the boat to Quillon Island, and which pier?",
+		doc: {
+			title: "lantern",
+			snippet: "The Lantern Harbour ferry to Quillon Island leaves at 07:40 from Pier 7; the Sunday service is cancelled in January.",
+		},
+	},
+	{
+		q: "Can I take the ferry to Quillon Island on a Sunday in January?",
+		doc: {
+			title: "lantern",
+			snippet: "The Lantern Harbour ferry to Quillon Island leaves at 07:40 from Pier 7; the Sunday service is cancelled in January.",
+		},
+	},
 	{
 		q: "How do I book a study room in Aurora?",
 		doc: {
