@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # the check strings and the stand-in bodies expand later, where they run
-# Checks deploy/update.sh's decisions without a server: when it updates, when it waits, and that a failed
-# release is put back on the same data and never deleted. A local git repository holds two releases
+# Checks deploy/update.sh's decisions without a server: when it updates, when it waits, that nothing
+# writes between the backup and the new release, and that a failed release is rolled back onto that backup. A local git repository holds two releases
 # (0.3.0-preview.10 without update.sh, 0.3.0-preview.11 with it), and stand-ins for docker, curl and
 # sleep play the stack: `compose up` serves the version whose digest .env pins, unless that version is
 # marked broken. Run by ci.yml's workflow-lint job.
@@ -33,7 +33,10 @@ up)
 	[ -z "$pinned" ] || v=0.3.0-preview.$((10#${pinned##*:}))
 	if [ -e "$FAKE/broken-$v" ]; then rm -f "$FAKE/serving"; exit 1; fi
 	echo "$v" > "$FAKE/serving" ;;
-stop | down) rm -f "$FAKE/serving" ;;
+pull) [ ! -e "$FAKE/pull-fails" ] || exit 1 ;;
+ps) if [ -s "$FAKE/serving" ]; then printf 'db\nweb\n'; else echo db; fi ;;
+stop) rm -f "$FAKE/serving" ;;
+down) rm -f "$FAKE/serving"; touch "$FAKE/wiped" ;;
 esac
 EOF
 cat > "$dir/bin/curl" <<'EOF'
@@ -49,10 +52,11 @@ export PATH="$dir/bin:/usr/bin:/bin"
 # unless the database is outside the stack.
 git init -q -b main "$dir/src"
 mkdir -p "$dir/src/deploy" "$dir/src/selfhost"
-printf '#!/usr/bin/env bash\nmkdir -p "$1"\n[ -e "$FAKE/external" ] || echo dump > "$1/db.sql.gz"\necho "backup $1" >> "$FAKE/calls"\n' > "$dir/src/selfhost/backup.sh"
+printf '#!/usr/bin/env bash\necho "backup $1" >> "$FAKE/calls"\n[ ! -e "$FAKE/backup-fails" ] || exit 1\nmkdir -p "$1" && echo dump > "$1/db.sql.gz"\n' > "$dir/src/selfhost/backup.sh"
+printf '#!/usr/bin/env bash\necho "restore $1" >> "$FAKE/calls"\n[ ! -e "$FAKE/restore-fails" ] || exit 1\nrm -f "$FAKE/wiped"\n' > "$dir/src/selfhost/restore.sh"
 printf 'backups/\n.env\n.update.lock\n.update-failed\n.update.sh.self\n' > "$dir/src/deploy/.gitignore"
 echo "services: {}" > "$dir/src/deploy/compose.yaml"
-chmod +x "$dir/src/selfhost/backup.sh"
+chmod +x "$dir/src/selfhost/backup.sh" "$dir/src/selfhost/restore.sh"
 git -C "$dir/src" add -A && git -C "$dir/src" -c user.name=t -c user.email=t@example.org commit -qm one && git -C "$dir/src" tag "v$old"
 cp deploy/update.sh "$dir/src/deploy/update.sh"
 echo "services: {web: {}}" > "$dir/src/deploy/compose.yaml"
@@ -73,6 +77,8 @@ called() { grep -q -- "$1" "$FAKE/calls" 2> /dev/null; }
 serving() { cat "$FAKE/serving" 2> /dev/null; }
 at() { [ "$(git -C "$dir/host" describe --tags --exact-match 2> /dev/null)" = "v$1" ]; }
 pinned() { grep -qx "ALPHA_IMAGE=$1" "$dir/host/deploy/.env"; }
+# first A B: the first call matching A comes before the first matching B.
+first() { awk -v a="$1" -v b="$2" 'index($0, a) && !x { x = NR } index($0, b) && !y { y = NR } END { exit !(x && y && x < y) }' "$FAKE/calls"; }
 
 failures=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; sed 's/^/     /' "$FAKE/out"; failures=$((failures + 1)); fi; }
@@ -96,11 +102,16 @@ touch "$FAKE/unsigned"
 run
 check "a release with no signature from the image workflow waits, untouched" '[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup'
 
+host "$old"
+run
+check "everything that writes stops before the backup, and the new release starts after it" \
+	'first "compose pull" "compose stop web" && first "compose stop web" "backup backups/pre-$new-" && first "backup backups/pre-$new-" "compose up"'
+
 host "$old" "ALPHA_IMAGE=ghcr.io/currentai-org/alpha@$(digest "$old")"
 touch "$FAKE/broken-$new"
 run
-check "a release that does not start is put back on the same data, nothing deleted" \
-	'[ "$(rc)" = 1 ] && out "no data lost" && [ "$(serving)" = "$old" ] && at "$old" && pinned "ghcr.io/currentai-org/alpha@$(digest "$old")" && ! called "compose down"'
+check "a release that does not start is rolled back onto the backup taken before it" \
+	'[ "$(rc)" = 1 ] && out "rolled back to $old from the backup" && first "compose down" "restore backups/pre-$new-" && [ ! -e "$FAKE/wiped" ] && [ "$(serving)" = "$old" ] && at "$old" && pinned "ghcr.io/currentai-org/alpha@$(digest "$old")"'
 check "the copied-in update.sh survives putting back a release that lacks it" '[ -x "$dir/host/deploy/update.sh" ]'
 check "the failed release is written to .update-failed" '[ "$(cat "$dir/host/deploy/.update-failed")" = "$new" ]'
 rm -f "$FAKE/calls"
@@ -110,13 +121,34 @@ check "a release that failed here is not tried again" '[ "$(rc)" = 0 ] && out "f
 host "$old"
 touch "$FAKE/broken-$new" "$FAKE/broken-$old"
 run
-check "when the old release will not start either, the stack stops and nothing is deleted" \
-	'[ "$(rc)" = 1 ] && called "compose stop" && ! called "compose down" && out "restore.sh backups/pre-$new-" && [ -s "$(ls -d "$dir"/host/deploy/backups/pre-*)/db.sql.gz" ]'
+check "when the rollback does not come up either, the stack stops with the backup intact" \
+	'[ "$(rc)" = 1 ] && out "backup is intact" && out "restore.sh backups/pre-$new-" && [ -s "$(ls -d "$dir"/host/deploy/backups/pre-*)/db.sql.gz" ] && [ -z "$(serving)" ]'
 
 host "$old"
-touch "$FAKE/external"
+touch "$FAKE/broken-$new" "$FAKE/restore-fails"
 run
-check "a database outside the stack stops the update before any checkout" '[ "$(rc)" = 1 ] && out "holds no database" && at "$old" && ! called "compose up"'
+check "a restore that fails leaves the stack stopped and says so" '[ "$(rc)" = 1 ] && out "backup is intact" && [ -z "$(serving)" ]'
+
+host "$old"
+touch "$FAKE/backup-fails"
+run
+check "a backup that fails starts the old release again and never the new one" \
+	'[ "$(rc)" = 1 ] && out "the backup failed" && [ "$(serving)" = "$old" ] && at "$old" && ! called "compose down"'
+
+host "$old"
+touch "$FAKE/pull-fails"
+run
+check "images that cannot be pulled leave the old release serving untouched" \
+	'[ "$(rc)" = 1 ] && out "could not pull" && [ "$(serving)" = "$old" ] && at "$old" && ! called backup && ! called "compose stop"'
+
+host "$old" "DATABASE_URL=postgres://alpha:pw@pg.example.org:5432/alpha"
+run
+check "a database outside the stack stops the update before anything stops or changes" \
+	'[ "$(rc)" = 1 ] && out "outside this stack" && at "$old" && ! called "compose stop" && [ "$(serving)" = "$old" ]'
+
+host "$old" "DATABASE_URL=postgres://alpha:pw@db:5432/alpha"
+run
+check "the bundled database by its service name is no reason to stop" '[ "$(rc)" = 0 ] && [ "$(serving)" = "$new" ]'
 
 host "$old"
 sed -i 's/^ALPHA_UPDATE_CHANNEL=.*/ALPHA_UPDATE_CHANNEL=stable/' "$dir/host/deploy/.env"

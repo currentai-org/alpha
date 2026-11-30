@@ -14,17 +14,18 @@
 #   2. verifies that tag's image with cosign, as "Verify the image" in README.md does, and pins the digest
 #      cosign printed. No signature from this repository's image workflow, no update: a tag whose image is
 #      still building is tried again on the next run.
-#   3. backs up with ../selfhost/backup.sh into backups/, since migrations run forward only. With
-#      DATABASE_URL on a Postgres outside this stack the backup cannot hold the database, so it stops here.
-#   4. checks out the new tag's files (compose.yaml can change between releases), sets ALPHA_IMAGE to the
-#      verified digest, then pulls and starts the stack.
-#   5. waits for /chat/api/version to report the new version. If it does not within ALPHA_UPDATE_WAIT
-#      seconds (default 600), it puts the old tag's files and image back on the same volumes, so nothing
-#      written meanwhile is lost. A release that failed is named in .update-failed and skipped until a
-#      newer one is tagged; delete the file to try it again.
-#      It never deletes data by itself. If the old release does not start on the database the new one
-#      migrated, it stops there, with the stack down, and prints how to restore the step 3 backup: that
-#      loses what was written since, so a person decides it.
+#   3. checks out the new tag's files (compose.yaml can change between releases), sets ALPHA_IMAGE to the
+#      verified digest and pulls, while the old release still serves.
+#   4. stops everything but the database and backs up with ../selfhost/backup.sh into backups/. Nothing
+#      that writes runs from here until the new release answers, so a rollback to this backup loses
+#      nothing. With DATABASE_URL on a Postgres outside this stack the backup cannot hold the database,
+#      so it does not update at all.
+#   5. starts the new release and waits for /chat/api/version to report it. If it does not within
+#      ALPHA_UPDATE_WAIT seconds (default 600), the new release may already have migrated the database,
+#      which the old release is not built for, so the old release's files and image come back on the
+#      step 4 backup. The failed release is named in .update-failed and skipped until a newer one is
+#      tagged; delete the file to try it again. If even the rollback does not come up, the stack is
+#      stopped with the backup intact and the commands to restore it printed.
 #
 # Read the release notes all the same. A release that changes configuration in a breaking way says so
 # there, and this script does not read them.
@@ -142,11 +143,10 @@ digest=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-d
 log "$current -> $newest ($image_repo@$digest, signature verified)"
 [ "$mode" = update ] || exit 0
 
-old_ref=$(git rev-parse HEAD)
-old_image=$(envval ALPHA_IMAGE)
-backup="backups/pre-$newest-$(date -u +%Y%m%dT%H%M%SZ)"
-ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh "$backup"
-[ -s "$backup/db.sql.gz" ] || fail "the backup holds no database (DATABASE_URL is outside this stack), so a rollback could not undo $newest's migrations: update by hand as README.md's Upgrade says"
+# A database outside the stack cannot be in the backup, so a rollback could not undo a migration there.
+dburl=$(envval DATABASE_URL)
+dbhost=$(printf '%s' "$dburl" | sed -E 's#^[a-z]+://([^@/]*@)?([^:/?]*).*#\2#')
+[ -z "$dburl" ] || [ "$dbhost" = db ] || fail "DATABASE_URL names a Postgres outside this stack ($dbhost), which the backup cannot hold, so a rollback could not undo $newest's migrations: update by hand as README.md's Upgrade says"
 
 set_image() {
 	if grep -q '^[[:space:]]*ALPHA_IMAGE=' .env; then
@@ -155,7 +155,6 @@ set_image() {
 		echo "ALPHA_IMAGE=$1" >> .env
 	fi
 }
-up() { docker compose pull -q && docker compose up -d --wait --wait-timeout "$wait_s"; }
 came_up() {
 	local _
 	for _ in $(seq 1 $((wait_s / 10))); do
@@ -164,7 +163,6 @@ came_up() {
 	done
 	return 1
 }
-
 # On a release older than this script, update.sh was copied in untracked: a checkout of a release that
 # tracks it would refuse to overwrite it, and one that lacks it would leave the timer with nothing to run.
 cp update.sh .update.sh.self
@@ -173,24 +171,50 @@ switch_to() {
 	git checkout -q "$1"
 	[ -e update.sh ] || cp .update.sh.self update.sh
 }
+old_ref=$(git rev-parse HEAD)
+old_image=$(envval ALPHA_IMAGE)
+put_back() {
+	switch_to "$old_ref"
+	if [ -n "$old_image" ]; then set_image "$old_image"; else sed -i '/^[[:space:]]*ALPHA_IMAGE=/d' .env; fi
+}
+
+# The new release's files and images first, while the old one still serves.
 git fetch -q --depth 1 origin tag "v$newest"
 switch_to "v$newest"
 set_image "$image_repo@$digest"
-if up && came_up "$newest"; then
+if ! docker compose pull -q; then
+	put_back
+	fail "could not pull $newest's images; still serving $current"
+fi
+
+# From here until the new release answers, nothing but the database runs, so nobody writes after the
+# backup and restoring it on a rollback loses nothing.
+mapfile -t writers < <(docker compose ps --services --status running | grep -vx db)
+[ "${#writers[@]}" = 0 ] || docker compose stop "${writers[@]}"
+backup="backups/pre-$newest-$(date -u +%Y%m%dT%H%M%SZ)"
+if ! ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh "$backup"; then
+	put_back
+	docker compose up -d --wait --wait-timeout "$wait_s" || true
+	fail "the backup failed, so $newest was not started; $current is started again"
+fi
+
+if docker compose up -d --wait --wait-timeout "$wait_s" && came_up "$newest"; then
 	rm -f .update-failed
 	log "now serving $newest; the backup from before it is $here/$backup"
 	exit 0
 fi
 
-log "$newest did not come up within ${wait_s}s; putting $current back on the same data"
+# The new release may have migrated the database before it failed, and the old one is not built for that
+# schema. So the old release comes back on the backup, taken with nothing running that writes.
+log "$newest did not come up within ${wait_s}s; restoring $current from $backup, taken while nothing wrote"
 echo "$newest" > .update-failed
-switch_to "$old_ref"
-if [ -n "$old_image" ]; then set_image "$old_image"; else sed -i '/^[[:space:]]*ALPHA_IMAGE=/d' .env; fi
-if up && came_up "$current"; then
-	fail "rolled back to $current with no data lost; $newest failed to start here, so this host stays on $current until a newer release"
+put_back
+docker compose down -v
+if docker compose up -d --wait --wait-timeout "$wait_s" && ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh "$backup" && came_up "$current"; then
+	fail "rolled back to $current from the backup, with nothing written since lost; $newest failed to start here, so this host stays on $current until a newer release"
 fi
 docker compose stop
-fail "$current does not start either, likely on the database $newest migrated, so the stack is stopped. Nothing was deleted. To go back to $backup, losing what was written since:
+fail "the rollback to $current did not come up, so the stack is stopped. The backup is intact at $here/$backup; to restore it by hand:
   cd $here && docker compose down -v && docker compose up -d --wait && ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh $backup"
 }
 # shellcheck disable=SC2317 # never reached: every path above exits, and this keeps bash from reading on
