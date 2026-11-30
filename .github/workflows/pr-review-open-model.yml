@@ -144,10 +144,11 @@ jobs:
           config.num_retries: "1"
           config.retry_same_model_on_timeout: "false"
           config.ai_timeout: "120"
-          # Bounded input and output. A diff past the input budget is clipped to fit the one call.
-          config.custom_model_max_tokens: "32000"
-          config.max_model_tokens: "32000"
-          config.max_output_tokens: "2000"
+          # Bounded input and output. A diff past the input budget is clipped to fit the one call. A reasoning
+          # model spends most of its output on thinking: at 4096 Kimi-K3 ran out before writing the review.
+          config.custom_model_max_tokens: "48000"
+          config.max_model_tokens: "48000"
+          config.max_output_tokens: "16000"
           config.large_patch_policy: clip
           config.temperature: "0.2"
           config.publish_output_progress: "false"
