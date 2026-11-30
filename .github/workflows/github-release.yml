@@ -1,0 +1,43 @@
+name: GitHub release
+
+# On a release tag, publishes the tag's GitHub release with its CHANGELOG.md section as the notes
+# (.github/release-notes.sh), marked a pre-release when the version has a pre-release part. Self-hosters read
+# the releases page first, and release-please, which would otherwise write it, runs only with the release app
+# configured (release.yml), so a release cut through a version-bump pull request and a tag needs this.
+# A tag whose release already exists is left alone. A tag with no CHANGELOG.md section fails red.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  release:
+    name: publish the tag's GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the release on this repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Publish the release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::notice title=GitHub release::$TAG already has a release; left as it is."
+            exit 0
+          fi
+          version=${TAG#v}
+          .github/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+          pre=()
+          case "$version" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease \
+            --jq '"published \(.url) (pre-release: \(.isPrerelease))"' | tee -a "$GITHUB_STEP_SUMMARY"
