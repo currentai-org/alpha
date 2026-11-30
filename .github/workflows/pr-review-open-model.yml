@@ -3,7 +3,9 @@ name: Open-model review
 # PR-Agent (github.com/The-PR-Agent/pr-agent) reads each pull request into main through the GitHub API and
 # posts its findings as one comment, edited in place on each later review. An open-weight model answers,
 # through an OpenAI-compatible endpoint. It is advice only: the job ends green whatever the review says,
-# and it is not a required check. pr-review.yml, the reviewer with the verdict, is separate.
+# and it is not a required check. A review that never posts (the model refused, timed out, or is not served)
+# fails the job, so a reviewer that has stopped working shows red instead of passing with no comment; it
+# still blocks nothing. pr-review.yml, the reviewer with the verdict, is separate.
 #
 # The model key is the secret PR_REVIEW_MODEL_KEY in the GitHub environment pr-review, which only the
 # review job below names. For now it is a temporary Mistral key with a spend limit, until a capped key on
@@ -162,6 +164,8 @@ jobs:
           github_action_config.auto_describe: "false"
           github_action_config.auto_improve: "false"
           github_action_config.fail_on_command_errors: "false"
-      - name: Advice only
+      - name: No review was posted
         if: steps.review.outcome == 'failure'
-        run: echo "::warning title=Open-model review::PR-Agent did not finish this review; the reason is in the Review step's log. Nothing blocks the pull request."
+        run: |
+          echo "::error title=Open-model review::PR-Agent posted no review; the reason is in the Review step's log. This check is not required, so the pull request can still merge."
+          exit 1
