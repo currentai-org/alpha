@@ -122,7 +122,7 @@ check() {
 
 case $cmd in
 	up)
-		[ -n "$tag" ] || die "up needs the tag, e.g. 0.3.0-preview.14"
+		[ -n "$tag" ] || die "up needs the tag, e.g. 0.3.0-preview.15"
 		if [ "$preset" != laptop-offline ]; then
 			put_secure "$params/model-url" "${SELFHOST_MODEL_URL:?set SELFHOST_MODEL_URL}"
 			put_secure "$params/model-key" "${SELFHOST_MODEL_KEY:?set SELFHOST_MODEL_KEY}"
