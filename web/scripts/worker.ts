@@ -8,13 +8,27 @@
  * migrates its own schema, `pgboss`, on start; web's migrations own every other table, so the compose
  * files start the worker once web is healthy. SIGTERM stops taking jobs and lets a running one finish
  * for up to 20 seconds.
+ *
+ * It serves nothing, so its health is a heartbeat: WORKER_HEARTBEAT_FILE (/tmp/alpha-worker-heartbeat by
+ * default) is written once the schedules are in place and again after every job, and the minute probes
+ * make that once a minute. The compose files' healthcheck fails when the file is over 150 seconds old.
  */
+import { writeFileSync } from "node:fs";
 import { PgBoss } from "pg-boss";
 import { ready } from "../src/lib/chat/server/config";
 import { logger } from "../src/lib/chat/server/logger";
-import { SCHEDULED_JOBS, startSchedules } from "../src/lib/chat/server/worker/schedules";
+import { SCHEDULED_JOBS, startSchedules, type ScheduledJob } from "../src/lib/chat/server/worker/schedules";
 
 const STOP_TIMEOUT_MS = 20_000;
+const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE?.trim() || "/tmp/alpha-worker-heartbeat";
+
+function heartbeat(): void {
+	try {
+		writeFileSync(HEARTBEAT_FILE, new Date().toISOString());
+	} catch (err) {
+		logger.warn({ err: err instanceof Error ? err.message : String(err), file: HEARTBEAT_FILE }, "[worker] heartbeat not written");
+	}
+}
 
 // deploy/'s names for the S3 key pair, as the web image's start (scripts/serve.mjs) maps them, since the
 // worker starts without it. The app reads only the AWS_* pair, through the AWS SDK's default chain.
@@ -32,7 +46,20 @@ await ready;
 const boss = new PgBoss({ connectionString, schema: "pgboss", application_name: "alpha-worker" });
 boss.on("error", (err) => logger.error({ err: err instanceof Error ? err.message : String(err) }, "[worker] pg-boss error"));
 await boss.start();
-await startSchedules(boss);
+// Every job beats the heart when it finishes, failed or not: a run that throws still shows the queue is
+// handing out jobs.
+const jobs: ScheduledJob[] = SCHEDULED_JOBS.map((job) => ({
+	...job,
+	run: async () => {
+		try {
+			return await job.run();
+		} finally {
+			heartbeat();
+		}
+	},
+}));
+await startSchedules(boss, jobs);
+heartbeat();
 logger.info({ jobs: SCHEDULED_JOBS.map((j) => `${j.name} ${j.cron} UTC`) }, "[worker] started");
 
 let stopping = false;

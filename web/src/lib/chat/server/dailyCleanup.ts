@@ -2,8 +2,10 @@
  * The daily TTL cleanup: expired guest conversations, guest files, safety records, pairings and the
  * rest of what db/cleanup.ts deletes. Two callers run it. On Vercel, the cron in vercel.json calls
  * routes/chat/api/cleanup, which checks CRON_SECRET and then calls runDailyCleanup. Off Vercel, the
- * worker runs it from its queue once a day (worker/schedules.ts), with no HTTP and no secret. Every
- * step deletes only what is already past its date, so a second run the same day deletes nothing more.
+ * worker runs it from its queue once a day (worker/schedules.ts), with no HTTP and no secret; until
+ * deploy/compose.yaml runs the worker, each server process also runs it on its own daily timer
+ * (dailyCleanupSchedule.ts). Every step deletes only what is already past its date, so a second run the
+ * same day deletes nothing more.
  */
 import { cleanupExpired } from "$lib/chat/server/db/cleanup";
 import { sweepUncollectedPairings } from "$lib/chat/server/managedInference/sweepUncollectedPairings";
@@ -59,8 +61,8 @@ export async function runDailyCleanup(now: Date = new Date()) {
 	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry };
 }
 
-/** The worker's run: the same cleanup, then one line an operator can look for in the worker's log to
- *  confirm it ran. Never throws, so a failed run leaves tomorrow's in place. */
+/** The worker's run and the in-process timer's: the same cleanup, then one line an operator can look
+ *  for in the log to confirm it ran. Never throws, so a failed run leaves tomorrow's in place. */
 export async function runScheduledCleanup(): Promise<void> {
 	try {
 		const report = await runDailyCleanup();

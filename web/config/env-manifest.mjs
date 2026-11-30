@@ -401,6 +401,9 @@ export const ENV_MANIFEST = {
 	CUSTODIAL_LOCAL_DIR: {
 		desc: "The absolute directory CUSTODIAL_STORAGE_BACKEND=local keeps files in. Back it up with the database: it holds every person's sealed files and their key objects.",
 	},
+	DAILY_CLEANUP_FIRST_RUN_DELAY_MS: {
+		desc: "Off Vercel only: a fixed delay in ms before the in-process daily cleanup's first run (dailyCleanupSchedule.ts), in place of the one-to-ten-minute jitter. For CI smokes; leave unset in production. Ignored unless a whole number of at least 1000.",
+	},
 	DATABASE_URL: {
 		req: true,
 		secret: true,

@@ -680,9 +680,13 @@ The `worker` service deletes expired data once a day, at 03:00 UTC: guest conver
 days, guest files 30 days after upload, and the other short-lived records `cleanupExpired` in
 `web/src/lib/chat/server/db/cleanup.ts` lists. It also runs the health probes every minute. It runs web's
 image with web's settings, keeps its schedule in the database (schema `pgboss`), and needs no cron and no
-`CRON_SECRET`. The
-`deploy/compose.yaml` stack has the same service. A server running on Vercel has none: Vercel crons call
-`/chat/api/cleanup` and `/chat/api/probes` there instead.
+`CRON_SECRET`. A server running on Vercel has none: Vercel crons call `/chat/api/cleanup` and
+`/chat/api/probes` there instead.
+
+Until the `deploy/compose.yaml` stack gains the `worker` service, which needs a released image that
+includes it, the web server also runs the same cleanup on its own daily timer, as it did before the
+worker: a few minutes after it starts, then every 24 hours. That covers the deploy stack, and on this
+stack a second run deletes nothing the first already did.
 
 To confirm it ran, look for its lines in the worker's log:
 
