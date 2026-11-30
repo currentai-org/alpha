@@ -438,8 +438,8 @@ async function* serverRound(calls: StreamedToolCall[]): AsyncGenerator<Output, v
 // it passes either bound, so a runaway round still reaches the loop-cut. The time bound stays well
 // under the page's 8 s silence watchdog (+page.svelte FIRST_TOKEN_TIMEOUT_MS), which nothing re-arms
 // during the hold.
-const FORCED_ROUND_HOLD_MS = 4_000;
-const FORCED_ROUND_HOLD_CHARS = 1_500;
+export const FORCED_ROUND_HOLD_MS = 4_000;
+export const FORCED_ROUND_HOLD_CHARS = 1_500;
 
 export type ToolRoundRetry = {
 	deadlineAt?: number;

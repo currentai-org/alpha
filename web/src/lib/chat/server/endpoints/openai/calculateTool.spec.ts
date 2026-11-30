@@ -25,6 +25,13 @@ const { buildPersonaPrompt, CALCULATE_FIRST_CLAUSE } = await import(
 
 const MODEL = "mistral-large-2512";
 
+/** The tool loop these cases drive directly: today's, or the Pi port's when ALPHA_TURN_LOOP=pi, the same
+ *  switch endpointOai reads. Removed with the old loop. */
+async function loopUnderTest(): Promise<typeof import("./calculateTool").withToolLoop> {
+	if (process.env.ALPHA_TURN_LOOP === "pi") return (await import("$lib/chat/server/loop/runTurnLoop")).runTurnLoop as never;
+	return (await import("./calculateTool")).withToolLoop;
+}
+
 type Delta = Record<string, unknown>;
 function sse(chunks: Array<{ delta: Delta; finish?: string | null }>): string {
 	return (
@@ -915,7 +922,7 @@ describe("a later round's request that never reaches its headers", () => {
 	}
 
 	it("logs the round's request before it goes out, and an abort line naming round, lane and wait when the turn is cut", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const turn = new AbortController();
 		const signals: (AbortSignal | undefined)[] = [];
 		const gen = await withToolLoop({
@@ -944,7 +951,7 @@ describe("a later round's request that never reaches its headers", () => {
 	});
 
 	it("sends a second request on the same lane once the first has no headers past the hedge delay, cuts the first, and the turn answers", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const { createHedgeThrottle } = await import("../retryPolicy");
 		const turn = new AbortController();
 		const signals: (AbortSignal | undefined)[] = [];
@@ -973,7 +980,7 @@ describe("a later round's request that never reaches its headers", () => {
 	});
 
 	it("sends no second request with the hedge off, and none for a round that answers inside the delay", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const { createHedgeThrottle } = await import("../retryPolicy");
 		for (const hedgeAfterMs of [null, 200]) {
 			let sends = 0;
@@ -994,7 +1001,7 @@ describe("a later round's request that never reaches its headers", () => {
 	});
 
 	it("hands withRetry the error when both requests fail, so a 400 still ends the turn without a third send", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const { createHedgeThrottle } = await import("../retryPolicy");
 		let sends = 0;
 		const gen = await withToolLoop({
@@ -1014,7 +1021,7 @@ describe("a later round's request that never reaches its headers", () => {
 	});
 
 	it("logs the host's error text on a failed round, cut to 300 characters, and never the visitor's message", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const secret = "my private question about my landlord";
 		const hostText = `402 {"error":"Pay-as-you go is not enabled for provider scaleway yet."} ${"x".repeat(400)}`;
 		let sends = 0;
@@ -1054,7 +1061,7 @@ describe("a tool loop past its answer-by time", () => {
 	}
 
 	it("asks round 2 to answer without tools, ending on the closing message, when round 1 finished after answerBy", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		let clock = 0;
 		const sent: { choice: unknown; last: unknown }[] = [];
 		const gen = await withToolLoop({
@@ -1078,7 +1085,7 @@ describe("a tool loop past its answer-by time", () => {
 	});
 
 	it("keeps offering tools on round 2 while answerBy is still ahead", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const choices: unknown[] = [];
 		const gen = await withToolLoop({
 			messages: [{ role: "user", content: "q" }],
@@ -1096,7 +1103,7 @@ describe("a tool loop past its answer-by time", () => {
 	});
 
 	it("ends on the text so far when the out-of-time round calls a tool anyway after writing", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		let n = 0;
 		async function* writesThenCalls(): AsyncGenerator<Out, void, void> {
 			yield { token: { id: 1, text: "Partial answer.", logprob: 0, special: false }, generated_text: null, details: null };
@@ -1136,7 +1143,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 		yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: text, details: null };
 	}
 	async function run(rounds: (() => AsyncGenerator<Out, void, void>)[], now: () => number = () => 0) {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		let n = 0;
 		const gen = await withToolLoop({
 			messages: [{ role: "user", content: "q" }],
@@ -1194,7 +1201,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 	}
 
 	it("asks a forced round that fails before any text again with tool_choice auto, and the turn answers", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		const choices: unknown[] = [];
 		const rounds = [loopsThenErrors, () => answer("The Aare flows through Bern.")];
 		const gen = await withToolLoop({
@@ -1219,7 +1226,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 	});
 
 	it("still fails the turn when the unforced retry fails too: one retry, never a loop", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		let n = 0;
 		const gen = await withToolLoop({
 			messages: [{ role: "user", content: "q" }],
@@ -1238,7 +1245,7 @@ describe("a round forced to search holds its text, so the reader never sees an a
 	});
 
 	it("does not retry once the forced round's text was released to the reader", async () => {
-		const { withToolLoop } = await import("./calculateTool");
+		const withToolLoop = await loopUnderTest();
 		let n = 0;
 		const long = "x".repeat(1_501);
 		async function* releasedThenErrors(): AsyncGenerator<Out, void, void> {

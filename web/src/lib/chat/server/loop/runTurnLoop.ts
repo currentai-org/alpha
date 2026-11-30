@@ -6,8 +6,8 @@
 // or the closing round, past the round cap or the answer deadline), sends later rounds with today's
 // retry and hedge on the same lane, and turns Pi's events back into the chunks the endpoint streams.
 //
-// Not ported yet, and covered by withToolLoop until the conformance suite passes here: the forced
-// round's held text, and the second try of a forced round that fails unforced.
+// Not ported: `resumeRound`. A backup lane that continues another lane's loop starts this one from its
+// first round, forced tool included.
 
 import { agentLoop, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
@@ -16,6 +16,8 @@ import { logger } from "$lib/chat/server/logger";
 import {
 	answerFromCalculations,
 	closingRound,
+	FORCED_ROUND_HOLD_CHARS,
+	FORCED_ROUND_HOLD_MS,
 	MAX_CALCULATE_ROUNDS,
 	roundHedgeThrottle,
 	sendRound,
@@ -23,7 +25,7 @@ import {
 	type ToolChoice,
 	type ToolRoundRetry,
 } from "$lib/chat/server/endpoints/openai/calculateTool";
-import { isRateLimited, TOOL_ROUND_RETRY, withRetry } from "$lib/chat/server/endpoints/retryPolicy";
+import { isRateLimited, statusOf, TOOL_ROUND_RETRY, upstreamErrorText, withRetry } from "$lib/chat/server/endpoints/retryPolicy";
 import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
 import { argumentText, kitBeforeToolCall, kitTools } from "./kitTools";
 import { chunksToPiStream } from "./piStreamFn";
@@ -134,6 +136,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
 			const round = n;
 			let retries = 0;
+			let hedged = 0;
 			const nextStarted = now();
 			const ranFor = lastRound;
 			logger.info({ leg: `${kit.label}-tool`, round, searchMs: ranFor.searchMs, ...retry.log }, `[${kit.label}] round request sent`);
@@ -147,7 +150,13 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 							hedgeAfterMs: retry.hedgeAfterMs ?? null,
 							turnSignal: retry.signal,
 							throttle: retry.throttle ?? roundHedgeThrottle,
-							onHedge: () => logger.info({ leg: `${kit.label}-tool`, round, ...retry.log }, `[${kit.label}] round request has no headers yet; sending a second alongside it on the same lane`),
+							onHedge: () => {
+								hedged++;
+								logger.info(
+									{ leg: `${kit.label}-tool`, round, hedgeAfterMs: retry.hedgeAfterMs, elapsedMs: now() - nextStarted, ...retry.log },
+									`[${kit.label}] round request has no headers yet; sending a second alongside it on the same lane`
+								);
+							},
 						}),
 					{
 						policy: retry.policy ?? TOOL_ROUND_RETRY,
@@ -165,28 +174,80 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					// Evaluation is microseconds; the cost of a round is the next request reaching its headers.
 					const ms = now() - ranFor.startedAt;
 					logger.info(
-						{ leg: `${kit.label}-tool`, round, ms, searchMs: ranFor.searchMs, nextRequestMs: now() - nextStarted, calls: ranFor.calls, retries, ...retry.log, tools: ranFor.tools, errors: ranFor.errors },
+						{ leg: `${kit.label}-tool`, round, ms, searchMs: ranFor.searchMs, nextRequestMs: now() - nextStarted, calls: ranFor.calls, retries, hedged, ...retry.log, tools: ranFor.tools, errors: ranFor.errors },
 						`[${kit.label}] round`
 					);
 					emit(frame({ calculateToolMs: ms, toolRunMs: ranFor.searchMs }));
 					return stream;
 				}).catch((error: unknown) => {
+					// Logged for a round that fails or stalls. `aborted` is the turn's own cancel or cap.
+					logger.warn(
+						{
+							leg: `${kit.label}-tool`,
+							round,
+							elapsedMs: now() - nextStarted,
+							searchMs: ranFor.searchMs,
+							retries,
+							hedged,
+							status: statusOf(error),
+							upstream: upstreamErrorText(error),
+							aborted: retry.signal?.aborted === true,
+							...retry.log,
+						},
+						`[${kit.label}] round request failed`
+					);
 					// Still over the cap with no answer text on screen: the next lane can pick the transcript up.
 					failure = isRateLimited(error) && before.trim() === "" ? new ToolRoundHandoff(error, chat, n) : error;
 					throw error;
 				});
 		}
+		// A round forced to call a tool can still write first: Mistral Large 4 can write a whole answer and
+		// then call web_search. Its text is held here, before Pi sees it, and dropped when the round ends in
+		// its call; it is released once it passes either bound, so a runaway round still reaches the cap.
+		const hold = n === 0 && typeof firstChoice === "object";
 		const tapped = async (): Promise<AsyncIterable<Output>> => {
-			const stream = await source();
+			let stream = await source();
 			return (async function* () {
-				try {
-					for await (const chunk of stream) {
-						if (chunk.details) lastDetails = chunk.details;
-						yield chunk;
+				let held: Output[] | null = hold ? [] : null;
+				let heldChars = 0;
+				const holdStarted = now();
+				for (;;) {
+					try {
+						for await (const chunk of stream) {
+							if (chunk.details) lastDetails = chunk.details;
+							if (held && !chunk.toolCalls) {
+								held.push(chunk);
+								if (!chunk.token.special) heldChars += chunk.token.text.length;
+								if (heldChars <= FORCED_ROUND_HOLD_CHARS && now() - holdStarted <= FORCED_ROUND_HOLD_MS) continue;
+								yield* held;
+								held = null;
+								continue;
+							}
+							if (held && chunk.toolCalls) {
+								// Never shown, so it stays out of the answer.
+								if (heldChars > 0)
+									logger.info({ leg: `${kit.label}-tool`, round: 0, chars: heldChars, ms: now() - holdStarted }, "[native] forced round's text held back: the round called its tool");
+								held = null;
+							}
+							yield chunk;
+						}
+						if (held) yield* held;
+						return;
+					} catch (error) {
+						// A forced round can loop on its own answer instead of calling the tool and end on an error.
+						// Nothing of it reached the reader while held, so it is asked once more with the choice left
+						// to the model. The turn's own cancel and a 429 keep their paths.
+						if (held === null || retry.signal?.aborted || isRateLimited(error)) {
+							failure ??= error;
+							throw error;
+						}
+						logger.warn(
+							{ leg: `${kit.label}-tool`, round: 0, chars: heldChars, ms: now() - holdStarted, status: statusOf(error), ...retry.log },
+							"[native] forced round failed before any text reached the reader; asking again without forcing the tool"
+						);
+						held = null;
+						stream = await attempt(messages, "auto");
 					}
-				} catch (error) {
-					failure ??= error;
-					throw error;
 				}
 			})();
 		};
