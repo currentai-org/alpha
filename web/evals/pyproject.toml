@@ -1,0 +1,14 @@
+[project]
+name = "alpha-evals"
+version = "0"
+description = "Live probes of a hosted Alpha deployment, written as Inspect tasks (inspect_tasks/)."
+requires-python = ">=3.12"
+dependencies = [
+    # Inspect (UK AI Security Institute, MIT) runs each probe and keeps its log; pinned so a probe's
+    # results compare across runs.
+    "inspect-ai==0.3.291",
+    "httpx",
+]
+
+[tool.uv]
+package = false
