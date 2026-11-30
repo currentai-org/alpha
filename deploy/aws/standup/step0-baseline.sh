@@ -18,7 +18,9 @@ set -euo pipefail
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 PART=$(aws sts get-caller-identity --query Arn --output text | cut -d: -f2)
 TRAIL=${TRAIL_NAME:-account-trail}
-TRAIL_BUCKET=${TRAIL_BUCKET:-cloudtrail-$ACCOUNT-$REGION}
+# TRAIL_BUCKET_SUFFIX is for rehearsals: each run's teardown deletes its trail bucket, and S3 can hold a deleted
+# name for hours, so a rehearsal names its bucket per run. A real stand-up leaves it unset.
+TRAIL_BUCKET=${TRAIL_BUCKET:-cloudtrail-$ACCOUNT-$REGION${TRAIL_BUCKET_SUFFIX:+-$TRAIL_BUCKET_SUFFIX}}
 
 if org=$(aws organizations describe-organization --query Organization.Id --output text 2>/dev/null); then
 	echo "account $ACCOUNT is in organization $org"

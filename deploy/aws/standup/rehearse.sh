@@ -405,6 +405,10 @@ tofu_step() {
 step0() {
 	local l=$1 s thing id extra
 	use_account "$l"
+	# A trail bucket name per run: the last run's teardown deleted the canonical one, and S3 holds a deleted name
+	# for hours. The ledger records the name, so the teardown deletes this one.
+	export TRAIL_BUCKET_SUFFIX
+	TRAIL_BUCKET_SUFFIX=r$(basename "$RUN" | tr '[:upper:]' '[:lower:]')
 	for s in state baseline; do
 		run_logged "$l-step0-$s-1" bash "$STANDUP/step0-$s.sh"
 		[ "$RC" = 0 ] || { show_tail; record 0 "$l" FAIL "step0-$s exit $RC"; }
