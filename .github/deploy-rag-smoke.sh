@@ -34,6 +34,7 @@ trap cleanup EXIT
 ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=off \
 	ALPHA_PICK=rag=local,rerank=local ./setup.sh < /dev/null | tee setup.log
 grep -q '^COMPOSE_PROFILES=.*\brag\b' .env || fail "setup.sh with rag=local did not add the rag profile"
+grep -q '^Uploads are off' setup.log || fail "setup.sh did not say that uploads are off"
 for line in RAG_ENABLED=true RAG_ADMIN_ENABLED=true RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080; do
 	grep -qx "$line" .env || fail "setup.sh with rag=local did not write $line"
 done
