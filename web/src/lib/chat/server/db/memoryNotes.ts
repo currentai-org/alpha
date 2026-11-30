@@ -70,3 +70,30 @@ export async function deleteMemoryNote(userId: string, id: string): Promise<bool
 		.returning({ id: memoryNotes.id });
 	return rows.length > 0;
 }
+
+/**
+ * Adds notes from an export to the owner's own. A note already here with the same title and text is
+ * skipped, so importing the same file twice adds nothing; so is one that breaks a length limit, and
+ * anything past the cap. Says how many were added and how many were not.
+ */
+export async function importMemoryNotes(userId: string, notes: readonly MemoryNoteInput[]): Promise<{ added: number; skipped: number }> {
+	const existing = await listMemoryNotes(userId);
+	const seen = new Set(existing.map((n) => `${n.title}\u0000${n.body}`));
+	let room = MAX_MEMORY_NOTES - existing.length;
+	const rows: (typeof memoryNotes.$inferInsert)[] = [];
+	for (const note of notes) {
+		let fields: Partial<MemoryNoteInput>;
+		try {
+			fields = checked(note);
+		} catch {
+			continue;
+		}
+		const key = `${fields.title}\u0000${fields.body ?? ""}`;
+		if (room <= 0 || seen.has(key)) continue;
+		seen.add(key);
+		room--;
+		rows.push({ id: newId(), userId, title: fields.title as string, body: fields.body ?? "", everyConversation: fields.everyConversation ?? true });
+	}
+	if (rows.length) await getDb().insert(memoryNotes).values(rows);
+	return { added: rows.length, skipped: notes.length - rows.length };
+}

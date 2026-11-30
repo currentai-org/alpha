@@ -220,6 +220,8 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		// The connected Google account's sealed refresh token. Google keeps the grant until the person
 		// revokes it at their Google account; without our copy, nothing here can use it again.
 		await db.delete(schema.userGoogleConnections).where(eq(schema.userGoogleConnections.userId, uid));
+		// The person's memory notes (Settings → Memory).
+		await db.delete(schema.memoryNotes).where(eq(schema.memoryNotes.userId, uid));
 	}
 
 	// 2e. Sync tombstones left by the removed Thunderbolt sync: ids this account deleted.
