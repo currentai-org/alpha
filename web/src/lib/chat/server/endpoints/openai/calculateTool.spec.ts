@@ -1124,6 +1124,56 @@ describe("a tool loop past its answer-by time", () => {
 	});
 });
 
+describe("a backup lane that continues another lane's loop never runs that lane's calls again", () => {
+	type Out = { token: { id: number; text: string; logprob: number; special: boolean }; generated_text: string | null; details: null; toolCalls?: unknown[] };
+	const tok = (text: string): Out => ({ token: { id: 1, text, logprob: 0, special: false }, generated_text: null, details: null });
+	async function* answer(text: string): AsyncGenerator<Out, void, void> {
+		yield tok(text);
+		yield { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: text, details: null };
+	}
+	async function* calls(id: string): AsyncGenerator<Out, void, void> {
+		yield { token: { id: 0, text: "", logprob: 0, special: true }, generated_text: null, details: null, toolCalls: [{ id, name: "web_search", arguments: '{"query":"b"}' }] };
+	}
+
+	it("resumed at round 2: no server search or forced tool again, and the round after the next one closes", async () => {
+		const withToolLoop = await loopUnderTest();
+		const ran: string[] = [];
+		const choices: unknown[] = [];
+		const rounds = [() => calls("s2"), () => answer("From both searches.")];
+		let n = 0;
+		const gen = await withToolLoop({
+			// The first lane's two rounds, already run: their results are in the transcript.
+			messages: [
+				{ role: "user", content: "q" },
+				{ role: "assistant", content: "", tool_calls: [{ id: "s0", type: "function", function: { name: "web_search", arguments: '{"query":"a"}' } }] },
+				{ role: "tool", tool_call_id: "s0", content: "results a" },
+			],
+			attempt: (_m: unknown, choice: unknown) => {
+				choices.push(choice);
+				return Promise.resolve(rounds[n++]());
+			},
+			kit: {
+				label: "web",
+				firstRoundTool: "web_search",
+				firstRoundCalls: [{ id: "s0", name: "web_search", arguments: '{"query":"a"}' }],
+				definitions: [{ type: "function" as const, function: { name: "web_search", description: "search", parameters: {} } }],
+				run: async (c: { id: string }) => {
+					ran.push(c.id);
+					return { content: `results ${c.id}` };
+				},
+			},
+			maxRounds: 3,
+			resumeRound: 2,
+			retry: { hedgeAfterMs: null },
+		} as Parameters<typeof withToolLoop>[0]);
+		let final: string | null = null;
+		for await (const o of gen as AsyncGenerator<Out, void, void>) if (o.generated_text) final = o.generated_text;
+		expect(ran).toEqual(["s2"]);
+		expect(choices).toEqual(["auto", "none"]);
+		expect(final).toBe("From both searches.");
+	});
+});
+
 describe("a round forced to search holds its text, so the reader never sees an answer and then the searched one", () => {
 	type Out = { token: { id: number; text: string; logprob: number; special: boolean }; generated_text: string | null; details: null; toolCalls?: unknown[] };
 	const kit = {

@@ -6,8 +6,9 @@
 // or the closing round, past the round cap or the answer deadline), sends later rounds with today's
 // retry and hedge on the same lane, and turns Pi's events back into the chunks the endpoint streams.
 //
-// Not ported: `resumeRound`. A backup lane that continues another lane's loop starts this one from its
-// first round, forced tool included.
+// A backup lane that continues another lane's loop passes that lane's transcript and `resumeRound`: the
+// rounds already run are in `messages`, so their calls never run again, and the round count, the forced
+// first tool and the server's first-round calls all carry on from where that lane stopped.
 
 import { agentLoop, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
@@ -44,6 +45,8 @@ export interface TurnLoopInput {
 	maxRounds?: number;
 	now?: () => number;
 	retry?: ToolRoundRetry;
+	/** The round `messages` already reached, when this lane continues another lane's loop. */
+	resumeRound?: number;
 }
 
 const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
@@ -107,11 +110,17 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	const maxRounds = input.maxRounds ?? MAX_CALCULATE_ROUNDS;
 	const now = input.now ?? Date.now;
 	const retry = input.retry ?? {};
+	const startRound = input.resumeRound ?? 0;
+	// A resumed loop already ran its first round's tool, so it is never forced to call one again.
 	const firstChoice: ToolChoice =
-		maxRounds <= 0 ? "none" : kit.firstRoundTool ? { type: "function", function: { name: kit.firstRoundTool } } : "auto";
+		startRound >= maxRounds
+			? "none"
+			: kit.firstRoundTool && startRound === 0
+				? { type: "function", function: { name: kit.firstRoundTool } }
+				: "auto";
 	// The first request goes out before this returns, so a lane that fails to connect throws here, where
 	// withFailover sees it, exactly as it does on a turn with no tools.
-	const serverRan = Boolean(kit.firstRoundCalls?.length) && firstChoice === "auto";
+	const serverRan = Boolean(kit.firstRoundCalls?.length) && startRound === 0 && firstChoice === "auto";
 	const first = serverRan ? serverRound(kit.firstRoundCalls ?? []) : await attempt(closingRound(messages, firstChoice), firstChoice);
 
 	const queue = channel<Item>();
@@ -134,7 +143,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		else {
 			const chat = [...messages, ...roundsAsChat(context.messages.slice(1))];
 			const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
-			const round = n;
+			const round = startRound + n;
 			let retries = 0;
 			let hedged = 0;
 			const nextStarted = now();
