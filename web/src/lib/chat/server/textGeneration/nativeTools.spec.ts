@@ -153,6 +153,35 @@ describe("a native turn offers its tools and runs the ones the model calls", () 
 		expect(outputs.filter((o) => o.toolSources).at(-1)?.toolSources?.webSearch?.sources.map((s) => s.url)).toEqual(["https://w/1", "https://w/2"]);
 	});
 
+	// Mistral Large 4 called search_catalog on 0 of 5 questions about an uploaded document, so with document
+	// search on the server searches the documents itself, as it did when the turn retrieved before answering.
+	it("searches the operator's documents in the first round, numbered after the web's, without the model calling search_catalog", async () => {
+		const sent = stub([answer("The ferry leaves from Pier 7 [3].")]);
+		const e = engines();
+		const outputs = await run(
+			nativeToolKit({ locals: undefined, web: true, preSearch: { query: "ferry to Quillon" }, searchDocumentsFirst: "ferry to Quillon", engines: e as never })
+		);
+		expect(e.seen).toEqual([
+			{ engine: "web", query: "ferry to Quillon" },
+			{ engine: "catalog", query: "ferry to Quillon", startAt: 2 },
+		]);
+		expect(sent).toHaveLength(1);
+		expect(sent[0].tool_choice).toBe("auto");
+		const tools = (sent[0].messages as Array<{ role: string; content: string }>).filter((m) => m.role === "tool");
+		expect(tools.map((m) => m.content)).toEqual([
+			expect.stringContaining("WEB EVIDENCE for ferry to Quillon"),
+			expect.stringContaining("CATALOG EVIDENCE for ferry to Quillon"),
+		]);
+		expect(outputs.filter((o) => o.toolSources).at(-1)?.toolSources?.rag?.sources.map((s) => s.n)).toEqual([3]);
+	});
+
+	it("searches the documents first with web search off", async () => {
+		stub([answer("From the document [1].")]);
+		const e = engines();
+		await run(nativeToolKit({ locals: undefined, web: false, searchDocumentsFirst: "ferry to Quillon", engines: e as never }));
+		expect(e.seen).toEqual([{ engine: "catalog", query: "ferry to Quillon", startAt: 0 }]);
+	});
+
 	it("sends no forced tool_choice on any request of a turn that searched first, and leaves web_search offered for a follow-up", async () => {
 		const sent = stub([call("web_search", { query: "follow-up" }, "c9"), answer("Done [1][3].")]);
 		const e = engines();
@@ -406,9 +435,11 @@ describe("a link the person pasted is opened first, and it is the only page read
 	it("offers read_page and forces the first round to it, with no search run ahead of it", async () => {
 		const sent = stub([answer("hi")]);
 		const r = reader();
+		const e = engines();
 		await run(
-			nativeToolKit({ locals: undefined, web: true, preSearch: { query: "report" }, linkedUrl: PASTED, readPage: r.read, engines: engines() as never })
+			nativeToolKit({ locals: undefined, web: true, preSearch: { query: "report" }, searchDocumentsFirst: "report", linkedUrl: PASTED, readPage: r.read, engines: e as never })
 		);
+		expect(e.seen).toEqual([]);
 		const names = (sent[0].tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
 		expect(names).toContain("read_page");
 		expect(sent[0].tool_choice).toEqual({ type: "function", function: { name: "read_page" } });

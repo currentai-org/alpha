@@ -29,6 +29,7 @@ import { SEARCH_QUERY_LANGUAGE_FLAG } from "../search/queryLanguage";
 import { readMessageLanguage } from "../declineCopy";
 import { pastChatsForTurn } from "../pastChatSearchGate";
 import { memoryForTurn, withMemory } from "../memory/forTurn";
+import { ragWillSearch } from "../rag";
 import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
 /**
@@ -186,6 +187,7 @@ export async function toolTurnPrompt(
 		web,
 		preSearch: searchFirst && typed ? { query: typed, history: searchHistory } : undefined,
 		asked: typed,
+		searchDocumentsFirst: typed && ragWillSearch(typed) ? typed : undefined,
 		liveUnservable: ctx.unservableLive,
 		linkedUrl: pastedUrl,
 		visitorSourceCount,

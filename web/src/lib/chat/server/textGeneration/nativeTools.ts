@@ -28,6 +28,7 @@ import type { Message } from "$lib/chat/types/Message";
 /** The id of the web_search call the server makes itself before round 1. Mistral's API takes only
  * nine characters from a-z, A-Z and 0-9, and refuses a streamed turn whose history holds any other id. */
 const PRE_SEARCH_CALL_ID = "presearch";
+const PRE_SEARCH_DOCUMENTS_CALL_ID = "presearch-documents";
 /** runWebRetrieval refuses a query over this many characters. */
 const PRE_SEARCH_MAX_CHARS = 400;
 
@@ -143,6 +144,11 @@ export function nativeToolKit(opts: {
 	preSearch?: { query: string; history?: RewriteTurn[] };
 	/** The person's typed message. A web result gives the clock in each place it names. */
 	asked?: string;
+	/** The person's message, when document search is on for this deployment (ragWillSearch). The first
+	 *  round then also runs search_catalog with it, so the operator's documents reach the answer whether
+	 *  or not the model would call the tool: Mistral Large 4 called it on 0 of 5 questions about an
+	 *  uploaded document. Withheld by a pasted link, which the first round reads instead. */
+	searchDocumentsFirst?: string;
 	/** The question asks for a live value no source here carries (isUnservableLiveQuery), so
 	 *  web_search is withheld the way the scaffolded turn skips its search. read_page is unaffected. */
 	liveUnservable?: boolean;
@@ -377,10 +383,17 @@ export function nativeToolKit(opts: {
 		});
 
 	const preSearchQuery = opts.preSearch?.query.trim().slice(0, PRE_SEARCH_MAX_CHARS);
-	const preSearchCalls: StreamedToolCall[] | undefined =
-		offerSearch && !linkedUrl && preSearchQuery
+	const documentsQuery = linkedUrl ? undefined : opts.searchDocumentsFirst?.trim().slice(0, PRE_SEARCH_MAX_CHARS);
+	// Web first, so the documents' numbers follow the web's as they did when both ran before the turn.
+	const firstCalls: StreamedToolCall[] = [
+		...(offerSearch && !linkedUrl && preSearchQuery
 			? [{ id: PRE_SEARCH_CALL_ID, name: WEB_SEARCH_TOOL.function.name, arguments: JSON.stringify({ query: preSearchQuery }) }]
-			: undefined;
+			: []),
+		...(documentsQuery
+			? [{ id: PRE_SEARCH_DOCUMENTS_CALL_ID, name: SEARCH_CATALOG_TOOL.function.name, arguments: JSON.stringify({ query: documentsQuery }) }]
+			: []),
+	];
+	const preSearchCalls: StreamedToolCall[] | undefined = firstCalls.length ? firstCalls : undefined;
 
 	const definitions: NativeToolKit["definitions"] = [
 		...(offerSearch ? [WEB_SEARCH_TOOL as unknown as NativeToolKit["definitions"][number]] : []),
