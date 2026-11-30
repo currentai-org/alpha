@@ -428,3 +428,28 @@ describe("self-host edition may offer agent mode", () => {
 		await expect(agentModeEnabledForUser(anonymous)).resolves.toBe(false);
 	});
 });
+
+describe("a self-host's agent token never crosses the internet in cleartext", () => {
+	afterEach(() => {
+		delete cfg.ALPHA_EDITION;
+		delete cfg.AGENT_SERVICE_URL;
+	});
+
+	it("starts with the stack's own agent service over http, by service name or private address", async () => {
+		const { assertAgentServiceAddressAtBoot } = await import("./agentMode");
+		cfg.ALPHA_EDITION = "selfhost";
+		for (const url of ["http://agent:8731", "http://10.1.2.3:8731", "http://localhost:8731", "https://agent.example.org"]) {
+			cfg.AGENT_SERVICE_URL = url;
+			expect(() => assertAgentServiceAddressAtBoot(), url).not.toThrow();
+		}
+	});
+
+	it("refuses to start with plain http to a public host", async () => {
+		const { assertAgentServiceAddressAtBoot } = await import("./agentMode");
+		cfg.ALPHA_EDITION = "selfhost";
+		for (const url of ["http://agent.example.org:8731", "http://203.0.113.7:8731"]) {
+			cfg.AGENT_SERVICE_URL = url;
+			expect(() => assertAgentServiceAddressAtBoot(), url).toThrow(/cleartext/);
+		}
+	});
+});

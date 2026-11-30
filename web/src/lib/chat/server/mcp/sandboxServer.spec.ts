@@ -58,6 +58,13 @@ describe("sandboxServerFor", () => {
 		const http = { ...deps, url: () => "http://agent:8731", selfHost: () => true };
 		expect(sandboxServerFor("conv-9", locals, http)?.url).toBe("http://agent:8731/mcp/");
 		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "ftp://agent:8731" })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://10.0.0.5:8731" })?.url).toBe("http://10.0.0.5:8731/mcp/");
+	});
+
+	it("on a self-host edition, never sends the token over http to a host off the stack's network", () => {
+		const http = { ...deps, selfHost: () => true };
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://agent.example.org:8731" })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, { ...http, url: () => "http://203.0.113.7:8731" })).toBeUndefined();
 	});
 
 	it("reads the one-chat-sandbox flag when no gate is injected", () => {
