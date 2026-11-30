@@ -543,6 +543,12 @@ never the key), `model_list` (each model's id and provider) and `roles`: `defaul
 `task` (titles and other side calls), `arithmetic_route`, `compare_panel` and `aggregator`. The shape is
 the one hosted Alpha's own `web/config/inference.ts` validates, which follows LiteLLM's `model_list`.
 
+A model gets its own tool loop (connected tools, the sandbox, long tasks, `calculate`) only when Alpha
+knows it calls tools. Alpha knows this for the Mistral models it ships with, but an OpenAI-compatible
+server's model list doesn't say. For a model of your own that calls tools, set
+`"model_info": { "supports_function_calling": true }` on its `model_list` entry. Without it, that model's
+connected tools run before the answer instead, picked by the router.
+
 With the file set, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, the Open WebUI names, `MODEL_ALLOWLIST`, `TASK_MODEL`
 and the other role settings in `.env` are ignored, and the log names any that held a value. `OPENAI_BASE_URL` may then be left unset. The web
 service refuses to start, with the file's path in the error, when the file is not valid JSON, when a role

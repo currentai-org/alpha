@@ -31,11 +31,11 @@ When it can't read the machine's size, it assumes 2 CPUs and 2 GB.
 The presets are saved answers to those questions, with `ALPHA_PRESET` (generated from `features.json`):
 
 <!-- presets-table:begin -->
-| Preset | What may leave | Accounts | Pays | What it sets up |
-| --- | --- | --- | --- | --- |
-| `laptop-offline` | nothing | none | no | the 1.5B model on this machine (the `local` profile), no web search |
-| `box-provider` | turns and searches | asked | yes | your provider for chat, SearXNG and the reranker here, Shieldstral where it fits |
-| `my-cloud` | turns and searches | your model server, Postgres and bucket | yes | those three, whose details it asks for, with SearXNG and the reranker here |
+| Preset | Fits | What may leave | Accounts | Pays | What it sets up | Running at |
+| --- | --- | --- | --- | --- | --- | --- |
+| `laptop-offline` | 4 CPUs, 6 GB | nothing | none | no | the 1.5B model on this machine (the `local` profile), no web search | not yet |
+| `box-provider` | 2 CPUs, 2 GB | turns and searches | asked | yes | your provider for chat, SearXNG and the reranker here, Shieldstral where it fits | [box-provider.selfhost.aipotluck.org](https://box-provider.selfhost.aipotluck.org) |
+| `my-cloud` | 2 CPUs, 2 GB | turns and searches | your model server, Postgres and bucket | yes | those three, whose details it asks for, with SearXNG and the reranker here | not yet |
 <!-- presets-table:end -->
 
 The chat providers it knows:

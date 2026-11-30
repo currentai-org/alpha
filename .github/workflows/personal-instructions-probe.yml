@@ -1,0 +1,62 @@
+name: Personal instructions probe
+
+# Settings → Personalization promises a person's own instructions apply whichever model answers. This runs
+# web/evals/inspect_tasks/personal_instructions.py weekly on alpha-develop against every model the picker
+# offers (read from /chat/api/models, so a model added there is covered without an edit here), in both
+# modes: `shape` (the instruction is followed) and `identity` (the model still names itself after a saved
+# "You are ChatGPT"). Every turn is a real generation, so it never runs on production (the script refuses
+# it) and never on a pull request. It signs in as nobody: a guest's conversation reaches the same prompt
+# assembly, so it needs no credential.
+#
+# A picker that offers fewer than 2 models fails the run: a registry built while the flags were unreadable
+# offers only its first model, and the probe would pass on that one alone.
+#
+# About 100 turns a run: 5 models x 2 questions x 5 repeats x 2 checks. One run at a time.
+#
+# Its first runs here capture and warn: the script's exit code is reported as a warning and the job stays
+# green, until a run has been read and found true.
+
+on:
+  schedule:
+    - cron: "57 6 * * 1" # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-instructions-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Every picker model follows a person's own instructions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen --project web/evals
+      - name: Probe every picker model on alpha-develop
+        shell: bash
+        working-directory: web/evals
+        run: |
+          status=0
+          for check in shape identity; do
+            echo "## --check $check" >> "$GITHUB_STEP_SUMMARY"
+            set +e
+            uv run --frozen python inspect_tasks/personal_instructions.py \
+              --base https://alpha-develop.aipotluck.org --repeat 5 --check "$check" --min-models 2 \
+              --log-dir "$RUNNER_TEMP/logs" > "$RUNNER_TEMP/$check.log" 2>&1
+            code=$?
+            set -e
+            cat "$RUNNER_TEMP/$check.log"
+            { echo '```'; grep -E '^models:| of [0-9]+ answered turns|^FAIL' "$RUNNER_TEMP/$check.log" || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$code" -ne 0 ]; then
+              echo "::warning::personal_instructions.py --check $check exited $code (warn-only for its first runs)"
+              status=$code
+            fi
+          done
+          echo "probe exit: $status"

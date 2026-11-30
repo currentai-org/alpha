@@ -176,6 +176,13 @@ type HarnessProfile = Readonly<{
 	 * model's own.
 	 */
 	calculateOnPlannedMath?: true;
+	/**
+	 * The provider documents tool calling for this model, so it gets its own tool loop wherever it is
+	 * listed, as hosted's Mistral lane already gives it (modelsCatalog.ts `withDirectModels`). A self-host
+	 * lists it through its primary endpoint, whose `/models` carries no tool field. Unlike `callsTools`
+	 * it records no probe of its own.
+	 */
+	nativeTools?: true;
 }>;
 
 /**
@@ -224,6 +231,8 @@ const APERTUS_70B: HarnessProfile = Object.freeze({
 const SCAFFOLDED: HarnessProfile = Object.freeze({ tricks: ALL_TRICKS });
 
 const PLAIN: HarnessProfile = Object.freeze({});
+// Mistral Large 4, under La Plateforme's id and the gateway's.
+const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, reasoningTokens: 12_288, nativeTools: true });
 
 /**
  * One row per model the catalog can serve (every model with a qualification record, which is what
@@ -251,6 +260,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 		contextTokens: 262_144,
 		silentGiveUpMs: SILENT_GIVE_UP_MS,
 		calculateCounts: true,
+		nativeTools: true,
 	},
 	// Large 4 (preview). Large 3's `replyLanguageRule: false` was measured on Large 3 only and
 	// is not copied; Large 4 keeps the sentence until a measurement says otherwise.
@@ -260,14 +270,16 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// finishes in three days ended on `length` at the cap (17,963 characters). 12,288 brings the cap to 16,384,
 	// the conversation-API eval ceiling: a bound until `reasoningChars` on `[generation] finish` gives a
 	// p99, since the cap censors every longer run. It costs the history 3% of this context.
-	"mistral-large-2610": { contextTokens: 524_288, reasoningTokens: 12_288 },
+	"mistral-large-2610": MISTRAL_LARGE_4,
+	// The same model under the Public AI gateway's id, which a self-host on that gateway lists.
+	"mistralai/mistral-large-4": MISTRAL_LARGE_4,
 	// as the plan model writing the words under a checked ledger, an English
 	// dinner-bill question came back in French 9 of 20 with the sentence, 0 of 10 without.
-	"mistral-small-2603": { replyLanguageRule: false, contextTokens: 262_144 },
+	"mistral-small-2603": { replyLanguageRule: false, contextTokens: 262_144, nativeTools: true },
 	// Offered through MISTRAL_MODELS. Without a row it gets the 32000 floor and refuses a
 	// 63,633-token paste it can read.
 	// calculateCounts, 0/15 to 10/10 on the FTE regrouping question, 32/32 on every single.
-	"mistral-medium-2604": { contextTokens: 262_144, calculateCounts: true },
+	"mistral-medium-2604": { contextTokens: 262_144, calculateCounts: true, nativeTools: true },
 	// The reply-language sentence was measured to help here. Whether a probed model is
 	// flattened is still decided per serving deployment from its probe rows.
 	"swiss-ai/apertus-v1.5-70b": APERTUS_70B,
@@ -425,6 +437,11 @@ export function weakLanguages(modelId: string | undefined): readonly string[] {
 /** Whether this model's row declares tool support the host's listing can't show. */
 export function declaresToolCalls(modelId: string | undefined): boolean {
 	return harnessProfileFor(modelId, { requested: false }).callsTools === true;
+}
+
+/** Whether the provider documents tool calling for this model (`nativeTools`), so it gets its own tool loop. */
+export function documentsNativeTools(modelId: string | undefined): boolean {
+	return harnessProfileFor(modelId, { requested: false }).nativeTools === true;
 }
 
 /** Whether a planned math turn forces this model's first answer request to call `calculate`. */

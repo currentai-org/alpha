@@ -160,6 +160,37 @@ describe("toModelConfigs", () => {
 		expect(unmeasured.supportsTools).toBe(false);
 	});
 
+	it("a self-host's Mistral model gets its own tool loop from a listing with no providers, under either id", () => {
+		// La Plateforme's id and the Public AI gateway's, each listed as an OpenAI-compatible server lists it.
+		const configs = toModelConfigs(
+			[entry("mistral-large-2610"), entry("mistralai/mistral-large-4"), entry("mistral-small-2603"), entry("mistral-medium-2604"), entry("mistral-large-2512")],
+			opts
+		);
+		expect(configs.map((c) => [c.id, c.supportsTools])).toEqual([
+			["mistral-large-2610", true],
+			["mistralai/mistral-large-4", true],
+			["mistral-small-2603", true],
+			["mistral-medium-2604", true],
+			["mistral-large-2512", true],
+		]);
+	});
+
+	it("a model the operator's file marks tool-capable gets its own tool loop, and one it leaves unmarked does not", async () => {
+		const { applyOperatorModels } = await import("./env/operatorModels");
+		const file = JSON.stringify({
+			providers: [{ name: "own", api_base: "http://llm:8080/v1", api_key_env: "OWN_KEY", lists_models: true }],
+			model_list: [
+				{ model_name: "my-org/tool-model", litellm_params: { model: "my-org/tool-model", provider: "own" }, model_info: { supports_function_calling: true } },
+				{ model_name: "my-org/plain-model", litellm_params: { model: "my-org/plain-model", provider: "own" } },
+			],
+			roles: { default_chat: "my-org/tool-model", picker: [], compare_panel: [] },
+		});
+		applyOperatorModels({ ALPHA_MODELS_FILE: "/models.json", ALPHA_EDITION: "selfhost", OWN_KEY: "none" }, () => file);
+		const [marked, unmarked] = toModelConfigs([entry("my-org/tool-model"), entry("my-org/plain-model")], opts);
+		expect(marked.supportsTools).toBe(true);
+		expect(unmarked.supportsTools).toBe(false);
+	});
+
 	it("carries the baseURL onto an openai endpoint", () => {
 		const [m] = toModelConfigs([entry("x/y")], opts);
 		expect(m.endpoints?.[0]).toMatchObject({ type: "openai", baseURL: "https://api.example/v1" });
