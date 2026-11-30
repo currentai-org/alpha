@@ -180,6 +180,60 @@
 			}
 		},
 		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "What is AI Potluck and who runs it?",
+				"toolName": "search_catalog",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "search_catalog",
+						"arguments": {
+							"query": "AI Potluck"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "What is AI Potluck and who runs it?",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "AI Potluck is the catalog of open source AI this answer searched [1]."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "When does the Lantern Harbour ferry to Quillon Island leave",
+				"toolName": "search_catalog",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "search_catalog",
+						"arguments": {
+							"query": "Lantern Harbour ferry to Quillon Island"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "When does the Lantern Harbour ferry to Quillon Island leave",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The uploaded document gives the Lantern Harbour ferry's time and pier [1]."
+			}
+		},
+		{
 			"match": {},
 			"response": {
 				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."

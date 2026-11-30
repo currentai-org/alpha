@@ -65,8 +65,16 @@ ask() {
 	curl -sN --max-time "${SMOKE_TURN_TIMEOUT:-300}" -c "$jar" -b "$jar" -H "origin: $BASE" \
 		-F "data=$data" "$BASE/conversation/$cid" > "$tmp/turn" || fail "turn request failed (curl exit $?)"
 	after=$(web_logs | grep -c 'relevance gate applied' || true)
+	# Pass or fail, the plan this turn ran under and the retrieval it did, for comparing the two.
+	web_logs | grep '\[generation\] timing\|\[retrieval\] timing\|\[rag\]' | tail -n 4 |
+		jq -cR 'fromjson? // . | if type == "object" then {message, retrieval, totalRetrievalMs, searched, retrieved, kept} | with_entries(select(.value != null)) else . end' >&2 || true
 	[ "$after" -gt "$before" ] || {
 		web_logs | grep '\[rag\]\|\[rerank\]' | tail -n 20 >&2 || true
+		# What the turn itself said (the mock model's text, a refusal, a status), and the web log around it.
+		echo "--- the turn's last events:" >&2
+		grep -o '"type":"[a-zA-Z]*"[^}]*' "$tmp/turn" | tail -n 15 | cut -c1-300 >&2 || true
+		echo "--- web log during the turn:" >&2
+		web_logs | tail -n 60 | jq -cR 'fromjson? // . | if type == "object" then del(.level, .time, .pid, .hostname, .commit, .branch, .instance, .request_id, .url, .status_code) else . end' | cut -c1-600 >&2 || true
 		fail "the turn logged no RAG relevance gate, so retrieval found nothing or the reranker is off"
 	}
 	gate=$(web_logs | grep 'relevance gate applied' | tail -n 1)
