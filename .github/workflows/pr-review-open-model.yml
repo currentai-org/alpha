@@ -57,15 +57,22 @@ jobs:
           LABEL: ${{ github.event.label.name }}
           HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'review-ok') }}
           SENDER: ${{ github.event.sender.login }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -uo pipefail
-          # Only the sender of a review-ok label is looked up. A failed lookup leaves the permission
-          # empty, which the gate reads as no write access.
-          PERMISSION=""
+          # The sender of a review-ok label is looked up, and the author whenever the event's association
+          # isn't OWNER, MEMBER or COLLABORATOR, since a member whose org membership is private arrives as
+          # CONTRIBUTOR. A failed lookup leaves the permission empty, which the gate reads as no write access.
+          PERMISSION="" AUTHOR_PERMISSION=""
           if [ "$ACTION" = labeled ] && [ "$LABEL" = review-ok ]; then
             PERMISSION="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq .permission)" || PERMISSION=""
           fi
-          export PERMISSION
+          case "$ASSOCIATION" in
+            OWNER | MEMBER | COLLABORATOR) ;;
+            *) AUTHOR_PERMISSION="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$AUTHOR/permission" --jq .permission)" || AUTHOR_PERMISSION="" ;;
+          esac
+          echo "author association $ASSOCIATION, author permission ${AUTHOR_PERMISSION:-not looked up}"
+          export PERMISSION AUTHOR_PERMISSION
           verdict="$(.github/pr-reviewer/gate.sh)"
           echo "$verdict"
           if [ "$(sed -n 's/^decision=//p' <<< "$verdict")" != run ]; then

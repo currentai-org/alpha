@@ -9,10 +9,12 @@ trap 'rm -rf "$dir"' EXIT
 
 failures=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; failures=$((failures + 1)); fi; }
-# gate ACTION ASSOCIATION [LABEL] [HAS_LABEL] [PERMISSION] [DRAFT]: run the gate, keep its exit and decision.
+# gate ACTION ASSOCIATION [LABEL] [HAS_LABEL] [PERMISSION] [DRAFT] [AUTHOR_PERMISSION]: run the gate, keep
+# its exit and decision.
 gate() {
 	: > "$dir/out"
 	ACTION=$1 ASSOCIATION=$2 LABEL=${3:-} HAS_LABEL=${4:-false} PERMISSION=${5:-} DRAFT=${6:-false} \
+		AUTHOR_PERMISSION=${7:-} \
 		GITHUB_OUTPUT="$dir/out" "$here/gate.sh" > "$dir/log" 2>&1
 	rc=$?
 	decision=$(sed -n 's/^decision=//p' "$dir/out")
@@ -61,6 +63,24 @@ gate synchronize FIRST_TIME_CONTRIBUTOR "" true "" true
 check "an outsider's synchronize removes the label on a draft too" '[ "$decision" = remove-label ]'
 gate synchronize MEMBER "" true
 check "a member's synchronize keeps the label and runs" '[ "$decision" = run ]'
+
+# An org member with private membership arrives as CONTRIBUTOR; their write access on the repository decides.
+for perm in admin maintain write; do
+	gate opened CONTRIBUTOR "" false "" false "$perm"
+	check "a private member's ($perm) opened pull request runs" '[ "$decision" = run ]'
+done
+gate synchronize CONTRIBUTOR "" false "" false write
+check "a private member's synchronize runs" '[ "$decision" = run ]'
+gate synchronize CONTRIBUTOR "" true "" false write
+check "a private member's synchronize keeps the label" '[ "$decision" = run ]'
+gate opened CONTRIBUTOR "" false "" true write
+check "a private member's draft is skipped" '[ "$decision" = skip-notice ]'
+for perm in triage read none ""; do
+	gate opened CONTRIBUTOR "" false "" false "$perm"
+	check "an author with ${perm:-no looked-up} permission is skipped" '[ "$decision" = skip-notice ]'
+done
+gate synchronize CONTRIBUTOR "" true "" false read
+check "a reader's synchronize removes the label" '[ "$decision" = remove-label ]'
 
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; cat "$dir/log"; exit 1; }
 echo "all cases pass"
