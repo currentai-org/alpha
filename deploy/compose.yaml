@@ -205,6 +205,32 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `rag` profile: an embedder for document RAG, so retrieval runs on this machine and no text
+  # goes to Hugging Face. Hugging Face's Text Embeddings Inference (Apache-2.0) on CPU serves
+  # sentence-transformers' paraphrase-multilingual-MiniLM-L12-v2 (Apache-2.0, 50+ languages), pinned by
+  # revision and downloaded into the `embeddings` volume on the first start. Web uses it once .env also sets
+  # RAG_ENABLED=true, RAG_EMBEDDING_MODEL to the same model and RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080,
+  # which setup.sh writes with the profile. The default image is amd64; setup.sh sets EMBEDDER_IMAGE to the
+  # arm64 build on an arm64 machine.
+  embedder:
+    profiles: [rag]
+    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
+    command:
+      - --model-id
+      - ${EMBEDDER_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      - --revision
+      - ${EMBEDDER_REVISION:-e8f8c211226b894fcb81acc59f3b34ba3efd5f42}
+      - --port
+      - "8080"
+    volumes: ["embeddings:/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with the `dictation` profile: dictation on this machine, Whisper base through faster-whisper behind
   # whisper-asr-webservice (MIT), an OpenAI-compatible /v1/audio/transcriptions on CPU, amd64 and arm64.
   # It needs no Hugging Face token: the model downloads anonymously into the `transcribe` volume on the
@@ -241,6 +267,7 @@ services:
       rerank: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
       speech: { condition: service_healthy, required: false }
+      embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
@@ -288,6 +315,18 @@ services:
       # scanner (CSAM_SCAN_PROVIDER, CSAM_SCAN_BASE_URL and CSAM_SCAN_TOKEN). features.json, "uploads".
       MULTIMODAL_ENABLED: ${MULTIMODAL_ENABLED:-}
       CSAM_SCAN: ${CSAM_SCAN:-}
+      # Document RAG (the `rag` profile): an editor's uploaded documents ground answers. setup.sh writes the
+      # first four with the profile. The reranker scores RAG's top five passages too, and past
+      # RAG_RERANK_TIMEOUT_MS RAG answers on the embedder's similarity alone; 6000 covers 2 cores, and the
+      # two score floors are tuned for the bundled reranker in French, Spanish and German, as in
+      # ../selfhost/compose.yaml.
+      RAG_ENABLED: ${RAG_ENABLED:-}
+      RAG_ADMIN_ENABLED: ${RAG_ADMIN_ENABLED:-}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-}
+      RAG_EMBEDDING_ENDPOINT_URL: ${RAG_EMBEDDING_ENDPOINT_URL:-}
+      RAG_RERANK_TIMEOUT_MS: ${RAG_RERANK_TIMEOUT_MS:-6000}
+      RAG_RERANK_MIN_SCORE: ${RAG_RERANK_MIN_SCORE:-0.005}
+      RAG_RERANK_RELATIVE_RATIO: ${RAG_RERANK_RELATIVE_RATIO:-0.05}
       CSAM_SCAN_PROVIDER: ${CSAM_SCAN_PROVIDER:-}
       CSAM_SCAN_BASE_URL: ${CSAM_SCAN_BASE_URL:-}
       CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
@@ -359,3 +398,4 @@ volumes:
   models:
   speech:
   transcribe:
+  embeddings:

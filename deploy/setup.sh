@@ -173,6 +173,7 @@ for f in "${features[@]}"; do
 		elif [ "${KEYS[$i]}" != - ] && ! has "$keys" "${KEYS[$i]%%,*}"; then r="it needs ${ACCT[$i]}"
 		elif [ "$pay" = no ] && [ "${MONEY[$i]}" != none ]; then r="it costs money"
 		elif [ "${P[$i]}" = local-only ] && [ "$leave" != nothing ]; then r="only when nothing may leave"
+		elif [ "${SETUP[$i]}" = "setup.sh, if chosen" ]; then r="off unless you choose it: ALPHA_PICK=$f=${P[$i]}, or c at the prompt"
 		elif [ "${SETUP[$i]}" != setup.sh ]; then r="by hand: ${SETUP[$i]}"
 		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$left" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
 			r="it doesn't fit: it needs $(gb "${RAM[$i]}") and ${CPU[$i]} CPUs, and $(gb "$((left < 0 ? 0 : left))") and $cpus CPUs are left beside $spent"
@@ -228,7 +229,7 @@ if [ "$tty" = 1 ]; then
 		[Cc]*)
 			for j in "${!features[@]}"; do
 				opts=()
-				for i in "${!F[@]}"; do [ "${F[$i]}" = "${features[$j]}" ] && [ "${SETUP[$i]}" = setup.sh ] && opts+=("$i"); done
+				for i in "${!F[@]}"; do [ "${F[$i]}" = "${features[$j]}" ] && case "${SETUP[$i]}" in setup.sh | "setup.sh, if chosen") opts+=("$i") ;; esac; done
 				[ "${REQ[${opts[0]:-0}]}" = 1 ] || opts+=("")
 				[ "${#opts[@]}" -gt 1 ] || continue
 				say "${N[${opts[0]}]}:"
@@ -321,6 +322,19 @@ case "$(choice rerank)" in
 		;;
 esac
 if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety); add "GUARD_SHADOW_URL=http://shieldstral:8080"; fi
+if [ "$(choice rag)" = local ]; then
+	# Document RAG on this machine: the embedder, and an editor's uploaded documents ground answers.
+	profiles+=(rag)
+	add "RAG_ENABLED=true" "RAG_ADMIN_ENABLED=true" \
+		"RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2" \
+		"RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080"
+	# The embedder's default image is amd64 only; an arm64 machine (an Apple Silicon Mac) gets its arm64 build.
+	arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m)
+	case "$arch" in aarch64 | arm64)
+		add "EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9@sha256:798cd7615e060a72ccbdf19aa0ada52289c6a0147490195bafaece6ce04d70f1"
+		;;
+	esac
+fi
 case "$(choice uploads)" in
 	hma)
 		csam_url=${ALPHA_CSAM_SCAN_URL:-} csam_token=${ALPHA_CSAM_SCAN_TOKEN:-}
