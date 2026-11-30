@@ -66,6 +66,11 @@ function problems() {
 			if (!m.features.some((g) => g.id === f && g.placements.some((x) => x.id === c)))
 				out.push(`${where}: pick "${pick}" names no feature placement`);
 		}
+		// The smallest measured box the preset fits, so its size is a number some job measured.
+		if (!Number.isInteger(p.box) || !m.boxes[p.box]) out.push(`${where}: box is the index of one of the boxes`);
+		// The host that runs it as proof; the name is the preset's own, so a row can't borrow another's.
+		if (p.runs_at !== undefined && p.runs_at !== `${p.id}.selfhost.aipotluck.org`)
+			out.push(`${where}: runs_at is ${p.id}.selfhost.aipotluck.org or absent`);
 		if (/[\t\n]/.test(JSON.stringify(p))) out.push(`${where} holds a tab or newline`);
 	}
 	if (!m.presets?.length) out.push("presets is empty");
@@ -119,8 +124,14 @@ function renderTsv() {
 }
 
 function renderPresets() {
-	const rows = ["| Preset | What may leave | Accounts | Pays | What it sets up |", "| --- | --- | --- | --- | --- |"];
-	for (const p of m.presets) rows.push(`| \`${p.id}\` | ${p.may_leave} | ${p.accounts} | ${p.pay} | ${p.sets_up} |`);
+	const rows = [
+		"| Preset | Fits | What may leave | Accounts | Pays | What it sets up | Running at |",
+		"| --- | --- | --- | --- | --- | --- | --- |",
+	];
+	for (const p of m.presets) {
+		const host = p.runs_at ? `[${p.runs_at}](https://${p.runs_at})` : "not yet";
+		rows.push(`| \`${p.id}\` | ${m.boxes[p.box].fits} | ${p.may_leave} | ${p.accounts} | ${p.pay} | ${p.sets_up} | ${host} |`);
+	}
 	return rows.join("\n");
 }
 
