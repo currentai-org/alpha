@@ -159,7 +159,11 @@ export async function startFakeModel(): Promise<FakeModelServer> {
 		res.writeHead(200, { "content-type": "text/event-stream" }).end(streamBody(record.model, round, index));
 	};
 	const server: Server = createServer((req, res) => {
-		void handle(req, res);
+		handle(req, res).catch((error: unknown) => {
+			// A broken script fails its test with a 500 instead of hanging it until timeout.
+			if (!res.headersSent) res.writeHead(500);
+			res.end(String(error));
+		});
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const { port } = server.address() as AddressInfo;
