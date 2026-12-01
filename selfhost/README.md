@@ -321,7 +321,7 @@ without sources, so keep `RERANK_DOC_CHARS` at 600 or below for those languages.
 
 Without `FIRECRAWL_API_KEY`, search reaches only Wikipedia, Wikinews, OpenAlex, arXiv and Hugging Face,
 so a question about a recent event or an ordinary website has little to cite. `--profile searxng` runs
-SearXNG (AGPL-3.0), a metasearch engine that asks Brave, DuckDuckGo, Google, Startpage and others from
+SearXNG (AGPL-3.0), a metasearch engine that asks Brave, Bing, DuckDuckGo, Google and Yahoo from
 your machine, so they see your machine's address and never the person's. Alpha reads its JSON API. Turn
 it on with one line in `.env`:
 
