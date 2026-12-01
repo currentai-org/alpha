@@ -37,7 +37,7 @@ Needs `tofu` 1.13, AWS CLI v2, `jq`, `curl`, `python3`, and `doppler` if the key
 for the account and an S3 bucket for state.
 
     export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
-    deploy/aws/stack.sh apply                   # 25 resources; RDS takes about 8 minutes
+    deploy/aws/stack.sh apply                   # shows the plan, asks yes; 25 resources; RDS takes about 8 minutes
     DOPPLER_PROJECT=<p> DOPPLER_CONFIG=<c> deploy/aws/stack.sh env   # or ENV_FILE=<file>
     deploy/aws/stack.sh release                 # pulls the image, waits for /healthcheck
     deploy/aws/stack.sh smoke                   # one guest chat turn through your model
