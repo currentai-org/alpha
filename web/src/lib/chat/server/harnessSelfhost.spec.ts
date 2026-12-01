@@ -22,7 +22,7 @@ const HOSTED: Record<string, { hash: string; prompt: "persona" | "minimal" }> = 
 	"swiss-ai/apertus-v1.5-70b-thinking": { hash: "20c18b4b13e91c01", prompt: "persona" },
 	"swiss-ai/apertus-v1.5-8b": { hash: "29b470945b6cbee1", prompt: "persona" },
 	"swiss-ai/apertus-8b-instruct": { hash: "99f48608102c3c1c", prompt: "persona" },
-	"aisingapore/qwen-sea-lion-v4-32b-it": { hash: "e40e2cc60fd55c1a", prompt: "persona" },
+	"aisingapore/qwen-sea-lion-v4-32b-it": { hash: "e40e2cc60fd55c1a", prompt: "minimal" },
 	"aisingapore/gemma-sea-lion-v4-27b-it": { hash: "8862fcbf14e709c8", prompt: "persona" },
 	"aisingapore/nemotron-sea-lion-v4.8-120b-a12b": { hash: "7205c1c253f700c4", prompt: "persona" },
 	"bsc-lt/alia-40b-instruct": { hash: "8dc8f17c05c1dec3", prompt: "minimal" },

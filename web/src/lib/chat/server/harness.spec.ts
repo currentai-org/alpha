@@ -96,16 +96,20 @@ describe("the rows reproduce the turn each model had before its tricks moved int
 			"swiss-ai/apertus-v1.5-70b-thinking",
 			"swiss-ai/apertus-v1.5-8b",
 			"swiss-ai/apertus-8b-instruct",
-			"aisingapore/qwen-sea-lion-v4-32b-it",
 			"aisingapore/gemma-sea-lion-v4-27b-it",
-			"aisingapore/nemotron-sea-lion-v4.8-120b-a12b",
-			"speakleash/bielik-11b-v3.0-instruct",
 		])
 			expect([id, [...tricksFor(id)].sort()]).toEqual([id, [...ALL_TRICKS].sort()]);
 	});
-	it("ALIA keeps every trick but the persona, which with grounded decoding made it recite its fenced turn", () => {
+	it("SEA-LION v4.8 and Bielik, which call tools on 5 of 5 probes, keep every trick but pre-turn retrieval", () => {
+		for (const id of ["aisingapore/nemotron-sea-lion-v4.8-120b-a12b", "speakleash/bielik-11b-v3.0-instruct"])
+			expect([id, [...tricksFor(id)].sort()]).toEqual([
+				id,
+				ALL_TRICKS.filter((t) => t !== "preTurnRetrieval").sort(),
+			]);
+	});
+	it("ALIA keeps every trick but the persona, which with grounded decoding made it recite its fenced turn, and pre-turn retrieval, since it calls tools", () => {
 		expect([...tricksFor("bsc-lt/alia-40b-instruct")].sort()).toEqual(
-			ALL_TRICKS.filter((t) => t !== "fewShotPersona").sort()
+			ALL_TRICKS.filter((t) => t !== "fewShotPersona" && t !== "preTurnRetrieval").sort()
 		);
 	});
 });
