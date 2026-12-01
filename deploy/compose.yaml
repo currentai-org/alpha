@@ -50,6 +50,9 @@ services:
       AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
       S3_BUCKET: alpha-files
     volumes: [files:/data]
+    # The backup profile stops what carries this label while it copies the volumes (`backup` below); without
+    # that profile nothing reads it.
+    labels: [docker-volume-backup.stop-during-backup=alpha]
     restart: unless-stopped
 
   # Only with the `local` profile, which setup.sh turns on when nothing may leave this machine: a chat model
@@ -259,9 +262,10 @@ services:
   # services as ../selfhost/compose.yaml's agent profile, and ../selfhost/README.md, "Agent mode", says what the
   # sandbox does and does not isolate: read it before anyone else uses the stack. Tasks are not screened.
   #
-  # sockguard (MIT) is the only service that mounts the Docker socket. It refuses a host bind mount, a privileged
-  # container, host namespaces, added capabilities and devices; the policy is ../selfhost/sockguard.yaml, which the
-  # self-host CI's socket-proxy job tests. DOCKER_SOCK_GID is the socket's numeric group, which setup.sh writes.
+  # sockguard (MIT) is the only image that mounts the Docker socket (here, and as the backup profile's
+  # backup-socket). It refuses a host bind mount, a privileged container, host namespaces, added capabilities and
+  # devices; the policy is ../selfhost/sockguard.yaml, which the self-host CI's socket-proxy job tests.
+  # DOCKER_SOCK_GID is the socket's numeric group, which setup.sh writes.
   sockguard:
     profiles: [agent]
     image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
@@ -528,6 +532,7 @@ services:
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
     # config/ holds the models file setup.sh writes when your own server's models call tools.
     volumes: &web-volumes ["agent-token:/agent-token:ro", "./config:/config:ro"]
+    labels: &backup-stop [docker-volume-backup.stop-during-backup=alpha]
     restart: unless-stopped
 
   # Web's image and settings, running its background jobs from a queue in the database (schema pgboss):
@@ -544,6 +549,7 @@ services:
     stop_grace_period: 30s
     environment: *web-environment
     volumes: *web-volumes
+    labels: *backup-stop
     # Healthy while its heartbeat file is under 150 s old: written at start and after every job, and the
     # probes run every minute. The image's own check asks web's port, which the worker lacks.
     healthcheck:
@@ -554,7 +560,108 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # Only with the `backup` profile (README.md, "Scheduled backups"): an encrypted copy of the database and
+  # people's files every day, kept BACKUP_RETENTION_DAYS days in BACKUP_LOCAL_DIR and, with BACKUP_S3_BUCKET
+  # set, in an S3-compatible bucket as well. docker-volume-backup (MPL-2.0, offen/docker-volume-backup) does
+  # the schedule, the archive, the encryption (OpenPGP with BACKUP_PASSPHRASE), the upload and the pruning.
+  # Before each archive it runs backup-db's pg_dump, then stops what carries the stop label above (files, web,
+  # worker) for the seconds the copy takes and starts them again. It reaches Docker only through
+  # backup-socket. It refuses to start without BACKUP_PASSPHRASE, so no backup is ever written in the clear.
+  backup:
+    profiles: [backup]
+    # offen/docker-volume-backup:v2.50.1, the multi-arch index, pinned by digest.
+    image: ${BACKUP_IMAGE:-docker.io/offen/docker-volume-backup@sha256:06fccb4c6ff79c4d5e4a839ace17c174da82a9327f43594f8a2c6a15f43bc660}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$$GPG_PASSPHRASE" ] || { echo "backup: set BACKUP_PASSPHRASE in .env (openssl rand -hex 32); no backup is written unencrypted" >&2; exit 1; }; exec /usr/bin/backup -foreground'
+    depends_on:
+      backup-socket: { condition: service_healthy }
+      backup-db: { condition: service_started }
+    environment:
+      DOCKER_HOST: tcp://backup-socket:2375
+      # Cron, in UTC: daily at 04:00 by default, after the worker's 03:00 cleanup.
+      BACKUP_CRON_EXPRESSION: ${BACKUP_SCHEDULE:-0 4 * * *}
+      BACKUP_FILENAME: alpha-backup-%Y-%m-%dT%H-%M-%S.{{ .Extension }}
+      BACKUP_PRUNING_PREFIX: alpha-backup-
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      GPG_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+      # Only this stack's containers: the stop label's value and the dump's exec label are both `alpha`.
+      BACKUP_STOP_DURING_BACKUP_LABEL: alpha
+      EXEC_LABEL: alpha
+      EXEC_FORWARD_OUTPUT: "true"
+      # Unset, no bucket is used. Each value carries its default here, since the tool reads an empty one as set.
+      AWS_S3_BUCKET_NAME: ${BACKUP_S3_BUCKET:-}
+      AWS_S3_PATH: ${BACKUP_S3_PATH:-}
+      AWS_ENDPOINT: ${BACKUP_S3_ENDPOINT:-s3.amazonaws.com}
+      AWS_ENDPOINT_PROTO: ${BACKUP_S3_PROTO:-https}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY:-}
+    volumes:
+      - backup-dump:/backup/db:ro
+      - files:/backup/files:ro
+      - ${BACKUP_LOCAL_DIR:-./scheduled-backups}:/archive
+    restart: unless-stopped
+
+  # pg_dump of the database the app uses (DATABASE_URL, the bundled one by default) into the backup-dump
+  # volume, run by `backup` just before each archive. The same image as db, so the same pg_dump version; for a
+  # Postgres of your own, POSTGRES_IMAGE names an image at least as new as that server.
+  backup-db:
+    profiles: [backup]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    init: true
+    entrypoint: ["/bin/sh", "-c", "chown postgres /dump && exec sleep infinity"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}
+    configs:
+      - source: backup_dump
+        target: /usr/local/bin/alpha-dump
+        mode: 0555
+    volumes: [backup-dump:/dump]
+    labels:
+      docker-volume-backup.exec-label: alpha
+      docker-volume-backup.archive-pre: /usr/local/bin/alpha-dump
+      docker-volume-backup.archive-pre.user: postgres
+    restart: unless-stopped
+
+  # The backup's only way to Docker: sockguard, as the agent profile runs it, allowing the calls
+  # docker-volume-backup makes and nothing else (backup-sockguard.yaml). It refuses every container create, so
+  # nothing that reaches it can start a container with the host's disk or privileges.
+  backup-socket:
+    profiles: [backup]
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
+    command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    group_add: ["${DOCKER_SOCK_GID:-999}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./backup-sockguard.yaml:/etc/sockguard/sockguard.yaml:ro
+    environment:
+      SOCKGUARD_LISTEN_ADDRESS: ":2375"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    healthcheck:
+      test: ["CMD", "/sockguard", "verify"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
 configs:
+  # backup-db's dump, the one ../selfhost/backup.sh takes: without the worker's job queue (schema pgboss),
+  # which the worker rebuilds at start. A dump pg_dump did not finish fails the run, and its archive with it,
+  # rather than carry a short dump or the previous one.
+  backup_dump:
+    content: |
+      #!/bin/sh
+      set -eu -o pipefail
+      rm -f /dump/db.sql.gz /dump/db.sql.gz.part
+      pg_dump --dbname="$$DATABASE_URL" --clean --if-exists --exclude-schema=pgboss | gzip > /dump/db.sql.gz.part
+      gzip -dc /dump/db.sql.gz.part | tail -n 5 | grep -qx -- '-- PostgreSQL database dump complete'
+      mv /dump/db.sql.gz.part /dump/db.sql.gz
+      echo "backup-db: dumped $$(wc -c < /dump/db.sql.gz) bytes"
   # SearXNG's defaults, plus the json format the app reads, with the bot limiter and image proxy off.
   searxng_settings:
     content: |
@@ -579,3 +686,4 @@ volumes:
   agent-secrets:
   agent-token:
   agent-data:
+  backup-dump:

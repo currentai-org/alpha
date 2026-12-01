@@ -1,0 +1,21 @@
+# CI only (selfhost.yml's backup-scheduled job): an S3-compatible bucket for deploy/compose.yaml's backup
+# profile to upload to, so the job proves a restore from the bucket's copy with no account and no secret. It is
+# the SeaweedFS the stack already runs for people's files, as a second container with its own bucket and a key
+# made for the run (BACKUP_S3_ACCESS_KEY, BACKUP_S3_SECRET_KEY), published on loopback for the aws CLI.
+# Added through COMPOSE_FILE, so the rest of deploy/compose.yaml is what runs.
+services:
+  backup-s3:
+    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+    command: mini
+    environment:
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY:?the backup-scheduled job sets BACKUP_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY:?the backup-scheduled job sets BACKUP_S3_SECRET_KEY}
+      S3_BUCKET: alpha-backups
+    ports: ["127.0.0.1:18333:8333"]
+    volumes: [backup-s3:/data]
+  backup:
+    depends_on:
+      backup-s3: { condition: service_started }
+
+volumes:
+  backup-s3:

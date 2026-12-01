@@ -235,6 +235,79 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<UTC time>
 `backup-deploy` job runs these commands on every pull request, and two conversations, an uploaded document
 and the per-address hashes must come back unchanged.
 
+### Scheduled backups
+
+The `backup` profile takes the same backup every day without you: a `pg_dump` of the database and a copy of
+the `files` volume, in one archive encrypted with a passphrase, kept for a number of days on this machine
+and, if you give it a bucket, in S3-compatible storage too. It is off unless you turn it on. Add `backup` to
+`COMPOSE_PROFILES` in `.env` (after a comma, beside any profiles already there) and set two values:
+
+```sh
+COMPOSE_PROFILES=backup
+BACKUP_PASSPHRASE=<openssl rand -hex 32>
+DOCKER_SOCK_GID=<stat -c %g /var/run/docker.sock>
+```
+
+and run `docker compose up -d`. The other settings, with their defaults:
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `BACKUP_SCHEDULE` | `0 4 * * *` | when, as cron in UTC (after the worker's 03:00 cleanup) |
+| `BACKUP_RETENTION_DAYS` | `14` | archives older than this are deleted, here and in the bucket |
+| `BACKUP_LOCAL_DIR` | `./scheduled-backups` | the directory on this machine that holds the archives |
+| `BACKUP_S3_BUCKET` | unset | a bucket to upload each archive to as well; unset, none is used |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_PROTO` | `s3.amazonaws.com`, `https` | the bucket's S3 endpoint, for R2, B2, MinIO or another |
+| `BACKUP_S3_PATH` | unset | a prefix inside the bucket |
+| `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | unset | a key that may list, write and delete in that bucket |
+
+Each archive is `alpha-backup-<UTC time>.tar.gz.gpg`. To take one now rather than wait:
+`docker compose exec backup backup`. `docker compose logs backup` shows each run.
+
+**Keep `BACKUP_PASSPHRASE` apart from the backups**, in a password manager or on paper, together with a copy
+of `.env`. Without it no archive can be opened, and anyone who holds both the passphrase and an archive holds
+everyone's conversations and files. The backup service refuses to start without a passphrase, so nothing is
+ever written unencrypted. A copy only on this machine protects against a bad upgrade or a deleted
+conversation, not against losing the machine: for that, set a bucket. A key that can delete in the bucket can
+also be used to delete your backups, so if that worries you, turn on the bucket's own versioning or object
+lock as well.
+
+How it runs: [docker-volume-backup](https://github.com/offen/docker-volume-backup) (MPL-2.0) keeps the
+schedule, encrypts each archive (OpenPGP, with the passphrase), uploads it and deletes old ones. Before each
+archive it runs `pg_dump` in the `backup-db` container, the dump `../selfhost/backup.sh` takes, then stops
+`files`, `web` and `worker` for the seconds the volume copy takes (the containers carrying the
+`docker-volume-backup.stop-during-backup=alpha` label) and starts them again. It reaches Docker only through
+`backup-socket`, a sockguard proxy whose policy ([`backup-sockguard.yaml`](backup-sockguard.yaml)) allows
+listing, stopping and starting containers and running the dump, and refuses creating any container. The
+scheduled backup does not cover the agent profile's volumes; `../selfhost/backup.sh` does.
+
+To restore, from this directory, with `gpg` installed:
+
+```sh
+# 1. The archive: from scheduled-backups/, or downloaded from the bucket with any S3 client.
+./backup-unpack.sh scheduled-backups/alpha-backup-<UTC time>.tar.gz.gpg
+#    It reads BACKUP_PASSPHRASE from the environment or .env, or gpg asks, and writes
+#    backups/restore-alpha-backup-<UTC time>/ with db.sql.gz and files.tar.gz.
+# 2. A fresh stack, under the same .env the backup was taken with.
+docker compose down -v      # deletes the db and files volumes
+docker compose up -d --wait
+# 3. Load it.
+ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/restore-alpha-backup-<UTC time>
+```
+
+The self-host CI's `backup-scheduled` job does this on every pull request: it takes a backup through the
+profile, uploads it to an S3 stand-in, checks that the archive is encrypted and that one past the retention
+is deleted, destroys the stack, restores from the copy downloaded from the bucket, and reads back the same
+conversations, document and per-address hashes as `backup-deploy`.
+
+Why this tool, among the maintained open-source ones:
+
+| Tool | Licence | Database | Volumes | Encrypts | Retention | S3 and local | Fit |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| offen/docker-volume-backup | MPL-2.0 | runs our `pg_dump` before each archive | yes, stops writers while it copies | OpenPGP or age | days | both at once | one container with a schedule: chosen |
+| restic | BSD-2-Clause | `pg_dump` piped in | yes | always (its repository format) | `forget --prune` policies | both | strongest format and deduplication, but no schedule or container stop of its own: a cron wrapper we would write and keep |
+| pgBackRest | MIT | physical backups and WAL | no | yes | yes | both | Postgres only, needs WAL archiving set up in the `db` container; leaves people's files out |
+| postgres-backup-s3 style images | MIT | `pg_dump` | no | GPG | days | S3 only (the best known is archived) | leaves people's files out and has no local target |
+
 ## Upgrade
 
 The app applies database migrations when it starts, and only forward: starting an older image does not
