@@ -163,7 +163,11 @@ test(
 			email,
 			'LIVE_SIGNIN_EMAIL is unset on production: this test must sign in as its standing account, not sign up a new one each run'
 		).not.toBe('');
-		const databaseUrl = process.env.SCENARIO_DATABASE_URL!;
+		const databaseUrl = process.env.SCENARIO_DATABASE_URL ?? '';
+		expect(
+			databaseUrl,
+			'SCENARIO_DATABASE_URL is unset: this test reads the sign-in code from the database the target host uses'
+		).not.toBe('');
 
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
