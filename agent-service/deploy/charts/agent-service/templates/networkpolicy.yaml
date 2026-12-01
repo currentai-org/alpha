@@ -1,0 +1,140 @@
+{{- if .Values.networkPolicy.enabled -}}
+# Baseline: deny all egress in this namespace; rules below reopen only what each plane needs.
+# NOTE: On EKS Auto Mode, verify kube-system/amazon-vpc-cni has enable-network-policy-controller="true"
+# or Kubernetes NetworkPolicies are silently ignored.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-default-deny-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+---
+# Plane B (agent-app) egress: DNS, private gateway (:8732), peered E2B VPC (:3000/:3002),
+# and public HTTPS (:443, excluding RFC1918/link-local so internal RDS/Redis/IMDS remain unreachable).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agent-service.appName" . }}-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ include "agent-service.appName" . }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        {{- range .Values.networkPolicy.dnsCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - podSelector:
+            matchLabels:
+              app: {{ include "agent-service.gatewayName" . }}
+      ports:
+        - { protocol: TCP, port: {{ .Values.gateway.privatePort }} }
+    {{- if .Values.networkPolicy.e2bCidr }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.e2bCidr }}
+      ports:
+        - { protocol: TCP, port: 3000 }
+        - { protocol: TCP, port: 3002 }
+    {{- end }}
+    {{- if .Values.networkPolicy.appHttpsEgress }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+      ports:
+        - { protocol: TCP, port: 443 }
+    {{- end }}
+---
+# Plane A (agent-gateway) egress: DNS + public HTTPS (:443) to upstream LLM providers and Axiom.
+# Blocks RFC1918/link-local so the credential-holding pod cannot pivot into internal VPC services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agent-service.gatewayName" . }}-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ include "agent-service.gatewayName" . }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        {{- range .Values.networkPolicy.dnsCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+# Plane A (agent-gateway) ingress:
+#   :8732 (private grants) -> strictly agent-app pods ONLY.
+#   :8733 (public nonces)  -> ALB ENIs (albIngressCidrs) so E2B sandboxes can call models over HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "agent-service.gatewayName" . }}-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ include "agent-service.gatewayName" . }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ include "agent-service.appName" . }}
+      ports:
+        - { protocol: TCP, port: {{ .Values.gateway.privatePort }} }
+    {{- if .Values.networkPolicy.albIngressCidrs }}
+    - from:
+        {{- range .Values.networkPolicy.albIngressCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - { protocol: TCP, port: {{ .Values.gateway.publicPort }} }
+    {{- end }}
+{{- end }}

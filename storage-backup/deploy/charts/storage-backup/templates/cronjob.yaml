@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "storage-backup.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  timeZone: {{ .Values.timeZone | default "Etc/UTC" | quote }}
+  concurrencyPolicy: {{ .Values.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ .Values.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ .Values.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.failedJobsHistoryLimit }}
+  suspend: {{ .Values.suspend }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "storage-backup.labels" . | nindent 8 }}
+        app: {{ .Release.Name }}
+    spec:
+      activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+      backoffLimit: {{ .Values.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "storage-backup.labels" . | nindent 12 }}
+            app: {{ .Release.Name }}
+        spec:
+          serviceAccountName: {{ include "storage-backup.serviceAccountName" . }}
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: storage-backup
+              image: "{{ .Values.image.repository }}:{{ required "image.tag must be set" .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.externalSecret.secretName }}
+              env:
+                - name: BACKUP_ENV_LABEL
+                  value: {{ .Values.backup.envLabel | quote }}
+                - name: BACKUP_S3_BUCKET
+                  value: {{ required "backup.s3Bucket must be set" .Values.backup.s3Bucket | quote }}
+                - name: BACKUP_S3_REGION
+                  value: {{ required "backup.s3Region must be set" .Values.backup.s3Region | quote }}
+                - name: BACKUP_S3_ENDPOINT
+                  value: {{ required "backup.s3Endpoint must be set" .Values.backup.s3Endpoint | quote }}
+                {{- if .Values.backup.s3Checksum }}
+                - name: BACKUP_S3_CHECKSUM
+                  value: {{ .Values.backup.s3Checksum | quote }}
+                {{- end }}
+                {{- if .Values.backup.minFiles }}
+                - name: BACKUP_MIN_FILES
+                  value: {{ .Values.backup.minFiles | quote }}
+                {{- end }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}

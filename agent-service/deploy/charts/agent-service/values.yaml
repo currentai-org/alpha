@@ -1,0 +1,172 @@
+# Generic defaults for agent-service (two-plane E2B architecture).
+# Keep organization-specific hostnames, E2B endpoints, VPC CIDRs, and secret paths in a private values overlay.
+
+image:
+  repository: ghcr.io/currentai-org/alpha-workspace
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Syncs from a SINGLE Doppler-backed AWS Secrets Manager secret into two isolated Kubernetes Secrets
+# using explicit key allowlists so agent-app never receives LLM provider tokens and agent-gateway never
+# receives E2B_API_KEY or MODEL_UPSTREAM_TOKEN.
+externalSecret:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secretsmanager
+    kind: ClusterSecretStore
+  # Override per environment (e.g. stg/agent-service, prd/agent-service)
+  remoteKey: ""
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  appKeys:
+    - PROXY_ADMIN_KEY
+    - WEBUI_SECRET_KEY
+    - E2B_API_KEY
+    - E2B_TEMPLATE
+    - E2B_SLOT_CAPACITY
+    - ACP_PERMISSION_POLICY
+    - AGENT_TRUST_ACCRUAL_SECS
+    - AGENT_TRUST_MIN_TASKS
+    - AGENT_METRICS_TOKEN
+    - AGENT_VERIFIER_MODEL
+    - AXIOM_TOKEN
+    - SAFETY_SCREEN_URL
+    - SAFETY_SCREEN_TOKEN
+    - COOP_ITEM_TYPE_ID
+    - COOP_DETECTION_ITEM_TYPE_ID
+    - COOP_SYSTEM_REPORTER_ID
+    - COOP_USER_TYPE_ID
+  gatewayKeys:
+    - PROXY_ADMIN_KEY
+    - WEBUI_SECRET_KEY
+    - MODEL_UPSTREAM_BASE
+    - PROVIDER_MISTRAL_BASE
+    - PROVIDER_MISTRAL_TOKEN
+    - PROVIDER_CSCS_BASE
+    - PROVIDER_CSCS_TOKEN
+    - PROVIDER_LITELLM_BASE
+    - PROVIDER_LITELLM_MODEL
+    - PROVIDER_LITELLM_NO_CACHE
+    - PROVIDER_LITELLM_TOKEN
+    - MODEL_VERIFIER_BASE
+    - MODEL_VERIFIER_MODEL
+    - MODEL_VERIFIER_TOKEN
+    - MODEL_VERIFIER_BILL_TO
+    - AGENT_MODERATION_MODEL
+    - AGENT_VERIFIER_MODEL
+    - AGENT_SMOKE_TOKEN
+    - AXIOM_TOKEN
+    - AXIOM_QUERY_TOKEN
+    - SAFETY_SCREEN_URL
+    - SAFETY_SCREEN_TOKEN
+    - COOP_ITEM_TYPE_ID
+    - COOP_DETECTION_ITEM_TYPE_ID
+    - COOP_SYSTEM_REPORTER_ID
+    - COOP_USER_TYPE_ID
+    - BAKEOFF_API_KEY
+
+app:
+  # Must stay 1 (enforced by values.schema.json): SQLite task store and in-memory concurrency cap are per-pod.
+  replicas: 1
+  port: 8731
+  pvcSize: 20Gi
+  storageClassName: ""
+  terminationGracePeriodSeconds: 120
+  secretName: agent-app
+  # Public HTTPS URL of agent-gateway:8733 handed to E2B sandboxes for nonce-authenticated model calls.
+  gatewayPublicUrl: ""
+  # Peered E2B host endpoints (from Terraform outputs e2b_api_url and e2b_sandbox_url).
+  e2bApiUrl: ""
+  e2bSandboxUrl: ""
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  env:
+    AGENT_SANDBOX_BACKEND: "e2b"
+    AGENT_MODEL: "mistral-large-2610"
+    AGENT_MODEL_PROVIDER: "huggingface"
+    AGENT_COMPUTE_PROVIDER: "Mistral"
+    AGENT_TOOLSETS: "coding"
+    HERMES_ACP_TOOLSETS: "file,terminal,todo,code_execution"
+    AGENT_BEST_OF: "3"
+    AGENT_AUTODERIVE_VERIFY: "1"
+    AGENT_DB_PATH: "/data/tasks.db"
+    AGENT_SCRATCH_ROOT: "/data"
+    AGENT_ARTIFACT_MAX_FILES: "20"
+    AGENT_ARTIFACT_MAX_BYTES: "65536"
+    AGENT_ARTIFACT_TOTAL_BYTES: "262144"
+    AGENT_SESSION_IDLE_SECS: "14400"
+    AGENT_SESSION_SWEEP_SECS: "900"
+    AGENT_SESSION_SCRATCH_MAX_BYTES: "536870912"
+    AGENT_MODERATION_DISABLED: "0"
+    AGENT_MODERATION_ATTEMPTS: "3"
+    AGENT_SCRATCH_MAX_BYTES: "134217728"
+    AGENT_CHECK_CMD_DISABLED: "1"
+    AGENT_MAX_TOKENS: "150000"
+    AGENT_CALLER_DAILY_TOKENS: "0"
+    AGENT_CALLER_DAILY_TASKS: "10000"
+    AGENT_SUBJECT_DAILY_TASKS: "25"
+    AGENT_SUBJECT_MAX_CONCURRENCY: "2"
+    AGENT_OPERATOR_SUBS: "agent-service-smoke"
+    AGENT_MAX_CONCURRENCY: "32"
+    AXIOM_DATASET: "agent-service"
+    AGENT_WALL_CLOCK_SECS: "300"
+    AGENT_CONFIRM_TIMEOUT_SECS: "180"
+    AGENT_JUDGE_EXCERPT_BYTES: "4000"
+    AGENT_VALUE_CONSISTENCY_CHECK: "0"
+    AGENT_ACP: "1"
+    AGENT_STREAM_TOKENS: "1"
+    AGENT_STREAM_MAX_FRAMES: "400"
+    AGENT_EARLY_EXIT: "1"
+    AGENT_REPAIR_TURNS: "2"
+    AGENT_WATCHDOG_SECS: "20"
+    # Pod-level egress is enforced by Kubernetes NetworkPolicy rather than in-container nftables.
+    AGENT_EGRESS: "off"
+    AGENT_DNS: "off"
+
+gateway:
+  # Must stay 1 (enforced by values.schema.json): grant state and rate caps are per-replica in-memory.
+  replicas: 1
+  privatePort: 8732
+  publicPort: 8733
+  secretName: agent-gateway
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  env:
+    GATEWAY_PRIVATE_HOST: "0.0.0.0"
+    MODEL_PROVIDERS: "mistral"
+    PROVIDER_MISTRAL_MODEL_MAP: "mistral-medium-2604=mistralai/mistral-medium-3-5,mistral-large-2512=mistralai/mistral-large-2512,mistral-large-2610=mistralai/mistral-large-2610"
+    PROVIDER_MISTRAL_NO_FALLBACK_MODELS: "mistral-large-2610"
+    PROVIDER_MISTRAL_MODEL_EXTRA: '{"mistral-large-2610":{"top_p":1}}'
+    PROVIDER_MISTRAL_MODEL_UNSTREAMED_EXTRA: '{"mistral-large-2610":{"reasoning_effort":"low"}}'
+    PROVIDER_MISTRAL_STREAM_UPSTREAM_MODELS: "mistral-large-2610"
+    MODEL_RPM_LIMITS: "mistral-large-2512=50"
+    GRANT_MAX_REQUESTS: "200"
+    MODEL_FIRST_TOKEN_TIMEOUT: "30"
+    MODEL_FIRST_TOKEN_ATTEMPTS: "2"
+    AXIOM_DATASET: "agent-service"
+    PROXY_LOG_REQUESTS: "1"
+
+networkPolicy:
+  enabled: true
+  # Additional DNS resolver CIDRs for clusters without kube-dns pods in kube-system (e.g. EKS Auto Mode
+  # node-managed CoreDNS ClusterIP/32). Always combined with k8s-app=kube-dns pod selection.
+  dnsCidrs: []
+  # Peered E2B VPC IPv4 CIDR allowed on TCP 3000 and 3002 from agent-app (set per environment overlay).
+  e2bCidr: ""
+  # Local EKS VPC CIDRs whose ALB ENIs may reach agent-gateway:8733 (never :8732).
+  albIngressCidrs: []
+  # Allow agent-app outbound HTTPS (443) to public internet only (excluding RFC1918/link-local)
+  # for SAFETY_SCREEN_URL, Axiom logging, and Coop reporting.
+  appHttpsEgress: true

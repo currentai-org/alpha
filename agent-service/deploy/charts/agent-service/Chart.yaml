@@ -1,0 +1,6 @@
+apiVersion: v2
+name: agent-service
+description: Generic two-plane Helm chart for Alpha agent-service (agent-app + two-port agent-gateway with E2B sandboxes)
+type: application
+version: 0.2.0
+appVersion: "1.0.0"

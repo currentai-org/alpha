@@ -1,15 +1,16 @@
 name: agent-service image
 
-# On a release tag, builds the agent service's single app/proxy image (agent-service/deploy/Dockerfile) for amd64 and
-# arm64 and pushes it to ghcr.io/currentai-org/alpha-workspace, the agent workspace image a self-hoster pulls by tag.
-# The metadata step's labels carry org.opencontainers.image.source, which links the package to this repository.
-# Nothing pulled the earlier name, ghcr.io/currentai-org/agent-service, from this workflow: the hosted deployment
-# pulls its own registry's copy, and deploy/ and selfhost/ build the image locally.
+# Builds the agent service's single app/gateway image (agent-service/deploy/Dockerfile) for amd64 and arm64
+# and pushes it to ghcr.io/currentai-org/alpha-workspace.
 #
-# Only v*.*.* tags push. Each release is tagged twice: as the git tag (v0.3.0) and as the bare version (0.3.0).
-# `latest` moves only on a release that is not a prerelease. Each platform builds on its own runner and is pushed
-# by digest; the publish job tags one index over both, attests its provenance and signs it with cosign, keyless,
-# as image.yml does for web's image. A manual run on a tag ref re-pushes that tag; on any other ref it stops red.
+# Triggers:
+#   - push tag v*.*.*: tags vX.Y.Z, X.Y.Z, and (for non-prereleases) latest.
+#   - manual workflow_dispatch on main: tags main and sha-<short-sha> for staging/EKS rollouts.
+#   - manual workflow_dispatch on a v*.*.* tag: re-pushes that release's tags.
+# Any other branch stops red before requesting registry write access.
+#
+# Each platform builds natively on its own runner and is pushed by digest; the publish job creates one
+# multi-arch index, attests its build provenance, and signs it keyless with cosign.
 on:
   push:
     tags: ["v*.*.*"]
@@ -37,16 +38,15 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      # Nothing pulls it until the publish job tags the index that holds it.
       packages: write # push this platform's image by digest, untagged
     steps:
-      - name: Refuse a ref that is not a release tag
+      - name: Refuse refs other than main or v*.*.* tags
         env:
           REF: ${{ github.ref }}
         run: |
           case "$REF" in
-            refs/tags/v[0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "::error::agent-service images are pushed from v*.*.* tags only; this run is on $REF."; exit 1 ;;
+            refs/heads/main | refs/tags/v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::agent-service images publish from main or v*.*.* tags only; this run is on $REF."; exit 1 ;;
           esac
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -55,8 +55,6 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # A denied push here means the agent-service package has not granted this repository write access
-      # (the package's settings, Manage Actions access).
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
@@ -76,6 +74,8 @@ jobs:
           context: agent-service
           file: agent-service/deploy/Dockerfile
           platforms: ${{ matrix.platform }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
@@ -128,7 +128,9 @@ jobs:
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Create the multi-arch index
         working-directory: ${{ runner.temp }}/digests
@@ -145,10 +147,11 @@ jobs:
       - name: Index digest and its platforms
         id: index
         env:
-          TAG: ${{ steps.meta.outputs.version }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
-          [[ "$digest" == sha256:* ]] || { echo "no index digest for $IMAGE:$TAG" >&2; exit 1; }
+          FIRST_TAG=$(printf '%s\n' "$TAGS" | head -n 1)
+          digest=$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" == sha256:* ]] || { echo "no index digest for $FIRST_TAG" >&2; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           archs=$(docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Manifest}}' |
             jq -r '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort | join(",")')

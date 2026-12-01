@@ -1,0 +1,96 @@
+# Plane B — agent-app: per-task orchestration and durable SQLite task store.
+# Holds zero LLM provider tokens; talks to agent-gateway over the private cluster port (:8732) and
+# drives untrusted code execution in remote E2B microVMs over cross-account VPC peering (:3000/:3002).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-service.appName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+    app: {{ include "agent-service.appName" . }}
+    plane: b
+spec:
+  replicas: {{ .Values.app.replicas }}
+  # Recreate prevents ReadWriteOnce EBS Multi-Attach deadlocks during rollouts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ include "agent-service.appName" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "agent-service.appName" . }}
+        plane: b
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.app.terminationGracePeriodSeconds | default 120 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Run serve.py directly as non-root UID 10001 for graceful SIGTERM task draining.
+          # Pod egress is enforced by Kubernetes NetworkPolicy instead of in-container nftables.
+          command: ["python", "serve.py"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.app.port }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.app.secretName }}
+          env:
+            - name: AGENT_PORT
+              value: {{ .Values.app.port | quote }}
+            - name: AGENT_MODEL_PROXY_URL
+              value: "http://{{ include "agent-service.gatewayName" . }}:{{ .Values.gateway.privatePort }}"
+            {{- if .Values.app.gatewayPublicUrl }}
+            - name: AGENT_GATEWAY_PUBLIC_URL
+              value: {{ .Values.app.gatewayPublicUrl | quote }}
+            {{- end }}
+            {{- if .Values.app.e2bApiUrl }}
+            - name: E2B_API_URL
+              value: {{ .Values.app.e2bApiUrl | quote }}
+            {{- end }}
+            {{- if .Values.app.e2bSandboxUrl }}
+            - name: E2B_SANDBOX_URL
+              value: {{ .Values.app.e2bSandboxUrl | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.app.env }}
+            {{- if ne $value nil }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.app.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.app.port }}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.app.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "agent-service.appName" . }}-data
