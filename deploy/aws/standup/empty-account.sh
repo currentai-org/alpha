@@ -75,6 +75,10 @@ empty_listing() {
 			--query 'length(DocumentIdentifiers)' --output text
 		_count "ssm associations" aws ssm list-associations "${r[@]}" --query 'length(Associations)' --output text
 		_count "secrets manager secrets" aws secretsmanager list-secrets "${r[@]}" --query 'length(SecretList)' --output text
+		_count "rds db instances" aws rds describe-db-instances "${r[@]}" --query 'length(DBInstances)' --output text
+		_count "rds snapshots (manual)" aws rds describe-db-snapshots "${r[@]}" --snapshot-type manual \
+			--query 'length(DBSnapshots)' --output text
+		_count "rds subnet groups" aws rds describe-db-subnet-groups "${r[@]}" --query 'length(DBSubnetGroups)' --output text
 		_count "ecr repositories" aws ecr describe-repositories "${r[@]}" --query 'length(repositories)' --output text
 		_count "cloudwatch log groups" aws logs describe-log-groups "${r[@]}" --query 'length(logGroups)' --output text
 		_count "resolver query log configs (owned)" aws route53resolver list-resolver-query-log-configs "${r[@]}" \

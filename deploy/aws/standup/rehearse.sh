@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Rehearses the AWS stand-up packet (docs/aws-org-standup.md) end to end in two empty member accounts, one per
-# environment, then tears everything down and proves both accounts empty again. Each step script runs as an
-# administrator would run it: a plan with no terminal (exit 3, nothing changed), the checks on that plan, the apply
-# (APPLY=1), then a re-run that must print "No changes.".
+# Rehearses the AWS stand-up packet (docs/aws-org-standup.md) end to end in empty member accounts, then tears
+# everything down and proves each account empty again.
 #
-# Per account, in order: step0-state and step0-baseline (each twice: the second run creates nothing), step 1 (the CI
-# roles, trusting a throwaway GitHub environment and ref), step 2 (the E2B host) and the host checks, step 3 cert, the
-# validation CNAMEs through the DNS hook, step 3 apply, the two hostname CNAMEs, then the permission checks. In the
-# non-production account also: the template build, the contract suite, a real deploy, and a host replacement with its
-# drift re-plan. Then steps 5 and 6 when their inputs are set. Teardown runs on every exit, in reverse, and removes
-# only what the run's ledger says it made.
+# Every action is the packet's own: each runs one of the doc's ```sh blocks (doc-blocks.py), with its <placeholders>
+# filled and nothing else, at a terminal in the person's own shell (operator-shell.py), which types "yes" where a step
+# script asks for it. This script adds only what no operator runs: the checks between blocks, the people the packet
+# names who are not the administrator (the DNS admin, an old key's owner), the ledger and the teardown. Anything it
+# would need to do that the doc does not say is a gap in the doc, fixed there.
+#
+# Order, as the checklist gives it: in the non-production account, then the production one, step 0 (each block twice:
+# the second run creates nothing), step 1 (the production gate read before production's), step 2 with its template,
+# contract suite and image, step 3 with the DNS admin's records and the engineer's deploy; then step 0 and step 5 in
+# the backup account, step 0 and step 6 in the keys account (the alarm, the overlap, the dry run), and step 7 in the
+# non-production account with both of its key grants. Between them: the permission checks and, in the non-production
+# account, a host replacement with its drift re-plan. Teardown runs on every exit, in reverse, and removes only what
+# the run's ledger says it made.
 #
 # Checks (the numbering is the packet review's): 1 empty before step 0, 2 tool versions, 3 quotas from the plan,
 # 4 plan exit codes, add counts against expected-adds.tsv, zero-change re-apply and empty state after destroy,
@@ -21,39 +26,44 @@
 #   NONPROD_PROFILE, PROD_PROFILE          AWS CLI profiles of the two member accounts. Refused when either is the
 #                                          organization's management account, or both name one account.
 #   STATE_BUCKET_NONPROD, STATE_BUCKET_PROD          step 0's state bucket in each.
-#   ADMIN_ROLE_PATTERNS_NONPROD, ADMIN_ROLE_PATTERNS_PROD   step 0's ADMIN_ROLE_PATTERNS in each.
-#   ALPHA_SUBJECT                          the repository's immutable OIDC subject prefix (step 1).
-#   REHEARSAL_GH_ENV, REHEARSAL_REF        a throwaway GitHub environment and ref (refs/heads/... or refs/tags/...)
-#                                          the CI roles trust for this run. REHEARSAL_WORKFLOW overrides the workflow.
+#   ADMIN_ROLE_PATTERNS_NONPROD, ADMIN_ROLE_PATTERNS_PROD   step 0's <admin-role-patterns> in each.
+#   REHEARSAL_REPO                         <owner>/<repo>, the repository whose subject step 1 reads and the CI roles trust.
+#   REHEARSAL_GH_ENV, REHEARSAL_REF        a throwaway GitHub environment and branch (refs/heads/...) for check 6's
+#                                          control role, which no CI role may trust. REHEARSAL_WORKFLOW overrides it.
 #   AGENT_HOST_NONPROD, GATEWAY_HOST_NONPROD, AGENT_HOST_PROD, GATEWAY_HOST_PROD   step 3's names.
-#   DNS_HOOK                               an executable called as `$DNS_HOOK add|remove <name> CNAME <value>`.
+#   DNS_HOOK                               the DNS admin: an executable called as `$DNS_HOOK add|remove <name> CNAME <value>`.
+#   REHEARSAL_DOPPLER_CONFIG               step 3's <config> for the engineer's deploy: throwaway values for every key
+#                                          agent.keys and gateway.keys name.
+#   KEYS_PROFILE, STATE_BUCKET_KEYS, ADMIN_ROLE_PATTERNS_KEYS          the keys account (step 6), a further account.
+#   BACKUP_PROFILE, STATE_BUCKET_BACKUP, ADMIN_ROLE_PATTERNS_BACKUP    the backup account (step 5); the last two only
+#                                          when it is a further account.
+#   VERCEL_TEAM, VERCEL_PROJECTS           step 6's <vercel-team> and <vercel-projects> (an HCL list, '["<project>"]').
+#   REHEARSAL_BACKUP_DOPPLER_CONFIG        step 5's <backup-config> (default rehearsal): throwaway values, never prd.
+#   REHEARSAL_WEB_DOPPLER_PROJECT, REHEARSAL_WEB_DOPPLER_CONFIG       step 7's <web-project> and <web-config>: a
+#                                          config of throwaway values, never a production one.
 #   LOG_DIR                                where the run folder goes; outside this checkout.
-#   REHEARSAL_PLUGIN_CACHE                 a provider cache shared across runs; default one per run, deleted with it.
-#   REGION                                 default eu-central-1.
-#   SKIP_STEPS                             any of: 5 6 7 deploy contract drift (space or comma separated).
-#   MIN_AVAILABLE_MB                       E2B host MemAvailable floor after boot, default 2048.
-#   Variants: OIDC_PRECREATE=1 (a GitHub OIDC provider made by hand before step 1), SCP_TEST=1 (an organization whose
-#     SCP requires a permissions boundary on every role: every root that takes one gets PERMISSIONS_BOUNDARY_ARN_<ACCOUNT>,
-#     a throwaway allow-all policy unless given, and IAM_PATH; the SCP's deny stands in as an inline policy on this
-#     run's own role, which evaluates the same way, so a root that takes no boundary fails its apply as it would there),
-#     OBJECT_LOCK=1 (step 5 with object_lock_days=1: the manifest is locked, an admin's delete without the bypass is
-#     refused, and the teardown deletes with --bypass-governance-retention). The packet uses governance mode only:
-#     preflight refuses a compliance-mode lock or an AWS Backup vault lock in the roots it applies.
+#   Optional: IAM_PATH (an organization's required role path: <guardrail-args> becomes -var iam_path=IAM_PATH, and
+#     check scp reads it on every planned role), ALARM_EMAIL (step 6's <alarm-email>; default empty, no subscriber),
+#     ENGINEER_PROFILE_NONPROD/_PROD/_BACKUP (the engineer's <engineer-profile>; default the admin's), REGION (default
+#     eu-central-1), SKIP_STEPS (any of 5 6 7 contract drift, which makes the run partial), MIN_AVAILABLE_MB (E2B host
+#     MemAvailable floor after boot, default 2048), REHEARSAL_PLUGIN_CACHE (a provider cache shared across runs, also
+#     given to the operator's shell as its tofu plugin cache; default one per run, deleted with it).
+#   The person's shell: OPERATOR_PATH (default PATH) and OPERATOR_BASH (default the first bash on it). On a Mac,
+#     OPERATOR_PATH with /bin and /usr/bin first runs every block under the stock bash 3.2 and BSD tools.
+#   Off main's tip, the deploy scripts and step 7 refuse to run. OPERATOR_OFF_MAIN=<reason> gives the person's shell
+#     their break-glass variables (AGENT_AWS_DEPLOY_UNMERGED, STORAGE_BACKUP_DEPLOY_UNMERGED, ALLOW_OFF_MAIN), which
+#     the packet does not give, so such a run never counts.
 #   Optional: IDC_PROFILE, IDC_REGION and IDC_USER_NAME (the Identity Center instance's management profile, its
 #     region and a user to assign: checks 7 and 8 then make throwaway permission sets, the engineer's from
 #     engineer-policy.sh, and delete every one tagged purpose=rehearsal-idc at teardown),
 #     SECOND_PROFILE_NONPROD/_PROD (a non-admin profile for check 8), ENGINEER_ROLE_ARN_NONPROD/_PROD (the
-#     engineer's operating role for check 7), REHEARSAL_REPO (check 6; default from ALPHA_SUBJECT), REHEARSAL_DOPPLER_CONFIG (the deploy),
-#     REHEARSAL_DEPLOY_REF and REHEARSAL_UNMERGED_REASON (passed to the deploy scripts' AGENT_DEPLOY_REF and
-#     *_DEPLOY_UNMERGED), EMPTY_ALLOWED_ROLES (roles the empty listing does not count).
+#     engineer's operating role for check 7), EMPTY_ALLOWED_ROLES (roles the empty listing does not count),
+#     BACKUP_RUN_TIMEOUT_MIN (check 11's wait for a manifest, default 120).
 #   TEARDOWN_RUN=<run folder>: tear down a run that was killed before its own teardown could run (SIGKILL, a host
 #     restart), from its ledger, with the same inputs. Nothing is applied, and the run still never counts.
-#   Step 5: BACKUP_PROFILE, and STATE_BUCKET_BACKUP with ADMIN_ROLE_PATTERNS_BACKUP when it is a third account;
-#     BACKUP_STACK (default rehearsal); REHEARSAL_BACKUP_DOPPLER_CONFIG and REHEARSAL_BACKUP_DOPPLER_PROJECT for its
-#     deploy and check 11; BACKUP_RUN_TIMEOUT_MIN (default 120).
-#   Step 6: VERCEL_TEAM, CUSTODIAL_VERCEL_PROJECTS (an HCL list, '["<project>"]'); it runs in both workload accounts,
-#     or only in KEYS_PROFILE's (with STATE_BUCKET_KEYS and ADMIN_ROLE_PATTERNS_KEYS when that is a further account);
-#     CUSTODIAL_STACK (default rehearsal).
+#
+# The packet uses governance-mode locks only: preflight refuses a compliance-mode lock or an AWS Backup vault lock in
+# the roots it applies.
 #
 # Output: $LOG_DIR/<UTC time>/ holds run.log (everything printed), steps/<account>-<step>.log per command,
 # summary.tsv (check, account, result, value) and ledger.tsv (what the run made). Plan and state JSON, which hold
@@ -72,7 +82,9 @@ CI_ROOT=$E2B_ROOT/ci-role
 AGENT_ROOT=$REPO_ROOT/agent-service/deploy/aws/agent
 BACKUP_ROOT=$REPO_ROOT/storage-backup/deploy/aws
 KMS_ROOT=$REPO_ROOT/custodial-kms/deploy/aws
-TEMPLATE_DIR=$REPO_ROOT/agent-service/deploy/e2b-template
+WEB_ROOT=$REPO_ROOT/deploy/aws
+DOC=$REPO_ROOT/docs/aws-org-standup.md
+OPERATOR_PATH=${OPERATOR_PATH:-$PATH}
 export REGION=${REGION:-eu-central-1}
 MIN_AVAILABLE_MB=${MIN_AVAILABLE_MB:-2048}
 SKIP_STEPS=" $(printf '%s' "${SKIP_STEPS:-}" | tr ',' ' ') "
@@ -157,14 +169,20 @@ place() {
 
 preflight() {
 	local v missing=() logdir
-	for v in NONPROD_PROFILE PROD_PROFILE STATE_BUCKET_NONPROD STATE_BUCKET_PROD ADMIN_ROLE_PATTERNS_NONPROD \
-		ADMIN_ROLE_PATTERNS_PROD ALPHA_SUBJECT REHEARSAL_GH_ENV REHEARSAL_REF AGENT_HOST_NONPROD GATEWAY_HOST_NONPROD \
-		AGENT_HOST_PROD GATEWAY_HOST_PROD DNS_HOOK LOG_DIR; do
+	local -a need=(NONPROD_PROFILE PROD_PROFILE STATE_BUCKET_NONPROD STATE_BUCKET_PROD ADMIN_ROLE_PATTERNS_NONPROD
+		ADMIN_ROLE_PATTERNS_PROD REHEARSAL_REPO REHEARSAL_GH_ENV REHEARSAL_REF AGENT_HOST_NONPROD GATEWAY_HOST_NONPROD
+		AGENT_HOST_PROD GATEWAY_HOST_PROD DNS_HOOK LOG_DIR REHEARSAL_DOPPLER_CONFIG)
+	skipped 5 || need+=(BACKUP_PROFILE)
+	skipped 6 || need+=(KEYS_PROFILE VERCEL_TEAM VERCEL_PROJECTS)
+	skipped 7 || need+=(REHEARSAL_WEB_DOPPLER_PROJECT REHEARSAL_WEB_DOPPLER_CONFIG)
+	for v in "${need[@]}"; do
 		[ -n "${!v:-}" ] || missing+=("$v")
 	done
 	[ ${#missing[@]} = 0 ] || refuse "set ${missing[*]} (the header lists every input)"
 	[ -x "$DNS_HOOK" ] || refuse "DNS_HOOK $DNS_HOOK is not an executable"
-	case "$REHEARSAL_REF" in refs/heads/* | refs/tags/*) ;; *) refuse "REHEARSAL_REF is refs/heads/<branch> or refs/tags/<tag>" ;; esac
+	case "$REHEARSAL_REF" in refs/heads/*) ;; *) refuse "REHEARSAL_REF is refs/heads/<branch>" ;; esac
+	case "$REHEARSAL_REPO" in */*) ;; *) refuse "REHEARSAL_REPO is <owner>/<repo>" ;; esac
+	case "${REHEARSAL_WEB_DOPPLER_CONFIG:-}" in prd*) refuse "REHEARSAL_WEB_DOPPLER_CONFIG names a production config" ;; esac
 	mkdir -p "$LOG_DIR"
 	logdir=$(cd "$LOG_DIR" && pwd -P)
 	case "$logdir/" in "$(cd "$REPO_ROOT" && pwd -P)/"*) refuse "LOG_DIR is inside the checkout; check 10 needs the checkout clean" ;; esac
@@ -213,9 +231,18 @@ preflight() {
 	add_account prod "$PROD_PROFILE" "$STATE_BUCKET_PROD" "$ADMIN_ROLE_PATTERNS_PROD" production \
 		"$AGENT_HOST_PROD" "$GATEWAY_HOST_PROD"
 	[ "${A_ACCT[nonprod]}" != "${A_ACCT[prod]}" ] || refuse "NONPROD_PROFILE and PROD_PROFILE name the same account"
-	if [ -n "${BACKUP_PROFILE:-}" ] && ! skipped 5; then place backup "$BACKUP_PROFILE"; fi
-	if [ -n "${KEYS_PROFILE:-}" ] && ! skipped 6; then place keys "$KEYS_PROFILE"; fi
+	# The packet's account layout (Decide these first, item 1): the keys never share a workload account, and the
+	# backups go in their own account or the keys account, never a workload one.
+	if ! skipped 5; then
+		place backup "$BACKUP_PROFILE"
+		case "${HOME_OF[backup]}" in nonprod | prod) refuse "BACKUP_PROFILE is the ${HOME_OF[backup]} account; the packet never puts the backups in a workload account" ;; esac
+	fi
+	if ! skipped 6; then
+		place keys "$KEYS_PROFILE"
+		case "${HOME_OF[keys]}" in nonprod | prod) refuse "KEYS_PROFILE is the ${HOME_OF[keys]} account; the packet keeps the keys out of the workload accounts" ;; esac
+	fi
 	check_doppler_keys
+	check_main
 	local l
 	for l in "${ACCOUNTS[@]}"; do echo "account $l: ${A_ACCT[$l]}"; done
 }
@@ -243,14 +270,16 @@ check_tools() {
 	case "$v" in aws-cli/2.*) record 2 - PASS "$v" ;; *) record 2 - FAIL "$v; AWS CLI v2 needed" ;; esac
 	v=$(session-manager-plugin --version 2>&1) || record 2 - FAIL "session-manager-plugin missing (the packet's Before you start)"
 	record 2 - PASS "session-manager-plugin $v"
-	local -a need=(python3 git dig)
-	skipped 6 || need+=(gh)
-	[ -z "${REHEARSAL_DOPPLER_CONFIG:-}${REHEARSAL_BACKUP_DOPPLER_CONFIG:-}" ] || need+=(doppler)
-	[ -z "${REHEARSAL_BACKUP_DOPPLER_CONFIG:-}" ] || need+=(node)
+	# What Before you start lists, on the PATH the person's shell gets; dig is this script's own (dns_gone).
+	local -a need=(python3 git gh jq curl doppler node tofu aws session-manager-plugin)
 	for t in "${need[@]}"; do
-		command -v "$t" >/dev/null || record 2 - FAIL "$t is not installed"
+		PATH=$OPERATOR_PATH command -v "$t" >/dev/null || record 2 - FAIL "$t is not on OPERATOR_PATH"
 	done
-	record 2 - PASS "present: ${need[*]}"
+	command -v dig >/dev/null || record 2 - FAIL "dig is not installed"
+	record 2 - PASS "on the person's PATH: ${need[*]}"
+	# shellcheck disable=SC2016 # expanded by the person's shell
+	v=$(operator_env "${OPERATOR_BASH:-bash}" -c 'echo "$BASH_VERSION $(command -v date) $(command -v base64) $(uname -s)"')
+	record 2 - PASS "the person's shell: bash $v"
 }
 
 # Check 2, the deploy's keys: every key the agent and gateway env renders require for each account's stack is in
@@ -290,6 +319,21 @@ PY
 	done
 }
 
+# check_main: the packet says to run from main's tip, and the deploy scripts and step 7 refuse anything else. Off it,
+# OPERATOR_OFF_MAIN gives the person's shell their break-glass variables, which the packet does not, so the run
+# cannot count.
+check_main() {
+	git -C "$REPO_ROOT" fetch -q origin main
+	if [ "$(git -C "$REPO_ROOT" rev-parse HEAD)" = "$(git -C "$REPO_ROOT" rev-parse origin/main)" ]; then
+		[ -z "${OPERATOR_OFF_MAIN:-}" ] || refuse "OPERATOR_OFF_MAIN is set on main's tip; unset it"
+		record main - PASS "the checkout is origin/main's tip, $(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+	elif [ -n "${OPERATOR_OFF_MAIN:-}" ]; then
+		record main - SKIP "off main's tip ($(git -C "$REPO_ROOT" rev-parse --short HEAD)); the person's shell has the deploy scripts' break-glass: $OPERATOR_OFF_MAIN"
+	else
+		refuse "the checkout is not origin/main's tip, which the packet requires; set OPERATOR_OFF_MAIN=<reason> for a run that will not count"
+	fi
+}
+
 # Check 1 and 13: the empty-account listing.
 check_empty() {
 	local l=$1 phase=$2 owned=$RUN/owned-$1.txt check
@@ -309,61 +353,121 @@ check_empty() {
 	fi
 }
 
+# --- The person at the terminal --------------------------------------------------------------------------------------
+
+# BLOCK_ENV: variables the next doc_block gives the person's shell beside their own, for the packet's own checks
+# (PLAN_JSON, Appendix B). Reset by each doc_block.
+BLOCK_ENV=()
+
+# operator_env CMD...: CMD in what a person's own terminal holds: their home, PATH, locale and tool logins, and none
+# of this script's variables. The provider cache and the providers' socket directory are host settings for tofu.
+operator_env() {
+	local v
+	local -a e=(HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}" PATH="$OPERATOR_PATH" TERM=xterm-256color
+		LANG="${LANG:-C.UTF-8}" TMPDIR="$TMPDIR/op" TF_PLUGIN_CACHE_DIR="$TF_PLUGIN_CACHE_DIR"
+		PLUGIN_UNIX_SOCKET_DIR="$PLUGIN_UNIX_SOCKET_DIR")
+	for v in AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE GH_TOKEN DOPPLER_TOKEN XDG_CONFIG_HOME OPERATOR_BASH; do
+		[ -z "${!v:-}" ] || e+=("$v=${!v}")
+	done
+	[ -z "${OPERATOR_OFF_MAIN:-}" ] || e+=(AGENT_AWS_DEPLOY_UNMERGED="$OPERATOR_OFF_MAIN"
+		STORAGE_BACKUP_DEPLOY_UNMERGED="$OPERATOR_OFF_MAIN" ALLOW_OFF_MAIN=1)
+	env -i "${e[@]}" ${BLOCK_ENV[@]+"${BLOCK_ENV[@]}"} "$@"
+}
+
+# doc_block MODE LOGNAME SESSION ID K=V...: the packet's block ID, its placeholders filled from K=V, typed into
+# SESSION's terminal (MODE run), or run there with no terminal, the packet's way to check a step (MODE check). The
+# text as run sits beside the log. Sets RC and LOG as run_logged does.
+doc_block() {
+	local mode=$1 name=$2 session=$3 id=$4 f
+	shift 4
+	f=$TMPDIR/blocks/$name
+	mkdir -p "$TMPDIR/blocks" "$TMPDIR/op" "$TMPDIR/sessions"
+	python3 -c 'import json, sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' "$@" > "$f.json"
+	python3 "$STANDUP/doc-blocks.py" render "$DOC" "$id" "$f.json" > "$f.sh" 2> "$f.err" ||
+		record doc "$session" FAIL "$(cat "$f.err")"
+	cp "$f.sh" "$RUN/steps/$name.block.sh"
+	[ "$mode" = run ] || BLOCK_ENV+=(OPERATOR_CHECK=1)
+	run_logged "$name" operator_env python3 "$STANDUP/operator-shell.py" "$TMPDIR/sessions/$session" "$REPO_ROOT" "$f.sh"
+	BLOCK_ENV=()
+}
+
+# out_text [FILE]: a log as text, without what the terminal added: colour codes, a program's queries to the terminal
+# (the GitHub CLI asks for its colours and the cursor), carriage returns.
+out_text() {
+	tr -d '\r' < "${1:-$LOG}" | sed -E 's/\x1b\][^\x07\x1b]*(\x07|\x1b\\)//g; s/\x1b\[[0-9;?]*[A-Za-z]//g'
+}
+
+# guardrails: <guardrail-args> for an organization that requires IAM_PATH on every role.
+guardrails() { [ -z "${IAM_PATH:-}" ] || printf -- '-var iam_path=%s' "$IAM_PATH"; }
+
+# vals LABEL: the placeholders every block in LABEL's account fills the same way, one K=V per line.
+vals() {
+	local l=$1 eng
+	eng=ENGINEER_PROFILE_$(upper "$l")
+	printf '%s\n' "admin-profile=${A_PROFILE[$l]}" "state-bucket=${A_BUCKET[$l]}" \
+		"admin-role-patterns=${A_PATTERNS[$l]}" "region=$REGION" "owner=${REHEARSAL_REPO%%/*}" \
+		"repo=${REHEARSAL_REPO#*/}" "guardrail-args=$(guardrails)" "engineer-profile=${!eng:-${A_PROFILE[$l]}}"
+	[ -z "${A_STACK[$l]:-}" ] || printf '%s\n' "stack=${A_STACK[$l]}" "agent-host=${A_AGENT[$l]}" \
+		"gateway-host=${A_GATEWAY[$l]}" "config=$REHEARSAL_DOPPLER_CONFIG" "instance-id=${INSTANCE[$l]:-}"
+}
+
 # --- Steps --------------------------------------------------------------------------------------------------------------
 
-# variant STEP: the manifest variant this run's flags make for STEP.
+# INSTANCE[label]: the E2B host step 2 printed. SUBJECT: the subject step 1 printed. KEY_ARN: step 6's key.
+declare -A INSTANCE=()
+SUBJECT="" KEY_ARN=""
+KEYS_VALS=()
+
+# variant STEP LABEL: the manifest variant STEP plans in LABEL's account now.
 variant() {
-	local -a v=()
 	case "$1" in
 	step1)
-		[ "${OIDC_PRECREATE:-}" != 1 ] || v+=(oidc-precreate)
-		[ "${SCP_TEST:-}" != 1 ] || v+=(scp)
+		# shellcheck disable=SC2016 # JMESPath backticks
+		[ "$(aws iam list-open-id-connect-providers --query \
+			'length(OpenIDConnectProviderList[?ends_with(Arn, `/token.actions.githubusercontent.com`)])' --output text)" = 0 ] &&
+			echo default || echo oidc-exists
 		;;
-	step3-* | step6) [ "${SCP_TEST:-}" != 1 ] || v+=(scp) ;;
-	step5)
-		[ "${SCP_TEST:-}" != 1 ] || v+=(scp)
-		[ "${OBJECT_LOCK:-}" != 1 ] || v+=(object-lock)
-		;;
+	*) echo default ;;
 	esac
-	if [ ${#v[@]} = 0 ]; then echo default; else (IFS=+; echo "${v[*]}"); fi
 }
 
-# scp_args LABEL ROOT: sets SCP_ARGS to the boundary and path variables ROOT takes, under SCP_TEST=1.
-scp_args() {
-	SCP_ARGS=()
-	[ "${SCP_TEST:-}" = 1 ] || return 0
-	local b
-	b=PERMISSIONS_BOUNDARY_ARN_$(upper "$1")
-	! root_takes "$2" permissions_boundary_arn || SCP_ARGS+=(-var "permissions_boundary_arn=${!b}")
-	! root_takes "$2" iam_path || SCP_ARGS+=(-var "iam_path=${IAM_PATH:-/}")
-}
-
-# check_boundary LABEL STEP ROOT PLAN: under SCP_TEST=1, every role the plan creates carries the boundary and path.
-check_boundary() {
-	[ "${SCP_TEST:-}" = 1 ] || return 0
-	local l=$1 step=$2 root=$3 plan=$4 b off
-	b=PERMISSIONS_BOUNDARY_ARN_$(upper "$l")
-	if ! root_takes "$root" permissions_boundary_arn; then
-		echo "NOTE  $step: ${root#"$REPO_ROOT"/} takes no permissions_boundary_arn; an SCP that requires one refuses its roles"
-		record scp "$l" NOTE "$step: root takes no boundary variable"
+# check_guardrail LABEL STEP ROOT PLAN: with IAM_PATH set, every role the plan creates is under it, which the
+# organization's policy requires; a root that takes no path is the packet's stated exception (Decide these first).
+check_guardrail() {
+	[ -n "${IAM_PATH:-}" ] || return 0
+	local l=$1 step=$2 root=$3 plan=$4 off
+	if ! root_takes "$root" iam_path; then
+		record scp "$l" NOTE "$step: ${root#"$REPO_ROOT"/} takes no iam_path; its roles rely on the alpha-e2b* exemption"
 		return 0
 	fi
-	off=$(py boundary "$plan" "${!b}" "${IAM_PATH:-/}")
-	if [ -z "$off" ]; then record scp "$l" PASS "$step: every planned role has the boundary and path"
+	off=$(py boundary "$plan" - "$IAM_PATH")
+	if [ -z "$off" ]; then record scp "$l" PASS "$step: every planned role is under $IAM_PATH"
 	else record scp "$l" FAIL "$step: $off"; fi
 }
 
-# tofu_step LABEL STEP ROOTKEY ROOT WS QUOTA STACK -- CMD...: the three passes of one step (plan only, apply, re-run)
-# with checks 3, 4, 5 and 10 between them. QUOTA is quota or noquota.
+# tofu_step LABEL STEP ROOTKEY ROOT WS QUOTA STACK SESSION ID K=V... [-- CHECK...]: one apply, the packet's block ID,
+# between two passes that check it the packet's way (Appendix B): before, a plan with no terminal (exit 3, nothing
+# changed); after, a re-run that must print "No changes.". A block that calls a step script is its own check, run
+# with no terminal; a block that plans and applies by hand (steps 5 and 6) is checked by CHECK, lib.sh's plan of the
+# same root and variables. Checks 3, 4, 5, 10 and the guardrail check run on the first pass. QUOTA: quota or noquota.
 tofu_step() {
-	local l=$1 step=$2 key=$3 root=$4 ws=$5 quota=$6 stack=$7 name plan state data
-	shift 8
+	local l=$1 step=$2 key=$3 root=$4 ws=$5 quota=$6 stack=$7 session=$8 id=$9 name plan state data var
+	shift 9
+	local -a kv=() check=()
+	while [ $# -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+	[ $# = 0 ] || { shift; check=("$@"); }
 	name=$l-$step plan=$TMPDIR/plans/$l-$step.json data=$(tfdata "$l" "$key")
 	UNKNOWN_FILE=$TMPDIR/plans/$name.unknown
 	ledger root "$l" "$key" "$ws"
-	say "$step in $l ($stack)"
+	say "$step in $l ($stack): the packet's block $id"
+	var=$(variant "$step" "$l")
 
-	run_logged "$name-1-plan" env -u APPLY PLAN_JSON="$plan" TF_DATA_DIR="$data" "$@"
+	if [ ${#check[@]} = 0 ]; then
+		BLOCK_ENV=(PLAN_JSON="$plan")
+		doc_block check "$name-1-plan" "$session" "$id" "${kv[@]}"
+	else
+		run_logged "$name-1-plan" env -u APPLY PLAN_JSON="$plan" TF_DATA_DIR="$data" "${check[@]}"
+	fi
 	if [ "$RC" = 3 ] && [ -s "$plan" ]; then
 		record 4-plan "$l" PASS "$step: planned only, exit 3"
 	else
@@ -371,27 +475,32 @@ tofu_step() {
 		record 4-plan "$l" FAIL "$step: exit $RC, want 3 with a plan"
 	fi
 	check_clean "$l" "$step plan"
-	check_adds "$l" "$step" "$stack" "$(variant "$step")" "$plan"
+	check_adds "$l" "$step" "$stack" "$var" "$plan"
 	lint_policies "$l" "$step plan" "$plan" plan
 	[ "$quota" != quota ] || check_quotas "$l" "$step" "$plan"
-	check_boundary "$l" "$step" "$root" "$plan"
+	check_guardrail "$l" "$step" "$root" "$plan"
 	rm -f "$plan"
 
-	run_logged "$name-2-apply" env -u PLAN_JSON APPLY=1 TF_DATA_DIR="$data" "$@"
-	[ "$RC" = 0 ] || { show_tail; record 4-apply "$l" FAIL "$step: apply exit $RC"; }
-	record 4-apply "$l" PASS "$step: applied"
+	doc_block run "$name-2-apply" "$session" "$id" "${kv[@]}"
+	[ "$RC" = 0 ] || { show_tail; record 4-apply "$l" FAIL "$step: block $id exit $RC"; }
+	record 4-apply "$l" PASS "$step: block $id applied$(grep -q 'typed yes' "$LOG" && echo ', yes typed at its prompt')"
 	check_clean "$l" "$step apply"
 	if [ -s "$UNKNOWN_FILE" ]; then
 		local -a addrs=()
 		mapfile -t addrs < "$UNKNOWN_FILE"
 		state=$TMPDIR/plans/$name.state.json
+		tf_init "$l" "$key" "$root"
 		TF_WORKSPACE=$ws tf "$l" "$key" "$root" show -json > "$state"
 		lint_policies "$l" "$step state (policies unknown at plan)" "$state" state "${addrs[@]}"
 		rm -f "$state"
 	fi
 
-	# With no terminal and no APPLY, exit 0 means the plan had no changes (CHANGED=0); any change would exit 3.
-	run_logged "$name-3-rerun" env -u APPLY -u PLAN_JSON TF_DATA_DIR="$data" "$@"
+	# With no terminal and no APPLY, exit 0 means the plan had no changes; any change would exit 3.
+	if [ ${#check[@]} = 0 ]; then
+		doc_block check "$name-3-rerun" "$session" "$id" "${kv[@]}"
+	else
+		run_logged "$name-3-rerun" env -u APPLY -u PLAN_JSON TF_DATA_DIR="$data" "${check[@]}"
+	fi
 	if [ "$RC" = 0 ] && said_no_changes "$LOG"; then
 		record 4-replan "$l" PASS "$step: re-run exit 0, No changes."
 	else
@@ -401,16 +510,15 @@ tofu_step() {
 	check_clean "$l" "$step re-run"
 }
 
-# step0 LABEL: both step 0 scripts twice. The first run's "created" lines go in the ledger; the second creates nothing.
+# step0 LABEL: both of step 0's blocks, twice each. The first run's "created" lines go in the ledger; the second
+# creates nothing.
 step0() {
 	local l=$1 s thing id extra
+	local -a v=()
 	use_account "$l"
-	# A trail bucket name per run: the last run's teardown deleted the canonical one, and S3 holds a deleted name
-	# for hours. The ledger records the name, so the teardown deletes this one.
-	export TRAIL_BUCKET_SUFFIX
-	TRAIL_BUCKET_SUFFIX=r$(basename "$RUN" | tr '[:upper:]' '[:lower:]')
+	mapfile -t v < <(vals "$l")
 	for s in state baseline; do
-		run_logged "$l-step0-$s-1" bash "$STANDUP/step0-$s.sh"
+		doc_block run "$l-step0-$s-1" "$l-step0" "step0-$s" "${v[@]}"
 		[ "$RC" = 0 ] || { show_tail; record 0 "$l" FAIL "step0-$s exit $RC"; }
 		while read -r _ thing id extra; do
 			case "$s:$thing" in
@@ -427,10 +535,10 @@ step0() {
 				--query 'AnomalyMonitors[0].MonitorArn' --output text)" ;;
 			*) echo "   unrecognised: created $thing $id $extra" ;;
 			esac
-		done < <(grep '^created ' "$LOG" || true)
-		record 0 "$l" PASS "step0-$s: $(grep -c '^created ' "$LOG" || true) created, $(grep -c '^skip ' "$LOG" || true) skipped"
-		run_logged "$l-step0-$s-2" bash "$STANDUP/step0-$s.sh"
-		if [ "$RC" = 0 ] && ! grep -q '^created ' "$LOG"; then
+		done < <(out_text | grep '^created ' || true)
+		record 0 "$l" PASS "step0-$s: $(out_text | grep -c '^created ' || true) created, $(out_text | grep -c '^skip ' || true) skipped"
+		doc_block run "$l-step0-$s-2" "$l-step0" "step0-$s" "${v[@]}"
+		if [ "$RC" = 0 ] && ! out_text | grep -q '^created '; then
 			record 0-rerun "$l" PASS "step0-$s: second run created nothing"
 		else
 			show_tail
@@ -440,34 +548,58 @@ step0() {
 	done
 }
 
-# alpha_var: step 1's trust for this run, a throwaway environment and ref standing in for every stack's.
-alpha_var() {
-	printf 'alpha={subject_prefix="%s",environment="%s",refs=["%s"]%s}' "$ALPHA_SUBJECT" "$REHEARSAL_GH_ENV" \
-		"$REHEARSAL_REF" "${REHEARSAL_WORKFLOW:+,workflow=\"$REHEARSAL_WORKFLOW\"}"
+# gate LABEL VALS...: the production gate the packet has the administrator read before production's step 1, judged
+# by the conditions it states.
+gate() {
+	local l=$1
+	shift
+	doc_block run "$l-step1-gate" "$l-step1" step1-gate "$@"
+	[ "$RC" = 0 ] || { show_tail; record gate "$l" FAIL "step1-gate exit $RC"; }
+	if out_text | python3 -c '
+import json, sys
+text, objs, i, dec = sys.stdin.read(), [], 0, json.JSONDecoder()
+while (i := text.find("{", i)) != -1:
+    try:
+        o, i = dec.raw_decode(text, i)
+        objs.append(o)
+    except ValueError:
+        i += 1
+rules = [o for o in objs if "include" in o]
+policies = [o for o in objs if "type" in o and "include" not in o]
+ok = any("refs/tags/v*" in (o["include"] or []) and "creation" in o["rules"] for o in rules)
+sys.exit(0 if ok and policies == [{"name": "v*", "type": "tag"}] else 1)'; then
+		record gate "$l" PASS "a tag ruleset on refs/tags/v* with a creation rule; production admits only tag v*"
+	else
+		show_tail
+		record gate "$l" FAIL "the packet says stop before the production apply: the gate's output does not meet its conditions"
+	fi
 }
 
 step1() {
 	local l=$1 stack=${A_STACK[$1]}
+	local -a v=()
 	use_account "$l"
-	if [ "${OIDC_PRECREATE:-}" = 1 ]; then
-		local arn
-		arn=$(aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com \
-			--client-id-list sts.amazonaws.com --query OpenIDConnectProviderArn --output text)
-		ledger created-oidc "$l" "$arn"
-		record oidc "$l" PASS "pre-created the GitHub OIDC provider by hand"
-	fi
-	scp_args "$l" "$CI_ROOT"
-	tofu_step "$l" step1 ci-role "$CI_ROOT" default noquota "$stack" -- \
-		bash "$STANDUP/step1-ci-roles.sh" -var "$(alpha_var)" "${SCP_ARGS[@]}"
+	mapfile -t v < <(vals "$l")
+	doc_block run "$l-step1-subject" "$l-step1" step1-subject "${v[@]}"
+	[ "$RC" = 0 ] || { show_tail; record subject "$l" FAIL "step1-subject exit $RC"; }
+	SUBJECT=$(out_text | grep -E '^repo:[^ ]+@[0-9]+/[^ ]+@[0-9]+$' | tail -n 1)
+	[ -n "$SUBJECT" ] || { show_tail; record subject "$l" FAIL "step1-subject printed no subject line"; }
+	record subject "$l" PASS "$SUBJECT"
+	[ -n "$(rows subject - 2>/dev/null)" ] || ledger subject - "$SUBJECT"
+	[ "$stack" != production ] || gate "$l" "${v[@]}"
+	tofu_step "$l" step1 ci-role "$CI_ROOT" default noquota "$stack" "$l-step1" step1-ci-roles "${v[@]}" "subject=$SUBJECT"
 }
 
-# Check 10's forced failure: a step that fails at plan must still leave no plan file and a clean checkout.
+# Check 10's forced failure: a step that fails at plan must still leave no plan file and a clean checkout. The
+# packet's own block, with an undeclared variable where the organization's arguments go.
 forced_failure() {
 	local l=$1
+	local -a v=()
 	use_account "$l"
-	run_logged "$l-step1-forced-failure" env -u APPLY PLAN_JSON="$TMPDIR/plans/forced.json" \
-		TF_DATA_DIR="$(tfdata "$l" ci-role)" bash "$STANDUP/step1-ci-roles.sh" -var "$(alpha_var)" \
-		-var rehearsal_undeclared_variable=1
+	mapfile -t v < <(vals "$l")
+	BLOCK_ENV=(PLAN_JSON="$TMPDIR/plans/forced.json")
+	doc_block check "$l-step1-forced-failure" "$l-step1" step1-ci-roles "${v[@]}" "subject=$SUBJECT" \
+		"guardrail-args=-var rehearsal_undeclared_variable=1"
 	case "$RC" in
 	0 | 3) record 10 "$l" FAIL "the forced failure exited $RC; a bogus -var should fail the plan" ;;
 	*) record 10 "$l" PASS "forced failure exited $RC as expected" ;;
@@ -478,8 +610,47 @@ forced_failure() {
 
 step2() {
 	local l=$1 stack=${A_STACK[$1]}
+	local -a v=()
 	use_account "$l"
-	tofu_step "$l" step2 e2b "$E2B_ROOT" "$(e2b_ws "$stack")" quota "$stack" -- bash "$STANDUP/step2-e2b-host.sh"
+	mapfile -t v < <(vals "$l")
+	tofu_step "$l" step2 e2b "$E2B_ROOT" "$(e2b_ws "$stack")" quota "$stack" "$l-step2" step2-host "${v[@]}"
+	INSTANCE[$l]=$(out_text "$RUN/steps/$l-step2-2-apply.log" | sed -n 's/^instance: \(i-[0-9a-f]*\).*/\1/p' | tail -n 1)
+	[ -n "${INSTANCE[$l]}" ] || record 2-host "$l" FAIL "step2-host printed no instance line"
+	record 2-host "$l" PASS "instance ${INSTANCE[$l]}"
+}
+
+# step2_host_work LABEL: step 2's items 2 to 4, the template, the contract suite and the image, then the host checks
+# again after the image's reboot.
+step2_host_work() {
+	local l=$1 img i
+	local -a v=()
+	use_account "$l"
+	mapfile -t v < <(vals "$l")
+	if skipped contract; then
+		record contract "$l" SKIP "SKIP_STEPS names contract"
+	else
+		doc_block run "$l-step2-template" "$l-step2" step2-template "${v[@]}"
+		[ "$RC" = 0 ] || { show_tail; record template "$l" FAIL "step2-template exit $RC"; }
+		record template "$l" PASS "template built on ${INSTANCE[$l]}"
+		doc_block run "$l-step2-contract" "$l-step2" step2-contract "${v[@]}"
+		[ "$RC" = 0 ] || { show_tail; record contract "$l" FAIL "step2-contract exit $RC"; }
+		record contract "$l" PASS "$(out_text | awk 'match($0, /[0-9]+ passed[^=]*/) {m = substr($0, RSTART, RLENGTH)} END {print m}')"
+	fi
+	doc_block run "$l-step2-image" "$l-step2" step2-image "${v[@]}" "date=$(date -u +%Y%m%d)"
+	img=$(out_text | grep -E '^ami-[0-9a-f]+$' | tail -n 1)
+	[ "$RC" = 0 ] && [ -n "$img" ] || { show_tail; record image "$l" FAIL "step2-image exit $RC, no image id"; }
+	ledger created-image "$l" "$img"
+	say "waiting up to an hour for $img to be available"
+	for i in 1 2 3 4 5 6; do
+		! aws --region "$REGION" ec2 wait image-available --image-ids "$img" 2>/dev/null || break
+	done
+	if [ "$(aws --region "$REGION" ec2 describe-images --image-ids "$img" --query 'Images[0].State' --output text)" = available ]; then
+		record image "$l" PASS "$img available"
+	else
+		record image "$l" FAIL "$img not available after an hour"
+	fi
+	host_checks "$l"
+	imds_and_ssh "$l" "after the image's reboot"
 }
 
 # host_checks LABEL: check 9's association and firewall, and the memory headroom, on the E2B host over Run Command.
@@ -552,17 +723,18 @@ imds_and_ssh() {
 
 step3() {
 	local l=$1 stack=${A_STACK[$1]} ws n v alb
+	local -a vv=()
 	use_account "$l"
+	mapfile -t vv < <(vals "$l")
 	ws=$(agent_ws "$stack")
-	scp_args "$l" "$AGENT_ROOT"
-	tofu_step "$l" step3-cert agent "$AGENT_ROOT" "$ws" noquota "$stack" -- \
-		bash "$STANDUP/step3-agent-pair.sh" cert "${SCP_ARGS[@]}"
+	tofu_step "$l" step3-cert agent "$AGENT_ROOT" "$ws" noquota "$stack" "$l-step3" step3-cert "${vv[@]}"
+	tf_init "$l" agent "$AGENT_ROOT"
+	# The DNS admin's part: the validation CNAMEs the cert pass printed.
 	while IFS=$'\t' read -r n v; do
 		grep -qF "$(printf 'dns\t%s\t%s\t' "$l" "$n")" "$RUN/ledger.tsv" || dns_add "$l" validation "$n" "$v"
 	done < <(tf_output "$l" agent "$AGENT_ROOT" "$ws" certificate_validation_records |
 		python3 -c 'import json, sys; [print(r["name"] + "\t" + r["value"]) for r in json.load(sys.stdin)]')
-	tofu_step "$l" step3-apply agent "$AGENT_ROOT" "$ws" quota "$stack" -- \
-		bash "$STANDUP/step3-agent-pair.sh" apply "${SCP_ARGS[@]}"
+	tofu_step "$l" step3-apply agent "$AGENT_ROOT" "$ws" quota "$stack" "$l-step3" step3-apply "${vv[@]}"
 	alb=$(tf_output "$l" agent "$AGENT_ROOT" "$ws" alb_dns_name | py jget -)
 	dns_add "$l" host "$AGENT_HOST" "$alb"
 	dns_add "$l" host "$GATEWAY_HOST" "$alb"
@@ -699,34 +871,16 @@ check8() {
 	fi
 }
 
-# The template, the contract suite and a real deploy, on the non-production stack.
-deploy_and_contract() {
-	local l=$1 inst
+# deploy LABEL: the engineer's deploy of the agent pair (step 3), from their own terminal.
+deploy() {
+	local l=$1
+	local -a v=()
 	use_account "$l"
-	inst=$(asg_instance "$(e2b_name "${A_STACK[$l]}")")
-	if skipped contract; then
-		record contract "$l" SKIP "SKIP_STEPS names contract"
-	else
-		run_logged "$l-template" bash "$TEMPLATE_DIR/build-on-host.sh" "$inst" "$AWS_PROFILE"
-		[ "$RC" = 0 ] || { show_tail; record template "$l" FAIL "build-on-host.sh exit $RC"; }
-		record template "$l" PASS "template built on $inst"
-		run_logged "$l-contract" bash "$TEMPLATE_DIR/run-contract-on-host.sh" "$inst" "$AWS_PROFILE"
-		[ "$RC" = 0 ] || { show_tail; record contract "$l" FAIL "run-contract-on-host.sh exit $RC"; }
-		record contract "$l" PASS "$(awk 'match($0, /[0-9]+ passed[^=]*/) {m = substr($0, RSTART, RLENGTH)} END {print m}' "$LOG")"
-	fi
-	if skipped deploy; then
-		record deploy "$l" SKIP "SKIP_STEPS names deploy"
-	elif [ -z "${REHEARSAL_DOPPLER_CONFIG:-}" ]; then
-		record deploy "$l" SKIP "set REHEARSAL_DOPPLER_CONFIG to a secrets-store config holding throwaway values for every key agent.keys and gateway.keys name"
-	else
-		local -a e=(STACK="${A_STACK[$l]}" DOPPLER_CONFIG="$REHEARSAL_DOPPLER_CONFIG" TF=tofu TF_DATA_DIR="$(tfdata "$l" agent)")
-		[ -z "${REHEARSAL_DEPLOY_REF:-}" ] || e+=(AGENT_DEPLOY_REF="$REHEARSAL_DEPLOY_REF")
-		[ -z "${REHEARSAL_UNMERGED_REASON:-}" ] || e+=(AGENT_AWS_DEPLOY_UNMERGED="$REHEARSAL_UNMERGED_REASON")
-		run_logged "$l-deploy" env "${e[@]}" bash "$AGENT_ROOT/deploy.sh"
-		[ "$RC" = 0 ] || { show_tail; record deploy "$l" FAIL "deploy.sh exit $RC"; }
-		record deploy "$l" PASS "$(awk '/healthz serves/ {m = $0} END {print m}' "$LOG")"
-		check_clean "$l" deploy
-	fi
+	mapfile -t v < <(vals "$l")
+	doc_block run "$l-step3-deploy" "$l-step3-engineer" step3-deploy "${v[@]}"
+	[ "$RC" = 0 ] || { show_tail; record deploy "$l" FAIL "step3-deploy exit $RC"; }
+	record deploy "$l" PASS "$(out_text | awk '/healthz serves/ {m = $0} END {print m}')"
+	check_clean "$l" deploy
 }
 
 # Check 14: replace the E2B host the way a failed instance is replaced, then re-plan both roots. The E2B root must show
@@ -762,13 +916,14 @@ drift() {
 	done
 	[ "$st" = Success ] || record 14 "$l" FAIL "the association on $new ended $st"
 	host_checks "$l"
-	run_logged "$l-drift-e2b" env -u APPLY -u PLAN_JSON TF_DATA_DIR="$(tfdata "$l" e2b)" bash "$STANDUP/step2-e2b-host.sh"
+	local -a v=()
+	mapfile -t v < <(vals "$l")
+	doc_block check "$l-drift-e2b" "$l-step2" step2-host "${v[@]}"
 	if [ "$RC" = 0 ] && said_no_changes "$LOG"; then record 14 "$l" PASS "E2B root: No changes after replacing $old with $new"
 	else show_tail; record 14 "$l" FAIL "E2B root re-plan exit $RC after the replacement"; fi
 	plan=$TMPDIR/plans/$l-drift.json
-	scp_args "$l" "$AGENT_ROOT"
-	run_logged "$l-drift-agent" env -u APPLY PLAN_JSON="$plan" TF_DATA_DIR="$(tfdata "$l" agent)" \
-		bash "$STANDUP/step3-agent-pair.sh" apply "${SCP_ARGS[@]}"
+	BLOCK_ENV=(PLAN_JSON="$plan")
+	doc_block check "$l-drift-agent" "$l-step3" step3-apply "${v[@]}"
 	case "$RC" in
 	0) record 14 "$l" PASS "agent root: No changes" ;;
 	3)
@@ -783,6 +938,8 @@ drift() {
 	check_clean "$l" "the drift re-plan"
 }
 
+# workload LABEL: steps 0 to 3 in one workload account, as the checklist's rows 2 to 6 (step 4 is this again in the
+# production account).
 workload() {
 	local l=$1
 	step0 "$l"
@@ -791,50 +948,42 @@ workload() {
 	step2 "$l"
 	host_checks "$l"
 	imds_and_ssh "$l" "after step 2"
+	step2_host_work "$l"
 	step3 "$l"
 	imds_and_ssh "$l" "after step 3"
 	check7 "$l"
 	check8 "$l"
-	if [ "$l" = nonprod ]; then
-		deploy_and_contract "$l"
-		drift "$l"
-	fi
+	deploy "$l"
+	[ "$l" != nonprod ] || drift "$l"
 }
 
-# Step 5: the backup root through lib.sh (it has no step script), then check 11 when its deploy inputs are set.
+# Step 5 in the backup account: the packet's hand-run plan and apply (checked with lib.sh's plan of the same root and
+# variables), then the engineer's deploy and run, then check 11 and the governance lock.
 step5() {
-	if skipped 5 || [ -z "${BACKUP_PROFILE:-}" ]; then
-		record 5 - SKIP "$(skipped 5 && echo "SKIP_STEPS names 5" || echo "BACKUP_PROFILE unset")"
+	if skipped 5; then
+		record 5 - SKIP "SKIP_STEPS names 5"
 		record 11 - SKIP "step 5 did not run"
 		return 0
 	fi
-	local l=${HOME_OF[backup]} ws=${BACKUP_STACK:-rehearsal} d bucket
-	local -a lock=()
+	local l=${HOME_OF[backup]} ws=rehearsal d bucket eng
+	local -a v=()
 	use_account "$l"
-	if [ "${OBJECT_LOCK:-}" = 1 ]; then
-		if grep -q '^variable "object_lock_days"' "$BACKUP_ROOT/variables.tf"; then lock=(-var object_lock_days=1)
-		else record object-lock "$l" SKIP "OBJECT_LOCK=1: storage-backup/deploy/aws/variables.tf has no object_lock_days"; fi
-	fi
-	scp_args "$l" "$BACKUP_ROOT"
-	tofu_step "$l" step5 backup "$BACKUP_ROOT" "$ws" quota "$ws" -- \
+	eng=ENGINEER_PROFILE_BACKUP
+	mapfile -t v < <(vals "$l")
+	v+=("backup-profile=${A_PROFILE[$l]}" "backup-state-bucket=${A_BUCKET[$l]}" "backup-stack=$ws"
+		"backup-engineer-profile=${!eng:-${A_PROFILE[$l]}}" "backup-config=${REHEARSAL_BACKUP_DOPPLER_CONFIG:-rehearsal}")
+	# shellcheck disable=SC2046 # guardrails is zero or two words
+	tofu_step "$l" step5 backup "$BACKUP_ROOT" "$ws" quota "$ws" "$l-step5" step5-backup "${v[@]}" -- \
 		bash -c "$LIB_DRIVER" lib-driver "$STANDUP" "$BACKUP_ROOT" "$ws" step5 -var stack="$ws" -var region="$REGION" \
-		"${lock[@]}" "${SCP_ARGS[@]}"
+		-var object_lock_days=30 $(guardrails)
+	tf_init "$l" backup "$BACKUP_ROOT"
 	d=$RUN/$l-backup-deploy.json
 	tf_output "$l" backup "$BACKUP_ROOT" "$ws" deploy > "$d"
 	ledger param "$l" "$(py jget "$d" env_param)"
 	bucket=$(py jget "$d" backup_bucket)
 	ledger backup-bucket "$l" "$bucket"
-	if [ -z "${REHEARSAL_BACKUP_DOPPLER_CONFIG:-}" ]; then
-		record 11 "$l" SKIP "set REHEARSAL_BACKUP_DOPPLER_CONFIG to a secrets-store config with the keys job.keys names"
-		return 0
-	fi
-	local -a e=(STACK="$ws" DOPPLER_CONFIG="$REHEARSAL_BACKUP_DOPPLER_CONFIG" TF=tofu TF_DATA_DIR="$(tfdata "$l" backup)")
-	[ -z "${REHEARSAL_BACKUP_DOPPLER_PROJECT:-}" ] || e+=(DOPPLER_PROJECT="$REHEARSAL_BACKUP_DOPPLER_PROJECT")
-	[ -z "${REHEARSAL_UNMERGED_REASON:-}" ] || e+=(STORAGE_BACKUP_DEPLOY_UNMERGED="$REHEARSAL_UNMERGED_REASON")
-	run_logged "$l-backup-deploy" env "${e[@]}" bash "$BACKUP_ROOT/deploy.sh"
-	[ "$RC" = 0 ] || { show_tail; record 11 "$l" FAIL "storage-backup deploy.sh exit $RC"; }
-	run_logged "$l-backup-run-now" env "${e[@]}" bash "$BACKUP_ROOT/deploy.sh" --run-now
-	[ "$RC" = 0 ] || { show_tail; record 11 "$l" FAIL "deploy.sh --run-now exit $RC"; }
+	doc_block run "$l-step5-deploy" "$l-step5-engineer" step5-deploy "${v[@]}"
+	[ "$RC" = 0 ] || { show_tail; record 11 "$l" FAIL "step5-deploy exit $RC"; }
 	local manifest=""
 	say "waiting up to ${BACKUP_RUN_TIMEOUT_MIN:-120} minutes for a manifest under snapshots/"
 	for _ in $(seq 1 "${BACKUP_RUN_TIMEOUT_MIN:-120}"); do
@@ -859,7 +1008,6 @@ step5() {
 	else
 		record 11 "$l" FAIL "the PUT failed, but not with AccessDenied: $out"
 	fi
-	[[ " ${lock[*]} " == *" object_lock_days=1 "* ]] || return 0
 	# Object Lock: the job's checksummed PUTs landed (the manifest above), each version is locked, and deleting one
 	# without the governance bypass is refused even for this account's admin.
 	local mode vid
@@ -876,31 +1024,68 @@ step5() {
 	fi
 }
 
-# Step 6: the custodial stack in each workload account (or only in KEYS_PROFILE's), each with a stand-in old key in
-# another account and the overlap set, then check 12. vercel_environment follows the account's stack: production in
-# the production account, preview in the other.
+# Step 6 in the keys account: the stack's variables file, its plan and apply, the alarm check, the overlap from an old
+# key, and the dry run. The old key's owner is played in the non-production account: a stand-in old key whose policy
+# carries the statement the packet asks its owner for, and one wrapped blob under it.
 step6() {
-	local missing=() v l
-	for v in VERCEL_TEAM CUSTODIAL_VERCEL_PROJECTS; do [ -n "${!v:-}" ] || missing+=("$v"); done
+	local missing=() v
+	for v in VERCEL_TEAM VERCEL_PROJECTS; do [ -n "${!v:-}" ] || missing+=("$v"); done
 	if skipped 6 || [ ${#missing[@]} != 0 ]; then
 		record 6 - SKIP "$(skipped 6 && echo "SKIP_STEPS names 6" || echo "unset: ${missing[*]}")"
 		record 12 - SKIP "step 6 did not run"
 		return 0
 	fi
-	if [ -n "${KEYS_PROFILE:-}" ]; then step6_in "${HOME_OF[keys]}"; return 0; fi
-	for l in nonprod prod; do step6_in "$l"; done
-}
-
-# vercel_env LABEL: the Vercel environment whose tokens the account's custodial role trusts.
-vercel_env() { [ "${A_STACK[$1]:-}" = production ] && echo production || echo preview; }
-
-step6_in() {
-	local l=$1 ol="" k caller ctx old ws=${CUSTODIAL_STACK:-rehearsal} flag new topic policy
-	for k in nonprod prod; do [ "${A_ACCT[$k]}" = "${A_ACCT[$l]}" ] || { ol=$k; break; }; done
+	local l=${HOME_OF[keys]} ol=nonprod caller ctx old flag topic policy t ts hit="" k out
+	local -a vv=()
 	use_account "$l"
 	caller=$(caller_role_arn)
 	ctx=$(custodial_context_key)
+	# shellcheck disable=SC2016 # JMESPath backticks
+	if [ "$(aws iam list-open-id-connect-providers --query \
+		"length(OpenIDConnectProviderList[?ends_with(Arn, \`/oidc.vercel.com/$VERCEL_TEAM\`)])" --output text)" = 0 ]; then
+		flag=true
+	else
+		flag=false
+	fi
+	mapfile -t vv < <(vals "$l")
+	vv+=("keys-profile=${A_PROFILE[$l]}" "keys-state-bucket=${A_BUCKET[$l]}" "keys-vars=$RUN/keys-vars"
+		"kms-stack=rehearsal" "kms-workspace=rehearsal" "vercel-team=$VERCEL_TEAM" "vercel-projects=$VERCEL_PROJECTS"
+		"vercel-environment=preview" "alarm-email=${ALARM_EMAIL:-}" "create-oidc-provider=$flag")
+	KEYS_VALS=("${vv[@]}")
+	ledger keys-vars "$l" "$RUN/keys-vars/rehearsal.tfvars"
 
+	doc_block run "$l-step6-vars" "$l-step6" step6-vars "${vv[@]}"
+	[ "$RC" = 0 ] || { show_tail; record 6 "$l" FAIL "step6-vars exit $RC"; }
+	keys_apply step6
+	KEY_ARN=$(tf_output "$l" custodial "$KMS_ROOT" rehearsal key_arn | py jget -)
+	topic=$(tf_output "$l" custodial "$KMS_ROOT" rehearsal alarm_topic_arn | py jget -)
+	vv+=("key-arn=$KEY_ARN")
+	KEYS_VALS+=("key-arn=$KEY_ARN")
+
+	# The alarm check, then the topic's published-message metric within 5 minutes of it.
+	t=$(date -u +%s)
+	doc_block run "$l-step6-alarm" "$l-step6" step6-alarm "${vv[@]}"
+	if [ "$RC" = 0 ] && [ "$(out_text | grep -v '^\[' | tail -n 1)" = Enabled ]; then
+		record 12 "$l" PASS "alarm check: scheduled, cancelled, enabled; the key reads Enabled"
+	else
+		show_tail
+		record 12 "$l" FAIL "step6-alarm exit $RC, or the key did not end Enabled"
+	fi
+	say "check 12: waiting for ${topic##*:} to publish (CloudWatch metrics lag a few minutes)"
+	for _ in $(seq 1 20); do
+		sleep 30
+		# shellcheck disable=SC2016 # JMESPath backticks
+		ts=$(aws --region "$REGION" cloudwatch get-metric-statistics --namespace AWS/SNS --metric-name NumberOfMessagesPublished \
+			--dimensions Name=TopicName,Value="${topic##*:}" --start-time "$(date -u -d "@$((t - 120))" +%FT%TZ)" \
+			--end-time "$(date -u +%FT%TZ)" --period 60 --statistics Sum \
+			--query 'Datapoints[?Sum > `0`].Timestamp' --output text)
+		for k in $ts; do [ "$(date -u -d "$k" +%s)" -le $((t + 300)) ] && hit=$k; done
+		[ -z "$hit" ] || break
+	done
+	if [ -n "$hit" ]; then record 12 "$l" PASS "the alarm check at $(date -u -d "@$t" +%TZ) reached ${topic##*:} (datapoint $hit)"
+	else record 12 "$l" FAIL "no message on ${topic##*:} within 5 minutes of the alarm check"; fi
+
+	# The old key's owner: a key in another account whose policy lets the rewrap caller ReEncryptFrom, and a blob.
 	use_account "$ol"
 	policy=$TMPDIR/old-key-policy.json
 	python3 - "${A_PART[$ol]}" "${A_ACCT[$ol]}" "$caller" > "$policy" <<-'PY'
@@ -919,97 +1104,92 @@ step6_in() {
 	aws --region "$REGION" kms encrypt --key-id "$old" --plaintext "fileb://$TMPDIR/plain" \
 		--encryption-context "$ctx=users:rehearsal" --query CiphertextBlob --output text | base64 -d > "$TMPDIR/blob"
 	rm -f "$TMPDIR/plain"
-
+	record 6 "$ol" NOTE "the old key's owner (played here): $old, its policy letting the rewrap caller ReEncryptFrom"
 	use_account "$l"
-	# shellcheck disable=SC2016 # JMESPath backticks
-	if [ "$(aws iam list-open-id-connect-providers --query \
-		"length(OpenIDConnectProviderList[?ends_with(Arn, \`/oidc.vercel.com/$VERCEL_TEAM\`)])" --output text)" = 0 ]; then
-		flag=true
-	else
-		flag=false
-	fi
-	ledger kms-flag "$l" "$flag" "$old" "$caller"
-	scp_args "$l" "$KMS_ROOT"
-	local -a kv=()
-	mapfile -t kv < <(kms_vars "$l")
-	tofu_step "$l" step6 custodial "$KMS_ROOT" "$ws" noquota "$ws" -- \
-		bash -c "$LIB_DRIVER" lib-driver "$STANDUP" "$KMS_ROOT" "$ws" step6 "${kv[@]}"
-	new=$(tf_output "$l" custodial "$KMS_ROOT" "$ws" key_arn | py jget -)
-	topic=$(tf_output "$l" custodial "$KMS_ROOT" "$ws" alarm_topic_arn | py jget -)
+	record 6 "$l" NOTE "the rewrap caller is this run's admin role, whose own policy allows kms:ReEncryptFrom: the packet's identity-policy item"
 
-	local out
-	out=$(aws --region "$REGION" kms re-encrypt --dry-run --dry-run-modifiers IGNORE_CIPHERTEXT \
-		--ciphertext-blob "fileb://$TMPDIR/blob" --source-key-id "$old" --destination-key-id "$new" \
-		--source-encryption-context "$ctx=users:rehearsal" --destination-encryption-context "$ctx=users:rehearsal" 2>&1 || true)
-	if [[ "$out" == *DryRunOperationException* ]]; then
+	vv+=("old-key-arn=$old" "rewrap-caller-arn=$caller" "rewrap-profile=${A_PROFILE[$l]}" "blob-file=$TMPDIR/blob"
+		"owner-id=rehearsal")
+	doc_block run "$l-step6-overlap" "$l-step6" step6-overlap "${vv[@]}"
+	[ "$RC" = 0 ] || { show_tail; record 6 "$l" FAIL "step6-overlap exit $RC"; }
+	keys_apply step6-overlap
+	doc_block run "$l-step6-dry-run" "$l-step6" step6-dry-run "${vv[@]}"
+	if out_text | grep -q DryRunOperationException; then
 		record 12 "$l" PASS "re-encrypt dry run from ${A_ACCT[$ol]}'s key to this account's: DryRunOperationException"
 	else
-		record 12 "$l" FAIL "re-encrypt dry run: $out"
+		show_tail
+		record 12 "$l" FAIL "step6-dry-run exit $RC without DryRunOperationException"
 	fi
-
-	# A no-op PutKeyPolicy, then the topic's published-message metric within 5 minutes of it.
-	aws --region "$REGION" kms get-key-policy --key-id "$new" --policy-name default --query Policy --output text > "$TMPDIR/key-policy.json"
-	local t ts hit=""
-	t=$(date -u +%s)
-	aws --region "$REGION" kms put-key-policy --key-id "$new" --policy-name default --policy "file://$TMPDIR/key-policy.json"
-	say "check 12: waiting for ${topic##*:} to publish (CloudWatch metrics lag a few minutes)"
-	for _ in $(seq 1 20); do
-		sleep 30
-		# shellcheck disable=SC2016 # JMESPath backticks
-		ts=$(aws --region "$REGION" cloudwatch get-metric-statistics --namespace AWS/SNS --metric-name NumberOfMessagesPublished \
-			--dimensions Name=TopicName,Value="${topic##*:}" --start-time "$(date -u -d "@$((t - 120))" +%FT%TZ)" \
-			--end-time "$(date -u +%FT%TZ)" --period 60 --statistics Sum \
-			--query 'Datapoints[?Sum > `0`].Timestamp' --output text)
-		for k in $ts; do [ "$(date -u -d "$k" +%s)" -le $((t + 300)) ] && hit=$k; done
-		[ -z "$hit" ] || break
-	done
-	if [ -n "$hit" ]; then record 12 "$l" PASS "PutKeyPolicy at $(date -u -d "@$t" +%TZ) reached ${topic##*:} (datapoint $hit)"
-	else record 12 "$l" FAIL "no message on ${topic##*:} within 5 minutes of the PutKeyPolicy (an account with no trail delivers none)"; fi
-	rm -f "$TMPDIR/blob" "$TMPDIR/key-policy.json"
+	rm -f "$TMPDIR/blob" "$policy"
 }
 
-# kms_vars LABEL: the custodial stack's variables, from the ledger (the same for apply and destroy).
-kms_vars() {
-	local l=$1 flag old caller
-	read -r flag old caller < <(awk -F'\t' -v l="$l" '$1 == "kms-flag" && $2 == l {print $3, $4, $5}' "$RUN/ledger.tsv")
-	scp_args "$l" "$KMS_ROOT"
-	printf '%s\n' -var "stack=${CUSTODIAL_STACK:-rehearsal}" -var "region=$REGION" -var "vercel_team=$VERCEL_TEAM" \
-		-var "vercel_projects=$CUSTODIAL_VERCEL_PROJECTS" -var "vercel_environment=$(vercel_env "$l")" \
-		-var "create_oidc_provider=$flag" -var "previous_key_arns=[\"$old\"]" \
-		-var "rewrap_principal_arns=[\"$caller\"]" "${SCP_ARGS[@]}"
-}
-
-# --- The boundary SCP's stand-in (SCP_TEST=1) ----------------------------------------------------------------------
-
-BOUNDARY_DENY=alpha-rehearsal-require-boundary
-# boundary_setup LABEL: a boundary policy unless PERMISSIONS_BOUNDARY_ARN_<LABEL> names one, then the deny an SCP
-# requiring it would carry, inline on this run's own role. iam:PermissionsBoundary is a condition key of all five
-# actions (the IAM service authorization reference).
-boundary_setup() {
-	local l=$1 b role arn
+# keys_apply NAME: step6-apply in the keys account, as a tofu_step, checked with lib.sh's plan of the same file.
+keys_apply() {
+	local l=${HOME_OF[keys]}
 	use_account "$l"
-	b=PERMISSIONS_BOUNDARY_ARN_$(upper "$l")
-	if [ -z "${!b:-}" ]; then
-		arn=$(aws iam create-policy --policy-name alpha-rehearsal-boundary --description "rehearsal: a boundary that permits everything" \
-			--policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}' \
-			--query Policy.Arn --output text)
-		ledger created-boundary "$l" "$arn"
-		printf -v "$b" '%s' "$arn"
-		export "${b?}"
+	# shellcheck disable=SC2046 # guardrails is zero or two words
+	tofu_step "$l" "$1" custodial "$KMS_ROOT" rehearsal noquota rehearsal "$l-$1" step6-apply "${KEYS_VALS[@]}" -- \
+		bash -c "$LIB_DRIVER" lib-driver "$STANDUP" "$KMS_ROOT" rehearsal "$1" \
+		-var-file="$RUN/keys-vars/rehearsal.tfvars" $(guardrails)
+}
+
+# kms_on_host LABEL INSTANCE: whether the web host's own role can encrypt and decrypt under the custodial key, in the
+# keys account, with the app's encryption context. Prints the key the decrypt names.
+kms_on_host() {
+	local script=$TMPDIR/kms-on-host.sh ctx
+	ctx=$(custodial_context_key)
+	cat > "$script" <<-EOF
+		set -e
+		ct=\$(aws kms encrypt --region $REGION --key-id $KEY_ARN --plaintext "\$(head -c 32 /dev/urandom | base64)" \
+			--encryption-context $ctx=users:rehearsal --query CiphertextBlob --output text)
+		aws kms decrypt --region $REGION --ciphertext-blob "\$ct" --encryption-context $ctx=users:rehearsal \
+			--query KeyId --output text
+	EOF
+	ssm_run "$2" "$script" "$TMPDIR/kms-on-host.out" && cat "$TMPDIR/kms-on-host.out"
+}
+
+# Step 7 in the non-production account: the apply with the host role's grant, the key policy's grant through step 6
+# again, then the engineer's env, release and smoke. Check 15: the host can use the key only once both sides are in.
+step7() {
+	if skipped 7 || skipped 6; then
+		record 7 - SKIP "$(skipped 7 && echo "SKIP_STEPS names 7" || echo "step 6 did not run, and step 7 needs its key")"
+		return 0
 	fi
-	role=$(caller_role_arn)
-	python3 - "${!b}" > "$TMPDIR/boundary-deny.json" <<-'PY'
-		import json, sys
-		print(json.dumps({"Version": "2012-10-17", "Statement": [
-		    {"Sid": "RolesCarryTheBoundary", "Effect": "Deny",
-		     "Action": ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary"],
-		     "Resource": "*", "Condition": {"StringNotEquals": {"iam:PermissionsBoundary": sys.argv[1]}}},
-		    {"Sid": "TheBoundaryStays", "Effect": "Deny", "Action": "iam:DeleteRolePermissionsBoundary", "Resource": "*"}]}))
-	PY
-	aws iam put-role-policy --role-name "${role##*/}" --policy-name "$BOUNDARY_DENY" --policy-document "file://$TMPDIR/boundary-deny.json"
-	ledger boundary-deny "$l" "${role##*/}"
-	record scp "$l" NOTE "the boundary SCP stands in as $BOUNDARY_DENY on ${role##*/}, requiring ${!b##*/}"
-	sleep 10 # IAM changes take a few seconds to apply
+	local missing=() v
+	for v in REHEARSAL_WEB_DOPPLER_PROJECT REHEARSAL_WEB_DOPPLER_CONFIG; do [ -n "${!v:-}" ] || missing+=("$v"); done
+	[ ${#missing[@]} = 0 ] || { record 7 - SKIP "unset: ${missing[*]}"; return 0; }
+	local l=nonprod role inst out
+	local -a vv=()
+	use_account "$l"
+	mapfile -t vv < <(vals "$l")
+	vv+=("key-arn=$KEY_ARN" "web-args=" "web-project=$REHEARSAL_WEB_DOPPLER_PROJECT" "web-config=$REHEARSAL_WEB_DOPPLER_CONFIG"
+		"keys-vars=$RUN/keys-vars" "kms-stack=rehearsal")
+	tofu_step "$l" step7 web "$WEB_ROOT" default quota web "$l-step7" step7-apply "${vv[@]}"
+	tf_init "$l" web "$WEB_ROOT"
+	role=$(tf_output "$l" web "$WEB_ROOT" default host_role_arn | py jget -)
+	inst=$(tf_output "$l" web "$WEB_ROOT" default instance_id | py jget -)
+	ledger web-key "$l" "$KEY_ARN"
+	out=$(kms_on_host "$l" "$inst" 2>&1 || true)
+	if [[ "$out" == "$KEY_ARN" ]]; then record 15 "$l" FAIL "the host used the key before the key policy named its role"
+	else record 15 "$l" PASS "before the key policy's grant, the host's KMS call is refused"; fi
+
+	vv+=("host-role-arn=$role")
+	doc_block run "$l-step7-grant" "$l-step7" step7-grant "${vv[@]}"
+	[ "$RC" = 0 ] || { show_tail; record 7 "$l" FAIL "step7-grant exit $RC"; }
+	keys_apply step7-grant
+	use_account "$l"
+	out=$(kms_on_host "$l" "$inst" 2>&1 || true)
+	if [[ "$out" == "$KEY_ARN" ]]; then record 15 "$l" PASS "the web host encrypts and decrypts under the keys account's key"
+	else record 15 "$l" FAIL "the web host's KMS round trip after both grants: $out"; fi
+
+	doc_block run "$l-step7-release" "$l-step7-engineer" step7-release "${vv[@]}"
+	if [ "$RC" = 0 ] && out_text | grep -q 'SMOKE PASS'; then
+		record 7 "$l" PASS "$(out_text | grep -m 1 'healthy on'); SMOKE PASS"
+	else
+		show_tail
+		record 7 "$l" FAIL "step7-release exit $RC, or no SMOKE PASS"
+	fi
+	check_clean "$l" "step 7"
 }
 
 # --- Identity Center (checks 7 and 8) ---------------------------------------------------------------------------------
@@ -1071,7 +1251,7 @@ engineer_set() {
 	params="$(py jget "$d" env_param agent) $(py jget "$d" env_param gateway)"
 	bd=$RUN/$l-backup-deploy.json
 	if [ "${HOME_OF[backup]:-}" = "$l" ] && [ -s "$bd" ]; then
-		keys+=" $(state_key "$BACKUP_ROOT" "${BACKUP_STACK:-rehearsal}")"
+		keys+=" $(state_key "$BACKUP_ROOT" rehearsal)"
 		srcs+=" $(py jget "$bd" source_bucket)" params+=" $(py jget "$bd" env_param)"
 	fi
 	ACCOUNT=${A_ACCT[$l]} PARTITION=${A_PART[$l]} REGION=$REGION STATE_BUCKET=${A_BUCKET[$l]} STATE_KEYS=$keys \
@@ -1144,8 +1324,7 @@ idc_sweep() {
 NT_WORKFLOW=org-aws-negative-trust.yml
 NT_SECRET=ORG_AWS_NEGATIVE_TRUST
 check6() {
-	local repo=${REHEARSAL_REPO:-} branch=${REHEARSAL_REF#refs/heads/} l name arn trust main_sha out
-	[ -n "$repo" ] || repo=$(sed -E 's/^repo:([^@]+)@[0-9]+\/([^@]+)@[0-9]+$/\1\/\2/' <<< "$ALPHA_SUBJECT")
+	local repo=$REHEARSAL_REPO branch=${REHEARSAL_REF#refs/heads/} l name arn trust main_sha out
 	if skipped 6; then record 6 - SKIP "SKIP_STEPS names 6"; return 0; fi
 	if [ "$branch" = "$REHEARSAL_REF" ]; then record 6 - SKIP "REHEARSAL_REF is a tag; the check dispatches on a branch"; return 0; fi
 	if ! gh api "repos/$repo/contents/.github/workflows/$NT_WORKFLOW?ref=main" --silent 2>/dev/null; then
@@ -1160,7 +1339,7 @@ check6() {
 		done)
 		name=alpha-rehearsal-negative-trust-$l
 		trust=$TMPDIR/nt-trust-$l.json
-		python3 - "${A_PART[$l]}" "${A_ACCT[$l]}" "$ALPHA_SUBJECT:environment:$REHEARSAL_GH_ENV" \
+		python3 - "${A_PART[$l]}" "${A_ACCT[$l]}" "$SUBJECT:environment:$REHEARSAL_GH_ENV" \
 			"$repo/.github/workflows/$NT_WORKFLOW@$REHEARSAL_REF" > "$trust" <<-'PY'
 			import json, sys
 			part, acct, sub, wf = sys.argv[1:5]
@@ -1170,7 +1349,7 @@ check6() {
 			    "Condition": {"StringEquals": {f"{c}:aud": "sts.amazonaws.com", f"{c}:sub": sub},
 			                  "StringLike": {f"{c}:job_workflow_ref": wf}}}]}))
 		PY
-		arn=$(aws iam create-role --role-name "$name" --assume-role-policy-document "file://$trust" --max-session-duration 3600 \
+		arn=$(aws iam create-role --role-name "$name" --path "${IAM_PATH:-/}" --assume-role-policy-document "file://$trust" --max-session-duration 3600 \
 			--tags Key=purpose,Value=rehearsal-negative-trust --query Role.Arn --output text)
 		ledger created-nt-role "$l" "$name"
 		control+=("$arn")
@@ -1305,8 +1484,6 @@ teardown_account() {
 	use_account "$l"
 	stack=${A_STACK[$l]:-}
 	say "teardown $l (${A_ACCT[$l]})"
-	# The stand-in SCP first, so nothing below is refused by it.
-	for id in $(rows boundary-deny "$l"); do td "$l" "remove the boundary deny from $id" aws iam delete-role-policy --role-name "$id" --policy-name "$BOUNDARY_DENY"; done
 
 	# 1. The hostname CNAMEs, gone at a public resolver before any load balancer goes.
 	while IFS=$'\t' read -r n kind v; do
@@ -1316,28 +1493,31 @@ teardown_account() {
 		else TEARDOWN_FAILED=1; record teardown "$l" FAIL "$n still resolves after 10 minutes"; fi
 	done < <(rows dns "$l")
 
-	# 2. Steps 6 and 5, when they ran in this account.
+	# 2. Steps 7, 6 and 5, when they ran in this account. The guardrail arguments are zero or two words.
+	local -a gr=()
+	read -r -a gr <<< "$(guardrails)"
+	if has_root "$l" web; then
+		destroy_root "$l" web "$WEB_ROOT" default -var stack=web -var region="$REGION" \
+			-var "custodial_key_arns=[\"$(rows web-key "$l" | head -n 1)\"]" ${gr[@]+"${gr[@]}"}
+	fi
 	if has_root "$l" custodial; then
-		local -a kv=()
-		mapfile -t kv < <(kms_vars "$l")
 		for ws in $(root_ws "$l" custodial); do
-			destroy_root "$l" custodial "$KMS_ROOT" "$ws" "${kv[@]}"
+			destroy_root "$l" custodial "$KMS_ROOT" "$ws" -var-file="$(rows keys-vars "$l" | head -n 1)" ${gr[@]+"${gr[@]}"}
 		done
 	fi
 	if has_root "$l" backup; then
-		scp_args "$l" "$BACKUP_ROOT"
 		for ws in $(root_ws "$l" backup); do
-			destroy_root "$l" backup "$BACKUP_ROOT" "$ws" -var stack="$ws" -var region="$REGION" "${SCP_ARGS[@]}"
+			destroy_root "$l" backup "$BACKUP_ROOT" "$ws" -var stack="$ws" -var region="$REGION" -var object_lock_days=30 \
+				${gr[@]+"${gr[@]}"}
 		done
 	fi
 
 	# 3. The agent roots.
 	if has_root "$l" agent; then
-		scp_args "$l" "$AGENT_ROOT"
 		for ws in $(root_ws "$l" agent); do
 			destroy_root "$l" agent "$AGENT_ROOT" "$ws" -var stack="$stack" -var region="$REGION" \
 				-var e2b_name="$(e2b_name "$stack")" -var agent_hostname="$AGENT_HOST" -var gateway_hostname="$GATEWAY_HOST" \
-				"${SCP_ARGS[@]}"
+				${gr[@]+"${gr[@]}"}
 		done
 	fi
 	delete_protected "$l"
@@ -1370,12 +1550,21 @@ teardown_account() {
 		done
 	fi
 
-	# 7. The CI roles, then a provider made by hand.
+	# 6b. Step 2's images, and the snapshots behind them.
+	for id in $(rows created-image "$l"); do
+		local snaps
+		snaps=$(aws --region "$REGION" ec2 describe-images --image-ids "$id" \
+			--query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text 2>/dev/null || true)
+		td "$l" "deregister image $id" aws --region "$REGION" ec2 deregister-image --image-id "$id"
+		for n in $snaps; do [ "$n" = None ] || td "$l" "delete snapshot $n of $id" aws --region "$REGION" ec2 delete-snapshot --snapshot-id "$n"; done
+	done
+
+	# 7. The CI roles. The provider is the root's own unless step 1 found one already there.
 	if has_root "$l" ci-role; then
-		scp_args "$l" "$CI_ROOT"
-		local -a cv=(-var state_bucket="${A_BUCKET[$l]}" -var region="$REGION" -var "stacks=[\"$stack\"]" -var "$(alpha_var)")
-		[ -z "$(rows created-oidc "$l")" ] || cv+=(-var create_github_oidc_provider=false)
-		destroy_root "$l" ci-role "$CI_ROOT" default "${cv[@]}" "${SCP_ARGS[@]}"
+		local -a cv=(-var state_bucket="${A_BUCKET[$l]}" -var region="$REGION" -var "stacks=[\"$stack\"]"
+			-var "alpha={subject_prefix=\"$(rows subject - | head -n 1)\"}")
+		grep -q 'already exists: using it' "$RUN/steps/$l-step1-2-apply.log" 2>/dev/null && cv+=(-var create_github_oidc_provider=false)
+		destroy_root "$l" ci-role "$CI_ROOT" default "${cv[@]}" ${gr[@]+"${gr[@]}"}
 	fi
 	for id in $(rows created-oidc "$l"); do td "$l" "delete the hand-made OIDC provider" aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$id"; done
 	for id in $(rows created-nt-role "$l"); do td "$l" "delete the negative-trust control role $id" aws iam delete-role --role-name "$id"; done
@@ -1388,7 +1577,6 @@ teardown_account() {
 	for id in $(rows created-analyzer "$l"); do td "$l" "delete analyzer $id" aws --region "$REGION" accessanalyzer delete-analyzer --analyzer-name "$id"; done
 	for id in $(rows created-monitor "$l"); do td "$l" "delete anomaly monitor" aws --region us-east-1 ce delete-anomaly-monitor --monitor-arn "$id"; done
 
-	for id in $(rows created-boundary "$l"); do td "$l" "delete the stand-in boundary policy" aws iam delete-policy --policy-arn "$id"; done
 
 	# 9. Step 0's state: the bucket with every version, then the key (7 days) and its alias. Never while a root's
 	# state still lists resources: the bucket holds that state and the key decrypts it, and without both the only way
@@ -1467,7 +1655,6 @@ main() {
 	local l
 	for l in "${ACCOUNTS[@]}"; do check_empty "$l" before; done
 	STARTED=1
-	if [ "${SCP_TEST:-}" = 1 ]; then for l in nonprod prod; do boundary_setup "$l"; done; fi
 	workload nonprod
 	workload prod
 	for l in "${ACCOUNTS[@]}"; do
@@ -1475,9 +1662,8 @@ main() {
 	done
 	step5
 	step6
+	step7
 	check6
-	# Step 7 is optional in the packet, so it never makes a run partial.
-	record step7 - NOTE "step 7 (the web app, optional) has its own apply, smoke and destroy in step7-web-app.sh; this script does not drive it"
 	say "every check ran; tearing down"
 }
 
