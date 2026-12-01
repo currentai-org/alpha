@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0-preview.21](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.20...v0.3.0-preview.21) (2026-12-01)
+
+No database migration. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. A host that sets `PUBLIC_SEARCH_TRIGGER=heuristic` now gets the model classifier instead; nothing else changes.
+
+### Bug Fixes
+
+* **chat:** with no search strategy set, as on every self-host, the model classifier decides whether a turn searches, in any language, instead of an English word list that kept some current-events questions from searching at all ([#239](https://github.com/currentai-org/alpha/pull/239))
+* **deploy:** the bundled SearXNG turns on Brave, Bing and Yahoo, since its default engines answer a cloud host's address with a CAPTCHA or "too many requests" and left every search empty ([#237](https://github.com/currentai-org/alpha/pull/237))
+
+### Chores
+
+* **e2b-host:** production's sandbox host is sized like develop's ([#235](https://github.com/currentai-org/alpha/pull/235))
+
 ## [0.3.0-preview.20](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.19...v0.3.0-preview.20) (2026-12-01)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
