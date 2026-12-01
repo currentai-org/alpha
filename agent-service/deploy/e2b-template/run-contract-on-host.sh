@@ -8,6 +8,7 @@
 # SSM agent is offline, so the suite never ran. Without this it reads like a suite that failed at once.
 # The fixture prefixes every principal with the run's id and kills the sandboxes it made (_FreshKeys.close).
 set -euo pipefail
+export AWS_PAGER=""  # at a terminal the AWS CLI otherwise pages its output through less and waits for a key
 instance=$1 profile=${2-${AWS_PROFILE:?pass the aws profile of the account holding the E2B hosts, or '' for ambient credentials}}
 aws_() { if [ -n "$profile" ]; then aws --profile "$profile" "$@"; else aws "$@"; fi; }
 here=$(cd "$(dirname "$0")" && pwd)

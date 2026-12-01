@@ -259,7 +259,7 @@ After the apply, in order:
    and prints `<image-id>`:
 
    ```sh step2-image
-   aws ec2 create-image --profile <admin-profile> --region <region> --instance-id <instance-id> \
+   aws ec2 create-image --no-cli-pager --profile <admin-profile> --region <region> --instance-id <instance-id> \
      --name alpha-e2b-<stack>-hermes-<date> --query ImageId --output text
    ```
 
@@ -406,11 +406,11 @@ key comes back **disabled**, and a disabled key fails every seal and open until 
 apply's `key_arn` output. The last command must print `Enabled`:
 
 ```sh step6-alarm
-AWS_PROFILE=<keys-profile> aws kms schedule-key-deletion --region <region> --key-id <key-arn> \
+AWS_PROFILE=<keys-profile> aws kms schedule-key-deletion --no-cli-pager --region <region> --key-id <key-arn> \
   --pending-window-in-days 7
-AWS_PROFILE=<keys-profile> aws kms cancel-key-deletion --region <region> --key-id <key-arn>
-AWS_PROFILE=<keys-profile> aws kms enable-key --region <region> --key-id <key-arn>
-AWS_PROFILE=<keys-profile> aws kms describe-key --region <region> --key-id <key-arn> \
+AWS_PROFILE=<keys-profile> aws kms cancel-key-deletion --no-cli-pager --region <region> --key-id <key-arn>
+AWS_PROFILE=<keys-profile> aws kms enable-key --no-cli-pager --region <region> --key-id <key-arn>
+AWS_PROFILE=<keys-profile> aws kms describe-key --no-cli-pager --region <region> --key-id <key-arn> \
   --query KeyMetadata.KeyState --output text
 ```
 
@@ -450,7 +450,7 @@ caller, make one authorization-only call per old kid, with `<rewrap-profile>` th
 key object's blob under the old kid, base64-decoded into a file, and `<owner-id>` that object's owner id:
 
 ```sh step6-dry-run
-AWS_PROFILE=<rewrap-profile> aws kms re-encrypt --region <region> --dry-run --dry-run-modifiers IGNORE_CIPHERTEXT \
+AWS_PROFILE=<rewrap-profile> aws kms re-encrypt --no-cli-pager --region <region> --dry-run --dry-run-modifiers IGNORE_CIPHERTEXT \
   --ciphertext-blob fileb://<blob-file> --source-key-id <old-key-arn> --destination-key-id <key-arn> \
   --source-encryption-context alpha-custodial-owner=users:<owner-id> \
   --destination-encryption-context alpha-custodial-owner=users:<owner-id>

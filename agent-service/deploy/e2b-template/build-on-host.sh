@@ -4,6 +4,7 @@
 # An empty profile ('') uses the ambient credentials, as agent-service-deploy.yml's template job does after
 # assuming its OIDC role.
 set -euo pipefail
+export AWS_PAGER=""  # at a terminal the AWS CLI otherwise pages its output through less and waits for a key
 instance=$1 profile=${2-${AWS_PROFILE:?pass the aws profile of the account holding the E2B hosts, or '' for ambient credentials}}
 aws_() { if [ -n "$profile" ]; then aws --profile "$profile" "$@"; else aws "$@"; fi; }
 here=$(cd "$(dirname "$0")" && pwd)

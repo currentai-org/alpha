@@ -10,6 +10,7 @@
 # job.keys plus this stack's bucket, rendered by render-env.mjs into one SecureString parameter. Rendered values touch
 # disk only in a 0700 temporary directory, deleted as the parameter is written and again on exit.
 set -euo pipefail
+export AWS_PAGER=""  # at a terminal the AWS CLI otherwise pages its output through less and waits for a key
 cd "$(dirname "$0")"
 
 STACK="${STACK:-production}"

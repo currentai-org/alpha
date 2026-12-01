@@ -15,6 +15,7 @@
 #
 # It prints "<type>  <count>" per type and ends with "listing: empty" or "listing: NOT EMPTY (<n> types)".
 # Exit codes: 0 empty, 1 not empty or a type could not be listed (printed as ERROR), 2 bad arguments.
+export AWS_PAGER=""  # at a terminal the AWS CLI otherwise pages its output through less and waits for a key
 
 # empty_listing PHASE [OWNED_FILE]: print the listing for the account AWS_PROFILE names; returns 0 when every type
 # counts zero.
