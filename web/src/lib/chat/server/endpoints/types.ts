@@ -197,6 +197,11 @@ export interface EndpointParameters {
 	/** Continue: the visible text of an answer cut off at the time limit, which this turn finishes. */
 	continueFrom?: string;
 	/**
+	 * The reasoning a first request spent its whole output cap on, with no answer after it. The request
+	 * reads it as its own earlier turn and is asked for the answer it leads to (generate.ts).
+	 */
+	answerFromReasoning?: string;
+	/**
 	 * Offer the native `calculate` tool on this request (endpoints/openai/calculateTool.ts).
 	 * Decided once per turn by textGeneration (flag + the model's supportsTools) so the persona's
 	 * calculate paragraph and the tool always travel together. Only the openai chat endpoint reads it,

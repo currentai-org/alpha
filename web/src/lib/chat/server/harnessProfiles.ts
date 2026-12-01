@@ -287,7 +287,11 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	"swiss-ai/apertus-v1.5-70b-thinking": APERTUS,
 	"swiss-ai/apertus-v1.5-8b": APERTUS,
 	"swiss-ai/apertus-8b-instruct": APERTUS,
-	"aisingapore/qwen-sea-lion-v4-32b-it": SCAFFOLDED,
+	// reasoningTokens: it reasons in `<think>` before every answer, inside the grounded cap of 1,024. On a
+	// searched "what changed in the latest kernel" turn on the self-host demo, 2 of 3 ended on `length`
+	// inside the reasoning (about 4,800 characters) with no answer. 4,096 brings its cap to 8,192 and
+	// leaves the history about 24,000 tokens of the 32,000 floor.
+	"aisingapore/qwen-sea-lion-v4-32b-it": { ...SCAFFOLDED, reasoningTokens: 4_096 },
 	// Healthy first token p90 is 21.4s across deployments.
 	"aisingapore/gemma-sea-lion-v4-27b-it": { ...SCAFFOLDED, autoRepickGiveUpMs: 25_000 },
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
