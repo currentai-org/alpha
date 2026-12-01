@@ -249,13 +249,13 @@ async function* generateImpl(
 	 * already done as the model's own turn (endpointOai `answerFromReasoning`), reasoning effort "none",
 	 * no tools, and a full answer budget. The request repeats the first one's history, so a provider's
 	 * prefix cache covers all but the new turns. A `</think>` closes the open block first, so the answer
-	 * streams outside it. Returns the text to append to the first generation. When the request fails,
-	 * that is the `</think>` alone, so the truncation notice becomes the visible answer, or null when
-	 * nothing was streamed and the turn keeps the first generation as it was.
+	 * streams outside it. Returns the text to append to the first generation. When the request fails or
+	 * writes nothing, that is the `</think>` alone and the turn stays cut, so the length notice is the
+	 * visible answer.
 	 */
 	async function* answerAfterSpentReasoning(
 		spent: string
-	): AsyncGenerator<MessageUpdate, { text: string; truncated: boolean } | null> {
+	): AsyncGenerator<MessageUpdate, { text: string; truncated: boolean }> {
 		const started = Date.now();
 		// Stryker disable next-line EqualityOperator: equal only when neither tag is there, and this runs only on text that has reasoning
 		const close = spent.lastIndexOf("<think>") > spent.lastIndexOf("</think>") ? "</think>" : "";
@@ -294,13 +294,12 @@ async function* generateImpl(
 					continue;
 				}
 				// Every special chunk the adapter sends (router metadata, the final chunk) carries no text.
-				if (output.token?.text) yield { type: MessageUpdateType.Stream, token: output.token.text };
+				if (output.token.text) yield { type: MessageUpdateType.Stream, token: output.token.text };
 			}
 		} catch (error) {
 			// Stryker disable all: log line only
 			logger.warn({ err: error, model: model.id, ms: Date.now() - started }, "[generation] answer pass after spent reasoning failed");
 			// Stryker restore all
-			return close ? { text: close, truncated: true } : null;
 		}
 		// Lengths only: the text can quote what the visitor wrote.
 		// Stryker disable all: log line only
@@ -726,15 +725,13 @@ async function* generateImpl(
 			const truncated = Boolean(Reflect.get(output, "truncated"));
 			if (truncated && !output.agentHandoff && visibleAnswerText(finalAnswer) === "") {
 				const pass = yield* answerAfterSpentReasoning(finalAnswer);
-				if (pass) {
-					yield {
-						type: MessageUpdateType.FinalAnswer,
-						text: finalAnswer + pass.text,
-						interrupted,
-						...(pass.truncated ? { truncated: true } : {}),
-					};
-					continue;
-				}
+				yield {
+					type: MessageUpdateType.FinalAnswer,
+					text: finalAnswer + pass.text,
+					interrupted,
+					...(pass.truncated ? { truncated: true } : {}),
+				};
+				continue;
 			}
 			yield {
 				type: MessageUpdateType.FinalAnswer,

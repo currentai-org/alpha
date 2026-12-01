@@ -68,7 +68,6 @@ async function run(endpoint: unknown, extra: Extra = {}, decodingOverride?: { ma
 		messages: [{ from: "user", content: "What changed in the latest Linux kernel release? Cite sources." }],
 		promptedAt: new Date(),
 		ip: "127.0.0.1",
-		forceMultimodal: false,
 		locals: undefined,
 		abortController: new AbortController(),
 		...extra,
@@ -129,8 +128,9 @@ describe("a turn whose reasoning uses up the output cap still ends with an answe
 
 	it("joins several reasoning blocks, leaving out empty ones, and closes nothing already closed", async () => {
 		const { calls, endpoint } = provider({ deltas: ["<think> first </think><think> </think><think> second</think>"], finish: "length" }, ANSWER);
-		const { final, streamed } = await run(endpoint);
+		const { final, streamed, tokens } = await run(endpoint);
 		expect(calls[1].answerFromReasoning).toBe("first\n\nsecond");
+		expect(tokens.slice(1)).toEqual(["<think> first </think><think> </think><think> second</think>", "Linux 7.3 added a sandboxing mechanism [1].\n"]);
 		expect(final!.text).toBe("<think> first </think><think> </think><think> second</think>Linux 7.3 added a sandboxing mechanism [1].");
 		expect(streamed.match(/<\/think>/g)).toHaveLength(3);
 	});
