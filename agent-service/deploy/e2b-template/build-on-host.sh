@@ -20,6 +20,13 @@ script=$(cat <<SH
 set -e
 d=\$(mktemp -d); echo "$bundle" | base64 -d | tar -C "\$d" -xzf -
 cd /opt/e2b; img=\$(grep '^E2B_NODE_E2B_IMAGE=' .env | cut -d= -f2 | cut -d' ' -f1)
+# A new host's Embed stack can still be starting after step 2's association succeeds, and the build needs its API.
+# /health is the check Embed's compose.yaml gives the api service. Up to 30 minutes, inside SSM's hour.
+t=0; until curl -fs -o /dev/null --max-time 5 http://127.0.0.1:3000/health; do
+  [ \$t -ge 1800 ] && { echo "the E2B API on 127.0.0.1:3000 was not healthy after 30 minutes" >&2; exit 1; }
+  sleep 15; t=\$((t + 15))
+done
+echo "E2B API healthy after \${t}s of waiting"
 # A build VM and each sandbox get the tier's free disk, 512 MB by default: too small for Python and Hermes'
 # dependencies and the guest library list. 12 GB, what production runs, under the tier's own 25,600 MB cap. Idempotent.
 pg=\$(docker compose ps -q postgres)

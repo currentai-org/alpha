@@ -251,6 +251,9 @@ After the apply, in order:
    agent-service/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
    ```
 
+   A new host can still be starting E2B when item 1 finishes, so the script first waits, up to 30 minutes, for
+   E2B's API on the host to report healthy.
+
 3. **Run the contract suite:**
 
    ```sh step2-contract
