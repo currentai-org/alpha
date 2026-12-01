@@ -105,14 +105,17 @@ jobs:
           else
             created=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq .commit.committer.date)
           fi
+          # A host updates to published releases, so a release published after its tag counts from then.
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$newest" --jq '.published_at // empty') || published=""
+          [[ -z "$published" || "$published" < "$created" ]] || created=$published
           age=$(( $(date +%s) - $(date -d "$created" +%s) ))
           age_h=$(awk -v s="$age" 'BEGIN { printf "%.1f", s / 3600 }')
           if [ "$age" -gt "$MAX_LAG_S" ]; then
-            say "version check FAILED: https://$HOST serves $served, behind the newest release $newest, tagged $age_h h ago ($created)"
+            say "version check FAILED: https://$HOST serves $served, behind the newest release $newest, released $age_h h ago ($created)"
             exit 1
           fi
           say "version check ok: https://$HOST serves $served; the newest release $newest is only $age_h h old, inside the hourly update window"
-          echo "::notice::$HOST serves $served; $newest was tagged $age_h h ago and the host updates hourly"
+          echo "::notice::$HOST serves $served; $newest was released $age_h h ago and the host updates hourly"
       - name: Run the README's install check
         id: smoke
         if: ${{ !cancelled() }}
