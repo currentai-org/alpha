@@ -492,6 +492,8 @@ EOF
 ```
 
 The engineer, who holds the values, then fills the host's config from the deployment's secrets store and releases.
+That config must already name step 6's key: `CUSTODIAL_MASTER_KMS_KEYS` as `{"<kid>": "<key-arn>"}` and
+`CUSTODIAL_MASTER_ACTIVE` as that `<kid>`, or new files are sealed to whatever key the config named before.
 `env` writes the values to the Secrets Manager secret `alpha-web/env` and prints names only; `release` pulls the image
 by digest and waits for `/healthcheck`:
 
