@@ -13,6 +13,8 @@
 # conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
 # `backup-selfhost` and `backup-deploy`: two conversations, an uploaded document and the IP pepper
 # survive the README's backup, `down -v` and restore.
+# `backup-scheduled`: the deploy stack's `backup` profile writes an encrypted archive, prunes past its
+# retention and uploads to a bucket, and the same data survives `down -v` and a restore from the bucket's copy.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
 # chat page loads nothing from another host.
 name: Self-host smoke
@@ -1716,6 +1718,133 @@ jobs:
         if: failure()
         working-directory: deploy
         run: docker compose logs --no-color --tail 150 web || true
+
+  # deploy/README.md, "Scheduled backups": the backup profile's own archive, not backup.sh's directory, brings a
+  # destroyed stack back. The stack runs with the profile and an S3 stand-in (.github/deploy-backup-s3.compose.yaml);
+  # one backup is taken now rather than on the schedule; the archive must be OpenPGP, not a readable tarball, an
+  # archive older than BACKUP_RETENTION_DAYS must be deleted, the bucket's copy must match the local one, and web
+  # must answer again once the stopped services restart. Then `down -v`, and the restore uses the copy downloaded
+  # from the bucket, unpacked by deploy/backup-unpack.sh (which must refuse a wrong passphrase) and loaded by
+  # restore.sh; backup-deploy's checks then read back the same conversations, document and pepper.
+  backup-scheduled:
+    name: the backup profile's encrypted archive restores a destroyed deploy stack
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: The image the stack names, or the newest release while that one is cut
+        run: |
+          .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
+
+      # deploy/README.md, "Pull and run" and "Scheduled backups", with aimock as the model and a bucket stand-in.
+      - name: Install as the README says, with the backup profile
+        working-directory: deploy
+        run: |
+          sed -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" \
+            -e "s|^CONTRIBUTION_IP_PEPPER=.*|CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)|" \
+            -e "s|^FILES_ACCESS_KEY=.*|FILES_ACCESS_KEY=$(openssl rand -hex 16)|" \
+            -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" \
+            -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|" .env.example > .env
+          {
+            echo "OPENAI_API_KEY=mock-model-no-key"
+            echo "COMPOSE_PROFILES=backup"
+            echo "BACKUP_PASSPHRASE=$(openssl rand -hex 32)"
+            echo "DOCKER_SOCK_GID=$(stat -c %g /var/run/docker.sock)"
+            echo "BACKUP_S3_BUCKET=alpha-backups"
+            echo "BACKUP_S3_ENDPOINT=backup-s3:8333"
+            echo "BACKUP_S3_PROTO=http"
+            echo "BACKUP_S3_ACCESS_KEY=ci$(openssl rand -hex 8)"
+            echo "BACKUP_S3_SECRET_KEY=$(openssl rand -hex 32)"
+          } >> .env
+          # An archive past the retention, which the first backup must delete.
+          mkdir -p scheduled-backups
+          touch -d '30 days ago' scheduled-backups/alpha-backup-2000-01-01T00-00-00.tar.gz.gpg
+          export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-backup-s3.compose.yaml"
+          echo "COMPOSE_FILE=$COMPOSE_FILE" >> "$GITHUB_ENV"
+          docker compose pull
+          docker compose up -d
+          SMOKE_CHAT_PATH="" ./smoke.sh
+
+      - name: Two conversations and an uploaded document
+        working-directory: deploy
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      - name: One backup now, encrypted, pruned and uploaded
+        working-directory: deploy
+        run: |
+          set -o pipefail
+          fail() { echo "BACKUP FAIL: $*" >&2; exit 1; }
+          started=$(date +%s)
+          docker compose exec -T backup backup 2>&1 | tee "$RUNNER_TEMP/backup.log"
+          echo "ok   docker compose exec backup backup finished in $(($(date +%s) - started)) s"
+          archive=$(find scheduled-backups -name 'alpha-backup-*.tar.gz.gpg' -newer .env | sort | tail -n 1)
+          [ -n "$archive" ] || { ls -la scheduled-backups; fail "no new alpha-backup-*.tar.gz.gpg in scheduled-backups/"; }
+          echo "ok   archive $archive ($(stat -c %s "$archive") bytes)"
+          if tar tzf "$archive" >/dev/null 2>&1; then fail "$archive reads as a plain tarball"; fi
+          gpg --batch --list-packets --pinentry-mode loopback --passphrase not-the-passphrase "$archive" \
+            > "$RUNNER_TEMP/packets.txt" 2>&1 || true
+          grep -q '^:symkey enc packet:' "$RUNNER_TEMP/packets.txt" ||
+            { cat "$RUNNER_TEMP/packets.txt"; fail "$archive is not OpenPGP encrypted with a passphrase"; }
+          echo "ok   the archive is OpenPGP, encrypted with a passphrase, and no tarball without it"
+          [ ! -e scheduled-backups/alpha-backup-2000-01-01T00-00-00.tar.gz.gpg ] ||
+            fail "the archive older than BACKUP_RETENTION_DAYS is still there"
+          echo "ok   the archive older than BACKUP_RETENTION_DAYS was deleted"
+          key=$(sed -n 's/^BACKUP_S3_ACCESS_KEY=//p' .env)
+          secret=$(sed -n 's/^BACKUP_S3_SECRET_KEY=//p' .env)
+          mkdir -p "$RUNNER_TEMP/from-bucket"
+          AWS_ACCESS_KEY_ID=$key AWS_SECRET_ACCESS_KEY=$secret AWS_REGION=us-east-1 AWS_EC2_METADATA_DISABLED=true \
+            aws --endpoint-url http://127.0.0.1:18333 s3 cp "s3://alpha-backups/$(basename "$archive")" "$RUNNER_TEMP/from-bucket/"
+          [ "$(sha256sum < "$RUNNER_TEMP/from-bucket/$(basename "$archive")")" = "$(sha256sum < "$archive")" ] ||
+            fail "the bucket's copy differs from the local archive"
+          echo "ok   the bucket holds the same archive, byte for byte"
+          for _ in $(seq 1 60); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:3000/healthcheck || true)" = 200 ] && break
+            sleep 5
+          done
+          [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:3000/healthcheck || true)" = 200 ] ||
+            fail "web does not answer after the backup restarted it"
+          echo "ok   web answers again after the backup"
+          docker compose ps -q backup backup-db backup-socket |
+            xargs docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}'
+          echo "ARCHIVE=$RUNNER_TEMP/from-bucket/$(basename "$archive")" >> "$GITHUB_ENV"
+
+      # deploy/README.md, "Scheduled backups", the restore steps, from the bucket's copy.
+      - name: Destroy, then restore from the bucket's copy with the README's commands
+        working-directory: deploy
+        run: |
+          set -o pipefail
+          if BACKUP_PASSPHRASE=not-the-passphrase ./backup-unpack.sh "$ARCHIVE" "$RUNNER_TEMP/wrong" 2> "$RUNNER_TEMP/wrong.log"; then
+            echo "BACKUP FAIL: backup-unpack.sh opened the archive with a wrong passphrase" >&2
+            exit 1
+          fi
+          echo "ok   backup-unpack.sh refuses a wrong passphrase"
+          docker compose down -v
+          docker compose up -d --wait
+          ./backup-unpack.sh "$ARCHIVE" | tee "$RUNNER_TEMP/unpack.log"
+          dir=$(sed -n 's/^UNPACKED //p' "$RUNNER_TEMP/unpack.log")
+          ls -l "$dir"
+          ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh "$dir"
+
+      - name: Conversations, document and pepper read back
+        working-directory: deploy
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Logs on failure
+        if: failure()
+        working-directory: deploy
+        run: |
+          docker compose ps -a || true
+          docker compose logs --no-color --tail 80 backup backup-socket backup-db || true
+          docker compose logs --no-color --tail 150 web || true
 
   # A stack on a laptop that has lost its network: installed as the README says, then every route out of
   # Docker's networks is cut, the stack is restarted, and a guest's turn must be answered by the local

@@ -1,0 +1,68 @@
+# Policy for the `backup-socket` service in compose.yaml (backup profile): the Docker socket proxy the scheduled
+# backup (offen/docker-volume-backup) reaches Docker through. The rules are the calls that tool makes and nothing
+# else: list containers to find the stop and exec labels, stop and start the labeled ones around the archive, and
+# run backup-db's dump as an exec. Every create, pull, build, volume, network, swarm and system write is refused,
+# so a compromised backup container cannot start a container with the host's disk or privileges. An exec may
+# not run privileged or as root; the dump runs as the postgres user.
+#
+# The self-host CI's backup-scheduled job takes a backup through this proxy, so a policy edit that refuses a
+# call the backup needs fails CI.
+
+upstream:
+  socket: /var/run/docker.sock
+
+log:
+  level: info
+  format: json
+  access_log: true
+
+health:
+  enabled: true
+  path: /health
+
+# The dump runs over a started exec's output stream, which sockguard cannot read by body; these two
+# acknowledgements are what allow an exec at all. A privileged exec and an exec as root stay refused.
+insecure_allow_body_blind_writes: true
+insecure_allow_read_exfiltration: true
+
+response:
+  redact_container_env: true
+  redact_mount_paths: true
+  redact_network_topology: true
+  redact_sensitive_data: true
+  deny_verbosity: minimal
+
+request_body:
+  exec:
+    allow_privileged: false
+    allow_root_user: false
+
+rules:
+  # The client's version negotiation and the proxy's own check.
+  - match: { method: GET, path: "/_ping" }
+    action: allow
+  - match: { method: HEAD, path: "/_ping" }
+    action: allow
+  # Whether Docker runs as a swarm, which decides how services are stopped.
+  - match: { method: GET, path: "/info" }
+    action: allow
+
+  # The containers with the stop label or the exec label.
+  - match: { method: GET, path: "/containers/json" }
+    action: allow
+  - match: { method: POST, path: "/containers/*/stop" }
+    action: allow
+  - match: { method: POST, path: "/containers/*/start" }
+    action: allow
+
+  # backup-db's dump before each archive.
+  - match: { method: POST, path: "/containers/*/exec" }
+    action: allow
+  - match: { method: POST, path: "/exec/*/start" }
+    action: allow
+  - match: { method: GET, path: "/exec/*/json" }
+    action: allow
+
+  - match: { method: "*", path: "/**" }
+    action: deny
+    reason: "not allowed by the Alpha backup policy"

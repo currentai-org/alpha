@@ -565,6 +565,38 @@
 					"measured_by": "unmeasured"
 				}
 			]
+		},
+		{
+			"id": "backup",
+			"name": "Scheduled backups",
+			"required": false,
+			"off": "Nothing backs the server up by itself; selfhost/backup.sh takes a backup when you run it.",
+			"placements": [
+				{
+					"id": "local",
+					"where": "local",
+					"what": "A daily encrypted archive of the database and people's files on this machine (docker-volume-backup)",
+					"measured_by": "unmeasured",
+					"keys": [],
+					"money": "none",
+					"data": "the archive stays on this machine, encrypted with your passphrase; it does not survive losing the machine",
+					"open": "open source (docker-volume-backup, MPL-2.0)",
+					"setup": "deploy/ (COMPOSE_PROFILES=backup, BACKUP_PASSPHRASE, DOCKER_SOCK_GID)"
+				},
+				{
+					"id": "bucket",
+					"where": "cloud",
+					"what": "The same archive, also uploaded to an S3-compatible bucket (S3, R2, B2, MinIO)",
+					"keys": [
+						"s3"
+					],
+					"money": "your provider's storage bill",
+					"data": "the archive goes to that bucket, encrypted with your passphrase before it leaves",
+					"open": "open source (docker-volume-backup, MPL-2.0), to the provider's service",
+					"setup": "deploy/ (COMPOSE_PROFILES=backup, BACKUP_PASSPHRASE, BACKUP_S3_BUCKET and its keys)",
+					"measured_by": "unmeasured"
+				}
+			]
 		}
 	],
 	"presets": [

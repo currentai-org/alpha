@@ -7,3 +7,5 @@ backups/
 .update-state.part
 # setup.sh writes the models file here when your own server's models call tools.
 config/
+# The backup profile's archives (README.md, "Scheduled backups"), encrypted, never committed.
+scheduled-backups/
