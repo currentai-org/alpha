@@ -16,10 +16,14 @@ export default async function globalSetup(): Promise<void> {
 		'SCENARIO_BASE_URL',
 		'this suite runs against a real deployed preview, never a default localhost. Set it to a real Vercel preview URL (see scenario-suite-check.yml, CUR-1150) — e.g. `gh api repos/<owner>/<repo>/deployments?sha=<sha>` for a PR, or https://develop.aipotluck.org directly.'
 	);
-	requireEnv(
-		'SCENARIO_DATABASE_URL',
-		"the sign-in helper reads the real OTP from this database's verification table — the shared `preview` Doppler config's DATABASE_URL (CUR-1150), not a per-PR branch."
-	);
+	// A run that skips auth setup (live-suite.yml) signs in only inside the specs that need it, and each
+	// of those names the missing database itself, so the specs that sign nobody in still run and report.
+	if (!process.env.SCENARIO_SKIP_AUTH_SETUP) {
+		requireEnv(
+			'SCENARIO_DATABASE_URL',
+			"the sign-in helper reads the real OTP from this database's verification table — the shared `preview` Doppler config's DATABASE_URL (CUR-1150), not a per-PR branch."
+		);
+	}
 
 	// One request, before any spec: a chat entry that doesn't answer 200 would otherwise surface as
 	// the same failure repeated in every spec that opens chat.
