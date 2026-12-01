@@ -963,7 +963,7 @@ export const ENV_MANIFEST = {
 		desc: "PostHog app host, for links into PostHog.",
 	},
 	PUBLIC_SEARCH_TRIGGER: {
-		desc: "How a turn is judged to need web search: heuristic, model, tool or margin. Any other value, including empty, means heuristic, with no error. scripts/verify-prod-config.mjs checks the value actually served.",
+		desc: "How a turn is judged to need web search: model, tool or margin, each a model deciding. Any other value, including empty or the retired heuristic, means model, with no error. scripts/verify-prod-config.mjs checks the value actually served.",
 	},
 	PUBLIC_SEO_TITLE_SUFFIX: {
 		desc: "Suffix for page titles when the CMS page has no meta title. Default \" – AI Potluck\". Keep it in step with the CMS's own SEO_TITLE_SUFFIX.",

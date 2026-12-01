@@ -5,8 +5,8 @@ import expectations from "../../../../config/prod-config-expectations.json";
 // config/prod-config-expectations.json is what scripts/verify-prod-config.mjs asserts production
 // against. It is read by a dependency-free .mjs that cannot import a type, so nothing else stops a
 // typo in it — and a typo is silent in the worst way: resolveTriggerStrategy maps any unrecognised
-// value to "heuristic", so `"margain"` would make the check demand a strategy that can never be
-// served, and `"heuristc"` in the other direction would make it demand the current one forever. The
+// value to "model", so `"margain"` would make the check demand a strategy that can never be
+// served, and `"modle"` in the other direction would make it demand the current one forever. The
 // file would look right in review either way.
 //
 // The assertion is round-trip rather than membership on purpose: resolveTriggerStrategy is the exact
@@ -26,7 +26,7 @@ describe("prod-config expectations", () => {
 	});
 
 	it.each(envs)(
-		"%s declares a strategy production would actually resolve to (a typo resolves to heuristic)",
+		"%s declares a strategy production would actually resolve to (a typo resolves to model)",
 		(_env, block) => {
 			expect(resolveTriggerStrategy(block.searchTriggerStrategy)).toBe(block.searchTriggerStrategy);
 		}
