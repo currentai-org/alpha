@@ -65,6 +65,8 @@ secrets)
 		for k in $CONFIG; do
 			if v=$(get "$k") && [ -n "$v" ]; then cfg=$(printf '%s\n%s=%s' "$cfg" "$k" "$v"); echo "config $k"; fi
 		done
+		# The bot's compose.yaml default, when the store does not set it: answer other bots only when mentioned.
+		case "$cfg" in *SLACK_ALLOW_BOTS=*) ;; *) cfg=$(printf '%s\nSLACK_ALLOW_BOTS=mentions' "$cfg"); echo "config SLACK_ALLOW_BOTS (default)" ;; esac
 	fi
 	aws_ ssm put-parameter --name "$P/config" --type String --overwrite --value "$cfg" >/dev/null
 	echo "wrote $P/config"
