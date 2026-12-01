@@ -91,6 +91,11 @@ export const CONTINUE_ANSWER_MESSAGE =
 	"Your answer above was cut off at the time limit. Continue it from exactly where it stopped, in the same language and format. Do not repeat anything already written, and do not mention that it was cut off.";
 
 
+/** What the answer pass asks after reasoning that used up the output cap. A user turn, like
+ *  CONTINUE_ANSWER_MESSAGE, since some chat templates refuse a request that ends on the assistant. */
+export const ANSWER_FROM_REASONING_MESSAGE =
+	"Your reasoning above used up the space for this reply before you wrote an answer. Do not reason any further. Write the answer now, in the language the question was asked in, from the reasoning above and anything earlier in this conversation.";
+
 /**
  * Per-request marker telling `customFetch` whether the response it is inspecting served the user's
  * answer. It rides on the REQUEST rather than a closure variable because `customFetch` is built once
@@ -739,6 +744,7 @@ export async function endpointOai(
 			turnDeadlineAt,
 			turnCeilingAt,
 			continueFrom,
+			answerFromReasoning,
 			rateLimitToolRound,
 			rateLimitToolRoundSustained,
 			toolTranscript,
@@ -800,6 +806,15 @@ export async function endpointOai(
 					...messagesOpenAI,
 					{ role: "assistant", content: continueFrom },
 					{ role: "user", content: CONTINUE_ANSWER_MESSAGE },
+				];
+			}
+			// The answer pass: the first request reasoned to its output cap and wrote no answer. The reasoning
+			// goes back as the model's own turn, untagged so no chat template drops it as past thinking.
+			if (answerFromReasoning && servesUserAnswer) {
+				messagesOpenAI = [
+					...messagesOpenAI,
+					{ role: "assistant", content: answerFromReasoning },
+					{ role: "user", content: ANSWER_FROM_REASONING_MESSAGE },
 				];
 			}
 
