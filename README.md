@@ -49,7 +49,9 @@ docker compose up -d --wait
 `setup.sh` asks what may leave this machine, which accounts you have, and whether you will pay. It then
 recommends one choice per piece, generates the secrets, and writes `.env`. `up --wait` returns once every
 service is healthy. In CI, on 2 CPUs and 2 GB, these commands reach a cited answer in under a minute, with
-a peak of 1.4 to 1.7 GB.
+a peak of 1.4 to 1.7 GB. On a fresh machine the first `up` also downloads the images, which takes a few
+minutes more. If it stops with `No such image`, a container was created before its download finished: run
+`docker compose up -d --wait` again.
 
 Open http://localhost:3000, choose to chat as a guest, and ask a question.
 
@@ -72,6 +74,13 @@ A preset answers the three questions for you, so `setup.sh` can run without a te
 
 ```sh
 ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh
+```
+
+For another OpenAI-compatible endpoint, name it as your own model server. `setup.sh` lists the models
+it serves:
+
+```sh
+ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=https://your-server/v1 ALPHA_API_KEY=... ./setup.sh
 ```
 
 `laptop-offline` sends nothing off the machine and runs the 1.5B model locally. `box-provider` sends turns
