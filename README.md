@@ -1,5 +1,7 @@
 # Alpha
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/currentai-org/alpha/badge)](https://scorecard.dev/viewer/?uri=github.com/currentai-org/alpha)
+
 Alpha is an open-source chat app that answers with open models, cites its sources, and shows how each
 answer was made. You can run it on your own machine, in your own cloud account, or with a model provider
 you trust. It is the code that serves [alpha.aipotluck.org](https://alpha.aipotluck.org), part of
