@@ -1182,6 +1182,13 @@ step7() {
 	if [[ "$out" == "$KEY_ARN" ]]; then record 15 "$l" PASS "the web host encrypts and decrypts under the keys account's key"
 	else record 15 "$l" FAIL "the web host's KMS round trip after both grants: $out"; fi
 
+	# The engineer's config names step 6's key before env, as step 7 says. The key exists only from step 6 of this
+	# run, so the role-play writes it into the throwaway config now (names and the ARN only; no secret moves).
+	if ! doppler secrets set --project "$REHEARSAL_WEB_DOPPLER_PROJECT" --config "$REHEARSAL_WEB_DOPPLER_CONFIG" --silent \
+		"CUSTODIAL_MASTER_KMS_KEYS={\"rehearsal\":\"$KEY_ARN\"}" CUSTODIAL_MASTER_ACTIVE=rehearsal > /dev/null; then
+		record 7 "$l" FAIL "could not name step 6's key in $REHEARSAL_WEB_DOPPLER_PROJECT/$REHEARSAL_WEB_DOPPLER_CONFIG"
+	fi
+	record 7 "$l" NOTE "the engineer's config names step 6's key as kid rehearsal"
 	doc_block run "$l-step7-release" "$l-step7-engineer" step7-release "${vv[@]}"
 	if [ "$RC" = 0 ] && out_text | grep -q 'SMOKE PASS'; then
 		record 7 "$l" PASS "$(out_text | grep -m 1 'healthy on'); SMOKE PASS"
