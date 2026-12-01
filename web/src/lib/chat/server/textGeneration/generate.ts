@@ -257,10 +257,12 @@ async function* generateImpl(
 		spent: string
 	): AsyncGenerator<MessageUpdate, { text: string; truncated: boolean } | null> {
 		const started = Date.now();
+		// Stryker disable next-line EqualityOperator: equal only when neither tag is there, and this runs only on text that has reasoning
 		const close = spent.lastIndexOf("<think>") > spent.lastIndexOf("</think>") ? "</think>" : "";
 		if (close) yield { type: MessageUpdateType.Stream, token: close };
+		// No answer until one arrives: a pass that writes nothing leaves the turn cut, so it keeps the notice.
 		let text = "";
-		let truncated = false;
+		let truncated = true;
 		try {
 			const answer = await endpoint({
 				messages,
@@ -283,29 +285,30 @@ async function* generateImpl(
 				...(turnDeadlineAt !== undefined ? { turnDeadlineAt } : {}),
 				...(turnCeilingAt ? { turnCeilingAt } : {}),
 			});
+			// The footprint meter keeps the largest output count a request reported, which is the first one's
+			// full cap, so this request's usage chunk is not read.
 			for await (const output of answer) {
-				if (abortController.signal.aborted) break;
-				if ("usage" in output && output.usage) {
-					footprintMeter.noteUsage((output.usage as { completionTokens?: number }).completionTokens);
-					continue;
-				}
 				if (output.generated_text) {
 					text = stripResponseTags(stripFenceTags(output.generated_text.trimEnd()));
 					truncated = Boolean(Reflect.get(output, "truncated"));
 					continue;
 				}
-				if (!output.token || output.token.special || !output.token.text) continue;
-				yield { type: MessageUpdateType.Stream, token: output.token.text };
+				// Every special chunk the adapter sends (router metadata, the final chunk) carries no text.
+				if (output.token?.text) yield { type: MessageUpdateType.Stream, token: output.token.text };
 			}
 		} catch (error) {
+			// Stryker disable all: log line only
 			logger.warn({ err: error, model: model.id, ms: Date.now() - started }, "[generation] answer pass after spent reasoning failed");
+			// Stryker restore all
 			return close ? { text: close, truncated: true } : null;
 		}
 		// Lengths only: the text can quote what the visitor wrote.
+		// Stryker disable all: log line only
 		logger.warn(
 			{ model: model.id, reasoningChars: spent.length, answerChars: visibleAnswerText(text).length, truncated, ms: Date.now() - started },
 			"[generation] reasoning used up the output cap with no answer; asked once more for the answer"
 		);
+		// Stryker restore all
 		return { text: close + text, truncated };
 	}
 
@@ -721,7 +724,7 @@ async function* generateImpl(
 			// token is discarded — we `continue` without yielding it as a Stream token, so anything the
 			// transform appended to `token.text` never reaches the screening rebuild.
 			const truncated = Boolean(Reflect.get(output, "truncated"));
-			if (truncated && !output.agentHandoff && visibleAnswerText(finalAnswer).trim() === "") {
+			if (truncated && !output.agentHandoff && visibleAnswerText(finalAnswer) === "") {
 				const pass = yield* answerAfterSpentReasoning(finalAnswer);
 				if (pass) {
 					yield {
