@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0-preview.17](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.16...v0.3.0-preview.17) (2026-11-30)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile; this is the first release whose pull request had to prove that before it merged.
+
+Uploaded documents: an answer now uses your document even when the question leaves out its subject, the change preview.15 promised.
+
+### Bug Fixes
+
+* **rag:** a hit from a document you uploaded skips the entity-scope guard, so a question that doesn't name the document's subject still gets it; the name-collision probe (`pnpm eval:rag-collision`) checks both that and that other organisations' questions still don't ground on your pages ([#191](https://github.com/currentai-org/alpha/pull/191))
+
+### Continuous Integration
+
+* every release pull request runs `deploy/update.sh` from the newest and the oldest supported release, with and without the agent profile, and must show the new version serving with your conversations intact ([#198](https://github.com/currentai-org/alpha/pull/198))
+
+### Deployment
+
+* `deploy/aws/standup/rehearse.sh` runs the AWS stand-up packet end to end in two empty accounts and tears it down ([#199](https://github.com/currentai-org/alpha/pull/199))
+
+### Documentation
+
+* preview.16's upgrade note: the script upgrade works from preview.15 ([#197](https://github.com/currentai-org/alpha/pull/197))
+
 ## [0.3.0-preview.16](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.15...v0.3.0-preview.16) (2026-11-30)
 
 No database migration and no setting to change. If you run the agent profile, `deploy/update.sh` now upgrades your stack to this release: it checks out the new release's files before pulling, so the fix applies on the way up from preview.15 or earlier. Upgrading to preview.15 itself with the script rolls back on such a stack, so go straight to this one.
