@@ -9,7 +9,9 @@ the custodial file keys and, optionally, the web app. It covers AWS only.
 - **What you build.** One AWS account per environment: a non-production account runs the `develop` stack and a
   production account runs the `production` stack. Each holds its own state bucket, CI roles, E2B host and agent pair,
   and you run steps 0 to 3 once in each. The custodial keys go in a keys account of their own (step 6), and the
-  backups in a backup account (step 5). The region is a variable in every root, default `eu-central-1`.
+  backups in a backup account (step 5). The region is a variable in every root, default `eu-central-1`. The step
+  scripts read it from `REGION` and pass it to the root, its state backend and every AWS CLI call, so change it with
+  `REGION=<region>`, never with `-var region=`, which would leave the backend and the CLI calls in `eu-central-1`.
 - **Where the time goes.** The waits: the vCPU quota request, and the DNS admin twice per environment (certificate
   validation, then the service names).
 - **Who does what.** You run every apply: each creates IAM. The engineer who runs production does every deploy,
@@ -61,6 +63,10 @@ Each has a default; the packet assumes it unless you say otherwise.
    `iam:CreateRole`, ask its owner now for an exemption for roles named `alpha-e2b*` in the two workload accounts,
    or step 2 fails at its first apply. The step scripts pass extra arguments through to `tofu plan`, so add the
    other roots' boundary and path there.
+7. **Object Lock on the backup bucket** (step 5). Default: on, governance mode, 30 days (step 5's
+   `object_lock_days=30`; `0` leaves it off). It can only be turned on
+   at the bucket's first apply, and once on it can never be turned off for that bucket: only a new bucket drops it.
+   Governance mode lets an admin who holds `s3:BypassGovernanceRetention` still delete a snapshot early.
 
 ## Before you start
 
@@ -74,7 +80,9 @@ Each has a default; the packet assumes it unless you say otherwise.
   On-Demand Standard vCPU (`m8i.xlarge`, `c7i.xlarge`, `c7i.large`), the production account about 22 (`m8i.4xlarge`,
   `c7i.xlarge`, `c7i.large`), the backup host 2 (`t4g.micro`) and step 7's host 2 (`t4g.small`). Each E2B stack takes
   one Elastic IP. A new account's defaults (quota `L-1216C47A` for vCPU, `L-0263D0A3` for Elastic IPs) can be lower.
-- **Workspaces.** Each root keeps one workspace per stack: `default` is `develop`, `production` is `production`.
+- **Workspaces.** Each root keeps one workspace per stack. In the E2B, CI-role and agent roots (steps 1 to 3)
+  `default` is `develop` and `production` is `production`; the backup root uses `production` (step 5), the keys
+  root `default` for `preview` and `prd` for production (step 6), and the web root `default` for `web` (step 7).
   Each refuses an apply whose `stack` disagrees with its workspace. The scripts select the right one.
 - **Never write a `*_override.tf` file inside the checkout**: it trips the deploy scripts' clean-tree check.
 - **Placeholders:** `<admin-profile>` (your admin profile for the target account), `<state-bucket>`, `<agent-host>`
@@ -118,12 +126,19 @@ In each workload account.
    with, and the Auto Scaling service-linked role (without it, step 2's first launch can fail with "Authentication
    Failure. Launching EC2 instance failed."). The bucket policy denies `s3:GetObject` on the E2B state to everyone
    but `ADMIN_ROLE_PATTERNS`: role ARNs, exact or `ArnLike`, each of which must match a role in the account now. Name
-   an Identity Center role by pattern, since its ARN changes when the permission set is reprovisioned. Every root
+   an Identity Center role by pattern, since its ARN changes when the permission set is reprovisioned: `<account>`
+   is this account's 12-digit id and `<set>` your admin permission set's name, as `aws iam list-roles --path-prefix
+   /aws-reserved/sso.amazonaws.com/ --query 'Roles[].Arn'` lists them. Every root
    locks with an S3 lockfile, so no DynamoDB table is needed.
 3. **Baseline:** `AWS_PROFILE=<admin-profile> deploy/aws/standup/step0-baseline.sh`. It adds a multi-region trail
    (`account-trail`, log file validation, its own bucket), GuardDuty, an IAM Access Analyzer analyzer and a Cost
-   Anomaly Detection monitor, each skipped when the organization already supplies it (an organization trail, a
-   delegated GuardDuty administrator, an existing analyzer). It refuses to run in the management account. Every
+   Anomaly Detection monitor. The trail and GuardDuty are skipped when the organization already supplies them (an
+   organization trail, a delegated GuardDuty administrator). The analyzer is skipped only when one exists in this
+   account: an organization analyzer lives in its delegated administrator's account, so a member account still
+   gets its own account analyzer, which is harmless. It refuses to run in the management account. The cost monitor
+   is the last item and calls Cost Explorer in `us-east-1`; in a member account the organization has not given
+   Cost Explorer access, or one opened within the last day, that call fails after everything else is in place. Ask
+   the management account's owner to enable it for members, and re-run the script. Every
    unwrap of a person's file key is a KMS `Decrypt` that the trail records with the person's id, so give the trail an
    explicit retention and list it in the processing record. Budgets are your own practice; nothing here creates one.
    The trail bucket is named from the account id and Region. In an account whose trail bucket was deleted within the
@@ -156,11 +171,17 @@ only from a job that names the role's GitHub environment: `agent-develop` for de
 production (from `main` or a `v*` tag). A `pull_request` run names no environment and never matches.
 
 **Production's gate.** The `production` environment has no required reviewer. It should admit only `v*` tags, and
-creating a `v*` tag should be restricted by a ruleset, so a tag cut from reviewed `main` is the gate. Check both
-before the production apply:
+creating a `v*` tag should be restricted by a ruleset, so a tag cut from reviewed `main` is the gate. The production
+role's trust also admits `main` (Appendix A, row 3): what keeps a run from `main` out is the environment's own rule.
+You do not own these settings, so read them before the production apply:
 
     gh api repos/<owner>/<repo>/rulesets
     gh api repos/<owner>/<repo>/environments/production/deployment-branch-policies
+
+The first must list a ruleset whose `target` is `tag`, and fetching it by id (`.../rulesets/<id>`) must show `v*` in
+its `conditions.ref_name.include` and a `creation` rule; the second must list only a policy of type `tag`
+named `v*`. If either is missing, stop before the production apply and send both outputs to the engineer, who has
+the repository's admins add them; apply once they are there.
 
 **Send back** the two outputs. The engineer sets them in the environment, with `gh variable set <name> --env <env>`:
 
@@ -246,7 +267,9 @@ The job writes with the host's instance role, which may only `PutObject` under `
 key. Every PUT carries `If-None-Match: *` and the bucket refuses one without it, so a leaked credential can add files
 but cannot overwrite a snapshot. `object_lock_days=30` turns on S3 Object Lock in governance mode for 30 days, the
 same as the 30-day expiry, so no snapshot can be deleted before it expires except by an admin who passes the
-governance bypass. It can only be set at the first apply. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
+governance bypass. It can only be set at the first apply, and can never be removed from the bucket (Decide these
+first, item 7). A snapshot is gone about 37 days after it is written, not 30: it expires as the current version at
+30 days, then stays 7 more as a noncurrent version. Put 37 days in the processing record. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
 run (its README).
 
 ## Step 6. The custodial KMS keys
@@ -299,7 +322,11 @@ every file still wrapped under the old key stops opening. Cross-account KMS acce
 identity policy:
 
 - **On the new stack** (you): apply again with `previous_key_arns` set to the old key ARN and
-  `rewrap_principal_arns` set to the engineer's principal in the keys account.
+  `rewrap_principal_arns` set to the engineer's principal in the keys account: the role that the engineer's
+  permission set for the keys account creates there,
+  `arn:aws:iam::<keys account>:role/aws-reserved/sso.amazonaws.com/<region>/AWSReservedSSO_<set>_<suffix>`, exactly
+  (a key policy takes no wildcard), as `aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/` in the
+  keys account shows it. Reprovisioning the set changes that ARN; apply again if it does.
 - **On the old key** (its owner): a key-policy statement allowing the new role `kms:Decrypt` and `kms:ReEncryptFrom`,
   and the rewrap caller `kms:ReEncryptFrom`.
 - **On the rewrap caller** (you): an identity policy on the caller's permission set allowing `kms:ReEncryptFrom` on
@@ -421,12 +448,21 @@ on `ec2:CreateTags`, `ec2:DeleteTags`, `autoscaling:CreateOrUpdateTags` and `aut
 scope every `SendCommand` grant. No IAM, billing or Organizations rights. `SendCommand` and `StartSession` are root on
 those hosts; grant the role knowingly. Shell access to the E2B hosts stays with the admins.
 `deploy/aws/standup/engineer-policy.sh` prints this policy for one account from the roots' outputs; paste it as the
-permission set's inline policy.
+permission set's inline policy. Every resource in it names that account, and a permission set's inline policy applies
+in every account the set is assigned to, so make one permission set per account (non-production, production, and
+the keys account for the rewrap), each assigned to its own account only. It does not cover step 7: for `env` and
+`release` there the engineer also needs `s3:ListBucket` on that account's state bucket and `s3:GetObject` on the
+web state (`web/terraform.tfstate`),
+`secretsmanager:PutSecretValue` on `alpha-web/env`, and `ssm:SendCommand` and `ssm:GetCommandInvocation` on the
+instance tagged `project=alpha-web`; add them to that account's set, or run those two commands yourself.
 
 ## Appendix B. Checking it without applying
 
 Run any step script without a terminal and without `APPLY=1` (`... < /dev/null`): it plans, prints the plan, and exits
-3 with nothing changed. `PLAN_JSON=<path>` also writes `tofu show -json` of the plan.
+3 with nothing changed. `PLAN_JSON=<path>` also writes `tofu show -json` of the plan, unencrypted and with every
+sensitive value in the clear. In the E2B root (step 2) a plan against existing state carries the E2B admin token
+and team key, so never set `PLAN_JSON` there once the host exists; elsewhere, write it inside a directory only you
+can read and delete it when the lint is done.
 
 To lint the rendered policies, pass each `assume_role_policy`, inline `policy`, key policy and bucket policy from that
 JSON to IAM Access Analyzer `validate-policy` (trust policies with
