@@ -15,7 +15,7 @@ variable "region" {
 }
 
 variable "retention_days" {
-  description = "Days a snapshot is kept. A person's deletion, or an erasure request, is complete in the backups when the last snapshot holding the file expires, so the privacy notice states this number."
+  description = "Days a snapshot is kept. A person's deletion, or an erasure request, is complete in the backups when the last snapshot holding the file expires, plus the 7 days a superseded object version is kept (bucket.tf), so the privacy notice states this number plus 7."
   type        = number
   default     = 30
 }

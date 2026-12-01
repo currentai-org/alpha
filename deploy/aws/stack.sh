@@ -3,7 +3,8 @@
 #
 #   AWS_PROFILE=<admin> STATE_BUCKET=<bucket> [STACK=web] deploy/aws/stack.sh <command>
 #
-#   apply [tofu args]  the root. -var database=external and -var files=external keep the database and files where
+#   apply [tofu args]  the root: shows the plan and applies that saved plan only after a typed yes (or APPLY=1 with
+#                      no terminal; without either it exits 3, nothing changed). -var database=external and -var files=external keep the database and files where
 #                      the app's config already has them (Neon and Hugging Face buckets for the hosted site), and
 #                      create no RDS or bucket. Expected first run with both of this stack's own: "Apply complete!
 #                      Resources: 25 added". A re-run: "No changes."
@@ -21,10 +22,11 @@
 #                      back from its previous version.
 #   destroy [tofu args] the root, the env secret with it.
 set -euo pipefail
+# The stand-up steps' plan-then-confirm and the private plan directory, deleted on exit (standup/lib.sh).
+. "$(dirname "$0")/standup/lib.sh"
 
 : "${STATE_BUCKET:?set STATE_BUCKET}"
 STACK=${STACK:-web}
-REGION=${REGION:-eu-central-1}
 WS=$([ "$STACK" = web ] && echo default || echo "$STACK")
 ROOT=$(cd "$(dirname "$0")" && pwd)
 CMD=${1:?say apply, env, release, smoke, restore-check or destroy}
@@ -43,7 +45,7 @@ on_host() {
 	local id cmd st
 	id=$(out instance_id)
 	cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
-		--timeout-seconds 3600 --parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(base64 -w0) | base64 -d | bash\"],executionTimeout=[\"3600\"]" \
+		--timeout-seconds 3600 --parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(base64 | tr -d '\n') | base64 -d | bash\"],executionTimeout=[\"3600\"]" \
 		--query Command.CommandId --output text)
 	while :; do
 		sleep 5
@@ -72,30 +74,16 @@ digest_of() {
 		"https://ghcr.io/v2/$repo/manifests/$tag" | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}')"
 }
 
-plan_apply() {
-	local rc
-	set +e
-	tofu plan -input=false -detailed-exitcode -out=stack.tfplan "$@"
-	rc=$?
-	set -e
-	case $rc in
-	0) echo "No changes." ;;
-	2) tofu apply -input=false stack.tfplan ;;
-	*) exit $rc ;;
-	esac
-	rm -f stack.tfplan
-}
-
 case "$CMD" in
 apply)
 	init
-	plan_apply -var stack="$STACK" "$@"
+	plan_apply stack -var stack="$STACK" "$@"
 	;;
 
 env)
 	init
-	tmp=$(mktemp -d)
-	trap 'rm -rf "$tmp"' EXIT
+	private_dir # lib.sh's private directory; its exit trap removes tmp with it
+	tmp=$(mktemp -d "$_PLAN_DIR/env.XXXXXX")
 	echo '{}' >"$tmp/doppler.json"
 	if [ -n "${DOPPLER_PROJECT:-}" ]; then
 		: "${DOPPLER_CONFIG:?set DOPPLER_CONFIG with DOPPLER_PROJECT}"

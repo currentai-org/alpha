@@ -63,6 +63,12 @@ variable "rewrap_principal_arns" {
   default     = []
 }
 
+variable "app_principal_arns" {
+  description = "Roles outside Vercel that run the app, such as deploy/aws's host_role_arn (docs/aws-org-standup.md, step 7). The key policy lets them Encrypt, Decrypt, ReEncryptFrom and ReEncryptTo this key under the same context condition as the Vercel role. A role in another account also needs the same actions on this key ARN in an identity policy of its own (deploy/aws's custodial_key_arns). Empty adds nothing."
+  type        = list(string)
+  default     = []
+}
+
 variable "extra_tags" {
   description = "Tags an organization's tag policy requires (owner, cost centre), added to every resource."
   type        = map(string)

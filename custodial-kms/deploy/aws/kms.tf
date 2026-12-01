@@ -66,6 +66,29 @@ data "aws_iam_policy_document" "key" {
     }
   }
 
+  # The app run off Vercel (deploy/aws's host role, docs/aws-org-standup.md step 7): the same calls under the same
+  # context as the role above. Absent while the list is empty, so a Vercel-only stack's policy is unchanged.
+  dynamic "statement" {
+    for_each = length(var.app_principal_arns) > 0 ? [1] : []
+    content {
+      sid = "AppHostsSealAndOpenOnlyUnderItsContext"
+      principals {
+        type        = "AWS"
+        identifiers = var.app_principal_arns
+      }
+      actions   = local.app_actions
+      resources = ["*"]
+      dynamic "condition" {
+        for_each = local.context_conditions
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
+    }
+  }
+
   dynamic "statement" {
     for_each = length(var.rewrap_principal_arns) > 0 ? [1] : []
     content {

@@ -15,10 +15,13 @@ role `aipotluck-custodial-kms-<stack>`.
 
 ## Apply
 
-    tofu init -backend-config="bucket=<state bucket>" -backend-config=region=eu-central-1
-    tofu workspace select -or-create prd     # skip for preview
-    AWS_PROFILE=<keys account> tofu apply -var stack=prd -var vercel_team=<vercel team> \
+    AWS_PROFILE=<keys account> tofu init -reconfigure -backend-config="bucket=<state bucket>" -backend-config=region=eu-central-1
+    AWS_PROFILE=<keys account> tofu workspace select -or-create prd     # default for preview
+    AWS_PROFILE=<keys account> tofu plan -out=<private dir>/keys.tfplan -var stack=prd -var vercel_team=<vercel team> \
       -var 'vercel_projects=["aipotluck.org","aipotluck-alpha"]' -var vercel_environment=production
+    AWS_PROFILE=<keys account> tofu apply <private dir>/keys.tfplan
+
+Read the plan before applying it. The state bucket is the keys account's own (`docs/aws-org-standup.md`, step 0).
 
 The first stack applied in an account passes `-var create_oidc_provider=true`; the account has one Vercel provider
 and every later stack reads it. The Vercel project needs OIDC on, in team issuer mode.
@@ -34,6 +37,9 @@ gets a new one, such as `prd-<year>-<month>`.
 - The role may `Encrypt`, `Decrypt`, `ReEncryptFrom` and `ReEncryptTo`, only when the call's encryption context is
   exactly `alpha-custodial-owner`, the key the app sets (`custodialCrypto.ts`).
 - `rewrap_principal_arns` may `ReEncryptTo` under the same condition, for a rewrap run from a laptop. Empty it after.
+- `app_principal_arns` get what the role gets, under the same condition: the app run off Vercel, such as
+  `deploy/aws`'s `host_role_arn`. A role in another account also needs its own identity policy on this key
+  (`deploy/aws`'s `custodial_key_arns`).
 
 ## Moving to a new key
 
@@ -51,5 +57,6 @@ An EventBridge rule sends `ScheduleKeyDeletion`, `DisableKey`, `PutKeyPolicy` an
 topic in `alarm_topic_arn`; `alarm_email` subscribes an address, which must confirm. The rule matches CloudTrail
 management events. Check it once after the first apply: schedule the key's deletion and cancel it straight away
 (`aws kms schedule-key-deletion`, then `aws kms cancel-key-deletion` and `aws kms enable-key`, since a cancelled key
-comes back disabled). The email should arrive for the schedule. Do this before any file is sealed under the key. If none does, the account
-needs a CloudTrail trail.
+comes back disabled and refuses every call until enabled). The email should arrive for the schedule. Do this before
+any file is sealed under the key. If none does, the account needs a CloudTrail trail. Where an organization policy
+denies `ScheduleKeyDeletion`, `aws kms disable-key` then `aws kms enable-key` checks the same rule.

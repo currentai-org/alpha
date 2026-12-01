@@ -1,0 +1,40 @@
+# The AWS stand-up packet's scripts (docs/aws-org-standup.md) run on an administrator's own machine, often a Mac:
+# bash 3.2 and BSD date and base64. This runs their argument checks, time and base64 helpers, and step 2, stack.sh
+# and the E2B host scripts end to end against stub aws and tofu (deploy/aws/standup/portability.test.sh), under the
+# Mac's own /bin/bash. No credentials, no network beyond the checkout.
+name: AWS stand-up portability
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/aws/stack.sh"
+      - "deploy/aws/standup/**"
+      - "agent-service/deploy/e2b-template/*.sh"
+      - ".github/workflows/aws-standup-portability.yml"
+  pull_request:
+    paths:
+      - "deploy/aws/stack.sh"
+      - "deploy/aws/standup/**"
+      - "agent-service/deploy/e2b-template/*.sh"
+      - ".github/workflows/aws-standup-portability.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-standup-portability-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mac:
+    name: the stand-up scripts run on a Mac's stock bash and tools
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # /bin/bash is the Mac's own 3.2, whatever bash is first on PATH.
+      - name: portability test under /bin/bash
+        run: /bin/bash deploy/aws/standup/portability.test.sh

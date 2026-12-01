@@ -26,9 +26,10 @@ the inside, which is how `stack.sh` releases and checks it.
 - **Search, rerank and a safety screen on the host.** The compose profiles are not here. Point the app at hosted ones
   through `SEARXNG_URL`, `RERANK_*` and `GUARD_SHADOW_URL` or `ZENTROPI_S1_ENDPOINT_URL`. With the self-host edition and
   no screen, turns go unscreened and the boot log says so; the hosted edition refuses them instead.
-- **Grant itself the custodial keys.** With `CUSTODIAL_SEAL_WRITES=true` and `CUSTODIAL_MASTER_KMS_KEYS`, add the
-  `host_role_arn` output to each key's grants: off Vercel the app's KMS client uses the instance role, and ignores
-  `CUSTODIAL_KMS_ROLE_ARN`.
+- **Grant itself the custodial keys.** With `CUSTODIAL_SEAL_WRITES=true` and `CUSTODIAL_MASTER_KMS_KEYS`, off Vercel
+  the app's KMS client uses the instance role and ignores `CUSTODIAL_KMS_ROLE_ARN`. Both sides need a grant: apply
+  this root with `-var 'custodial_key_arns=["<key ARN>"]'`, and each key's stack (`custodial-kms/deploy/aws`) with
+  `-var 'app_principal_arns=["<host_role_arn>"]'`.
 
 ## Stand it up
 
@@ -36,7 +37,7 @@ Needs `tofu` 1.13, AWS CLI v2, `jq`, `curl`, `python3`, and `doppler` if the key
 for the account and an S3 bucket for state.
 
     export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
-    deploy/aws/stack.sh apply                   # 25 resources; RDS takes about 8 minutes
+    deploy/aws/stack.sh apply                   # shows the plan, asks yes; 25 resources; RDS takes about 8 minutes
     DOPPLER_PROJECT=<p> DOPPLER_CONFIG=<c> deploy/aws/stack.sh env   # or ENV_FILE=<file>
     deploy/aws/stack.sh release                 # pulls the image, waits for /healthcheck
     deploy/aws/stack.sh smoke                   # one guest chat turn through your model
@@ -69,7 +70,7 @@ by root only, on its encrypted disk, and passes them to the container.
 itself; the names it drops are printed. The hosted config's `ALPHA_EDITION=hosted` and `DEPLOY_ENV=production` come
 with it, so the safety screens fail closed exactly as they do on Vercel. Before this host serves it:
 
-- grant `host_role_arn` on each custodial key the config names, or sealed files stop opening;
+- grant `host_role_arn` on each custodial key the config names, both sides (above), or sealed files stop opening;
 - put the TLS endpoint in front and move the hostname (above), and keep `PUBLIC_ORIGIN` as the config has it.
 
 To upgrade, change the tag in `../compose.yaml` (or set `ALPHA_IMAGE`), then `env` and `release`. Migrations run on

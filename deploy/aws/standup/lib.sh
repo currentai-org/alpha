@@ -14,6 +14,13 @@ export TF=tofu # agent and backup deploy scripts read it; the lock files are Ope
 
 aws_() { aws --region "$REGION" "$@"; }
 
+# epoch_of TIME: an ISO 8601 time, as the AWS CLI prints one, in seconds since the epoch; 0 when it is not one. Python
+# rather than `date -d`, which only GNU date has.
+epoch_of() {
+	python3 -c 'import datetime, sys; print(int(datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp()))' \
+		"$1" 2>/dev/null || echo 0
+}
+
 # The roots pin OpenTofu ~> 1.13. Terraform reads the same files but resolves providers from another registry, so
 # the committed lock files do not match it; refuse it here rather than mid-init.
 need_tofu() {
@@ -27,9 +34,16 @@ need_tofu() {
 }
 need_tofu
 
-_PLAN_DIR=$(mktemp -d)
-chmod 700 "$_PLAN_DIR"
-trap 'rm -rf "$_PLAN_DIR"' EXIT
+# private_dir: sets _PLAN_DIR to a private directory, made on first use and removed when the script exits. Made late
+# on purpose: bash 3.2 (a Mac's stock bash) exits 0 from a failed "${X:?}" check once an EXIT trap is set, so the
+# scripts' input checks run before it is.
+_PLAN_DIR=""
+private_dir() {
+	[ -z "$_PLAN_DIR" ] || return 0
+	_PLAN_DIR=$(mktemp -d)
+	chmod 700 "$_PLAN_DIR"
+	trap 'rm -rf "$_PLAN_DIR"' EXIT
+}
 
 # init_root DIR [WORKSPACE]: init DIR against the state bucket and select (or create) the workspace.
 init_root() {
@@ -44,6 +58,7 @@ init_root() {
 plan_apply() {
 	local name=$1 plan rc
 	shift
+	private_dir
 	plan=$_PLAN_DIR/$name.tfplan
 	set +e
 	tofu plan -input=false -detailed-exitcode -out="$plan" "$@"
