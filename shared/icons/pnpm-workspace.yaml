@@ -13,7 +13,7 @@ overrides:
   http-cache-semantics: ^4.3.0
   ip-address: ^10.7.4
   # GHSA-3g3m-2fjr-6pw4 (glob) and GHSA-g3hv-75wg-m249 (minimatch): fantasticon's build-time file
-  # matching only; `pnpm build` still runs on glob 14.
-  glob: ^14.0.2
+  # matching only; `pnpm build` still runs on glob 14. GHSA-qxr8-q827-836c: first patched 14.0.6.
+  glob: ^14.0.6
   minimatch@^9: ^11.0.1
   minimatch@^10: ^11.0.1

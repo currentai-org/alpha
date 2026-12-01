@@ -110,8 +110,11 @@ overrides:
   # @vercel/nft's build-time file matcher. minimatch 3 (eslint's config-array and plugins) has no
   # fixed release and stays.
   '@hono/node-server@<2.1.6': ^2.1.6
-  glob@^13: ^14.0.2
+  glob@^13: ^14.0.6
   minimatch@^10: ^11.0.1
+  # GHSA-ghv9-86vm-4v8m (cross-spawn, critical; first patched 7.1.0), under execa and the MCP client.
+  # GHSA-qxr8-q827-836c (glob; first patched 14.0.6) raised the glob line above.
+  cross-spawn@^7: ^7.1.0
 
 # web/ and payload/ resolved their peers separately before the merge. Deduping peer dependents across
 # the workspace would hand one app's packages the other's optional peers (better-auth would see
