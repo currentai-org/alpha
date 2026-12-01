@@ -5,6 +5,15 @@ name: GitHub release
 # the releases page first, and release-please, which would otherwise write it, runs only with the release app
 # configured (release.yml), so a release cut through a version-bump pull request and a tag needs this.
 # A tag whose release already exists is left alone. A tag with no CHANGELOG.md section fails red.
+#
+# The release carries the tag's source tarball, an SPDX SBOM of that source, SHA256SUMS over both, and
+# SHA256SUMS.sigstore.json: a keyless cosign signature of SHA256SUMS made with this run's identity, the same
+# way the images are signed. A self-hoster checks a download with
+#   cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+#     --certificate-identity "https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/<tag>" \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+#   sha256sum -c SHA256SUMS
+# and this run verifies its own signature that way before it publishes.
 on:
   push:
     tags: ["v*.*.*"]
@@ -15,29 +24,75 @@ jobs:
   release:
     name: publish the tag's GitHub release
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write # create the release on this repository
+      id-token: write # this run's OIDC identity, for the keyless signature over SHA256SUMS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      - name: Skip a tag that already has a release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::notice title=GitHub release::$TAG already has a release; left as it is."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Source tarball
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          git archive --format=tar.gz --prefix="alpha-${TAG#v}/" -o "$RUNNER_TEMP/assets/alpha-${TAG#v}.tar.gz" "$TAG"
+
+      - name: SBOM of the source
+        if: steps.existing.outputs.skip != 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: ${{ runner.temp }}/assets/alpha-${{ github.ref_name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        if: steps.existing.outputs.skip != 'true'
+        with:
+          cosign-release: v3.1.4
+
+      - name: Sign SHA256SUMS and verify the signature
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          sha256sum alpha-* > SHA256SUMS
+          cosign sign-blob --yes SHA256SUMS --bundle SHA256SUMS.sigstore.json
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/github-release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          sha256sum -c SHA256SUMS
+
       - name: Publish the release from CHANGELOG.md
+        if: steps.existing.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::notice title=GitHub release::$TAG already has a release; left as it is."
-            exit 0
-          fi
           version=${TAG#v}
           .github/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
           pre=()
           case "$version" in *-*) pre=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+            --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/assets/*
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease \
             --jq '"published \(.url) (pre-release: \(.isPrerelease))"' | tee -a "$GITHUB_STEP_SUMMARY"
