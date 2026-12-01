@@ -296,6 +296,7 @@ async function* generateImpl(
 				// Every special chunk the adapter sends (router metadata, the final chunk) carries no text.
 				if (output.token.text) yield { type: MessageUpdateType.Stream, token: output.token.text };
 			}
+			// Stryker disable next-line BlockStatement: the catch only logs, and the turn then ends as a pass that wrote nothing
 		} catch (error) {
 			// Stryker disable all: log line only
 			logger.warn({ err: error, model: model.id, ms: Date.now() - started }, "[generation] answer pass after spent reasoning failed");
