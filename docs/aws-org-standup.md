@@ -123,9 +123,10 @@ In each workload account.
    `BucketAlreadyExists`. The script waits that out, retrying every two minutes for up to 90 minutes
    (`TRAIL_BUCKET_WAIT_S`), and stops at once if another account owns the name.
 
-In the keys and backup accounts, do items 1 and 3, and for the backups run item 2 too.
+In the keys and backup accounts, do items 1, 2 and 3: each holds its own state (steps 5 and 6), so each needs its
+own state bucket. `ADMIN_ROLE_PATTERNS` there names your admin role in that account.
 
-**Send back:** the bucket name. It becomes `AGENT_AWS_STATE_BUCKET` in that account's GitHub environment.
+**Send back:** the bucket name. A workload account's becomes `AGENT_AWS_STATE_BUCKET` in its GitHub environment.
 
 ## Step 1. CI roles
 
@@ -247,13 +248,39 @@ person opens a file. A "kid" is the label the app uses for a key in `CUSTODIAL_M
 re-encrypts every wrapped key from an old key to a new one.
 
 `custodial-kms/deploy/aws` makes each deployment's key, its role (assumed by the web app's Vercel deployments through
-OIDC), and an alarm. One stack per deployment, in the keys account, with the variables in its README:
+OIDC), and an alarm. One stack per deployment, in the keys account, against the keys account's own state bucket
+(step 0). For each stack, from `main`'s tip, with the keys account's profile on every line:
 
-1. **Preview** (workspace `default`) with `-var create_oidc_provider=true` and `-var vercel_team=<vercel-team>`; the
-   first stack in the account creates the Vercel provider and the others read it.
-2. **Production** (workspace `prd`).
-3. **Each other instance** that needs a key, in a workspace of its own name.
-4. **Check** each alarm once, as the README says, before any file is sealed under the new key.
+    cd custodial-kms/deploy/aws
+    PLAN_DIR=$(mktemp -d) && chmod 700 "$PLAN_DIR"
+    AWS_PROFILE=<keys-profile> tofu init -reconfigure \
+      -backend-config=bucket=<keys account's state bucket> -backend-config=region=<region>
+    AWS_PROFILE=<keys-profile> tofu workspace select -or-create <workspace>
+    AWS_PROFILE=<keys-profile> tofu plan -out="$PLAN_DIR/keys.tfplan" -var stack=<stack> -var region=<region> \
+      -var vercel_team=<vercel-team> -var 'vercel_projects=["<project>"]' \
+      -var vercel_environment=<preview or production> -var alarm_email=<address>
+    AWS_PROFILE=<keys-profile> tofu apply "$PLAN_DIR/keys.tfplan"
+    rm -rf "$PLAN_DIR"
+
+Read the plan before the apply: a first apply adds the key, its alias, the role and the alarm's rule and topic (and
+the Vercel provider in the first stack), and changes or destroys nothing. `apply` runs only that saved plan. The stacks:
+
+1. **Preview:** workspace `default`, `stack=preview`, `vercel_environment=preview`, plus
+   `-var create_oidc_provider=true`; the first stack in the account creates the Vercel provider and the others read
+   it.
+2. **Production:** workspace `prd`, `stack=prd`, `vercel_environment=production`.
+3. **Each other instance** that needs a key: a workspace and `stack` of its own name.
+4. **Check** each alarm once (below) before any file is sealed under the new key.
+
+The engineer sends you `vercel_team` (the Vercel team's slug) and `vercel_projects` (the Vercel project names that
+serve the deployment). `alarm_email` is a mailbox your security contacts read; its owner confirms the subscription
+from the first email.
+
+**Checking an alarm.** As the module's README says: `aws kms schedule-key-deletion` on the new key, then at once
+`aws kms cancel-key-deletion` and `aws kms enable-key`. A cancelled key comes back **disabled**, and a disabled key
+fails every seal and open until `enable-key` runs; check `aws kms describe-key` shows `Enabled`. The email should
+arrive for the schedule. If your organization's guardrails deny `kms:ScheduleKeyDeletion`, check with `DisableKey`
+then `EnableKey` instead, which the alarm also reports.
 
 Keys have rotation off: the rewrap onto a new key is the rotation. Each apply prints `key_arn` and `role_arn`. Two
 entries in `CUSTODIAL_MASTER_KMS_KEYS` cannot share a kid, so give each new key a new one, such as
