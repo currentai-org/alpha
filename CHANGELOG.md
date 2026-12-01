@@ -6,7 +6,7 @@ No database migration. `deploy/update.sh` upgrades to this release from preview.
 
 ### Bug Fixes
 
-* **chat:** with no search strategy set, as on every self-host, the model classifier decides whether a turn searches, in any language, instead of an English word list that kept some current-events questions from searching at all ([#239](https://github.com/currentai-org/alpha/pull/239))
+* **chat:** with no search strategy set, as on every self-host, a model without tool calling now has a short classifier call decide whether its turn searches, in any language, instead of an English word list that kept some current-events questions from searching at all. That is one more request to your provider on those turns with search on Auto; a model that calls tools still decides with its own `web_search` call ([#239](https://github.com/currentai-org/alpha/pull/239))
 * **deploy:** the bundled SearXNG turns on Brave, Bing and Yahoo, since its default engines answer a cloud host's address with a CAPTCHA or "too many requests" and left every search empty ([#237](https://github.com/currentai-org/alpha/pull/237))
 
 ### Chores
