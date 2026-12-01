@@ -1,0 +1,120 @@
+# One scenario spec, run several times against a local copy of chat, so checking one fix costs one
+# file's runtime instead of the sharded suite. The app, Postgres and the mock model start on the
+# runner exactly as e2e.yml's mock-model job starts them (web/scripts/mock-model-e2e.sh), and nothing
+# here reads a secret. Unlike scenario-suite-local.yml, a failure turns the run red: the file was
+# named on purpose. A spec that needs a real model's answer (@no-replay) collects nothing here and is
+# refused, since a run that collected nothing would read as a pass.
+#
+# Dispatch it with `spec` set to web/e2e/scenarios/<name>.spec.ts, optionally ending in :<line> to run
+# one test. A pull request that edits this file runs it on chat-at-root.spec.ts.
+name: One spec, local
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "web/e2e/scenarios/<name>.spec.ts, optionally ending in :<line>"
+        required: true
+      repeat:
+        description: How many times to run it, with no retries
+        default: "3"
+  pull_request:
+    paths:
+      - ".github/workflows/one-spec.yml"
+
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('One spec, local, {0}', inputs.spec) || 'One spec, local' }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-spec-${{ github.ref }}-${{ inputs.spec }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    name: One spec against a local copy of chat
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alpha_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alpha_e2e"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/alpha_e2e
+      SPEC: ${{ inputs.spec || 'web/e2e/scenarios/chat-at-root.spec.ts' }}
+      REPEAT: ${{ inputs.repeat || '3' }}
+    steps:
+      - name: Refuse a path that is not one spec under web/e2e/scenarios
+        run: |
+          case "$SPEC" in
+            *..*) echo "::error::refused: '$SPEC' contains '..'"; exit 1 ;;
+          esac
+          printf '%s' "$SPEC" | grep -qE '^web/e2e/scenarios/[A-Za-z0-9/_.-]+\.spec\.ts(:[0-9]+)?$' \
+            || { echo "::error::refused: '$SPEC' is not a path like web/e2e/scenarios/<name>.spec.ts[:<line>]"; exit 1; }
+          printf '%s' "$REPEAT" | grep -qE '^[1-9][0-9]?$' \
+            || { echo "::error::refused: repeat '$REPEAT' is not a number from 1 to 99"; exit 1; }
+          echo "FILE=${SPEC#web/}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Refuse a file this commit does not have
+        run: |
+          [ -f "${SPEC%%:*}" ] || { echo "::error::refused: ${SPEC%%:*} does not exist at ${GITHUB_SHA}"; exit 1; }
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install
+        run: |
+          pnpm install --frozen-lockfile
+          cd web && pnpm exec playwright install --with-deps chromium
+
+      # Listed under the environment mock-model-e2e.sh gives Playwright, so the count is what the run
+      # below collects. Counted by file name, since the auth-setup dependency is listed whatever the filter.
+      - name: Refuse a file that collects no test here
+        working-directory: web
+        env:
+          SCENARIO_MOCK_MODEL: "1"
+          SCENARIO_CHAT_SURFACE: "1"
+          SCENARIO_SKIP_LIVE_MODEL: "1"
+          SCENARIO_BASE_URL: http://localhost:4173
+        run: |
+          base=$(basename "${FILE%%:*}")
+          COUNT=$(pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium "$FILE" --list --reporter=list | grep -F '›' | grep -cF "$base" || true)
+          echo "collected ${COUNT:-0} test(s) from $FILE"
+          [ "${COUNT:-0}" -gt 0 ] || { echo "::error::refused: $FILE collects no test against a local copy with the mock model; a spec that needs a real model cannot run here"; exit 1; }
+
+      - name: Migrate the test database
+        working-directory: web
+        run: pnpm db:migrate
+
+      - name: Run the file ${{ env.REPEAT }} times
+        working-directory: web
+        env:
+          MOCK_E2E_GREP: "."
+          MOCK_E2E_SHARE_FAULT_TOKEN: "1"
+        run: ./scripts/mock-model-e2e.sh "$FILE" --repeat-each "$REPEAT" --retries 0 --output=test-results/one-spec-playwright
+
+      - name: Upload the report and logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: one-spec-${{ github.run_attempt }}
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
