@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0-preview.20](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.19...v0.3.0-preview.20) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+### Bug Fixes
+
+* **chat:** Auto now sees a model your router serves under its own name for the same weights (the aliases in `config/served-as.json`), so a host serving Mistral Medium 3.5 as `mistralai/mistral-medium-3-5` gets Medium for everyday questions instead of a much weaker model; the picker, busy marks and X-ray match the same way, and the provider is sent the name your host serves ([#232](https://github.com/currentai-org/alpha/pull/232))
+* **e2b-template:** the template build waits for the host's E2B API to answer its health check before building, so a fresh host no longer fails the build while the API is still starting ([#233](https://github.com/currentai-org/alpha/pull/233))
+
+### Continuous Integration
+
+* each version tag's image run now performs `update.sh`'s own cosign check on the new release, so a tag whose signature a self-host could not verify fails in CI instead of leaving hosts on the previous release ([#229](https://github.com/currentai-org/alpha/pull/229))
+
 ## [0.3.0-preview.19](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.18...v0.3.0-preview.19) (2026-12-01)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
