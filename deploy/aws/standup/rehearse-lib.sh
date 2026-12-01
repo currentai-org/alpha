@@ -37,9 +37,22 @@ run_logged() {
 	set +e
 	"$@" < /dev/null > "$LOG" 2>&1
 	RC=$?
+	# A provider process that died under it (the host froze or paged out tofu's provider, and its RPC never came
+	# back) is no fault of the packet, and a person at a terminal would run the command again. So would this, once;
+	# the first attempt's log is kept beside the second's.
+	if [ "$RC" != 0 ] && grep -qE "$TRANSIENT" "$LOG"; then
+		mv "$LOG" "${LOG%.log}.attempt1.log"
+		record retry - NOTE "$(basename "$LOG" .log): exit $RC on a provider or connection failure ($(grep -oE -m 1 "$TRANSIENT" "${LOG%.log}.attempt1.log")); ran it again"
+		"$@" < /dev/null > "$LOG" 2>&1
+		RC=$?
+	fi
 	[[ "$errexit" != *e* ]] || set -e
 	echo "   exit $RC"
 }
+
+# What run_logged retries once: a tofu provider that stopped answering, or a dropped connection.
+TRANSIENT='Plugin did not respond|plugin exited unexpectedly|rpc error: code = Unavailable|connection reset by peer'
+
 
 # show_tail: the last lines of LOG, for a failure line in run.log.
 show_tail() { echo "--- last 30 lines of $LOG"; tail -n 30 "$LOG" | sed 's/^/    /'; echo "---"; }

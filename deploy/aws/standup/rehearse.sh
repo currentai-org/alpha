@@ -61,6 +61,11 @@
 #     BACKUP_RUN_TIMEOUT_MIN (check 11's wait for a manifest, default 120).
 #   TEARDOWN_RUN=<run folder>: tear down a run that was killed before its own teardown could run (SIGKILL, a host
 #     restart), from its ledger, with the same inputs. Nothing is applied, and the run still never counts.
+#   HOLD_ON_FAIL=1: a run that fails keeps what it built instead of tearing it down, so it can be resumed (or torn
+#     down with TEARDOWN_RUN). A killed run keeps it anyway.
+#   RESUME_RUN=<run folder>: continue a run that was held or killed. Each phase the ledger records as passed is
+#     skipped; the phase that was interrupted runs again, its plan check accepting what the first attempt applied. A
+#     resumed run ends with the usual teardown and never counts toward two clean runs.
 #
 # The packet uses governance-mode locks only: preflight refuses a compliance-mode lock or an AWS Backup vault lock in
 # the roots it applies.
@@ -98,7 +103,7 @@ declare -A A_PROFILE=() A_ACCT=() A_BUCKET=() A_PATTERNS=() A_STACK=() A_AGENT=(
 # ROOTS_LEFT[label]: the roots whose destroy left resources in state, so step 9 keeps that account's state bucket.
 declare -A ROOTS_LEFT=()
 ACCOUNTS=()
-STARTED=0 FAILED=0 IN_TEARDOWN=0 TEARDOWN_FAILED=0 LISTING_FAILED=0
+STARTED=0 FAILED=0 IN_TEARDOWN=0 TEARDOWN_FAILED=0 LISTING_FAILED=0 RESUMED=""
 RUN=
 
 refuse() { echo "refused: $*" >&2; exit 2; }
@@ -189,10 +194,15 @@ preflight() {
 	[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || refuse "the checkout has changes; check 10 needs it clean at the start"
 	no_compliance_lock
 
+	[ -z "${TEARDOWN_RUN:-}" ] || [ -z "${RESUME_RUN:-}" ] || refuse "set TEARDOWN_RUN or RESUME_RUN, not both"
 	if [ -n "${TEARDOWN_RUN:-}" ]; then
 		[ -s "$TEARDOWN_RUN/ledger.tsv" ] && [ -f "$TEARDOWN_RUN/dot-terraform-before" ] ||
 			refuse "TEARDOWN_RUN $TEARDOWN_RUN holds no ledger.tsv and dot-terraform-before"
 		RUN=$(cd "$TEARDOWN_RUN" && pwd -P)
+	elif [ -n "${RESUME_RUN:-}" ]; then
+		[ -s "$RESUME_RUN/ledger.tsv" ] && [ -f "$RESUME_RUN/dot-terraform-before" ] ||
+			refuse "RESUME_RUN $RESUME_RUN holds no ledger.tsv and dot-terraform-before"
+		RUN=$(cd "$RESUME_RUN" && pwd -P) RESUMED=1
 	else
 		RUN=$logdir/$(date -u +%Y%m%dT%H%M%SZ)
 	fi
@@ -211,7 +221,7 @@ preflight() {
 	SUMMARY=$RUN/summary.tsv
 	PYHELP=$TMPDIR/rehearse.py
 	write_pyhelper
-	if [ -z "${TEARDOWN_RUN:-}" ]; then
+	if [ -z "${TEARDOWN_RUN:-}" ] && [ -z "$RESUMED" ]; then
 		printf 'check\taccount\tresult\tvalue\n' > "$SUMMARY"
 		: > "$RUN/ledger.tsv"
 		find "$REPO_ROOT" -path "$REPO_ROOT/.git" -prune -o -type d -name .terraform -print > "$RUN/dot-terraform-before"
@@ -221,7 +231,7 @@ preflight() {
 	# The provider downloads, plans and temporary files all land here. A teardown reuses the run's own downloads.
 	local free_kb
 	free_kb=$(df -Pk "$RUN" | awk 'NR == 2 {print $4}')
-	[ -n "${TEARDOWN_RUN:-}" ] || [ "$free_kb" -ge $((8 * 1024 * 1024)) ] ||
+	[ -n "${TEARDOWN_RUN:-}" ] || [ -n "$RESUMED" ] || [ "$free_kb" -ge $((8 * 1024 * 1024)) ] ||
 		refuse "$((free_kb / 1024 / 1024)) GB free on the filesystem holding $RUN; 8 GB needed for the provider cache and plans"
 
 	check_tools
@@ -470,12 +480,19 @@ tofu_step() {
 	fi
 	if [ "$RC" = 3 ] && [ -s "$plan" ]; then
 		record 4-plan "$l" PASS "$step: planned only, exit 3"
+	elif [ -n "$RESUMED" ] && [ "$RC" = 0 ] && said_no_changes "$LOG"; then
+		# The interrupted attempt applied it all; what is left is its re-run check.
+		record 4-plan "$l" NOTE "$step: No changes after the resume; the first attempt applied it"
+		rm -f "$plan"
+		rerun_check "$l" "$step" "$name" "$session" "$id" "$data" "${kv[@]}" ${check[@]+-- "${check[@]}"}
+		return 0
 	else
 		show_tail
 		record 4-plan "$l" FAIL "$step: exit $RC, want 3 with a plan"
 	fi
 	check_clean "$l" "$step plan"
-	check_adds "$l" "$step" "$stack" "$var" "$plan"
+	if [ -n "$RESUMED" ]; then record 4-adds "$l" NOTE "$step: not counted after a resume (observed $(py creates "$plan"))"
+	else check_adds "$l" "$step" "$stack" "$var" "$plan"; fi
 	lint_policies "$l" "$step plan" "$plan" plan
 	[ "$quota" != quota ] || check_quotas "$l" "$step" "$plan"
 	check_guardrail "$l" "$step" "$root" "$plan"
@@ -495,7 +512,17 @@ tofu_step() {
 		rm -f "$state"
 	fi
 
-	# With no terminal and no APPLY, exit 0 means the plan had no changes; any change would exit 3.
+	rerun_check "$l" "$step" "$name" "$session" "$id" "$data" "${kv[@]}" ${check[@]+-- "${check[@]}"}
+}
+
+# rerun_check LABEL STEP NAME SESSION ID DATA K=V... [-- CHECK...]: tofu_step's last pass. With no terminal and no
+# APPLY, exit 0 means the plan had no changes; any change would exit 3.
+rerun_check() {
+	local l=$1 step=$2 name=$3 session=$4 id=$5 data=$6
+	shift 6
+	local -a kv=() check=()
+	while [ $# -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+	[ $# = 0 ] || { shift; check=("$@"); }
 	if [ ${#check[@]} = 0 ]; then
 		doc_block check "$name-3-rerun" "$session" "$id" "${kv[@]}"
 	else
@@ -949,23 +976,46 @@ drift() {
 	check_clean "$l" "the drift re-plan"
 }
 
+# The values later phases read from earlier ones. A resumed run restores them from state.sh, which each passed
+# phase rewrites. -g, because main sources it inside a function.
+save_state() {
+	{
+		declare -p INSTANCE SUBJECT KEY_ARN KEYS_VALS
+		local v
+		for v in $(compgen -v IDC_); do declare -p "$v"; done
+	} 2>/dev/null | sed 's/^declare /declare -g /' > "$RUN/state.sh"
+}
+
+# phase NAME CMD...: one phase of the run. In a resumed run, a phase the ledger records as passed is skipped.
+phase() {
+	local n=$1
+	shift
+	if [ -n "$RESUMED" ] && ledger_has phase-done "$n"; then
+		say "resume: $n passed before the resume; skipped"
+		return 0
+	fi
+	"$@"
+	ledger phase-done "$n" ok
+	save_state
+}
+
 # workload LABEL: steps 0 to 3 in one workload account, as the checklist's rows 2 to 6 (step 4 is this again in the
 # production account).
 workload() {
 	local l=$1
-	step0 "$l"
-	step1 "$l"
-	[ "$l" != nonprod ] || forced_failure "$l"
-	step2 "$l"
-	host_checks "$l"
-	imds_and_ssh "$l" "after step 2"
-	step2_host_work "$l"
-	step3 "$l"
-	imds_and_ssh "$l" "after step 3"
-	check7 "$l"
-	check8 "$l"
-	deploy "$l"
-	[ "$l" != nonprod ] || drift "$l"
+	phase "$l-step0" step0 "$l"
+	phase "$l-step1" step1 "$l"
+	[ "$l" != nonprod ] || phase "$l-forced-failure" forced_failure "$l"
+	phase "$l-step2" step2 "$l"
+	phase "$l-host-checks" host_checks "$l"
+	phase "$l-imds-2" imds_and_ssh "$l" "after step 2"
+	phase "$l-step2-host-work" step2_host_work "$l"
+	phase "$l-step3" step3 "$l"
+	phase "$l-imds-3" imds_and_ssh "$l" "after step 3"
+	phase "$l-check7" check7 "$l"
+	phase "$l-check8" check8 "$l"
+	phase "$l-deploy" deploy "$l"
+	[ "$l" != nonprod ] || phase "$l-drift" drift "$l"
 }
 
 # Step 5 in the backup account: the packet's hand-run plan and apply (checked with lib.sh's plan of the same root and
@@ -1633,6 +1683,10 @@ on_exit() {
 	set +e
 	IN_TEARDOWN=1
 	if [ -z "$RUN" ]; then exit "$rc"; fi
+	if [ "$STARTED" = 1 ] && [ "${HOLD_ON_FAIL:-}" = 1 ] && [ "$rc" != 0 ] && [ -z "${TEARDOWN_RUN:-}" ]; then
+		say "held, not torn down (HOLD_ON_FAIL=1): continue with RESUME_RUN=$RUN, or remove it with TEARDOWN_RUN=$RUN"
+		STARTED=0
+	fi
 	if [ "$STARTED" = 1 ]; then
 		say "teardown (the run's exit so far: $rc)"
 		for ((i = ${#ACCOUNTS[@]} - 1; i >= 0; i--)); do teardown_account "${ACCOUNTS[$i]}"; done
@@ -1653,6 +1707,10 @@ on_exit() {
 	if [ "$FAILED" = 1 ] || [ "$rc" != 0 ]; then
 		[ "$rc" = 2 ] && [ "$STARTED" = 0 ] && exit 2
 		exit 1
+	fi
+	if [ -n "$RESUMED" ]; then
+		echo "verdict: RESUMED. Every check that ran passed, but the run was resumed, so it does not count toward two clean runs."
+		exit 4
 	fi
 	local skips
 	skips=$(awk -F'\t' '$3 == "SKIP" {print $1 "[" $2 "]"}' "${SUMMARY:-/dev/null}" 2>/dev/null | sort -u | tr '\n' ' ')
@@ -1678,17 +1736,22 @@ main() {
 		exit 0
 	fi
 	local l
-	for l in "${ACCOUNTS[@]}"; do check_empty "$l" before; done
+	if [ -n "$RESUMED" ]; then
+		[ ! -f "$RUN/state.sh" ] || . "$RUN/state.sh"
+		record resume - NOTE "resumed $RUN; this run does not count toward two clean runs"
+	else
+		for l in "${ACCOUNTS[@]}"; do check_empty "$l" before; done
+	fi
 	STARTED=1
 	workload nonprod
 	workload prod
 	for l in "${ACCOUNTS[@]}"; do
-		case "$l" in nonprod | prod) ;; *) step0 "$l" ;; esac
+		case "$l" in nonprod | prod) ;; *) phase "$l-step0" step0 "$l" ;; esac
 	done
-	step5
-	step6
-	step7
-	check6
+	phase step5 step5
+	phase step6 step6
+	phase step7 step7
+	phase check6 check6
 	say "every check ran; tearing down"
 }
 
