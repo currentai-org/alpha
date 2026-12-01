@@ -6,6 +6,7 @@
 # says to treat saved plans as sensitive), so it lives in a private temporary directory that is deleted however the
 # script ends. PLAN_JSON=<path> also writes `tofu show -json` of each plan there, for a policy lint or a count check.
 set -euo pipefail
+export AWS_PAGER=""  # at a terminal the AWS CLI otherwise pages its output through less and waits for a key
 
 REGION=${REGION:-eu-central-1}
 # shellcheck disable=SC2034 # used by the step scripts that source this

@@ -11,6 +11,7 @@
 # Optional: SELFHOST_STATE_BUCKET (default alpha-selfhost-dogfood-<account>), SELFHOST_VERCEL_SCOPE and
 # SELFHOST_DNS_ZONE to manage the A record with the Vercel CLI (otherwise it prints the record to add).
 set -euo pipefail
+export AWS_PAGER=""  # at a terminal the AWS CLI otherwise pages its output through less and waits for a key
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 cmd=${1:?up, check or down}
