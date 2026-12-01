@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0-preview.19](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.18...v0.3.0-preview.19) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+### Bug Fixes
+
+* **chat:** a reasoning model that spends its whole output cap reasoning now gets one more pass for the answer, so a searched question no longer ends in "No answer was produced"; SEA-LION v4 (Qwen) 32B gets 4,096 reasoning tokens ([#227](https://github.com/currentai-org/alpha/pull/227))
+* **deploy:** `smoke.sh` prints the answer a reader sees with the reasoning set apart, and fails an answer that is only reasoning or only tool narration ([#225](https://github.com/currentai-org/alpha/pull/225), [#226](https://github.com/currentai-org/alpha/pull/226))
+* **e2b-host:** host configuration re-applies every 30 minutes, and a re-run rebuilds the firewall chains in one transaction with no gap ([#228](https://github.com/currentai-org/alpha/pull/228))
+* **aws-standup:** the trail bucket gets a random suffix, so a second stand-up in the same account no longer waits on a deleted bucket's name ([#222](https://github.com/currentai-org/alpha/pull/222))
+
+### Continuous Integration
+
+* a nightly check runs `deploy/smoke.sh` against every self-host listed in `deploy/features.json` and fails a host that is more than two hours behind the newest published release ([#223](https://github.com/currentai-org/alpha/pull/223), [#224](https://github.com/currentai-org/alpha/pull/224))
+
 ## [0.3.0-preview.18](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.17...v0.3.0-preview.18) (2026-12-01)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
