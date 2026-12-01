@@ -155,10 +155,11 @@ In each workload account.
    the management account's owner to enable it for members, and re-run the script. Every
    unwrap of a person's file key is a KMS `Decrypt` that the trail records with the person's id, so give the trail an
    explicit retention and list it in the processing record. Budgets are your own practice; nothing here creates one.
-   The trail bucket is named from the account id and Region. In an account whose trail bucket was deleted within the
-   last hour or two, as a torn-down rehearsal leaves it, S3 can still hold the name and `CreateBucket` answers
-   `BucketAlreadyExists`. The script waits that out, retrying every two minutes for up to 90 minutes
-   (`TRAIL_BUCKET_WAIT_S`), and stops at once if another account owns the name.
+   The trail bucket is named `cloudtrail-<account id>-<Region>-<random>`: S3 can keep a deleted bucket's name
+   unavailable for over a day (one deleted 25.6 hours earlier still answered `BucketAlreadyExists`), so a fixed
+   name would fail the next stand-up in an account that ever deleted its trail bucket. A re-run finds the bucket
+   again from the trail, or from the one bucket with that prefix; with more than one and no trail, it stops and
+   names them. `TRAIL_BUCKET` names the bucket explicitly.
 
 In the keys and backup accounts, do items 1, 2 and 3: each holds its own state (steps 5 and 6), so each needs its
 own state bucket. `ADMIN_ROLE_PATTERNS` there names your admin role in that account.
