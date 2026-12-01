@@ -1,5 +1,5 @@
-# The nightly storage backup on AWS (README.md): the snapshot bucket, its write-only key's IAM user, and one small
-# host whose systemd timer runs the job. One stack per environment, each in its own workspace: default is preview.
+# The nightly storage backup on AWS (README.md): the snapshot bucket, and one small host whose systemd timer runs the
+# job with a write-only instance role (no IAM user or access key). One stack per environment, each in its own workspace: default is preview.
 # The account comes from AWS_PROFILE and the region from var.region, so a second account is the same apply with a
 # different profile and state bucket. Laid out as
 # ../../../agent-service/deploy/aws/agent/ is.
