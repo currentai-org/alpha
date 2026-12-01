@@ -640,14 +640,15 @@ step2_host_work() {
 	img=$(out_text | grep -E '^ami-[0-9a-f]+$' | tail -n 1)
 	[ "$RC" = 0 ] && [ -n "$img" ] || { show_tail; record image "$l" FAIL "step2-image exit $RC, no image id"; }
 	ledger created-image "$l" "$img"
-	say "waiting up to an hour for $img to be available"
-	for i in 1 2 3 4 5 6; do
+	# The first snapshot of the host's 600 GB volume takes about an hour; each waiter call gives up after 10 minutes.
+	say "waiting up to two hours for $img to be available"
+	for _ in $(seq 1 12); do
 		! aws --region "$REGION" ec2 wait image-available --image-ids "$img" 2>/dev/null || break
 	done
 	if [ "$(aws --region "$REGION" ec2 describe-images --image-ids "$img" --query 'Images[0].State' --output text)" = available ]; then
 		record image "$l" PASS "$img available"
 	else
-		record image "$l" FAIL "$img not available after an hour"
+		record image "$l" FAIL "$img not available after two hours"
 	fi
 	host_checks "$l"
 	imds_and_ssh "$l" "after the image's reboot"
@@ -1334,6 +1335,13 @@ check6() {
 	local repo=$REHEARSAL_REPO branch=${REHEARSAL_REF#refs/heads/} l name arn trust main_sha out
 	if skipped 6; then record 6 - SKIP "SKIP_STEPS names 6"; return 0; fi
 	if [ "$branch" = "$REHEARSAL_REF" ]; then record 6 - SKIP "REHEARSAL_REF is a tag; the check dispatches on a branch"; return 0; fi
+	# A dead GitHub login on the host is no finding about the packet: hold up to two hours for it before the check.
+	local tries=0
+	until gh api user --silent 2>/dev/null; do
+		[ $((tries += 1)) -le 24 ] || { record 6 - FAIL "host: the GitHub CLI's login stayed dead for two hours (not the code)"; return 0; }
+		[ "$tries" -gt 1 ] || say "check 6: the GitHub CLI cannot reach GitHub; holding up to two hours for a new login"
+		sleep 300
+	done
 	if ! gh api "repos/$repo/contents/.github/workflows/$NT_WORKFLOW?ref=main" --silent 2>/dev/null; then
 		record 6 - SKIP "$NT_WORKFLOW is not on $repo's main, so it cannot be dispatched"
 		return 0

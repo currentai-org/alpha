@@ -256,7 +256,8 @@ After the apply, in order:
    ```
 
 4. **Bake an image** of the host, before it serves anyone (E2B README, "Baking a host image"). It reboots the host
-   and prints `<image-id>`:
+   and prints `<image-id>`. The image's first snapshot copies the host's whole 600 GB volume and takes about an hour
+   to become `available`; nothing else in the step waits on it:
 
    ```sh step2-image
    aws ec2 create-image --no-cli-pager --profile <admin-profile> --region <region> --instance-id <instance-id> \
