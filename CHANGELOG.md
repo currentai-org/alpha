@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.0-preview.18](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.17...v0.3.0-preview.18) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+This release's downloads can be checked: the GitHub release carries the source tarball and its SBOM, with checksums signed by the release workflow. `deploy/README.md` gives the commands.
+
+### Bug Fixes
+
+* **deps:** `cross-spawn` 7.1.2 (critical advisory GHSA-ghv9-86vm-4v8m) and `glob` 14.0.7 (GHSA-qxr8-q827-836c); the repository has no open dependency advisories ([#217](https://github.com/currentai-org/alpha/pull/217))
+* **aws-standup:** the stand-up rehearsal waits out a real image bake and a dead login, never pages the AWS CLI at an operator's terminal, and closes the gaps a cold read of the packet found ([#200](https://github.com/currentai-org/alpha/pull/200), [#204](https://github.com/currentai-org/alpha/pull/204), [#207](https://github.com/currentai-org/alpha/pull/207))
+
+### Features
+
+* **aws-standup:** the rehearsal runs the packet's own commands and names step 6's key in step 7's config ([#202](https://github.com/currentai-org/alpha/pull/202), [#205](https://github.com/currentai-org/alpha/pull/205))
+
+### Continuous Integration
+
+* each GitHub release carries the source tarball, an SPDX SBOM, `SHA256SUMS` and a keyless cosign signature, which the release run verifies before publishing ([#215](https://github.com/currentai-org/alpha/pull/215))
+* OpenSSF Scorecard grades the repository weekly and on every push to main, with a README badge ([#208](https://github.com/currentai-org/alpha/pull/208))
+* the live suite runs against production and develop every four hours; the specs that sign nobody in no longer need a database ([#212](https://github.com/currentai-org/alpha/pull/212))
+
+### Documentation
+
+* `SECURITY.md` links the private report form and says when advisories go public ([#214](https://github.com/currentai-org/alpha/pull/214))
+* the README's preset table is generated from `deploy/features.json` and checked in CI ([#206](https://github.com/currentai-org/alpha/pull/206))
+* the operations parity table cites a green run for every split row ([#203](https://github.com/currentai-org/alpha/pull/203), [#216](https://github.com/currentai-org/alpha/pull/216))
+
 ## [0.3.0-preview.17](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.16...v0.3.0-preview.17) (2026-11-30)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile; this is the first release whose pull request had to prove that before it merged.
