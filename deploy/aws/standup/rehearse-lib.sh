@@ -201,7 +201,7 @@ def boundary(plan, arn, path):
     for rc in changes(plan):
         if rc["type"] == "aws_iam_role" and "create" in rc["change"]["actions"]:
             a = rc["change"].get("after") or {}
-            if a.get("permissions_boundary") != arn or a.get("path") != path:
+            if (arn != "-" and a.get("permissions_boundary") != arn) or a.get("path") != path:
                 print(f"{rc['address']} boundary={a.get('permissions_boundary')} path={a.get('path')}")
 
 def sg22(src):

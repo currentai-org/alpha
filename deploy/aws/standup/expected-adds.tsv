@@ -1,23 +1,19 @@
 # What each step's first plan adds in an empty account: step, stack, variant, count. rehearse.sh compares every plan
 # with its row. "?" is a row not yet measured: the run prints the observed count on a NOTE line and passes, and that
-# count goes here. Variants: default; oidc-precreate (a GitHub OIDC provider exists before step 1); scp (boundary and
-# path variables passed); object-lock; several joined with "+", in the order oidc-precreate, scp, object-lock.
+# count goes here. Variants: default; oidc-exists (a GitHub OIDC provider is in the account before step 1, and step 1
+# uses it). An organization's iam_path changes no count.
 step1	develop	default	5
 step1	production	default	5
-step1	develop	oidc-precreate	?
-step1	production	oidc-precreate	?
-step1	develop	scp	?
-step1	production	scp	?
+step1	develop	oidc-exists	4
+step1	production	oidc-exists	4
 step2	develop	default	44
 step2	production	default	44
 step3-cert	develop	default	1
 step3-cert	production	default	1
 step3-apply	develop	default	50
 step3-apply	production	default	50
-step3-cert	develop	scp	?
-step3-cert	production	scp	?
-step3-apply	develop	scp	?
-step3-apply	production	scp	?
-step5	rehearsal	default	25
-step5	rehearsal	object-lock	26
+step5	rehearsal	default	26
 step6	rehearsal	default	?
+step6-overlap	rehearsal	default	?
+step7	web	default	?
+step7-grant	rehearsal	default	?

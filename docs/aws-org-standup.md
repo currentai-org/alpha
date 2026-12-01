@@ -85,8 +85,14 @@ Each has a default; the packet assumes it unless you say otherwise.
   root `default` for `preview` and `prd` for production (step 6), and the web root `default` for `web` (step 7).
   Each refuses an apply whose `stack` disagrees with its workspace. The scripts select the right one.
 - **Never write a `*_override.tf` file inside the checkout**: it trips the deploy scripts' clean-tree check.
-- **Placeholders:** `<admin-profile>` (your admin profile for the target account), `<state-bucket>`, `<agent-host>`
-  and `<gateway-host>` (the agent's and gateway's public names), `<owner>/<repo>` (this repository).
+- **Commands.** Each step's commands run in one terminal, in the order shown, starting at the root of the clone; a
+  later block of the same step relies on what an earlier one exported. Other people's commands (the engineer's
+  deploys) run in their own terminal, also from the root.
+- **Placeholders:** `<admin-profile>` (your admin profile for the target account), `<region>` (default
+  `eu-central-1`), `<state-bucket>`, `<agent-host>` and `<gateway-host>` (the agent's and gateway's public names),
+  `<owner>/<repo>` (this repository), `<guardrail-args>` (your organization's `-var permissions_boundary_arn=<arn>`
+  and `-var iam_path=<path>` if it requires them, Decide these first item 6, or nothing). Others are named where they
+  are used.
 
 ## The checklist
 
@@ -115,22 +121,30 @@ In each workload account.
 1. **Identity, by hand.** Root user: hardware MFA, no access keys, a group mailbox, and root access centralized by the
    organization where it can be. Admins and the engineer sign in through IAM Identity Center with MFA. Write down a
    break-glass procedure: who can sign in as root, and how both admins hear about it.
-2. **State:** `deploy/aws/standup/step0-state.sh`.
+2. **State:**
 
-       AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> \
-         ADMIN_ROLE_PATTERNS='arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<set>_*' \
-         deploy/aws/standup/step0-state.sh
+   ```sh step0-state
+   AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> ADMIN_ROLE_PATTERNS='<admin-role-patterns>' \
+     deploy/aws/standup/step0-state.sh
+   ```
 
    It creates, or confirms, the state bucket (versioned, public access blocked, SSE-S3, noncurrent versions expire
    after 90 days, non-TLS denied), the KMS key `alias/tofu-state` that the E2B root encrypts its state and plans
    with, and the Auto Scaling service-linked role (without it, step 2's first launch can fail with "Authentication
    Failure. Launching EC2 instance failed."). The bucket policy denies `s3:GetObject` on the E2B state to everyone
-   but `ADMIN_ROLE_PATTERNS`: role ARNs, exact or `ArnLike`, each of which must match a role in the account now. Name
-   an Identity Center role by pattern, since its ARN changes when the permission set is reprovisioned: `<account>`
-   is this account's 12-digit id and `<set>` your admin permission set's name, as `aws iam list-roles --path-prefix
-   /aws-reserved/sso.amazonaws.com/ --query 'Roles[].Arn'` lists them. Every root
-   locks with an S3 lockfile, so no DynamoDB table is needed.
-3. **Baseline:** `AWS_PROFILE=<admin-profile> deploy/aws/standup/step0-baseline.sh`. It adds a multi-region trail
+   but `<admin-role-patterns>`: role ARNs, exact or `ArnLike`, space-separated, each of which must match a role in
+   the account now. Name an Identity Center role by pattern, since its ARN changes when the permission set is
+   reprovisioned: `arn:aws:iam::<account>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<set>_*`, where
+   `<account>` is this account's 12-digit id and `<set>` your admin permission set's name, as `aws iam list-roles
+   --path-prefix /aws-reserved/sso.amazonaws.com/ --query 'Roles[].Arn'` lists them. Every root locks with an S3
+   lockfile, so no DynamoDB table is needed.
+3. **Baseline:**
+
+   ```sh step0-baseline
+   AWS_PROFILE=<admin-profile> deploy/aws/standup/step0-baseline.sh
+   ```
+
+   It adds a multi-region trail
    (`account-trail`, log file validation, its own bucket), GuardDuty, an IAM Access Analyzer analyzer and a Cost
    Anomaly Detection monitor. The trail and GuardDuty are skipped when the organization already supplies them (an
    organization trail, a delegated GuardDuty administrator). The analyzer is skipped only when one exists in this
@@ -154,12 +168,18 @@ own state bucket. `ADMIN_ROLE_PATTERNS` there names your admin role in that acco
 ## Step 1. CI roles
 
 `agent-service/deploy/aws/e2b/ci-role`, its own root and state, so destroying an E2B host's workspace never takes the
-roles with it. Get the repository's immutable OIDC subject prefix first:
+roles with it. Get the repository's immutable OIDC subject prefix first; it prints one line, `<subject>`:
 
-    gh api repos/<owner>/<repo> --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"'
+```sh step1-subject
+gh api repos/<owner>/<repo> --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"'
+```
 
-    AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=develop \
-      ALPHA_SUBJECT='repo:<owner>@<owner id>/<repo>@<repo id>' deploy/aws/standup/step1-ci-roles.sh
+```sh step1-ci-roles
+AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> ALPHA_SUBJECT='<subject>' \
+  deploy/aws/standup/step1-ci-roles.sh <guardrail-args>
+```
+
+`<stack>` is `develop` here and `production` in step 4.
 
 The script passes `stacks=["<stack>"]`, so each account holds only its own environment's two roles: the template
 role `alpha-e2b-ci-<stack>` and the deploy role `alpha-agent-deploy-<stack>`. It uses the account's GitHub OIDC
@@ -175,13 +195,16 @@ creating a `v*` tag should be restricted by a ruleset, so a tag cut from reviewe
 role's trust also admits `main` (Appendix A, row 3): what keeps a run from `main` out is the environment's own rule.
 You do not own these settings, so read them before the production apply:
 
-    gh api repos/<owner>/<repo>/rulesets
-    gh api repos/<owner>/<repo>/environments/production/deployment-branch-policies
+```sh step1-gate
+gh api repos/<owner>/<repo>/rulesets --jq '.[] | select(.target == "tag") | .id' | while read -r id; do
+  gh api repos/<owner>/<repo>/rulesets/$id --jq '{include: .conditions.ref_name.include, rules: [.rules[].type]}'
+done
+gh api repos/<owner>/<repo>/environments/production/deployment-branch-policies --jq '.branch_policies[] | {type, name}'
+```
 
-The first must list a ruleset whose `target` is `tag`, and fetching it by id (`.../rulesets/<id>`) must show `v*` in
-its `conditions.ref_name.include` and a `creation` rule; the second must list only a policy of type `tag`
-named `v*`. If either is missing, stop before the production apply and send both outputs to the engineer, who has
-the repository's admins add them; apply once they are there.
+The rulesets must include one whose `include` lists `refs/tags/v*` and whose `rules` list `creation`; the last
+command must print exactly one line, `{"name":"v*","type":"tag"}`. If either is missing, stop before the production
+apply and send the output to the engineer, who has the repository's admins add them; apply once they are there.
 
 **Send back** the two outputs. The engineer sets them in the environment, with `gh variable set <name> --env <env>`:
 
@@ -202,9 +225,12 @@ cutover, not before.
 Firecracker microVMs, one per conversation), plus a DNS firewall, egress logs and a snapshot clean-up timer. No port
 faces the internet; the agent reaches it over VPC peering from step 3. Its README has the detail.
 
-    AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=develop deploy/aws/standup/step2-e2b-host.sh
+```sh step2-host
+AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> deploy/aws/standup/step2-e2b-host.sh
+```
 
-`STACK=production` reads `production.tfvars` (a larger host). Embed mints the team key, and the apply writes it to the
+It prints `instance: <instance-id>`. Take no `<guardrail-args>` here: the E2B root has no boundary or path variable
+(Decide these first, item 6). `STACK=production` reads `production.tfvars` (a larger host). Embed mints the team key, and the apply writes it to the
 SSM SecureString `/<stack name>/team-api-key` (`alpha-e2b` for develop, `alpha-e2b-production` for production),
 where the agent deploy reads it. The key never passes through anyone's shell or the secrets store.
 
@@ -217,10 +243,28 @@ After the apply, in order:
    must be **Success**. That association applies the sandbox firewall, a persistent capped journal, and
    `OOMScoreAdjust` for journald and the SSM agent. On the host (the printed session command),
    `sudo iptables -S POTLUCK_IMDS` must list the rules.
-2. **Build the sandbox template:** `agent-service/deploy/e2b-template/build-on-host.sh <instance id> <admin-profile>`.
-3. **Run the contract suite:** `agent-service/deploy/e2b-template/run-contract-on-host.sh <instance id> <admin-profile>`.
-4. **Bake an image** of the host (E2B README, "Baking a host image"). It holds the team key and admin token: keep it
-   private to this account. Record its id; a replacement host or a cutover passes it as `-var ami=`.
+2. **Build the sandbox template:**
+
+   ```sh step2-template
+   agent-service/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
+   ```
+
+3. **Run the contract suite:**
+
+   ```sh step2-contract
+   agent-service/deploy/e2b-template/run-contract-on-host.sh <instance-id> <admin-profile>
+   ```
+
+4. **Bake an image** of the host, before it serves anyone (E2B README, "Baking a host image"). It reboots the host
+   and prints `<image-id>`:
+
+   ```sh step2-image
+   aws ec2 create-image --profile <admin-profile> --region <region> --instance-id <instance-id> \
+     --name alpha-e2b-<stack>-hermes-<date> --query ImageId --output text
+   ```
+
+   It holds the team key and admin token: keep it private to this account. Record its id; a replacement host or a
+   cutover passes it as `-var ami=`.
 
 **Send back:** the instance id and the image id.
 
@@ -230,18 +274,31 @@ After the apply, in order:
 peered to step 2's, behind one load balancer with one ACM certificate for both names. Its README has the diagram,
 sizing and cost. It plans only after step 2 exists: it looks up the E2B VPC and host by their `Name` tag.
 
-    export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=develop \
-      AGENT_HOST=<agent-host> GATEWAY_HOST=<gateway-host>
-    deploy/aws/standup/step3-agent-pair.sh cert     # prints the validation CNAMEs; wait: the DNS admin adds them
-    deploy/aws/standup/step3-agent-pair.sh apply    # waits up to 30 minutes for the certificate
+```sh step3-cert
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> \
+  AGENT_HOST=<agent-host> GATEWAY_HOST=<gateway-host>
+deploy/aws/standup/step3-agent-pair.sh cert <guardrail-args>
+```
 
-The `apply` pass prints the load balancer name; the DNS admin CNAMEs both names to it. If it times out, add the
-records and run it again. The root adds one route and two security-group rules on the E2B side, admitting the agent
+It prints the validation CNAMEs. Wait: the DNS admin adds them. Then:
+
+```sh step3-apply
+deploy/aws/standup/step3-agent-pair.sh apply <guardrail-args>
+```
+
+It waits up to 30 minutes for the certificate, then prints the load balancer name; the DNS admin CNAMEs both names to
+it. If it times out, add the records and run it again. The root adds one route and two security-group rules on the E2B side, admitting the agent
 on 3000 and 3002; if the E2B host is replaced, re-apply this root.
 
-Then the engineer deploys: the deploy workflow on the environment (`target` `preview` or `production`), or by hand
-`STACK=<stack> DOPPLER_CONFIG=<config> agent-service/deploy/aws/agent/deploy.sh`. It deploys `main`'s tip unless
-`AGENT_DEPLOY_REF` names a release tag, and reads the E2B team key from step 2's parameter.
+Then the engineer deploys: the deploy workflow on the environment (`target` `preview` or `production`), or by hand,
+with `<engineer-profile>` their operating role in this account and `<config>` the stack's secrets-store config:
+
+```sh step3-deploy
+AWS_PROFILE=<engineer-profile> STACK=<stack> DOPPLER_CONFIG=<config> agent-service/deploy/aws/agent/deploy.sh
+```
+
+It deploys `main`'s tip unless `AGENT_DEPLOY_REF` names a release tag, and reads the E2B team key from step 2's
+parameter.
 
 **Send back:** the validation records (after `cert`) and the load balancer name (after `apply`).
 
@@ -254,14 +311,23 @@ hostnames. Then the engineer runs the production cutover.
 
 `storage-backup/deploy/aws`, in the backup account: a versioned snapshot bucket with 30-day expiry and
 `prevent_destroy`, whose policy lets no one replace a snapshot, and one `t4g.micro` host whose daily timer runs the
-copy. Only `production` is stood up. There is no step script; plan and apply by hand from `main`'s tip:
+copy. Only production is stood up: `<backup-stack>` is `production` (a rehearsal uses `rehearsal`, which copies the
+preview store's test files and no person's). There is no step script; plan and apply by hand from `main`'s tip, with
+`<backup-profile>` your admin profile in the backup account and `<backup-state-bucket>` that account's state bucket:
 
-    cd storage-backup/deploy/aws
-    export AWS_PROFILE=<admin-profile for the backup account>
-    tofu init -backend-config=bucket=<that account's state bucket> -backend-config=region=<region>
-    tofu workspace select -or-create production
-    tofu plan -out=<private dir>/backup.tfplan -var stack=production -var object_lock_days=30
-    tofu apply <private dir>/backup.tfplan
+```sh step5-backup
+export AWS_PROFILE=<backup-profile>
+PLAN_DIR=$(mktemp -d) && chmod 700 "$PLAN_DIR"
+tofu -chdir=storage-backup/deploy/aws init -reconfigure \
+  -backend-config=bucket=<backup-state-bucket> -backend-config=region=<region>
+tofu -chdir=storage-backup/deploy/aws workspace select -or-create <backup-stack>
+tofu -chdir=storage-backup/deploy/aws plan -out="$PLAN_DIR/backup.tfplan" -var stack=<backup-stack> \
+  -var region=<region> -var object_lock_days=30 <guardrail-args>
+tofu -chdir=storage-backup/deploy/aws apply "$PLAN_DIR/backup.tfplan"
+rm -rf "$PLAN_DIR"
+```
+
+Read the plan before the apply; `apply` runs only that saved plan.
 
 The job writes with the host's instance role, which may only `PutObject` under `snapshots/`, so there is no access
 key. Every PUT carries `If-None-Match: *` and the bucket refuses one without it, so a leaked credential can add files
@@ -269,8 +335,15 @@ but cannot overwrite a snapshot. `object_lock_days=30` turns on S3 Object Lock i
 same as the 30-day expiry, so no snapshot can be deleted before it expires except by an admin who passes the
 governance bypass. It can only be set at the first apply, and can never be removed from the bucket (Decide these
 first, item 7). A snapshot is gone about 37 days after it is written, not 30: it expires as the current version at
-30 days, then stays 7 more as a noncurrent version. Put 37 days in the processing record. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
-run (its README).
+30 days, then stays 7 more as a noncurrent version. Put 37 days in the processing record. The engineer then deploys
+the job with `<backup-engineer-profile>`, their role in the backup account, and `<backup-config>`, the job's
+secrets-store config (`prd` for production), then starts one run now and checks it landed a snapshot (its README):
+
+```sh step5-deploy
+export AWS_PROFILE=<backup-engineer-profile> STACK=<backup-stack> DOPPLER_CONFIG=<backup-config>
+storage-backup/deploy/aws/deploy.sh
+storage-backup/deploy/aws/deploy.sh --run-now
+```
 
 ## Step 6. The custodial KMS keys
 
@@ -280,38 +353,69 @@ re-encrypts every wrapped key from an old key to a new one.
 
 `custodial-kms/deploy/aws` makes each deployment's key, its role (assumed by the web app's Vercel deployments through
 OIDC), and an alarm. One stack per deployment, in the keys account, against the keys account's own state bucket
-(step 0). For each stack, from `main`'s tip, with the keys account's profile on every line:
+(step 0). `<keys-profile>` is your admin profile there and `<keys-state-bucket>` its bucket.
 
-    cd custodial-kms/deploy/aws
-    PLAN_DIR=$(mktemp -d) && chmod 700 "$PLAN_DIR"
-    AWS_PROFILE=<keys-profile> tofu init -reconfigure \
-      -backend-config=bucket=<keys account's state bucket> -backend-config=region=<region>
-    AWS_PROFILE=<keys-profile> tofu workspace select -or-create <workspace>
-    AWS_PROFILE=<keys-profile> tofu plan -out="$PLAN_DIR/keys.tfplan" -var stack=<stack> -var region=<region> \
-      -var vercel_team=<vercel-team> -var 'vercel_projects=["<project>"]' \
-      -var vercel_environment=<preview or production> -var alarm_email=<address>
-    AWS_PROFILE=<keys-profile> tofu apply "$PLAN_DIR/keys.tfplan"
-    rm -rf "$PLAN_DIR"
+Each stack keeps its variables in one file outside the checkout, `<keys-vars>/<kms-stack>.tfvars`, where
+`<keys-vars>` is a directory only you can read. Every plan reads that file, so a later apply (the overlap below,
+step 7's grant) adds a line to it and keeps what earlier applies set: a plan given a variable on its command line
+instead would drop the others. Write it once per stack:
+
+```sh step6-vars
+mkdir -p <keys-vars> && chmod 700 <keys-vars>
+cat > <keys-vars>/<kms-stack>.tfvars <<'EOF'
+stack                = "<kms-stack>"
+region               = "<region>"
+vercel_team          = "<vercel-team>"
+vercel_projects      = <vercel-projects>
+vercel_environment   = "<vercel-environment>"
+alarm_email          = "<alarm-email>"
+create_oidc_provider = <create-oidc-provider>
+EOF
+```
+
+Then plan and apply it, from `main`'s tip. Run this again, unchanged, after each later edit to the file:
+
+```sh step6-apply
+PLAN_DIR=$(mktemp -d) && chmod 700 "$PLAN_DIR"
+AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws init -reconfigure \
+  -backend-config=bucket=<keys-state-bucket> -backend-config=region=<region>
+AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws workspace select -or-create <kms-workspace>
+AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws plan -out="$PLAN_DIR/keys.tfplan" \
+  -var-file=<keys-vars>/<kms-stack>.tfvars <guardrail-args>
+AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws apply "$PLAN_DIR/keys.tfplan"
+rm -rf "$PLAN_DIR"
+```
 
 Read the plan before the apply: a first apply adds the key, its alias, the role and the alarm's rule and topic (and
 the Vercel provider in the first stack), and changes or destroys nothing. `apply` runs only that saved plan. The stacks:
 
-1. **Preview:** workspace `default`, `stack=preview`, `vercel_environment=preview`, plus
-   `-var create_oidc_provider=true`; the first stack in the account creates the Vercel provider and the others read
-   it.
-2. **Production:** workspace `prd`, `stack=prd`, `vercel_environment=production`.
-3. **Each other instance** that needs a key: a workspace and `stack` of its own name.
+1. **Preview:** `<kms-workspace>` `default`, `<kms-stack>` `preview`, `<vercel-environment>` `preview`.
+2. **Production:** `<kms-workspace>` `prd`, `<kms-stack>` `prd`, `<vercel-environment>` `production`.
+3. **Each other instance** that needs a key: a workspace and stack of its own name.
+
+`<create-oidc-provider>` is `true` for the first stack in the account, which creates the Vercel provider, and `false`
+for every later one, which reads it.
 4. **Check** each alarm once (below) before any file is sealed under the new key.
 
-The engineer sends you `vercel_team` (the Vercel team's slug) and `vercel_projects` (the Vercel project names that
-serve the deployment). `alarm_email` is a mailbox your security contacts read; its owner confirms the subscription
-from the first email.
+The engineer sends you `<vercel-team>` (the Vercel team's slug) and `<vercel-projects>`, the Vercel projects that
+serve the deployment as a list, `["<project>", ...]`. `<alarm-email>` is a mailbox your
+security contacts read; its owner confirms the subscription from the first email.
 
-**Checking an alarm.** As the module's README says: `aws kms schedule-key-deletion` on the new key, then at once
-`aws kms cancel-key-deletion` and `aws kms enable-key`. A cancelled key comes back **disabled**, and a disabled key
-fails every seal and open until `enable-key` runs; check `aws kms describe-key` shows `Enabled`. The email should
-arrive for the schedule. If your organization's guardrails deny `kms:ScheduleKeyDeletion`, check with `DisableKey`
-then `EnableKey` instead, which the alarm also reports.
+**Checking an alarm.** Schedule the new key's deletion, then at once cancel it and enable the key again: a cancelled
+key comes back **disabled**, and a disabled key fails every seal and open until `enable-key` runs. `<key-arn>` is the
+apply's `key_arn` output. The last command must print `Enabled`:
+
+```sh step6-alarm
+AWS_PROFILE=<keys-profile> aws kms schedule-key-deletion --region <region> --key-id <key-arn> \
+  --pending-window-in-days 7
+AWS_PROFILE=<keys-profile> aws kms cancel-key-deletion --region <region> --key-id <key-arn>
+AWS_PROFILE=<keys-profile> aws kms enable-key --region <region> --key-id <key-arn>
+AWS_PROFILE=<keys-profile> aws kms describe-key --region <region> --key-id <key-arn> \
+  --query KeyMetadata.KeyState --output text
+```
+
+The email should arrive for the schedule. If your organization's guardrails deny `kms:ScheduleKeyDeletion`, use
+`aws kms disable-key` then `aws kms enable-key` instead, which the alarm also reports.
 
 Keys have rotation off: the rewrap onto a new key is the rotation. Each apply prints `key_arn` and `role_arn`. Two
 entries in `CUSTODIAL_MASTER_KMS_KEYS` cannot share a kid, so give each new key a new one, such as
@@ -321,12 +425,20 @@ entries in `CUSTODIAL_MASTER_KMS_KEYS` cannot share a kid, so give each new key 
 every file still wrapped under the old key stops opening. Cross-account KMS access needs both the key policy and an
 identity policy:
 
-- **On the new stack** (you): apply again with `previous_key_arns` set to the old key ARN and
-  `rewrap_principal_arns` set to the engineer's principal in the keys account: the role that the engineer's
-  permission set for the keys account creates there,
+- **On the new stack** (you): add the old key and the rewrap caller to the stack's file, then run `step6-apply`
+  again. `<old-key-arn>` is the old key's ARN. `<rewrap-caller-arn>` is the engineer's principal in the keys account:
+  the role that the engineer's permission set for the keys account creates there,
   `arn:aws:iam::<keys account>:role/aws-reserved/sso.amazonaws.com/<region>/AWSReservedSSO_<set>_<suffix>`, exactly
   (a key policy takes no wildcard), as `aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/` in the
-  keys account shows it. Reprovisioning the set changes that ARN; apply again if it does.
+  keys account shows it. Reprovisioning the set changes that ARN; edit the line and apply again if it does.
+
+  ```sh step6-overlap
+  cat >> <keys-vars>/<kms-stack>.tfvars <<'EOF'
+  previous_key_arns     = ["<old-key-arn>"]
+  rewrap_principal_arns = ["<rewrap-caller-arn>"]
+  EOF
+  ```
+
 - **On the old key** (its owner): a key-policy statement allowing the new role `kms:Decrypt` and `kms:ReEncryptFrom`,
   and the rewrap caller `kms:ReEncryptFrom`.
 - **On the rewrap caller** (you): an identity policy on the caller's permission set allowing `kms:ReEncryptFrom` on
@@ -334,13 +446,15 @@ identity policy:
   kms:ReEncryptFrom action`.
 
 `ReEncrypt` cannot cross regions: the old key must be in the new stack's `region`. Before the rewrap, as the rewrap
-caller, make one authorization-only call per old kid:
+caller, make one authorization-only call per old kid, with `<rewrap-profile>` the caller's profile, `<blob-file>` any
+key object's blob under the old kid, base64-decoded into a file, and `<owner-id>` that object's owner id:
 
-    aws kms re-encrypt --region <region> --dry-run --dry-run-modifiers IGNORE_CIPHERTEXT \
-      --ciphertext-blob fileb://<any key object's blob, base64-decoded> \
-      --source-key-id <old key ARN> --destination-key-id <new key ARN> \
-      --source-encryption-context alpha-custodial-owner=users:<that owner> \
-      --destination-encryption-context alpha-custodial-owner=users:<that owner>
+```sh step6-dry-run
+AWS_PROFILE=<rewrap-profile> aws kms re-encrypt --region <region> --dry-run --dry-run-modifiers IGNORE_CIPHERTEXT \
+  --ciphertext-blob fileb://<blob-file> --source-key-id <old-key-arn> --destination-key-id <key-arn> \
+  --source-encryption-context alpha-custodial-owner=users:<owner-id> \
+  --destination-encryption-context alpha-custodial-owner=users:<owner-id>
+```
 
 `DryRunOperationException` ("the request would have succeeded") means the grants are right. The engineer then runs the
 rewrap as a dry run, then with `--apply`. Remove the overlap grants and schedule the old key's deletion only after a
@@ -357,23 +471,40 @@ The web app from its published image on one EC2 host (`deploy/aws`, whose README
 It needs nothing from steps 1 to 6 except the custodial key grant. The script refuses a checkout that is not
 `origin/main`'s tip.
 
-    export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
-    deploy/aws/standup/step7-web-app.sh apply      # add -var database=external -var files=external to keep them where the config has them
-    DOPPLER_PROJECT=<project> DOPPLER_CONFIG=<config> deploy/aws/standup/step7-web-app.sh env
-    deploy/aws/standup/step7-web-app.sh release    # pulls the image by digest, waits for /healthcheck
-    deploy/aws/standup/step7-web-app.sh smoke
+Off Vercel the app's KMS client uses the host's instance role, and the custodial key is in the keys account, so both
+sides need a grant before the host serves, or sealed files stop opening. The apply grants the host role's side,
+with `<key-arn>` step 6's key for this deployment and `<web-args>` either nothing or `-var database=external -var
+files=external` to keep the database and files where the deployment's config has them. It prints `host_role_arn`:
 
-`env` writes the values to the Secrets Manager secret `alpha-web/env` and prints names only, so the engineer, who
-holds the values, runs `env` and `release`. With `KEYS=all` it moves a deployment's whole config; never point that
-at a production config from a rehearsal or from CI. The host has no inbound rule, and serving the public needs a TLS
-endpoint the root does not build yet.
+```sh step7-apply
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
+deploy/aws/standup/step7-web-app.sh apply -var 'custodial_key_arns=["<key-arn>"]' <web-args> <guardrail-args>
+```
 
-- **Grant the custodial keys first.** Off Vercel the app's KMS client uses the host's instance role, and the key
-  is in the keys account, so both sides need a grant before the host serves, or sealed files stop opening. Re-run
-  step 6's plan and apply for each key with `-var 'app_principal_arns=["<host_role_arn>"]'` (the key policy), and
-  this step's `apply` with `-var 'custodial_key_arns=["<key ARN>"]'` (the host role's own policy). Both add the
-  same four calls under the same encryption-context condition as the Vercel role, and nothing when left empty.
-- **The agent service stays where step 3 put it**, reached through `AGENT_SERVICE_URL`.
+Then grant the key policy's side: in the keys account, add the role to the key's stack file and run `step6-apply`
+for that stack again. Both grants are the same four calls, under the same encryption-context condition, as the
+Vercel role's.
+
+```sh step7-grant
+cat >> <keys-vars>/<kms-stack>.tfvars <<'EOF'
+app_principal_arns = ["<host-role-arn>"]
+EOF
+```
+
+The engineer, who holds the values, then fills the host's config from the deployment's secrets store and releases.
+`env` writes the values to the Secrets Manager secret `alpha-web/env` and prints names only; `release` pulls the image
+by digest and waits for `/healthcheck`:
+
+```sh step7-release
+export AWS_PROFILE=<engineer-profile> STATE_BUCKET=<state-bucket>
+DOPPLER_PROJECT=<web-project> DOPPLER_CONFIG=<web-config> deploy/aws/standup/step7-web-app.sh env
+deploy/aws/standup/step7-web-app.sh release
+deploy/aws/standup/step7-web-app.sh smoke
+```
+
+With `KEYS=all`, `env` moves a deployment's whole config; never point that at a production config from a rehearsal
+or from CI. The host has no inbound rule, and serving the public needs a TLS endpoint the root does not build yet.
+The agent service stays where step 3 put it, reached through `AGENT_SERVICE_URL`.
 
 **Send back:** the `instance_id` and `host_role_arn` outputs.
 
