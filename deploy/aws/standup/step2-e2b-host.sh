@@ -18,11 +18,14 @@ set -euo pipefail
 STACK=${STACK:?set STACK to develop or production}
 P=${E2B_NAME_PREFIX:-alpha-e2b}
 case "$STACK" in
-develop) NAME=$P WS=default VARFILE=() ;;
-production) NAME=$P-production WS=production VARFILE=(-var-file=production.tfvars) ;;
+develop) NAME=$P WS=default ;;
+production) NAME=$P-production WS=production ;;
 *) echo "STACK must be develop or production" >&2; exit 2 ;;
 esac
-VARS=("${VARFILE[@]}" -var stack="$STACK" -var region="$REGION" -var name_prefix="$P")
+VARS=(-var stack="$STACK" -var region="$REGION" -var name_prefix="$P")
+# Prepended rather than expanded from a possibly empty array: before bash 4.4 (a Mac's stock 3.2) "${a[@]}" of an
+# empty array is an unbound variable under set -u.
+[ "$STACK" != production ] || VARS=(-var-file=production.tfvars "${VARS[@]}")
 [ -z "${TEAM_KEY_FROM:-}" ] || VARS+=(-var team_key_from_stack="$TEAM_KEY_FROM")
 
 init_root "$REPO_ROOT/agent-service/deploy/aws/e2b" "$WS"
@@ -37,7 +40,7 @@ st=none
 for _ in $(seq 1 40); do
 	read -r when st < <(aws_ ssm describe-association-executions --association-id "$AID" \
 		--query 'AssociationExecutions[0].[CreatedTime,Status]' --output text 2>/dev/null || echo "0 none")
-	if [ "$(date -u -d "$when" +%s 2>/dev/null || echo 0)" -ge "$STARTED" ]; then
+	if [ "$(epoch_of "$when")" -ge "$STARTED" ]; then
 		case "$st" in Success | Failed) break ;; esac
 	elif [ "$CHANGED" = 0 ]; then
 		break # nothing changed, so the newest run is still this host's verdict

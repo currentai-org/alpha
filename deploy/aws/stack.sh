@@ -45,7 +45,7 @@ on_host() {
 	local id cmd st
 	id=$(out instance_id)
 	cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
-		--timeout-seconds 3600 --parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(base64 -w0) | base64 -d | bash\"],executionTimeout=[\"3600\"]" \
+		--timeout-seconds 3600 --parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(base64 | tr -d '\n') | base64 -d | bash\"],executionTimeout=[\"3600\"]" \
 		--query Command.CommandId --output text)
 	while :; do
 		sleep 5
@@ -82,7 +82,8 @@ apply)
 
 env)
 	init
-	tmp=$(mktemp -d "$_PLAN_DIR/env.XXXXXX") # inside lib.sh's private directory, so its exit trap removes it
+	private_dir # lib.sh's private directory; its exit trap removes tmp with it
+	tmp=$(mktemp -d "$_PLAN_DIR/env.XXXXXX")
 	echo '{}' >"$tmp/doppler.json"
 	if [ -n "${DOPPLER_PROJECT:-}" ]; then
 		: "${DOPPLER_CONFIG:?set DOPPLER_CONFIG with DOPPLER_PROJECT}"

@@ -20,7 +20,7 @@ mkdir "$ctx/api"
 cp "$svc"/api/{test_sandbox_backend_contract,sandbox_e2b,sandbox_backend,conftest}.py "$ctx/api/"
 # The pinned versions of the only packages those files import beyond the standard library.
 grep -hE '^(e2b|circuitbreaker|aiolimiter|pytest)==' "$svc/requirements.txt" "$svc/requirements-dev.txt" > "$ctx/pins.txt"
-bundle=$(tar -C "$ctx" -czf - . | base64 -w0)
+bundle=$(tar -C "$ctx" -czf - . | base64 | tr -d '\n') # one line; -w0 is GNU only
 # The node-e2b image and the key file are Embed's own (compose.yaml, base-template service), as in build-on-host.sh.
 script=$(cat <<SH
 set -e

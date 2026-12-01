@@ -13,7 +13,7 @@ trap 'rm -rf "$ctx"' EXIT
 # source missing from the build context fails build.mjs before any step runs.
 cp -r "$here"/. "$ctx/"
 cp -r "$here/../hermes" "$ctx/hermes"
-bundle=$(tar -C "$ctx" -czf - . | base64 -w0)
+bundle=$(tar -C "$ctx" -czf - . | base64 | tr -d '\n') # one line; -w0 is GNU only
 # The node-e2b image and the key file are Embed's own (compose.yaml, base-template service).
 script=$(cat <<SH
 set -e

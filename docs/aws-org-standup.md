@@ -64,9 +64,12 @@ Each has a default; the packet assumes it unless you say otherwise.
 
 ## Before you start
 
+- **Linux with GNU coreutils and bash 4.4 or newer**, which is what the packet is rehearsed on. A Mac's stock bash
+  3.2 and BSD `date` and `base64` run the step scripts too, and CI checks that without AWS, but the applies
+  themselves have been rehearsed on Linux only.
 - **OpenTofu 1.13.x.** The scripts refuse any other version, and Terraform is not supported: the committed lock
-  files are OpenTofu's. Also AWS CLI v2 with the Session Manager plugin, `python3`, `git`, and a clone of this
-  repository at `main`'s tip. The deploys also need `doppler`.
+  files are OpenTofu's. Also AWS CLI v2 with the Session Manager plugin, `python3`, `git`, `gh` (step 1), `jq` and
+  `curl` (step 7), and a clone of this repository at `main`'s tip. The deploys also need `doppler`.
 - **Quotas.** File these first; `tofu plan` does not check them. The non-production account launches about 10
   On-Demand Standard vCPU (`m8i.xlarge`, `c7i.xlarge`, `c7i.large`), the production account about 22 (`m8i.4xlarge`,
   `c7i.xlarge`, `c7i.large`), the backup host 2 (`t4g.micro`) and step 7's host 2 (`t4g.small`). Each E2B stack takes
