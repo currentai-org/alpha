@@ -182,7 +182,7 @@ preflight() {
 	[ -x "$DNS_HOOK" ] || refuse "DNS_HOOK $DNS_HOOK is not an executable"
 	case "$REHEARSAL_REF" in refs/heads/*) ;; *) refuse "REHEARSAL_REF is refs/heads/<branch>" ;; esac
 	case "$REHEARSAL_REPO" in */*) ;; *) refuse "REHEARSAL_REPO is <owner>/<repo>" ;; esac
-	case "$REHEARSAL_WEB_DOPPLER_CONFIG" in prd*) refuse "REHEARSAL_WEB_DOPPLER_CONFIG names a production config" ;; esac
+	case "${REHEARSAL_WEB_DOPPLER_CONFIG:-}" in prd*) refuse "REHEARSAL_WEB_DOPPLER_CONFIG names a production config" ;; esac
 	mkdir -p "$LOG_DIR"
 	logdir=$(cd "$LOG_DIR" && pwd -P)
 	case "$logdir/" in "$(cd "$REPO_ROOT" && pwd -P)/"*) refuse "LOG_DIR is inside the checkout; check 10 needs the checkout clean" ;; esac
