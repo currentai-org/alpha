@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# The engineer's side of Currentbot on AWS (README.md): its parameters, and an image release. Run from anywhere in a
+# clone of this repository, with an image of the bot already built from its own repository.
+#
+#   AWS_PROFILE=<engineer> STATE_BUCKET=<bucket> deploy/aws/intake/release.sh <command>
+#
+#   secrets   the four secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
+#             time (never a whole config), or with PLACEHOLDER=1 the word "placeholder" for every secret and an
+#             empty config. Prints names only.
+#   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which restarts on it
+#             and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not connected", which is what
+#             placeholder tokens give; anything else 1.
+#   status    the container's state and its newest health verdict.
+set -euo pipefail
+. "$(dirname "$0")/../standup/lib.sh"
+
+: "${STATE_BUCKET:?set STATE_BUCKET}"
+CMD=${1:?say secrets, release or status}
+cd "$(dirname "$0")"
+tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
+
+SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY"
+# The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
+CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
+SLACK_ALLOW_BOTS INTAKE_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL INTAKE_MODEL"
+P=/currentbot
+
+# on_host SCRIPT: runs a bash script on the host through SSM Run Command, prints its output, exits with its status.
+# It waits for the first boot's setup first: a new host answers SSM before cloud-init has written the scripts.
+on_host() {
+	local id cmd st rc
+	id=$(tofu output -raw instance_id)
+	cmd=$(aws_ ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --timeout-seconds 1800 \
+		--parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(printf '%s' "$1" | base64 | tr -d '\n') | base64 -d | bash\"],executionTimeout=[\"1800\"]" \
+		--query Command.CommandId --output text)
+	while :; do
+		sleep 5
+		st=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+		case "$st" in Pending | InProgress | Delayed) ;; *) break ;; esac
+	done
+	aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text
+	aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardErrorContent --output text >&2
+	rc=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query ResponseCode --output text)
+	return "$rc"
+}
+
+case "$CMD" in
+secrets)
+	if [ "${PLACEHOLDER:-}" != 1 ]; then : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or PLACEHOLDER=1}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"; fi
+	get() { doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" --plain 2>/dev/null; }
+	# Each value goes through a private file, so it is never on a command line another process can read.
+	private_dir
+	f=$_PLAN_DIR/value
+	for k in $SECRETS; do
+		if [ "${PLACEHOLDER:-}" = 1 ]; then printf placeholder > "$f"
+		else get "$k" > "$f" && [ -s "$f" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }; fi
+		aws_ ssm put-parameter --name "$P/$k" --type SecureString --overwrite --value "file://$f" >/dev/null
+		echo "wrote $P/$k"
+	done
+	rm -f "$f"
+	cfg="# written by release.sh"
+	# The bot refuses to start without a workspace URL; a placeholder one lets it start and fail Slack's auth.
+	[ "${PLACEHOLDER:-}" != 1 ] || cfg=$(printf '%s\nSLACK_WORKSPACE_URL=https://example.slack.com' "$cfg")
+	if [ "${PLACEHOLDER:-}" != 1 ]; then
+		for k in $CONFIG; do
+			if v=$(get "$k") && [ -n "$v" ]; then cfg=$(printf '%s\n%s=%s' "$cfg" "$k" "$v"); echo "config $k"; fi
+		done
+	fi
+	aws_ ssm put-parameter --name "$P/config" --type String --overwrite --value "$cfg" >/dev/null
+	echo "wrote $P/config"
+	;;
+release)
+	: "${IMAGE:?set IMAGE to an image of the bot, built from its own repository}"
+	[ "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = amd64 ] || { echo "$IMAGE is not amd64; the host is x86_64" >&2; exit 2; }
+	tag=$(docker image inspect -f '{{.Id}}' "$IMAGE" | sed 's/^sha256://' | cut -c1-12)
+	bucket=$(tofu output -raw images_bucket)
+	if aws_ s3api head-object --bucket "$bucket" --key "images/$tag.tar.gz" >/dev/null 2>&1; then
+		echo "image $tag is already uploaded"
+	else
+		docker tag "$IMAGE" "currentbot:$tag"
+		docker save "currentbot:$tag" | gzip -1 | aws_ s3 cp --quiet - "s3://$bucket/images/$tag.tar.gz"
+		echo "uploaded image $tag"
+	fi
+	on_host "/usr/local/sbin/currentbot-release $tag"
+	;;
+status)
+	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' currentbot; docker inspect -f '{{json .State.Health.Log}}' currentbot | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
+	;;
+*)
+	echo "say secrets, release or status" >&2
+	exit 2
+	;;
+esac

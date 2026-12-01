@@ -12,15 +12,17 @@
 # the second run creates nothing), step 1 (the production gate read before production's), step 2 with its template,
 # contract suite and image, step 3 with the DNS admin's records and the engineer's deploy; then step 0 and step 5 in
 # the backup account, step 0 and step 6 in the keys account (the alarm, the overlap, the dry run), and step 7 in the
-# non-production account with both of its key grants. Between them: the permission checks and, in the non-production
-# account, a host replacement with its drift re-plan. Teardown runs on every exit, in reverse, and removes only what
+# non-production account with both of its key grants, and step 8 (Currentbot) in the production account. Between
+# them: the permission checks and, in the non-production account, a host replacement with its drift re-plan.
+# Teardown runs on every exit, in reverse, and removes only what
 # the run's ledger says it made.
 #
 # Checks (the numbering is the packet review's): 1 empty before step 0, 2 tool versions, 3 quotas from the plan,
 # 4 plan exit codes, add counts against expected-adds.tsv, zero-change re-apply and empty state after destroy,
 # 5 Access Analyzer lint of every rendered policy, 6 negative trust (from a workflow run), 7 simulated permissions,
 # 8 the E2B-state deny, 9 host hardening, 10 clean checkout and no plan file, 11 the backup (step 5), 12 the custodial
-# rewrap and alarm (step 6), 13 empty after teardown, 14 drift after a host replacement.
+# rewrap and alarm (step 6), 13 empty after teardown, 14 drift after a host replacement, 16 Currentbot's recoveries
+# (a killed container, a two-minute egress cut) and its volume across a forced host replacement (step 8).
 #
 # Inputs, all from the environment:
 #   NONPROD_PROFILE, PROD_PROFILE          AWS CLI profiles of the two member accounts. Refused when either is the
@@ -41,6 +43,8 @@
 #   REHEARSAL_BACKUP_DOPPLER_CONFIG        step 5's <backup-config> (default rehearsal): throwaway values, never prd.
 #   REHEARSAL_WEB_DOPPLER_PROJECT, REHEARSAL_WEB_DOPPLER_CONFIG       step 7's <web-project> and <web-config>: a
 #                                          config of throwaway values, never a production one.
+#   CURRENTBOT_IMAGE                       step 8's <currentbot-image>: a local amd64 image of the bot. Unset, step 8
+#                                          is skipped and the run is partial.
 #   LOG_DIR                                where the run folder goes; outside this checkout.
 #   Optional: IAM_PATH (an organization's required role path: <guardrail-args> becomes -var iam_path=IAM_PATH, and
 #     check scp reads it on every planned role), ALARM_EMAIL (step 6's <alarm-email>; default empty, no subscriber),
@@ -83,6 +87,7 @@ AGENT_ROOT=$REPO_ROOT/agent-service/deploy/aws/agent
 BACKUP_ROOT=$REPO_ROOT/storage-backup/deploy/aws
 KMS_ROOT=$REPO_ROOT/custodial-kms/deploy/aws
 WEB_ROOT=$REPO_ROOT/deploy/aws
+INTAKE_ROOT=$REPO_ROOT/deploy/aws/intake
 DOC=$REPO_ROOT/docs/aws-org-standup.md
 OPERATOR_PATH=${OPERATOR_PATH:-$PATH}
 export REGION=${REGION:-eu-central-1}
@@ -1210,6 +1215,102 @@ step7() {
 	check_clean "$l" "step 7"
 }
 
+# --- Step 8: Currentbot (check 16) -----------------------------------------------------------------------------------
+
+# on_bot LABEL NAME SCRIPT: SCRIPT (text) on the bot's host over SSM; its output in steps/NAME.log and on stdout.
+on_bot() {
+	local f=$TMPDIR/$2.sh
+	printf '%s\n' "$3" > "$f"
+	ssm_run "$(tf_output "$1" intake "$INTAKE_ROOT" default instance_id | py jget -)" "$f" "$RUN/steps/$2.log"
+	local rc=$?
+	sed 's/^/   /' "$RUN/steps/$2.log"
+	return $rc
+}
+
+# The host-side half of check 16's recoveries: after epoch T0, wait up to 6 minutes for the container to be running
+# with a settled health verdict (healthy, or Slack refusing the tokens) from a check that started after T0 and after
+# the container itself started, then print one line: "back after <seconds>s: <that verdict>". While the gateway
+# starts, the check first says "no running gateway process", then "degraded"; those are not settled.
+# shellcheck disable=SC2016 # expanded on the host
+BOT_BACK='back_after() {
+  t0=$1
+  for _ in $(seq 1 72); do
+    sleep 5
+    started=$(docker inspect -f "{{.State.StartedAt}}" currentbot 2>/dev/null) || continue
+    [ "$(docker inspect -f "{{.State.Running}}" currentbot)" = true ] || continue
+    s=$(date -d "$started" +%s)
+    set -- $(docker inspect -f "{{json .State.Health.Log}}" currentbot | python3 -c "import json, sys; l = json.load(sys.stdin) or []; print(l[-1][\"Start\"] if l else \"none\")")
+    [ "$1" != none ] || continue
+    c=$(date -d "$1" +%s)
+    [ "$c" -ge "$t0" ] && [ "$c" -ge "$s" ] || continue
+    why=$(docker inspect -f "{{json .State.Health.Log}}" currentbot | python3 -c "import json, sys; print(json.load(sys.stdin)[-1][\"Output\"].strip().splitlines()[0])")
+    case "$why" in healthy* | "unhealthy: Slack is not connected") ;; *) continue ;; esac
+    echo "back after $(( $(date +%s) - t0 ))s: $why"
+    return 0
+  done
+  echo "not back 6 minutes after $t0"
+  return 1
+}'
+
+# bot_verdict_ok TEXT: the verdict a release or recovery may end on. Placeholder tokens give "Slack is not connected".
+bot_verdict_ok() { [[ "$1" == *": healthy"* || "$1" == *"Slack is not connected"* ]]; }
+
+# step8: Currentbot in the production account. The apply between check passes, the engineer's release with placeholder
+# tokens, then check 16: a killed container and a two-minute egress cut each come back on their own (the time is
+# recorded), and a file on the data volume survives a forced replacement of the host.
+step8() {
+	if skipped 8; then record 16 - SKIP "SKIP_STEPS names 8"; return 0; fi
+	if [ -z "${CURRENTBOT_IMAGE:-}" ]; then record 16 - SKIP "CURRENTBOT_IMAGE is unset"; return 0; fi
+	PATH=$OPERATOR_PATH command -v docker >/dev/null || { record 16 - FAIL "docker is not on OPERATOR_PATH, and release.sh needs it"; return 0; }
+	local l=prod out token line
+	local -a vv=() gr=()
+	use_account "$l"
+	mapfile -t vv < <(vals "$l")
+	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image=$CURRENTBOT_IMAGE")
+	tofu_step "$l" step8 intake "$INTAKE_ROOT" default quota currentbot "$l-step8" step8-apply "${vv[@]}"
+	tf_init "$l" intake "$INTAKE_ROOT"
+
+	doc_block run "$l-step8-release" "$l-step8-engineer" step8-release "${vv[@]}"
+	line=$(out_text | grep -m 1 'health check:' || true)
+	if [ "$RC" = 0 ] || { [ "$RC" = 4 ] && bot_verdict_ok "$line"; }; then record 16 "$l" PASS "release: ${line:-no verdict}"
+	else show_tail; record 16 "$l" FAIL "step8-release exit $RC: ${line:-no health verdict}"; fi
+	check_clean "$l" "step 8 release"
+
+	# A killed container: systemd's Restart=always.
+	if out=$(on_bot "$l" "$l-step8-kill" "$BOT_BACK
+t0=\$(date +%s); docker kill currentbot >/dev/null; back_after \$t0") && bot_verdict_ok "$out"; then
+		record 16 "$l" PASS "killed container: $(grep -m 1 '^back after' "$RUN/steps/$l-step8-kill.log")"
+	else record 16 "$l" FAIL "killed container: $(tail -n 1 "$RUN/steps/$l-step8-kill.log")"; fi
+
+	# Two minutes with every packet from the container dropped, then the drop removed: the heal timer's restarts
+	# during the cut are counted, and the container must answer a health check after it.
+	if out=$(on_bot "$l" "$l-step8-egress" "$BOT_BACK
+iptables -I DOCKER-USER 1 -i docker0 -j DROP
+t1=\$(date +%s); sleep 120; iptables -D DOCKER-USER -i docker0 -j DROP; t0=\$(date +%s)
+echo \"egress cut \$((t0 - t1))s; heal restarts during it: \$(journalctl -q -u currentbot-heal --since @\$t1 --until @\$t0 | grep -c restarting)\"
+journalctl -q -u currentbot-heal --since @\$t1 --until @\$t0 | grep restarting | sed 's/^/  /'
+back_after \$t0") && bot_verdict_ok "$out"; then
+		record 16 "$l" PASS "egress cut: $(grep -m 1 '^egress cut' "$RUN/steps/$l-step8-egress.log"); after it, $(grep -m 1 '^back after' "$RUN/steps/$l-step8-egress.log")"
+	else record 16 "$l" FAIL "egress cut: $(tail -n 1 "$RUN/steps/$l-step8-egress.log")"; fi
+
+	# The volume across a forced redeploy: the README's -replace, then the engineer's release again.
+	token=rehearsal-$RANDOM$RANDOM
+	on_bot "$l" "$l-step8-mark" "echo $token > /var/lib/currentbot/data/rehearsal-marker && echo marked" >/dev/null ||
+		record 16 "$l" FAIL "could not write the marker on the data volume"
+	read -r -a gr <<< "$(guardrails)"
+	BLOCK_ENV=(APPLY=1 AWS_PROFILE="${A_PROFILE[$l]}" STATE_BUCKET="${A_BUCKET[$l]}")
+	run_logged "$l-step8-replace" operator_env bash "$STANDUP/step8-currentbot.sh" apply -replace=aws_instance.host ${gr[@]+"${gr[@]}"}
+	BLOCK_ENV=()
+	[ "$RC" = 0 ] || { show_tail; record 16 "$l" FAIL "step8 apply -replace exit $RC"; }
+	doc_block run "$l-step8-release-2" "$l-step8-engineer" step8-release "${vv[@]}"
+	line=$(out_text | grep -m 1 'health check:' || true)
+	[ "$RC" = 0 ] || { [ "$RC" = 4 ] && bot_verdict_ok "$line"; } || { show_tail; record 16 "$l" FAIL "release after -replace exit $RC: $line"; }
+	if out=$(on_bot "$l" "$l-step8-marker" "cat /var/lib/currentbot/data/rehearsal-marker") && [[ "$out" == *"$token"* ]]; then
+		record 16 "$l" PASS "the data volume kept its file across a forced host replacement; release after it: $line"
+	else record 16 "$l" FAIL "the marker did not survive the host replacement: $out"; fi
+	check_clean "$l" "step 8"
+}
+
 # --- Identity Center (checks 7 and 8) ---------------------------------------------------------------------------------
 
 IDC_TAG=rehearsal-idc
@@ -1537,6 +1638,10 @@ teardown_account() {
 		done
 	fi
 
+	if has_root "$l" intake; then
+		destroy_root "$l" intake "$INTAKE_ROOT" default -var region="$REGION" ${gr[@]+"${gr[@]}"}
+	fi
+
 	# 3. The agent roots.
 	if has_root "$l" agent; then
 		for ws in $(root_ws "$l" agent); do
@@ -1688,6 +1793,7 @@ main() {
 	step5
 	step6
 	step7
+	step8
 	check6
 	say "every check ran; tearing down"
 }

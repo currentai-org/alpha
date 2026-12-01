@@ -113,6 +113,7 @@ then again in the production account with `STACK=production` (row 8).
 | 10 | admin, wait: key owner | Step 6: custodial keys and overlap grants | dry-run checks pass | role and key ARNs |
 | 11 | engineer | Rewrap: dry run, one owner, then all | zero objects on each old kid | — |
 | 12 | admin, then engineer | Step 7 (optional): the web app | `release` reports healthy | two outputs |
+| 13 | admin, then engineer | Step 8: Currentbot, in the production account | `release` reports healthy | instance and role |
 
 ## Step 0. Account baseline
 
@@ -515,6 +516,37 @@ or from CI. The host has no inbound rule, and serving the public needs a TLS end
 The agent service stays where step 3 put it, reached through `AGENT_SERVICE_URL`.
 
 **Send back:** the `instance_id` and `host_role_arn` outputs.
+
+## Step 8. Currentbot
+
+Currentbot, the team's Slack intake agent, on one small EC2 host in the production account (`deploy/aws/intake`). Its
+README is the one page to review: what it can reach, what it stores and who can read it. It needs nothing from
+steps 1 to 7. Slack's Socket Mode means nothing connects in: there is no load balancer, DNS name or certificate, and
+its security group has no inbound rule and lets out HTTPS alone.
+
+```sh step8-apply
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
+deploy/aws/standup/step8-currentbot.sh apply <guardrail-args>
+```
+
+It prints the instance, its role, its data volume and the five parameters the host reads, names and ARNs only. The
+parameters are created holding `unset`; a re-run prints `No changes.`
+
+Then the engineer writes the bot's secrets, one named key at a time from the secrets store (never a whole config),
+and releases an image of the bot built from its own repository:
+
+```sh step8-release
+export AWS_PROFILE=<engineer-profile> STATE_BUCKET=<state-bucket>
+<currentbot-source> deploy/aws/intake/release.sh secrets
+IMAGE=<currentbot-image> deploy/aws/intake/release.sh release
+```
+
+`<currentbot-source>` is `DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config>`. `release` ends with
+`health check: healthy`. With `PLACEHOLDER=1` in its place, which a rehearsal uses, it ends with `health check:
+unhealthy: Slack is not connected` and exit 4: the host, the volume and the health check work, and Slack refuses the
+tokens.
+
+**Send back:** the instance and host role lines.
 
 ## Cutover and rollback
 
