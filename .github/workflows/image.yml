@@ -365,6 +365,12 @@ jobs:
       contents: read
       packages: write # add tags to the index
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/update.sh
+          sparse-checkout-cone-mode: false
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -401,3 +407,23 @@ jobs:
             echo "$TAGS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # A host updates only to a tag whose image passes deploy/update.sh's own cosign check, and the
+      # update.sh test in CI cannot run that check on an image it built itself. So the check runs here, on
+      # the version tag a host would read, with the cosign image and identity read from update.sh: a tag
+      # that would leave hosts behind fails its own release run instead of a host's hourly timer.
+      - name: update.sh's signature check passes on this tag
+        if: github.ref_type == 'tag'
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          cosign=$(sed -nE "s/^cosign=(.+)$/\1/p" deploy/update.sh)
+          identity=$(sed -nE "s/^identity='(.+)'$/\1/p" deploy/update.sh)
+          [ -n "$cosign" ] && [ -n "$identity" ] || { echo "could not read cosign= or identity= from deploy/update.sh" >&2; exit 1; }
+          verified=$(docker run --rm "$cosign" verify "$IMAGE:${VERSION#v}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "$identity")
+          got=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
+          [ "$got" = "$DIGEST" ] || { echo "update.sh would pin $got for ${VERSION#v}, not the released $DIGEST" >&2; exit 1; }
+          echo "update.sh's cosign check verifies $IMAGE:${VERSION#v} as $DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
