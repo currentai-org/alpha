@@ -1,0 +1,37 @@
+# The E2B host's firewall (agent-service/deploy/aws/e2b/host-config.sh) is re-applied every 30 minutes by State
+# Manager. This runs it repeatedly on a runner while sampling its chains, and fails if a re-run ever leaves the
+# metadata or guest chain short or changes the rule set (host-firewall.test.sh). No credentials, no network.
+name: E2B host firewall
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "agent-service/deploy/aws/e2b/host-config.sh"
+      - "agent-service/deploy/aws/e2b/host-firewall.test.sh"
+      - ".github/workflows/e2b-host-firewall.yml"
+  pull_request:
+    paths:
+      - "agent-service/deploy/aws/e2b/host-config.sh"
+      - "agent-service/deploy/aws/e2b/host-firewall.test.sh"
+      - ".github/workflows/e2b-host-firewall.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2b-host-firewall-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rerun:
+    name: a re-run of the host firewall never leaves a chain short
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Inside a fresh network namespace, so the runner's own rules are left alone.
+      - name: run the firewall 30 times while sampling its chains
+        run: sudo unshare --net bash agent-service/deploy/aws/e2b/host-firewall.test.sh

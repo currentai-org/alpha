@@ -664,10 +664,11 @@ host_checks() {
 	# The association is named as host-config.tf names it: the stack name plus -host-config.
 	aid=$(aws --region "$REGION" ssm list-associations --association-filter-list key=Name,value="$name-host-config" \
 		--query 'Associations[0].AssociationId' --output text)
+	# The newest finished run: the 30-minute schedule can have one pending or in progress.
 	st=$(aws --region "$REGION" ssm describe-association-executions --association-id "$aid" \
-		--query 'AssociationExecutions[0].Status' --output text 2>&1 || true)
-	if [ "$st" = Success ]; then record 9-assoc "$l" PASS "$name-host-config newest run Success"
-	else record 9-assoc "$l" FAIL "$name-host-config newest run $st"; fi
+		--query "AssociationExecutions[?Status!='Pending' && Status!='InProgress'] | [0].Status" --output text 2>&1 || true)
+	if [ "$st" = Success ]; then record 9-assoc "$l" PASS "$name-host-config newest finished run Success"
+	else record 9-assoc "$l" FAIL "$name-host-config newest finished run $st"; fi
 
 	units=""
 	for f in $(oom_dropins); do units="$units $(basename "$(dirname "$f")" .d)"; done
@@ -905,17 +906,26 @@ drift() {
 	aid=$(aws --region "$REGION" ssm list-associations --association-filter-list key=Name,value="$name-host-config" \
 		--query 'Associations[0].AssociationId' --output text)
 	# A host that joins the association's targets gets its run recorded against the instance, not as a new
-	# association execution, so the new host's own status is the one read.
-	st=none
-	for _ in $(seq 1 40); do
+	# association execution, so the new host's own status is the one read. Every status it shows is logged; it must
+	# reach Success, and a Failed first run gets the 30-minute schedule's retry, as on a real host.
+	st=none seen="" failed=0
+	for _ in $(seq 1 80); do
 		read -r when st < <(aws --region "$REGION" ssm describe-instance-associations-status --instance-id "$new" \
 			--query "InstanceAssociationStatusInfos[?AssociationId=='$aid'] | [0].[ExecutionDate,Status]" \
 			--output text 2>/dev/null || echo "0 none")
-		[ "$(date -u -d "$when" +%s 2>/dev/null || echo 0)" -lt "$t" ] || case "$st" in Success | Failed) break ;; esac
-		st=none
+		if [ "$(date -u -d "$when" +%s 2>/dev/null || echo 0)" -ge "$t" ] && [ "$seen" != "$when $st" ]; then
+			seen="$when $st"
+			say "check 14: association on $new: $st at $when"
+			case "$st" in Success) break ;; Failed) failed=$((failed + 1)); [ "$failed" -lt 2 ] || break ;; esac
+		fi
 		sleep 30
 	done
+	say "check 14: $name-host-config runs on $new:"
+	aws --region "$REGION" ssm list-command-invocations --instance-id "$new" --details \
+		--query "CommandInvocations[?DocumentName=='$name-host-config'].[RequestedDateTime,Status,StatusDetails]" \
+		--output text | sed 's/^/   /'
 	[ "$st" = Success ] || record 14 "$l" FAIL "the association on $new ended $st"
+	[ "$failed" = 0 ] || say "check 14: the first run on $new failed and the scheduled retry succeeded"
 	host_checks "$l"
 	local -a v=()
 	mapfile -t v < <(vals "$l")

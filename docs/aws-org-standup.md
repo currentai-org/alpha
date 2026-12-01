@@ -242,8 +242,9 @@ After the apply, in order:
 
 1. **Check the host.** The script waits for the `<stack name>-host-config` association and prints its status; it
    must be **Success**. That association applies the sandbox firewall, a persistent capped journal, and
-   `OOMScoreAdjust` for journald and the SSM agent. On the host (the printed session command),
-   `sudo iptables -S POTLUCK_IMDS` must list the rules.
+   `OOMScoreAdjust` for journald and the SSM agent, and runs again every 30 minutes. A new host's first run can come
+   back Failed without starting (Undeliverable); the script then waits for the next scheduled run, up to 40 minutes.
+   On the host (the printed session command), `sudo iptables -S POTLUCK_IMDS` must list the rules.
 2. **Build the sandbox template:**
 
    ```sh step2-template
