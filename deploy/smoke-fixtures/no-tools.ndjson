@@ -1,0 +1,3 @@
+{"type":"status","status":"started"}
+{"type":"stream","token":"Paris is the capital of France."}
+{"type":"finalAnswer","text":"Paris is the capital of France.","interrupted":false}
