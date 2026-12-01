@@ -20,7 +20,7 @@
 # agent-deploy.tf adds the roles the same workflow's deploy-aws job assumes to release the agent pair (../../agent/).
 
 terraform {
-  required_version = ">= 1.10" # Terraform 1.10+ supports native S3 lockfiles (use_lockfile = true)
+  required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
   backend "s3" {
     key          = "e2b-ci-role/terraform.tfstate" # same bucket as ../, passed at init with the region
     encrypt      = true

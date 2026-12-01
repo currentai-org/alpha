@@ -1,6 +1,6 @@
 name: E2B infra deploy
 
-# Manual Terraform workflow for the single production E2B host (agent-service/deploy/aws/e2b/) in the
+# Manual OpenTofu workflow for the single production E2B host (agent-service/deploy/aws/e2b/) in the
 # dedicated E2B AWS account. Uses repository-level secrets and variables (no GitHub Environments required).
 # Never runs on push or pull_request; IAM OIDC trust restricts assumption to main and v* tags only.
 #
@@ -11,7 +11,7 @@ name: E2B infra deploy
 #   E2B_STATE_BUCKET                S3 remote state bucket (e.g. <org>-e2b-tf-state-<account-id>)
 #   E2B_AWS_REGION                  AWS region (default eu-central-1)
 #   E2B_NAME_PREFIX                 Resource prefix (default alpha-e2b)
-#   E2B_STATE_KMS_KEY               KMS key ID/ARN/alias for S3 state encryption (default alias/tofu-state)
+#   E2B_STATE_KMS_KEY               KMS key ID/ARN/alias for OpenTofu state/plan encryption (default alias/tofu-state)
 #   E2B_PEER_CONNECTION_ID          Optional primary pcx-... peering ID (production cluster VPC)
 #   E2B_PEER_VPC_CIDR               Optional primary peered cluster VPC IPv4 CIDR
 #   E2B_STAGING_PEER_CONNECTION_ID  Optional secondary pcx-... peering ID (staging cluster VPC)
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "Terraform action to run (always run plan first)"
+        description: "OpenTofu action to run (always run plan first)"
         type: choice
         options:
           - plan
@@ -125,12 +125,12 @@ jobs:
             exit 1
           }
 
-          if [ -n "$INPUT_PEER_ID" ] && [ -z "$INPUT_PEER_CIDR" ] || [ -z "$INPUT_PEER_ID" ] && [ -n "$INPUT_PEER_CIDR" ]; then
+          if { [ -n "$INPUT_PEER_ID" ] && [ -z "$INPUT_PEER_CIDR" ]; } || { [ -z "$INPUT_PEER_ID" ] && [ -n "$INPUT_PEER_CIDR" ]; }; then
             echo "::error::peer_connection_id and peer_vpc_cidr must either both be set or both be empty"
             exit 1
           fi
 
-          if [ -n "$INPUT_PEER2_ID" ] && [ -z "$INPUT_PEER2_CIDR" ] || [ -z "$INPUT_PEER2_ID" ] && [ -n "$INPUT_PEER2_CIDR" ]; then
+          if { [ -n "$INPUT_PEER2_ID" ] && [ -z "$INPUT_PEER2_CIDR" ]; } || { [ -z "$INPUT_PEER2_ID" ] && [ -n "$INPUT_PEER2_CIDR" ]; }; then
             echo "::error::secondary_peer_connection_id and secondary_peer_vpc_cidr must either both be set or both be empty"
             exit 1
           fi
@@ -158,7 +158,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Assume E2B Terraform role
+      - name: Assume E2B OpenTofu role
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ secrets.E2B_INFRA_ROLE_ARN }}
@@ -167,13 +167,13 @@ jobs:
           role-duration-seconds: 3600
           mask-aws-account-id: true
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
-          terraform_version: 1.17.2
-          terraform_wrapper: false
+          tofu_version: 1.13.11
+          tofu_wrapper: false
 
-      - name: Run Terraform ${{ inputs.action }}
+      - name: Run OpenTofu ${{ inputs.action }}
         id: tf
         working-directory: agent-service/deploy/aws/e2b
         env:
@@ -184,6 +184,8 @@ jobs:
           ACTION: ${{ inputs.action }}
           NAME_PREFIX: ${{ steps.cfg.outputs.name_prefix }}
           STATE_KMS_KEY: ${{ steps.cfg.outputs.state_kms_key }}
+          TF_VAR_region: ${{ steps.cfg.outputs.region }}
+          TF_VAR_state_kms_key: ${{ steps.cfg.outputs.state_kms_key }}
           INPUT_INSTANCE_TYPE: ${{ inputs.instance_type }}
           INPUT_HUGEPAGES: ${{ inputs.hugepages }}
           INPUT_AMI: ${{ inputs.ami }}
@@ -198,19 +200,19 @@ jobs:
           STARTED_EPOCH=$(date -u +%s)
           echo "started_epoch=$STARTED_EPOCH" >> "$GITHUB_OUTPUT"
 
-          terraform init \
+          tofu init \
             -lockfile=readonly \
             -backend-config="bucket=$STATE_BUCKET" \
-            -backend-config="region=$REGION" \
-            -backend-config="kms_key_id=$STATE_KMS_KEY"
+            -backend-config="region=$REGION"
 
-          terraform workspace select -or-create "$WORKSPACE"
+          tofu workspace select -or-create "$WORKSPACE"
 
           VARS=(
             -var-file=production.tfvars
             -var "stack=$STACK"
             -var "region=$REGION"
             -var "name_prefix=$NAME_PREFIX"
+            -var "state_kms_key=$STATE_KMS_KEY"
             -var "peer_connection_id=$INPUT_PEER_ID"
             -var "peer_vpc_cidr=$INPUT_PEER_CIDR"
             -var "secondary_peer_connection_id=$INPUT_PEER2_ID"
@@ -233,19 +235,22 @@ jobs:
           PLAN_FILE="$RUNNER_TEMP/e2b.tfplan"
           trap 'rm -f "$PLAN_FILE"' EXIT
 
+          HOST_CHANGED=1
           case "$ACTION" in
             plan)
-              terraform plan -no-color -out="$PLAN_FILE" "${VARS[@]}"
+              tofu plan -no-color -out="$PLAN_FILE" "${VARS[@]}"
               ;;
             apply)
-              terraform plan -no-color -out="$PLAN_FILE" "${VARS[@]}"
-              terraform apply -no-color "$PLAN_FILE"
+              tofu plan -no-color -out="$PLAN_FILE" "${VARS[@]}"
+              HOST_CHANGED=$(tofu show -json "$PLAN_FILE" | jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and (.address | startswith("module.e2b.") or startswith("aws_ssm_association.")))] | length')
+              tofu apply -no-color "$PLAN_FILE"
               ;;
             destroy)
-              terraform plan -destroy -no-color -out="$PLAN_FILE" "${VARS[@]}"
-              terraform apply -no-color "$PLAN_FILE"
+              tofu plan -destroy -no-color -out="$PLAN_FILE" "${VARS[@]}"
+              tofu apply -no-color "$PLAN_FILE"
               ;;
           esac
+          echo "host_changed=$HOST_CHANGED" >> "$GITHUB_OUTPUT"
 
       - name: Verify host-config SSM association (sandbox firewall)
         if: inputs.action == 'apply' && inputs.verify_host_config
@@ -253,6 +258,7 @@ jobs:
           AWS_REGION: ${{ steps.cfg.outputs.region }}
           HOST_NAME: ${{ steps.cfg.outputs.host_name }}
           STARTED_EPOCH: ${{ steps.tf.outputs.started_epoch }}
+          HOST_CHANGED: ${{ steps.tf.outputs.host_changed }}
         run: |
           set -euo pipefail
 
@@ -268,6 +274,7 @@ jobs:
           fi
 
           st="none"
+          verified=0
           for _ in $(seq 1 30); do
             read -r when st < <(aws ssm describe-association-executions \
               --region "$AWS_REGION" \
@@ -275,20 +282,23 @@ jobs:
               --query 'AssociationExecutions[0].[CreatedTime,Status]' \
               --output text 2>/dev/null || echo "0 none")
             exec_epoch=$(date -u -d "$when" +%s 2>/dev/null || echo 0)
-            echo "host-config association $AID: status=$st created=$when"
+            echo "host-config association $AID: status=$st created=$when (host_changed=$HOST_CHANGED)"
             if [ "$exec_epoch" -ge "$STARTED_EPOCH" ]; then
               case "$st" in
-                Success) break ;;
+                Success) verified=1; break ;;
                 Failed) echo "::error::${HOST_NAME}-host-config failed; host must not serve without firewall"; exit 1 ;;
               esac
-            elif [ "$st" = "Success" ]; then
+            elif [ "$HOST_CHANGED" = "0" ] && [ "$st" = "Success" ]; then
+              # Neither the E2B host nor host-config changed in this apply (e.g. peering-only update),
+              # so the existing Success execution remains this host's firewall verdict.
+              verified=1
               break
             fi
             sleep 20
           done
 
-          [ "$st" = "Success" ] || {
-            echo "::error::Timed out waiting for ${HOST_NAME}-host-config to reach Success (last status: $st)"
+          [ "$verified" = "1" ] || {
+            echo "::error::Timed out waiting for a current ${HOST_NAME}-host-config execution to reach Success (last status: $st)"
             exit 1
           }
 
@@ -299,17 +309,19 @@ jobs:
           WORKSPACE: ${{ steps.cfg.outputs.workspace }}
           HOST_NAME: ${{ steps.cfg.outputs.host_name }}
           AWS_REGION: ${{ steps.cfg.outputs.region }}
+          TF_VAR_region: ${{ steps.cfg.outputs.region }}
+          TF_VAR_state_kms_key: ${{ steps.cfg.outputs.state_kms_key }}
         run: |
           set -euo pipefail
-          terraform workspace select "$WORKSPACE" >/dev/null
+          tofu workspace select "$WORKSPACE" >/dev/null
 
-          VPC_ID=$(terraform output -raw vpc_id)
-          VPC_CIDR=$(terraform output -raw vpc_cidr)
-          EIP_DNS=$(terraform output -raw eip_public_dns)
-          E2B_API_URL=$(terraform output -raw e2b_api_url)
-          E2B_SANDBOX_URL=$(terraform output -raw e2b_sandbox_url)
-          PEERING_STATUS=$(terraform output -json peering_status)
-          TEAM_KEY_PARAM=$(terraform output -raw team_key_parameter)
+          VPC_ID=$(tofu output -raw vpc_id)
+          VPC_CIDR=$(tofu output -raw vpc_cidr)
+          EIP_DNS=$(tofu output -raw eip_public_dns)
+          E2B_API_URL=$(tofu output -raw e2b_api_url)
+          E2B_SANDBOX_URL=$(tofu output -raw e2b_sandbox_url)
+          PEERING_STATUS=$(tofu output -json peering_status)
+          TEAM_KEY_PARAM=$(tofu output -raw team_key_parameter)
           INSTANCE_ID=$(aws autoscaling describe-auto-scaling-groups \
             --region "$AWS_REGION" \
             --auto-scaling-group-names "$HOST_NAME" \

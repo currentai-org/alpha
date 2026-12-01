@@ -1,15 +1,18 @@
-# Optional OIDC roles for .github/workflows/e2b-infra-deploy.yml (manual Terraform plan/apply/destroy of ../).
+# Optional OIDC roles for .github/workflows/e2b-infra-deploy.yml (manual OpenTofu plan/apply/destroy of ../).
 # Disabled by default so existing ci-role deployments and negative-trust rehearsals do not change unless opted in.
 #
-# Intended for a dedicated E2B AWS account (isolated from EKS, RDS, Secrets Manager, backups and custodial KMS) and
-# gated by protected GitHub Environments (e2b-develop, e2b-production) with required human reviewers.
+# Intended for a dedicated E2B AWS account (isolated from EKS, RDS, Secrets Manager, backups and custodial KMS).
+# With var.use_github_environments = true (default), trust requires the e2b-develop / e2b-production GitHub
+# Environment sub claim; with var.use_github_environments = false (used by e2b-infra-deploy.yml when running with
+# repository-level secrets/variables and no GitHub Environments), trust matches allowed refs (main / v* tags) and
+# job_workflow_ref.
 #
 # IMPORTANT: deploy/aws/standup/step0-state.sh denies s3:GetObject on e2b/* to every principal not listed in
 # ADMIN_ROLE_PATTERNS. After creating these roles, re-run step0-state.sh with these role ARNs included in
-# ADMIN_ROLE_PATTERNS so the workflow can read and lock Terraform state.
+# ADMIN_ROLE_PATTERNS so the workflow can read and lock OpenTofu state.
 
 variable "enable_infra_deploy_roles" {
-  description = "Create OIDC IAM roles for manual Terraform execution of agent-service/deploy/aws/e2b/ via GitHub Actions."
+  description = "Create OIDC IAM roles for manual OpenTofu execution of agent-service/deploy/aws/e2b/ via GitHub Actions."
   type        = bool
   default     = false
 }
@@ -194,9 +197,20 @@ data "aws_iam_policy_document" "e2b_infra" {
       "iam:UpdateAssumeRolePolicy",
       "iam:UpdateRole",
     ]
+    resources = concat(
+      [for n in local.all_roles[each.key].host_names : "arn:${local.part}:iam::${local.account}:role/${n}"],
+      [for n in local.all_roles[each.key].host_names : "arn:${local.part}:iam::${local.account}:instance-profile/${n}"],
+    )
+  }
+
+  statement {
+    sid     = "DenyManageCiAndInfraRoles"
+    effect  = "Deny"
+    actions = ["iam:*"]
     resources = [
-      "arn:${local.part}:iam::${local.account}:role/${var.e2b_name_prefix}*",
-      "arn:${local.part}:iam::${local.account}:instance-profile/${var.e2b_name_prefix}*",
+      "arn:${local.part}:iam::${local.account}:role/${var.infra_deploy_role_prefix}-*",
+      "arn:${local.part}:iam::${local.account}:role/${var.e2b_name_prefix}-ci-*",
+      "arn:${local.part}:iam::${local.account}:role/${var.deploy_role_prefix}-*",
     ]
   }
 }
@@ -209,6 +223,6 @@ resource "aws_iam_role_policy" "e2b_infra" {
 }
 
 output "e2b_infra_role_arns" {
-  description = "Manual OpenTofu deploy roles: set as E2B_INFRA_ROLE_ARN in GitHub environments e2b-develop and e2b-production."
+  description = "Manual OpenTofu deploy roles: set as E2B_INFRA_ROLE_ARN (repository secret when use_github_environments=false, or in e2b-develop / e2b-production GitHub environments when true)."
   value       = { for k, r in aws_iam_role.e2b_infra : k => r.arn }
 }

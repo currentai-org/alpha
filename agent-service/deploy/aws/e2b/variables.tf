@@ -26,6 +26,12 @@ variable "extra_tags" {
   default     = {}
 }
 
+variable "state_kms_key" {
+  description = "The KMS key OpenTofu encrypts this root's state and plans with: an id, ARN or alias the applying principal may use for GenerateDataKey and Decrypt."
+  type        = string
+  default     = "alias/tofu-state"
+}
+
 variable "ami" {
   description = "A baked image of this environment's host, with the hermes template built. Empty boots Canonical's Ubuntu and needs build-on-host.sh afterwards."
   type        = string

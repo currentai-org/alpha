@@ -40,7 +40,9 @@ externalSecret:
     - BACKUP_HF_TOKEN
     - SLACK_ALERT_WEBHOOK
     - BACKUP_HEARTBEAT_URL
-  # Optional keys that may be omitted if not present in the remote secret.
+  # Additional secret keys to pull from the remote secret (e.g. BACKUP_MIN_FILES).
+  # Every key listed here is rendered as a remoteRef entry and must exist in the remote secret;
+  # leave empty to omit.
   optionalKeys: []
 
 backup:
