@@ -77,7 +77,7 @@ Each has a default; the packet assumes it unless you say otherwise.
   files are OpenTofu's. Also AWS CLI v2 with the Session Manager plugin, `python3`, `git`, `gh` (step 1), `jq` and
   `curl` (step 7), and a clone of this repository at `main`'s tip. The deploys also need `doppler`.
 - **Quotas.** File these first; `tofu plan` does not check them. The non-production account launches about 10
-  On-Demand Standard vCPU (`m8i.xlarge`, `c7i.xlarge`, `c7i.large`), the production account about 22 (`m8i.4xlarge`,
+  On-Demand Standard vCPU (`m8i.xlarge`, `c7i.xlarge`, `c7i.large`), the production account about 10 (`m8i.xlarge`,
   `c7i.xlarge`, `c7i.large`), the backup host 2 (`t4g.micro`) and step 7's host 2 (`t4g.small`). Each E2B stack takes
   one Elastic IP. A new account's defaults (quota `L-1216C47A` for vCPU, `L-0263D0A3` for Elastic IPs) can be lower.
 - **Workspaces.** Each root keeps one workspace per stack. In the E2B, CI-role and agent roots (steps 1 to 3)
