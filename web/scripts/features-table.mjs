@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Writes README.md's "where each piece can run" table and deploy/features.tsv (what deploy/setup.sh
+// Writes README.md's "where each piece can run" table, its preset levels table (what each preset needs and
+// what leaves the machine), and deploy/features.tsv (what deploy/setup.sh
 // reads, so it needs no JSON parser) from deploy/features.json, so neither can drift from the manifest.
 // The same goes for the presets: deploy/README.md's presets table and deploy/presets.tsv, which setup.sh
 // reads for ALPHA_PRESET.
 //
-//   node scripts/features-table.mjs --write   rewrite both
-//   node scripts/features-table.mjs --check   exit 1 when any is stale or the manifest is malformed (default)
+//   node scripts/features-table.mjs --write   rewrite them all
+//   node scripts/features-table.mjs --check   exit 1 naming each stale table or file, or when the manifest is malformed (default)
 //
 // It also refuses a measured number whose measured_by names no job in .github/workflows/selfhost.yml.
 
@@ -23,6 +24,8 @@ const PRESETS_END = "<!-- presets-table:end -->";
 const WORKFLOW = at(".github/workflows/selfhost.yml");
 const BEGIN = "<!-- features-table:begin -->";
 const END = "<!-- features-table:end -->";
+const LEVELS_BEGIN = "<!-- preset-levels:begin -->";
+const LEVELS_END = "<!-- preset-levels:end -->";
 const WHERE = { local: "this machine", cloud: "your cloud", saas: "a provider" };
 
 const m = JSON.parse(readFileSync(MANIFEST, "utf8"));
@@ -135,6 +138,39 @@ function renderPresets() {
 	return rows.join("\n");
 }
 
+// One row per preset: the box it fits, the accounts it needs and where each sends data, and whether it runs
+// in public. The host itself stays in deploy/README.md's presets table, so this table names no hostname.
+function renderLevels() {
+	// Named by placement, not account text, so the row carries no provider hostnames.
+	const chatChoices = m.features
+		.find((f) => f.id === "chat")
+		.placements.filter((p) => p.where !== "local")
+		.map((p) => p.what.replace(/^Your /, "your "));
+	const goesTo = (k) => {
+		const p = m.features.flatMap((f) => f.placements).find((x) => x.keys?.includes(k));
+		return p ? `${m.accounts[k]}: ${p.data}` : m.accounts[k];
+	};
+	const or = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}`);
+	const rows = [
+		"CPU and RAM come from the preset's `box` in `deploy/features.json`, an entry in its `boxes` (the `fits` field, measured by the named job in `.github/workflows/selfhost.yml`). Public demo says whether the preset runs in public; the presets table in [`deploy/README.md`](deploy/README.md) links its host.",
+		"",
+		"| Preset | CPU and RAM | Accounts and services | What leaves the machine | Pays | Public demo |",
+		"| --- | --- | --- | --- | --- | --- |",
+	];
+	for (const p of m.presets) {
+		const box = m.boxes[p.box];
+		const accounts =
+			p.keys === undefined
+				? `one chat account, asked for by \`setup.sh\`: ${or(chatChoices)}; turns go to it`
+				: p.keys.length
+					? p.keys.map(goesTo).join("; ")
+					: "none";
+		const host = p.runs_at ? "running" : "none yet";
+		rows.push(`| \`${p.id}\` | ${box.fits} (\`${box.measured_by.split(" ")[0]}\`) | ${accounts} | ${p.may_leave} | ${p.pay} | ${host} |`);
+	}
+	return rows.join("\n");
+}
+
 // keys: "?" when the preset leaves the accounts question to setup.sh, "-" for none.
 function renderPresetsTsv() {
 	const lines = ["# GENERATED from deploy/features.json by web/scripts/features-table.mjs; do not edit. id leave pay keys picks"];
@@ -150,30 +186,42 @@ function withTable(readme, table, begin = BEGIN, end = END, name = "README.md") 
 	return `${readme.slice(0, i + begin.length)}\n${table}\n${readme.slice(j)}`;
 }
 
+// Each generated region, so a stale one is named on its own rather than as its whole file.
+const regions = [
+	{ file: README, name: "README.md's features table", table: renderTable(), begin: BEGIN, end: END },
+	{ file: README, name: "README.md's preset levels table", table: renderLevels(), begin: LEVELS_BEGIN, end: LEVELS_END },
+	{ file: DEPLOY_README, name: "deploy/README.md's presets table", table: renderPresets(), begin: PRESETS_BEGIN, end: PRESETS_END },
+];
+
 const bad = problems();
 if (bad.length) {
 	console.error(`deploy/features.json:\n- ${bad.join("\n- ")}`);
 	process.exit(1);
 }
 const write = process.argv.includes("--write");
-const want = [
-	[README, withTable(readFileSync(README, "utf8"), renderTable())],
-	[TSV, renderTsv()],
-	[DEPLOY_README, withTable(readFileSync(DEPLOY_README, "utf8"), renderPresets(), PRESETS_BEGIN, PRESETS_END, "deploy/README.md")],
-	[PRESETS_TSV, renderPresetsTsv()],
-];
-const stale = want.filter(([p, text]) => {
-	let have = "";
+const read = (p) => {
 	try {
-		have = readFileSync(p, "utf8");
-	} catch {}
-	return have !== text;
-});
-if (!stale.length) console.log(`README.md, deploy/README.md and both TSVs match deploy/features.json (${m.features.length} pieces, ${m.presets.length} presets)`);
+		return readFileSync(p, "utf8");
+	} catch {
+		return "";
+	}
+};
+const want = new Map([[TSV, renderTsv()], [PRESETS_TSV, renderPresetsTsv()]]);
+const names = new Map([[TSV, "deploy/features.tsv"], [PRESETS_TSV, "deploy/presets.tsv"]]);
+const staleNames = [];
+for (const r of regions) {
+	const have = want.get(r.file) ?? read(r.file);
+	const next = withTable(have, r.table, r.begin, r.end, r.file.slice(at("").length));
+	if (next !== have) staleNames.push(r.name);
+	want.set(r.file, next);
+}
+const stale = [...want].filter(([p, text]) => read(p) !== text);
+for (const [p] of stale) if (names.has(p)) staleNames.push(names.get(p));
+if (!stale.length) console.log(`README.md's two tables, deploy/README.md and both TSVs match deploy/features.json (${m.features.length} pieces, ${m.presets.length} presets)`);
 else if (write) {
 	for (const [p, text] of stale) writeFileSync(p, text);
-	console.log(`rewrote ${stale.map(([p]) => p.split("/").slice(-2).join("/")).join(" and ")}`);
+	console.log(`rewrote ${staleNames.join(", ")}`);
 } else {
-	console.error(`stale: ${stale.map(([p]) => p.slice(at("").length)).join(", ")}. Run \`pnpm features:table:write\` in web/ and commit the result`);
+	console.error(`stale: ${staleNames.join(", ")}. Run \`pnpm features:table:write\` in web/ and commit the result`);
 	process.exit(1);
 }
