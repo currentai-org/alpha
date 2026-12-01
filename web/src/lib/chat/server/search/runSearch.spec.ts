@@ -461,10 +461,11 @@ describe("decideWebSearch — names its decider and logs every fallback", () => 
 		expect(departures()).toHaveLength(1);
 	});
 
-	it("heuristic: no model decider runs, so there is nothing to fall back from", async () => {
+	it("a retired heuristic setting still asks the completion classifier, never the regex alone", async () => {
 		h.cfg.PUBLIC_SEARCH_TRIGGER = "heuristic";
+		h.classifySearchNeed.mockResolvedValue({ shouldSearch: true, ok: true });
 		const d = await decideWebSearch(TEXT, undefined, false);
-		expect(d).toMatchObject({ decider: "none", fallback: undefined });
+		expect(d).toMatchObject({ search: true, decider: "completion", fallback: undefined });
 		expect(departures()).toHaveLength(0);
 	});
 });
