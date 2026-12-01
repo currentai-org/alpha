@@ -1,369 +1,80 @@
-name: agent-service deploy
+name: agent-service E2B template build
 
-# Deploys the AWS agent pair (agent-service/deploy/aws/agent/) with that directory's deploy.sh, the same script a
-# person runs by hand, then verifies it (a build stamp, then a real task) and rolls back to the previous release when
-# that fails. A develop deploy then runs the sandbox contract suite on the develop E2B host.
+# Rebuilds and smokes the hermes E2B sandbox template on the production E2B host over SSM.
+# Uses repository-level secrets and variables (no GitHub Environments required).
 #
-# The AWS roles (agent-service/deploy/aws/e2b/ci-role/trust.tf in the private infrastructure repo) trust this file
-# only at this path, and only from a job that names the role's GitHub environment:
+# Expected Repository Secret:
+#   E2B_CI_ROLE_ARN_PRODUCTION   IAM role ARN for SSM template builds (alpha-e2b-ci-production)
 #
-#   target    environment     admits            deploys
-#   preview   agent-develop   branch main       main's tip to the develop pair
-#   production production     v* tags           the tag the run is on, to the production pair
-#
-# Each environment holds its own variables and secrets, so a develop run cannot read production's. A pull_request
-# run names no environment and can never assume a role.
-#
-# Run by hand for now (workflow_dispatch). While the private repository's copy of this workflow still deploys on its
-# own pushes, a push trigger here would give each stack two deploy sources. The push trigger comes when that copy is
-# deleted.
+# Expected Repository Variables:
+#   E2B_HOST_GROUP_PRODUCTION    ASG name of the E2B host (default alpha-e2b-production)
+#   E2B_AWS_REGION               AWS region (default eu-central-1)
 on:
-  # Nightly, the contract job alone runs on the develop host. It lives in this workflow because the develop
-  # E2B role trusts this file's job_workflow_ref only; the schedule deploys nothing.
-  schedule:
-    - cron: "15 3 * * *"
   workflow_dispatch:
     inputs:
-      target:
-        description: "preview deploys the develop pair from main; production deploys a v* tag (run it on the tag)"
-        type: choice
-        options: [preview, production]
-        default: preview
-      build_template:
-        description: "Also rebuild and smoke the E2B sandbox template on the target's host first"
-        type: boolean
-        default: false
+      host_group:
+        description: "Optional ASG name override for cutover hosts (blank uses vars.E2B_HOST_GROUP_PRODUCTION)"
+        type: string
+        default: ""
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: agent-service-deploy-${{ github.event_name == 'schedule' && 'nightly-contract' || inputs.target }}
-  cancel-in-progress: false # never cancel a live deploy mid-flight
-
-env:
-  TARGET: ${{ inputs.target }}
+  group: agent-service-e2b-template
+  cancel-in-progress: false
 
 jobs:
-  # build-on-host.sh reaches the host over `aws ssm send-command`, so the E2B team key never leaves the host. Each
-  # environment's host is an Auto Scaling group of one (E2B_HOST_GROUP_*), and the job looks up its InService
-  # instance at run time. Warn-only: a failed build is a ::warning and the deploy still runs.
   template:
-    if: inputs.build_template
-    environment: ${{ inputs.target == 'production' && 'production' || 'agent-develop' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75 # build-on-host.sh's SSM command has an hour's executionTimeout
     permissions:
       contents: read
-      id-token: write # the OIDC token configure-aws-credentials exchanges for the build role
+      id-token: write
     steps:
+      - name: Validate ref and config
+        id: want
+        env:
+          HAVE_ROLE: ${{ secrets.E2B_CI_ROLE_ARN_PRODUCTION != '' }}
+          GROUP_INPUT: ${{ inputs.host_group }}
+          GROUP_VAR: ${{ vars.E2B_HOST_GROUP_PRODUCTION }}
+          AWS_REGION: ${{ vars.E2B_AWS_REGION }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/tags/v*) ;;
+            *) echo "::error::E2B template build runs only from main or a v* tag; got $GITHUB_REF"; exit 1 ;;
+          esac
+          [ "$HAVE_ROLE" = "true" ] || { echo "::error::Missing repository secret E2B_CI_ROLE_ARN_PRODUCTION"; exit 1; }
+          GROUP="${GROUP_INPUT:-${GROUP_VAR:-alpha-e2b-production}}"
+          REGION="${AWS_REGION:-eu-central-1}"
+          {
+            echo "group=$GROUP"
+            echo "region=$REGION"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Pick the host group and its role
-        id: want
-        env:
-          ROLE_DEVELOP: ${{ vars.E2B_CI_ROLE_ARN_DEVELOP }}
-          ROLE_PRODUCTION: ${{ vars.E2B_CI_ROLE_ARN_PRODUCTION }}
-          GROUP_DEVELOP: ${{ vars.E2B_HOST_GROUP_DEVELOP }}
-          GROUP_PRODUCTION: ${{ vars.E2B_HOST_GROUP_PRODUCTION }}
-        run: |
-          if [ "$TARGET" = production ]; then group=$GROUP_PRODUCTION; role=$ROLE_PRODUCTION; else group=$GROUP_DEVELOP; role=$ROLE_DEVELOP; fi
-          build=true
-          if [ -z "$role" ] || [ -z "$group" ]; then
-            echo "::warning::The $TARGET environment has no E2B_CI_ROLE_ARN_* or E2B_HOST_GROUP_* variable, so the template was not rebuilt."
-            build=false
-          fi
-          {
-            echo "build=$build"
-            echo "group=$group"
-            echo "role=$role"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Assume the template build role
-        id: aws
-        if: steps.want.outputs.build == 'true'
-        continue-on-error: true # warn-only: a role that can't be assumed warns below
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: ${{ steps.want.outputs.role }}
-          aws-region: eu-central-1
+          role-to-assume: ${{ secrets.E2B_CI_ROLE_ARN_PRODUCTION }}
+          aws-region: ${{ steps.want.outputs.region }}
           role-session-name: e2b-template-${{ github.run_id }}
-          role-duration-seconds: 5400 # the SSM command may run an hour; the role allows two
+          role-duration-seconds: 5400
           mask-aws-account-id: true
 
       - name: Build and smoke the template on the host
-        if: steps.want.outputs.build == 'true'
         env:
           GROUP: ${{ steps.want.outputs.group }}
-          AWS_OK: ${{ steps.aws.outcome }}
+          AWS_REGION: ${{ steps.want.outputs.region }}
         run: |
-          if [ "$AWS_OK" != success ]; then
-            echo "::warning::Could not assume the $TARGET E2B CI role, so the $TARGET template was not rebuilt."
-            exit 0
-          fi
-          INSTANCE=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$GROUP" \
+          INSTANCE=$(aws autoscaling describe-auto-scaling-groups --region "$AWS_REGION" \
+            --auto-scaling-group-names "$GROUP" \
             --query "AutoScalingGroups[0].Instances[?LifecycleState=='InService'] | [0].InstanceId" --output text || true)
           case "$INSTANCE" in
             i-*) ;;
-            *) echo "::warning::No InService instance in $GROUP ($TARGET), so the template was not rebuilt."; exit 0 ;;
+            *) echo "::error::No InService instance in $GROUP."; exit 1 ;;
           esac
-          rc=0
-          agent-service/deploy/e2b-template/build-on-host.sh "$INSTANCE" '' || rc=$?
-          if [ "$rc" != 0 ]; then
-            echo "::warning::The E2B template build or smoke failed on $INSTANCE ($TARGET), exit $rc; the deploy runs anyway."
-          fi
-          exit 0
-
-  # deploy.sh reads Terraform's outputs from the stack's state (AGENT_AWS_STATE_BUCKET) and the stack's env keys from
-  # Doppler through a read-only service token for that one config. A missing role, bucket or token fails the run.
-  #
-  # A failed potluck-release already switched its own host back (host-setup.sh.tftpl), so the rollback runs only when
-  # the release succeeded and verification failed: a second switch then would go one release too far.
-  deploy:
-    needs: template
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.template.result != 'failure' }}
-    environment: ${{ inputs.target == 'production' && 'production' || 'agent-develop' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90 # two potluck-release builds of up to 30 minutes each, then the probes
-    permissions:
-      contents: read
-      id-token: write # the OIDC token configure-aws-credentials exchanges for the deploy role
-    outputs:
-      sha: ${{ steps.deploy.outputs.sha }}
-    env:
-      # The develop pair takes main's tip; production takes the tag the run is on. deploy.sh refuses a tree that
-      # differs from this ref.
-      DEPLOY_REF: ${{ inputs.target == 'production' && github.ref_name || 'main' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.DEPLOY_REF }}
-          persist-credentials: false
-
-      - name: Pick the stack and its role
-        id: want
-        env:
-          ROLE_DEVELOP: ${{ vars.AGENT_AWS_DEPLOY_ROLE_ARN_DEVELOP }}
-          ROLE_PRODUCTION: ${{ vars.AGENT_AWS_DEPLOY_ROLE_ARN_PRODUCTION }}
-          STATE_BUCKET: ${{ vars.AGENT_AWS_STATE_BUCKET }}
-          HAVE_DOPPLER_STG: ${{ secrets.DOPPLER_TOKEN_AGENT_SERVICE_STG != '' }}
-          HAVE_DOPPLER_PRD: ${{ secrets.DOPPLER_TOKEN_AGENT_SERVICE_PRD != '' }}
-          CONFIG_PRODUCTION: ${{ vars.AGENT_AWS_DOPPLER_CONFIG_PRODUCTION }}
-        run: |
-          if [ "$TARGET" = production ]; then
-            stack=production; role=$ROLE_PRODUCTION; doppler=$HAVE_DOPPLER_PRD; config=${CONFIG_PRODUCTION:-prd}
-            case "$GITHUB_REF" in refs/tags/v*) ref_ok=true ;; *) ref_ok=false ;; esac
-            allowed="a v* tag"
-          else
-            stack=develop; role=$ROLE_DEVELOP; doppler=$HAVE_DOPPLER_STG; config=stg
-            [ "$GITHUB_REF" = refs/heads/main ] && ref_ok=true || ref_ok=false
-            allowed="main"
-          fi
-          if [ "$ref_ok" != true ]; then
-            # The environment and the role refuse anyway; this says why first.
-            echo "::error::The $stack stack deploys from $allowed only; this run is on $GITHUB_REF."
-            exit 1
-          fi
-          if [ -z "$role" ] || [ -z "$STATE_BUCKET" ] || [ "$doppler" != true ]; then
-            echo "::error::The $stack agent pair was not deployed: the environment needs vars AGENT_AWS_DEPLOY_ROLE_ARN_${stack^^} and AGENT_AWS_STATE_BUCKET and secret DOPPLER_TOKEN_AGENT_SERVICE_$([ "$stack" = production ] && echo PRD || echo STG) (agent-service/deploy/aws/agent/README.md)."
-            exit 1
-          fi
-          {
-            echo "stack=$stack"
-            echo "role=$role"
-            echo "doppler_config=$config"
-          } >> "$GITHUB_OUTPUT"
-          echo "== AWS $stack from $DEPLOY_REF"
-
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
-          role-to-assume: ${{ steps.want.outputs.role }}
-          aws-region: eu-central-1 # agent-service/deploy/aws/agent/variables.tf
-          role-session-name: agent-deploy-${{ github.run_id }}
-          role-duration-seconds: 3600
-          mask-aws-account-id: true
-
-      # The lock file is OpenTofu's and so is the state, hence tofu, with the version that wrote the state. No
-      # wrapper: deploy.sh parses `tofu output -json`.
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        with:
-          tofu_version: 1.13.1
-          tofu_wrapper: false
-
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: "3.12"
-
-      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
-
-      # TF_DATA_DIR outside the tree keeps deploy.sh's clean-tree check clean. TF_WORKSPACE selects production's
-      # workspace; develop is the default one.
-      - name: Read the stack's outputs and the build it serves
-        id: prior
-        working-directory: agent-service/deploy/aws/agent
-        env:
-          STATE_BUCKET: ${{ vars.AGENT_AWS_STATE_BUCKET }}
-          STACK: ${{ steps.want.outputs.stack }}
-        run: |
-          {
-            echo "TF_DATA_DIR=$RUNNER_TEMP/tofu"
-            [ "$STACK" = production ] && echo "TF_WORKSPACE=production"
-            true
-          } >> "$GITHUB_ENV"
-          export TF_DATA_DIR="$RUNNER_TEMP/tofu"
-          [ "$STACK" = production ] && export TF_WORKSPACE=production
-          tofu init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET" -backend-config=region=eu-central-1 > /dev/null
-          url=$(tofu output -json deploy | python3 -c 'import json, sys; print(json.load(sys.stdin)["agent_url"])')
-          build=$(curl -s --max-time 30 "$url/healthz" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("build") or "")' 2>/dev/null || true)
-          build=${build%-dirty}
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "== the $STACK agent serves build=${build:-(none)}"
-
-      - name: Release with deploy.sh (source, env, gateway, then agent)
-        id: deploy
-        working-directory: agent-service/deploy/aws/agent
-        env:
-          STACK: ${{ steps.want.outputs.stack }}
-          TF: tofu
-          DOPPLER_TOKEN: ${{ steps.want.outputs.stack == 'production' && secrets.DOPPLER_TOKEN_AGENT_SERVICE_PRD || secrets.DOPPLER_TOKEN_AGENT_SERVICE_STG }}
-          DOPPLER_CONFIG: ${{ steps.want.outputs.doppler_config }}
-          AGENT_DEPLOY_REF: ${{ env.DEPLOY_REF }}
-        run: |
-          ./deploy.sh
-          if git rev-parse -q --verify "origin/$AGENT_DEPLOY_REF^{commit}" > /dev/null; then
-            sha=$(git rev-parse "origin/$AGENT_DEPLOY_REF")
-          else
-            sha=$(git rev-parse "$AGENT_DEPLOY_REF^{commit}")
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      # The smoke token is the stack's own, minted with its WEBUI_SECRET_KEY, read from the same Doppler config.
-      - name: Verify the deploy (build stamp, then a real task)
-        id: verify
-        working-directory: agent-service
-        env:
-          AGENT_APP: aws-${{ steps.want.outputs.stack }}
-          AGENT_BASE: ${{ steps.prior.outputs.url }}
-          EXPECT_SHA: ${{ steps.deploy.outputs.sha }}
-          EXPECT_FULL_SHA: ${{ steps.deploy.outputs.sha }}
-          DOPPLER_TOKEN: ${{ steps.want.outputs.stack == 'production' && secrets.DOPPLER_TOKEN_AGENT_SERVICE_PRD || secrets.DOPPLER_TOKEN_AGENT_SERVICE_STG }}
-          DOPPLER_CONFIG_NAME: ${{ steps.want.outputs.doppler_config }}
-        run: |
-          AGENT_SMOKE_TOKEN=$(doppler secrets get AGENT_SMOKE_TOKEN --project agent-service --config "$DOPPLER_CONFIG_NAME" --plain)
-          echo "::add-mask::$AGENT_SMOKE_TOKEN"
-          export AGENT_SMOKE_TOKEN
-          fly/verify-deploy.sh
-
-      - name: Roll back to the previous release
-        id: rollback
-        if: failure() && steps.deploy.outcome == 'success' && steps.verify.outcome == 'failure'
-        working-directory: agent-service/deploy/aws/agent
-        env:
-          STACK: ${{ steps.want.outputs.stack }}
-          TF: tofu
-          AGENT_BASE: ${{ steps.prior.outputs.url }}
-          PRIOR_BUILD: ${{ steps.prior.outputs.build }}
-          DOPPLER_TOKEN: ${{ steps.want.outputs.stack == 'production' && secrets.DOPPLER_TOKEN_AGENT_SERVICE_PRD || secrets.DOPPLER_TOKEN_AGENT_SERVICE_STG }}
-          DOPPLER_CONFIG_NAME: ${{ steps.want.outputs.doppler_config }}
-          AGENT_DEPLOY_REF: ${{ env.DEPLOY_REF }}
-        run: |
-          echo "held=false" >> "$GITHUB_OUTPUT"
-          if [ -z "$PRIOR_BUILD" ]; then
-            echo "::error::No build was recorded before this deploy, so there is nothing to verify a rollback against; roll back by hand with deploy.sh --rollback."
-            exit 1
-          fi
-          ./deploy.sh --rollback
-          AGENT_SMOKE_TOKEN=$(doppler secrets get AGENT_SMOKE_TOKEN --project agent-service --config "$DOPPLER_CONFIG_NAME" --plain)
-          echo "::add-mask::$AGENT_SMOKE_TOKEN"
-          export AGENT_SMOKE_TOKEN
-          (cd ../../.. && AGENT_APP="aws-$STACK" EXPECT_SHA="$PRIOR_BUILD" EXPECT_FULL_SHA="$PRIOR_BUILD" fly/verify-deploy.sh)
-          echo "held=true" >> "$GITHUB_OUTPUT"
-          echo "== rollback held: the $STACK agent serves build $PRIOR_BUILD again"
-
-      - name: Tell the alerts channel (the deploy failed)
-        if: failure()
-        env:
-          SLACK_ALERT_WEBHOOK: ${{ secrets.AGENT_SERVICE_SLACK_ALERT_WEBHOOK }}
-          STACK: ${{ steps.want.outputs.stack }}
-          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
-          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
-          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
-          ROLLBACK_HELD: ${{ steps.rollback.outputs.held }}
-          PRIOR_BUILD: ${{ steps.prior.outputs.build }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          [ -n "$SLACK_ALERT_WEBHOOK" ] || { echo "::warning::AGENT_SERVICE_SLACK_ALERT_WEBHOOK unset, so the failure was not delivered"; exit 0; }
-          if [ "$VERIFY_OUTCOME" = failure ] && [ "$ROLLBACK_HELD" = true ]; then
-            what="DEPLOYED, THEN FAILED VERIFICATION. Rolled back automatically: both hosts run their previous release and build $PRIOR_BUILD passed verification. Fix the change."
-          elif [ "$VERIFY_OUTCOME" = failure ]; then
-            what="DEPLOYED, THEN FAILED VERIFICATION, and the automatic rollback did not hold (outcome: ${ROLLBACK_OUTCOME:-not run}). Run deploy.sh --rollback by hand, or fix forward."
-          elif [ "$DEPLOY_OUTCOME" = failure ]; then
-            what="deploy.sh failed. A host whose release came up unhealthy switched itself back; read the step log for release.rolled_back."
-          else
-            what="the deploy failed before deploy.sh ran (credentials, Doppler or Terraform state). Nothing changed on the hosts."
-          fi
-          jq -n --arg t "🔴 agent-service AWS $STACK pair (alpha) — $what"$'\n\n'"$RUN_URL" '{text: $t}' \
-            | curl -sS --fail -X POST "$SLACK_ALERT_WEBHOOK" -H "content-type: application/json" -d @-
-
-  # The sandbox contract suite (agent-service/api/test_sandbox_backend_contract.py) on the develop E2B host, over SSM
-  # like the template build, after every develop deploy and nightly. Never on production: the suite creates and kills sandboxes.
-  # A run that never reached the suite (no role, no InService host, an offline SSM agent) fails with the reason.
-  contract:
-    needs: deploy
-    # After a develop deploy that succeeded, or on the nightly schedule against main.
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (inputs.target == 'preview' && needs.deploy.result == 'success')) }}
-    environment: agent-develop
-    runs-on: ubuntu-latest
-    timeout-minutes: 45 # run-contract-on-host.sh's SSM command has a 30-minute executionTimeout
-    permissions:
-      contents: read
-      id-token: write
-    # Only agent-develop's role is assumed here, and that role may send commands to develop hosts only (it matches the
-    # host's Name tag), so no variable can point this job at production.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.deploy.outputs.sha || github.sha }}
-          persist-credentials: false
-
-      - name: Resolve the develop host group
-        id: want
-        env:
-          GROUP_VAR: ${{ vars.E2B_HOST_GROUP_DEVELOP }}
-          ROLE: ${{ vars.E2B_CI_ROLE_ARN_DEVELOP }}
-        run: |
-          if [ -z "$ROLE" ] || [ -z "$GROUP_VAR" ]; then
-            echo "::error::agent-develop needs E2B_CI_ROLE_ARN_DEVELOP and E2B_HOST_GROUP_DEVELOP, so the contract suite did not run."
-            exit 1
-          fi
-          echo "group=$GROUP_VAR" >> "$GITHUB_OUTPUT"
-
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
-          role-to-assume: ${{ vars.E2B_CI_ROLE_ARN_DEVELOP }}
-          aws-region: eu-central-1
-          role-session-name: e2b-contract-${{ github.run_id }}
-          role-duration-seconds: 3600
-          mask-aws-account-id: true
-
-      - name: Run the contract suite on the develop host
-        env:
-          GROUP: ${{ steps.want.outputs.group }}
-        run: |
-          INSTANCE=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$GROUP" \
-            --query "AutoScalingGroups[0].Instances[?LifecycleState=='InService'] | [0].InstanceId" --output text || true)
-          case "$INSTANCE" in
-            i-*) ;;
-            *) echo "::error::No InService instance in $GROUP, so the contract suite did not run."; exit 1 ;;
-          esac
-          rc=0
-          agent-service/deploy/e2b-template/run-contract-on-host.sh "$INSTANCE" '' || rc=$?
-          case "$rc" in
-            0) echo "E2B contract suite passed on the develop host." >> "$GITHUB_STEP_SUMMARY" ;;
-            3) echo "::error::The develop host's SSM agent is offline, so the contract suite did not run." ;;
-            *) echo "::error::The E2B contract suite exited $rc on the develop host." ;;
-          esac
-          exit "$rc"
+          agent-service/deploy/e2b-template/build-on-host.sh "$INSTANCE" ''

@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agent-service.gatewayName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ include "agent-service.gatewayName" . }}
+  ports:
+    - name: private
+      port: {{ .Values.gateway.privatePort }}
+      targetPort: {{ .Values.gateway.privatePort }}
+    - name: public
+      port: {{ .Values.gateway.publicPort }}
+      targetPort: {{ .Values.gateway.publicPort }}

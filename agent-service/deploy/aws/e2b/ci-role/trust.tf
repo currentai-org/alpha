@@ -1,11 +1,6 @@
-# Who may assume each CI role: the deploy workflow at var.alpha.workflow, only from a job that names the role's GitHub
-# environment, so the environment's own protection rules are the gate. The production environment admits only v*
-# tags, and creating a v* tag is restricted by a ruleset: a tag cut from reviewed main is the gate. A pull_request or
-# pull_request_target run names no environment and never matches.
-#
-# The sub is GitHub's immutable form (owner and repository ids), so a repository re-created under the same name
-# cannot match. IAM Access Analyzer does not parse it and flags the statement with
-# SPECIFIC_GITHUB_REPO_AND_BRANCH_RECOMMENDED, a warning to expect.
+# Who may assume each CI role: the deploy workflow at var.alpha.workflow, restricted by GitHub OIDC sub and
+# job_workflow_ref. When var.use_github_environments is false (repo-level secrets/variables without GitHub
+# Environments), sub matches ref:refs/heads/main and ref:refs/tags/v* so pull requests still never match.
 
 locals {
   github_trusts = merge(
@@ -30,9 +25,13 @@ data "aws_iam_policy_document" "github_trust" {
       values   = ["sts.amazonaws.com"]
     }
     condition {
-      test     = "StringEquals"
+      test     = var.use_github_environments ? "StringEquals" : "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["${var.alpha.subject_prefix}:environment:${coalesce(var.alpha.environment, each.value.alpha_environment)}"]
+      values = (
+        var.use_github_environments
+        ? ["${var.alpha.subject_prefix}:environment:${coalesce(var.alpha.environment, each.value.alpha_environment)}"]
+        : [for r in coalesce(var.alpha.refs, each.value.alpha_refs) : "${var.alpha.subject_prefix}:ref:${r}"]
+      )
     }
     condition {
       test     = "StringLike"

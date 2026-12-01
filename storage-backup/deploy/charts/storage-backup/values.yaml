@@ -1,0 +1,67 @@
+# Generic defaults for the nightly custodial storage backup CronJob.
+# Set bucket, region, endpoint, IRSA role ARN, and secret path in a private values overlay.
+
+image:
+  repository: ghcr.io/currentai-org/alpha-storage-backup
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Daily at 20:35 UTC (matches the retired systemd timer default).
+schedule: "35 20 * * *"
+timeZone: "Etc/UTC"
+concurrencyPolicy: Forbid
+startingDeadlineSeconds: 3600
+activeDeadlineSeconds: 28800 # 8 hours; a run past this is stuck
+backoffLimit: 1
+successfulJobsHistoryLimit: 3
+failedJobsHistoryLimit: 5
+suspend: false
+
+serviceAccount:
+  create: true
+  name: storage-backup
+  # Set to Terraform output storage_backup_irsa_role_arn (PutObject on snapshots/* only).
+  irsaRoleArn: ""
+
+externalSecret:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secretsmanager
+    kind: ClusterSecretStore
+  # Override per environment (e.g. prd/storage-backup)
+  remoteKey: ""
+  secretName: storage-backup
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  keys:
+    - HF_BUCKETS_REPO
+    - BACKUP_HF_TOKEN
+    - SLACK_ALERT_WEBHOOK
+    - BACKUP_HEARTBEAT_URL
+  # Optional keys that may be omitted if not present in the remote secret.
+  optionalKeys: []
+
+backup:
+  envLabel: "production"
+  s3Bucket: ""
+  s3Region: ""
+  s3Endpoint: ""
+  # Set to "sha256" if S3 Object Lock is enabled on the target bucket.
+  s3Checksum: ""
+  minFiles: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 768Mi
+
+networkPolicy:
+  enabled: true
+  # Additional DNS resolver CIDRs for clusters without kube-dns pods in kube-system (e.g. EKS Auto Mode
+  # node-managed CoreDNS ClusterIP/32). Always combined with k8s-app=kube-dns pod selection.
+  dnsCidrs: []

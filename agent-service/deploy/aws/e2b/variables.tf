@@ -26,12 +26,6 @@ variable "extra_tags" {
   default     = {}
 }
 
-variable "state_kms_key" {
-  description = "The KMS key OpenTofu encrypts this root's state and plans with: an id, ARN or alias the applying principal may use for GenerateDataKey and Decrypt."
-  type        = string
-  default     = "alias/tofu-state"
-}
-
 variable "ami" {
   description = "A baked image of this environment's host, with the hermes template built. Empty boots Canonical's Ubuntu and needs build-on-host.sh afterwards."
   type        = string
@@ -60,4 +54,52 @@ variable "root_volume_size_gb" {
   description = "Root disk in GB. Match the live volume: EBS cannot shrink, so a lower number here fails the apply. develop's volume is 600 GB, production's 400 (production.tfvars)."
   type        = number
   default     = 600
+}
+
+variable "peer_connection_id" {
+  description = "Optional primary cross-account / cross-region VPC peering connection ID (pcx-...) requested by the production EKS VPC. When set, this root accepts the peering, enables remote DNS resolution, adds the return route, and admits peer_vpc_cidr to ports 3000 and 3002."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.peer_connection_id == "" || can(regex("^pcx-[0-9a-f]+$", var.peer_connection_id))
+    error_message = "peer_connection_id must be empty or a valid VPC peering connection ID (pcx-...)."
+  }
+}
+
+variable "peer_vpc_cidr" {
+  description = "IPv4 CIDR of the primary peered cluster VPC. Required when peer_connection_id is set; must not overlap the E2B VPC or internal sandbox networks."
+  type        = string
+  default     = ""
+  validation {
+    condition = var.peer_vpc_cidr == "" ? true : (
+      can(cidrhost(var.peer_vpc_cidr, 0))
+      ? !contains(["10.10", "10.11", "10.12"], join(".", slice(split(".", cidrhost(var.peer_vpc_cidr, 0)), 0, 2)))
+      : false
+    )
+    error_message = "peer_vpc_cidr must be empty or an IPv4 CIDR outside the E2B VPC and internal sandbox /16 ranges."
+  }
+}
+
+variable "secondary_peer_connection_id" {
+  description = "Optional secondary VPC peering connection ID (pcx-...) so a second cluster can share this E2B host privately over VPC peering."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.secondary_peer_connection_id == "" || can(regex("^pcx-[0-9a-f]+$", var.secondary_peer_connection_id))
+    error_message = "secondary_peer_connection_id must be empty or a valid VPC peering connection ID (pcx-...)."
+  }
+}
+
+variable "secondary_peer_vpc_cidr" {
+  description = "IPv4 CIDR of the secondary peered cluster VPC. Required when secondary_peer_connection_id is set; must not overlap the E2B VPC or internal sandbox networks."
+  type        = string
+  default     = ""
+  validation {
+    condition = var.secondary_peer_vpc_cidr == "" ? true : (
+      can(cidrhost(var.secondary_peer_vpc_cidr, 0))
+      ? !contains(["10.10", "10.11", "10.12"], join(".", slice(split(".", cidrhost(var.secondary_peer_vpc_cidr, 0)), 0, 2)))
+      : false
+    )
+    error_message = "secondary_peer_vpc_cidr must be empty or an IPv4 CIDR outside the E2B VPC and internal sandbox /16 ranges."
+  }
 }

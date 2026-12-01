@@ -20,7 +20,7 @@
 # agent-deploy.tf adds the roles the same workflow's deploy-aws job assumes to release the agent pair (../../agent/).
 
 terraform {
-  required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
+  required_version = ">= 1.10" # Terraform 1.10+ supports native S3 lockfiles (use_lockfile = true)
   backend "s3" {
     key          = "e2b-ci-role/terraform.tfstate" # same bucket as ../, passed at init with the region
     encrypt      = true
@@ -89,6 +89,18 @@ variable "iam_path" {
 
 variable "create_github_oidc_provider" {
   description = "false when the account already has an IAM OIDC provider for token.actions.githubusercontent.com (an apply that fails with EntityAlreadyExists means it does); it is then looked up."
+  type        = bool
+  default     = true
+}
+
+variable "use_github_environments" {
+  description = "When true (default), OIDC trust requires a GitHub Environment sub claim; when false, trusts repo-level runs on allowed refs (main / v* tags) without GitHub Environments."
+  type        = bool
+  default     = true
+}
+
+variable "enable_agent_deploy_roles" {
+  description = "When true (default), creates the EC2 agent-pair deploy roles in agent-deploy.tf. Set false in accounts that run agent-service on Kubernetes instead of EC2."
   type        = bool
   default     = true
 }

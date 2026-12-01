@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["image", "app", "gateway"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "app": {
+      "type": "object",
+      "required": ["replicas", "port", "pvcSize", "secretName"],
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1, "maximum": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "pvcSize": { "type": "string", "minLength": 1 },
+        "secretName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "required": ["replicas", "privatePort", "publicPort", "secretName"],
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1, "maximum": 1 },
+        "privatePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "publicPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "secretName": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

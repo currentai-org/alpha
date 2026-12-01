@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agent-service.appName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ include "agent-service.appName" . }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{ .Values.app.port }}

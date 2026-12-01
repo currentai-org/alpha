@@ -1,0 +1,78 @@
+# Plane A — agent-gateway: holds LLM provider credentials and serves two ports in one process:
+#   :8732 (private) — grant registration & admin routes, reachable ONLY from agent-app inside the cluster.
+#   :8733 (public)  — nonce-authenticated model & MCP routes reached by remote E2B sandboxes via HTTPS Ingress.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-service.gatewayName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-service.labels" . | nindent 4 }}
+    app: {{ include "agent-service.gatewayName" . }}
+    plane: a
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  minReadySeconds: 15
+  selector:
+    matchLabels:
+      app: {{ include "agent-service.gatewayName" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "agent-service.gatewayName" . }}
+        plane: a
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "gateway_serve.py"]
+          ports:
+            - name: private
+              containerPort: {{ .Values.gateway.privatePort }}
+            - name: public
+              containerPort: {{ .Values.gateway.publicPort }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.gateway.secretName }}
+          env:
+            - name: GATEWAY_PRIVATE_PORT
+              value: {{ .Values.gateway.privatePort | quote }}
+            - name: GATEWAY_PUBLIC_PORT
+              value: {{ .Values.gateway.publicPort | quote }}
+            {{- range $key, $value := .Values.gateway.env }}
+            {{- if ne $value nil }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.gateway.publicPort }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.gateway.publicPort }}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}

@@ -2,33 +2,13 @@
 # Applied only from merged main.
 
 terraform {
-  required_version = "~> 1.13" # OpenTofu: the encryption block and the lock file's providers are OpenTofu's
+  required_version = ">= 1.10" # Terraform 1.10+ supports native S3 lockfiles (use_lockfile = true)
   # State holds Embed's admin token and team key, so it lives in the account's own versioned bucket, never on a
-  # laptop. The bucket and region are passed at init (README), which keeps the account id out of source.
+  # laptop. Bucket, region and kms_key_id (alias/tofu-state) are passed at init, keeping the account ID out of source.
   backend "s3" {
     key          = "e2b/terraform.tfstate"
     encrypt      = true
     use_lockfile = true
-  }
-  # On top of the bucket's own encryption, OpenTofu encrypts state and saved plans with a KMS key the account's admin
-  # creates before the first apply (docs/aws-org-standup.md, step 0), so reading the bucket alone yields no secret.
-  encryption {
-    key_provider "aws_kms" "state" {
-      kms_key_id = var.state_kms_key
-      region     = var.region
-      key_spec   = "AES_256"
-    }
-    method "aes_gcm" "state" {
-      keys = key_provider.aws_kms.state
-    }
-    state {
-      method   = method.aes_gcm.state
-      enforced = true
-    }
-    plan {
-      method   = method.aes_gcm.state
-      enforced = true
-    }
   }
   required_providers {
     aws = {
