@@ -3,14 +3,20 @@
 ## Reporting a vulnerability
 
 Report it privately through GitHub: open the repository's **Security** tab and choose **Report a
-vulnerability**. Please do not open a public issue for it.
+vulnerability**, or go straight to
+<https://github.com/currentai-org/alpha/security/advisories/new>. Please do not open a public issue for it.
 
 Say what you found, where in the code it lives, and how to reproduce it. A report about the hosted service
 at aipotluck.org is welcome too, as long as you only test against your own account and data.
 
 We will confirm we have your report and tell you what we plan to do about it. Fixes are made in this
 repository, in a private security advisory until they ship, and reach the hosted service and the published
-image with the next release. Tell us if you would like to be credited.
+image with the next release.
+
+## Disclosure
+
+We publish the advisory once the fix is released, and ask that you keep the details private until then.
+Tell us if you would like to be credited in it.
 
 ## What this repository leaves out
 
