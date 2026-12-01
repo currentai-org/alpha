@@ -54,8 +54,13 @@ Each has a default; the packet assumes it unless you say otherwise.
 5. **The repository the CI roles trust.** Default: this one, by its immutable OIDC subject (step 1). A fork passes
    its own subject and workflow path.
 6. **Organization guardrails.** Every root takes `extra_tags`. Every root that creates roles takes
-   `permissions_boundary_arn` and `iam_path`, except the E2B root, whose host role comes from the pinned module. The
-   step scripts pass extra arguments through to `tofu plan`, so add them there.
+   `permissions_boundary_arn` and `iam_path`, except the E2B root: the pinned E2B module creates its host role and
+   instance profile with no permissions boundary and the default path `/`, and takes no variable for either. Its role
+   is named after the stack, `alpha-e2b` for develop and `alpha-e2b-production` for production (`<name_prefix>` and
+   `<name_prefix>-<stack>` if you change the prefix). If an organization policy requires a boundary or a path on
+   `iam:CreateRole`, ask its owner now for an exemption for roles named `alpha-e2b*` in the two workload accounts,
+   or step 2 fails at its first apply. The step scripts pass extra arguments through to `tofu plan`, so add the
+   other roots' boundary and path there.
 
 ## Before you start
 
