@@ -5,7 +5,7 @@
  */
 import { writable } from 'svelte/store';
 import { browser } from '$app/env';
-import { catalog, servedKey } from './catalog';
+import { catalog, servedIdOf } from './catalog';
 import { heuristicClassify } from './heuristic';
 import type { DraftAnalysis } from './classifier';
 import { route, type RouteChoice, type RouteOptions } from './router';
@@ -71,19 +71,18 @@ export function resolveModel(
 	servedIds: string[],
 	opts: RouteOptions & { analysis?: DraftAnalysis; largeTaskModel?: string } = {}
 ): Resolution {
-	const servedById = new Map(servedIds.map((id) => [servedKey(id), id]));
 	if (choice !== AUTO) {
 		const picked = catalog.find((m) => m.id === choice);
 		// A model the catalog doesn't list, such as one on the person's own local server
 		// (`local:<endpoint>:<model>`, localModels.ts), is picked by its served id, so it counts as
 		// served exactly when that id is. Without this, every local pick would be named unavailable.
 		if (!picked && servedIds.includes(choice)) return { modelId: choice };
-		const id = picked?.gatewayId && servedById.get(servedKey(picked.gatewayId));
+		const id = servedIdOf(picked?.gatewayId, servedIds);
 		return id ? { modelId: id } : { unavailable: picked?.name ?? choice };
 	}
 	const analysis = opts.analysis ?? heuristicClassify(message);
 	const r = route(analysis, servedIds, opts);
-	const id = r?.model.gatewayId && servedById.get(servedKey(r.model.gatewayId));
+	const id = servedIdOf(r?.model.gatewayId, servedIds);
 	if (id) return { modelId: id, analysis, route: r };
 	// No catalogued model Auto could rank is served. A large task goes to the operator's large-task model
 	// when it is served; anything else keeps the caller's default.

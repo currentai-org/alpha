@@ -34,3 +34,10 @@ describe("autoRouteForTurn", () => {
 		expect(autoRouteForTurn({ ...claim, repickedFrom: " " }, "mistral-large-2512", true)).toBeUndefined();
 	});
 });
+
+describe("autoRouteForTurn on a host serving a model under an alias", () => {
+	it("keeps Auto's choice of Medium when the turn runs on the host's alias for it", () => {
+		const medium = { model: "mistral-medium", reasons: ["English"], explanation: "An English medium task." };
+		expect(autoRouteForTurn(medium, "mistralai/mistral-medium-3-5", false)).toEqual(medium);
+	});
+});

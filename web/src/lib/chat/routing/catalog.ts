@@ -671,13 +671,37 @@ export function servedKey(id: string): string {
 	return lower.slice(lower.lastIndexOf('/') + 1);
 }
 
+/**
+ * The key a served id and a catalog `gatewayId` are compared on, with a host's own name for the same
+ * weights read as our id: a self-hosted stack serving Medium 3.5 as `mistralai/mistral-medium-3-5`
+ * (config/served-as.json) gets the key of `mistral-medium-2604`. Every comparison between a catalog
+ * model and a served, busy or turn id goes through this, so Auto, the picker and the server agree.
+ */
+export function catalogKey(id: string): string {
+	return servedKey(modelIdServedAs(id) ?? id);
+}
+
+/** Whether two ids, catalog or served, name the same model. */
+export function sameCatalogModel(a: string, b: string): boolean {
+	return catalogKey(a) === catalogKey(b);
+}
+
+/**
+ * The id a host serves a catalog model under, from its served list: the one to send the provider,
+ * which for a host serving it under another name is that name, never our `gatewayId`.
+ */
+export function servedIdOf(gatewayId: string | undefined, servedIds: readonly string[]): string | undefined {
+	if (!gatewayId) return undefined;
+	const key = catalogKey(gatewayId);
+	return servedIds.find((id) => catalogKey(id) === key);
+}
+
 // Another host's name for the same weights resolves to our entry: Scaleway serves Medium 3.5 as
 // `mistral-medium-3.5-128b`, and X-ray must not read "Not in Alpha's catalogue yet" for it.
 export function catalogByGatewayId(gatewayId: string | undefined): CatalogModel | undefined {
 	if (!gatewayId) return undefined;
-	const byKey = (id: string) => catalog.find((m) => m.gatewayId && servedKey(m.gatewayId) === id);
-	const ownId = modelIdServedAs(gatewayId);
-	return byKey(servedKey(gatewayId)) ?? (ownId ? byKey(servedKey(ownId)) : undefined);
+	const key = catalogKey(gatewayId);
+	return catalog.find((m) => m.gatewayId && catalogKey(m.gatewayId) === key);
 }
 
 /**

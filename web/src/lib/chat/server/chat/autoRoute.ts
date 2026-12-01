@@ -1,4 +1,4 @@
-import { catalog, servedKey } from "$lib/chat/routing/catalog";
+import { catalog, sameCatalogModel } from "$lib/chat/routing/catalog";
 import type { ChatRequestPayload } from "./requestSchema";
 import type { Message } from "$lib/chat/types/Message";
 
@@ -19,7 +19,7 @@ export function autoRouteForTurn(
 	const repickedFrom = claim.repickedFrom?.trim() || undefined;
 	if (isRetry && !repickedFrom) return undefined;
 	const chosen = catalog.find((m) => m.id === claim.model);
-	if (!chosen?.gatewayId || servedKey(chosen.gatewayId) !== servedKey(turnModelId)) return undefined;
+	if (!chosen?.gatewayId || !sameCatalogModel(chosen.gatewayId, turnModelId)) return undefined;
 	if (repickedFrom && repickedFrom === chosen.id) return undefined;
 	return {
 		model: chosen.id,
