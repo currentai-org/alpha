@@ -14,8 +14,11 @@ resource "aws_ssm_document" "host_config" {
   })
 }
 
+# It also runs every 30 minutes. State Manager does not retry a run it could not deliver (a new host's first run can
+# come back Undeliverable), and the schedule puts back anything changed by hand.
 resource "aws_ssm_association" "host_config" {
-  name = aws_ssm_document.host_config.name
+  name                = aws_ssm_document.host_config.name
+  schedule_expression = "rate(30 minutes)"
   targets {
     key    = "tag:Name"
     values = [local.name]
