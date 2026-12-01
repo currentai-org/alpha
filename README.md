@@ -76,6 +76,19 @@ ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh
 to your provider. `my-cloud` uses your own model server, Postgres and bucket. `deploy/README.md` has the
 presets table, and the top of `setup.sh` lists every variable it reads.
 
+What each preset needs, and what leaves the machine (generated from
+[`deploy/features.json`](deploy/features.json)):
+
+<!-- preset-levels:begin -->
+CPU and RAM come from the preset's `box` in `deploy/features.json`, an entry in its `boxes` (the `fits` field, measured by the named job in `.github/workflows/selfhost.yml`). Public demo says whether the preset runs in public; the presets table in [`deploy/README.md`](deploy/README.md) links its host.
+
+| Preset | CPU and RAM | Accounts and services | What leaves the machine | Pays | Public demo |
+| --- | --- | --- | --- | --- | --- |
+| `laptop-offline` | 4 CPUs, 6 GB (`tier1-local`) | none | nothing | no | none yet |
+| `box-provider` | 2 CPUs, 2 GB (`tier1-walk`) | one chat account, asked for by `setup.sh`: Mistral (La Plateforme), Public AI Inference Utility (Apertus) or your OpenAI-compatible server (vLLM, Ollama, LiteLLM); turns go to it | turns and searches | yes | running |
+| `my-cloud` | 2 CPUs, 2 GB (`tier1-walk`) | an OpenAI-compatible model server of your own (its URL and key): turns go to your server; a Postgres database of your own (its URL): accounts and conversations go to that database; an S3-compatible bucket (endpoint, bucket, region, access key): people's files go to that bucket, encrypted per owner | turns and searches | yes | none yet |
+<!-- preset-levels:end -->
+
 ### Choose where each piece runs
 
 Each piece takes its own URL and key, so each one runs on this machine, in your own cloud account, or at
