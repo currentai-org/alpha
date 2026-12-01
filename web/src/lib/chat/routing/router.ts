@@ -27,7 +27,7 @@
  */
 import { m } from '$lib/paraglide/messages.js';
 import { getLocale } from '$lib/paraglide/runtime.js';
-import { catalog, servedKey, type CatalogModel } from './catalog';
+import { catalog, catalogKey, servedIdOf, type CatalogModel } from './catalog';
 import {
 	SHIPPED_BENCHMARKS,
 	intelligenceOf,
@@ -247,8 +247,8 @@ function sharesForDraft(
 export function scoreModels(analysis: DraftAnalysis, servedIds: string[], opts: RouteOptions = {}): ModelScore[] {
 	const table = opts.benchmarks ?? SHIPPED_BENCHMARKS;
 	const config = opts.config ?? DEFAULT_ROUTING;
-	const served = new Set(servedIds.map(servedKey));
-	const busy = new Set((opts.busy ?? []).map(servedKey));
+	const served = new Set(servedIds.map(catalogKey));
+	const busy = new Set((opts.busy ?? []).map(catalogKey));
 	const target = targetFor(analysis, config);
 	const criteria = criteriaFor(table);
 	const shares = sharesFor(criteria, analysis, config.weights);
@@ -267,9 +267,9 @@ export function scoreModels(analysis: DraftAnalysis, servedIds: string[], opts: 
 		(model.autoPick !== 'own-languages' || ownLanguage(model)) &&
 		(model.autoPick !== 'large-tasks' || analysis.difficulty.value === 'L') &&
 		!!model.gatewayId &&
-		served.has(servedKey(model.gatewayId));
+		served.has(catalogKey(model.gatewayId));
 	const isBenchmarked = (model: CatalogModel) => model.id in table.models;
-	const isBusy = (model: CatalogModel) => !!model.gatewayId && busy.has(servedKey(model.gatewayId));
+	const isBusy = (model: CatalogModel) => !!model.gatewayId && busy.has(catalogKey(model.gatewayId));
 	// A busy model drops out only while something else can answer: when every one is busy, Auto keeps
 	// its normal pick rather than having nothing to choose.
 	const skipBusy = catalog.some((m) => isServed(m) && isBenchmarked(m) && !isBusy(m));
@@ -354,7 +354,7 @@ export function route(analysis: DraftAnalysis, servedIds: string[], opts: RouteO
 	const idealPickable =
 		!!ideal?.gatewayId &&
 		ideal.status === 'live' &&
-		servedIds.some((id) => servedKey(id) === servedKey(ideal.gatewayId!));
+		!!servedIdOf(ideal.gatewayId, servedIds);
 
 	const shown = shownLanguage(analysis, config);
 	const gap = stillLearning(analysis, pick.model.id, opts, scores);
@@ -368,7 +368,7 @@ export function route(analysis: DraftAnalysis, servedIds: string[], opts: RouteO
 			m.status === 'live' &&
 			m.offered !== false &&
 			!!m.gatewayId &&
-			servedIds.some((id) => servedKey(id) === servedKey(m.gatewayId!))
+			!!servedIdOf(m.gatewayId, servedIds)
 	);
 
 	const runnerUp = available[1];

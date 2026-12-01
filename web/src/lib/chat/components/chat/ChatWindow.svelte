@@ -44,7 +44,7 @@ Modified by Current AI from huggingface/chat-ui.
 	} from './composerTools';
 	import { fileTypeLabel } from '$lib/chat/utils/fileTypeLabel';
 	import { AUTO, modelChoice, modelPickRequest } from '$lib/chat/routing/choice';
-	import { catalog, catalogByGatewayId, servedKey } from '$lib/chat/routing/catalog';
+	import { catalog, catalogByGatewayId, servedIdOf } from '$lib/chat/routing/catalog';
 	import { nextTurnModel } from '$lib/chat/routing/state';
 	import { goto } from '$app/navigation';
 	import WelcomeModal from '$lib/chat/components/WelcomeModal.svelte';
@@ -956,7 +956,8 @@ Modified by Current AI from huggingface/chat-ui.
 		if (pending) return pending;
 		if (page.data.autoRoutingEnabled !== true || $modelChoice === AUTO) return currentModel;
 		const gatewayId = catalog.find((entry) => entry.id === $modelChoice)?.gatewayId;
-		const picked = gatewayId ? models.find((model) => servedKey(model.id) === servedKey(gatewayId)) : undefined;
+		const servedId = servedIdOf(gatewayId, models.map((model) => model.id));
+		const picked = servedId ? models.find((model) => model.id === servedId) : undefined;
 		return picked ?? currentModel;
 	});
 	let nextModelLabel = $derived(resolveModelIdentity(nextModel.id).short);
