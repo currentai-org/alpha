@@ -156,6 +156,19 @@ describe("a turn whose reasoning uses up the output cap still ends with an answe
 		expect(closed.final).toEqual({ type: MessageUpdateType.FinalAnswer, text: "<think>Done.</think>", interrupted: false, truncated: true });
 	});
 
+	it("keeps what the answer pass streamed before it failed, as a cut answer", async () => {
+		let call = 0;
+		const { final, streamed } = await run(async () => {
+			if (call++ === 0) return providerStream(SPENT as { deltas: string[]; finish: "length" });
+			return (async function* () {
+				yield { token: { id: 1, text: "Linux 7.3 added ", logprob: 0, special: false }, generated_text: null, details: null };
+				throw new TypeError("terminated");
+			})();
+		});
+		expect(final).toMatchObject({ text: "<think>The question asks what changed. Weighing each source in turn, and then</think>Linux 7.3 added", truncated: true });
+		expect(streamed.endsWith("</think>Linux 7.3 added ")).toBe(true);
+	});
+
 	it("makes no second request when the first one answered, stopped on its own, or handed off to an agent run", async () => {
 		const answered = provider({ deltas: ["<think>Short.</think>", "An answer."], finish: "length" });
 		const a = await run(answered.endpoint);

@@ -249,9 +249,9 @@ async function* generateImpl(
 	 * already done as the model's own turn (endpointOai `answerFromReasoning`), reasoning effort "none",
 	 * no tools, and a full answer budget. The request repeats the first one's history, so a provider's
 	 * prefix cache covers all but the new turns. A `</think>` closes the open block first, so the answer
-	 * streams outside it. Returns the text to append to the first generation. When the request fails or
-	 * writes nothing, that is the `</think>` alone and the turn stays cut, so the length notice is the
-	 * visible answer.
+	 * streams outside it. Returns the text to append to the first generation. When the request fails, the
+	 * answer is what it streamed before it failed, and the turn stays cut, as it does when the pass writes
+	 * nothing: the length notice then follows the answer, or is the visible answer.
 	 */
 	async function* answerAfterSpentReasoning(
 		spent: string
@@ -262,6 +262,7 @@ async function* generateImpl(
 		if (close) yield { type: MessageUpdateType.Stream, token: close };
 		// No answer until one arrives: a pass that writes nothing leaves the turn cut, so it keeps the notice.
 		let text = "";
+		let streamed = "";
 		let truncated = true;
 		try {
 			const answer = await endpoint({
@@ -294,10 +295,13 @@ async function* generateImpl(
 					continue;
 				}
 				// Every special chunk the adapter sends (router metadata, the final chunk) carries no text.
-				if (output.token.text) yield { type: MessageUpdateType.Stream, token: output.token.text };
+				if (!output.token.text) continue;
+				streamed += output.token.text;
+				yield { type: MessageUpdateType.Stream, token: output.token.text };
 			}
-			// Stryker disable next-line BlockStatement: the catch only logs, and the turn then ends as a pass that wrote nothing
 		} catch (error) {
+			// What reached the reader stays the answer, cut.
+			text = streamed.trimEnd();
 			// Stryker disable all: log line only
 			logger.warn({ err: error, model: model.id, ms: Date.now() - started }, "[generation] answer pass after spent reasoning failed");
 			// Stryker restore all
