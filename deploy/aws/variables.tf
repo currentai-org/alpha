@@ -92,3 +92,9 @@ variable "iam_path" {
   type        = string
   default     = "/"
 }
+
+variable "custodial_key_arns" {
+  description = "The custodial KMS keys the app's config names (CUSTODIAL_MASTER_KMS_KEYS), plus any old key a move is still rewrapping from. Off Vercel the app's KMS client uses this host's role, so the role may Encrypt, Decrypt and ReEncrypt with them under the app's encryption context. Each key's own policy must also admit host_role_arn (custodial-kms's app_principal_arns). Empty adds nothing."
+  type        = list(string)
+  default     = []
+}

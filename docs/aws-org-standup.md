@@ -333,8 +333,11 @@ holds the values, runs `env` and `release`. With `KEYS=all` it moves a deploymen
 at a production config from a rehearsal or from CI. The host has no inbound rule, and serving the public needs a TLS
 endpoint the root does not build yet.
 
-- **Grant the custodial keys first.** Off Vercel the app's KMS client uses the host's instance role: add the
-  `host_role_arn` output to each key's grants (step 6) before the host serves, or sealed files stop opening.
+- **Grant the custodial keys first.** Off Vercel the app's KMS client uses the host's instance role, and the key
+  is in the keys account, so both sides need a grant before the host serves, or sealed files stop opening. Re-run
+  step 6's plan and apply for each key with `-var 'app_principal_arns=["<host_role_arn>"]'` (the key policy), and
+  this step's `apply` with `-var 'custodial_key_arns=["<key ARN>"]'` (the host role's own policy). Both add the
+  same four calls under the same encryption-context condition as the Vercel role, and nothing when left empty.
 - **The agent service stays where step 3 put it**, reached through `AGENT_SERVICE_URL`.
 
 **Send back:** the `instance_id` and `host_role_arn` outputs.
@@ -397,7 +400,7 @@ Read from the `.tf` files and `.github/workflows/agent-service-deploy.yml`. `<su
 | 10 | Role | `<name_prefix>-custodial-kms-<stack>` (1 h) | `custodial-kms` | row 2, the deployment's projects and environment | `kms:Encrypt`, `Decrypt`, `ReEncryptFrom`, `ReEncryptTo` on its own key, under the app's encryption context | the web app's KMS client |
 | 11 | Grants (temporary) | `previous_key_arns`, `rewrap_principal_arns`, statements on the old key, the caller's identity policy | `custodial-kms`, and by hand | — | `kms:Decrypt` and `ReEncryptFrom` on the old key, `ReEncryptTo` on the new | the overlap and the rewrap (step 6) |
 | 12 | Permission set | the engineer's operating role | Identity Center, by hand | — | below | deploys, rollbacks, cutovers |
-| 13 | Role and instance profile | `alpha-web-host` | `deploy/aws` | `ec2.amazonaws.com` | the SSM agent; `secretsmanager:GetSecretValue` on its env secret; in its own-RDS and own-S3 modes, the database secret and its files bucket | the web host and its KMS client |
+| 13 | Role and instance profile | `alpha-web-host` | `deploy/aws` | `ec2.amazonaws.com` | the SSM agent; `secretsmanager:GetSecretValue` on its env secret; in its own-RDS and own-S3 modes, the database secret and its files bucket; with `custodial_key_arns`, row 10's KMS calls on those keys, which name it in `app_principal_arns` | the web host and its KMS client |
 
 **Row 12, the engineer's operating role**, in each workload account: `s3:ListBucket` on the state bucket and
 `s3:GetObject` on the agent state (`agent/terraform.tfstate` or `env:/production/agent/terraform.tfstate`), and on

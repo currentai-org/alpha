@@ -37,6 +37,9 @@ gets a new one, such as `prd-<year>-<month>`.
 - The role may `Encrypt`, `Decrypt`, `ReEncryptFrom` and `ReEncryptTo`, only when the call's encryption context is
   exactly `alpha-custodial-owner`, the key the app sets (`custodialCrypto.ts`).
 - `rewrap_principal_arns` may `ReEncryptTo` under the same condition, for a rewrap run from a laptop. Empty it after.
+- `app_principal_arns` get what the role gets, under the same condition: the app run off Vercel, such as
+  `deploy/aws`'s `host_role_arn`. A role in another account also needs its own identity policy on this key
+  (`deploy/aws`'s `custodial_key_arns`).
 
 ## Moving to a new key
 

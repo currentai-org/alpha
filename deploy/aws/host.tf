@@ -63,6 +63,16 @@ resource "aws_iam_role_policy" "host" {
           Condition = { StringEquals = { "kms:ViaService" = ["secretsmanager.${var.region}.amazonaws.com"] } }
         },
       ],
+      # The custodial keys, with the calls and the context condition custodial-kms gives the app's Vercel role.
+      length(var.custodial_key_arns) > 0 ? [{
+        Effect   = "Allow"
+        Action   = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo"]
+        Resource = var.custodial_key_arns
+        Condition = {
+          Null                        = { "kms:EncryptionContext:alpha-custodial-owner" = "false" }
+          "ForAllValues:StringEquals" = { "kms:EncryptionContextKeys" = ["alpha-custodial-owner"] }
+        }
+      }] : [],
       local.rds ? [{
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
