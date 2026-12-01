@@ -18,7 +18,9 @@ set -euo pipefail
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 PART=$(aws sts get-caller-identity --query Arn --output text | cut -d: -f2)
 TRAIL=${TRAIL_NAME:-account-trail}
-TRAIL_BUCKET=${TRAIL_BUCKET:-cloudtrail-$ACCOUNT-$REGION}
+# TRAIL_BUCKET_SUFFIX is for rehearsals: each run's teardown deletes its trail bucket, and S3 can hold a deleted
+# name for hours, so a rehearsal names its bucket per run. A real stand-up leaves it unset.
+TRAIL_BUCKET=${TRAIL_BUCKET:-cloudtrail-$ACCOUNT-$REGION${TRAIL_BUCKET_SUFFIX:+-$TRAIL_BUCKET_SUFFIX}}
 
 if org=$(aws organizations describe-organization --query Organization.Id --output text 2>/dev/null); then
 	echo "account $ACCOUNT is in organization $org"
@@ -39,7 +41,22 @@ else
 	if aws_ s3api head-bucket --bucket "$TRAIL_BUCKET" >/dev/null 2>&1; then
 		echo "ok bucket $TRAIL_BUCKET"
 	else
-		aws_ s3api create-bucket --bucket "$TRAIL_BUCKET" --create-bucket-configuration LocationConstraint="$REGION" >/dev/null
+		# S3 can hold a just-deleted bucket's name for an hour or more, answering BucketAlreadyExists while
+		# head-bucket answers 404 (no owner). Wait that out, up to TRAIL_BUCKET_WAIT_S. A 403 from head-bucket
+		# means another account owns the name, which no wait fixes.
+		waited=0 limit=${TRAIL_BUCKET_WAIT_S:-5400}
+		until err=$(aws_ s3api create-bucket --bucket "$TRAIL_BUCKET" \
+			--create-bucket-configuration LocationConstraint="$REGION" 2>&1 >/dev/null); do
+			case $err in *BucketAlreadyExists*) ;; *) echo "$err" >&2; exit 1 ;; esac
+			if ! head=$(aws_ s3api head-bucket --bucket "$TRAIL_BUCKET" 2>&1) && [[ $head != *404* && $head != *"Not Found"* ]]; then
+				echo "$TRAIL_BUCKET belongs to another account: $head" >&2
+				exit 1
+			fi
+			[ "$waited" -lt "$limit" ] || { echo "$TRAIL_BUCKET still held by S3 after ${waited}s" >&2; exit 1; }
+			echo "S3 still holds the name $TRAIL_BUCKET (deleted recently); retrying in 120s (${waited}s of ${limit}s)"
+			sleep 120
+			waited=$((waited + 120))
+		done
 		echo "created bucket $TRAIL_BUCKET"
 	fi
 	aws_ s3api put-public-access-block --bucket "$TRAIL_BUCKET" --public-access-block-configuration \

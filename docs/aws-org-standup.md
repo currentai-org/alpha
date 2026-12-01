@@ -118,6 +118,10 @@ In each workload account.
    delegated GuardDuty administrator, an existing analyzer). It refuses to run in the management account. Every
    unwrap of a person's file key is a KMS `Decrypt` that the trail records with the person's id, so give the trail an
    explicit retention and list it in the processing record. Budgets are your own practice; nothing here creates one.
+   The trail bucket is named from the account id and Region. In an account whose trail bucket was deleted within the
+   last hour or two, as a torn-down rehearsal leaves it, S3 can still hold the name and `CreateBucket` answers
+   `BucketAlreadyExists`. The script waits that out, retrying every two minutes for up to 90 minutes
+   (`TRAIL_BUCKET_WAIT_S`), and stops at once if another account owns the name.
 
 In the keys and backup accounts, do items 1 and 3, and for the backups run item 2 too.
 
@@ -226,12 +230,14 @@ copy. Only `production` is stood up. There is no step script; plan and apply by 
     export AWS_PROFILE=<admin-profile for the backup account>
     tofu init -backend-config=bucket=<that account's state bucket> -backend-config=region=<region>
     tofu workspace select -or-create production
-    tofu plan -out=<private dir>/backup.tfplan -var stack=production
+    tofu plan -out=<private dir>/backup.tfplan -var stack=production -var object_lock_days=30
     tofu apply <private dir>/backup.tfplan
 
 The job writes with the host's instance role, which may only `PutObject` under `snapshots/`, so there is no access
 key. Every PUT carries `If-None-Match: *` and the bucket refuses one without it, so a leaked credential can add files
-but cannot overwrite a snapshot. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
+but cannot overwrite a snapshot. `object_lock_days=30` turns on S3 Object Lock in governance mode for 30 days, the
+same as the 30-day expiry, so no snapshot can be deleted before it expires except by an admin who passes the
+governance bypass. It can only be set at the first apply. The engineer then runs `TF=tofu storage-backup/deploy/aws/deploy.sh` and verifies one
 run (its README).
 
 ## Step 6. The custodial KMS keys
@@ -376,6 +382,8 @@ the backup host, with `ssm:GetCommandInvocation`; `ssm:StartSession` on the same
 on `ec2:CreateTags`, `ec2:DeleteTags`, `autoscaling:CreateOrUpdateTags` and `autoscaling:DeleteTags`, because the tags
 scope every `SendCommand` grant. No IAM, billing or Organizations rights. `SendCommand` and `StartSession` are root on
 those hosts; grant the role knowingly. Shell access to the E2B hosts stays with the admins.
+`deploy/aws/standup/engineer-policy.sh` prints this policy for one account from the roots' outputs; paste it as the
+permission set's inline policy.
 
 ## Appendix B. Checking it without applying
 
