@@ -50,9 +50,9 @@ the contract suite (below).
 
 ## Production
 
-`production.tfvars` sets `stack = "production"`, an `m8i.4xlarge` with 28672 hugepages (56 running sandboxes) and a
-400 GB disk. Every name gets the suffix `-production`. Each stack has its own workspace: `default` holds develop,
-`production` holds production. An apply whose `stack` does not match the workspace stops at a precondition.
+`production.tfvars` sets `stack = "production"`, an `m8i.xlarge` with 5120 hugepages (10 running sandboxes, as on
+develop) and a 400 GB disk. Set the agent's `E2B_SLOT_CAPACITY` to the same ten. Every name gets the
+suffix `-production`. Each stack has its own workspace: `default` holds develop, `production` holds production. An apply whose `stack` does not match the workspace stops at a precondition.
 
     tofu workspace select -or-create production
     tofu plan -out=<private dir>/e2b.tfplan -var-file=production.tfvars
