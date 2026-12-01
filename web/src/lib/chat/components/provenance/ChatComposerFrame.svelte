@@ -7,7 +7,7 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { dev } from '$app/env';
 	import { Badge, ComposerAccessory, Menu, Sheet, Ticker, buttonRecipe, cn, useCompact } from '@aipotluck/alpha-ds';
-	import { catalog, catalogByGatewayId, orgs, servedKey, type CatalogModel } from '$lib/chat/routing/catalog';
+	import { catalog, catalogByGatewayId, catalogKey, orgs, servedIdOf, type CatalogModel } from '$lib/chat/routing/catalog';
 	import { DIFFICULTY_LABEL } from '$lib/chat/routing/classifier';
 	import { localLanguageName } from '$lib/chat/routing/languages';
 	import { route, shownLanguage, stillLearning } from '$lib/chat/routing/router';
@@ -145,9 +145,8 @@
 		});
 	});
 
-	const servedById = $derived(new Map(servedIds.map((id) => [servedKey(id), id])));
-	const isServed = (gatewayId?: string) => !!gatewayId && servedById.has(servedKey(gatewayId));
-	const servedId = (m: CatalogModel | undefined) => (m?.gatewayId ? servedById.get(servedKey(m.gatewayId)) : undefined);
+	const isServed = (gatewayId?: string) => !!servedIdOf(gatewayId, servedIds);
+	const servedId = (m: CatalogModel | undefined) => servedIdOf(m?.gatewayId, servedIds);
 	// Which served models read images, from the same list the composer offers photos by. A model that
 	// doesn't is marked "Text only", but only where photos can be attached here and some model reads
 	// them, since otherwise every model is text only and the mark says nothing.
@@ -155,16 +154,16 @@
 		new Set(
 			((page.data.models ?? []) as { id: string; multimodal?: boolean }[])
 				.filter((served) => served.multimodal === true)
-				.map((served) => servedKey(served.id))
+				.map((served) => catalogKey(served.id))
 		)
 	);
 	const marksTextOnly = $derived(
 		page.data.attachmentsEnabled === true && page.data.imageInputEnabled === true && imageReaders.size > 0
 	);
 	const readsImages = (model: CatalogModel | undefined) =>
-		!!model?.gatewayId && imageReaders.has(servedKey(model.gatewayId));
+		!!model?.gatewayId && imageReaders.has(catalogKey(model.gatewayId));
 	const textOnlyMark = (model: CatalogModel) =>
-		marksTextOnly && !!model.gatewayId && !imageReaders.has(servedKey(model.gatewayId)) ? ` · ${m.product_textOnly()}` : '';
+		marksTextOnly && !!model.gatewayId && !imageReaders.has(catalogKey(model.gatewayId)) ? ` · ${m.product_textOnly()}` : '';
 
 	// Auto is behind the `auto-routing` flag. Off, there is one model preference, the one Settings →
 	// Models edits, so the picker reads and writes it and nothing here reads the draft.
@@ -205,8 +204,7 @@
 	function servedIdFor(id: string): string | undefined {
 		if (isOwnId(id)) return servedIds.includes(id) ? id : undefined;
 		// The registry's own id (its casing), which is what settings validates against.
-		const gatewayId = catalog.find((m) => m.id === id)?.gatewayId;
-		return gatewayId ? servedById.get(servedKey(gatewayId)) : undefined;
+		return servedIdOf(catalog.find((m) => m.id === id)?.gatewayId, servedIds);
 	}
 	// A pick asked for from elsewhere (a composer notice's "Use Mistral Large 3") goes through choose().
 	$effect(() => {
@@ -296,7 +294,7 @@
 	// nothing changes (the composer offers no photos then).
 	const photoRouting = $derived(autoOn && !manualServed && photoAttached && imageReaders.size > 0);
 	const routedIds = $derived(
-		photoRouting ? servedIds.filter((id) => imageReaders.has(servedKey(id))) : servedIds
+		photoRouting ? servedIds.filter((id) => imageReaders.has(catalogKey(id))) : servedIds
 	);
 	// Models getting no answer through right now, by the server's mark (set by failed
 	// turns and by the warm cron's probe) and by this tab's own failed turns. Auto routes around them; the
@@ -311,7 +309,7 @@
 		if (page.data.autoRoutingEnabled === true && everyMs) return keepServerBusyFresh(everyMs);
 	});
 	const busyRowNote = $derived(m.routing_unavailableRow());
-	const isBusy = (gatewayId?: string) => !!gatewayId && busyIds.some((id) => servedKey(id) === servedKey(gatewayId));
+	const isBusy = (gatewayId?: string) => !!gatewayId && !!servedIdOf(gatewayId, busyIds);
 	const routeFor = (ids: string[]) =>
 		decision
 			? route(decision, ids, {
@@ -461,10 +459,10 @@
 
 	// A model that isn't offered is listed only where this deployment defaults to it (a CI
 	// ticket-branch preview, whose allowlist puts it first) or in a conversation it is already serving.
-	const deploymentDefault = $derived(servedIds[0] ? servedKey(servedIds[0]) : undefined);
+	const deploymentDefault = $derived(servedIds[0] ? catalogKey(servedIds[0]) : undefined);
 	const listed = (m: (typeof catalog)[number]) =>
 		m.offered !== false ||
-		(!!m.gatewayId && servedKey(m.gatewayId) === deploymentDefault) ||
+		(!!m.gatewayId && catalogKey(m.gatewayId) === deploymentDefault) ||
 		(started && m.id === current?.id);
 	const available = $derived(catalog.filter((m) => m.status === 'live' && isServed(m.gatewayId) && listed(m)));
 	// Models Alpha can't serve yet are a roadmap for the team, not a choice: dev builds only.
@@ -521,7 +519,7 @@
 	// languages Alpha says it supports), and (while Auto is choosing) its read of the draft. It reads the
 	// busy marks as a sorted key, so the server's minute-by-minute re-read recomputes it only when the
 	// set of busy models changes, and never on typing.
-	const busyKey = $derived([...new Set(busyIds.map(servedKey))].sort().join(','));
+	const busyKey = $derived([...new Set(busyIds.map(catalogKey))].sort().join(','));
 	const coverage = $derived(
 		languageCoverage(
 			servedIds,

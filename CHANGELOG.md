@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.3.0-preview.21](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.20...v0.3.0-preview.21) (2026-12-01)
+
+No database migration. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. A host that sets `PUBLIC_SEARCH_TRIGGER=heuristic` now gets the model classifier instead; nothing else changes.
+
+### Bug Fixes
+
+* **chat:** with no search strategy set, as on every self-host, a model without tool calling now has a short classifier call decide whether its turn searches, in any language, instead of an English word list that kept some current-events questions from searching at all. That is one more request to your provider on those turns with search on Auto; a model that calls tools still decides with its own `web_search` call ([#239](https://github.com/currentai-org/alpha/pull/239))
+* **deploy:** the bundled SearXNG turns on Brave, Bing and Yahoo, since its default engines answer a cloud host's address with a CAPTCHA or "too many requests" and left every search empty ([#237](https://github.com/currentai-org/alpha/pull/237))
+
+### Chores
+
+* **e2b-host:** production's sandbox host is sized like develop's ([#235](https://github.com/currentai-org/alpha/pull/235))
+
+## [0.3.0-preview.20](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.19...v0.3.0-preview.20) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+### Bug Fixes
+
+* **chat:** Auto now sees a model your router serves under its own name for the same weights (the aliases in `config/served-as.json`), so a host serving Mistral Medium 3.5 as `mistralai/mistral-medium-3-5` gets Medium for everyday questions instead of a much weaker model; the picker, busy marks and X-ray match the same way, and the provider is sent the name your host serves ([#232](https://github.com/currentai-org/alpha/pull/232))
+* **e2b-template:** the template build waits for the host's E2B API to answer its health check before building, so a fresh host no longer fails the build while the API is still starting ([#233](https://github.com/currentai-org/alpha/pull/233))
+
+### Continuous Integration
+
+* each version tag's image run now performs `update.sh`'s own cosign check on the new release, so a tag whose signature a self-host could not verify fails in CI instead of leaving hosts on the previous release ([#229](https://github.com/currentai-org/alpha/pull/229))
+
+## [0.3.0-preview.19](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.18...v0.3.0-preview.19) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+### Bug Fixes
+
+* **chat:** a reasoning model that spends its whole output cap reasoning now gets one more pass for the answer, so a searched question no longer ends in "No answer was produced"; SEA-LION v4 (Qwen) 32B gets 4,096 reasoning tokens ([#227](https://github.com/currentai-org/alpha/pull/227))
+* **deploy:** `smoke.sh` prints the answer a reader sees with the reasoning set apart, and fails an answer that is only reasoning or only tool narration ([#225](https://github.com/currentai-org/alpha/pull/225), [#226](https://github.com/currentai-org/alpha/pull/226))
+* **e2b-host:** host configuration re-applies every 30 minutes, and a re-run rebuilds the firewall chains in one transaction with no gap ([#228](https://github.com/currentai-org/alpha/pull/228))
+* **aws-standup:** the trail bucket gets a random suffix, so a second stand-up in the same account no longer waits on a deleted bucket's name ([#222](https://github.com/currentai-org/alpha/pull/222))
+
+### Continuous Integration
+
+* a nightly check runs `deploy/smoke.sh` against every self-host listed in `deploy/features.json` and fails a host that is more than two hours behind the newest published release ([#223](https://github.com/currentai-org/alpha/pull/223), [#224](https://github.com/currentai-org/alpha/pull/224))
+
+## [0.3.0-preview.18](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.17...v0.3.0-preview.18) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+This release's downloads can be checked: the GitHub release carries the source tarball and its SBOM, with checksums signed by the release workflow. `deploy/README.md` gives the commands.
+
+### Bug Fixes
+
+* **deps:** `cross-spawn` 7.1.2 (critical advisory GHSA-ghv9-86vm-4v8m) and `glob` 14.0.7 (GHSA-qxr8-q827-836c); the repository has no open dependency advisories ([#217](https://github.com/currentai-org/alpha/pull/217))
+* **aws-standup:** the stand-up rehearsal waits out a real image bake and a dead login, never pages the AWS CLI at an operator's terminal, and closes the gaps a cold read of the packet found ([#200](https://github.com/currentai-org/alpha/pull/200), [#204](https://github.com/currentai-org/alpha/pull/204), [#207](https://github.com/currentai-org/alpha/pull/207))
+
+### Features
+
+* **aws-standup:** the rehearsal runs the packet's own commands and names step 6's key in step 7's config ([#202](https://github.com/currentai-org/alpha/pull/202), [#205](https://github.com/currentai-org/alpha/pull/205))
+
+### Continuous Integration
+
+* each GitHub release carries the source tarball, an SPDX SBOM, `SHA256SUMS` and a keyless cosign signature, which the release run verifies before publishing ([#215](https://github.com/currentai-org/alpha/pull/215))
+* OpenSSF Scorecard grades the repository weekly and on every push to main, with a README badge ([#208](https://github.com/currentai-org/alpha/pull/208))
+* the live suite runs against production and develop every four hours; the specs that sign nobody in no longer need a database ([#212](https://github.com/currentai-org/alpha/pull/212))
+
+### Documentation
+
+* `SECURITY.md` links the private report form and says when advisories go public ([#214](https://github.com/currentai-org/alpha/pull/214))
+* the README's preset table is generated from `deploy/features.json` and checked in CI ([#206](https://github.com/currentai-org/alpha/pull/206))
+* the operations parity table cites a green run for every split row ([#203](https://github.com/currentai-org/alpha/pull/203), [#216](https://github.com/currentai-org/alpha/pull/216))
+
 ## [0.3.0-preview.17](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.16...v0.3.0-preview.17) (2026-11-30)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile; this is the first release whose pull request had to prove that before it merged.

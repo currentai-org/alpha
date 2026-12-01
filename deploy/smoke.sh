@@ -68,8 +68,15 @@ if [ "${SMOKE_DELETE:-}" = 1 ]; then
 fi
 
 # 4. A turn, streamed as newline-delimited JSON, each line stamped with when it arrived. turn PROMPT PARENT
-#    ASSISTANT_ID writes $out and sets answer, err, first_s (first stream token) and total_s, both from the request.
-#    The answer is the finalAnswer frame's text, or the stream tokens joined when no finalAnswer arrives.
+#    ASSISTANT_ID writes $out and sets answer, reasoning_chars, err, first_s (first stream token) and total_s, both
+#    from the request. The reply is the finalAnswer frame's text, or the stream tokens joined when no finalAnswer
+#    arrives. A thinking model's reply opens with its reasoning in <think>…</think>, which the chat page shows in
+#    a collapsed panel and never as the answer, so answer is the reply with those blocks (and an unclosed one at
+#    the end) removed, as the page shows it, and reasoning_chars counts what they held. A turn that called tools
+#    streams its text in rounds, and a tool call is marked by a searchProgress, mcpCall or calculation frame
+#    (textGeneration/generate.ts emits them); tool_frames counts them and after_tools is the reply's text
+#    after the last one, without reasoning: the final answer, where the text before is the model narrating
+#    between calls.
 turn() {
 	local data t0 code=0
 	data=$(jq -cn --arg p "$1" --arg id "$2" --arg a "$3" --arg ws "${SMOKE_WEB_SEARCH:-}" \
@@ -79,9 +86,18 @@ turn() {
 		-F "data=$data" "$BASE$CHAT/conversation/$cid" |
 		while IFS= read -r line; do printf '%s\t%s\n' "$EPOCHREALTIME" "$line"; done > "$out.stamped" || code=$?
 	cut -f2- "$out.stamped" > "$out"
-	answer=$(jq -rRs '[split("\n")[] | fromjson? ] as $ev
+	local reply
+	reply=$(jq -rRs '[split("\n")[] | fromjson? ] as $ev
 		| ($ev | map(select(.type=="finalAnswer") | .text) | last)
 		// ($ev | map(select(.type=="stream") | .token) | join(""))' < "$out")
+	answer=$(jq -rn --arg r "$reply" '$r | gsub("<think>[\\s\\S]*?</think>"; "") | sub("<think>[\\s\\S]*"; "") | sub("^\\s+"; "")')
+	reasoning_chars=$(jq -rn --arg r "$reply" '[$r | scan("<think>([\\s\\S]*?)(?:</think>|\\z)") | .[0] | length] | add // 0')
+	tool_frames=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="searchProgress" or .type=="mcpCall" or .type=="calculation")] | length' < "$out")
+	stream_frames=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="stream")] | length' < "$out")
+	after_tools=$(jq -rRs '[split("\n")[] | fromjson?] as $ev
+		| ([$ev | to_entries[] | select(.value.type == "searchProgress" or .value.type == "mcpCall" or .value.type == "calculation") | .key] | last // -1) as $i
+		| $ev[$i + 1:] | map(select(.type == "stream") | .token) | join("")
+		| gsub("<think>[\\s\\S]*?</think>"; "") | sub("^[\\s\\S]*?</think>"; "") | sub("<think>[\\s\\S]*"; "")' < "$out")
 	err=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="status" and .status=="error") | .message] | first // empty' < "$out")
 	# A safety decline streams a `safety` (input screen) or `outputSafety` (answer screen) update, then its
 	# decline copy as the final answer. That copy is not empty, so it is checked on its own.
@@ -98,11 +114,25 @@ first_answer_id=$(newid)
 turn "$PROMPT" "$(newid)" "$first_answer_id" || fail "turn request failed (curl exit $?)"
 [ -z "$err" ] || fail "the turn ended on an error: $err"
 [ -z "$declined" ] || declined "the safety screen declined the turn ($declined), so no model answered it"
-[ -n "$(tr -d '[:space:]' <<<"$answer")" ] || { head -c 2000 "$out" >&2; fail "empty answer"; }
+if [ -z "$(tr -d '[:space:]' <<<"$answer")" ]; then
+	head -c 2000 "$out" >&2
+	[ "$reasoning_chars" -eq 0 ] || fail "empty answer: the reply was $reasoning_chars chars of reasoning and no answer after it"
+	fail "empty answer"
+fi
+# A turn that called tools and wrote nothing after the last call shows the reader only what the model said
+# between calls ("the first search came back empty, so let me try again"), however many sources it cited.
+if [ "$tool_frames" -gt 0 ] && [ "$stream_frames" -gt 0 ] && [ -z "$(tr -d '[:space:]' <<<"$after_tools")" ]; then
+	fail "answer is only tool narration: no text after the last of $tool_frames tool frames: $answer"
+fi
+# The page splits out only text that opens with <think>, so a stray tag left in the answer is shown to the reader.
+if grep -qiE '</?think>' <<<"$answer"; then
+	fail "reasoning tags reached the answer a reader sees: $answer"
+fi
 if [ -n "${SMOKE_EXPECT:-}" ] && ! grep -qF -- "$SMOKE_EXPECT" <<<"$answer"; then
 	fail "the answer does not contain the expected text: $answer"
 fi
 echo "ok   answer: $answer"
+[ "$reasoning_chars" -eq 0 ] || echo "ok   reasoning: $reasoning_chars chars, not shown"
 # With web search asked for, the answer must carry at least one source: search cites a page only once a
 # reranker has scored it as relevant, so no source means no reranker, no search backend, or nothing relevant.
 if [ -n "${SMOKE_WEB_SEARCH:-}" ]; then

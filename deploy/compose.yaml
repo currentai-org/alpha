@@ -389,7 +389,7 @@ services:
 
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.17} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.21} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
@@ -534,7 +534,7 @@ services:
   # the daily cleanup of expired guest data at 03:00 UTC and the health probes every minute
   # (../selfhost/README.md, "Expired guest data"). It serves nothing and publishes no port.
   worker:
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.17} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.21} # x-release-please-version
     pull_policy: always
     command: ["build/cli/worker.mjs"]
     # After web is healthy, so web's start has applied the database migrations first.
@@ -556,6 +556,9 @@ services:
 
 configs:
   # SearXNG's defaults, plus the json format the app reads, with the bot limiter and image proxy off.
+  # Its default web engines are DuckDuckGo and Google CSE only, and both answer a cloud host's address
+  # with a CAPTCHA or "too many requests", which empties every search. Brave, Bing and Yahoo, off by
+  # default, answer such a host, so they are on: one blocked engine then leaves results from the rest.
   searxng_settings:
     content: |
       use_default_settings: true
@@ -568,6 +571,13 @@ configs:
       search:
         safe_search: 1
         formats: [html, json]
+      engines:
+        - name: brave
+          disabled: false
+        - name: bing
+          disabled: false
+        - name: yahoo
+          disabled: false
 
 volumes:
   db:

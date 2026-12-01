@@ -77,7 +77,7 @@ Each has a default; the packet assumes it unless you say otherwise.
   files are OpenTofu's. Also AWS CLI v2 with the Session Manager plugin, `python3`, `git`, `gh` (step 1), `jq` and
   `curl` (step 7), and a clone of this repository at `main`'s tip. The deploys also need `doppler`.
 - **Quotas.** File these first; `tofu plan` does not check them. The non-production account launches about 10
-  On-Demand Standard vCPU (`m8i.xlarge`, `c7i.xlarge`, `c7i.large`), the production account about 22 (`m8i.4xlarge`,
+  On-Demand Standard vCPU (`m8i.xlarge`, `c7i.xlarge`, `c7i.large`), the production account about 10 (`m8i.xlarge`,
   `c7i.xlarge`, `c7i.large`), the backup host 2 (`t4g.micro`) and step 7's host 2 (`t4g.small`). Each E2B stack takes
   one Elastic IP. A new account's defaults (quota `L-1216C47A` for vCPU, `L-0263D0A3` for Elastic IPs) can be lower.
 - **Workspaces.** Each root keeps one workspace per stack. In the E2B, CI-role and agent roots (steps 1 to 3)
@@ -155,10 +155,11 @@ In each workload account.
    the management account's owner to enable it for members, and re-run the script. Every
    unwrap of a person's file key is a KMS `Decrypt` that the trail records with the person's id, so give the trail an
    explicit retention and list it in the processing record. Budgets are your own practice; nothing here creates one.
-   The trail bucket is named from the account id and Region. In an account whose trail bucket was deleted within the
-   last hour or two, as a torn-down rehearsal leaves it, S3 can still hold the name and `CreateBucket` answers
-   `BucketAlreadyExists`. The script waits that out, retrying every two minutes for up to 90 minutes
-   (`TRAIL_BUCKET_WAIT_S`), and stops at once if another account owns the name.
+   The trail bucket is named `cloudtrail-<account id>-<Region>-<random>`: S3 can keep a deleted bucket's name
+   unavailable for over a day (one deleted 25.6 hours earlier still answered `BucketAlreadyExists`), so a fixed
+   name would fail the next stand-up in an account that ever deleted its trail bucket. A re-run finds the bucket
+   again from the trail, or from the one bucket with that prefix; with more than one and no trail, it stops and
+   names them. `TRAIL_BUCKET` names the bucket explicitly.
 
 In the keys and backup accounts, do items 1, 2 and 3: each holds its own state (steps 5 and 6), so each needs its
 own state bucket. `ADMIN_ROLE_PATTERNS` there names your admin role in that account.
@@ -241,13 +242,17 @@ After the apply, in order:
 
 1. **Check the host.** The script waits for the `<stack name>-host-config` association and prints its status; it
    must be **Success**. That association applies the sandbox firewall, a persistent capped journal, and
-   `OOMScoreAdjust` for journald and the SSM agent. On the host (the printed session command),
-   `sudo iptables -S POTLUCK_IMDS` must list the rules.
+   `OOMScoreAdjust` for journald and the SSM agent, and runs again every 30 minutes. A new host's first run can come
+   back Failed without starting (Undeliverable); the script then waits for the next scheduled run, up to 40 minutes.
+   On the host (the printed session command), `sudo iptables -S POTLUCK_IMDS` must list the rules.
 2. **Build the sandbox template:**
 
    ```sh step2-template
    agent-service/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
    ```
+
+   A new host can still be starting E2B when item 1 finishes, so the script first waits, up to 30 minutes, for
+   E2B's API on the host to report healthy.
 
 3. **Run the contract suite:**
 

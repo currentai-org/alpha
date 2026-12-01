@@ -1,0 +1,51 @@
+# OpenSSF Scorecard grades the repository's supply-chain practice: pinned dependencies, least-privilege
+# workflow tokens, branch protection, signed releases and more. The results go to code scanning, where each
+# finding shows as an alert, and to the public Scorecard API, which serves the README badge.
+#
+# publish_results needs the workflow to stay close to the action's own example: a single job, no top-level
+# write permissions, no workflow-level env or defaults.
+name: OpenSSF Scorecard
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, Monday 06:17 UTC. Scorecard also re-reads the branch protection that a push cannot change.
+    - cron: '17 6 * * 1'
+  # Branch protection checks need a run on the default branch; this lets a maintainer start one by hand.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  analysis:
+    name: scorecard analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Upload the results to code scanning.
+      security-events: write
+      # Sign the published results, so the Scorecard API can check where they came from.
+      id-token: write
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-results
+          path: results.sarif
+          retention-days: 5
+
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif

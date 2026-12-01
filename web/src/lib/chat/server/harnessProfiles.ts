@@ -17,7 +17,7 @@ import { isLocalModelId } from "../identity";
 import { config } from "./config";
 import { logger } from "./logger";
 import { splitWireId } from "./modelProfiles";
-import { servedKey } from "../routing/catalog";
+import { catalogKey } from "../routing/catalog";
 import type { DigestRule } from "./textGeneration/answerClauses";
 
 /**
@@ -287,7 +287,11 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	"swiss-ai/apertus-v1.5-70b-thinking": APERTUS,
 	"swiss-ai/apertus-v1.5-8b": APERTUS,
 	"swiss-ai/apertus-8b-instruct": APERTUS,
-	"aisingapore/qwen-sea-lion-v4-32b-it": SCAFFOLDED,
+	// reasoningTokens: it reasons in `<think>` before every answer, inside the grounded cap of 1,024. On a
+	// searched "what changed in the latest kernel" turn on the self-host demo, 2 of 3 ended on `length`
+	// inside the reasoning (about 4,800 characters) with no answer. 4,096 brings its cap to 8,192 and
+	// leaves the history about 24,000 tokens of the 32,000 floor.
+	"aisingapore/qwen-sea-lion-v4-32b-it": { ...SCAFFOLDED, reasoningTokens: 4_096 },
 	// Healthy first token p90 is 21.4s across deployments.
 	"aisingapore/gemma-sea-lion-v4-27b-it": { ...SCAFFOLDED, autoRepickGiveUpMs: 25_000 },
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
@@ -390,9 +394,9 @@ function harnessProfileFor(modelId: string | undefined, { requested = true } = {
 	if (!modelId) return PLAIN;
 	const key = harnessProfileKey(modelId);
 	// A gateway that prefixes the publisher (`mistralai/mistral-large-2610`) serves the same entry as
-	// the bare id, and Auto already matches the two with servedKey; a row keyed with its prefix
-	// (`swiss-ai/…`) still matches first.
-	const row = rowFor(key) ?? rowFor(servedKey(key));
+	// the bare id, and a host's own name for the same weights (config/served-as.json) the row of our id,
+	// as Auto matches them with catalogKey; a row keyed with its prefix (`swiss-ai/…`) still matches first.
+	const row = rowFor(key) ?? rowFor(catalogKey(key));
 	if (row) return row;
 	if (requested && !reportedUnlisted.has(key)) {
 		reportedUnlisted.add(key);

@@ -22,11 +22,7 @@ import { contextualizeQuery, type RewriteTurn } from "./queryRewrite";
 import { classifySearchNeed, decideSearchViaTool } from "./searchDecision";
 import type { AttachmentKind, DeciderImage } from "./classifierPrompt";
 import { decideSearchViaIntent } from "./searchIntent";
-import {
-	resolveTriggerStrategy,
-	shouldRunSearch,
-	usesModelClassifier,
-} from "$lib/chat/search/triggerStrategy";
+import { resolveTriggerStrategy, shouldRunSearch } from "$lib/chat/search/triggerStrategy";
 import { isRecencyQueryDenoised, isExplicitLookupRequest } from "$lib/chat/search/recency";
 import type { SearchIntent } from "$lib/chat/search/queryIntent";
 import type { ServingLaneModel } from "$lib/chat/server/endpoints/openai/providerPin";
@@ -133,7 +129,7 @@ export async function decideWebSearch(
 			logger.warn(e, "[search] vision decision threw");
 			fallback = "threw";
 		}
-	} else if (usesModelClassifier(strategy) || opts.classifierMalformed) {
+	} else {
 		try {
 			if (strategy === "tool" && !opts.classifierMalformed) {
 				decider = "tool";

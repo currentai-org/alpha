@@ -33,15 +33,27 @@ STARTED=$(date -u +%s)
 plan_apply step2 "${VARS[@]}" "$@"
 
 # The host check (packet step 2, item 1): the association's newest run must reach Success. Only a run that started
-# after this script did counts; an earlier Failed or Success says nothing about this apply.
+# after this script did counts; an earlier Failed or Success says nothing about this apply. State Manager runs the
+# association again every 30 minutes, so a first run that failed (a new host's can come back Undeliverable) gets one
+# more chance; a second failed run is the verdict.
 AID=$(aws_ ssm list-associations --association-filter-list key=Name,value="$NAME-host-config" \
 	--query 'Associations[0].AssociationId' --output text)
-st=none
-for _ in $(seq 1 40); do
+st=none failed=""
+for _ in $(seq 1 80); do
 	read -r when st < <(aws_ ssm describe-association-executions --association-id "$AID" \
 		--query 'AssociationExecutions[0].[CreatedTime,Status]' --output text 2>/dev/null || echo "0 none")
 	if [ "$(epoch_of "$when")" -ge "$STARTED" ]; then
-		case "$st" in Success | Failed) break ;; esac
+		case "$st" in
+		Success) break ;;
+		Failed)
+			case " $failed " in *" $when "*) ;; *)
+				[ -z "$failed" ] || break
+				failed=$when
+				echo "association: the run at $when Failed; waiting for State Manager's next run (within 30 minutes)"
+				;;
+			esac
+			;;
+		esac
 	elif [ "$CHANGED" = 0 ]; then
 		break # nothing changed, so the newest run is still this host's verdict
 	fi

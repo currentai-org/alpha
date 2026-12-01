@@ -3,11 +3,13 @@
 Alpha's code lives here, but some of the checks that watch the hosted site, alpha.aipotluck.org, still run as
 workflows in the private repository Alpha moved out of. That repository will delete its copy of the chat code,
 and a workflow still there then stops running, or keeps testing a frozen copy. This page lists every workflow
-there, with what happens to it.
+there, with what happens to it, and the watchers that only ever ran here.
 
 - **port**: it watches or tests Alpha, and nothing here does the same yet.
 - **split**: some of its jobs port and the rest stay.
 - **in-alpha**: a workflow here already does it; the twin column names it.
+- **alpha-only**: a watcher that runs here and never had a workflow in the private repository; the workflow
+  column names its file here.
 - **stays**: it watches Alpha but needs a production or preview credential. Those never go into this public
   repository's environments, so it keeps running in the private repository.
 - **retired**: it stops, here and there; the why column says what covers its job now.
@@ -17,7 +19,7 @@ there, with what happens to it.
 Ports go in this order: production watchers, then end-to-end suites, then config and flag checks, data jobs and
 evals. Each group is its own batch of work. The verdicts come from reading each workflow and the scripts it runs.
 
-Counts: in-alpha 26, port 0, retired 3, split 7, stays 21, keep 43.
+Counts: in-alpha 26, alpha-only 1, port 0, retired 3, split 7, stays 21, keep 43.
 
 | Workflow                        | Verdict  | Group   | Twin here                                                 | What it hits                                                  | Why                                                                                                                                                     |
 | ------------------------------- | -------- | ------- | --------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,6 +48,7 @@ Counts: in-alpha 26, port 0, retired 3, split 7, stays 21, keep 43.
 | `thunderbolt-import`            | in-alpha | e2e     | thunderbolt-import.yml                                    | none                                                          | Alpha export through Thunderbolt's own importer, weekly at its main; alpha has export spec only.                                                        |
 | `web-image`                     | in-alpha |         | image.yml:smoke                                           | none                                                          | Builds image and runs guest turn; the published image is built from alpha anyway.                                                                       |
 | `web-load-run`                  | in-alpha |         | load.yml:load                                             | none                                                          | k6 against PR preview; alpha loads the compose stack instead, not a Vercel preview.                                                                     |
+| `selfhost-dogfood`              | alpha-only | watcher | selfhost-dogfood.yml                                    | every `runs_at` host in deploy/features.json                  | Nightly: each self-host host serves the newest release (fails after a 2 h lag) and answers a guest turn that cites a web source, via deploy/smoke.sh. |
 | `agent-service-alert`           | stays    | watcher |  | agent-service healthz+Axiom                                   | Its Axiom leg reads a production log query token, which stays out of a public repository. Production health is covered by synthetic-turn.yml. |
 | `journey-gallery-nightly`       | retired  | e2e     |                                                           | develop deployment                                            | It only dispatched journey-gallery.yml, whose chat jobs drive develop.aipotluck.org, which serves no chat now (its /chat/api/version is a 404). Here the scenario suite runs on every pull request against the mock model (e2e.yml), and live-model journeys run daily on production (chat-trajectory-probe, alpha-demo-probe). |
 | `personal-instructions-probe`   | in-alpha | eval    | personal-instructions-probe.yml                           | alpha-develop.aipotluck.org                                   | Weekly personal-instructions Inspect task over every picker model, as a guest. Ported with its Inspect provider (web/evals/inspect_tasks/chat_api.py). |
@@ -57,7 +60,7 @@ Counts: in-alpha 26, port 0, retired 3, split 7, stays 21, keep 43.
 | `persona-dogfood`               | split    | e2e     | persona-local.yml ([run](https://github.com/currentai-org/alpha/actions/runs/46404259746)) | develop deployment | Interface personas (P1, P3, P5, P6, P7) run on a local copy with a mock model. P2 and P4 judge answers, and ticket filing stays, until alpha runs personas on a deployed chat. |
 | `python-pr`                     | split    | other   | ci.yml:evals tests ([run](https://github.com/currentai-org/alpha/actions/runs/46551248165)) | none | The Inspect provider's tests under web/evals run here; ruff and pyright on notebooks and scripts stay. |
 | `scenario-suite-check`          | split    | e2e     | scenario-suite-local.yml ([run](https://github.com/currentai-org/alpha/actions/runs/46393438565)) | Vercel PR previews | Whole suite on a local copy of chat, nightly, measure-only: its jobs pass while most tests in its shards still fail, so it is not coverage until it passes and blocks. Merge-queue wake and quarantine stay. |
-| `scenario-suite-live`           | split    | watcher | live-suite.yml ([count check](https://github.com/currentai-org/alpha/actions/runs/46553388829)) | production, develop and www deployments | The guest @live tests on alpha's production and develop port. The test that signs in reads the emailed code from the target's database, so it stays, with the production-www leg (@www specs). |
+| `scenario-suite-live`           | split    | watcher | live-suite.yml ([run](https://github.com/currentai-org/alpha/actions/runs/46616669815)) | production, develop and www deployments | The guest @live tests on alpha's production and develop port. The test that signs in reads the emailed code from the target's database, so it stays, with the production-www leg (@www specs). |
 | `axiom-alert`                   | stays    | watcher |                                                           | Axiom aipotluck-eu                                            | Needs the Axiom query token.                                                                                                                            |
 | `catalog-entities-sync`         | stays    | data    |                                                           | gap-map DB                                                    | Reads the gap-map production database.                                                                                                                  |
 | `develop-cleanup`               | stays    | data    |                                                           | develop host /chat/api/cleanup                                | Reads preview Doppler.                                                                                                                                  |

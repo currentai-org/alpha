@@ -745,3 +745,49 @@ describe('servedKey', () => {
 		expect(scores.find((s) => s.model.id === 'mistral-medium')?.available).toBe(true);
 	});
 });
+
+// A self-hosted stack's router may serve a catalog model under its own name for the same weights
+// (config/served-as.json). This is the served list of a self-host demo that serves Medium 3.5 as
+// `mistralai/mistral-medium-3-5`.
+const ALIAS_HOST = [
+	'mistralai/mistral-large-4',
+	'BSC-LT/ALIA-40b-instruct',
+	'Qwen/Qwen3.5-122B-A10B',
+	'aisingapore/Gemma-SEA-LION-v4-27B-IT',
+	'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B',
+	'aisingapore/Qwen-SEA-LION-v4-32B-IT',
+	'aisingapore/Qwen-SEA-LION-v4.5-27B-IT',
+	'mistralai/ministral-14b-2512',
+	'mistralai/mistral-large-2512',
+	'mistralai/mistral-large-2610',
+	'mistralai/mistral-medium-3-5',
+	'mistralai/mistral-small-2603',
+	'speakleash/Bielik-11B-v3.0-Instruct',
+	'swiss-ai/apertus-v1.5-70b',
+	'swiss-ai/apertus-v1.5-8b'
+];
+const PLAIN_ID_HOST = ALIAS_HOST.map((id) => (id === 'mistralai/mistral-medium-3-5' ? 'mistral-medium-2604' : id));
+
+describe('a model served under a provider alias', async () => {
+	const { resolveModel } = await import('./choice');
+
+	it("is Auto's pick for a medium English draft over SEA-LION v4 32B when the host serves Medium under an alias", () => {
+		const scores = scoreModels(analysis('eng', 'M'), ALIAS_HOST);
+		expect(scores.find((s) => s.model.id === 'mistral-medium')?.available).toBe(true);
+		expect(route(analysis('eng', 'M'), ALIAS_HOST)?.model.id).toBe('mistral-medium');
+	});
+
+	it('still goes to Medium when the host serves it under its plain catalog id', () => {
+		expect(route(analysis('eng', 'M'), PLAIN_ID_HOST)?.model.id).toBe('mistral-medium');
+		expect(resolveModel(AUTO, 'hello', PLAIN_ID_HOST, { analysis: analysis('eng', 'M') }).modelId).toBe(
+			'mistral-medium-2604'
+		);
+	});
+
+	it('sends the provider the alias the host serves, for Auto and for a hand pick', () => {
+		expect(resolveModel(AUTO, 'hello', ALIAS_HOST, { analysis: analysis('eng', 'M') }).modelId).toBe(
+			'mistralai/mistral-medium-3-5'
+		);
+		expect(resolveModel('mistral-medium', 'hello', ALIAS_HOST)).toEqual({ modelId: 'mistralai/mistral-medium-3-5' });
+	});
+});

@@ -1,81 +1,142 @@
 name: Self-host hosts answer
 
 # Each standing self-host host (deploy/aws/selfhost-instance/, one per preset at <preset>.selfhost.aipotluck.org)
-# runs the stranger's journey once a night as a signed-out guest: deploy/smoke.sh's health check, model list and
-# one web-searched turn that must cite a source, with the conversation deleted afterwards. The job also reads the
-# host's /chat/api/version and warns when it serves an older preview than the newest published one: hosts are
-# rebuilt by `selfhost.sh up`, not upgraded in place, so a lag is a reminder, not a failure.
+# is checked once a night the way a first-time self-hoster checks an install:
 #
-# Add a preset to the matrix when its host stands, and remove it when `selfhost.sh down` takes it away.
-# The watchers environment admits main alone and holds SLACK_ALERT_WEBHOOK; without it the alert step posts nothing.
+# 1. Its /chat/api/version must be the newest version tag with a published GitHub release, pre-releases
+#    included. A host updates itself on an hourly timer (deploy/update.sh), so a release under two hours old
+#    that the host does not serve yet is a notice; an older one is a failure.
+# 2. deploy/smoke.sh, as the README's install check runs it: the health check, the model list and one guest
+#    turn that searches the web and must cite a source. The conversation is deleted afterwards.
+#
+# The hosts come from deploy/features.json: every preset with a `runs_at` is checked, so a preset whose host
+# stands joins here with no edit to this file. A pull request that edits either file gets no environment and
+# only lists the hosts it would check.
+#
+# The watchers environment admits main alone and holds SLACK_ALERT_WEBHOOK; without it the alert step posts
+# nothing.
 
 on:
   schedule:
     - cron: "40 4 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/selfhost-dogfood.yml"
+      - "deploy/features.json"
 
-permissions:
-  contents: read
-  actions: read # alert-on-change.sh reads earlier runs of this workflow
+permissions: {}
 
 concurrency:
-  group: selfhost-dogfood
+  group: selfhost-dogfood-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  journey:
-    name: ${{ matrix.preset }} answers a cited turn
-    environment: watchers
+  hosts:
+    name: List the self-host hosts
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        preset: [box-provider]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # "Newest" is the newest version tag whose image is published, not the newest GitHub release: a preview
-      # can be tagged and pushed before its release notes are. `-` becomes `~` so 0.3.0 sorts after its previews.
-      - name: Read the version it serves
+      - name: Read every preset's runs_at
+        id: list
         shell: bash
-        env:
-          HOST: ${{ matrix.preset }}.selfhost.aipotluck.org
         run: |
-          served=$(curl -fsS --max-time 15 "https://$HOST/chat/api/version" | jq -r .version) || served=""
-          image=${GITHUB_REPOSITORY,,}
-          token=$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:$image:pull" | jq -r .token)
-          newest=""
-          for v in $(git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY.git" 'v[0-9]*' \
-            | sed 's#.*refs/tags/v##' | tr - '~' | sort -rV | tr '~' - | sed -n 1,10p); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
-              -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$image/manifests/$v")
-            [ "$code" = 200 ] && { newest=$v; break; }
-            sleep 1
-          done
-          echo "https://$HOST serves ${served:-nothing}; the newest published image is ${newest:-unknown}"
-          if [ -n "$served" ] && [ -n "$newest" ] && [ "$served" != "$newest" ]; then
-            echo "::warning::$HOST serves $served, not the newest published $newest; rebuild it with selfhost.sh up"
-          fi
-      - name: Run the guest journey
-        id: smoke
-        shell: bash
-        env:
-          SMOKE_BASE: https://${{ matrix.preset }}.selfhost.aipotluck.org
-          SMOKE_WEB_SEARCH: always
-          SMOKE_DELETE: "1"
-          SMOKE_READY_TRIES: "6"
-        run: deploy/smoke.sh 2>&1 | tee smoke-output.txt
-      - name: Post on a change
-        if: always() && !cancelled()
+          matrix=$(jq -c '[.presets[] | select((.runs_at // "") != "") | {preset: .id, host: .runs_at}]' deploy/features.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          n=$(jq length <<<"$matrix")
+          echo "$n self-host host(s) in deploy/features.json:"
+          jq -r '.[] | "  \(.preset): https://\(.host)"' <<<"$matrix"
+
+  journey:
+    name: ${{ matrix.preset }} serves the newest release and answers a cited turn
+    needs: hosts
+    if: github.event_name != 'pull_request' && needs.hosts.outputs.matrix != '[]'
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # alert-on-change.sh reads earlier runs of this workflow
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.hosts.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # `-` becomes `~` while sorting, so 0.3.0 sorts after its previews.
+      - name: Check the version it serves
+        id: version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          JOB_NAME: ${{ matrix.preset }} answers a cited turn
-          STATE: ${{ steps.smoke.outcome == 'success' && 'ok' || 'firing' }}
+          HOST: ${{ matrix.host }}
+          MAX_LAG_S: "7200"
+        run: |
+          say() { echo "$*" | tee -a check-output.txt; }
+          served=$(curl -fsS --max-time 15 "https://$HOST/chat/api/version" | jq -r '.version // empty') || served=""
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' | sed 's/^v//' | tr - '~' | sort -rV | tr '~' - | sed -n 1p) || newest=""
+          [ -n "$newest" ] || { say "version check FAILED: no released v*.*.* tag found on $GITHUB_REPOSITORY"; exit 1; }
+          [ -n "$served" ] || { say "version check FAILED: https://$HOST/chat/api/version returned no version; newest release is $newest"; exit 1; }
+          if [ "$served" = "$newest" ]; then
+            say "version check ok: https://$HOST serves $served, the newest release"
+            exit 0
+          fi
+          older=$(printf '%s\n%s\n' "$served" "$newest" | tr - '~' | sort -V | tr '~' - | sed -n 1p)
+          if [ "$older" != "$served" ]; then
+            say "version check ok: https://$HOST serves $served, ahead of the newest release $newest"
+            echo "::notice::$HOST serves $served, ahead of the newest published release $newest"
+            exit 0
+          fi
+          # The tag's own date: the tagger's for an annotated tag, the commit's for a lightweight one.
+          read -r type sha < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$newest" --jq '"\(.object.type) \(.object.sha)"')
+          [ -n "${sha:-}" ] || { say "version check FAILED: https://$HOST serves $served, behind the newest release $newest, whose tag could not be read"; exit 1; }
+          if [ "$type" = tag ]; then
+            created=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .tagger.date)
+          else
+            created=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq .commit.committer.date)
+          fi
+          # A host updates to published releases, so a release published after its tag counts from then.
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$newest" --jq '.published_at // empty') || published=""
+          [[ -z "$published" || "$published" < "$created" ]] || created=$published
+          age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+          age_h=$(awk -v s="$age" 'BEGIN { printf "%.1f", s / 3600 }')
+          if [ "$age" -gt "$MAX_LAG_S" ]; then
+            say "version check FAILED: https://$HOST serves $served, behind the newest release $newest, released $age_h h ago ($created)"
+            exit 1
+          fi
+          say "version check ok: https://$HOST serves $served; the newest release $newest is only $age_h h old, inside the hourly update window"
+          echo "::notice::$HOST serves $served; $newest was released $age_h h ago and the host updates hourly"
+      - name: Run the README's install check
+        id: smoke
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SMOKE_BASE: https://${{ matrix.host }}
+          SMOKE_CHAT_PATH: ""
+          SMOKE_WEB_SEARCH: always
+          SMOKE_DELETE: "1"
+          SMOKE_READY_TRIES: "6"
+        run: deploy/smoke.sh 2>&1 | tee -a check-output.txt
+      - name: Post on a change
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: ${{ matrix.preset }} serves the newest release and answers a cited turn
+          STATE: ${{ steps.version.outcome == 'success' && steps.smoke.outcome == 'success' && 'ok' || 'firing' }}
+          PRESET: ${{ matrix.preset }}
           SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          WHAT=$(grep -m1 'SMOKE FAIL' smoke-output.txt 2>/dev/null | cut -c1-200 || true)
-          WHAT=${WHAT:-the ${{ matrix.preset }} self-host host did not finish the journey} .github/scripts/alert-on-change.sh
+          WHAT=$(grep -m1 -E 'FAILED|SMOKE FAIL' check-output.txt 2>/dev/null | cut -c1-200 || true)
+          WHAT=${WHAT:-the $PRESET self-host host did not finish the check} .github/scripts/alert-on-change.sh

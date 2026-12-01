@@ -24,6 +24,7 @@ import { DEFAULT_ANSWER_RESERVE } from "../endpoints/openai/endpointOai";
 import { evalLayers, markEvalLayerApplied } from "../evalLayers";
 import { opensReasoningUntagged, reasoningTokensFor } from "../harnessProfiles";
 import { stripFenceTags, stripResponseTags } from "./grounding";
+import { visibleAnswerText } from "$lib/chat/utils/continueAnswer";
 import { logger } from "../logger";
 import { unreadFilesNotice } from "../chat/unreadFilesNotice";
 import { storeChatAttachments } from "../storage/attachmentsToCustodial";
@@ -65,6 +66,14 @@ function groundedFor(modelId: string, override?: Partial<typeof GROUNDED_DECODIN
 /** The answer reserve plus what this model spends reasoning, which shares the same cap. */
 function answerCapFor(modelId: string): number {
 	return DEFAULT_ANSWER_RESERVE + reasoningTokensFor(modelId);
+}
+
+/** What the `<think>` blocks of a finished generation hold, without the tags; an unclosed last block runs to the end. */
+function reasoningIn(text: string): string {
+	return [...text.matchAll(/<think>([\s\S]*?)(?:<\/think>|$)/g)]
+		.map((m) => m[1].trim())
+		.filter(Boolean)
+		.join("\n\n");
 }
 
 function withEvalCap<T extends object>(settings: T): T | (T & { max_tokens: number }) {
@@ -171,6 +180,13 @@ async function* generateImpl(
 	if (unreadNotice) yield { type: MessageUpdateType.AttachmentNotice, kind: "unread", message: unreadNotice };
 	let historyLeftOut = mediaCut;
 	let historyNoticeSent = false;
+	// A model-decoding turn keeps the model's sampling but not an unbounded answer. Without a
+	// cap only the repetition cut ends a runaway; the model's own max_tokens wins when it sets one.
+	const decoding: Partial<typeof GROUNDED_DECODING> = modelDecoding
+		? model.parameters.max_tokens
+			? {}
+			: { max_tokens: answerCapFor(model.id) }
+		: groundedFor(model.id, decodingOverride);
 	const stream = await endpoint({
 		messages,
 		preprompt,
@@ -178,15 +194,7 @@ async function* generateImpl(
 		// penalties + a tight token cap. Without an explicit
 		// temperature the model runs at its provider default.
 		// Merged OVER model.parameters in the endpoint, so they win regardless of env.
-		// A model-decoding turn keeps the model's sampling but not an unbounded answer. Without a
-		// cap only the repetition cut ends a runaway; the model's own max_tokens wins when it sets one.
-		generateSettings: withEvalCap(
-			modelDecoding
-				? model.parameters.max_tokens
-					? {}
-					: { max_tokens: answerCapFor(model.id) }
-				: groundedFor(model.id, decodingOverride)
-		),
+		generateSettings: withEvalCap(decoding),
 		// Allow user-level override to force multimodal. The model's own field is the deployment's
 		// answer, so it is ANDed with this request's flag.
 		isMultimodal: (forceMultimodal ?? false) || modelTakesImagesNow(model),
@@ -233,6 +241,80 @@ async function* generateImpl(
 		...(calculateTool && calculateFirst ? { calculateFirst: true } : {}),
 		...(nativeTools ? { nativeTools } : {}),
 	});
+
+	/**
+	 * The answer pass. A reasoning model shares its output cap between reasoning and answer, and can spend
+	 * all of it reasoning: the generation stops on `length` inside the reasoning block and the reader gets
+	 * "No answer was produced for this message.". This asks once more for the answer, with the reasoning
+	 * already done as the model's own turn (endpointOai `answerFromReasoning`), reasoning effort "none",
+	 * no tools, and a full answer budget. The request repeats the first one's history, so a provider's
+	 * prefix cache covers all but the new turns. A `</think>` closes the open block first, so the answer
+	 * streams outside it. Returns the text to append to the first generation. When the request fails, the
+	 * answer is what it streamed before it failed, and the turn stays cut, as it does when the pass writes
+	 * nothing: the length notice then follows the answer, or is the visible answer.
+	 */
+	async function* answerAfterSpentReasoning(
+		spent: string
+	): AsyncGenerator<MessageUpdate, { text: string; truncated: boolean }> {
+		const started = Date.now();
+		// Stryker disable next-line EqualityOperator: equal only when neither tag is there, and this runs only on text that has reasoning
+		const close = spent.lastIndexOf("<think>") > spent.lastIndexOf("</think>") ? "</think>" : "";
+		if (close) yield { type: MessageUpdateType.Stream, token: close };
+		// No answer until one arrives: a pass that writes nothing leaves the turn cut, so it keeps the notice.
+		let text = "";
+		let streamed = "";
+		let truncated = true;
+		try {
+			const answer = await endpoint({
+				messages,
+				preprompt,
+				generateSettings: withEvalCap({
+					...decoding,
+					max_tokens: Math.max(decoding.max_tokens ?? 0, answerCapFor(model.id)),
+				}),
+				isMultimodal: (forceMultimodal ?? false) || modelTakesImagesNow(model),
+				conversationId: conv._id,
+				locals,
+				abortSignal: abortController.signal,
+				provider,
+				reasoningEffort: "none",
+				replyLanguage,
+				servesUserAnswer: true,
+				unhardenedUserText,
+				answerFromReasoning: reasoningIn(spent),
+				...(laneRewrites ? { laneRewrites } : {}),
+				...(turnDeadlineAt !== undefined ? { turnDeadlineAt } : {}),
+				...(turnCeilingAt ? { turnCeilingAt } : {}),
+			});
+			// The footprint meter keeps the largest output count a request reported, which is the first one's
+			// full cap, so this request's usage chunk is not read.
+			for await (const output of answer) {
+				if (output.generated_text) {
+					text = stripResponseTags(stripFenceTags(output.generated_text.trimEnd()));
+					truncated = Boolean(Reflect.get(output, "truncated"));
+					continue;
+				}
+				// Every special chunk the adapter sends (router metadata, the final chunk) carries no text.
+				if (!output.token.text) continue;
+				streamed += output.token.text;
+				yield { type: MessageUpdateType.Stream, token: output.token.text };
+			}
+		} catch (error) {
+			// What reached the reader stays the answer, cut.
+			text = streamed.trimEnd();
+			// Stryker disable all: log line only
+			logger.warn({ err: error, model: model.id, ms: Date.now() - started }, "[generation] answer pass after spent reasoning failed");
+			// Stryker restore all
+		}
+		// Lengths only: the text can quote what the visitor wrote.
+		// Stryker disable all: log line only
+		logger.warn(
+			{ model: model.id, reasoningChars: spent.length, answerChars: visibleAnswerText(text).length, truncated, ms: Date.now() - started },
+			"[generation] reasoning used up the output cap with no answer; asked once more for the answer"
+		);
+		// Stryker restore all
+		return { text: close + text, truncated };
+	}
 
 	// `stream_truncates_midway` lets this many answer tokens through and then fails the way a
 	// lane's socket closing mid-answer does under undici: a TypeError "terminated" out of the stream.
@@ -646,6 +728,16 @@ async function* generateImpl(
 			// token is discarded — we `continue` without yielding it as a Stream token, so anything the
 			// transform appended to `token.text` never reaches the screening rebuild.
 			const truncated = Boolean(Reflect.get(output, "truncated"));
+			if (truncated && !output.agentHandoff && visibleAnswerText(finalAnswer) === "") {
+				const pass = yield* answerAfterSpentReasoning(finalAnswer);
+				yield {
+					type: MessageUpdateType.FinalAnswer,
+					text: finalAnswer + pass.text,
+					interrupted,
+					...(pass.truncated ? { truncated: true } : {}),
+				};
+				continue;
+			}
 			yield {
 				type: MessageUpdateType.FinalAnswer,
 				text: finalAnswer,
