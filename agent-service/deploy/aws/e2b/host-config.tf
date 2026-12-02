@@ -9,9 +9,23 @@ resource "aws_ssm_document" "host_config" {
     mainSteps = [{
       action = "aws:runShellScript"
       name   = "hostConfig"
-      inputs = { runCommand = [file("${path.module}/host-config.sh")] }
+      # compact: with no sandbox_image the document is byte-for-byte what it was.
+      inputs = { runCommand = compact([file("${path.module}/host-config.sh"), local.sandbox_template_command]) }
     }]
   })
+}
+
+# With sandbox_image set, the same run makes the host's `hermes` template that signed image (host-template.sh), so a
+# replaced host builds its own template and no host image is ever baked. A new image changes this document, and
+# State Manager runs a changed document on every host at once.
+locals {
+  sandbox_template_files = ["host-template.sh", "build.mjs", "smoke.mjs", "sigstore-trusted-root.json"]
+  sandbox_template_command = var.sandbox_image == "" ? "" : join("\n", concat(
+    ["sandbox_dir=$(mktemp -d)"],
+    [for f in local.sandbox_template_files :
+    "echo '${filebase64("${path.module}/../../e2b-template/${f}")}' | base64 -d > \"$sandbox_dir/${f}\""],
+    ["SANDBOX_IMAGE='${var.sandbox_image}' bash \"$sandbox_dir/host-template.sh\" \"$sandbox_dir\"", "rm -rf \"$sandbox_dir\""],
+  ))
 }
 
 # It also runs every 30 minutes. State Manager does not retry a run it could not deliver (a new host's first run can

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Step 2 of docs/aws-org-standup.md, in each workload account: the stack's E2B host. Applies
 # agent-service/deploy/aws/e2b in the stack's workspace, then waits for the host's SSM association (firewall, journal
-# and SSM agent settings) and prints the checks to run on the host.
+# and SSM agent settings, and the sandbox template built from this checkout's signed sandbox image) and prints the
+# checks to run on the host. It first waits for that image on ghcr.io (e2b-template/wait-for-image.sh), since the
+# host verifies and pulls it at its first association run.
 #
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> STACK=develop|production \
 #     [TEAM_KEY_FROM=<old stack name>] deploy/aws/standup/step2-e2b-host.sh [tofu args]
@@ -22,7 +24,9 @@ develop) NAME=$P WS=default ;;
 production) NAME=$P-production WS=production ;;
 *) echo "STACK must be develop or production" >&2; exit 2 ;;
 esac
-VARS=(-var stack="$STACK" -var region="$REGION" -var name_prefix="$P")
+SANDBOX_IMAGE=$("$REPO_ROOT/agent-service/deploy/e2b-template/wait-for-image.sh")
+echo "sandbox image: $SANDBOX_IMAGE"
+VARS=(-var stack="$STACK" -var region="$REGION" -var name_prefix="$P" -var sandbox_image="$SANDBOX_IMAGE")
 # Prepended rather than expanded from a possibly empty array: before bash 4.4 (a Mac's stock 3.2) "${a[@]}" of an
 # empty array is an unbound variable under set -u.
 [ "$STACK" != production ] || VARS=(-var-file=production.tfvars "${VARS[@]}")
