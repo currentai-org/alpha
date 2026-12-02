@@ -156,7 +156,7 @@ test(
 // signed-in person who set them on "How Alpha answers" learns it before the answer ignores them.
 test(
 	'a signed-in person who picks a model that fails some answer settings sees which ones on its chat',
-	{ tag: ['@preview-only', '@A4'] },
+	{ tag: ['@preview-only', '@A4', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		await signInAsFreshUser(page);

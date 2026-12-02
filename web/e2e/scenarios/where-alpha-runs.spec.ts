@@ -530,7 +530,7 @@ const ERROR_NOTICE = /Apertus 1\.5 70B (couldn't answer this time|is busy right 
 
 test(
 	'a substituted answer never carries the badge of the model that was asked for, and no other model answers in its place',
-	{ tag: ['@F6', '@preview-only', '@needs-apertus'] },
+	{ tag: ['@F6', '@preview-only', '@needs-apertus', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -603,7 +603,7 @@ test(
 
 test(
 	"an Apertus answer's footer and X-ray name its maker the same way",
-	{ tag: ['@F6', '@needs-apertus'] },
+	{ tag: ['@F6', '@needs-apertus', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

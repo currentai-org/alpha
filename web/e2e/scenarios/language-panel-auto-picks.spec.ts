@@ -11,7 +11,7 @@ import { setFlagOverrides } from './helpers/flagOverride';
 
 test(
 	'the Language panel names Auto’s pick: not Apertus for English, Mistral Medium for Chinese, SEA-LION v4.8 for Indonesian',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		await setFlagOverrides(context, baseURL!, { 'auto-routing': true });
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

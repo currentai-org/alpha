@@ -28,7 +28,7 @@ async function answerThenOpenFootprint(page: Page, modelId: string) {
 
 test(
 	'after a Mistral Medium answer the footprint panel shows a server energy range and a water figure, not the text-length guess',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await answerThenOpenFootprint(page, MEDIUM_MODEL);

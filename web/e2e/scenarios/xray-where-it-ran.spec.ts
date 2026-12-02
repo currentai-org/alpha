@@ -124,7 +124,7 @@ async function expectXrayNamesRecordedHost(
 }
 
 for (const { modelId, name, needs } of [
-	{ modelId: APERTUS, name: 'Apertus', needs: ['@needs-apertus'] },
+	{ modelId: APERTUS, name: 'Apertus', needs: ['@needs-apertus', '@multi-model'] },
 	{ modelId: LARGE_4, name: 'Mistral Large 4', needs: [] }
 ]) {
 	test(
