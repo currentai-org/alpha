@@ -230,15 +230,9 @@ jobs:
           TF: tofu
           DOPPLER_TOKEN: ${{ steps.want.outputs.stack == 'production' && secrets.DOPPLER_TOKEN_AGENT_SERVICE_PRD || secrets.DOPPLER_TOKEN_AGENT_SERVICE_STG }}
           DOPPLER_CONFIG: ${{ steps.want.outputs.doppler_config }}
-          AGENT_DEPLOY_REF: ${{ env.DEPLOY_REF }}
         run: |
           ./deploy.sh
-          if git rev-parse -q --verify "origin/$AGENT_DEPLOY_REF^{commit}" > /dev/null; then
-            sha=$(git rev-parse "origin/$AGENT_DEPLOY_REF")
-          else
-            sha=$(git rev-parse "$AGENT_DEPLOY_REF^{commit}")
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # The smoke token is the stack's own, minted with its WEBUI_SECRET_KEY, read from the same Doppler config.
       - name: Verify the deploy (build stamp, then a real task)
@@ -268,7 +262,6 @@ jobs:
           PRIOR_BUILD: ${{ steps.prior.outputs.build }}
           DOPPLER_TOKEN: ${{ steps.want.outputs.stack == 'production' && secrets.DOPPLER_TOKEN_AGENT_SERVICE_PRD || secrets.DOPPLER_TOKEN_AGENT_SERVICE_STG }}
           DOPPLER_CONFIG_NAME: ${{ steps.want.outputs.doppler_config }}
-          AGENT_DEPLOY_REF: ${{ env.DEPLOY_REF }}
         run: |
           echo "held=false" >> "$GITHUB_OUTPUT"
           if [ -z "$PRIOR_BUILD" ]; then

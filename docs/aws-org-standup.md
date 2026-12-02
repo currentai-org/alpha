@@ -305,8 +305,8 @@ with `<engineer-profile>` their operating role in this account and `<config>` th
 AWS_PROFILE=<engineer-profile> STACK=<stack> DOPPLER_CONFIG=<config> agent-service/deploy/aws/agent/deploy.sh
 ```
 
-It deploys `main`'s tip unless `AGENT_DEPLOY_REF` names a release tag, and reads the E2B team key from step 2's
-parameter.
+It deploys the checkout's own commit, which must be on `main`'s history, unless `AGENT_DEPLOY_REF` names a
+release tag, and reads the E2B team key from step 2's parameter.
 
 **Send back:** the validation records (after `cert`) and the load balancer name (after `apply`).
 
@@ -476,8 +476,8 @@ but these keys and roles; the alarm emails `alarm_email` on `ScheduleKeyDeletion
 ## Step 7. The web app (optional)
 
 The web app from its published image on one EC2 host (`deploy/aws`, whose README has the diagram, inputs and cost).
-It needs nothing from steps 1 to 6 except the custodial key grant. The script refuses a checkout that is not
-`origin/main`'s tip.
+It needs nothing from steps 1 to 6 except the custodial key grant. The script refuses a checkout whose commit is
+not on `main`'s history.
 
 Off Vercel the app's KMS client uses the host's instance role, and the custodial key is in the keys account, so both
 sides need a grant before the host serves, or sealed files stop opening. The apply grants the host role's side,

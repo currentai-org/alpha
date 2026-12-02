@@ -90,12 +90,12 @@ not be torn down until then. The job also signs a SHA-256 checksum on every PUT,
 which a locked bucket requires. Choose it at the first apply: on an existing bucket the provider plans a replacement,
 which the bucket's `prevent_destroy` refuses. Tearing down a locked bucket needs that bypass permission, or a wait until the locks end.
 
-`deploy.sh` deploys `main`'s tip, or the release tag in `STORAGE_BACKUP_DEPLOY_REF` (`v1.2.3`, `v0.3.0-preview.9`),
-which must be on `main`'s history. It refuses unless `storage-backup/` in the working tree is clean and matches that
-commit, uploads the commit's `storage-backup/` tree, writes the env parameter, then runs `potluck-release` on the host
+`deploy.sh` deploys one commit: `STORAGE_BACKUP_DEPLOY_REF` (a sha or a release tag like `v1.2.3`) when set, otherwise
+the checkout's own. That commit must be on `main`'s history; `main` moving on after it doesn't matter. It refuses
+unless `storage-backup/` in the working tree is clean and matches that commit, uploads the commit's `storage-backup/` tree, writes the env parameter, then runs `potluck-release` on the host
 over SSM. The host builds the image, checks that it loads `backup.mjs` and that the env carries every setting the job
 requires, and only then switches to it and arms the timer. A failed check leaves the previous release in place.
-`STORAGE_BACKUP_DEPLOY_UNMERGED=<reason>` is the break-glass for a working tree that differs from the ref.
+`STORAGE_BACKUP_DEPLOY_UNMERGED=<reason>` is the break-glass for a commit not yet on `main`.
 
 `./deploy.sh --rollback` goes back to the previous release.
 

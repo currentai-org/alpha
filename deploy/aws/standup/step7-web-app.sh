@@ -15,8 +15,9 @@ set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 git -C "$ROOT" fetch -q origin main
-if [ "$(git -C "$ROOT" rev-parse HEAD)" != "$(git -C "$ROOT" rev-parse origin/main)" ] && [ -z "${ALLOW_OFF_MAIN:-}" ]; then
-	echo "this checkout is not at origin/main; check it out there (or set ALLOW_OFF_MAIN=1 for a rehearsal)" >&2
+# The checkout's commit must be on main's history; main moving on after it is fine.
+if ! git -C "$ROOT" merge-base --is-ancestor HEAD origin/main && [ -z "${ALLOW_OFF_MAIN:-}" ]; then
+	echo "this checkout's commit is not on main's history; check out a merged commit (or set ALLOW_OFF_MAIN=1 for a rehearsal)" >&2
 	exit 2
 fi
 exec "$ROOT/deploy/aws/stack.sh" "$@"
