@@ -7,7 +7,9 @@
 # jobs in one workflow keep separate histories). A failure there means the check was already firing.
 # When the history cannot be read, a firing check posts anyway: a duplicate alert beats a lost one.
 #
-#   JOB_NAME=<job name> STATE=ok|firing [WHAT='<one phrase>'] .github/scripts/alert-on-change.sh
+#   JOB_NAME=<job name> STATE=ok|firing [WHAT='<one phrase>'] [FORCED='<input>'] .github/scripts/alert-on-change.sh
+# FORCED names the dispatch input that made this run fail on purpose, to prove the alert fires; the post
+# then says it is a test, so nobody reading the channel takes it for an incident.
 # Needs GH_TOKEN with actions: read. Posts through tell-alerts.sh, so SLACK_ALERT_WEBHOOK and
 # RUN_URL apply as they do there. Never fails the job.
 set -u
@@ -37,7 +39,9 @@ fi
 echo "$job: now $state, before $prev"
 
 if [ "$state" = firing ] && [ "$prev" != firing ]; then
-	"$tell" "$job is failing: ${WHAT:-see the run}."
+	msg="$job is failing: ${WHAT:-see the run}."
+	[ -z "${FORCED:-}" ] || msg="Test, not an incident: dispatched with ${FORCED}. $msg"
+	"$tell" "$msg"
 elif [ "$state" = ok ] && [ "$prev" = firing ]; then
 	"$tell" "$job has recovered."
 fi

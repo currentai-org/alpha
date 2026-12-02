@@ -61,6 +61,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_NAME: Six-turn conversation answers correctly
+          # A dispatch input set means the run was made to fail on purpose; the post says so.
+          FORCED: ${{ inputs.base && format('base={0}', inputs.base) || '' }}
           STATE: ${{ steps.probe.outcome == 'success' && 'ok' || 'firing' }}
           TOTAL: ${{ steps.probe.outputs.total }}
           CONTENT_FAILED: ${{ steps.probe.outputs.contentFailed }}

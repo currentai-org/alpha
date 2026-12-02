@@ -61,6 +61,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_NAME: Production serves the committed config
+          # A dispatch input set means the run was made to fail on purpose; the post says so.
+          FORCED: ${{ inputs.expect && inputs.expect != 'committed' && format('expect={0}', inputs.expect) || '' }}
           STATE: ${{ steps.verify.outcome == 'success' && 'ok' || 'firing' }}
           DRIFT: ${{ steps.verify.outputs.drift }}
           SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
