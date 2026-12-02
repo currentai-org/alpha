@@ -50,8 +50,12 @@ SMOKE_CHAT_PATH="" SMOKE_TURN_TIMEOUT="${SMOKE_TURN_TIMEOUT:-300}" \
 # adapter-node's 512 kB default. A 4 MB body must get past the body-size check (whatever the route then
 # answers, it is not 413), and one over the limit must still be refused with 413.
 body_status() {
-	head -c "$1" /dev/zero | curl -s -o /dev/null -w '%{http_code}' -X POST \
-		-H 'content-type: application/octet-stream' --data-binary @- "http://127.0.0.1:${PORT:-3000}/healthcheck"
+	# From a file, so curl sends a Content-Length: the size check reads that header before any route runs.
+	local f; f=$(mktemp)
+	head -c "$1" /dev/zero > "$f"
+	curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/octet-stream' \
+		--data-binary @"$f" "http://127.0.0.1:${PORT:-3000}/healthcheck" || true
+	rm -f "$f"
 }
 under=$(body_status 4000000 || true)
 over=$(body_status 4600000 || true)
