@@ -3,10 +3,12 @@
 # persona's next move; the app under test runs on the runner with Postgres and a mock model, through
 # web/scripts/mock-model-e2e.sh, so no deployed database or its credentials are involved.
 #
-# The mock answers every message the same way, so this rotation keeps to the personas that test the
-# interface rather than the answers: P1 (chaos), P3 (a first visit), P5 (keyboard only), P6 (deletes
-# mid-session) and P7 (breaks sign-in). P2 and P4 judge what the model says and wait for a run with a
-# real chat model.
+# The mock answers every message the same way, so the daily rotation keeps to the personas that test
+# the interface rather than the answers: P1 (chaos), P3 (a first visit), P5 (keyboard only), P6 (deletes
+# mid-session) and P7 (breaks sign-in). P2 (munchkin) and P4 (low-resource language) judge what the model
+# says, so a run asked for either sends chat to a real model: CHAT_MODEL_BASE_URL and CHAT_MODEL_API_KEY
+# from the qa config, a spend-capped key of its own, and the chat_model input. Without them that run
+# fails and names what is missing.
 #
 # The driver key is QA_HARNESS_ANTHROPIC_KEY, read from Doppler with DOPPLER_TOKEN_QA, which the `qa`
 # environment holds and admits main alone. Without it the persona specs skip and say why, and this job
@@ -21,6 +23,9 @@ on:
       personas:
         description: Which personas to run, as tags (e.g. "@P1|@P7"). Empty takes today's pair.
         default: ""
+      chat_model:
+        description: The real chat model's id, for a run that includes @P2 or @P4.
+        default: "mistral-large-latest"
 
 permissions:
   contents: read
@@ -84,6 +89,27 @@ jobs:
           echo "::add-mask::$KEY"
           echo "anthropic=$KEY" >> "$GITHUB_OUTPUT"
 
+      - name: Read the chat model, for the personas that judge answers
+        id: chat
+        if: contains(steps.pick.outputs.grep, '@P2') || contains(steps.pick.outputs.grep, '@P4')
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_QA }}
+          CHAT_MODEL: ${{ inputs.chat_model }}
+        run: |
+          URL=$(doppler secrets get CHAT_MODEL_BASE_URL --plain 2>/dev/null || true)
+          KEY=$(doppler secrets get CHAT_MODEL_API_KEY --plain 2>/dev/null || true)
+          if [ -z "$URL" ] || [ -z "$KEY" ] || [ -z "$CHAT_MODEL" ]; then
+            echo "::error title=no chat model::P2 and P4 judge a real model's answers: the qa config needs CHAT_MODEL_BASE_URL and CHAT_MODEL_API_KEY, and the run a chat_model"
+            exit 1
+          fi
+          echo "::add-mask::$KEY"
+          {
+            echo "url=$URL"
+            echo "key=$KEY"
+            echo "id=$CHAT_MODEL"
+          } >> "$GITHUB_OUTPUT"
+          echo "Chat model: \`$CHAT_MODEL\` at \`$URL\`" >> "$GITHUB_STEP_SUMMARY"
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -104,6 +130,9 @@ jobs:
         env:
           MOCK_E2E_GREP: ${{ steps.pick.outputs.grep }}
           ANTHROPIC_API_KEY: ${{ steps.key.outputs.anthropic }}
+          CHAT_MODEL_BASE_URL: ${{ steps.chat.outputs.url }}
+          CHAT_MODEL_API_KEY: ${{ steps.chat.outputs.key }}
+          CHAT_MODEL_ID: ${{ steps.chat.outputs.id }}
           LOG_DIR: ${{ github.workspace }}/web/test-results/persona-local
         run: |
           set +e -o pipefail
