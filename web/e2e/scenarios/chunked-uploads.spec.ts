@@ -77,8 +77,7 @@ test(
 		try {
 			await failIfStorageThrottled(page);
 			const completed = page.waitForResponse(
-				(r) =>
-					r.request().method() === 'POST' && r.url().includes('/chat/api/storage/chunks/complete'),
+				(r) => r.request().method() === 'POST' && r.url().includes('/api/storage/chunks/complete'),
 				{ timeout: 120_000 }
 			);
 			await page

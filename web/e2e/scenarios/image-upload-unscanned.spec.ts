@@ -33,7 +33,7 @@ async function uploadImage(page: Page, name: string, buffer: Buffer): Promise<nu
 	await failIfStorageThrottled(page);
 	await expect(async () => {
 		const uploaded = page.waitForResponse(
-			(r) => r.request().method() === 'POST' && r.url().includes('/chat/api/storage'),
+			(r) => r.request().method() === 'POST' && r.url().includes('/api/storage'),
 			{ timeout: 10_000 }
 		);
 		await page

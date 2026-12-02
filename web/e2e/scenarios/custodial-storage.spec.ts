@@ -32,7 +32,7 @@ async function uploadThroughPage(
 	await failIfStorageThrottled(page);
 	await expect(async () => {
 		const uploaded = page.waitForResponse(
-			(r) => r.request().method() === 'POST' && r.url().includes('/chat/api/storage'),
+			(r) => r.request().method() === 'POST' && r.url().includes('/api/storage'),
 			{ timeout: 10_000 }
 		);
 		await page
@@ -408,7 +408,7 @@ test(
 				const dialog = page.getByRole('dialog', { name: 'Delete this file?' });
 				await expect(dialog).toBeVisible();
 				const deleted = page.waitForResponse(
-					(r) => r.request().method() === 'DELETE' && r.url().includes('/chat/api/storage/file'),
+					(r) => r.request().method() === 'DELETE' && r.url().includes('/api/storage/file'),
 					{ timeout: 20_000 }
 				);
 				await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -814,7 +814,7 @@ test(
 				'the delete dialog does not say what happens to the conversation that used the file'
 			).toBeVisible();
 			const deleted = page.waitForResponse(
-				(r) => r.request().method() === 'DELETE' && r.url().includes('/chat/api/storage/file'),
+				(r) => r.request().method() === 'DELETE' && r.url().includes('/api/storage/file'),
 				{ timeout: 20_000 }
 			);
 			await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
@@ -1018,7 +1018,7 @@ for (const fault of ['storage_hub_rate_limited'] as const) {
 /** My files' listing, answered as an account already at its 250 MB limit, for the attach-time check. */
 async function answerMyFilesAsFull(page: Page) {
 	await page.route(
-		(url) => url.pathname === '/chat/api/storage',
+		(url) => url.pathname.endsWith('/api/storage'),
 		async (route) => {
 			if (route.request().method() !== 'GET') return route.continue();
 			await route.fulfill({
@@ -1091,7 +1091,7 @@ test(
 		});
 		let listings = 0;
 		await page.route(
-			(url) => url.pathname === '/chat/api/storage',
+			(url) => url.pathname.endsWith('/api/storage'),
 			async (route) => {
 				if (route.request().method() !== 'GET') return route.continue();
 				listings += 1;
@@ -1253,7 +1253,7 @@ test(
 			expect(off.status(), 'the allowance still answered a count with its flag off').toBe(204);
 
 			await page.route(
-				(url) => url.pathname === '/chat/api/attachment-allowance',
+				(url) => url.pathname.endsWith('/api/attachment-allowance'),
 				(route) =>
 					route.fulfill({ json: { files: 0, bytes: 0, guest: false, resetsInMs: 3 * 3_600_000 } })
 			);
@@ -1327,7 +1327,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await page.route(
-			(url) => url.pathname === '/chat/api/attachment-allowance',
+			(url) => url.pathname.endsWith('/api/attachment-allowance'),
 			(route) =>
 				route.fulfill({
 					json: { files: 22, bytes: 200_000_000, guest: false, resetsInMs: 3 * 3_600_000 }

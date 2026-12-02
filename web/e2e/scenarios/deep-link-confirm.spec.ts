@@ -19,7 +19,7 @@ function watchActions(page: Page) {
 	const seen: string[] = [];
 	const acts = (r: Request) =>
 		(r.method() === 'POST' && /\/conversation$/.test(new URL(r.url()).pathname)) ||
-		new URL(r.url()).pathname.endsWith('/chat/api/fetch-url');
+		new URL(r.url()).pathname.endsWith('/api/fetch-url');
 	page.on('request', (r) => {
 		if (acts(r)) seen.push(`${r.method()} ${new URL(r.url()).pathname}`);
 	});

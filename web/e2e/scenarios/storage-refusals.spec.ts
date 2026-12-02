@@ -77,7 +77,7 @@ test(
 			const exe = Buffer.alloc(512);
 			exe.write('MZ', 0);
 			const refused = page.waitForResponse(
-				(r) => r.request().method() === 'POST' && r.url().includes('/chat/api/storage'),
+				(r) => r.request().method() === 'POST' && r.url().includes('/api/storage'),
 				{ timeout: 30_000 }
 			);
 			await addFile(page, 'notes.txt', 'text/plain', exe);

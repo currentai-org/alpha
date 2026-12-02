@@ -327,7 +327,7 @@ test(
 			await page.waitForTimeout(4_500);
 
 			const transcribed = page.waitForResponse(
-				(r) => r.url().includes('/chat/api/transcribe') && r.request().method() === 'POST',
+				(r) => r.url().includes('/api/transcribe') && r.request().method() === 'POST',
 				{ timeout: 90_000 }
 			);
 			await recorder.getByRole('button', { name: 'Confirm and transcribe (Enter)' }).click();
@@ -451,7 +451,7 @@ test(
 			// The fixture runs 3.5 s, so 4.5 s holds every word, as in the tests above.
 			await page.waitForTimeout(4_500);
 			const uploaded = page.waitForRequest(
-				(r) => r.url().includes('/chat/api/transcribe') && r.method() === 'POST',
+				(r) => r.url().includes('/api/transcribe') && r.method() === 'POST',
 				{ timeout: 30_000 }
 			);
 			await recorder.getByRole('button', { name: 'Confirm and transcribe (Enter)' }).click();

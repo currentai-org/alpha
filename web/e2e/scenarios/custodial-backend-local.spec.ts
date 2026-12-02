@@ -41,7 +41,7 @@ function s3Client(): S3Client {
 async function uploadThroughPage(page: Page, name: string, body: string): Promise<void> {
 	await expect(async () => {
 		const uploaded = page.waitForResponse(
-			(r) => r.request().method() === 'POST' && r.url().includes('/chat/api/storage'),
+			(r) => r.request().method() === 'POST' && r.url().includes('/api/storage'),
 			{ timeout: 10_000 }
 		);
 		await page
