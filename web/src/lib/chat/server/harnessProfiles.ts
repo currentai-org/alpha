@@ -345,7 +345,11 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// where the planner got 28 of 31.
 	"speakleash/bielik-11b-v3.0-instruct": {
 		trailingFenceRule: true,
-		tricks: TOOL_RETRIEVAL,
+		// Every trick, pre-turn retrieval included, though it calls tools on 5 of 5 probes. In a
+		// before/after check of 5 fixed turns, the tool turn searched on neither current-facts turn
+		// (0 sources, a stale kernel answer and a former president named in Polish), where the
+		// scaffolded turn searched both and answered them right; the other 3 turns tied.
+		tricks: ALL_TRICKS,
 		silentGiveUpMs: SILENT_GIVE_UP_MS,
 		// The short rule makes Bielik refuse a long guide for length or write a ten-section
 		// guide as an outline.
