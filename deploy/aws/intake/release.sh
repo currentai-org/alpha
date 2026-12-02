@@ -51,10 +51,11 @@ secrets)
 	# Each value goes through a private file, so it is never on a command line another process can read.
 	private_dir
 	f=$_PLAN_DIR/value
+	key=$(tofu output -raw secrets_key)
 	for k in $SECRETS; do
 		if [ "${PLACEHOLDER:-}" = 1 ]; then printf placeholder > "$f"
 		else get "$k" > "$f" && [ -s "$f" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }; fi
-		aws_ ssm put-parameter --name "$P/$k" --type SecureString --overwrite --value "file://$f" >/dev/null
+		aws_ ssm put-parameter --name "$P/$k" --type SecureString --key-id "$key" --overwrite --value "file://$f" >/dev/null
 		echo "wrote $P/$k"
 	done
 	rm -f "$f"

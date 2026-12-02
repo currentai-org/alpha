@@ -18,3 +18,8 @@ output "parameters" {
 output "images_bucket" {
   value = aws_s3_bucket.images.id
 }
+
+output "secrets_key" {
+  description = "The key the four secrets are encrypted under; release.sh passes it to put-parameter."
+  value       = aws_kms_alias.secrets.name
+}

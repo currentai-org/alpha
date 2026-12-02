@@ -58,7 +58,7 @@ resource "aws_iam_role_policy" "host" {
       {
         Effect    = "Allow"
         Action    = ["kms:Decrypt"]
-        Resource  = "*"
+        Resource  = aws_kms_key.secrets.arn
         Condition = { StringEquals = { "kms:ViaService" = "ssm.${var.region}.amazonaws.com" } }
       },
       {
@@ -75,12 +75,47 @@ resource "aws_iam_instance_profile" "host" {
   role = aws_iam_role.host.name
 }
 
+# The four secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
+# (AmazonSSMManagedInstanceCore grants that) could read them, so this key's policy refuses Decrypt to every principal
+# but this host's role and the account's administrators, who could rewrite this policy anyway and need Decrypt for
+# OpenTofu to refresh the parameters.
+resource "aws_kms_key" "secrets" {
+  description         = "${local.name} secrets: only ${local.name}-host may decrypt"
+  enable_key_rotation = true
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountAdministers"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.this.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "OnlyTheHostDecrypts"
+        Effect    = "Deny"
+        Principal = { AWS = "*" }
+        Action    = "kms:Decrypt"
+        Resource  = "*"
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = [aws_iam_role.host.arn, local.admin_role_arn] } }
+      },
+    ]
+  })
+}
+
+resource "aws_kms_alias" "secrets" {
+  name          = "alias/${local.name}-secrets"
+  target_key_id = aws_kms_key.secrets.key_id
+}
+
 # Created holding "unset" so their ARNs exist for the policy above; release.sh writes the real values as new
 # versions, which this root ignores, so no value is in state or in user data.
 resource "aws_ssm_parameter" "secret" {
   for_each = toset(local.secrets)
   name     = "${local.prefix}/${each.key}"
   type     = "SecureString"
+  key_id   = aws_kms_alias.secrets.name
   value    = "unset"
   lifecycle {
     ignore_changes = [value]
