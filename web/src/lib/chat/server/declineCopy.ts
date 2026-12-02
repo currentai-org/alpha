@@ -3,6 +3,7 @@
 // orphans its translations and the notice falls back to English until they are redone (declineCopy.spec.ts
 // goes red on the orphan). The crisis-support copy is translated too: its translations are
 // agent-written and await a native speaker's review of the helpline advice, tracked on that ticket.
+import { serverBrand } from "$lib/chat/server/serverBrand";
 import { heuristicClassify } from "$lib/chat/routing/heuristic";
 import { loadDetectors, refineLanguage } from "$lib/chat/routing/localClassifier";
 import { parentLanguage } from "$lib/chat/routing/languages";
@@ -84,25 +85,31 @@ const LABELS: Record<string, Translations> = {
 	"Multiple Safety Rules": { es: "Varias reglas de seguridad", fr: "Plusieurs règles de sécurité", pt: "Várias regras de segurança", de: "Mehrere Sicherheitsregeln", it: "Più regole di sicurezza", ca: "Diverses normes de seguretat", ta: "பல பாதுகாப்பு விதிகள்" },
 };
 
-const ATTRIBUTION: Record<DeclineLanguage, (label: string) => string> = {
-	en: (label) => `Current AI set this limit (rule: ${label}).`,
-	es: (label) => `Current AI estableció este límite (regla: ${label}).`,
-	fr: (label) => `Current AI a fixé cette limite (règle : ${label}).`,
-	pt: (label) => `A Current AI definiu este limite (regra: ${label}).`,
-	de: (label) => `Current AI hat diese Grenze festgelegt (Regel: ${label}).`,
-	it: (label) => `Current AI ha stabilito questo limite (regola: ${label}).`,
-	ca: (label) => `Current AI ha establert aquest límit (norma: ${label}).`,
-	ta: (label) => `இந்த வரம்பை Current AI அமைத்துள்ளது (விதி: ${label}).`,
+/** "Who set this limit": the organisation that runs this install (BRAND_ORGANISATION_NAME), then the rule. */
+const ATTRIBUTION: Record<DeclineLanguage, (org: string, label: string) => string> = {
+	en: (org, label) => `${org} set this limit (rule: ${label}).`,
+	es: (org, label) => `${org} estableció este límite (regla: ${label}).`,
+	fr: (org, label) => `${org} a fixé cette limite (règle : ${label}).`,
+	pt: (org, label) => `${org} definiu este limite (regra: ${label}).`,
+	de: (org, label) => `${org} hat diese Grenze festgelegt (Regel: ${label}).`,
+	it: (org, label) => `${org} ha stabilito questo limite (regola: ${label}).`,
+	ca: (org, label) => `${org} ha establert aquest límit (norma: ${label}).`,
+	ta: (org, label) => `இந்த வரம்பை ${org} அமைத்துள்ளது (விதி: ${label}).`,
 };
 
 /** The policy decline for one rule: its message, then who set the limit, in `lang` when both the message
  *  and the label have a translation, else wholly in English. */
-export function declineNotice(message: string, label: string, lang: DeclineLanguage = "en"): string {
+export function declineNotice(
+	message: string,
+	label: string,
+	lang: DeclineLanguage = "en",
+	org: string = serverBrand().organisation
+): string {
 	const translated = lang === "en" ? undefined : { message: MESSAGES[message]?.[lang], label: LABELS[label]?.[lang] };
 	if (translated?.message && translated.label) {
-		return `${translated.message}\n\n${ATTRIBUTION[lang](translated.label)}`;
+		return `${translated.message}\n\n${ATTRIBUTION[lang](org, translated.label)}`;
 	}
-	return `${message}\n\n${ATTRIBUTION.en(label)}`;
+	return `${message}\n\n${ATTRIBUTION.en(org, label)}`;
 }
 
 /** A rule's message alone, with no "who set this limit" line, in `lang` when it has a translation. */

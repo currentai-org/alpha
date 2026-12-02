@@ -9,7 +9,6 @@
 	import { DEPLOYMENT } from '$lib/deployment';
 	import { page } from '$app/state';
 	import { SHARE_TAGLINE, SHARE_TEXT, SHARE_IMAGE } from '$lib/chat/constants/share';
-	import { APP_NAME } from '$lib/chat/constants/app';
 	import { initAnalytics, trackEvent, markInternalIfNeeded } from '$lib/analytics';
 	import { browser } from '$app/env';
 
@@ -465,7 +464,7 @@
 		page.url.hostname === CHAT_HOST ? page.url.origin : publicConfig.PUBLIC_ORIGIN || page.url.origin
 	);
 	// Today's name is the meta default; an install's own name replaces it once the shell has loaded.
-	const appName = $derived(brandOf(page.data).product || APP_NAME);
+	const appName = $derived(brandOf(page.data).product);
 
 	// Split so the literal substring can't be mistaken for a real tag by tooling that scans raw
 	// source text for it (the svelte/eslint parsers both do, even inside a JS string) — see

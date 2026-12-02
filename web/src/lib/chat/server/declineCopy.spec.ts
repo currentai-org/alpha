@@ -51,6 +51,17 @@ describe("decline copy", () => {
 		);
 	});
 
+	it("names the organisation that runs this install as the one that set the limit", () => {
+		vi.stubEnv("BRAND_ORGANISATION_NAME", "Acme Cooperative");
+		try {
+			expect(declineNotice("A sentence nobody translated.", "Drug content", "en")).toBe(
+				"A sentence nobody translated.\n\nAcme Cooperative set this limit (rule: Drug content)."
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("falls back to English whole, never half-translated, when a message has no translation", () => {
 		expect(declineNotice("A sentence nobody translated.", "Drug content", "fr")).toBe(
 			"A sentence nobody translated.\n\nCurrent AI set this limit (rule: Drug content)."

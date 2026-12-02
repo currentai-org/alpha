@@ -4,7 +4,7 @@
 import { AUTH_BASE_PATH, HF_LOGIN_CALLBACK_PATH, base } from "$lib/chat/paths";
 import { OIDConfig } from "$lib/chat/server/auth";
 import { config } from "$lib/chat/server/config";
-import { APP_NAME } from "$lib/chat/constants/app";
+import { serverBrand } from "$lib/chat/server/serverBrand";
 import { authOrigins } from "$lib/chat/server/authOrigins";
 
 function huggingFaceCallbackOrigins(requestOrigin: string): string[] {
@@ -30,7 +30,7 @@ export const GET = ({ url }) => {
 	return new Response(
 		JSON.stringify({
 			client_id: new URL(url, config.PUBLIC_ORIGIN || url.origin).toString(),
-			client_name: APP_NAME,
+			client_name: serverBrand().product,
 			client_uri: `${config.PUBLIC_ORIGIN || url.origin}${base}`,
 			redirect_uris: [
 				// auth.ts's own OIDC flow.

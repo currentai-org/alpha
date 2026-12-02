@@ -4,14 +4,14 @@ SPDX-License-Identifier: Apache-2.0
 Modified by Current AI from huggingface/chat-ui.
 -->
 <script lang="ts">
-	import { APP_NAME } from "$lib/chat/constants/app";
-
 	interface Props {
 		name: string;
+		/** The install's product name (brand.ts). */
+		product: string;
 		isHuggingChat?: boolean;
 	}
 
-	let { name, isHuggingChat = false }: Props = $props();
+	let { name, product, isHuggingChat = false }: Props = $props();
 </script>
 
 <!-- This is rendered to an image by satori, which honors inline styles but not the
@@ -29,7 +29,7 @@ Modified by Current AI from huggingface/chat-ui.
 	{#if isHuggingChat}
 		<div class="flex items-center text-5xl text-white">
 			<div class="mr-4 text-4xl">Chat with it on</div>
-			<span class="font-bold">{APP_NAME}</span>
+			<span class="font-bold">{product}</span>
 		</div>
 	{/if}
 </div>
