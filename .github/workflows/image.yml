@@ -301,6 +301,23 @@ jobs:
           echo "ALPHA_IMAGE=$ALPHA_IMAGE" >> "$GITHUB_ENV"
           echo "smoke ran $ALPHA_IMAGE" >> "$GITHUB_STEP_SUMMARY"
 
+      # The operator CLIs ship inside the image (build/cli/), and an operator runs them with `docker run`.
+      # Asking the Open WebUI importer for its usage loads the module and its imports, so an image that
+      # dropped the CLI or one of its dependencies fails here instead of on a migrating operator's host.
+      - name: The pulled image runs the Open WebUI importer
+        run: |
+          set +e
+          out=$(docker run --rm "$ALPHA_IMAGE" build/cli/import-open-webui.mjs --help 2>&1)
+          code=$?
+          set -e
+          printf '%s\n' "$out"
+          if [ "$code" -eq 2 ] && grep -q '^usage: pnpm import:open-webui' <<< "$out"; then
+            echo "IMPORT CLI PASS: printed its usage"
+          else
+            echo "IMPORT CLI FAIL: exit $code, no usage line" >&2
+            exit 1
+          fi
+
       # The daily cleanup on the image deploy/compose.yaml pulls: the same check selfhost.yml runs on a
       # build (.github/selfhost-cleanup-smoke.sh), here on the pulled digest. It warns and never fails the
       # job until one release has run it on a pulled digest; a follow-up then lets its exit code through,
