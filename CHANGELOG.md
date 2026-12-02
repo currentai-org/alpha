@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0-preview.24](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.23...v0.3.0-preview.24) (2026-12-02)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. From this release on, the updater keeps only the running image and the one before it.
+
+### Bug Fixes
+
+* **chat:** a model built for certain languages (ALIA today) is told which language the person wrote in, and to answer in it, on a turn where it calls tools too, not only on a scaffolded turn ([#263](https://github.com/currentai-org/alpha/pull/263))
+* **deploy:** `deploy/update.sh` removes Alpha images older than the previous release and build cache unused for three days, stops before changing anything when the disk is short, and finishes an update a full disk cut off instead of retrying it forever ([#261](https://github.com/currentai-org/alpha/pull/261))
+* **intake:** only the Currentbot host can decrypt Currentbot's secrets ([#262](https://github.com/currentai-org/alpha/pull/262))
+
 ## [0.3.0-preview.23](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.22...v0.3.0-preview.23) (2026-12-01)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
