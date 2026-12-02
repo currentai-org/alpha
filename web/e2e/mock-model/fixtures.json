@@ -182,6 +182,46 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BROWSER: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-BROWSER-RUN: write shapes/circle.py and shapes/square.py with an area function each, then run their tests."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BROWSER: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BROWSER-RUN"
+			},
+			"response": {
+				"content": "The browser long task finished on the worker."
+			},
+			"chaos": {
+				"latencyMs": 20000
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "What is AI Potluck and who runs it?",
 				"toolName": "search_catalog",
 				"hasToolResult": false

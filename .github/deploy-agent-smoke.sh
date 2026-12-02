@@ -8,7 +8,8 @@
 #   .github/deploy-agent-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host whose
-# deploy/ stack is real. Linux only. Needs docker compose, curl, jq and openssl.
+# deploy/ stack is real. Linux only. Needs docker compose, curl, jq, openssl, and web/'s dependencies with
+# Playwright's Chromium (pnpm install; pnpm exec playwright install chromium).
 set -euo pipefail
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
@@ -171,4 +172,10 @@ grep -qF "The resumed long task finished on the worker." <<< "$(last_answer "$c2
 	fail "the resumed task's turn is not the conversation's last answer: $(last_answer "$c2" | cut -c1-200)"
 echo "long task: resumed after the interruption and ran to the end" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
+# The first long task again, in a browser (web/e2e/selfhost-longtask.spec.ts): the person allows it on the card,
+# closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there.
+(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE= SELFHOST_BASE_URL="$BASE" \
+	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
+	fail "in a browser, the long task's answer did not show in the conversation reopened after the tab closed"
+echo "long task in a browser: finished with the tab closed, and the reopened conversation shows its answer" | tee -a "$summary"
 echo "DEPLOY AGENT PASS"
