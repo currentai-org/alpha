@@ -28,6 +28,14 @@
 #      named in .update-failed and skipped until a newer one is tagged; delete the file to try it again.
 #      If even the rollback does not come up, the stack is stopped with the backup intact and the
 #      commands to restore it printed. A good update keeps the newest ALPHA_UPDATE_KEEP_BACKUPS (3).
+#   6. after a good update, removes the Alpha images (ghcr.io/currentai-org/alpha) older than the one it
+#      now runs and the one before it, which stays so going back a release needs no download. No other
+#      image is touched, and none a container uses. On a host that built the agent image, build cache
+#      unused for ALPHA_UPDATE_BUILD_CACHE_HOURS (72; 0 keeps it) goes too.
+#
+# Before step 3 it needs ALPHA_UPDATE_MIN_FREE_GB (3) free where docker keeps images and in this
+# checkout. Short of that it removes the old Alpha images first, and if that is not enough it stops,
+# with the old release serving and the checkout as it was.
 #
 # Each step is written to .update-state before it begins, so a run killed partway is finished or undone
 # by the next one. It refuses a checkout whose tracked files have local changes.
@@ -112,6 +120,8 @@ port=$(envval PORT)
 version_url=${ALPHA_UPDATE_VERSION_URL:-http://127.0.0.1:${port:-3000}/chat/api/version}
 wait_s=${ALPHA_UPDATE_WAIT:-600}
 keep=${ALPHA_UPDATE_KEEP_BACKUPS:-3}
+min_free_gb=${ALPHA_UPDATE_MIN_FREE_GB:-3}
+cache_hours=${ALPHA_UPDATE_BUILD_CACHE_HOURS:-72}
 image_repo=ghcr.io/currentai-org/alpha
 # cosign v3.1.4, the release image.yml signs with.
 cosign=ghcr.io/sigstore/cosign/cosign@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
@@ -140,10 +150,12 @@ set_image() {
 # On a release older than this script, update.sh was copied in untracked: a checkout of a release that
 # tracks it would refuse to overwrite it, and one that lacks it would leave the timer with nothing to run.
 # A checkout that fails puts it back too.
+# A second argument (-f) is for going back: a checkout cut off partway, by a full disk say, leaves tracked
+# files changed, and this run checked there were no local changes before it began, so they are its own.
 switch_to() {
 	cp update.sh .update.sh.self
 	git ls-files --error-unmatch update.sh > /dev/null 2>&1 || rm -f update.sh
-	if ! git checkout -q "$1"; then
+	if ! git checkout -q "${@:2}" "$1"; then
 		[ -e update.sh ] || cp .update.sh.self update.sh
 		return 1
 	fi
@@ -158,7 +170,7 @@ save() { printf 'old_ref=%s\nold_image=%s\nold_version=%s\nnew=%s\nbackup=%s\nst
 	"$old_ref" "$old_image" "$current" "$newest" "${backup:-}" "$1" > "$state.part" && mv "$state.part" "$state"; }
 stateval() { sed -n "s/^$1=//p" "$state"; }
 put_back() {
-	switch_to "$old_ref"
+	switch_to "$old_ref" -f
 	set_image "$old_image"
 }
 # The new release may have migrated the database, which the old one is not built for. So the old release
@@ -181,6 +193,35 @@ roll_back() {
 	rm -f "$state"
 	fail "the rollback to $current did not come up, so the stack is stopped. The backup is intact at $here/$backup; to restore it by hand:
   cd $here && docker compose down && docker volume rm ${project}_db && docker compose up -d --wait db && ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh $backup && docker compose up -d"
+}
+# Alpha's own images but the ones named (references or ids), each untagged by this repository's names only,
+# so an image someone also tagged as their own keeps that tag. docker refuses to remove one a container
+# uses, and that refusal stands.
+prune_images() {
+	local id ref keep_ids=() refs=() removed=0
+	for ref in "$@"; do
+		[ -n "$ref" ] || continue
+		id=$(docker image inspect -f '{{.Id}}' "$ref" 2> /dev/null) && keep_ids+=("$id")
+	done
+	while read -r id; do
+		printf '%s\n' "${keep_ids[@]}" | grep -qxF -- "$id" && continue
+		mapfile -t refs < <(docker image inspect -f '{{range .RepoTags}}{{println .}}{{end}}{{range .RepoDigests}}{{println .}}{{end}}' "$id" 2> /dev/null |
+			awk -v r="$image_repo" 'index($0, r ":") == 1 || index($0, r "@") == 1')
+		[ "${#refs[@]}" = 0 ] && continue
+		docker rmi "${refs[@]}" > /dev/null 2>&1 && removed=$((removed + 1))
+	done < <(docker image ls --no-trunc --format '{{.ID}} {{.Repository}}' | awk -v r="$image_repo" '$2 == r { print $1 }' | sort -u)
+	[ "$removed" = 0 ] || log "removed $removed old Alpha image(s)"
+}
+# The least free space, in KB, where the new image lands (docker's root, when it is on this machine) and
+# where its files and backup go (this checkout), as "KB path".
+tightest() {
+	local root p kb
+	root=$(docker info -f '{{.DockerRootDir}}' 2> /dev/null || true)
+	for p in ${root:+"$root"} "$here"; do
+		[ -d "$p" ] || continue
+		kb=$(df -Pk "$p" 2> /dev/null | awk 'NR == 2 { print $4 }')
+		[ -n "$kb" ] && echo "$kb $p"
+	done | sort -n | sed -n 1p
 }
 
 if [ -s "$state" ]; then
@@ -245,16 +286,35 @@ dburl=$(envval DATABASE_URL)
 dbhost=$(printf '%s' "$dburl" | sed -E 's#^[a-z]+://([^@/]*@)?([^:/?]*).*#\2#')
 [ -z "$dburl" ] || [ "$dbhost" = db ] || fail "DATABASE_URL names a Postgres outside this stack ($dbhost), which the backup cannot hold, so a rollback could not undo $newest's migrations: update by hand as README.md's Upgrade says"
 # A tracked file edited here would block the checkout, or be lost to it.
-[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "tracked files in this checkout have local changes, which a checkout of $newest would refuse or overwrite: commit or revert them (git status), then run this again"
+edited=$(git status --porcelain --untracked-files=no | sed 's/^...//' | tr '\n' ' ')
+[ -z "$edited" ] || fail "tracked files in this checkout have local changes (${edited% }), which a checkout of $newest would refuse or overwrite: commit or revert them (git status), then run this again"
 
 old_ref=$(git rev-parse HEAD)
 old_image=$(envval ALPHA_IMAGE)
 backup=
+# The image the old release runs, kept by every prune here: going back to it needs no download.
+prev_image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q web 2> /dev/null | sed -n 1p)" 2> /dev/null || true)
+
+# Room for the new image before anything changes: a pull or checkout that fills the disk midway leaves
+# both half done. Old Alpha images go first; past that, freeing space is the operator's call.
+need_kb=$((min_free_gb * 1024 * 1024))
+read -r free_kb free_at <<< "$(tightest)"
+if [ -n "${free_kb:-}" ] && [ "$free_kb" -lt "$need_kb" ]; then
+	log "$((free_kb / 1024)) MB free on $free_at, under the ${min_free_gb} GB a release needs; removing old Alpha images first"
+	prune_images "$prev_image" "$old_image"
+	read -r free_kb free_at <<< "$(tightest)"
+	[ "$free_kb" -ge "$need_kb" ] || fail "only $((free_kb / 1024)) MB free on $free_at, and $newest needs ${min_free_gb} GB (ALPHA_UPDATE_MIN_FREE_GB) to be pulled; nothing was changed and $current still serves. Free space there and run this again: df -h $free_at shows it, docker system df shows what docker holds (docker image prune and docker builder prune remove unused images and build cache)"
+fi
 
 # The new release's files and images first, while the old one still serves.
 save checked-out
 git fetch -q --depth 1 origin tag "v$newest"
-switch_to "v$newest" || { rm -f "$state"; fail "could not check out v$newest; still serving $current"; }
+# A checkout that fails partway (a full disk) can leave HEAD moved and files half written: put them back.
+if ! switch_to "v$newest"; then
+	put_back
+	rm -f "$state"
+	fail "could not check out v$newest; still serving $current"
+fi
 set_image "$image_repo@$digest"
 if ! docker compose pull -q; then
 	put_back
@@ -282,6 +342,14 @@ if came_up "$newest"; then
 	rm -f "$state" .update-failed
 	# Each update leaves a full backup; the newest few are kept.
 	find backups -maxdepth 1 -name 'pre-*' -type d -printf '%T@ %p\n' | sort -rn | sed -n "$((keep + 1)),\$p" | cut -d' ' -f2- | xargs -r rm -rf --
+	# Releases pile up as images: keep this one and the one before it.
+	prune_images "$image_repo@$digest" "$prev_image" "$old_image"
+	# The agent image is built here once and then reused, never rebuilt by an update, so its build cache
+	# only fills the disk. The filter takes entries unused for days, so a build in progress or a recent
+	# one, Alpha's or anyone's, keeps its cache.
+	if [ "$cache_hours" != 0 ] && docker image inspect alpha-deploy-agent > /dev/null 2>&1; then
+		docker builder prune -f --filter "until=${cache_hours}h" > /dev/null 2>&1 || true
+	fi
 	log "now serving $newest; the backup from before it is $here/$backup"
 	exit 0
 fi

@@ -5,7 +5,8 @@
 # with only the database volume emptied, and that a run killed partway is finished or undone by the next.
 # A local git repository holds two releases (0.3.0-preview.10 without update.sh, 0.3.0-preview.11 with
 # it), and stand-ins for docker, curl and sleep play the stack: `compose up` serves the version whose
-# digest .env pins, unless that version is marked broken. Run by ci.yml's workflow-lint job.
+# digest .env pins, unless that version is marked broken. $FAKE/images is the image store, one "id reference"
+# line each, and df reports $FAKE/free-kb, which each image removed grows. Run by ci.yml's workflow-lint job.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 dir=$(mktemp -d)
@@ -26,13 +27,38 @@ run)
 	[ -e "$FAKE/unsigned" ] && exit 1
 	printf '[{"critical":{"image":{"docker-manifest-digest":"sha256:%064d"}}}]' "${v##*.}"
 	exit 0 ;;
-inspect) echo alpha; exit 0 ;;
+inspect)
+	if [ "$3" = '{{.Image}}' ]; then cat "$FAKE/web-image" 2> /dev/null; else echo alpha; fi
+	exit 0 ;;
 volume) [ "$2" = rm ] && touch "$FAKE/wiped-$3"; exit 0 ;;
+image)
+	touch "$FAKE/images"
+	case "$2" in
+	ls) while read -r id ref; do echo "$id $(printf '%s' "$ref" | sed -E 's/@.*//; s/:[^:/]*$//')"; done < "$FAKE/images" ;;
+	inspect)
+		if [ "$3" != -f ]; then set -- image inspect -f '{{.Id}}' "$3"; fi
+		if [ "$4" = '{{.Id}}' ]; then
+			awk -v r="$5" '$1 == r || $2 == r || $2 == r ":latest" { print $1; f = 1; exit } END { exit !f }' "$FAKE/images"
+		else awk -v i="$5" '$1 == i { print $2 }' "$FAKE/images"; fi ;;
+	esac
+	exit ;;
+rmi)
+	shift
+	for ref in "$@"; do
+		id=$(awk -v r="$ref" '$2 == r { print $1 }' "$FAKE/images")
+		if [ "$(grep -c "^$id " "$FAKE/images")" = 1 ] && grep -qx "$id" "$FAKE/in-use" 2> /dev/null; then exit 1; fi
+		grep -vx "$id $ref" "$FAKE/images" > "$FAKE/images.new"; mv "$FAKE/images.new" "$FAKE/images"
+		if ! grep -q "^$id " "$FAKE/images" && [ -e "$FAKE/free-kb" ]; then echo $(($(cat "$FAKE/free-kb") + 1300000)) > "$FAKE/free-kb"; fi
+	done
+	exit 0 ;;
 compose) ;;
 *) exit 0 ;;
 esac
 case "$2" in
-pull) [ ! -e "$FAKE/pull-fails" ] || exit 1 ;;
+pull)
+	[ ! -e "$FAKE/pull-fails" ] || exit 1
+	pinned=$(sed -n 's/^ALPHA_IMAGE=//p' .env)
+	[ -z "$pinned" ] || echo "img-$((10#${pinned##*:})) $pinned" >> "$FAKE/images" ;;
 ps)
 	if [ "$3" = -aq ]; then echo dbid
 	elif [ -s "$FAKE/serving" ]; then printf 'db\nweb\n'
@@ -55,6 +81,10 @@ cat > "$dir/bin/curl" <<'EOF'
 printf '{"version":"%s"}' "$(cat "$FAKE/serving")"
 EOF
 printf '#!/usr/bin/env bash\n' > "$dir/bin/sleep"
+cat > "$dir/bin/df" <<'EOF'
+#!/usr/bin/env bash
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfake 99999999 0 %s 0%% /\n' "$(cat "$FAKE/free-kb" 2> /dev/null || echo 50000000)"
+EOF
 chmod +x "$dir/bin/"*
 # The system's own tools only, so a different flock or jq earlier on PATH cannot change the result.
 export PATH="$dir/bin:/usr/bin:/bin"
@@ -100,6 +130,11 @@ called() { grep -q -- "$1" "$FAKE/calls" 2> /dev/null; }
 serving() { cat "$FAKE/serving" 2> /dev/null; }
 at() { [ "$(git -C "$dir/host" describe --tags --exact-match 2> /dev/null)" = "v$1" ]; }
 pinned() { grep -qx "ALPHA_IMAGE=$1" "$dir/host/deploy/.env"; }
+clean() { [ -z "$(git -C "$dir/host" status --porcelain --untracked-files=no)" ]; }
+image() { grep -qx "$1" "$FAKE/images"; }
+# images LINE…: the image store, besides what a pull adds.
+images() { printf '%s\n' "$@" > "$FAKE/images"; }
+alpha=ghcr.io/currentai-org/alpha
 # first A B: the first call matching A comes before the first matching B.
 first() { awk -v a="$1" -v b="$2" 'index($0, a) && !x { x = NR } index($0, b) && !y { y = NR } END { exit !(x && y && x < y) }' "$FAKE/calls"; }
 
@@ -163,8 +198,62 @@ check "a backup that fails starts the old release again and never the new one" \
 host "$old"
 touch "$FAKE/pull-fails"
 run
-check "images that cannot be pulled leave the old release serving untouched" \
-	'[ "$(rc)" = 1 ] && out "could not pull" && [ "$(serving)" = "$old" ] && at "$old" && ! called backup && ! called "compose stop"'
+check "images that cannot be pulled leave the old release serving untouched and the checkout clean" \
+	'[ "$(rc)" = 1 ] && out "could not pull" && [ "$(serving)" = "$old" ] && at "$old" && clean && ! called backup && ! called "compose stop"'
+
+interrupted checked-out
+echo "services: {}" > "$dir/host/deploy/compose.yaml"
+run
+check "a checkout cut off partway, by a full disk, is put back by the next run instead of wedging it" \
+	'[ "$(rc)" = 0 ] && out "interrupted" && at "$old" && clean && [ "$(serving)" = "$old" ] && [ ! -e "$dir/host/deploy/.update-state" ]'
+
+interrupted checked-out
+# HEAD and the index at the new tag, every file still the old release's, as a full disk left them.
+git -C "$dir/host" diff --name-only "v$old" "v$new" -- . ':!deploy/update.sh' | while read -r f; do
+	git -C "$dir/host" show "v$old:$f" > "$dir/host/$f" 2> /dev/null || rm -f "$dir/host/$f"
+done
+run
+check "a run killed in a checkout that moved HEAD and the index but left the old files is put back by the next run" \
+	'[ "$(rc)" = 0 ] && out "interrupted" && at "$old" && clean && [ "$(serving)" = "$old" ] && [ ! -e "$dir/host/deploy/.update-state" ]'
+
+host "$old"
+echo "mine" >> "$dir/host/deploy/compose.yaml"
+run
+check "a real local edit stops the update and names the edited file" \
+	'[ "$(rc)" = 1 ] && out "deploy/compose.yaml" && grep -q mine "$dir/host/deploy/compose.yaml" && ! called "compose stop"'
+
+host "$old" "ALPHA_IMAGE=$alpha@$(digest "$old")"
+images "img-8 $alpha:0.3.0-preview.8" "img-8 $alpha@$(digest 8)" "img-9 $alpha@$(digest 9)" "img-10 $alpha@$(digest "$old")" \
+	"img-7 $alpha:0.3.0-preview.7" "img-7 example.org/someone/alpha-fork:mine" "img-u example.org/someone/app:latest" \
+	"img-p postgres:17-alpine" "img-a alpha-deploy-agent:latest"
+echo img-10 > "$FAKE/web-image"
+run
+check "a good update removes Alpha images older than the one before it, keeps that one, and no other image" \
+	'[ "$(rc)" = 0 ] && [ "$(serving)" = "$new" ] && ! grep -q "^img-[89] " "$FAKE/images" && image "img-10 $alpha@$(digest "$old")" && image "img-11 $alpha@$(digest "$new")" && image "img-u example.org/someone/app:latest" && image "img-p postgres:17-alpine" && image "img-7 example.org/someone/alpha-fork:mine" && ! image "img-7 $alpha:0.3.0-preview.7" && ! called "system prune" && ! called "image prune"'
+check "a host that built the agent image drops build cache unused for three days" 'called "builder prune -f --filter until=72h"'
+
+host "$old"
+images "img-9 $alpha@$(digest 9)" "img-10 $alpha:$old" "img-p postgres:17-alpine"
+echo img-10 > "$FAKE/web-image"
+run
+check "the image the old release ran is kept by its container when .env pins none" \
+	'[ "$(rc)" = 0 ] && image "img-10 $alpha:$old" && ! image "img-9 $alpha@$(digest 9)" && ! called "builder prune"'
+
+host "$old"
+images "img-8 $alpha@$(digest 8)" "img-9 $alpha@$(digest 9)" "img-10 $alpha:$old"
+echo img-10 > "$FAKE/web-image"
+echo 1000000 > "$FAKE/free-kb"
+run
+check "too little disk for the new image removes old Alpha images before the pull, then updates" \
+	'[ "$(rc)" = 0 ] && out "removing old Alpha images first" && first "rmi" "compose pull" && [ "$(serving)" = "$new" ] && image "img-10 $alpha:$old"'
+
+host "$old"
+images "img-10 $alpha:$old" "img-p postgres:17-alpine"
+echo img-10 > "$FAKE/web-image"
+echo 500000 > "$FAKE/free-kb"
+run
+check "too little disk even without old images stops before anything changes and names df" \
+	'[ "$(rc)" = 1 ] && out "df -h" && out "still serves" && [ "$(serving)" = "$old" ] && at "$old" && clean && ! called "compose pull" && ! called "compose stop" && [ ! -e "$dir/host/deploy/.update-state" ] && image "img-p postgres:17-alpine"'
 
 host "$old"
 echo "edited" >> "$dir/host/deploy/compose.yaml"
