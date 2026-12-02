@@ -11,7 +11,7 @@ vi.mock("$lib/chat/server/flags", () => ({
 	flagsDebugState: () => ({ polledOk: true, lastRefreshAt: 0, size: 1 }),
 }));
 
-const { runTurnLoop } = await import("./runTurnLoop");
+const { runTurnLoop, NARRATION_HOLD_CHARS } = await import("./runTurnLoop");
 const { ToolRoundHandoff } = await import("$lib/chat/server/endpoints/openai/calculateTool");
 const { screenOutputStream } = await import("$lib/chat/server/textGeneration/screenStream");
 
@@ -73,10 +73,13 @@ describe("a tool loop whose reader stops starts no tool call and sends no reques
 		const { sent, attempt } = scripted("Let me look that up. ", hold.opened);
 		const out = await runTurnLoop({ messages: [{ role: "user", content: "q" }], attempt: attempt as never, kit: writeKit(ran) });
 
-		expect((await out.next()).value).toMatchObject({ token: { text: "Let me look that up. " } });
+		// The round's text is held until the round ends, so the reader is left waiting on a read in flight.
+		const reading = out.next();
+		await settle();
 		await out.return();
 		hold.open();
 		await settle();
+		await reading;
 
 		expect(ran, "a tool call ran after the reader stopped").toEqual([]);
 		expect(sent).toHaveLength(1);
@@ -116,7 +119,8 @@ describe("a tool loop whose reader stops starts no tool call and sends no reques
 	it("output screening blocks the round's text and leaves while it is still reading ahead", async () => {
 		const ran: string[] = [];
 		const hold = gate();
-		const { sent, attempt } = scripted("Here is how to do the forbidden thing. ", hold.opened);
+		// Past the narration hold, so the text streams as the answer and reaches the screen before the call.
+		const { sent, attempt } = scripted("Here is how to do the forbidden thing. ".repeat(Math.ceil(NARRATION_HOLD_CHARS / 30)), hold.opened);
 		const answerStop = new AbortController();
 		const out = await runTurnLoop({
 			messages: [{ role: "user", content: "q" }],
@@ -159,6 +163,30 @@ describe("the tool loop's last answer keeps what the endpoint said about it", ()
 		for await (const o of out) outputs.push(o);
 		const last = outputs.find((o) => o.generated_text);
 		expect(last?.generated_text).toBe("The total is");
+		expect((last as { truncated?: boolean } | undefined)?.truncated, "the length notice has nothing to go on").toBe(true);
+	});
+});
+
+describe("an answer asked for again after it was lost in reasoning keeps what the endpoint said about it", () => {
+	it("the second ask cut at the length limit reaches the turn marked truncated", async () => {
+		let n = 0;
+		const cut: Chunk = { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: "The total is", details: null };
+		Object.assign(cut, { truncated: true });
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async () => {
+				const i = n++;
+				if (i === 0) return rounds(call("c1"));
+				if (i === 1) return rounds(text("<think>Draft: the total is 4.</think>"));
+				return rounds(text("The total is"), cut);
+			}) as never,
+			kit: writeKit([]),
+		});
+		const outputs: Chunk[] = [];
+		for await (const o of out) outputs.push(o);
+		expect(n, "the lost answer was not asked for again").toBe(3);
+		const last = outputs.find((o) => o.generated_text);
+		expect(last?.generated_text).toContain("The total is");
 		expect((last as { truncated?: boolean } | undefined)?.truncated, "the length notice has nothing to go on").toBe(true);
 	});
 });
