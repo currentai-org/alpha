@@ -1,0 +1,8 @@
+{"type": "status", "status": "started"}
+{"type": "stream", "token": "<think>The user asks about the latest Linux kernel release. "}
+{"type": "searchProgress", "n": 1}
+{"type": "searchProgress", "n": 1, "sources": 1}
+{"type": "webSearch", "query": "latest linux kernel release", "sources": [{"n": 1, "title": "Linux kernel version history", "link": "https://en.wikipedia.org/wiki/Linux_kernel_version_history"}]}
+{"type": "stream", "token": "Searches were thin; one page documents the version history [1]. "}
+{"type": "stream", "token": "The one relevant source is the Linux kernel version history page [1]."}
+{"type": "finalAnswer", "text": "<think>The user asks about the latest Linux kernel release. Searches were thin; one page documents the version history [1]. The one relevant source is the Linux kernel version history page [1].", "interrupted": false}

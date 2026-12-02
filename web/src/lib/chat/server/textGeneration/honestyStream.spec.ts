@@ -47,6 +47,7 @@ vi.mock("$lib/chat/server/flags", async (importOriginal) => {
 
 import {
 	honestyScreenStream,
+	reasoningSplitter,
 	type HonestyGuardNotice,
 	type HonestyStreamSource,
 } from "./honestyStream";
@@ -684,6 +685,100 @@ describe("honestyScreenStream — sources found mid-stream by a tool call", () =
 			})
 		);
 		expect(finalAnswer(out)?.text).not.toMatch(/\[\d\]/);
+	});
+});
+
+// A Large 4 turn that searched ended with only reasoning on screen: a hedge-like sentence in its reasoning
+// ("I don't have real-time information, so the search results decide.") was dropped with the `</think>` it
+// carried, and the answer after it read as reasoning.
+describe("honestyScreenStream — reasoning passes the answer guards untouched, so the answer after it stays visible", () => {
+	const visible = (text: string) => text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/<think>[\s\S]*$/, "");
+	const raw =
+		"<think>The user wants the latest release. I don't have real-time information, so the search results decide.</think>" +
+		"The AI Act's obligations phase in from 2025 [1].";
+	const run = (size: number) =>
+		drain(
+			honestyScreenStream(src([...tokensOf(raw, size), fin(raw)]), {
+				grounded: true,
+				sources: SOURCES,
+				allowedUrls: ALLOWED_URLS,
+			})
+		);
+
+	for (const size of [7, 40, raw.length]) {
+		it(`keeps every reasoning tag and the answer, delivered ${size} characters at a time`, async () => {
+			const out = await run(size);
+			const text = finalAnswer(out)?.text ?? "";
+			expect(text).toBe(raw);
+			expect(visible(text)).toBe("The AI Act's obligations phase in from 2025 [1].");
+			expect(streamedText(out)).toBe(raw);
+		});
+	}
+
+	it("keeps answer text that had not ended its sentence ahead of the reasoning after it", async () => {
+		const text = "The obligations phase in from 2025 [1]<think>Check the date.</think> and apply in stages.";
+		const out = await drain(
+			honestyScreenStream(src([...tokensOf(text, 9), fin(text)]), { grounded: true, sources: SOURCES, allowedUrls: ALLOWED_URLS })
+		);
+		expect(streamedText(out)).toBe(text);
+		expect(finalAnswer(out)?.text).toBe(text);
+	});
+
+	it("releases a finished answer sentence as it arrives, not at the end of the stream", async () => {
+		const out = await drain(
+			honestyScreenStream(src([...tokensOf("The obligations phase in from 2025 [1]. ", 50), status(), ...tokensOf("They apply in stages.", 50), fin("x")]), {
+				grounded: true,
+				sources: SOURCES,
+				allowedUrls: ALLOWED_URLS,
+			})
+		);
+		const first = out.findIndex((e) => e.type === MessageUpdateType.Stream && e.token.includes("2025"));
+		const keepAlive = out.findIndex((e) => e.type === MessageUpdateType.Status);
+		expect(first).toBeGreaterThanOrEqual(0);
+		expect(first).toBeLessThan(keepAlive);
+	});
+
+	it("holds reasoning that follows a withheld markup runaway until the end, so none of the cascade streams and the reasoning is kept", async () => {
+		const text = "The answer is 4. ------<function=calculate>\n</function>------ sorry<think>retry</think> again";
+		const out = await drain(
+			honestyScreenStream(src([...tokensOf(text, 9), fin(text)]), { grounded: false, sources: [], allowedUrls: [] })
+		);
+		expect(streamedText(out).startsWith("The answer is 4.")).toBe(true);
+		expect(streamedText(out)).not.toContain("<think>retry");
+		// Held, not lost: the settled answer still carries the reasoning, and drops the tag.
+		expect(finalAnswer(out)?.text).toContain("<think>retry</think>");
+		expect(finalAnswer(out)?.text).not.toContain("<function");
+	});
+
+	it("splits reasoning from answer text across tokens that cut a tag in two", () => {
+		const split = reasoningSplitter();
+		expect(split.push("ab<thi")).toEqual([{ reasoning: false, text: "ab" }]);
+		expect(split.push("nk>r</th")).toEqual([
+			{ reasoning: true, text: "<think>" },
+			{ reasoning: true, text: "r" },
+		]);
+		expect(split.push("ink>c<")).toEqual([
+			{ reasoning: true, text: "</think>" },
+			{ reasoning: false, text: "c" },
+		]);
+		expect(split.flush()).toEqual([{ reasoning: false, text: "<" }]);
+		expect(split.flush()).toEqual([]);
+		expect(split.push("<think>")).toEqual([{ reasoning: true, text: "<think>" }]);
+		expect(split.push("x <b>")).toEqual([{ reasoning: true, text: "x <b>" }]);
+	});
+
+	it("still strips a hedge sentence from the answer after the reasoning", async () => {
+		const hedged = "<think>Plan.</think>I don't have real-time information. The obligations phase in from 2025 [1].";
+		const out = await drain(
+			honestyScreenStream(src([...tokensOf(hedged, 12), fin(hedged)]), {
+				grounded: true,
+				sources: SOURCES,
+				allowedUrls: ALLOWED_URLS,
+			})
+		);
+		const text = finalAnswer(out)?.text ?? "";
+		expect(text.startsWith("<think>Plan.</think>")).toBe(true);
+		expect(visible(text)).toBe("The obligations phase in from 2025 [1].");
 	});
 });
 

@@ -55,6 +55,39 @@ const ROUND_BREAK = "\n\n";
 const THINK = /<think>[\s\S]*?<\/think>/g;
 // A think block, or an unclosed one running to the end of the text.
 const OPEN_OR_CLOSED_THINK = /<think>[\s\S]*?(<\/think>|$)/g;
+/**
+ * A round that may still call a tool holds its text, from the first word outside reasoning, until it ends
+ * or passes either bound. Ended in a call, the text was narration between rounds ("the first round of
+ * searches came back empty, so let me try again") and goes into the reasoning panel, as frontier chat
+ * apps show it as a status rather than as the answer. Past a bound it is the answer and streams on.
+ * Narration is a sentence or two; the time bound stays under the page's 8 s silence watchdog, as the
+ * forced round's does.
+ */
+export const NARRATION_HOLD_CHARS = 400;
+export const NARRATION_HOLD_MS = FORCED_ROUND_HOLD_MS;
+
+/** Where text outside reasoning starts in a delta, given whether a `<think>` block was open before it,
+ *  and whether one is open after it. Each tag arrives whole in one delta (the stream adapter writes it so). */
+export function answerTextStart(delta: string, inThink: boolean): { at: number; inThink: boolean } {
+	let i = 0;
+	for (;;) {
+		if (inThink) {
+			const close = delta.indexOf("</think>", i);
+			if (close < 0) return { at: -1, inThink };
+			i = close + "</think>".length;
+			inThink = false;
+			continue;
+		}
+		const open = delta.indexOf("<think>", i);
+		const end = open < 0 ? delta.length : open;
+		const word = delta.slice(i, end).search(/\S/);
+		if (word >= 0) return { at: i + word, inThink };
+		if (open < 0) return { at: -1, inThink };
+		i = open + "<think>".length;
+		inThink = true;
+	}
+}
+
 const frame = (fields: Partial<Output>): Output => ({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, ...fields });
 
 /** The rounds Pi added after the opening prompt, as the OpenAI messages a later request carries. */
@@ -133,11 +166,35 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	let closing = firstChoice === "none";
 	let failure: unknown;
 	let lastDetails: Output["details"] = null;
-	// Text from rounds that ended in a tool call: it already reached the reader, so the final
-	// generated_text carries it too.
+	// What reached the reader from rounds that ended in a tool call, so the final generated_text carries it too.
 	let before = "";
-	let roundText = "";
+	// This round's text sent on so far.
+	let shown = "";
 	let joinPending = false;
+	// A round that may still call a tool holds its text from the first answer-like word, so the narration
+	// before a call goes into the reasoning panel instead of the answer (see NARRATION_HOLD_CHARS).
+	let mayHold = false;
+	// The forced round has its own hold, which drops its text when it calls the tool and keeps it past its bounds.
+	let forcedRound = false;
+	let held: string | null = null;
+	let heldSince = 0;
+	let inThink = false;
+	const show = (text: string) => {
+		if (!text) return;
+		if (joinPending && !/^\s/.test(text)) {
+			before += ROUND_BREAK;
+			emit(frame({ token: { id: -1, text: ROUND_BREAK, logprob: 0, special: false } }));
+		}
+		joinPending = false;
+		shown += text;
+		emit({ token: { id: 0, text, logprob: 0, special: false }, generated_text: null, details: null });
+	};
+	const releaseHeld = () => {
+		const text = held ?? "";
+		held = null;
+		mayHold = false;
+		show(text);
+	};
 
 	const streamFn = (_model: unknown, context: { messages: AgentMessage[] }) => {
 		const n = requests++;
@@ -217,6 +274,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		// then call web_search. Its text is held here, before Pi sees it, and dropped when the round ends in
 		// its call; it is released once it passes either bound, so a runaway round still reaches the cap.
 		const hold = n === 0 && typeof firstChoice === "object";
+		forcedRound = hold;
 		const tapped = async (): Promise<AsyncIterable<Output>> => {
 			let stream = await source();
 			return (async function* () {
@@ -298,23 +356,43 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		let toolsDone: (() => void) | undefined;
 		for await (const ev of events) {
 			if (ev.type === "message_start" && (ev.message as { role: string }).role === "assistant") {
-				const shown = before.replace(THINK, "");
-				joinPending = shown !== "" && !/\s$/.test(shown);
-				roundText = "";
+				const visible = before.replace(THINK, "");
+				joinPending = visible !== "" && !/\s$/.test(visible);
+				shown = "";
+				held = null;
+				inThink = false;
+				mayHold = !closing && !forcedRound;
 			} else if (ev.type === "message_update" && ev.assistantMessageEvent.type === "text_delta") {
 				const delta = ev.assistantMessageEvent.delta;
-				if (joinPending && !/^\s/.test(delta)) {
-					before += ROUND_BREAK;
-					emit(frame({ token: { id: -1, text: ROUND_BREAK, logprob: 0, special: false } }));
-				}
-				joinPending = false;
-				roundText += delta;
-				emit({ token: { id: 0, text: delta, logprob: 0, special: false }, generated_text: null, details: null });
+				if (held === null) {
+					const start = mayHold ? answerTextStart(delta, inThink) : { at: -1, inThink };
+					inThink = start.inThink;
+					if (start.at < 0) {
+						show(delta);
+						continue;
+					}
+					show(delta.slice(0, start.at));
+					held = delta.slice(start.at);
+					heldSince = now();
+				} else held += delta;
+				if (held.length > NARRATION_HOLD_CHARS || now() - heldSince > NARRATION_HOLD_MS) releaseHeld();
 			} else if (ev.type === "message_end" && (ev.message as { role: string }).role === "assistant") {
 				const calls = (ev.message as AssistantMessage).content.filter((c): c is ToolCall => c.type === "toolCall");
-				if (!calls.length) continue;
+				if (!calls.length) {
+					releaseHeld();
+					continue;
+				}
+				if (held !== null) {
+					// The round ends in its call, so its text was the model saying what it will do next
+					// ("the first searches came back empty, so let me try again"): a status, which goes into
+					// the reasoning panel above the answer, not into the answer.
+					logger.info({ leg: `${kit.label}-tool`, chars: held.length, ...retry.log }, "[native] a tool round's text before its call went to the reasoning panel");
+					const narration = held.replace(/<\/?think>/g, "").trim();
+					held = null;
+					if (narration) show(`<think>${narration}</think>`);
+				}
 				if (closing) {
-					const written = (before + roundText).replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim() !== "";
+					const written = (before + shown).replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim() !== "";
 					if (written || rescued) {
 						// End the turn on what streamed rather than loop: a further request is latency the reader
 						// pays for nothing. With nothing written, the results code already evaluated are stated.
@@ -328,8 +406,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					rescued = true;
 					logger.warn({ leg: `${kit.label}-tool`, calls: calls.length }, "[calculate] tool called after the round cap with nothing written; running it once more");
 				}
-				before += roundText;
-				roundText = "";
+				before += shown;
+				shown = "";
 				roundStarted = now();
 				results = [];
 				const streamed = calls.map((c) => ({ id: c.id, name: c.name, arguments: argumentText(c.arguments) }));
@@ -382,7 +460,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			return;
 		}
 		const recovered = fallback ? "" : await answerLostInReasoning(messagesOut, last);
-		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + roundText + fallback + recovered, details: lastDetails });
+		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + shown + fallback + recovered, details: lastDetails });
 		queue.push({ end: true });
 	};
 
@@ -391,7 +469,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	// reasoning ends and the answer starts can't be told from the text, so the final round is asked once
 	// more, with no tools; the lost text stays in the reasoning panel above the new answer.
 	const answerLostInReasoning = async (out: AgentMessage[], last: AssistantMessage | undefined): Promise<string> => {
-		const text = before + roundText;
+		const text = before + shown;
 		if (!last || !text.includes("<think>") || text.replace(OPEN_OR_CLOSED_THINK, "").trim() !== "") return "";
 		const unclosed = text.lastIndexOf("<think>") > text.lastIndexOf("</think>");
 		const rounds = out.slice(1, out.lastIndexOf(last));

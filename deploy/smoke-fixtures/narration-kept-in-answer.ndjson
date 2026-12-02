@@ -1,0 +1,11 @@
+{"type": "status", "status": "started"}
+{"type": "stream", "token": "<think>Search for the latest release.</think>"}
+{"type": "searchProgress", "n": 1}
+{"type": "searchProgress", "n": 1, "sources": 0}
+{"type": "stream", "token": "The first round of searches mostly came back empty, so let me try again with different queries."}
+{"type": "searchProgress", "n": 2}
+{"type": "searchProgress", "n": 2, "sources": 1}
+{"type": "webSearch", "query": "latest linux kernel release", "sources": [{"n": 1, "title": "Linux kernel version history", "link": "https://en.wikipedia.org/wiki/Linux_kernel_version_history"}]}
+{"type": "stream", "token": "<think>One source documents the version history.</think>"}
+{"type": "stream", "token": "The latest release documented is Linux 6.23 [1]."}
+{"type": "finalAnswer", "text": "<think>Search for the latest release.</think>The first round of searches mostly came back empty, so let me try again with different queries.<think>One source documents the version history.</think>The latest release documented is Linux 6.23 [1].", "interrupted": false}

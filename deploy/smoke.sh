@@ -12,6 +12,7 @@
 #   SMOKE_HEADER='name: value' deploy/smoke.sh       # send one more header on every request (a Vercel bypass)
 #   SMOKE_WEB_SEARCH=always deploy/smoke.sh          # search the web first; the answer must cite a source
 #   SMOKE_DELETE=1 deploy/smoke.sh                   # delete the conversation on every exit, so a scheduled probe leaves no rows
+#   SMOKE_MODEL=mistral-large-2610 deploy/smoke.sh   # ask this model, not the first one the model list names
 #
 # Each turn prints how long its first word and its whole answer took, measured from the request.
 #
@@ -51,7 +52,7 @@ echo "ok   $CHAT/healthcheck 200"
 
 # 2. The model list.
 models=$(curl -sf "${hdr[@]}" --max-time 20 "$BASE$CHAT/api/models") || fail "GET $CHAT/api/models failed"
-model=$(jq -r '.[0].id // .[0].name // empty' <<<"$models")
+model=${SMOKE_MODEL:-$(jq -r '.[0].id // .[0].name // empty' <<<"$models")}
 [ -n "$model" ] || fail "no model advertised: $(head -c 500 <<<"$models")"
 echo "ok   model $model"
 
@@ -86,7 +87,6 @@ turn() {
 		-F "data=$data" "$BASE$CHAT/conversation/$cid" |
 		while IFS= read -r line; do printf '%s\t%s\n' "$EPOCHREALTIME" "$line"; done > "$out.stamped" || code=$?
 	cut -f2- "$out.stamped" > "$out"
-	local reply
 	reply=$(jq -rRs '[split("\n")[] | fromjson? ] as $ev
 		| ($ev | map(select(.type=="finalAnswer") | .text) | last)
 		// ($ev | map(select(.type=="stream") | .token) | join(""))' < "$out")
@@ -123,6 +123,17 @@ fi
 # between calls ("the first search came back empty, so let me try again"), however many sources it cited.
 if [ "$tool_frames" -gt 0 ] && [ "$stream_frames" -gt 0 ] && [ -z "$(tr -d '[:space:]' <<<"$after_tools")" ]; then
 	fail "answer is only tool narration: no text after the last of $tool_frames tool frames: $answer"
+fi
+# A reasoning block left open hides everything after it, the answer included, so the reader sees only
+# what came before it: a turn whose `</think>` was lost.
+if [ "$(jq -rn --arg r "$reply" '($r | [scan("<think>")] | length) > ($r | [scan("</think>")] | length)')" = true ]; then
+	fail "the reply ends inside an unclosed reasoning block, so the reader sees only the text before it: $answer"
+fi
+# On a turn that called tools, text the reader sees before the reply's last reasoning block was written
+# between tool rounds ("the first searches came back empty, so let me try again"): narration, not answer.
+if [ "$tool_frames" -gt 0 ]; then
+	narration=$(jq -rn --arg r "$reply" '$r | split("<think>")[0:-1] | join("<think>") | gsub("<think>[\\s\\S]*?</think>"; "") | gsub("^\\s+|\\s+$"; "")')
+	[ -z "$narration" ] || fail "tool narration is in the answer the reader sees: $narration"
 fi
 # The page splits out only text that opens with <think>, so a stray tag left in the answer is shown to the reader.
 if grep -qiE '</?think>' <<<"$answer"; then
