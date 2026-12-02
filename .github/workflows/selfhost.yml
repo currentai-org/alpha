@@ -1766,7 +1766,8 @@ jobs:
         run: |
           set -euo pipefail
           [ -z "$(docker compose ps -q db)" ] || { echo "MOVE FAIL: the bundled db still runs"; exit 1; }
-          web_url=$(docker compose exec -T web printenv DATABASE_URL)
+          # The web image has no shell tools, so read the container's environment from Docker.
+          web_url=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^DATABASE_URL=//p')
           case "$web_url" in *@extpg:5432/extdb) echo "ok   web reads DATABASE_URL on extpg" ;; *) echo "MOVE FAIL: web's DATABASE_URL does not name extpg"; exit 1 ;; esac
           ls backups/*/db.sql.gz >/dev/null && echo "ok   move-db.sh took a backup first"
           if [ "$MOVE_INJURE" = drop-conversation ]; then
