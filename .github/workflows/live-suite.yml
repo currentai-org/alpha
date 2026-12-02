@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPECTED_TESTS: "0"
+      EXPECTED_TESTS: "8"
       SCENARIO_SKIP_AUTH_SETUP: "1"
       SCENARIO_CHAT_SURFACE: "1"
       GREP: "@multi-model|@no-tools-model"
