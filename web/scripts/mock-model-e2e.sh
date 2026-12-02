@@ -83,10 +83,23 @@ export BODY_SIZE_LIMIT=4500000
 export CUSTODIAL_LOCAL_DIR=/tmp/mock-model-e2e-files
 export PUBLIC_ORIGIN="http://localhost:$APP_PORT"
 export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"
-export OPENAI_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
-export OPENAI_API_KEY=mock-model-no-key
-export MODEL_ALLOWLIST="$MOCK_MODEL_ID"
-export TASK_MODEL="$MOCK_MODEL_ID"
+MOCK_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
+# Chat goes to the mock unless the caller names a real chat model with all three of
+# CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID, as persona-local does for the personas that
+# judge the answers (P2, P4). Read-aloud, dictation and every fault still go to the mock.
+if [ -n "${CHAT_MODEL_BASE_URL:-}" ] || [ -n "${CHAT_MODEL_API_KEY:-}" ] || [ -n "${CHAT_MODEL_ID:-}" ]; then
+	: "${CHAT_MODEL_BASE_URL:?a real chat model needs CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID}"
+	: "${CHAT_MODEL_API_KEY:?a real chat model needs CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID}"
+	: "${CHAT_MODEL_ID:?a real chat model needs CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID}"
+	CHAT_BASE_URL=$CHAT_MODEL_BASE_URL CHAT_API_KEY=$CHAT_MODEL_API_KEY CHAT_ID=$CHAT_MODEL_ID
+else
+	CHAT_BASE_URL=$MOCK_BASE_URL CHAT_API_KEY=mock-model-no-key CHAT_ID=$MOCK_MODEL_ID
+fi
+unset CHAT_MODEL_BASE_URL CHAT_MODEL_API_KEY CHAT_MODEL_ID
+export OPENAI_BASE_URL="$CHAT_BASE_URL"
+export OPENAI_API_KEY="$CHAT_API_KEY"
+export MODEL_ALLOWLIST="$CHAT_ID"
+export TASK_MODEL="$CHAT_ID"
 # A mailer, so sign-in is by emailed code (mailer.ts's emailPasswordSignIn is on only with none). The
 # code itself the specs read from the database, as they do on a hosted preview; the mail goes to Mailpit.
 export SMTP_URL="smtp://127.0.0.1:$MAIL_PORT"
@@ -95,9 +108,9 @@ export MODELS_BOOT_SNAPSHOT=off
 # The same mock again as a direct model host (modelsCatalog.ts, withDirectModels): a model served
 # from one is offered tools, where a model listed only by OPENAI_BASE_URL's /models is not unless its
 # harness profile declares tool calls. No MISTRAL_CHAT_MODEL_MAP, so the wire id is ours.
-export MISTRAL_CHAT_BASE_URL="$OPENAI_BASE_URL"
-export MISTRAL_CHAT_API_KEY=mock-model-no-key
-export MISTRAL_MODELS="$MOCK_MODEL_ID"
+export MISTRAL_CHAT_BASE_URL="$CHAT_BASE_URL"
+export MISTRAL_CHAT_API_KEY="$CHAT_API_KEY"
+export MISTRAL_MODELS="$CHAT_ID"
 # Connect Google, configured as an operator would (selfhost/.env.example), which turns its flag on under
 # the self-host defaults. Nothing here reaches Google or a connector: google-drive-connect.spec.ts asks
 # for the `google_connector_stub` fault, which answers both inside the app, and these placeholders
@@ -149,12 +162,12 @@ if [ -z "$mail_up" ]; then
 fi
 models=""
 for _ in $(seq 1 30); do
-	models=$(curl -s --max-time 3 "$OPENAI_BASE_URL/models" || true)
+	models=$(curl -s --max-time 3 "$MOCK_BASE_URL/models" || true)
 	[ -n "$models" ] && break
 	sleep 1
 done
 if ! printf '%s' "$models" | grep -q "\"$MOCK_MODEL_ID\""; then
-	echo "mock-model-e2e: aimock does not list $MOCK_MODEL_ID at $OPENAI_BASE_URL/models (got: ${models:-nothing})" >&2
+	echo "mock-model-e2e: aimock does not list $MOCK_MODEL_ID at $MOCK_BASE_URL/models (got: ${models:-nothing})" >&2
 	docker logs mock-model-e2e-aimock >&2 || true
 	exit 1
 fi
