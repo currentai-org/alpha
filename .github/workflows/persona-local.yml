@@ -25,7 +25,7 @@ on:
         default: ""
       chat_model:
         description: The real chat model's id, for a run that includes @P2 or @P4.
-        default: "mistral-large-latest"
+        default: "mistral-large-2512"
 
 permissions:
   contents: read
