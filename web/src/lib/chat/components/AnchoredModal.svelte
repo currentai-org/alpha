@@ -23,6 +23,10 @@
 		/** Render the panel in the opposite colour mode — the spec's one deliberate "always dark"
 		 *  exception (the footprint card flips to a light surface). */
 		inverse?: boolean;
+		/** Hide everything behind the panel with the window's own surface, in place of the light tint.
+		 *  For a receipt whose page no longer describes anything true, such as a deleted account's
+		 *  settings still showing its email until the navigation away. */
+		cover?: boolean;
 		onclose?: () => void;
 		children?: import('svelte').Snippet;
 	}
@@ -33,6 +37,7 @@
 		align = "left",
 		closeOnBackdrop = true,
 		inverse = false,
+		cover = false,
 		onclose,
 		children
 	}: Props = $props();
@@ -207,11 +212,11 @@
 					style="top:{winBox.top}px; left:{winBox.left}px; width:{winBox.width}px; height:{winBox.height}px;"
 					transition:fade|local={{ easing: cubicOut, duration: 200 }}
 				>
-					<div class="absolute inset-0 bg-black/20" style="clip-path: {clipPath};"></div>
+					<div class="absolute inset-0 {cover ? 'bg-surface-1' : 'bg-black/20'}" style="clip-path: {clipPath};"></div>
 				</div>
 			{:else}
 				<div
-					class="pointer-events-none absolute inset-0 bg-black/20"
+					class="pointer-events-none absolute inset-0 {cover ? 'bg-surface-1' : 'bg-black/20'}"
 					style="clip-path: {clipPath};"
 					transition:fade|local={{ easing: cubicOut, duration: 200 }}
 				></div>

@@ -179,7 +179,9 @@
 	     white card dropping down attached beneath the "forget everything" button (which inverts to ink
 	     while open). Title in DM Mono, body in Plus Jakarta, black/grey action buttons. The confirm →
 	     working → done → error phase machine is preserved; only the chrome changed. -->
-	<AnchoredModal anchor={$deleteAllAnchor} widthPx={340} align="right" closeOnBackdrop={phase !== "working"} onclose={close}>
+	<!-- Once an account is deleted, the page behind still shows it (the email, the session, the sidebar's
+	     name) until Done navigates away, so the receipt covers it rather than sit over a contradiction. -->
+	<AnchoredModal anchor={$deleteAllAnchor} widthPx={340} align="right" closeOnBackdrop={phase !== "working"} cover={phase === "done" && !!summary?.accountDeleted} onclose={close}>
 		<div class="flex w-full flex-col gap-4 p-5">
 			<h2 class="type-heading text-fg-1">
 				{#if phase === "done"}
