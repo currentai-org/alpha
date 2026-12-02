@@ -75,7 +75,7 @@ test(
 		// every unnamed credential renders as — naming it here doubles as coverage that
 		// the fix still holds).
 		const PASSKEY_NAME = `CUR-1696 e2e ${Date.now()}`;
-		await page.goto('/chat/settings/account', { waitUntil: 'load' });
+		await page.goto('/settings/account', { waitUntil: 'load' });
 		const addPasskey = page.getByRole('button', { name: /^Add a passkey$/ });
 		// The server renders this enabled button before Svelte installs its click handler. `load`
 		// does not wait for that hydration: the failed trace had no naming prompt or registration

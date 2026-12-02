@@ -30,7 +30,7 @@ test.describe('display name', () => {
 			});
 
 			await (await accountMenuItem(page, 'Account', { timeout: 20_000 })).click();
-			await expect(page).toHaveURL(/\/chat\/settings\/account$/);
+			await expect(page).toHaveURL(/\/settings\/account$/);
 
 			const field = page.getByLabel('Display name');
 			await expect(field).toBeVisible({ timeout: 20_000 });

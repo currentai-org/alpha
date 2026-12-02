@@ -12,9 +12,9 @@ import { setFlagOverrides } from './helpers/flagOverride';
 const COMMON_VOICE = 'https://commonvoice.mozilla.org';
 
 async function openContribute(page: import('@playwright/test').Page) {
-	await page.goto('/chat/settings', { waitUntil: 'load' });
+	await page.goto('/settings', { waitUntil: 'load' });
 	await page.getByRole('link', { name: 'Contribute', exact: true }).first().click();
-	await expect(page).toHaveURL(/\/chat\/settings\/contribute/);
+	await expect(page).toHaveURL(/\/settings\/contribute/);
 	await expect(page.locator('[data-contribute]')).toBeVisible({ timeout: 20_000 });
 }
 
@@ -113,7 +113,7 @@ test(
 		// way to Contribute.
 		await panel.locator('[data-languages-more]').click();
 
-		await expect(page).toHaveURL(/\/chat\/settings\/contribute\?language=cat$/);
+		await expect(page).toHaveURL(/\/settings\/contribute\?language=cat$/);
 		await expect(
 			page.locator('[data-contribute-language]'),
 			'Contribute did not open on the language the panel carried'

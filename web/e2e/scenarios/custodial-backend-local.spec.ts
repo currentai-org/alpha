@@ -72,7 +72,7 @@ test(
 		await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
 		await signInWithEmailOtp(page, DATABASE_URL!, freshTestEmail());
 
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});

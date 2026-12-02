@@ -22,7 +22,7 @@ test(
 		await installFaultInjectionHeader(
 			page,
 			'panelist_never_answers',
-			/\/chat\/api\/second-opinion$/
+			/(?:\/chat)?\/api\/second-opinion$/
 		);
 		const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcome, async () => {

@@ -43,10 +43,10 @@ test(
 	{ tag: ['@A3'] },
 	async ({ page }) => {
 		await signInAsFreshUser(page);
-		const forget = await measure(page, '/chat/settings/data', /^Forget everything/);
+		const forget = await measure(page, '/settings/data', /^Forget everything/);
 		const del = await measure(
 			page,
-			'/chat/settings/account',
+			'/settings/account',
 			'Delete your account, conversations, and sign-in methods'
 		);
 		expect(forget).toEqual(del);

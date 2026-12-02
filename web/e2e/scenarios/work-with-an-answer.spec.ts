@@ -254,7 +254,7 @@ test(
 		// run instead of only when the server is slow (about one attempt in three).
 		let gapSnapshot: string | undefined;
 		let holdGap = false;
-		await page.route(/\/chat\/api\/v2\/conversations\/[a-f0-9]+(\?.*)?$/, async (route) => {
+		await page.route(/(?:\/chat)?\/api\/v2\/conversations\/[a-f0-9]+(\?.*)?$/, async (route) => {
 			if (route.request().method() !== 'GET') return route.fallback();
 			if (holdGap && gapSnapshot) {
 				return route.fulfill({ status: 200, contentType: 'application/json', body: gapSnapshot });
@@ -372,7 +372,7 @@ test(
 		await installFaultInjectionHeader(page, 'latency_30s');
 		let releaseCreate: () => void = () => {};
 		const stopPressed = new Promise<void>((resolve) => (releaseCreate = resolve));
-		await page.route(/\/chat\/conversation$/, async (route) => {
+		await page.route(/\/conversation$/, async (route) => {
 			if (route.request().method() === 'POST') await stopPressed;
 			await route.continue();
 		});

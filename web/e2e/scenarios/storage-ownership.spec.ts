@@ -58,7 +58,7 @@ test(
 
 			await journeyStep(b, 'A3', 18, async () => {
 				// What B sees: their own My files, with no trace of A's file.
-				await b.goto('/chat/storage', { waitUntil: 'commit' });
+				await b.goto('/storage', { waitUntil: 'commit' });
 				await expect(b.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 					timeout: 30_000
 				});

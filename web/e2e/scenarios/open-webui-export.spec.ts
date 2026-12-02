@@ -60,7 +60,7 @@ async function downloadOpenWebUiFile(page: Page): Promise<ChatFile> {
 	await page.goto(chatEntry(), { waitUntil: 'load' });
 	await (await accountMenuItem(page, 'Settings', { timeout: 20_000 })).click();
 	await page.getByRole('link', { name: 'Account', exact: true }).click();
-	await expect(page).toHaveURL(/\/chat\/settings\/account$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/settings\/account$/, { timeout: 15_000 });
 	const row = page.getByRole('link', {
 		name: 'Download your conversations as a file Open WebUI can import'
 	});
@@ -141,7 +141,7 @@ test(
 			expect(res.ok(), `PATCH ${JSON.stringify(data)} answered ${res.status()}`).toBe(true);
 		}
 		// ...and one archived, with no messages.
-		const created = await page.request.post('/chat/conversation', { data: { model } });
+		const created = await page.request.post('/conversation', { data: { model } });
 		expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
 		const { conversationId: archivedId } = (await created.json()) as { conversationId: string };
 		const archivedTitle = `Archived ${stamp}`;

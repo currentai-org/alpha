@@ -100,7 +100,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await journeyStep(page, 'A3', 8, async () => {
-			await page.goto('/chat/settings/data', { waitUntil: 'load' });
+			await page.goto('/settings/data', { waitUntil: 'load' });
 			await page.getByRole('link', { name: 'Read the full privacy notice' }).click();
 			await page.waitForURL(/\/privacy-notice$/, { timeout: 30_000 });
 

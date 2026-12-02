@@ -24,7 +24,7 @@ test(
 		);
 		await signInAsFreshUser(page);
 		await journeyStep(page, 'A3', 14, async () => {
-			await page.goto('/chat/settings/personalization', { waitUntil: 'load' });
+			await page.goto('/settings/personalization', { waitUntil: 'load' });
 			const heading = page.getByRole('heading', { name: /Alpha memory/ });
 			await expect(heading, 'Personalization has no memory section').toBeVisible({
 				timeout: 15_000

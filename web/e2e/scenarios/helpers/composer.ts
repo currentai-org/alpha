@@ -34,7 +34,7 @@ export async function sendOpensConversation(
 	let created = 'no POST /chat/conversation was seen';
 	const onResponse = (res: Response) => {
 		const url = new URL(res.url());
-		if (res.request().method() === 'POST' && /\/chat\/conversation\/?$/.test(url.pathname))
+		if (res.request().method() === 'POST' && /\/conversation\/?$/.test(url.pathname))
 			created = `POST /chat/conversation answered ${res.status()}`;
 	};
 	page.on('response', onResponse);

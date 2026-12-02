@@ -37,7 +37,7 @@ test(
 
 		await journeyStep(page, 'W2', 2, async () => {
 			await card.getByRole('link', { name: /ways to contribute/i }).click();
-			await page.waitForURL(/\/chat\/settings\/contribute/, { timeout: 15_000 });
+			await page.waitForURL(/\/settings\/contribute/, { timeout: 15_000 });
 			await expect(
 				page.getByRole('heading', { name: 'Ways to help' }),
 				'the contribute page lists no ways to help'

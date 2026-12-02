@@ -107,7 +107,7 @@ test(
 		for (let attempt = 1; attempt <= 3; attempt++) {
 			// Medium is the model every site serves by default; a PR preview defaults to
 			// Small, which words the answer so that the screen passed it 10 of 10 even before the fix.
-			await page.goto('/chat/models/mistral-medium-2604', { waitUntil: 'commit' });
+			await page.goto('/models/mistral-medium-2604', { waitUntil: 'commit' });
 			const composer = page.getByLabel('Message AI Potluck');
 			await composer.click({ timeout: 30_000 });
 			const name = `volunteer-rota-${attempt}.txt`;

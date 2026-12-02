@@ -132,7 +132,7 @@ test(
 				intervals: [1_000]
 			})
 			.toBe(true);
-		await page.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'commit' });
+		await page.goto(`/conversation/${conversationId}`, { waitUntil: 'commit' });
 		const reloaded = page.locator('[data-message-role="assistant"]').last();
 		await expect(reloaded.getByText('Stopped before any answer arrived.')).toBeVisible({
 			timeout: 30_000
@@ -271,7 +271,7 @@ test(
 				intervals: [1_000]
 			})
 			.toBe(true);
-		await page.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'commit' });
+		await page.goto(`/conversation/${conversationId}`, { waitUntil: 'commit' });
 		const reloaded = page.locator('[data-message-role="assistant"]').last();
 		await expect(reloaded).toBeVisible({ timeout: 30_000 });
 

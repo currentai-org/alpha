@@ -727,7 +727,7 @@ test(
 		const snapshot = await page
 			.waitForFunction(
 				() => {
-					if (!/\/chat\/conversation\/[a-f0-9]+/.test(location.pathname)) return false;
+					if (!/\/conversation\/[a-f0-9]+/.test(location.pathname)) return false;
 					const assistants = document.querySelectorAll('[data-message-role="assistant"]');
 					const label =
 						(assistants[assistants.length - 1] as HTMLElement | undefined)?.innerText ?? '';

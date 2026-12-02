@@ -378,7 +378,7 @@ test(
 
 		const timeout = 'Transcription took too long. Please try a shorter recording.';
 		await page.route(
-			'**/chat/api/transcribe',
+			'**/api/transcribe',
 			(route) => route.fulfill({ status: 504, json: { message: timeout } }),
 			{ times: 1 }
 		);

@@ -267,7 +267,7 @@ test(
 		).toBeVisible({ timeout: 10_000 });
 
 		const sent = page.waitForRequest(
-			(r) => r.method() === 'POST' && /\/chat\/conversation\/[a-f0-9]+$/.test(r.url()),
+			(r) => r.method() === 'POST' && /\/conversation\/[a-f0-9]+$/.test(r.url()),
 			{ timeout: 30_000 }
 		);
 		const composer = page.getByLabel('Message AI Potluck');
@@ -624,7 +624,7 @@ test(
 	{ tag: ['@A6', '@preview-only'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
-		await openChat(page, freshTestEmail('currentai.org'), `/chat/models/${MEDIUM_MODEL}`);
+		await openChat(page, freshTestEmail('currentai.org'), `/models/${MEDIUM_MODEL}`);
 
 		const attach = page.getByRole('button', { name: /^Add files and tools/ });
 		await expect(

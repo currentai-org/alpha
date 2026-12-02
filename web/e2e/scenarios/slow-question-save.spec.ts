@@ -60,7 +60,7 @@ test(
 		const models = (await (await page.request.get('/chat/api/models')).json()) as {
 			id: string;
 		}[];
-		const created = await page.request.post('/chat/conversation', {
+		const created = await page.request.post('/conversation', {
 			data: { model: models[0].id }
 		});
 		expect(created.ok()).toBe(true);
@@ -70,7 +70,7 @@ test(
 			await welcome.getByRole('button', { name: /start chatting/i }).click();
 		});
 		await installCannedReplies(page);
-		await page.goto(`/chat/conversation/${conversationId}`);
+		await page.goto(`/conversation/${conversationId}`);
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.click();
 		await composerHydrated(page);
@@ -88,7 +88,7 @@ test(
 		// is never accepted and the poll below measures nothing.
 		let transaction: Promise<unknown> | undefined;
 		await page.route(
-			(url) => /\/chat\/conversation\/[a-f0-9]+$/.test(url.pathname),
+			(url) => /\/conversation\/[a-f0-9]+$/.test(url.pathname),
 			async (route) => {
 				if (route.request().method() === 'POST' && !transaction) {
 					transaction = sql.begin(async (tx) => {
@@ -141,7 +141,7 @@ test(
 				unlock();
 				await transaction;
 				await sql.end({ timeout: 5 });
-				await page.request.delete(`/chat/conversation/${conversationId}`);
+				await page.request.delete(`/conversation/${conversationId}`);
 			}
 		}
 	}

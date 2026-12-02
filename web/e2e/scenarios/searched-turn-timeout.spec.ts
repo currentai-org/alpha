@@ -52,7 +52,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await installFaultInjectionHeader(page, 'generation_timeout');
-		await page.goto(`/chat/models/${LARGE4_MODEL}`, { waitUntil: 'commit' });
+		await page.goto(`/models/${LARGE4_MODEL}`, { waitUntil: 'commit' });
 
 		const composer = page.getByLabel('Message AI Potluck');
 		await setWebSearchAlways(page, composer);

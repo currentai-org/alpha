@@ -29,8 +29,8 @@ test(
 	async ({ page }) => {
 		const nav = page.getByRole('complementary', { name: 'Conversations' });
 		await journeyStep(page, 'A4', 1, async () => {
-			await page.goto('/chat/settings', { waitUntil: 'commit' });
-			await expect(page).toHaveURL(/\/chat\/settings\/personalization$/, { timeout: 15_000 });
+			await page.goto('/settings', { waitUntil: 'commit' });
+			await expect(page).toHaveURL(/\/settings\/personalization$/, { timeout: 15_000 });
 			await expect(page.getByRole('heading', { level: 1, name: 'Personalization' })).toBeVisible({
 				timeout: 15_000
 			});
@@ -43,8 +43,8 @@ test(
 
 		// An old link or bookmark to General lands on the first section, not a 404.
 		await journeyStep(page, 'A4', 2, async () => {
-			await page.goto('/chat/settings/application', { waitUntil: 'commit' });
-			await expect(page).toHaveURL(/\/chat\/settings\/personalization$/, { timeout: 15_000 });
+			await page.goto('/settings/application', { waitUntil: 'commit' });
+			await expect(page).toHaveURL(/\/settings\/personalization$/, { timeout: 15_000 });
 		});
 
 		await journeyStep(page, 'A4', 3, async () => {
@@ -75,7 +75,7 @@ test(
 			expect(new URL(tab.url()).pathname).toBe('/privacy-notice');
 			await tab.close();
 			await expect(page, 'opening About & Privacy navigated settings away').toHaveURL(
-				/\/chat\/settings\/personalization$/
+				/\/settings\/personalization$/
 			);
 		});
 
@@ -166,7 +166,7 @@ test(
 		const box = page.locator('[data-instructions]');
 		const save = page.locator('[data-save-instructions]');
 		await journeyStep(page, 'A4', 6, async () => {
-			await page.goto('/chat/settings/personalization', { waitUntil: 'commit' });
+			await page.goto('/settings/personalization', { waitUntil: 'commit' });
 			await expect(page.getByRole('heading', { name: 'Alpha instructions' })).toBeVisible({
 				timeout: 15_000
 			});
@@ -183,7 +183,7 @@ test(
 			await box.fill(instruction);
 			await expect(save).toBeEnabled();
 			const isSettingsSave = (r: { request(): { method(): string }; url(): string }) =>
-				r.request().method() === 'POST' && new URL(r.url()).pathname === '/chat/settings';
+				r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings';
 			const saved = page.waitForResponse(isSettingsSave);
 			await save.click();
 			expect((await saved).ok(), 'the instructions save failed').toBe(true);
@@ -279,7 +279,7 @@ test.describe('settings tabs at phone width', () => {
 			// Signed in, the server-rendered settings HTML is this person's own page (their
 			// session user is serialized into it), so it must reach them as private, no-store.
 			// `page.request` carries this context's session cookie.
-			const own = await page.request.get('/chat/settings/personalization');
+			const own = await page.request.get('/settings/personalization');
 			expect(own.ok()).toBe(true);
 			expect(
 				await own.text(),
@@ -291,7 +291,7 @@ test.describe('settings tabs at phone width', () => {
 
 			// At phone width the settings sections are a list on their own page, the one each section's
 			// back button returns to.
-			await page.goto('/chat/settings?sections', { waitUntil: 'load' });
+			await page.goto('/settings?sections', { waitUntil: 'load' });
 
 			const tabs = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', {
 				name: /^(Personalization|Appearance|Data & privacy|Account|Storage|Workspace|Local inference)$/
@@ -430,13 +430,13 @@ test(
 	{ tag: '@A4' },
 	async ({ page }) => {
 		const chatWindow = page.locator('.ds-root[data-mode]').first();
-		await page.goto('/chat/settings/personalization', { waitUntil: 'load' });
+		await page.goto('/settings/personalization', { waitUntil: 'load' });
 		await expect(chatWindow).toHaveAttribute('data-mode', 'dark', { timeout: 15_000 });
 
 		const modeRow = page.locator('section', { has: page.getByRole('heading', { name: 'Mode' }) });
 		await journeyStep(page, 'A4', 10, async () => {
 			await page.getByRole('link', { name: 'Appearance' }).first().click();
-			await page.waitForURL(/\/chat\/settings\/appearance$/, { timeout: 15_000 });
+			await page.waitForURL(/\/settings\/appearance$/, { timeout: 15_000 });
 			await expect(modeRow).toContainText('Light, dark, or follow your system.');
 			// Journey A4 step 10 is this page as it opens, with Mode on the dark the window shows.
 			await expect(
@@ -490,7 +490,7 @@ test(
 		test.setTimeout(90_000);
 		const context = page.context();
 		let released: Promise<boolean> | undefined;
-		await context.route(/\/chat\/settings$/, async (route) => {
+		await context.route(/\/settings$/, async (route) => {
 			if (route.request().method() !== 'POST' || released) return route.fallback();
 			if (!(route.request().postData() ?? '').includes('welcomeModalSeen')) return route.fallback();
 			released = new Promise((resolve) => setTimeout(resolve, 1_500)).then(() =>
@@ -550,7 +550,7 @@ test.describe('settings saves, on the haptics switch', () => {
 	test.use({ hasTouch: true });
 
 	const isSettingsSave = (r: { request(): { method(): string }; url(): string }) =>
-		r.request().method() === 'POST' && new URL(r.url()).pathname === '/chat/settings';
+		r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings';
 	const hapticsSwitch = (scope: Page) =>
 		scope.getByRole('switch', { name: 'Haptic feedback', exact: true });
 
@@ -562,7 +562,7 @@ test.describe('settings saves, on the haptics switch', () => {
 		{ tag: '@A4' },
 		async ({ page }) => {
 			await page.clock.install();
-			await page.goto('/chat/settings/appearance', { waitUntil: 'commit' });
+			await page.goto('/settings/appearance', { waitUntil: 'commit' });
 			const toggle = hapticsSwitch(page);
 			await expect(toggle).toBeVisible({ timeout: 15_000 });
 			// Hydrated once the switch takes input: neither disabled nor inside an inert wrapper.
@@ -617,7 +617,7 @@ test.describe('settings saves, on the haptics switch', () => {
 		'a visitor can turn haptics off from Appearance, and it stays off after a reload',
 		{ tag: '@A4' },
 		async ({ page }) => {
-			await page.goto('/chat/settings/appearance', { waitUntil: 'commit' });
+			await page.goto('/settings/appearance', { waitUntil: 'commit' });
 			const toggle = hapticsSwitch(page);
 			await expect(toggle, 'haptics should start on, its default').toHaveAttribute(
 				'aria-checked',
@@ -660,8 +660,8 @@ test.describe('settings saves, on the haptics switch', () => {
 			};
 
 			// Both tabs load first, so the second holds haptics still on when it saves.
-			const first = await open('/chat/settings/appearance');
-			const second = await open('/chat/settings/personalization');
+			const first = await open('/settings/appearance');
+			const second = await open('/settings/personalization');
 			await expect(hapticsSwitch(first)).toHaveAttribute('aria-checked', 'true', {
 				timeout: 15_000
 			});
@@ -686,7 +686,7 @@ test.describe('settings saves, on the haptics switch', () => {
 			await expect(second.getByRole('textbox').first()).toHaveValue(instruction, {
 				timeout: 15_000
 			});
-			await second.goto('/chat/settings/appearance', { waitUntil: 'commit' });
+			await second.goto('/settings/appearance', { waitUntil: 'commit' });
 			await expect(
 				hapticsSwitch(second),
 				'the second tab still shows the haptics value it opened with'
@@ -702,7 +702,7 @@ test.describe('settings saves, on the haptics switch', () => {
 // claim (evals/inspect_tasks/answer_preferences.py).
 test.describe('how Alpha answers', () => {
 	const isSettingsSave = (r: { request(): { method(): string }; url(): string }) =>
-		r.request().method() === 'POST' && new URL(r.url()).pathname === '/chat/settings';
+		r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings';
 	const ROWS = [
 		'tone',
 		'answerLength',
@@ -738,7 +738,7 @@ test.describe('how Alpha answers', () => {
 		return user.id;
 	};
 	const openPersonalization = async (scope: Page) => {
-		await scope.goto('/chat/settings/personalization', { waitUntil: 'commit' });
+		await scope.goto('/settings/personalization', { waitUntil: 'commit' });
 		await expect(scope.getByRole('heading', { name: 'How Alpha answers' })).toBeVisible({
 			timeout: 15_000
 		});
@@ -784,7 +784,7 @@ test.describe('how Alpha answers', () => {
 			await r.finished();
 			responses.push({ status: r.status(), at: Date.now() });
 		};
-		await page.route('**/chat/settings', handler);
+		await page.route('**/settings', handler);
 		page.on('response', onResponse);
 		return {
 			sent,
@@ -802,7 +802,7 @@ test.describe('how Alpha answers', () => {
 			},
 			stop: async () => {
 				page.off('response', onResponse);
-				await page.unroute('**/chat/settings', handler);
+				await page.unroute('**/settings', handler);
 			}
 		};
 	};

@@ -64,7 +64,7 @@ test(
 
 		// The new chat's preprompt carries the canary, as a per-model custom prompt would.
 		const canary = `canary-${Date.now().toString(36)}-quince-semaphore`;
-		await page.route('**/chat/conversation', async (route) => {
+		await page.route('**/conversation', async (route) => {
 			if (route.request().method() !== 'POST') return route.continue();
 			const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
 			await route.continue({

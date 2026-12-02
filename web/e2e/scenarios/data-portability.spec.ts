@@ -203,7 +203,7 @@ test(
 			// Done used to navigate to a new chat, taking the person off the usage panel they had
 			// just watched reset. They stay on Data & privacy, and the counts read zero.
 			await expect(page, 'dismissing the Forget everything receipt left the usage panel').toHaveURL(
-				/\/chat\/settings\/data(\?|$)/
+				/\/settings\/data(\?|$)/
 			);
 			for (const label of ['Conversations', 'Messages sent', 'Total messages']) {
 				await expect(
@@ -229,7 +229,7 @@ test(
 			await expect(
 				page,
 				'the page left the usage panel a few seconds after Forget everything'
-			).toHaveURL(/\/chat\/settings\/data(\?|$)/);
+			).toHaveURL(/\/settings\/data(\?|$)/);
 
 			// The point of "delete" rather than just "hide": reload and confirm the server itself no longer
 			// has the conversation this test created.
@@ -268,7 +268,7 @@ test(
 				(${childId}, ${shadow.id}, 'child_safety', 'child_safety')
 			`;
 
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 			await page
 				.getByRole('button', { name: 'Delete your account, conversations, and sign-in methods' })
 				.click({ timeout: 30_000 });
@@ -333,7 +333,7 @@ test(
 		await expect(page.getByText(question).first()).toBeVisible({ timeout: 15_000 });
 
 		await journeyStep(page, 'A3', 9, async () => {
-			await page.goto('/chat/settings/account', { waitUntil: 'load' });
+			await page.goto('/settings/account', { waitUntil: 'load' });
 			await page
 				.getByRole('button', { name: 'Delete your account, conversations, and sign-in methods' })
 				.click({ timeout: 30_000 });
@@ -455,7 +455,7 @@ test(
 		).toBeVisible({ timeout: 150_000 });
 
 		await journeyStep(page, 'A3', 6, async () => {
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 
 			// The row's accessible name, matching account/+page.svelte's own aria-label — the control the
 			// journey doc's step 6 promises exists at all, which the graded recording never found.
@@ -546,7 +546,7 @@ test(
 		// The summary is fetched on mount, so its response means the page has hydrated and the click
 		// below reaches the row's handler. A click before that is the next test's case.
 		const hydrated = page.waitForResponse((r) => r.url().includes('/api/v2/export/summary'));
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		const exportRow = page.getByRole('link', {
 			name: 'Download a ZIP of your conversations, files, and where each answer came from'
 		});
@@ -569,7 +569,7 @@ test(
 				await expect(locked.getByRole('button', { name: 'Download' })).toBeDisabled();
 				await expect(exportRow).toHaveCount(0);
 			}
-			await expect(page).toHaveURL(/\/chat\/settings\/account/);
+			await expect(page).toHaveURL(/\/settings\/account/);
 		});
 	}
 );
@@ -590,7 +590,7 @@ test(
 			await held;
 			await route.continue();
 		});
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		const exportRow = page.getByRole('link', {
 			name: 'Download a ZIP of your conversations, files, and where each answer came from'
 		});
@@ -605,7 +605,7 @@ test(
 		});
 		await expect(locked.getByRole('status')).toContainText('You can download again after');
 		await expect(exportRow).toHaveCount(0);
-		await expect(page).toHaveURL(/\/chat\/settings\/account/);
+		await expect(page).toHaveURL(/\/settings\/account/);
 	}
 );
 
@@ -618,12 +618,12 @@ test(
 	async ({ page, context }) => {
 		await signInAsFreshUser(page);
 		const rowName = 'Download a ZIP of your conversations, files, and where each answer came from';
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		const staleRow = page.getByRole('link', { name: rowName });
 		await expect(staleRow).toBeVisible({ timeout: 15_000 });
 
 		const other = await context.newPage();
-		await other.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await other.goto('/settings/account', { waitUntil: 'commit' });
 		const otherRow = other.getByRole('link', { name: rowName });
 		await expect(otherRow).toBeVisible({ timeout: 15_000 });
 		const [download] = await Promise.all([other.waitForEvent('download'), otherRow.click()]);
@@ -633,7 +633,7 @@ test(
 		await page.bringToFront();
 		await expect(staleRow, 'the first tab still offers the link it loaded with').toBeVisible();
 		await staleRow.click();
-		await expect(page, 'the click left the Account page').toHaveURL(/\/chat\/settings\/account/, {
+		await expect(page, 'the click left the Account page').toHaveURL(/\/settings\/account/, {
 			timeout: 15_000
 		});
 		const locked = page.getByTestId('export-row-locked');
@@ -884,7 +884,7 @@ test(
 		test.setTimeout(90_000);
 		await signInAsFreshUser(page);
 
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		await page
 			.getByRole('button', { name: 'Delete your account, conversations, and sign-in methods' })
 			.click({ timeout: 30_000 });
@@ -964,7 +964,7 @@ test(
 		).toBeVisible({ timeout: 45_000 });
 		await page.removeLocatorHandler(welcomeDialog);
 
-		await page.goto('/chat/settings/data', { waitUntil: 'commit' });
+		await page.goto('/settings/data', { waitUntil: 'commit' });
 		// The page's own explainer said the account "is deleted", beside a confirm saying it
 		// stays. Both now say it stays.
 		await expect(
@@ -1021,14 +1021,14 @@ test(
 			await page.getByRole('button', { name: 'Done' }).click();
 
 			// The account page sends a signed-out visitor to /chat/login, so arriving there is the check.
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 			await expect(
 				page.getByRole('button', {
 					name: 'Delete your account, conversations, and sign-in methods'
 				}),
 				'Forget everything signed the person out or deleted the account'
 			).toBeVisible({ timeout: 30_000 });
-			expect(new URL(page.url()).pathname).not.toMatch(/\/chat\/login/);
+			expect(new URL(page.url()).pathname).not.toMatch(/\/login/);
 		});
 	}
 );
@@ -1045,7 +1045,7 @@ test(
 		await signInAsFreshUser(page, email);
 
 		// `page.request` carries this context's session cookie.
-		const response = await page.request.get('/chat/settings/account');
+		const response = await page.request.get('/settings/account');
 		expect(response.ok(), `GET /chat/settings/account answered ${response.status()}`).toBe(true);
 		const html = await response.text();
 		expect(html, 'the HTML does not carry this person’s own session').toContain(email);

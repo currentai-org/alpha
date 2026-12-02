@@ -60,7 +60,7 @@ test(
 		test.setTimeout(150_000);
 		await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
 		await signInAsFreshUser(page);
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});

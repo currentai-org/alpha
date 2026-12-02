@@ -26,7 +26,7 @@ test.describe(() => {
 			await signInAsFreshUser(page);
 			await journeyStep(page, 'C1', 8, async () => {
 				// A real id is 24 hex characters; a paste that lost its tail is shorter, and the server answers 400.
-				await page.goto('/chat/conversation/66f1c2a9b3e4', { waitUntil: 'load' });
+				await page.goto('/conversation/66f1c2a9b3e4', { waitUntil: 'load' });
 				const note = page.getByText("That conversation isn't available in this session.");
 				await expect(note, 'a cut-off link opened an empty new chat with nothing said').toBeVisible(
 					{
@@ -54,7 +54,7 @@ test.describe(() => {
 			await expect(accountButton(page)).toHaveAccessibleName('Account — guest', {
 				timeout: 15_000
 			});
-			await page.goto('/chat/conversation/66f1c2a9b3e4', { waitUntil: 'load' });
+			await page.goto('/conversation/66f1c2a9b3e4', { waitUntil: 'load' });
 			const note = page.getByText("That conversation isn't available in this session.");
 			await expect(note, 'a cut-off link opened an empty new chat with nothing said').toBeVisible({
 				timeout: 15_000
@@ -97,12 +97,12 @@ async function aChatThatWillNotOpen(page: Page) {
 	await expect(link).toBeVisible({ timeout: 20_000 });
 
 	// Opening from the rail loads in the browser, so the stubbed 500 is what the page's load sees.
-	await page.route(`**/chat/api/v2/conversations/${conversationId}?*`, (route) =>
+	await page.route(`**/api/v2/conversations/${conversationId}?*`, (route) =>
 		route.request().method() === 'GET'
 			? route.fulfill({ status: 500, body: '{"message":"Internal Error"}' })
 			: route.fallback()
 	);
-	await page.route(`**/chat/api/v2/conversations/${conversationId}`, (route) =>
+	await page.route(`**/api/v2/conversations/${conversationId}`, (route) =>
 		route.request().method() === 'GET'
 			? route.fulfill({ status: 500, body: '{"message":"Internal Error"}' })
 			: route.fallback()

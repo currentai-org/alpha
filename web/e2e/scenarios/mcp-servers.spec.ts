@@ -59,7 +59,7 @@ async function openConnectors(page: Page): Promise<void> {
 		if (!(await row.isVisible()))
 			await page.getByRole('button', { name: /^Add files and tools/ }).click({ timeout: 2_000 });
 		await row.click({ timeout: 2_000 });
-		await expect(page).toHaveURL(/\/chat\/settings\/connectors/, { timeout: 5_000 });
+		await expect(page).toHaveURL(/\/settings\/connectors/, { timeout: 5_000 });
 	}, 'the + menu never led to Settings → Connectors').toPass({ timeout: 30_000 });
 }
 
@@ -345,7 +345,7 @@ test(
 		await expect(writeTool.getByRole('radio', { name: 'Ask first' })).toBeChecked();
 
 		const saved = page.waitForResponse(
-			(r) => r.request().method() === 'POST' && /\/chat\/settings$/.test(new URL(r.url()).pathname)
+			(r) => r.request().method() === 'POST' && /\/settings$/.test(new URL(r.url()).pathname)
 		);
 		await writeTool.getByRole('radio', { name: 'Always allow' }).click();
 		expect((await saved).ok(), 'saving the choice failed').toBe(true);

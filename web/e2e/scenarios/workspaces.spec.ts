@@ -40,7 +40,7 @@ test(
 		});
 		await journeyStep(page, 'A8', 1, async () => {
 			await openWorkspaceSettings(page, { timeout: 30_000 });
-			await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+			await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 			// Real network round-trips (getSession + organization.list()) block this heading, same shape as
 			// sign-in.spec.ts's OTP wait — Playwright's 5s default underestimates that chain against a cold
 			// per-PR preview. First attempt at 15s still wasn't enough: two independent CI runs
@@ -208,7 +208,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await openWorkspaceSettings(page, { timeout: 30_000 });
-		await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 
 		const stamp = Date.now();
 		const first = `E2E First ${stamp}`;
@@ -233,7 +233,7 @@ test(
 		{
 			let releaseDetail!: () => void;
 			const detailHeld = new Promise<void>((resolve) => (releaseDetail = resolve));
-			const detail = '**/chat/api/auth/organization/get-full-organization*';
+			const detail = '**/api/auth/organization/get-full-organization*';
 			await page.route(detail, async (route) => {
 				await detailHeld;
 				await route.continue();
@@ -319,7 +319,7 @@ test(
 			// badge waits with the panel, and both change together.
 			let releaseDetail!: () => void;
 			const detailHeld = new Promise<void>((resolve) => (releaseDetail = resolve));
-			const detail = '**/chat/api/auth/organization/get-full-organization*';
+			const detail = '**/api/auth/organization/get-full-organization*';
 			await page.route(detail, async (route) => {
 				await detailHeld;
 				await route.continue();
@@ -484,7 +484,7 @@ test(
 		await expect(accountStatus).toHaveText('Personal workspace', { timeout: 30_000 });
 
 		await openWorkspaceSettings(page, { timeout: 30_000 });
-		await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 		// The Personal line shows once the page knows nothing is active, after any switch it makes on
 		// its own, so once it shows, a reload reads what the server now holds.
 		await expectPersonalPanel(page, 'on opening the page in Personal', { timeout: 30_000 });
@@ -518,7 +518,7 @@ test(
 		// selection beside the team's Current. Hold the switch.
 		let releaseSwitch!: () => void;
 		const switchHeld = new Promise<void>((resolve) => (releaseSwitch = resolve));
-		const setActive = '**/chat/api/auth/organization/set-active*';
+		const setActive = '**/api/auth/organization/set-active*';
 		await page.route(setActive, async (route) => {
 			await switchHeld;
 			await route.continue();
@@ -637,7 +637,7 @@ test(
 		// A switch that fails keeps the menu open, with the reason, so the person can see it and retry.
 		// The failure is a dropped request: a refusal naming membership, staged on the
 		// workspace this account owns, read in the recording as the product doubting its own data.
-		await page.route('**/chat/api/auth/organization/set-active', (route) => route.abort('failed'));
+		await page.route('**/api/auth/organization/set-active', (route) => route.abort('failed'));
 		flyout = await workspaceFlyout(page, { timeout: 30_000 });
 		await option(flyout, name).click();
 		await expect(
@@ -654,7 +654,7 @@ test(
 			'a failed switch left the check on the workspace it never reached'
 		).toHaveAttribute('aria-checked', 'false');
 		await expect(option(flyout, 'Personal workspace')).toHaveAttribute('aria-checked', 'true');
-		await page.unroute('**/chat/api/auth/organization/set-active');
+		await page.unroute('**/api/auth/organization/set-active');
 		await page.reload({ waitUntil: 'commit' });
 		await expect(
 			accountStatus,
@@ -663,7 +663,7 @@ test(
 
 		// The flyout's last item still reaches the full page.
 		await openWorkspaceSettings(page, { timeout: 30_000 });
-		await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 	}
 );
 
@@ -697,7 +697,7 @@ test(
 		// Hold the switch open so the busy state can be read, then let it through.
 		let release!: () => void;
 		const held = new Promise<void>((r) => (release = r));
-		await page.route('**/chat/api/auth/organization/set-active', async (route) => {
+		await page.route('**/api/auth/organization/set-active', async (route) => {
 			await held;
 			await route.continue();
 		});
@@ -753,7 +753,7 @@ test(
 		}[];
 		const model = models[0]?.id ?? models[0]?.name;
 		const chat = async (title: string) => {
-			const created = await page.request.post('/chat/conversation', { data: { model } });
+			const created = await page.request.post('/conversation', { data: { model } });
 			expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
 			const { conversationId } = (await created.json()) as { conversationId: string };
 			const titled = await page.request.patch(`/chat/api/v2/conversations/${conversationId}`, {
@@ -778,7 +778,7 @@ test(
 			.filter({ has: page.getByRole('heading', { name: 'Your workspaces', exact: true }) });
 		const switchTo = async (label: string) => {
 			await openWorkspaceSettings(page, { timeout: 30_000 });
-			await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+			await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 			await expect(list.getByText('Each workspace keeps its own conversations.')).toBeVisible({
 				timeout: 30_000
 			});
@@ -883,7 +883,7 @@ test(
 		});
 		expect(active.status()).toBe(200);
 
-		await page.goto('/chat/settings/workspace', { waitUntil: 'commit' });
+		await page.goto('/settings/workspace', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Workspace rules' })).toBeVisible({
 			timeout: 30_000
 		});
@@ -921,7 +921,7 @@ test(
 		await signInAsFreshUser(page, email);
 
 		// `page.request` carries this context's session and flag-override cookies.
-		const response = await page.request.get('/chat/settings/workspace');
+		const response = await page.request.get('/settings/workspace');
 		expect(response.ok(), `GET /chat/settings/workspace answered ${response.status()}`).toBe(true);
 		const html = await response.text();
 		expect(
@@ -940,7 +940,7 @@ test(
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await startChattingPastWelcome(welcomeDialog);
 		});
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		await expect(page.getByRole('heading', { name: 'Create a workspace' })).toBeVisible({
 			timeout: 30_000
 		});
@@ -986,7 +986,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 
-		await page.goto(`/chat/workspace/accept/${invitationId}`);
+		await page.goto(`/workspace/accept/${invitationId}`);
 		await expect(
 			page.getByRole('heading', { name: `Join ${name}` }),
 			'the invitation page never named the workspace the invitee was asked to join'
@@ -998,7 +998,7 @@ test(
 		// second click. Hold that load, so the gap between the accept and the arrival is visible.
 		let releaseSettings!: () => void;
 		const settingsHeld = new Promise<void>((resolve) => (releaseSettings = resolve));
-		const settingsData = '**/chat/settings/workspace/__data.json*';
+		const settingsData = '**/settings/workspace/__data.json*';
 		await page.route(settingsData, async (route) => {
 			await settingsHeld;
 			await route.continue();
@@ -1009,7 +1009,7 @@ test(
 		// The page asks for the settings data only after it has taken the accept in, so once that
 		// request is out, whatever the button shows is what the page decided.
 		const settingsAsked = page.waitForRequest((r) =>
-			r.url().includes('/chat/settings/workspace/__data.json')
+			r.url().includes('/settings/workspace/__data.json')
 		);
 		await page.getByRole('button', { name: 'Accept', exact: true }).click();
 		expect((await accepted).status(), 'accepting the invitation was refused').toBe(200);
@@ -1022,13 +1022,13 @@ test(
 		// Unrouting while the held request is still pending makes Playwright let it go itself, so the
 		// handler's own continue then throws and the settings load fails. Let it answer first.
 		const settingsAnswered = page.waitForResponse((r) =>
-			r.url().includes('/chat/settings/workspace/__data.json')
+			r.url().includes('/settings/workspace/__data.json')
 		);
 		releaseSettings();
 		expect((await settingsAnswered).status(), 'the held settings data failed to load').toBe(200);
 		await page.unroute(settingsData);
 
-		await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 		const joined = page.getByRole('button', { name });
 		await expect(
 			joined,
@@ -1109,7 +1109,7 @@ test(
 			'opening the invite from the menu did not reach the invitation page'
 		).toBeVisible({ timeout: 30_000 });
 		await page.getByRole('button', { name: 'Accept', exact: true }).click();
-		await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 		await expect(
 			page.getByRole('button', { name: joinName }),
 			'after accepting from the menu, the workspace is not among the invitee’s workspaces'
@@ -1189,7 +1189,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		const openWorkspace = async () => {
-			await page.goto('/chat/settings/workspace');
+			await page.goto('/settings/workspace');
 			const row = page.getByRole('button', { name });
 			await expect(row, 'the workspace is not listed for its admin').toBeVisible({
 				timeout: 30_000
@@ -1265,7 +1265,7 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await openWorkspaceSettings(page, { timeout: 30_000 });
-		await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 
 		// Same 30s as the create heading above: the page waits on getSession before it settles.
 		const yours = page.getByRole('heading', { name: 'Your workspace', exact: true });
@@ -1311,7 +1311,7 @@ test(
 			headers: { origin: new URL(baseURL!).origin }
 		});
 		expect(create.status(), 'creating an organization answered with org creation off').toBe(404);
-		await page.goto('/chat/workspace/accept/not-a-real-invitation');
+		await page.goto('/workspace/accept/not-a-real-invitation');
 		await expect(notFound, 'the invitation page rendered with org creation off').toBeVisible({
 			timeout: 15_000
 		});
@@ -1325,7 +1325,7 @@ test(
 			await list(),
 			'with org creation on, the list route is still refused, so the 404 above proves nothing'
 		).toBe(200);
-		await page.goto('/chat/workspace/accept/not-a-real-invitation');
+		await page.goto('/workspace/accept/not-a-real-invitation');
 		await page.waitForLoadState('domcontentloaded');
 		await expect(
 			notFound,
@@ -1345,7 +1345,7 @@ test(
 		await setFlagOverrides(context, baseURL!, PRODUCTION_SHAPE);
 		await signInAsFreshUser(page, freshTestEmail());
 
-		const response = await page.goto('/chat/workspace/accept/not-a-real-invitation');
+		const response = await page.goto('/workspace/accept/not-a-real-invitation');
 		await expect(
 			page.getByRole('heading', { name: 'Not found', exact: true }),
 			'the invitation page did not render Not found, so its status says nothing about the gate'
@@ -1380,7 +1380,7 @@ test(
 		const accountStatus = accountButton(page).locator('[data-account-status]');
 		const openSettingsPage = async () => {
 			await openWorkspaceSettings(page, { timeout: 30_000 });
-			await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+			await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 		};
 		const logOutAndBackIn = async () => {
 			// Log out ends in a hard reload (NavMenu.svelte's handleLogout), and a goto fired while it is
@@ -1483,7 +1483,7 @@ test(
 		await setFlagOverrides(context, baseURL!, flags);
 		await signInAsFreshUser(page, inviteeEmail);
 
-		await page.goto(`/chat/workspace/accept/${invitationId}`);
+		await page.goto(`/workspace/accept/${invitationId}`);
 		await expect(
 			page.getByRole('heading', { name: de.workspace_acceptHeading.replace('{name}', name) }),
 			'the invitation heading is not the German one'

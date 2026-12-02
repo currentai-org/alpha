@@ -14,7 +14,7 @@ import { failIfStorageThrottled } from './helpers/storageThrottle';
 const ON_LIMIT = '20 MB';
 
 async function openMyFiles(page: Page): Promise<void> {
-	await page.goto('/chat/storage', { waitUntil: 'commit' });
+	await page.goto('/storage', { waitUntil: 'commit' });
 	await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 		timeout: 30_000
 	});
@@ -69,7 +69,7 @@ test(
 		const body = bigText(15_000_000);
 		const chunkPosts: number[] = [];
 		page.on('response', (r) => {
-			if (r.request().method() === 'POST' && /\/chat\/api\/storage\/chunks$/.test(r.url())) {
+			if (r.request().method() === 'POST' && /(?:\/chat)?\/api\/storage\/chunks$/.test(r.url())) {
 				chunkPosts.push(r.status());
 			}
 		});

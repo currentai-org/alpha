@@ -9,7 +9,7 @@ import { chatEntry } from './chatEntry';
 /** Opens Settings → Workspace from the account menu, picks "Former: <name>", and goes back to chat. */
 export async function viewFormerWorkspace(page: Page, name: string) {
 	await openWorkspaceSettings(page, { timeout: 30_000 });
-	await page.waitForURL(/\/chat\/settings\/workspace/, { timeout: 30_000 });
+	await page.waitForURL(/\/settings\/workspace/, { timeout: 30_000 });
 	const row = page.getByRole('button', { name: `Former: ${name}` });
 	await expect(row, `no "Former: ${name}" row in the workspace list`).toBeVisible({
 		timeout: 30_000

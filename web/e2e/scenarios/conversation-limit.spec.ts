@@ -301,7 +301,7 @@ test(
 
 /** Starts an empty conversation through the API, as the page's current visitor, and returns its id. */
 async function createChat(page: Page, model: string | undefined): Promise<string> {
-	const created = await page.request.post('/chat/conversation', { data: { model } });
+	const created = await page.request.post('/conversation', { data: { model } });
 	expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
 	return ((await created.json()) as { conversationId: string }).conversationId;
 }

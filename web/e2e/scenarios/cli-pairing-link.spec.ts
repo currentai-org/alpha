@@ -23,7 +23,7 @@ function newPairingId(): string {
 }
 
 function pairPath(pairingId: string, name: string): string {
-	return `/chat/local-inference/pair?id=${pairingId}&name=${encodeURIComponent(name)}`;
+	return `/local-inference/pair?id=${pairingId}&name=${encodeURIComponent(name)}`;
 }
 
 /** The fault rides the pairing page's own requests: the document, SvelteKit's __data.json and the
@@ -73,7 +73,7 @@ test.describe('CLI pairing link', () => {
 			const name = `Desk ${Date.now().toString(36)}`;
 
 			await page.goto(pairPath(pairingId, name));
-			await expect(page, 'signed out, the link goes to sign-in').toHaveURL(/\/chat\/login\?next=/, {
+			await expect(page, 'signed out, the link goes to sign-in').toHaveURL(/\/login\?next=/, {
 				timeout: 30_000
 			});
 			const next = new URL(page.url()).searchParams.get('next');
@@ -117,14 +117,14 @@ test.describe('CLI pairing link', () => {
 			).toBeVisible({ timeout: 30_000 });
 
 			await page.getByRole('link', { name: 'Open Local inference settings' }).click();
-			await expect(page).toHaveURL(/\/chat\/settings\/local-inference$/);
+			await expect(page).toHaveURL(/\/settings\/local-inference$/);
 			await expect(page.getByText(name, { exact: true })).toHaveCount(1, { timeout: 30_000 });
 
 			// A reload the page itself starts (location.reload, as a dev server's or an app's own refresh
 			// does) arrives same-origin, and a finished pairing must still read as finished, not as a
 			// confirm button.
 			await page.goBack();
-			await expect(page).toHaveURL(/\/chat\/local-inference\/pair\?/);
+			await expect(page).toHaveURL(/\/local-inference\/pair\?/);
 			await page.evaluate(() => location.reload());
 			await expect(
 				page.getByRole('heading', { name: 'Pairing completed, you can close this window' })

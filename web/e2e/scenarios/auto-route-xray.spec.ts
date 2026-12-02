@@ -160,7 +160,7 @@ test(
 			context,
 			baseURL!,
 			'auto',
-			`/chat/models/${LARGE4_MODEL}`
+			`/models/${LARGE4_MODEL}`
 		);
 		await expect(
 			page.locator('[data-model-pill]').first(),

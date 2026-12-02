@@ -11,9 +11,9 @@ import { test, expect } from './helpers/test';
 // This reads the server's own HTML, before any script runs, so a page that slips back to client-only
 // fails here whatever the browser does afterwards. Each page is one a guest can open with no flag.
 const PAGES = [
-	{ path: '/chat/settings/appearance', text: 'Theme' },
-	{ path: '/chat/settings/personalization', text: 'Alpha instructions' },
-	{ path: '/chat/settings/data', text: 'Forget everything' }
+	{ path: '/settings/appearance', text: 'Theme' },
+	{ path: '/settings/personalization', text: 'Alpha instructions' },
+	{ path: '/settings/data', text: 'Forget everything' }
 ] as const;
 
 for (const { path, text } of PAGES) {

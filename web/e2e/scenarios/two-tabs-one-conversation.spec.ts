@@ -17,7 +17,7 @@ import { turnDone } from './helpers/turn';
 // control hiding either. Nothing being erased is read from the stored conversation, the record a
 // reload renders from; the order is read from both tabs after a reload.
 
-const CONVERSATION_PATH = /\/chat\/conversation\/([a-f0-9]+)/;
+const CONVERSATION_PATH = /\/conversation\/([a-f0-9]+)/;
 const SLOW_QUESTION = 'Tab A, held on purpose: name one mountain.';
 const FAST_QUESTION = 'Tab B, sent while tab A waits: name one lake.';
 const LATENCY_REPLY = /it is the latency fault/;

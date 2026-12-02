@@ -67,7 +67,7 @@ for (const viewport of [
 			// main button opens the real chat (the /alpha demo is retired).
 			await page.goto('/alpha');
 			await page.locator('[data-hero-cta]').click();
-			await expect(page).toHaveURL(/\/chat\/?$/);
+			await expect(page).toHaveURL(/\/\/[^/]+\/?$/);
 			const chatUrl = page.url();
 			const composer = page.locator('textarea[data-chat-input]');
 			await expect(composer).toBeEditable();

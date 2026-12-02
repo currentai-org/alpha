@@ -26,7 +26,7 @@ const NAME = 'expenses-policy.pdf';
 const BANK_IMAGE_PDF = join(import.meta.dirname, 'fixtures', 'garden-report-bank-image.pdf');
 // 1,001 pages in 117 KB, one over the limit. Generated, not a real document.
 const TOO_MANY_PAGES_PDF = join(import.meta.dirname, 'fixtures', 'too-many-pages.pdf');
-const CONVERSATION_POST = /\/chat\/conversation\/[a-f0-9]+$/;
+const CONVERSATION_POST = /\/conversation\/[a-f0-9]+$/;
 // The PDF's condition on the taxi cap, written either way a model might put it.
 const AFTER_TEN_PM = /22[:.]?00|10 ?p\.?m/i;
 
@@ -297,7 +297,7 @@ test(
 				'the original PDF was stored under text-only'
 			).toEqual([]);
 
-			await page.goto('/chat/storage', { waitUntil: 'commit' });
+			await page.goto('/storage', { waitUntil: 'commit' });
 			await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 				timeout: 30_000
 			});

@@ -12,7 +12,7 @@ import { STORAGE_POLL_INTERVALS } from './helpers/storagePoll';
 // upload the way Hugging Face does, through the real route, so this reads what a person sees: the
 // busy line, a row that still offers Try again, and a retry that stores the file once it clears.
 
-const STORAGE_POST = /\/chat\/api\/storage$/;
+const STORAGE_POST = /(?:\/chat)?\/api\/storage$/;
 
 /** The status the storage endpoint answered for one text file set on the page's file input. Retried
  *  until the upload is actually sent, since a file set before hydration is silently dropped. */
@@ -41,7 +41,7 @@ test(
 		await signInAsFreshUser(page);
 		const fault = await installFaultInjectionHeader(page, 'storage_hub_rate_limited', STORAGE_POST);
 
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});
@@ -95,7 +95,7 @@ test(
 			id?: string;
 			name?: string;
 		}[];
-		const created = await page.request.post('/chat/conversation', {
+		const created = await page.request.post('/conversation', {
 			data: { model: models[0]?.id ?? models[0]?.name }
 		});
 		expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
@@ -156,9 +156,9 @@ test(
 		test.setTimeout(120_000);
 		await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
 		await signInAsFreshUser(page);
-		await installPageFaultHeader(page, 'storage_hub_rate_limited', '/chat/storage');
+		await installPageFaultHeader(page, 'storage_hub_rate_limited', '/storage');
 
-		await page.goto('/chat/storage', { waitUntil: 'load' });
+		await page.goto('/storage', { waitUntil: 'load' });
 		const unavailable = page.getByRole('heading', {
 			name: "Alpha can't show your files right now"
 		});
@@ -178,7 +178,7 @@ test(
 // Forget everything deletes the person's files first, and a throttled delete used to answer
 // "try again" with no word on why, so an immediate retry failed for minutes. It now says storage is
 // busy, clears nothing, and the same Try again clears everything once the limit lifts.
-const WIPE = /\/chat\/api\/v2\/conversations$/;
+const WIPE = /(?:\/chat)?\/api\/v2\/conversations$/;
 
 test(
 	'when Hugging Face throttles storage, Forget everything says storage is busy, clears nothing, and Try again clears it',
@@ -190,7 +190,7 @@ test(
 			id?: string;
 			name?: string;
 		}[];
-		const created = await page.request.post('/chat/conversation', {
+		const created = await page.request.post('/conversation', {
 			data: { model: models[0]?.id ?? models[0]?.name }
 		});
 		expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
@@ -202,7 +202,7 @@ test(
 			WIPE,
 			'DELETE'
 		);
-		await page.goto('/chat/settings/data', { waitUntil: 'load' });
+		await page.goto('/settings/data', { waitUntil: 'load' });
 		await page.getByRole('button', { name: /^Forget everything/ }).click();
 		await expect(page.getByRole('heading', { name: 'Forget everything?' })).toBeVisible({
 			timeout: 10_000

@@ -239,7 +239,7 @@ test(
 			opensNewTab ? page.context().waitForEvent('page') : Promise.resolve(page),
 			intoChat.click()
 		]);
-		await chat.waitForURL(/\/chat\/?(\?.*)?$/, { timeout: 30_000 });
+		await chat.waitForURL(/\/\/[^/]+\/?(\?.*)?$/, { timeout: 30_000 });
 
 		// Step 1 again, reached the way a visitor reaches it: the welcome, and a way past it.
 		const welcome = chat.getByRole('dialog', { name: 'Welcome to Alpha' });

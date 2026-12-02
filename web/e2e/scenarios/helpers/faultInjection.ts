@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 // cross-origin ones (fonts.gstatic.com doesn't allow arbitrary custom headers), so a global header
 // broke font loading there. Routing it to one path means nothing else on the page ever sees it.
 //
-// Matched on `/conversation/<id>` as a path SUFFIX rather than a fixed `/chat/conversation/` prefix,
+// Matched on `/conversation/<id>` as a path SUFFIX rather than a fixed `/conversation/` prefix,
 // so the route (src/routes/chat/conversation/[id]/+server.ts) is still found if chat's base moves.
 const CONVERSATION_SEND_PATH = /\/conversation\/[a-f0-9]+$/;
 /** `POST /chat/conversation`, the request that makes a new chat, for a fault its route reads

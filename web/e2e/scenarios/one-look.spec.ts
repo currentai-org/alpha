@@ -80,7 +80,7 @@ test(
 		const settingsDialog = page.locator('main');
 		// Step 3. Into settings, the other surface the demo puts side by side with it.
 		await journeyStep(page, 'F5', 2, async () => {
-			await page.goto('/chat/settings', { waitUntil: 'commit' });
+			await page.goto('/settings', { waitUntil: 'commit' });
 			await page.waitForURL(/\/settings/, { timeout: 30_000 });
 
 			// Step 4. The settings screens a person moves between, reachable and named.
