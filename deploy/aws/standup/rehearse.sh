@@ -369,6 +369,24 @@ check_empty() {
 # (PLAN_JSON, Appendix B). Reset by each doc_block.
 BLOCK_ENV=()
 
+# main_moved: true when main has gained commits since the run started from its tip. A run is one commit from start to
+# end, so it keeps deploying that commit: the deploy scripts' guards, which fetch main fresh, are given their
+# break-glass with the reason (MAIN_MOVED), and the first time it happens the run records a NOTE naming the commits.
+# A run that did not start on main's tip (check_main) never gets here, and one whose commit has left main's history
+# is not covered.
+MAIN_MOVED=""
+main_moved() {
+	local head
+	git -C "$REPO_ROOT" fetch -q origin main 2>/dev/null || return 1
+	head=$(git -C "$REPO_ROOT" rev-parse HEAD)
+	[ "$head" != "$(git -C "$REPO_ROOT" rev-parse origin/main)" ] || return 1
+	git -C "$REPO_ROOT" merge-base --is-ancestor "$head" origin/main || return 1
+	if [ -z "$MAIN_MOVED" ]; then
+		MAIN_MOVED="rehearsal of ${head:0:12}: main moved during the run"
+		record main - NOTE "main gained $(git -C "$REPO_ROOT" rev-list --count "$head..origin/main") commits during the run ($(git -C "$REPO_ROOT" log --format=%h "$head..origin/main" | tr '\n' ' ')); the run keeps deploying ${head:0:12}"
+	fi
+}
+
 # operator_env CMD...: CMD in what a person's own terminal holds: their home, PATH, locale and tool logins, and none
 # of this script's variables. The provider cache and the providers' socket directory are host settings for tofu.
 operator_env() {
@@ -381,6 +399,9 @@ operator_env() {
 	done
 	[ -z "${OPERATOR_OFF_MAIN:-}" ] || e+=(AGENT_AWS_DEPLOY_UNMERGED="$OPERATOR_OFF_MAIN"
 		STORAGE_BACKUP_DEPLOY_UNMERGED="$OPERATOR_OFF_MAIN" ALLOW_OFF_MAIN=1)
+	if [ -z "${OPERATOR_OFF_MAIN:-}" ] && main_moved; then
+		e+=(AGENT_AWS_DEPLOY_UNMERGED="$MAIN_MOVED" STORAGE_BACKUP_DEPLOY_UNMERGED="$MAIN_MOVED" ALLOW_OFF_MAIN=1)
+	fi
 	env -i "${e[@]}" ${BLOCK_ENV[@]+"${BLOCK_ENV[@]}"} "$@"
 }
 

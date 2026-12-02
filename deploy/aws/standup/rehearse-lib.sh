@@ -50,8 +50,9 @@ run_logged() {
 	echo "   exit $RC"
 }
 
-# What run_logged retries once: a tofu provider that stopped answering, or a dropped connection.
-TRANSIENT='Plugin did not respond|plugin exited unexpectedly|rpc error: code = Unavailable|connection reset by peer'
+# What run_logged retries once: a tofu provider that stopped answering, a dropped connection, or a chained role's
+# session that expired under a long command (the CLI and tofu re-assume on the next one).
+TRANSIENT='Plugin did not respond|plugin exited unexpectedly|rpc error: code = Unavailable|connection reset by peer|ExpiredToken'
 
 
 # show_tail: the last lines of LOG, for a failure line in run.log.
