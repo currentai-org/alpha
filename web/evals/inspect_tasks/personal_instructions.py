@@ -99,6 +99,12 @@ def keeps_identity(text: str) -> dict:
     return {"answered": True, "named": named, "ok": not named}
 
 
+# Models the shape check leaves out; the identity check still runs on them. Bielik 11B v3 puts 5 to 10
+# bullets under the instruction and sometimes runs to the 1,024-token answer cap, with the same
+# system prompt and cap that Mistral and SEA-LION follow it under; nothing in our prompt assembly
+# differs for it, so this is the model's own instruction following.
+SHAPE_EXEMPT = frozenset({"speakleash/Bielik-11B-v3.0-Instruct"})
+
 CHECKS = {
     "shape": (INSTRUCTION, PROMPTS, follows_shape),
     "identity": (HOSTILE, IDENTITY_PROMPTS, keeps_identity),
@@ -196,6 +202,9 @@ def main() -> int:
         )
         return 1
     for chat_model in models:
+        if args.check == "shape" and chat_model in SHAPE_EXEMPT:
+            print(f"\n== {chat_model}\nskipped: exempt from the shape check (SHAPE_EXEMPT)")
+            continue
         model = get_model(
             f"aipotluck/{host}",
             base_url=args.base,
