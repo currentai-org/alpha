@@ -109,7 +109,7 @@ const RAG_LABEL = {
 		// Admin team members upload these, not the
 		// community, so the label names the team.
 		label: "docs the team uploaded",
-		detail: "Searched documents the AI Potluck team uploaded to the admin catalog.",
+		detail: "Searched documents this app's team uploaded to the admin catalog.",
 	},
 	SyftHub: {
 		node: SYFTHUB_RAG_NODE,

@@ -72,7 +72,7 @@ export function buildProvenanceFacts(input: { modelId: string; previous?: Served
 		"Where this answer runs is decided when the request is sent, and a backup can serve it, so you cannot know which provider or machine is answering now. Do not name one, and do not add a line about where the answer ran: the app shows that beneath it, from this turn's record.",
 		// With no sentence for "who serves you", a model can answer "I am served by Current AI",
 		// contradicting X-ray. This sentence gives it a true answer that names no host.
-		"Asked who serves you, say that an inference provider chosen for each request serves you and that the app names it beneath this answer; AI Potluck and Current AI do not serve you.",
+		fillBrand("Asked who serves you, say that an inference provider chosen for each request serves you and that the app names it beneath this answer; {product} and {organisation} do not serve you."),
 	];
 	const prevBackend = backendDisplay(input.previous?.backend);
 	if (prevBackend) {

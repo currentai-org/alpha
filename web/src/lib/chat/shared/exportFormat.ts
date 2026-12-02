@@ -1,3 +1,4 @@
+import { BRAND_DEFAULTS } from "$lib/chat/brand";
 import type { Conversation } from "$lib/chat/types/Conversation";
 import type { Message } from "$lib/chat/types/Message";
 import {
@@ -265,7 +266,7 @@ export function validateExportFile(text: string, accountId: string): ExportEnvel
 	}
 	const file = (parsed ?? {}) as Partial<ExportEnvelope>;
 	if (file.format !== EXPORT_FORMAT) {
-		throw new ExportFileError("format", "The file is not an AI Potluck export.");
+		throw new ExportFileError("format", "The file is not a chat export from this app.");
 	}
 	if (file.schemaVersion !== EXPORT_SCHEMA_VERSION) {
 		throw new ExportFileError("version", `The file is export version ${String(file.schemaVersion)}, which this version cannot read.`);
@@ -291,9 +292,11 @@ export function readme(counts: {
 	streamingAnswers?: boolean;
 	/** How many memory notes the person keeps; absent or 0 when none. */
 	memoryNotes?: number;
+	/** The app's name on this install (the brand's product); today's name when absent. */
+	product?: string;
 }): string {
 	return [
-		"# Your AI Potluck data",
+		`# Your ${counts.product ?? BRAND_DEFAULTS.product} data`,
 		"",
 		`Exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC.`,
 		"",

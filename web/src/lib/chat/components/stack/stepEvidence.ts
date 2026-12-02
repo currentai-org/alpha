@@ -65,7 +65,7 @@ export function webOrigins(engines: string[]): string {
 /** Where a knowledge-store source came from. Persisted messages can carry engines that no longer exist. */
 export function ragOrigin(source: Pick<RagSource, 'engine' | 'sourceName'>): string {
 	if (source.engine === 'Potluck') return 'AI Potluck’s knowledge library';
-	if (source.engine === 'Potluck:Community') return 'A document the AI Potluck team uploaded';
+	if (source.engine === 'Potluck:Community') return 'A document this app’s team uploaded';
 	if (source.engine === 'PastChat') return 'One of your earlier chats';
 	return source.sourceName ? `A partner’s data source (${source.sourceName})` : 'A partner’s data source';
 }
