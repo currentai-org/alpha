@@ -85,6 +85,9 @@ export interface TextGenerationContext {
 	followUpNote?: string;
 	locals: App.Locals | undefined;
 	abortController: AbortController;
+	/** Stops this answer's generation alone, without marking the turn stopped: output screening sets it
+	 *  when it leaves an unfinished answer, so the model's tool loop runs no further call. */
+	answerStop?: AbortSignal;
 	/** Optional per-turn timing sink. textGeneration writes its generation-phase decomposition here
 	 *  (preGenMs/worldModelMs/mcpMs/preprocessMs/hardenMs/genToFirstTokenMs) plus rawFirstTokenMs — the
 	 *  model's first RAW token cumulative from promptedAt, the earlier half of the dual first-token stamp.

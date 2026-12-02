@@ -2948,6 +2948,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						}).catch(() => {});
 					}
 					const turnModel = mathLedger && planModel ? planModel : model;
+					// Output screening stops the answer's generation when it leaves early, apart from the turn's own stop.
+					const answerStop = new AbortController();
 					const ctx: TextGenerationContext = {
 						model: turnModel,
 						// The watchdog's own end, so a retry inside the answer can tell whether it still fits.
@@ -3032,6 +3034,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						preparedMedia: await preparedMediaPromise,
 						locals,
 						abortController: ctrl,
+						answerStop: answerStop.signal,
 						timings: turnSpans,
 						onModelOutput: () => {
 							state.lastModelOutputAt = new Date();
@@ -3160,6 +3163,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 								userId: coopUserId,
 								timings: turnSpans,
 								signal: ctrl.signal,
+								onLeaveEarly: () => answerStop.abort(),
 								declineLanguage: declineLanguagePromise,
 								// The route owns the ledger: every screen records here and the finalizer
 								// drains it for the ONE output report and flips stopped as the terminal boundary.

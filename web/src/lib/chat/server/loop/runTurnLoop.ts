@@ -52,6 +52,7 @@ export interface TurnLoopInput {
 
 const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
 const ROUND_BREAK = "\n\n";
+const STOPPED = { block: true, terminate: true, reason: "The turn was stopped." } as const;
 const THINK = /<think>[\s\S]*?<\/think>/g;
 // A think block, or an unclosed one running to the end of the text.
 const OPEN_OR_CLOSED_THINK = /<think>[\s\S]*?(<\/think>|$)/g;
@@ -145,7 +146,12 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	const { messages, attempt, kit } = input;
 	const maxRounds = input.maxRounds ?? MAX_CALCULATE_ROUNDS;
 	const now = input.now ?? Date.now;
+	// Aborted when the caller stops reading (output screening ending early, a client gone): Pi, the
+	// request being read and every later round and tool call stop with it, as the turn's own cancel does.
+	// `retry` is read as given, never copied: the endpoint may compute `answerBy` afresh for each round.
+	const stop = new AbortController();
 	const retry = input.retry ?? {};
+	const signal = retry.signal ? AbortSignal.any([retry.signal, stop.signal]) : stop.signal;
 	const startRound = input.resumeRound ?? 0;
 	// A resumed loop already ran its first round's tool, so it is never forced to call one again.
 	const firstChoice: ToolChoice =
@@ -195,11 +201,16 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		mayHold = false;
 		show(text);
 	};
+	let truncated = false;
 
 	const streamFn = (_model: unknown, context: { messages: AgentMessage[] }) => {
 		const n = requests++;
 		let source: () => Promise<AsyncIterable<Output>>;
 		if (n === 0) source = async () => first;
+		else if (signal.aborted)
+			source = async () => {
+				throw new Error("the answer was stopped");
+			};
 		else {
 			const chat = [...messages, ...roundsAsChat(context.messages.slice(1))];
 			const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
@@ -217,7 +228,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					() =>
 						sendRound((signal) => attempt(closingRound(chat, choice), choice, signal), {
 							hedgeAfterMs: retry.hedgeAfterMs ?? null,
-							turnSignal: retry.signal,
+							turnSignal: signal,
 							throttle: retry.throttle ?? roundHedgeThrottle,
 							onHedge: () => {
 								hedged++;
@@ -230,7 +241,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					{
 						policy: retry.policy ?? TOOL_ROUND_RETRY,
 						deadlineAt: retry.deadlineAt,
-						signal: retry.signal,
+						signal: signal,
 						now,
 						sleep: retry.sleep,
 						random: retry.random,
@@ -260,13 +271,14 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 							hedged,
 							status: statusOf(error),
 							upstream: upstreamErrorText(error),
-							aborted: retry.signal?.aborted === true,
+							aborted: signal?.aborted === true,
 							...retry.log,
 						},
 						`[${kit.label}] round request failed`
 					);
-					// Still over the cap with no answer text on screen: the next lane can pick the transcript up.
-					failure = isRateLimited(error) && before.trim() === "" ? new ToolRoundHandoff(error, chat, n) : error;
+					// Still over the cap with no answer text on screen: the next lane can pick the transcript up, at
+					// the absolute round, which is where a resumed lane counts from.
+					failure = isRateLimited(error) && before.trim() === "" ? new ToolRoundHandoff(error, chat, round) : error;
 					throw error;
 				});
 		}
@@ -284,6 +296,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				for (;;) {
 					try {
 						for await (const chunk of stream) {
+							// Leaving the loop closes the request, so nothing more is read once the caller has stopped.
+							if (signal?.aborted) throw new Error("the answer was stopped");
 							if (chunk.details) lastDetails = chunk.details;
 							if (held && !chunk.toolCalls) {
 								held.push(chunk);
@@ -307,7 +321,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 						// A forced round can loop on its own answer instead of calling the tool and end on an error.
 						// Nothing of it reached the reader while held, so it is asked once more with the choice left
 						// to the model. The turn's own cancel and a 429 keep their paths.
-						if (held === null || retry.signal?.aborted || isRateLimited(error)) {
+						if (held === null || signal?.aborted || isRateLimited(error)) {
 							failure ??= error;
 							throw error;
 						}
@@ -321,7 +335,18 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				}
 			})();
 		};
-		return chunksToPiStream(tapped, ORIGIN as never, (side) => emit(frame(side)), retry.signal);
+		// `truncated` (finish_reason "length") is read off the final chunk, so it is kept for that chunk
+		// rather than passed on alone; it is the last request's that counts.
+		truncated = false;
+		return chunksToPiStream(
+			tapped,
+			ORIGIN as never,
+			({ truncated: cut, ...side }: Partial<Output> & { truncated?: boolean }) => {
+				if (cut) truncated = true;
+				if (Object.keys(side).length) emit(frame(side));
+			},
+			signal
+		);
 	};
 
 	// The tool run the next request follows, for its round line.
@@ -345,12 +370,16 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				toolExecution: kit.sequential ? "sequential" : "parallel",
 				// Asked to answer without tools and called one anyway: end the turn on what streamed rather than
 				// loop, since a further request is latency the reader pays for nothing.
+				// Stopped (the reader left, or the turn or answer was stopped): no call starts, including one whose
+				// confirmation was answered after the stop.
 				beforeToolCall: async (ctx) => {
 					if (endHere) return { block: true, terminate: true, reason: "Tool use is finished for this turn." };
-					return confirm?.(ctx);
+					if (signal?.aborted) return STOPPED;
+					const answer = await confirm?.(ctx);
+					return signal?.aborted ? STOPPED : answer;
 				},
 			},
-			retry.signal,
+			signal,
 			streamFn as never
 		);
 		let toolsDone: (() => void) | undefined;
@@ -400,6 +429,9 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 						endHere = true;
 						fallback = written ? "" : answerFromCalculations(lastCalculations);
 						if (fallback) emit({ token: { id: -1, text: fallback, logprob: 0, special: false }, generated_text: null, details: null });
+						// The blocked calls still end in Pi's tool and turn events; with the last round's results
+						// cleared they record nothing, where they would record that round's calls a second time.
+						results = [];
 						continue;
 					}
 					// Nothing written yet: run the calls once more and ask again for the answer, rather than end empty.
@@ -460,7 +492,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			return;
 		}
 		const recovered = fallback ? "" : await answerLostInReasoning(messagesOut, last);
-		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + shown + fallback + recovered, details: lastDetails });
+		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + shown + fallback + recovered, details: lastDetails, ...(truncated ? { truncated: true } : {}) } as Output);
 		queue.push({ end: true });
 	};
 
@@ -477,9 +509,13 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		let written = unclosed ? "</think>" : "";
 		if (unclosed) emit({ token: { id: 0, text: "</think>", logprob: 0, special: false }, generated_text: null, details: null });
 		try {
-			const stream = await attempt(closingRound([...messages, ...roundsAsChat(rounds)], "none"), "none", retry.signal);
+			const stream = await attempt(closingRound([...messages, ...roundsAsChat(rounds)], "none"), "none", signal);
+			// This ask is now the last request, so its length flag is the one the answer carries.
+			truncated = false;
 			for await (const chunk of stream) {
+				if (signal.aborted) throw new Error("the answer was stopped");
 				if (chunk.details) lastDetails = chunk.details;
+				if ((chunk as { truncated?: boolean }).truncated) truncated = true;
 				if (chunk.token.special || !chunk.token.text) continue;
 				written += chunk.token.text;
 				emit({ token: { id: 0, text: chunk.token.text, logprob: 0, special: false }, generated_text: null, details: null });
@@ -496,11 +532,31 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	};
 	void pump().catch((error: unknown) => queue.push({ error }));
 
-	return (async function* () {
-		for await (const item of queue.drain()) {
-			if ("out" in item) yield item.out;
-			else if ("end" in item) return;
-			else throw item.error;
+	let settled = false;
+	const out = (async function* () {
+		try {
+			for await (const item of queue.drain()) {
+				if ("out" in item) yield item.out;
+				else if ("end" in item) {
+					settled = true;
+					return;
+				} else {
+					settled = true;
+					throw item.error;
+				}
+			}
+		} finally {
+			// Left before the loop ended: stop it. A loop that ended on its own leaves its requests be.
+			if (!settled) stop.abort();
 		}
 	})();
+	// A generator's return() waits behind a next() already in flight, which here waits on Pi's next event,
+	// perhaps a tool call. So the stop happens when return() is called, and the end item lets that next() settle.
+	const finish = out.return.bind(out);
+	out.return = (value) => {
+		if (!settled) stop.abort();
+		queue.push({ end: true });
+		return finish(value);
+	};
+	return out;
 }

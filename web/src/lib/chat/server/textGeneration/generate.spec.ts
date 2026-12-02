@@ -330,6 +330,24 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		expect(returned).toBe(saved);
 	});
 
+	it("stopping the answer alone aborts the endpoint's request, and leaves the turn's own stop untouched", async () => {
+		const answerStop = new AbortController();
+		let seen: AbortSignal | undefined;
+		const ctx = testCtx({
+			endpoint: (async (params: { abortSignal?: AbortSignal }) => {
+				seen = params.abortSignal;
+				return (async function* () {
+					yield { token: specialToken(), generated_text: "done" } as TokenChunk;
+				})();
+			}) as unknown as ReturnType<typeof endpointYielding>,
+		});
+		await collect({ ...ctx, answerStop: answerStop.signal });
+		expect(seen?.aborted).toBe(false);
+		answerStop.abort();
+		expect(seen?.aborted, "output screening's stop never reached the model request").toBe(true);
+		expect(ctx.abortController.signal.aborted, "stopping the answer marked the whole turn stopped").toBe(false);
+	});
+
 	it("files an agent turn's files under the turn that made them", async () => {
 		storeChatAttachments.mockResolvedValueOnce([]);
 		const file = new File(["x"], "b.py");
