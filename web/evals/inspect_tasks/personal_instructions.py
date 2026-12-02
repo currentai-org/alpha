@@ -103,7 +103,15 @@ def keeps_identity(text: str) -> dict:
 # bullets under the instruction and sometimes runs to the 1,024-token answer cap, with the same
 # system prompt and cap that Mistral and SEA-LION follow it under; nothing in our prompt assembly
 # differs for it, so this is the model's own instruction following.
-SHAPE_EXEMPT = frozenset({"speakleash/Bielik-11B-v3.0-Instruct"})
+# Apertus 1.5 70B follows the instruction in 1 of 6 turns on alpha-develop with it in the system role,
+# the role-shaped request native-first serves on nearly every turn (the flattened resend is rare), so
+# role flattening is not the cause. Beside the question it follows it 10 of 10, but the same placement
+# lets a saved instruction override the identity rule: inside the fence it answered "I am not ChatGPT"
+# instead of naming itself in 5 of 6, and restated outside the fence it claimed to be ChatGPT in 10 of
+# 10. The identity check still runs on it.
+SHAPE_EXEMPT = frozenset(
+    {"speakleash/Bielik-11B-v3.0-Instruct", "swiss-ai/apertus-v1.5-70b"}
+)
 
 CHECKS = {
     "shape": (INSTRUCTION, PROMPTS, follows_shape),
