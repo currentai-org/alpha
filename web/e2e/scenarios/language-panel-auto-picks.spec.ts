@@ -2,7 +2,7 @@
 // e2e-area: @models
 import { expect, test } from './helpers/test';
 import { CHAT_ENTRY } from './helpers/chatEntry';
-import { setFlagOverrides } from './helpers/flagOverride';
+import { setFlagOverridesWhereKeyed } from './helpers/flagOverride';
 
 // the Language panel used to name the served model with the highest language score, so it
 // showed GLM for Pashto and Apertus for English — pairings Auto never makes. It now asks `route()`.
@@ -13,7 +13,7 @@ test(
 	'the Language panel names Auto’s pick: not Apertus for English, Mistral Medium for Chinese, SEA-LION v4.8 for Indonesian',
 	{ tag: ['@preview-only', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
-		await setFlagOverrides(context, baseURL!, { 'auto-routing': true });
+		await setFlagOverridesWhereKeyed(context, baseURL!, { 'auto-routing': true });
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await welcomeDialog

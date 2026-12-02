@@ -122,10 +122,28 @@ jobs:
 
   # The scenarios that need a deployment serving several models (@multi-model) or one that cannot call
   # tools (@no-tools-model). The mock-model run leaves them out, since it serves one model that can. Daily,
-  # against develop only, as a signed-out guest; production is left to the @live set above. Tests
-  # tagged @preview-only (a preview's fault switch), @www (the site) or @third-party stay out. So do the
-  # "on Auto, " tests, which force flags through the fuzz override and need its key, and the Apertus
-  # gap-map link test, which fails on develop until the model row shows that link there.
+  # against develop only, as a signed-out guest with no secret; production is left to the @live set above.
+  # @preview-only is not a filter here: it marks a spec that production cannot run, and develop can run
+  # the ones that need nothing more than a guest. What stays out is named below, by title, with its reason.
+  # Each needs something this job does not hold:
+  #   a flag override key (the fuzz_override cookie needs E2E_OTP_BYPASS_TOKEN)
+  #     "with low-resource-per-model o"        forces that flag on, then off
+  #     "with math-routing on"                 three tests that force math-routing on
+  #     "a shopping total answered by math"    forces math-routing on
+  #   the fault-injection token (E2E_FAULT_INJECT_TOKEN)
+  #     "with the Apertus primary lane down"   primary_lane_down
+  #     "a Mistral Medium stream that errors"  primary_stream_errors_once
+  #     "a stalled Apertus primary"            primary_lane_hangs
+  #     "after a picked Apertus goes silent"   primary_lane_hangs, plus a flag override
+  #     "an answer whose routing record names no host"  provenance_host_stripped
+  #     "a substituted answer never carries"   wrong_model_served
+  #   a signed-in test session (a cookie minted against the target's own database)
+  #     "a signed-in person who picks a model" model weak spots are shown to signed-in people
+  #     "a currentai.org team account"         a team sign-in
+  #     "a question about an attached photo"   guests cannot attach files
+  # Specs tagged @www (the site) stay out too. The "on Auto, " tests, the Language panel and Contribute
+  # tests ask for the auto-routing override only where the target honours one; here they read develop's
+  # own default, which has Auto on for a guest.
   models:
     name: "@multi-model and @no-tools-model scenarios on develop"
     if: github.event.schedule != '33 */4 * * *'
@@ -133,11 +151,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPECTED_TESTS: "3"
+      EXPECTED_TESTS: "15"
       SCENARIO_SKIP_AUTH_SETUP: "1"
       SCENARIO_CHAT_SURFACE: "1"
       GREP: "@multi-model|@no-tools-model"
-      GREP_INVERT: "@preview-only|@www|on Auto, |gap-map link opens Apertus"
+      GREP_INVERT: "@www|with low-resource-per-model o|with math-routing on|a shopping total answered by math|with the Apertus primary lane down|a Mistral Medium stream that errors|a stalled Apertus primary|after a picked Apertus goes silent|an answer whose routing record names no host|a substituted answer never carries|a signed-in person who picks a model|a currentai.org team account|a question about an attached photo"
     steps:
       - name: Pick the host
         if: github.event_name != 'pull_request'
