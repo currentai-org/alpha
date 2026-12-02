@@ -211,9 +211,11 @@ async function runTask(model, task, runIndex) {
 		const result = empty
 			? { pass: false, checks: [{ name: "produced any answer text", pass: false }] }
 			: task.check(answer);
-		const servedOk = served?.model ? servedModelMatches(EXPECT_MODEL, served.model) : null;
+		// A deployment serving one model sends no routerMetadata, so the conversation's own model, the one
+		// the site offered, is the only identity there is. It is checked in that case and named as offered.
+		const servedOk = servedModelMatches(EXPECT_MODEL, served?.model || model);
 		const mark = result.pass ? "PASS" : "FAIL";
-		const who = served?.model ? served.model : "no-provenance";
+		const who = served?.model ? served.model : `offered ${model}, no-provenance`;
 		console.error(`  ${task.key} run ${runIndex}: ${mark}  [${servedOk === false ? "WRONG-MODEL " : ""}${who}]`);
 		for (const c of result.checks) {
 			console.error(`    ${c.pass ? "ok  " : "FAIL"} ${c.name}${c.note ? ` — ${c.note}` : ""}`);
@@ -294,7 +296,7 @@ async function main() {
 	const failed = all.filter((r) => !r.pass && !r.errored);
 	const empty = all.filter((r) => r.empty);
 	const wrongModel = all.filter((r) => r.servedOk === false);
-	const unmeasured = all.filter((r) => !r.errored && r.servedOk === null);
+	const unmeasured = all.filter((r) => !r.errored && !r.served?.model);
 
 	writeOutput("total", all.length);
 	writeOutput("failed", failed.length);
@@ -307,7 +309,7 @@ async function main() {
 
 	if (unmeasured.length) {
 		console.error(
-			`\nWARN: ${unmeasured.length}/${all.length} turn(s) carried no routerMetadata — unmeasured for served identity, not a failure.`
+			`\nWARN: ${unmeasured.length}/${all.length} turn(s) carried no routerMetadata, so the offered model "${model}" stood in for the served one.`
 		);
 	}
 	if (errored.length) {
@@ -323,7 +325,7 @@ async function main() {
 	}
 	if (wrongModel.length) {
 		console.error(
-			`\n✗ ${wrongModel.length}/${all.length} turn(s) were served by a model not matching "${EXPECT_MODEL}" — those say nothing about this gate's intended lane.`
+			`\n✗ ${wrongModel.length}/${all.length} turn(s) were served by, or with no provenance offered, a model not matching "${EXPECT_MODEL}" — those say nothing about this gate's intended lane.`
 		);
 		process.exitCode = 1;
 	}
@@ -331,7 +333,8 @@ async function main() {
 		console.error(`\n✗ ${failed.length}/${all.length} task run(s) FAILED a content trap.`);
 		process.exitCode = 1;
 	} else if (!wrongModel.length && !errored.length) {
-		console.error(`\n✓ All ${all.length} task run(s) passed their content traps, all served by "${EXPECT_MODEL}".`);
+		const how = unmeasured.length ? `${all.length - unmeasured.length} measured, ${unmeasured.length} by the offered model` : "all measured";
+		console.error(`\n✓ All ${all.length} task run(s) passed their content traps on a model matching "${EXPECT_MODEL}" (${how}).`);
 	}
 
 	if (!GATE) return;
