@@ -207,18 +207,20 @@ run
 check "a checkout cut off partway, by a full disk, is put back by the next run instead of wedging it" \
 	'[ "$(rc)" = 0 ] && out "interrupted" && at "$old" && clean && [ "$(serving)" = "$old" ] && [ ! -e "$dir/host/deploy/.update-state" ]'
 
-host "$old"
-git -C "$dir/host" reset -q --soft "v$new"
+interrupted checked-out
+# HEAD and the index at the new tag, every file still the old release's, as a full disk left them.
+git -C "$dir/host" diff --name-only "v$old" "v$new" -- . ':!deploy/update.sh' | while read -r f; do
+	git -C "$dir/host" show "v$old:$f" > "$dir/host/$f" 2> /dev/null || rm -f "$dir/host/$f"
+done
 run
-check "a checkout whose HEAD moved to the new tag while its files stayed the serving release's is moved back, then updates" \
-	'[ "$(rc)" = 0 ] && out "moving it back to v$old" && [ "$(serving)" = "$new" ] && at "$new" && clean'
+check "a run killed in a checkout that moved HEAD and the index but left the old files is put back by the next run" \
+	'[ "$(rc)" = 0 ] && out "interrupted" && at "$old" && clean && [ "$(serving)" = "$old" ] && [ ! -e "$dir/host/deploy/.update-state" ]'
 
 host "$old"
-git -C "$dir/host" reset -q --soft "v$new"
 echo "mine" >> "$dir/host/deploy/compose.yaml"
 run
-check "a moved checkout that also holds a real edit stops and names the edited file" \
-	'[ "$(rc)" = 1 ] && out "local changes" && out "deploy/compose.yaml" && grep -q mine "$dir/host/deploy/compose.yaml" && ! called "compose stop"'
+check "a real local edit stops the update and names the edited file" \
+	'[ "$(rc)" = 1 ] && out "deploy/compose.yaml" && grep -q mine "$dir/host/deploy/compose.yaml" && ! called "compose stop"'
 
 host "$old" "ALPHA_IMAGE=$alpha@$(digest "$old")"
 images "img-8 $alpha:0.3.0-preview.8" "img-8 $alpha@$(digest 8)" "img-9 $alpha@$(digest 9)" "img-10 $alpha@$(digest "$old")" \

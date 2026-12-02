@@ -285,13 +285,6 @@ log "$current -> $newest ($image_repo@$digest, signature verified)"
 dburl=$(envval DATABASE_URL)
 dbhost=$(printf '%s' "$dburl" | sed -E 's#^[a-z]+://([^@/]*@)?([^:/?]*).*#\2#')
 [ -z "$dburl" ] || [ "$dbhost" = db ] || fail "DATABASE_URL names a Postgres outside this stack ($dbhost), which the backup cannot hold, so a rollback could not undo $newest's migrations: update by hand as README.md's Upgrade says"
-# A checkout cut off by a full disk can move HEAD and the index to the new tag without writing its files,
-# which still match the release that serves. That is no local change: point HEAD back at that release.
-if [ -n "$(git status --porcelain --untracked-files=no)" ] && git rev-parse -q --verify "refs/tags/v$current" > /dev/null &&
-	[ "$(git rev-parse HEAD)" != "$(git rev-parse "v$current^{commit}")" ] && git diff --quiet "v$current" --; then
-	log "the checkout is at $(git describe --tags 2> /dev/null || git rev-parse --short HEAD) but its files are $current's, as a cut-off checkout leaves them; moving it back to v$current"
-	git reset -q "v$current"
-fi
 # A tracked file edited here would block the checkout, or be lost to it.
 edited=$(git status --porcelain --untracked-files=no | sed 's/^...//' | tr '\n' ' ')
 [ -z "$edited" ] || fail "tracked files in this checkout have local changes (${edited% }), which a checkout of $newest would refuse or overwrite: commit or revert them (git status), then run this again"
