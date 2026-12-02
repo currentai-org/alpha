@@ -55,6 +55,10 @@ export FUZZ_OVERRIDE_ENABLED=true
 # tts_canned_clip fault and the recording stand-in), so nothing here reaches a speech service.
 export READ_ALOUD_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
 export TRANSCRIPTION_MODEL="$MOCK_MODEL_ID"
+# Storage's Connect Hugging Face button shows only when an OAuth app is named. The connect specs hold the
+# browser at the authorize URL with a stand-in page, so these placeholders reach no Hugging Face.
+export HF_STORAGE_OAUTH_CLIENT_ID=mock-model-e2e-storage
+export HF_STORAGE_OAUTH_CLIENT_SECRET=mock-model-no-secret
 export APP_SURFACE=chat
 # What selfhost/compose.yaml sets: an operator's own copy, which runs with no safety classifier and no
 # Coop by choice, so a turn reaches the model instead of failing closed on a screen nobody configured.
