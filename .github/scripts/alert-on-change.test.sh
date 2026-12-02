@@ -46,6 +46,9 @@ history firing skipped failure
 check "a run where the job was skipped is passed over" '[ "$(posts)" = 0 ]'
 history firing "" success
 check "a run without the job is passed over" '[ "$(posts)" = 1 ]'
+rm -f "$dir/posts" "$dir/jobs.98"; echo success > "$dir/jobs.99"
+STATE=firing WHAT="the wobble fell over" FORCED="expect=keyword" .github/scripts/alert-on-change.sh > /dev/null
+check "a forced failure says it is a test" '[ "$(posts)" = 1 ] && grep -q "^Test, not an incident: dispatched with expect=keyword. Wobble check is failing: the wobble fell over" "$dir/posts"'
 rm -f "$dir/posts"; touch "$dir/broken"
 STATE=firing .github/scripts/alert-on-change.sh > /dev/null
 check "a failing check posts when its history cannot be read" '[ "$(posts)" = 1 ]'

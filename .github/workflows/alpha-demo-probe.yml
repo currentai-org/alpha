@@ -64,6 +64,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_NAME: Demo tasks pass their content traps
+          # A dispatch input set means the run was made to fail on purpose; the post says so.
+          FORCED: ${{ inputs.expect_model && format('expect_model={0}', inputs.expect_model) || '' }}
           STATE: ${{ steps.probe.outcome == 'success' && 'ok' || 'firing' }}
           TOTAL: ${{ steps.probe.outputs.total }}
           FAILED: ${{ steps.probe.outputs.failed }}
