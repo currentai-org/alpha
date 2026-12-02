@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0-preview.22](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.21...v0.3.0-preview.22) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. Some models leave the picker and Auto: check the list below if you pinned one.
+
+### Bug Fixes
+
+* **models:** Alpha offers a model only if it made a real tool call on 5 of 5 requests to its provider, recorded in `config/tool-call-probe.json`, and those models now decide their own searches with `web_search`. Models that failed are no longer offered: Gemma SEA-LION v4 27B, Apertus 1.0 8B, Qwen3.5 122B, 35B and 9B, Qwen3.8 27B, Qwen3-235B-Thinking, GLM-5.3 and GLM-5.3-Flash. Apertus 1.5 and the self-host's bundled CPU model stay as exceptions ([#248](https://github.com/currentai-org/alpha/pull/248))
+* **models:** Apertus 1.0 70B is no longer offered even though it calls tools, because its answers are too weak; Apertus 1.5 replaces it ([#249](https://github.com/currentai-org/alpha/pull/249))
+* **models:** Bielik keeps the server-run search and its other scaffolding, since on its own tool path it skipped search on current-events questions and answered from stale knowledge ([#250](https://github.com/currentai-org/alpha/pull/250))
+* **security:** the storage backup image is pinned to a digest ([#213](https://github.com/currentai-org/alpha/pull/213))
+
 ## [0.3.0-preview.21](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.20...v0.3.0-preview.21) (2026-12-01)
 
 No database migration. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. A host that sets `PUBLIC_SEARCH_TRIGGER=heuristic` now gets the model classifier instead; nothing else changes.
