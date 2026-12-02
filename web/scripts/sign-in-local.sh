@@ -40,6 +40,8 @@ mkdir -p "$LOG_DIR"
 ENV_BEFORE="$(compgen -e | sort)"
 
 export DEPLOY_ENV=development
+# Alpha serves chat at the root of its host, which is the surface every deployment of this repo builds.
+export APP_SURFACE=chat
 export PUBLIC_ORIGIN="http://localhost:$APP_PORT"
 export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"
 export FUZZ_OVERRIDE_ENABLED=true
@@ -128,15 +130,15 @@ else
 PIDS+=($!)
 fi
 
-# The server boots in seconds; the registry's catalog fetch at boot is what can hold the first /chat.
+# The server boots in seconds; the registry's catalog fetch at boot is what can hold the first page.
 ready=""
 for _ in $(seq 1 90); do
-	code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_ORIGIN/chat" || true)
+	code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_ORIGIN/" || true)
 	if [ "$code" = "200" ]; then ready=1; break; fi
 	sleep 2
 done
 if [ -z "$ready" ]; then
-	echo "sign-in-local: $PUBLIC_ORIGIN/chat never answered 200 (last: ${code:-none}); see $LOG_DIR/app.log" >&2
+	echo "sign-in-local: $PUBLIC_ORIGIN/ never answered 200 (last: ${code:-none}); see $LOG_DIR/app.log" >&2
 	exit 1
 fi
 
@@ -146,6 +148,7 @@ cd "$WEB_DIR"
 # SIGN_IN_LOCAL_GREP picks other scenarios to run on this same stack: storage-local.sh sets it to
 # @local-storage.
 SCENARIO_LOCAL_MOCK=1 \
+	SCENARIO_CHAT_SURFACE=1 \
 	SCENARIO_BASE_URL="$PUBLIC_ORIGIN" \
 	SCENARIO_DATABASE_URL="$DATABASE_URL" \
 	pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "${SIGN_IN_LOCAL_GREP:-@local-mock|@local-build}" "$@"
