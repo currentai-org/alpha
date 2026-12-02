@@ -1349,7 +1349,8 @@ jobs:
           # The long-task turns also drive web's worker, sandbox and background-task code and the mock model.
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ agent-service/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentMode.ts \
-            'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/e2e/mock-model/)
+            'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/e2e/mock-model/ \
+            web/e2e/selfhost-longtask.spec.ts web/e2e/selfhost-longtask.config.ts web/e2e/selfhost-stack.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, agent-service/ or long-task change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -1363,6 +1364,20 @@ jobs:
           docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
           docker push "$image"
           echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
+
+      # The smoke ends with web/e2e/selfhost-longtask.spec.ts, a long task in a browser.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.scope.outputs.run == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version-file: .nvmrc
+      - name: Install web's dependencies and Playwright's Chromium
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
 
       - name: setup.sh writes the agent profile, and one agent task finishes in a sandbox
         if: steps.scope.outputs.run == 'true'
