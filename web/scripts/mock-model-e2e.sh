@@ -46,6 +46,15 @@ mkdir -p "$LOG_DIR"
 ENV_BEFORE="$(compgen -e | sort)"
 
 export DEPLOY_ENV=development
+# The scenario suite forces flags for a spec through the fuzz_override cookie, which the server honours
+# only on a test deployment with this set (flags.ts's fuzzOverrideEnabled); without it every
+# setFlagOverrides call is a silent no-op and the spec runs on the unforced flag.
+export FUZZ_OVERRIDE_ENABLED=true
+# Read-aloud and dictation are on under the self-host defaults only when a speech endpoint and a
+# transcription model are named. Specs answer both from a canned clip and transcript (the
+# tts_canned_clip fault and the recording stand-in), so nothing here reaches a speech service.
+export READ_ALOUD_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
+export TRANSCRIPTION_MODEL="$MOCK_MODEL_ID"
 export APP_SURFACE=chat
 # What selfhost/compose.yaml sets: an operator's own copy, which runs with no safety classifier and no
 # Coop by choice, so a turn reaches the model instead of failing closed on a screen nobody configured.
