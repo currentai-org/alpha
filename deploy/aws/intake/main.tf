@@ -44,6 +44,8 @@ locals {
   # settings (channels, users, the model) as KEY=VALUE lines.
   secrets = ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "LINEAR_API_TOKEN", "MISTRAL_CHAT_API_KEY"]
   prefix  = "/${local.name}"
+  # IAM Identity Center's administrator permission set, whichever region and suffix it was created with.
+  admin_role_arn = "arn:aws:iam::${data.aws_caller_identity.this.account_id}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
 }
 
 data "aws_caller_identity" "this" {}
