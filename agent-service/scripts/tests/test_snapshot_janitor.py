@@ -5,6 +5,7 @@ Runs the real script against a fabricated store, with `docker` stubbed to answer
 follow e2b-dev/infra packages/shared/pkg/storage/header: 64 bytes of metadata (four LE uint64s, BuildId,
 BaseBuildId), then V3's 40-byte mappings, or V4's flags byte, uint32 size and an LZ4 frame.
 """
+import json
 import os
 import struct
 import subprocess
@@ -59,18 +60,28 @@ def add_build(store, cache, build, rootfs_header=None, memfile_header=None):
         os.utime(p, (OLD, OLD))
 
 
-def run(tmp_path, live, extra_env=None):
+def run(tmp_path, live, extra_env=None, sandboxes=None):
+    """`sandboxes` is the running-sandbox list the host's API answers with; None means the API doesn't answer.
+    The query the janitor sends the database is kept in query.sql."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     docker = bin_dir / "docker"
-    docker.write_text("#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' " + " ".join(live) + "\n")
+    docker.write_text(f"#!/bin/sh\ncat >{tmp_path / 'query.sql'}\nprintf '%s\\n' " + " ".join(live) + "\n")
     docker.chmod(0o755)
+    curl = bin_dir / "curl"
+    if sandboxes is None:
+        curl.write_text("#!/bin/sh\nexit 7\n")
+    else:
+        (tmp_path / "sandboxes.json").write_text(json.dumps(sandboxes))
+        curl.write_text(f"#!/bin/sh\ncat {tmp_path / 'sandboxes.json'}\n")
+    curl.chmod(0o755)
     env = {
         **os.environ,
         # This interpreter's own directory first, so the script's python3 sees the modules the test does.
         "PATH": f"{bin_dir}:{Path(sys.executable).parent}:{os.environ['PATH']}",
         "JANITOR_STORE": str(tmp_path / "store"),
         "JANITOR_CACHE": str(tmp_path / "cache"),
+        "JANITOR_ENV": str(tmp_path / "no-such-env"),
         **(extra_env or {}),
     }
     return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, check=True)
@@ -202,3 +213,21 @@ def test_an_unreadable_database_deletes_nothing(tmp_path, dirs):
 
     assert present(tmp_path, ORPHAN)
     assert "database unreadable, deleting nothing" in out
+
+
+@pytest.mark.parametrize(
+    "sandboxes, running",
+    [
+        (None, "(true) as running"),  # the API didn't answer: every template keeps all its builds
+        ([], "(false) as running"),
+        ([{"templateID": "qsl6ore0xy783vz15uuj"}, {"templateID": "abc"}], "(e.id in ('abc','qsl6ore0xy783vz15uuj')) as running"),
+        ([{"templateID": "x'); drop table envs; --"}], "(true) as running"),  # an id it can't trust holds everything
+    ],
+)
+def test_a_template_with_a_running_sandbox_keeps_its_superseded_builds(tmp_path, dirs, sandboxes, running):
+    store, cache = dirs
+    add_build(store, cache, KEPT, v3_header(KEPT, KEPT, KEPT))
+
+    run(tmp_path, [KEPT], sandboxes=sandboxes)
+
+    assert running in (tmp_path / "query.sql").read_text()

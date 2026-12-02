@@ -26,10 +26,39 @@ DRY_RUN=${JANITOR_DRY_RUN:-}
 MIN_AGE_MIN=60
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
-builds=$(docker exec -i e2b-postgres-1 sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -At -v ON_ERROR_STOP=1' <<'SQL'
-with live as (select id from envs where deleted_at is null or deleted_at > now() - interval '1 hour')
-select b.id from env_builds b where b.env_id is null or b.env_id in (select id from live)
-union select a.build_id from env_build_assignments a where a.env_id in (select id from live)
+# A template keeps every build it ever had in env_builds, each with its own tag assignment, so the rule above
+# would keep a rebuilt template's old builds forever. A template's build is kept only while a tag's newest
+# assignment names it, for a day after a newer assignment replaced it, and while the template has a running
+# sandbox, which may have started from it. The running sandboxes come from this host's API; when it doesn't
+# answer, every template keeps all its builds.
+held=$(curl -fsS -m 10 -H "X-API-Key: $(sed -n 's/^TEAM_API_KEY=//p' "${JANITOR_ENV:-/opt/e2b/.env}")" \
+  "${JANITOR_API:-http://127.0.0.1:3000}/v2/sandboxes?state=running" \
+  | python3 -c '
+import json, re, sys
+ids = {s["templateID"] for s in json.load(sys.stdin)}
+if not all(re.fullmatch(r"[a-z0-9]+", i) for i in ids):
+    sys.exit("a running sandbox has an unexpected template id")
+print(",".join("'"'"'%s'"'"'" % i for i in sorted(ids)))') \
+  || held=all
+echo "snapshot-janitor: templates with a running sandbox: ${held:-none}"
+case $held in all) running="true" ;; "") running="false" ;; *) running="e.id in ($held)" ;; esac
+
+builds=$(docker exec -i e2b-postgres-1 sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -At -v ON_ERROR_STOP=1' <<SQL
+with live as (select id from envs where deleted_at is null or deleted_at > now() - interval '1 hour'),
+template as (select e.id, ($running) as running from envs e where e.source = 'template'),
+newest as (select distinct on (env_id, tag) env_id, tag, build_id, created_at from env_build_assignments
+  where env_id in (select id from template) order by env_id, tag, created_at desc),
+template_kept as (select build_id from newest
+  union select a.build_id from env_build_assignments a join newest n on n.env_id = a.env_id and n.tag = a.tag
+    where n.created_at > now() - interval '1 day'
+  union select b.id from env_builds b join template t on t.id = b.env_id
+    where t.running or b.created_at > now() - interval '1 day')
+select b.id from env_builds b where b.env_id is null
+  or (b.env_id in (select id from live) and b.env_id not in (select id from template))
+union select a.build_id from env_build_assignments a
+  where a.env_id in (select id from live) and a.env_id not in (select id from template)
+union select build_id from template_kept where build_id in
+  (select b.id from env_builds b where b.env_id in (select id from live))
 SQL
 ) || { echo "snapshot-janitor: database unreadable, deleting nothing"; exit 0; }
 [ -n "$builds" ] || { echo "snapshot-janitor: database lists no builds, deleting nothing"; exit 0; }
