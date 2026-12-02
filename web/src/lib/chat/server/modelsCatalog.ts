@@ -32,10 +32,11 @@ function billToDefaultHeaders(baseURL: string | undefined, billTo: string | unde
 // reordered to the allowlist order; empty → full catalog (the caller defaults it to Apertus 70B).
 export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: string): CatalogEntry[] {
 	// A model the tool-call probe saw answer without a tool call, or refuse the request, is offered by
-	// no deployment, whatever its host lists or the allowlist names (toolCallProbe.ts).
+	// no deployment, whatever its host lists or the allowlist names, and nor is a model the probe file
+	// excludes for its answers (toolCallProbe.ts).
 	const untooled = listed.filter((m) => failsToolProbe(m.id)).map((m) => m.id);
 	if (untooled.length) {
-		logger.info({ untooled }, "[models] not offered: the tool-call probe got no tool call from them");
+		logger.info({ untooled }, "[models] not offered: no tool call from them in the tool-call probe, or excluded beside it");
 	}
 	const data = untooled.length ? listed.filter((m) => !failsToolProbe(m.id)) : listed;
 	const exposeAll = ["*", "all"].includes(allowlistSpec.toLowerCase());

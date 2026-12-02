@@ -4,7 +4,9 @@
 // make it tool-capable and put it on the native tool path, and a model that answered without a tool
 // call or with a 4xx is not offered, whatever a gateway lists. A model the probe has no answer for, or
 // only saw failing with 5xx, is left as it is. The file's `exceptions` are offered as they are whatever
-// they score: Apertus 1.5, and the self-host's bundled CPU model.
+// they score: Apertus 1.5, and the self-host's bundled CPU model. Its `excluded` models are not offered
+// whatever they score, each for the reason the file gives (Apertus 1.0, which answers too poorly), so a
+// probe run that sees them call tools cannot put them back.
 //
 // Ids are compared on catalogKey, so a verdict on a gateway id covers the host's own name for the same
 // weights (config/served-as.json) and the bare id a direct host serves.
@@ -13,7 +15,11 @@ import probe from "../../../../config/tool-call-probe.json" with { type: "json" 
 import { catalogKey } from "$lib/chat/routing/catalog";
 
 type Verdict = "pass" | "fail" | "unavailable";
-type ProbeFile = { exceptions: string[]; models: Record<string, { verdict: Verdict }> };
+type ProbeFile = {
+	exceptions: string[];
+	excluded?: Record<string, string>;
+	models: Record<string, { verdict: Verdict }>;
+};
 
 /** The verdicts by catalog key, the exceptions left out. */
 function readProbe(file: ProbeFile): Map<string, Verdict> {
@@ -28,6 +34,7 @@ function readProbe(file: ProbeFile): Map<string, Verdict> {
 		if (was === "fail" || (was === "pass" && row.verdict === "unavailable")) continue;
 		verdicts.set(key, row.verdict);
 	}
+	for (const id of Object.keys(file.excluded ?? {})) verdicts.set(catalogKey(id), "fail");
 	return verdicts;
 }
 
@@ -42,7 +49,8 @@ export function probedToolCalls(modelId: string | undefined): boolean {
 	return verdictFor(modelId) === "pass";
 }
 
-/** Whether the probe saw this model answer without a tool call or refuse the request: it is not offered. */
+/** Whether the probe saw this model answer without a tool call or refuse the request, or the file
+ *  excludes it: it is not offered. */
 export function failsToolProbe(modelId: string | undefined): boolean {
 	return verdictFor(modelId) === "fail";
 }

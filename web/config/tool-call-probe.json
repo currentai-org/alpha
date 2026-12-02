@@ -1,5 +1,5 @@
 {
-  "about": "Tool-call probe: deploy/tool-call-probe.sh. k of n identical requests that came back with tool_calls. pass = n of n (native tool path); fail = an answer without a tool call or a 4xx (not offered); unavailable = only 5xx or timeouts (left as it is). Exceptions are offered as they are whatever they score.",
+  "about": "Tool-call probe: deploy/tool-call-probe.sh. k of n identical requests that came back with tool_calls. pass = n of n (native tool path); fail = an answer without a tool call or a 4xx (not offered); unavailable = only 5xx or timeouts (left as it is). Exceptions are offered as they are whatever they score. Excluded models are not offered whatever they score, each for the reason given.",
   "gateway": "the Public AI gateway",
   "ranAt": "2026-12-01",
   "runs": 5,
@@ -9,6 +9,9 @@
     "swiss-ai/apertus-v1.5-8b",
     "qwen2.5-0.5b-instruct"
   ],
+  "excluded": {
+    "swiss-ai/apertus-70b-instruct": "Apertus 1.0 answers too poorly to offer; Apertus 1.5 is the Apertus Alpha supports. Calling tools does not earn it a place."
+  },
   "models": {
     "aisingapore/Gemma-SEA-LION-v4-27B-IT": {
       "k": 0,
