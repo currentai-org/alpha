@@ -138,7 +138,7 @@ test(
 		test.setTimeout(120_000);
 		await signInAsFreshUser(page);
 
-		await page.goto('/chat/settings', { waitUntil: 'commit' });
+		await page.goto('/settings', { waitUntil: 'commit' });
 		await page.waitForURL(/\/settings/, { timeout: 30_000 });
 
 		// The nav entry, by its own accessible name rather than its label text — the label is free to
@@ -154,7 +154,7 @@ test(
 		// Both storage pages: the settings inside the settings pane, where this tab leads (
 		//), and the files at /chat/storage, where the chat rail's Files entry leads. One gate
 		// covers both.
-		for (const path of ['/chat/settings/storage', '/chat/storage']) {
+		for (const path of ['/settings/storage', '/storage']) {
 			const status = (await page.request.get(path)).status();
 			if (tabVisible) {
 				expect(
@@ -186,7 +186,7 @@ test(
 		await tab.click();
 		// The tab switches the settings pane like its siblings. It used to link out to
 		// /chat/storage, which left settings with no way back but the browser's.
-		await expect(page).toHaveURL(/\/chat\/settings\/storage$/, { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/settings\/storage$/, { timeout: 15_000 });
 		await expect(
 			tab,
 			'the Storage tab is not marked as the open section, so the settings nav no longer says where the person is'
@@ -204,7 +204,7 @@ test(
 			'the storage settings route answered 200 but never rendered its usage section, so the tab leads to a blank screen'
 		).toBeVisible({ timeout: 20_000 });
 		await page.getByRole('link', { name: 'Open your files' }).click();
-		await expect(page).toHaveURL(/\/chat\/storage$/, { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/storage$/, { timeout: 15_000 });
 		await expect(
 			page.getByRole('heading', { name: 'Your files', level: 1 }),
 			"Open your files answered but never rendered its own heading, so the link leads to a blank screen rather than to a person's files"
@@ -229,7 +229,7 @@ test(
 		});
 		const accountTab = page.getByRole('link', { name: /account/i }).first();
 		const openSettings = async () => {
-			await page.goto('/chat/settings', { waitUntil: 'commit' });
+			await page.goto('/settings', { waitUntil: 'commit' });
 			await page.waitForURL(/\/settings/, { timeout: 30_000 });
 			await expect(accountTab, 'the settings nav never rendered').toBeVisible({ timeout: 30_000 });
 		};
@@ -246,7 +246,7 @@ test(
 			tab,
 			'an account without My files is offered a Storage tab that leads to a page it cannot open'
 		).toHaveCount(0);
-		for (const path of ['/chat/settings/storage', '/chat/storage']) {
+		for (const path of ['/settings/storage', '/storage']) {
 			const status = (await page.request.get(path)).status();
 			expect(
 				status,
@@ -274,7 +274,7 @@ test(
 		// Where the files actually are: a Hugging Face bucket Current AI holds. The panel used to say
 		// they "stay inside Alpha", which no part of the storage path does. Settings →
 		// Storage says it; the files page links there.
-		await page.goto('/chat/settings/storage', { waitUntil: 'commit' });
+		await page.goto('/settings/storage', { waitUntil: 'commit' });
 		const whereKept = page.getByTestId('storage-where-kept');
 		await expect(
 			whereKept,
@@ -287,7 +287,7 @@ test(
 			whereKept,
 			'the storage page names Current AI without saying who it is'
 		).toContainText('held by Current AI, the nonprofit that runs Alpha');
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});
@@ -326,7 +326,7 @@ test(
 				expect(
 					new URL(page.url()).pathname,
 					'clicking Download navigated the page away from the file list'
-				).toBe('/chat/storage');
+				).toBe('/storage');
 			});
 
 			// The account's own prefix, read back from the app before the account stops existing.
@@ -338,7 +338,7 @@ test(
 			const prefix = userPrefix(stored!);
 
 			await journeyStep(page, 'A3', 12, async () => {
-				await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+				await page.goto('/settings/account', { waitUntil: 'commit' });
 				await page
 					.getByRole('button', { name: 'Delete your account, conversations, and sign-in methods' })
 					.click({ timeout: 30_000 });
@@ -386,7 +386,7 @@ test(
 		});
 		await signInAsFreshUser(page);
 
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});
@@ -452,7 +452,7 @@ test(
 			'custodial-storage-view': true
 		});
 		await signInAsFreshUser(page);
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});
@@ -575,7 +575,7 @@ test(
 			const posted = page.waitForResponse(
 				(r) =>
 					r.request().method() === 'POST' &&
-					/\/chat\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
+					/\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
 				{ timeout: 60_000 }
 			);
 			await composer.press('Enter');
@@ -609,7 +609,7 @@ test(
 				const openSidebar = page.getByRole('button', { name: 'Open sidebar' });
 				if (await openSidebar.isVisible()) await openSidebar.click();
 				await page.getByRole('link', { name: 'Files', exact: true }).click();
-				await page.waitForURL(/\/chat\/storage$/, { timeout: 30_000 });
+				await page.waitForURL(/\/storage$/, { timeout: 30_000 });
 				await expect(
 					page.getByRole('button', { name: `Delete ${name}` }),
 					'the storage page does not list the file attached in chat'
@@ -636,16 +636,16 @@ test(
 				await expect(
 					fromChat,
 					'the row for a file attached in chat does not link to that chat'
-				).toHaveAttribute('href', new RegExp(`/chat/conversation/${conversationId}$`));
+				).toHaveAttribute('href', new RegExp(`/conversation/${conversationId}$`));
 				await fromChat.click();
-				await page.waitForURL(new RegExp(`/chat/conversation/${conversationId}$`), {
+				await page.waitForURL(new RegExp(`/conversation/${conversationId}$`), {
 					timeout: 30_000
 				});
 			});
 
 			// A later turn still reads the attachment, now from this copy first. The question
 			// is answerable only from the file, so an answer naming the cups shows the file reached turn two.
-			await page.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'commit' });
+			await page.goto(`/conversation/${conversationId}`, { waitUntil: 'commit' });
 			const answers = page.locator('[data-message-role="assistant"]');
 			await expect(answers.first()).toBeVisible({ timeout: 30_000 });
 			await composer.fill('And what is on the rota for Sunday?');
@@ -728,7 +728,7 @@ test(
 		const older = 'older-notes.txt';
 		const name = 'newest-rota.txt';
 		try {
-			await page.goto('/chat/storage', { waitUntil: 'commit' });
+			await page.goto('/storage', { waitUntil: 'commit' });
 			await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 				timeout: 30_000
 			});
@@ -752,7 +752,7 @@ test(
 			const openSidebar = page.getByRole('button', { name: 'Open sidebar' });
 			if (await openSidebar.isVisible()) await openSidebar.click();
 			await page.getByRole('link', { name: 'Files', exact: true }).click();
-			await page.waitForURL(/\/chat\/storage$/, { timeout: 30_000 });
+			await page.waitForURL(/\/storage$/, { timeout: 30_000 });
 			const rows = page.locator('[data-file-row]');
 			await expect(rows.filter({ hasText: older })).toBeVisible({ timeout: 30_000 });
 			await expect(rows.filter({ hasText: name })).toBeVisible();
@@ -800,7 +800,7 @@ test(
 			});
 
 			// Delete it the way a person does: My files, the row's Delete, confirm.
-			await page.goto('/chat/storage', { waitUntil: 'commit' });
+			await page.goto('/storage', { waitUntil: 'commit' });
 			const del = page.getByRole('button', { name: `Delete ${name}` });
 			await expect(del, 'My files does not list the file attached in chat').toBeVisible({
 				timeout: 30_000
@@ -824,7 +824,7 @@ test(
 			});
 
 			// The question has nothing to do with the file, so a held turn is the bug and nothing else.
-			await page.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'commit' });
+			await page.goto(`/conversation/${conversationId}`, { waitUntil: 'commit' });
 			await expect(answers.first()).toBeVisible({ timeout: 30_000 });
 			await composer.fill('Thanks. What is the capital of France?');
 			await composer.press('Enter');
@@ -910,7 +910,7 @@ test(
 				ROTA_TEXT
 			);
 
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 			await page
 				.getByRole('button', { name: 'Delete your account, conversations, and sign-in methods' })
 				.click({ timeout: 30_000 });
@@ -967,7 +967,7 @@ for (const fault of ['storage_hub_rate_limited'] as const) {
 				const turnStarted = page.waitForResponse(
 					(r) =>
 						r.request().method() === 'POST' &&
-						/\/chat\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
+						/\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
 					{ timeout: 60_000 }
 				);
 				await composer.press('Enter');
@@ -1150,7 +1150,7 @@ test(
 			// fulfills ends the chain, and installFaultInjectionHeader's handler would never run.
 			let turnBody = '';
 			let faultEcho: string | undefined;
-			await page.route(/\/chat\/conversation\/[a-f0-9]+$/, async (route) => {
+			await page.route(/\/conversation\/[a-f0-9]+$/, async (route) => {
 				if (route.request().method() !== 'POST') return route.continue();
 				const response = await route.fetch({
 					headers: { ...route.request().headers(), ...faultInjectionHeaders('storage_quota_full') }
@@ -1164,7 +1164,7 @@ test(
 			const turn = page.waitForResponse(
 				(r) =>
 					r.request().method() === 'POST' &&
-					/\/chat\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
+					/\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
 				{ timeout: 60_000 }
 			);
 			await composer.press('Enter');
@@ -1225,7 +1225,7 @@ test(
 			const turn = page.waitForResponse(
 				(r) =>
 					r.request().method() === 'POST' &&
-					/\/chat\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
+					/\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
 				{ timeout: 60_000 }
 			);
 			await composer.press('Enter');
@@ -1292,7 +1292,7 @@ test(
 			const textTurn = page.waitForResponse(
 				(r) =>
 					r.request().method() === 'POST' &&
-					/\/chat\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
+					/\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
 				{ timeout: 60_000 }
 			);
 			await send.click();
@@ -1402,7 +1402,7 @@ test(
 
 			// The same file's download link, read while the bucket is throttled, answers busy
 			// with a wait rather than a 500. Read once without the fault first, so a 404 can't pass for busy.
-			const output = `/chat/conversation/${conversationId}/output/${createHash('sha256').update(ROTA_TEXT).digest('hex')}`;
+			const output = `/conversation/${conversationId}/output/${createHash('sha256').update(ROTA_TEXT).digest('hex')}`;
 			expect(
 				(await page.request.get(output)).status(),
 				'the stored file did not download unthrottled, so the busy answer below would prove nothing'
@@ -1527,7 +1527,7 @@ test(
 				'the account does not hold two files with one name, so the case never arose'
 			).toHaveLength(2);
 
-			await page.goto('/chat/storage', { waitUntil: 'commit' });
+			await page.goto('/storage', { waitUntil: 'commit' });
 			await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 				timeout: 30_000
 			});
@@ -1601,7 +1601,7 @@ test(
 		await signInAsFreshUser(page);
 
 		try {
-			await page.goto('/chat/storage', { waitUntil: 'commit' });
+			await page.goto('/storage', { waitUntil: 'commit' });
 			await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 				timeout: 30_000
 			});
@@ -1610,7 +1610,7 @@ test(
 				timeout: 30_000
 			});
 
-			await page.goto('/chat/settings/data', { waitUntil: 'commit' });
+			await page.goto('/settings/data', { waitUntil: 'commit' });
 			await page.getByRole('button', { name: /^Forget everything/ }).click({ timeout: 30_000 });
 			await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
 			await expect(page.getByRole('heading', { name: 'Your data has been cleared' })).toBeVisible({
@@ -1623,7 +1623,7 @@ test(
 
 			const name = 'after-forgetting.txt';
 			const content = 'uploaded after Forget everything\n';
-			await page.goto('/chat/storage', { waitUntil: 'commit' });
+			await page.goto('/storage', { waitUntil: 'commit' });
 			await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 				timeout: 30_000
 			});

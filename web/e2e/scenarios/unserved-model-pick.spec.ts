@@ -33,7 +33,7 @@ test(
 		);
 		const created: string[] = [];
 		page.on('request', (req) => {
-			if (req.method() === 'POST' && /\/chat\/conversation\/?$/.test(new URL(req.url()).pathname))
+			if (req.method() === 'POST' && /\/conversation\/?$/.test(new URL(req.url()).pathname))
 				created.push(req.url());
 		});
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -63,7 +63,7 @@ test(
 	}
 );
 
-// The same rule on a model link. `/chat/models/<id>` for a model the registry doesn't list
+// The same rule on a model link. `/models/<id>` for a model the registry doesn't list
 // showed the registry's first model in its place and sent the turn there: a hand-picked ALIA link,
 // opened while the registry briefly lacked ALIA, was answered by Mistral Medium and its X-ray said
 // Mistral AI in France. The id below is listed by no deployment, so the link always takes that path.
@@ -76,7 +76,7 @@ test(
 		test.setTimeout(90_000);
 		const created: string[] = [];
 		page.on('request', (req) => {
-			if (req.method() === 'POST' && /\/chat\/conversation\/?$/.test(new URL(req.url()).pathname))
+			if (req.method() === 'POST' && /\/conversation\/?$/.test(new URL(req.url()).pathname))
 				created.push(req.postData() ?? '');
 		});
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });

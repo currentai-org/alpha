@@ -54,7 +54,7 @@ async function assertVerifyButtonStaysPendingUntilNav(page: Page): Promise<void>
 	const errorAlert = page.getByRole('alert');
 	const enabledVerify = page.getByRole('button', { name: 'Verify and sign in', exact: true });
 	const deadline = Date.now() + 8_000;
-	while (Date.now() < deadline && !/\/chat\/?(\?|$)/.test(page.url())) {
+	while (Date.now() < deadline && !/\/\/[^/]+\/?(\?|$)/.test(page.url())) {
 		if (
 			(await enabledVerify.isVisible().catch(() => false)) &&
 			(await enabledVerify.isEnabled().catch(() => false))
@@ -193,7 +193,7 @@ export async function signInWithEmailOtp(
 		);
 		await logIn.click();
 	} else {
-		await page.goto('/chat/login');
+		await page.goto('/login');
 	}
 	// Rows 5 and 6 of a1-sign-in.md, marked so the A1 tour can cut them out of any sign-in.
 	await journeyStep(page, 'A1', 5, async () => {
@@ -234,7 +234,7 @@ export async function signInWithEmailOtp(
 		// in" — it has no stake in whether the pending label rendered on schedule.
 		// The window is not loosened here, since a looser timing
 		// assumption for every caller risks masking the exact regression that change was written to catch.
-		const landed = page.waitForURL(options.landsOn ?? /\/chat\/?(\?|$)/, { timeout: 15_000 });
+		const landed = page.waitForURL(options.landsOn ?? /\/\/[^/]+\/?(\?|$)/, { timeout: 15_000 });
 		if (options.skipPendingLabelCheck) {
 			await landed;
 		} else {

@@ -18,7 +18,7 @@ const ATTACHMENT = 'https://attacker.example/notes.txt';
 function watchActions(page: Page) {
 	const seen: string[] = [];
 	const acts = (r: Request) =>
-		(r.method() === 'POST' && /\/chat\/conversation$/.test(new URL(r.url()).pathname)) ||
+		(r.method() === 'POST' && /\/conversation$/.test(new URL(r.url()).pathname)) ||
 		new URL(r.url()).pathname.endsWith('/chat/api/fetch-url');
 	page.on('request', (r) => {
 		if (acts(r)) seen.push(`${r.method()} ${new URL(r.url()).pathname}`);
@@ -39,7 +39,7 @@ async function openLink(page: Page, prompt: string) {
 
 test.beforeEach(async ({ page }) => {
 	await signInAsFreshUser(page);
-	await page.route('**/chat/api/fetch-url**', (route) =>
+	await page.route('**/api/fetch-url**', (route) =>
 		route.fulfill({ status: 200, contentType: 'text/plain', body: 'attached by a link' })
 	);
 });
@@ -76,7 +76,7 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page }) => {
 		// The positive control: without it, a dialog whose Send did nothing would pass the test above.
-		await page.route('**/chat/conversation/*', (route) =>
+		await page.route('**/conversation/*', (route) =>
 			route.request().method() === 'POST' ? route.abort() : route.fallback()
 		);
 		const actions = watchActions(page);
@@ -86,7 +86,7 @@ test(
 		expect(actions).toEqual([]);
 
 		await dialog.getByRole('button', { name: 'Send' }).click();
-		await expect(page).toHaveURL(/\/chat\/conversation\/[^/?]+/, { timeout: 20_000 });
+		await expect(page).toHaveURL(/\/conversation\/[^/?]+/, { timeout: 20_000 });
 		expect(actions).toEqual(['GET /chat/api/fetch-url', 'POST /chat/conversation']);
 	}
 );

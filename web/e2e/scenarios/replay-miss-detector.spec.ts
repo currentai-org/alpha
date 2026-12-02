@@ -22,7 +22,7 @@ test('a turn no recording matches shows the mock answer, and the replay-miss det
 		'E2E_FAULT_INJECT_TOKEN is unset, so the send cannot ask for mock mode'
 	).toBeTruthy();
 	// A route sees the request after the fixtures' fetch wrappers, so its header is the one sent.
-	await page.route(/\/chat\/conversation\/[a-f0-9]+$/, (route) =>
+	await page.route(/\/conversation\/[a-f0-9]+$/, (route) =>
 		route.request().method() === 'POST'
 			? route.continue({
 					headers: {

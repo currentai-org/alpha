@@ -22,7 +22,7 @@ async function openMyFiles(
 		'custodial-storage-view': true
 	});
 	await signInAsFreshUser(page);
-	await page.goto('/chat/storage', { waitUntil: 'commit' });
+	await page.goto('/storage', { waitUntil: 'commit' });
 	await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 		timeout: 30_000
 	});
@@ -44,7 +44,7 @@ async function answerUploadWith(
 	headers: Record<string, string> = {},
 	message = `refused with ${status}`
 ) {
-	await page.route('**/chat/api/storage', async (route) => {
+	await page.route('**/api/storage', async (route) => {
 		if (route.request().method() !== 'POST') return route.continue();
 		await route.fulfill({
 			status,

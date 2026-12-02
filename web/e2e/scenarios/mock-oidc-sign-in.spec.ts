@@ -48,8 +48,8 @@ test(
 	'a person can sign in through an OIDC provider end to end, and the session carries the identity it issued',
 	{ tag: '@local-mock' },
 	async ({ page, baseURL }) => {
-		await page.goto('/chat/login', { waitUntil: 'load' });
-		await expect(page).toHaveURL(/\/chat\/login/);
+		await page.goto('/login', { waitUntil: 'load' });
+		await expect(page).toHaveURL(/\/login/);
 
 		// Called from inside the page so the browser sends its own Origin and keeps the state cookie
 		// Better Auth sets here, which the callback checks against the `state` it gets back.
@@ -105,7 +105,7 @@ test(
 			// account, and a fast local redirect lands before that 5 s window sees the label.
 			await signInWithEmailOtp(page, DATABASE_URL!, email, { skipPendingLabelCheck: true });
 			await journeyStep(page, 'A1', 9, async () => {
-				await page.goto('/chat/settings/account', { waitUntil: 'load' });
+				await page.goto('/settings/account', { waitUntil: 'load' });
 				await expect(page.getByText('Linked providers')).toBeVisible({ timeout: 15_000 });
 				await expect(
 					page.getByRole('link', { name: 'Account', exact: true }),
@@ -118,8 +118,8 @@ test(
 						headers: { 'Content-Type': 'application/json' },
 						body: JSON.stringify({
 							provider: 'mock-oidc',
-							callbackURL: '/chat/settings/account',
-							errorCallbackURL: '/chat/settings/account'
+							callbackURL: '/settings/account',
+							errorCallbackURL: '/settings/account'
 						})
 					});
 					return { status: res.status, body: (await res.json()) as { url?: string } };
@@ -128,7 +128,7 @@ test(
 				expect(start.body.url?.startsWith(`${MOCK_ORIGIN}/authorize?`), start.body.url).toBe(true);
 
 				await page.goto(start.body.url!, { waitUntil: 'commit' });
-				await page.waitForURL((url) => url.pathname === '/chat/settings/account', {
+				await page.waitForURL((url) => url.pathname === '/settings/account', {
 					timeout: 30_000
 				});
 				expect(new URL(page.url()).searchParams.get('error'), `landed on ${page.url()}`).toBeNull();
@@ -176,7 +176,7 @@ async function signInThroughMock(
 	page: Page,
 	baseURL: string
 ): Promise<{ id?: string; email?: string } | undefined> {
-	await page.goto('/chat/login', { waitUntil: 'load' });
+	await page.goto('/login', { waitUntil: 'load' });
 	const start = await page.evaluate(async () => {
 		const res = await fetch('/chat/api/auth/sign-in/social', {
 			method: 'POST',
@@ -231,7 +231,7 @@ test(
 			).toBeVisible({ timeout: 60_000 });
 
 			// The same call the Account page's Link button makes, aimed at the mock (see the test above).
-			await page.goto('/chat/settings/account', { waitUntil: 'load' });
+			await page.goto('/settings/account', { waitUntil: 'load' });
 			await expect(page.getByText('Linked providers')).toBeVisible({ timeout: 15_000 });
 			const link = await page.evaluate(async () => {
 				const res = await fetch('/chat/api/auth/link-social', {
@@ -239,15 +239,15 @@ test(
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
 						provider: 'mock-oidc',
-						callbackURL: '/chat/settings/account',
-						errorCallbackURL: '/chat/settings/account'
+						callbackURL: '/settings/account',
+						errorCallbackURL: '/settings/account'
 					})
 				});
 				return { status: res.status, body: (await res.json()) as { url?: string } };
 			});
 			expect(link.status, `link-social answered ${JSON.stringify(link.body)}`).toBe(200);
 			await page.goto(link.body.url!, { waitUntil: 'commit' });
-			await page.waitForURL((url) => url.pathname === '/chat/settings/account', {
+			await page.waitForURL((url) => url.pathname === '/settings/account', {
 				timeout: 30_000
 			});
 			expect(new URL(page.url()).searchParams.get('error'), `landed on ${page.url()}`).toBeNull();
@@ -256,7 +256,7 @@ test(
 			await logOut(page);
 
 			// Back in through the linked provider, from the sign-in page.
-			await page.goto('/chat/login', { waitUntil: 'load' });
+			await page.goto('/login', { waitUntil: 'load' });
 			const start = await page.evaluate(async () => {
 				const res = await fetch('/chat/api/auth/sign-in/social', {
 					method: 'POST',
@@ -321,7 +321,7 @@ test(
 			expect(user?.email).toBe(MOCK_IDENTITY_EMAIL);
 
 			await journeyStep(page, 'A1', 12, async () => {
-				await page.goto('/chat/settings/account', { waitUntil: 'load' });
+				await page.goto('/settings/account', { waitUntil: 'load' });
 				await expect(page.getByText('Linked providers')).toBeVisible({ timeout: 15_000 });
 				const onlyRow = page
 					.locator('div')
@@ -436,7 +436,7 @@ test(
 			expect(other?.email).toBe(email);
 
 			await journeyStep(page, 'A1', 13, async () => {
-				await page.goto('/chat/settings/account', { waitUntil: 'load' });
+				await page.goto('/settings/account', { waitUntil: 'load' });
 				await expect(page.getByText('Linked providers')).toBeVisible({ timeout: 15_000 });
 				// The same call the Account page's Link button makes, aimed at the mock (see step 9 above).
 				const link = await page.evaluate(async () => {
@@ -445,15 +445,15 @@ test(
 						headers: { 'Content-Type': 'application/json' },
 						body: JSON.stringify({
 							provider: 'mock-oidc',
-							callbackURL: '/chat/settings/account',
-							errorCallbackURL: '/chat/settings/account'
+							callbackURL: '/settings/account',
+							errorCallbackURL: '/settings/account'
 						})
 					});
 					return { status: res.status, body: (await res.json()) as { url?: string } };
 				});
 				expect(link.status, `link-social answered ${JSON.stringify(link.body)}`).toBe(200);
 				await page.goto(link.body.url!, { waitUntil: 'commit' });
-				await page.waitForURL((url) => url.pathname === '/chat/settings/account', {
+				await page.waitForURL((url) => url.pathname === '/settings/account', {
 					timeout: 30_000
 				});
 				await expect(
@@ -533,7 +533,7 @@ test(
 			await logOut(page);
 
 			await journeyStep(page, 'A1', 9, async () => {
-				await page.goto('/chat/login', { waitUntil: 'load' });
+				await page.goto('/login', { waitUntil: 'load' });
 				// The body the sign-in page's provider buttons send (login/+page.svelte, signInSocial).
 				const start = await page.evaluate(async () => {
 					const res = await fetch('/chat/api/auth/sign-in/social', {
@@ -542,7 +542,7 @@ test(
 						body: JSON.stringify({
 							provider: 'mock-oidc',
 							callbackURL: '/chat/',
-							errorCallbackURL: '/chat/login'
+							errorCallbackURL: '/login'
 						})
 					});
 					return { status: res.status, body: (await res.json()) as { url?: string } };
@@ -555,7 +555,7 @@ test(
 				await page.waitForURL(
 					(url) =>
 						url.origin === new URL(baseURL!).origin &&
-						url.pathname === '/chat/login' &&
+						url.pathname === '/login' &&
 						url.searchParams.get('error') === 'account_not_linked',
 					{ timeout: 30_000, waitUntil: 'commit' }
 				);

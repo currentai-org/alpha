@@ -29,7 +29,7 @@ test(
 	{ tag: ['@F6', '@live'] },
 	async ({ page }) => {
 		await journeyStep(page, 'F6', 5, async () => {
-			await page.goto('/chat/settings/personalization', { waitUntil: 'commit' });
+			await page.goto('/settings/personalization', { waitUntil: 'commit' });
 
 			// The milestone's own words for what people should see: "Maria hits an error. She can find
 			// out from the status page whether it is her or us." Named in the UI rather than reached by

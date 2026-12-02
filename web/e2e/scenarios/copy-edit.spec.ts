@@ -12,7 +12,7 @@ import { startChattingPastWelcome } from './helpers/welcome';
 const HEADING = 'Alpha instructions';
 
 async function startEditing(page: Page) {
-	await page.goto('/chat/settings/personalization?edit-text', { waitUntil: 'load' });
+	await page.goto('/settings/personalization?edit-text', { waitUntil: 'load' });
 	const start = page.locator('[data-copy-edit-start]');
 	await expect(start, 'opening edit mode did not ask where changes are saved').toBeVisible({
 		timeout: 20_000
@@ -119,7 +119,7 @@ test(
 	{ tag: '@copy-edit' },
 	async ({ page }) => {
 		await startEditing(page);
-		await page.goto('/chat/settings/contribute', { waitUntil: 'load' });
+		await page.goto('/settings/contribute', { waitUntil: 'load' });
 		const intro = page.getByText('Alpha is a potluck', { exact: false });
 		await expect(intro).toBeVisible({ timeout: 20_000 });
 
@@ -140,7 +140,7 @@ test(
 	'without edit mode, a click on text does what the page does',
 	{ tag: '@copy-edit' },
 	async ({ page }) => {
-		await page.goto('/chat/settings/personalization', { waitUntil: 'load' });
+		await page.goto('/settings/personalization', { waitUntil: 'load' });
 		await expect(page.getByRole('heading', { level: 2, name: HEADING })).toBeVisible({
 			timeout: 20_000
 		});

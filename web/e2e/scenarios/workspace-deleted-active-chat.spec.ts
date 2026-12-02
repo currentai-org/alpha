@@ -43,7 +43,7 @@ test(
 		// The admin deletes the workspace that is the session's active one; no set-active follows.
 		await auth('delete', { organizationId: team.id });
 
-		const created = await page.request.post('/chat/conversation', { data: { model } });
+		const created = await page.request.post('/conversation', { data: { model } });
 		expect(
 			created.status(),
 			`creating a chat after the active workspace was deleted answered ${created.status()}: ${await created.text()}`

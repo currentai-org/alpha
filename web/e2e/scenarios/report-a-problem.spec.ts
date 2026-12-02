@@ -157,7 +157,7 @@ test(
 		// Step 2. The control sits on the answer, inside the conversation. Asserting the URL alongside
 		// it is what distinguishes "reporting happens here" from "a report control exists somewhere".
 		await journeyStep(page, 'A5', 2, async () => {
-			expect(page.url()).toMatch(/\/chat\/conversation\/[a-f0-9]+/);
+			expect(page.url()).toMatch(/\/conversation\/[a-f0-9]+/);
 		});
 
 		// Step 3. Six reasons in a person's words, under a heading that names what is being reported.

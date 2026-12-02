@@ -271,7 +271,7 @@ export const test = base.extend<
 							if (
 								url.origin !== location.origin ||
 								method !== 'POST' ||
-								!/\/conversation\/[a-f0-9]+$|\/chat\/api\/routing\/classify$|\/chat\/api\/second-opinion$/.test(
+								!/\/conversation\/[a-f0-9]+$|(?:\/chat)?\/api\/routing\/classify$|(?:\/chat)?\/api\/second-opinion$/.test(
 									url.pathname
 								)
 							)
@@ -315,8 +315,7 @@ export const test = base.extend<
 		async ({ context }, use, testInfo) => {
 			const models = new Set<string>();
 			const onRequest = (req: import('@playwright/test').Request) => {
-				if (req.method() !== 'POST' || !/\/chat\/conversation$/.test(new URL(req.url()).pathname))
-					return;
+				if (req.method() !== 'POST' || !/\/conversation$/.test(new URL(req.url()).pathname)) return;
 				try {
 					const model = (req.postDataJSON() as { model?: unknown } | null)?.model;
 					if (typeof model === 'string' && model) models.add(model);

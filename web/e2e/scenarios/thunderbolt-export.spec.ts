@@ -21,7 +21,7 @@ test(
 		await signInAsFreshUser(page);
 
 		expect((await page.request.get('/chat/api/v2/export/thunderbolt')).status()).toBe(404);
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		await expect(
 			page.getByRole('link', {
 				name: 'Download a ZIP of your conversations, files, and where each answer came from'
@@ -71,7 +71,7 @@ test(
 			page.locator('[data-message-role="assistant"]').last().getByRole('button', { name: 'Retry' })
 		).toBeVisible({ timeout: 150_000 });
 
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		const row = page.getByRole('link', {
 			name: 'Download your conversations as a file Thunderbolt can import'
 		});

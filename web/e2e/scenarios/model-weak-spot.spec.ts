@@ -126,7 +126,7 @@ test(
 
 		// Why the line lives on the empty state: a guest who has ALIA's Settings address anyway is sent
 		// back to Settings, and its nav offers no "Model: <name>" entry (developer-only).
-		await page.goto(`/chat/settings/${ALIA.id}`, { waitUntil: 'commit' });
+		await page.goto(`/settings/${ALIA.id}`, { waitUntil: 'commit' });
 		await page.waitForURL((url) => !url.pathname.includes(ALIA.id), { timeout: 30_000 });
 		await expect(
 			page.getByRole('link', { name: 'Appearance' }).first(),

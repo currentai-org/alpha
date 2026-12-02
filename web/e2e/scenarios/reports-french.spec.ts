@@ -23,7 +23,7 @@ test(
 	{ tag: ['@preview-only', '@A5'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
-		await page.goto('/chat/settings/reports', { waitUntil: 'commit' });
+		await page.goto('/settings/reports', { waitUntil: 'commit' });
 		const empty = page.locator('[data-own-reports-empty]');
 		await expect(empty, 'the empty state is not the French catalog text').toHaveText(
 			fr.reports_emptyBrowser,

@@ -37,12 +37,12 @@ test('a refused sign-out behind Sign in again says so on the account page and le
 		await sql.end();
 	}
 
-	await page.goto('/chat/settings/account');
+	await page.goto('/settings/account');
 	const signInAgain = page.getByRole('button', { name: 'Sign in again' });
 	await expect(signInAgain, 'an older session does not see Sign in again').toBeVisible();
 
 	let signOutCalls = 0;
-	await page.route('**/chat/api/auth/sign-out', async (route) => {
+	await page.route('**/api/auth/sign-out', async (route) => {
 		signOutCalls++;
 		if (signOutCalls === 1) {
 			await route.fulfill({
@@ -56,7 +56,7 @@ test('a refused sign-out behind Sign in again says so on the account page and le
 	});
 	const logoutPosts: string[] = [];
 	page.on('request', (req) => {
-		if (req.method() === 'POST' && new URL(req.url()).pathname === '/chat/logout')
+		if (req.method() === 'POST' && new URL(req.url()).pathname === '/logout')
 			logoutPosts.push(req.url());
 	});
 
@@ -68,7 +68,7 @@ test('a refused sign-out behind Sign in again says so on the account page and le
 	).toBeVisible();
 	expect(signOutCalls, 'Sign in again never asked to sign out').toBe(1);
 	await expect(page, 'the page left for sign-in with the session still live').toHaveURL(
-		/\/chat\/settings\/account/
+		/\/settings\/account/
 	);
 	await expect(signInAgain, 'Sign in again is not ready for another try').toBeEnabled();
 	expect(logoutPosts, 'the page went on to log out after the sign-out was refused').toEqual([]);

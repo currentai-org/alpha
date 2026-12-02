@@ -31,8 +31,8 @@ test(
 		test.setTimeout(90_000);
 		await signInAsFreshUser(page);
 		// Reached through the settings nav, the way a visitor gets there.
-		await page.goto('/chat/settings', { waitUntil: 'commit' });
-		await page.locator('a[href$="/chat/settings/storage"]').first().click({ timeout: 30_000 });
+		await page.goto('/settings', { waitUntil: 'commit' });
+		await page.locator('a[href$="/settings/storage"]').first().click({ timeout: 30_000 });
 		const section = page.getByTestId('storage-link-section');
 		await expect(section).toBeVisible({ timeout: 30_000 });
 

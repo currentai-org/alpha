@@ -152,7 +152,7 @@ async function runPastTheDeadlineAndReturn(
 	await back.addLocatorHandler(back.getByRole('dialog', { name: 'Welcome to Alpha' }), async () => {
 		await back.getByRole('button', { name: /start chatting/i }).click();
 	});
-	await back.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'commit' });
+	await back.goto(`/conversation/${conversationId}`, { waitUntil: 'commit' });
 	// The agent may save the essay to a file, and each write raises a "This turn wants to" card that
 	// times out to Deny. Approve them as the person who asked would, the way
 	// agent-file-download.spec.ts does, until the receipt arrives.

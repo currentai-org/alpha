@@ -12,12 +12,12 @@ import { setFlagOverrides } from './helpers/flagOverride';
 // preview: a forged state is refused before any code is traded, and the state the connect route really
 // minted gets past that check and on to Hugging Face, which refuses the made-up code.
 
-const CONNECT = /\/chat\/api\/storage\/locations\/hf\/connect(\?|$)/;
+const CONNECT = /(?:\/chat)?\/api\/storage\/locations\/hf\/connect(\?|$)/;
 const AUTHORIZE = 'https://huggingface.co/oauth/authorize';
 
 async function openLinkSection(page: Page): Promise<void> {
 	// Reached through the UI: the settings nav's Storage entry, not a typed URL.
-	await page.goto('/chat/settings', { waitUntil: 'commit' });
+	await page.goto('/settings', { waitUntil: 'commit' });
 	await page
 		.getByRole('link', { name: 'How much storage you use, where new files go, and linked buckets' })
 		.click({ timeout: 30_000 });
@@ -130,7 +130,7 @@ test(
 		await page.goto(
 			'/chat/api/storage/locations/hf/callback?state=forged-state-value-0000&code=made-up'
 		);
-		await expect(page).toHaveURL(/\/chat\/settings\/storage\?connect_error=state$/, {
+		await expect(page).toHaveURL(/\/settings\/storage\?connect_error=state$/, {
 			timeout: 30_000
 		});
 		await expect(page.getByTestId('storage-connect-outcome')).toContainText(
@@ -244,7 +244,7 @@ test(
 			.getByRole('button', { name: 'Connect Hugging Face' })
 			.click();
 
-		await expect(page).toHaveURL(/\/chat\/settings\/storage\?connect_error=name&bucket=trail-$/, {
+		await expect(page).toHaveURL(/\/settings\/storage\?connect_error=name&bucket=trail-$/, {
 			timeout: 30_000
 		});
 		await expect(page.getByTestId('storage-connect-outcome')).toContainText(
@@ -266,7 +266,7 @@ test(
 	async ({ page }) => {
 		test.setTimeout(90_000);
 		await signInAsFreshUser(page);
-		await page.goto('/chat/settings/storage?connected=refreshed&bucket=someone%2Falpha-files');
+		await page.goto('/settings/storage?connected=refreshed&bucket=someone%2Falpha-files');
 		const outcome = page.getByTestId('storage-connect-outcome');
 		await expect(outcome).toContainText('someone/alpha-files was already linked', {
 			timeout: 30_000

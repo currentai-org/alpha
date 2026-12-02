@@ -109,7 +109,7 @@ test(
 
 			const b = await freshAccount(context, baseURL!, undefined, page);
 			await journeyStep(b.page, 'A8', 10, async () => {
-				await b.page.goto('/chat/settings/workspace');
+				await b.page.goto('/settings/workspace');
 				await expect(b.page.getByRole('heading', { name: 'Create a workspace' })).toBeVisible({
 					timeout: 30_000
 				});
@@ -152,7 +152,7 @@ test(
 		}
 		const overCap = freshTestEmail();
 		await journeyStep(page, 'A8', 11, async () => {
-			await page.goto('/chat/settings/workspace');
+			await page.goto('/settings/workspace');
 			await page.getByRole('button', { name }).click();
 			await page.getByPlaceholder('name@example.org').fill(overCap);
 			await page.getByRole('button', { name: 'Invite', exact: true }).click();
@@ -183,7 +183,7 @@ test(
 		const { email } = await freshAccount(context, baseURL!, undefined, page);
 		const name = `E2E Self Invite ${Date.now()}`;
 		await api(page, baseURL!, 'create', { name, slug: slugify(name) });
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		await page.getByRole('button', { name }).click();
 		const before = await workspaceList(page).getByRole('button').count();
 		await page.getByPlaceholder('name@example.org').fill(email);
@@ -221,12 +221,12 @@ test(
 		const second = `E2E Detail Second ${stamp}`;
 		await api(page, baseURL!, 'create', { name: first, slug: slugify(first) });
 		await api(page, baseURL!, 'create', { name: second, slug: slugify(second) });
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		const row = (name: string) => workspaceList(page).getByRole('button', { name });
 		const isCurrent = (name: string) => row(name).getByText('Current', { exact: true });
 		await expect(isCurrent(second)).toBeVisible({ timeout: 30_000 });
 
-		const detail = '**/chat/api/auth/organization/get-full-organization*';
+		const detail = '**/api/auth/organization/get-full-organization*';
 		await page.route(detail, (route) => route.abort('failed'));
 		await row(first).click();
 		await expect(
@@ -264,7 +264,7 @@ test(
 		await freshAccount(context, baseURL!, undefined, page);
 		const name = `E2E Signed Out ${Date.now()}`;
 		await api(page, baseURL!, 'create', { name, slug: slugify(name) });
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		const row = workspaceList(page).getByRole('button', { name });
 		await expect(row).toBeVisible({ timeout: 30_000 });
 
@@ -289,7 +289,7 @@ test(
 		await expect(signIn, 'the signed-out notice gave no way to sign in').toBeVisible();
 		await holdForRecording(page);
 		await signIn.click();
-		await expect(page).toHaveURL(/\/chat\/login\?next=%2Fchat%2Fsettings%2Fworkspace/);
+		await expect(page).toHaveURL(/\/login\?next=%2Fsettings%2Fworkspace/);
 	}
 );
 
@@ -321,7 +321,7 @@ test(
 
 			const i = await freshAccount(context, baseURL!, cancelledEmail, page);
 			await journeyStep(i.page, 'A8', 12, async () => {
-				await i.page.goto(`/chat/workspace/accept/${cancelled.id}`);
+				await i.page.goto(`/workspace/accept/${cancelled.id}`);
 				await expect(
 					i.page.getByText(/cancelled or has expired/i),
 					'a cancelled invitation’s link does not say what happened to it'
@@ -339,7 +339,7 @@ test(
 					s.page,
 					'signed in as a different account, opening an invitation sent to someone else'
 				);
-				await s.page.goto(`/chat/workspace/accept/${live.id}`);
+				await s.page.goto(`/workspace/accept/${live.id}`);
 				await expect(
 					s.page.getByText(/sent to a different email address/i),
 					'a signed-in stranger opening someone else’s invitation is not told why it fails'
@@ -383,7 +383,7 @@ test(
 			await api(a.page, baseURL!, 'delete', { organizationId: sharedId });
 
 			await journeyStep(m.page, 'A8', 13, async () => {
-				await m.page.goto('/chat/settings/workspace');
+				await m.page.goto('/settings/workspace');
 				await expect(m.page.getByRole('button', { name: own })).toBeVisible({ timeout: 30_000 });
 				await expect(m.page.getByRole('button', { name: shared })).toHaveCount(0);
 				await expectLandedInPersonal(m.page, own);
@@ -436,7 +436,7 @@ test(
 				memberIdOrEmail: memberEmail
 			});
 
-			await m.page.goto('/chat/settings/workspace');
+			await m.page.goto('/settings/workspace');
 			await expect(m.page.getByRole('button', { name: own })).toBeVisible({ timeout: 30_000 });
 			await expect(m.page.getByRole('button', { name: shared })).toHaveCount(0);
 			await expectLandedInPersonal(m.page, own);
@@ -476,7 +476,7 @@ test(
 			}[];
 			const model = models[0]?.id ?? models[0]?.name;
 			const chat = async (title: string) => {
-				const created = await m.page.request.post('/chat/conversation', { data: { model } });
+				const created = await m.page.request.post('/conversation', { data: { model } });
 				expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
 				const { conversationId } = (await created.json()) as { conversationId: string };
 				const titled = await m.page.request.patch(`/chat/api/v2/conversations/${conversationId}`, {
@@ -529,7 +529,7 @@ test(
 		await api(page, baseURL!, 'create', { name, slug: slugify(name) });
 
 		await journeyStep(page, 'A8', 14, async () => {
-			await page.goto('/chat/settings/workspace');
+			await page.goto('/settings/workspace');
 			const row = page.getByTestId('workspace-member').filter({ hasText: email });
 			await expect(row).toContainText(`${email} · Admin`, { timeout: 30_000 });
 			await expect(
@@ -565,7 +565,7 @@ test(
 			await api(m.page, baseURL!, 'accept-invitation', { invitationId: inv.id });
 
 			await journeyStep(page, 'A8', 19, async () => {
-				await page.goto('/chat/settings/workspace');
+				await page.goto('/settings/workspace');
 				const row = page.getByTestId('workspace-member').filter({ hasText: memberEmail });
 				await expect(row).toContainText(`${memberEmail} · Member`, { timeout: 30_000 });
 				const remove = row.getByRole('button', { name: /^Remove / });
@@ -639,7 +639,7 @@ test(
 			expect(body).not.toMatch(LIBRARY_WORDS);
 		}
 
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		await page.getByRole('button', { name }).click();
 		await expect(
 			page.getByText('By invitation only', { exact: true }),
@@ -671,7 +671,7 @@ test(
 			await api(m.page, baseURL!, 'accept-invitation', { invitationId: inv.id });
 			await api(m.page, baseURL!, 'set-active', { organizationId: sharedId });
 
-			await m.page.goto('/chat/settings/workspace');
+			await m.page.goto('/settings/workspace');
 			await expect(currentBadge(m.page, shared)).toBeVisible({ timeout: 30_000 });
 			await m.page.getByRole('button', { name: 'Leave workspace…' }).click();
 			await m.page.getByRole('button', { name: 'Leave workspace', exact: true }).click();
@@ -711,7 +711,7 @@ test(
 		const name = `E2E Sole Leaver ${Date.now()}`;
 		await api(page, baseURL!, 'create', { name, slug: slugify(name) });
 
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		const refusal = page.getByText(/only admin, so you can't leave/i);
 		await expect(refusal, 'the sole admin is not told why they cannot leave').toBeVisible({
 			timeout: 30_000
@@ -750,7 +750,7 @@ test(
 		// Creating sets the new workspace active for this session.
 		await api(page, baseURL!, 'create', { name: before, slug: slugify(before) });
 
-		await page.goto('/chat/settings/workspace');
+		await page.goto('/settings/workspace');
 		await page.getByRole('button', { name: 'Rename…' }).click({ timeout: 30_000 });
 		await page.getByRole('textbox', { name: 'Workspace name' }).fill(after);
 		// The form closed on the save's answer and the heading and account row showed the old
@@ -808,7 +808,7 @@ test(
 		const spammy = `Claim your prize at prize-${stamp}.example`;
 
 		await journeyStep(page, 'A8', 18, async () => {
-			await page.goto('/chat/settings/workspace');
+			await page.goto('/settings/workspace');
 			await expect(page.getByRole('heading', { name: 'Create a workspace' })).toBeVisible({
 				timeout: 30_000
 			});

@@ -73,7 +73,7 @@ test(
 	{ tag: ['@preview-only', '@A6', '@needs-alia'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
-		await openSignedIn(page, `/chat/models/${TEXT_ONLY_MODEL}`);
+		await openSignedIn(page, `/models/${TEXT_ONLY_MODEL}`);
 
 		await attachFromMenu(page, {
 			name: 'menu-rota.txt',
@@ -118,7 +118,7 @@ test(
 	{ tag: ['@preview-only', '@A6', '@needs-alia'] },
 	async ({ page }) => {
 		test.setTimeout(90_000);
-		await openSignedIn(page, `/chat/models/${LARGE4_MODEL}`);
+		await openSignedIn(page, `/models/${LARGE4_MODEL}`);
 
 		await attachFromMenu(page, { name: 'blue.png', mimeType: 'image/png', buffer: await photo() });
 		await expect(page.getByAltText('blue.png').first(), 'the photo never attached').toBeVisible({

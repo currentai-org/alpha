@@ -8,7 +8,7 @@ export async function createChat(page: Page, title: string): Promise<string> {
 		id?: string;
 		name?: string;
 	}[];
-	const created = await page.request.post('/chat/conversation', {
+	const created = await page.request.post('/conversation', {
 		data: { model: models[0]?.id ?? models[0]?.name }
 	});
 	expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);

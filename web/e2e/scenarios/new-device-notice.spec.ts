@@ -34,7 +34,7 @@ test.describe('new-device sign-in email', () => {
 				const notice = await readNewDeviceNotice(DATABASE_URL!, email);
 				expect(notice, 'no email after a sign-in from a new device').not.toBeNull();
 				expect(notice!.text, 'the email does not name the device').toContain('Firefox on Windows');
-				const link = notice!.text.match(/https?:\/\/\S+\/chat\/settings\/account/)?.[0];
+				const link = notice!.text.match(/https?:\/\/\S+\/settings\/account/)?.[0];
 				expect(link, 'the email has no link to Active sessions').toBeTruthy();
 
 				await otherPage.goto(new URL(link!).pathname, { waitUntil: 'load' });

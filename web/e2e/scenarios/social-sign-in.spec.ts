@@ -86,7 +86,7 @@ for (const provider of PROVIDERS) {
 				'A1',
 				4,
 				async () => {
-					await page.goto('/chat/login', { waitUntil: 'load' });
+					await page.goto('/login', { waitUntil: 'load' });
 					// The login page is already on the app's origin, so wait for the callback to answer first.
 					const callback = page.waitForResponse((r) => r.url().includes('/api/auth/callback/'), {
 						timeout: 60_000
@@ -171,7 +171,7 @@ test(
 			// The landing after the last sign-in keeps navigating once its cookies are cleared, which
 			// aborts any goto on it (even to about:blank), so each sign-in starts on a fresh page.
 			await freshPage();
-			await page.goto('/chat/login', { waitUntil: 'load' });
+			await page.goto('/login', { waitUntil: 'load' });
 			const callback = page.waitForResponse((r) => r.url().includes('/api/auth/callback/'), {
 				timeout: 60_000
 			});
@@ -208,7 +208,7 @@ test(
 			// The Account page shows the new address, so the person can see which one we hold. The
 			// sign-in landing can still be redirecting, which aborts a goto on it, so open a fresh page.
 			await freshPage();
-			await page.goto('/chat/settings/account', { waitUntil: 'load' });
+			await page.goto('/settings/account', { waitUntil: 'load' });
 			await expect(page.getByText(`Signed in as ${after}`)).toBeVisible({ timeout: 30_000 });
 
 			// An email code at the new address opens the same account, not a second one.
@@ -269,7 +269,7 @@ for (const provider of PROVIDERS) {
 
 			// Through the rail's "Log in", which carries this conversation as `next`.
 			await (await accountMenuItem(page, 'Log in', { timeout: 20_000 })).click();
-			await expect(page).toHaveURL(/\/chat\/login/, { timeout: 15_000 });
+			await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
 			const callback = page.waitForResponse((r) => r.url().includes('/api/auth/callback/'), {
 				timeout: 60_000
 			});
@@ -310,7 +310,7 @@ for (const provider of PROVIDERS) {
 		`a ${provider.name} callback opened in a browser that never started the sign-in is refused, and signs nobody in`,
 		{ tag: '@local-mock' },
 		async ({ page, browser, baseURL }) => {
-			await page.goto('/chat/login', { waitUntil: 'load' });
+			await page.goto('/login', { waitUntil: 'load' });
 
 			// Called from inside the page so Better Auth sets its state cookie on this browser.
 			const start = await page.evaluate(async (id) => {
@@ -369,7 +369,7 @@ test(
 				await route.fulfill({ status: 302, headers: { location: back.toString() } });
 			}
 		);
-		await page.goto('/chat/login', { waitUntil: 'load' });
+		await page.goto('/login', { waitUntil: 'load' });
 
 		await journeyStep(page, 'A1', 17, async () => {
 			const button = page.getByRole('button', { name: `Continue with ${google.name}` });
@@ -381,7 +381,7 @@ test(
 					button.click({ timeout: 5_000 })
 				]);
 			}).toPass({ timeout: 75_000 });
-			await page.waitForURL((url) => url.pathname.endsWith('/chat/login'), { timeout: 30_000 });
+			await page.waitForURL((url) => url.pathname.endsWith('/login'), { timeout: 30_000 });
 			const alert = page.getByRole('alert');
 			await expect(alert).toHaveText(
 				"You cancelled at the provider, so nothing changed. Try again when you're ready.",

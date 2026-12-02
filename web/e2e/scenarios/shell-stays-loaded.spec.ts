@@ -29,13 +29,13 @@ test('once the side rail has loaded, moving between chat pages never shows its l
 		id?: string;
 		name?: string;
 	}[];
-	const created = await page.request.post('/chat/conversation', {
+	const created = await page.request.post('/conversation', {
 		data: { model: models[0]?.id ?? models[0]?.name }
 	});
 	expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
 	const { conversationId } = (await created.json()) as { conversationId: string };
 
-	await page.goto(`/chat/conversation/${conversationId}`, { waitUntil: 'load' });
+	await page.goto(`/conversation/${conversationId}`, { waitUntil: 'load' });
 	const rail = page.getByRole('complementary', { name: 'Conversations' });
 	const entry = rail.locator(`a[href$="/conversation/${conversationId}"]`);
 	await expect(entry, 'the new conversation never appeared in the side rail').toBeVisible({
@@ -59,7 +59,7 @@ test('once the side rail has loaded, moving between chat pages never shows its l
 			.getByRole('link', { name: /new chat/i })
 			.first()
 			.click();
-		await page.waitForURL(/\/chat\/?(\?.*)?$/, { timeout: 15_000 });
+		await page.waitForURL(/\/\/[^/]+\/?(\?.*)?$/, { timeout: 15_000 });
 		await page.waitForLoadState('networkidle');
 		await entry.click();
 		await page.waitForURL(new RegExp(`/conversation/${conversationId}`), { timeout: 15_000 });

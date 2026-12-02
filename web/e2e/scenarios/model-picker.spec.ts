@@ -52,8 +52,8 @@ function isPickSave(r: Response): boolean {
 	}
 }
 
-// The settings surface, a literal path: the nav on every rendered page links `/chat/settings`.
-const SETTINGS_PATH = '/chat/settings';
+// The settings surface, a literal path: the nav on every rendered page links `/settings`.
+const SETTINGS_PATH = '/settings';
 
 // A test that needs Auto sets its own override after this, and the later cookie replaces this one.
 test.beforeEach(async ({ context, baseURL }) => {
@@ -653,7 +653,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		await setFlagOverrides(context, baseURL!, { 'auto-routing': true });
-		const res = await page.request.get('/chat/settings/routing', {
+		const res = await page.request.get('/settings/routing', {
 			maxRedirects: 0,
 			timeout: 30_000
 		});
@@ -663,17 +663,17 @@ test(
 		expect(
 			new URL(res.headers()['location'] ?? '', baseURL).pathname,
 			'the lab redirect went somewhere other than Settings'
-		).toBe('/chat/settings');
+		).toBe('/settings');
 		// A browser that follows the link lands on Settings itself, not a blank or error page.
-		await page.goto('/chat/settings/routing', { waitUntil: 'load' });
+		await page.goto('/settings/routing', { waitUntil: 'load' });
 		await expect(page, 'a guest who opened the lab URL did not land on Settings').toHaveURL(
 			// /chat/settings redirects on to its first section (Personalization); anywhere in Settings but the lab passes.
-			(url) => url.pathname.startsWith('/chat/settings') && !url.pathname.includes('/routing'),
+			(url) => url.pathname.startsWith('/settings') && !url.pathname.includes('/routing'),
 			{
 				timeout: 30_000
 			}
 		);
-		await page.goto('/chat/settings/contribute', { waitUntil: 'load' });
+		await page.goto('/settings/contribute', { waitUntil: 'load' });
 		// The nav is rendered, so the absence below is not an empty or half-loaded nav.
 		await expect(page.getByRole('link', { name: 'Contribute' }).first()).toBeVisible({
 			timeout: 30_000

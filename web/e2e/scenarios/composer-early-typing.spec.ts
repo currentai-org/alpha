@@ -16,7 +16,7 @@ async function dismissMeetAlpha(page: Page) {
 	const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 	await welcomeDialog.waitFor({ timeout: 30_000 });
 	const saved = page.waitForResponse(
-		(r) => /\/chat\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST'
+		(r) => /\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST'
 	);
 	await welcomeDialog.getByRole('button', { name: /start chatting/i }).click();
 	await saved;

@@ -83,7 +83,7 @@ test(
 		const sent = page.waitForResponse(
 			(res) =>
 				res.request().method() === 'POST' &&
-				/\/chat\/conversation\/[^/?]+$/.test(new URL(res.url()).pathname),
+				/\/conversation\/[^/?]+$/.test(new URL(res.url()).pathname),
 			{ timeout: 45_000 }
 		);
 		await page.getByLabel('Message AI Potluck').fill('How many lines does this file have?');

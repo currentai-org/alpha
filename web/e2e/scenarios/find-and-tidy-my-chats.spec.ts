@@ -14,7 +14,7 @@ import { journeyStep } from './helpers/journeyStep';
 test.use({ viewport: { width: 1280, height: 800 } });
 
 async function createTitledChat(page: Page, model: string | undefined, title: string) {
-	const created = await page.request.post('/chat/conversation', { data: { model } });
+	const created = await page.request.post('/conversation', { data: { model } });
 	expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
 	const { conversationId } = (await created.json()) as { conversationId: string };
 	const titled = await page.request.patch(`/chat/api/v2/conversations/${conversationId}`, {
@@ -97,7 +97,7 @@ test(
 
 		// Step 5: the deleted chat's old link lands on the chat home with a plain note.
 		await journeyStep(page, 'C1', 5, async () => {
-			await page.goto(`/chat/conversation/${sourdoughId}`, { waitUntil: 'load' });
+			await page.goto(`/conversation/${sourdoughId}`, { waitUntil: 'load' });
 			await expect(page).not.toHaveURL(new RegExp(`/conversation/${sourdoughId}`));
 			await expect(
 				page.getByText("That conversation isn't available in this session.")
@@ -109,7 +109,7 @@ test(
 
 		// Step 6: Forget everything in Data & privacy clears the rest and keeps the account.
 		await journeyStep(page, 'C1', 6, async () => {
-			await page.goto('/chat/settings/data', { waitUntil: 'load' });
+			await page.goto('/settings/data', { waitUntil: 'load' });
 			await page.getByRole('button', { name: /^Forget everything/ }).click();
 			await expect(page.getByRole('heading', { name: 'Forget everything?' })).toBeVisible({
 				timeout: 10_000
@@ -242,7 +242,7 @@ test(
 					: route.fallback()
 		);
 		await journeyStep(page, 'C1', 6, async () => {
-			await page.goto('/chat/settings/data', { waitUntil: 'load' });
+			await page.goto('/settings/data', { waitUntil: 'load' });
 			await page.getByRole('button', { name: /^Forget everything/ }).click();
 			await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
 			const dialog = page.getByRole('dialog').filter({ hasText: "Couldn't clear your data" });

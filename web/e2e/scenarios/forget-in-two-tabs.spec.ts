@@ -73,7 +73,7 @@ test(
 		await expect(stale.getByText(prompt)).toBeVisible({ timeout: 30_000 });
 
 		// The first tab forgets everything.
-		await page.goto('/chat/settings/data', { waitUntil: 'commit' });
+		await page.goto('/settings/data', { waitUntil: 'commit' });
 		await page.getByRole('button', { name: /^Forget everything/ }).click({ timeout: 30_000 });
 		await page.getByRole('button', { name: 'Forget everything', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Your data has been cleared' })).toBeVisible({
@@ -111,7 +111,7 @@ test(
 
 			// Reloading the stale tab's address finds nothing to show.
 			await stale.goto(conversationUrl, { waitUntil: 'commit' });
-			await expect(stale).not.toHaveURL(/\/chat\/conversation\//, { timeout: 30_000 });
+			await expect(stale).not.toHaveURL(/\/conversation\//, { timeout: 30_000 });
 			await expect(stale.getByLabel('Message AI Potluck')).toBeVisible({ timeout: 30_000 });
 			await expect(stale.getByText(prompt), 'the forgotten chat is listed again').toHaveCount(0);
 			await holdForRecording(stale);

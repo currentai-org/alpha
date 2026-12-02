@@ -29,7 +29,7 @@ async function sendAndCheck(page: Page, entry: string, text: string) {
 	await page.addLocatorHandler(welcomeDialog, async () => {
 		await startChattingPastWelcome(welcomeDialog);
 	});
-	await page.route(/\/chat\/conversation$/, async (route) => {
+	await page.route(/\/conversation$/, async (route) => {
 		if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, HOLD_MS));
 		await route.continue();
 	});

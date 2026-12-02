@@ -28,7 +28,7 @@ test.describe('email-OTP sign-in', () => {
 		'a non-browser GET of the sign-in page answers the chooser, not a redirect to Hugging Face',
 		{ tag: '@A1' },
 		async ({ request, page }) => {
-			const res = await request.get('/chat/login', {
+			const res = await request.get('/login', {
 				maxRedirects: 0,
 				headers: { accept: '*/*' },
 				timeout: 15_000
@@ -41,7 +41,7 @@ test.describe('email-OTP sign-in', () => {
 			expect(await res.text()).toContain('Sign in to Alpha');
 
 			// The browser gets the same chooser, with no override cookie set.
-			await page.goto('/chat/login');
+			await page.goto('/login');
 			await expect(page.getByRole('heading', { name: 'Sign in to Alpha' })).toBeVisible({
 				timeout: 15_000
 			});
@@ -57,7 +57,7 @@ test.describe('email-OTP sign-in', () => {
 		'the chooser page says an email code opens the existing account and that providers are linked after signing in',
 		{ tag: '@A1' },
 		async ({ page }) => {
-			await page.goto('/chat/login', { waitUntil: 'load' });
+			await page.goto('/login', { waitUntil: 'load' });
 			await expect(
 				page.getByText('An email code opens the account that uses that address.', { exact: false }),
 				'the chooser should say an email code opens the existing account for that address, not a new one'
@@ -80,7 +80,7 @@ test.describe('email-OTP sign-in', () => {
 		'Continue with email on an empty field says to enter an address and stays on the chooser',
 		{ tag: '@A1' },
 		async ({ page }) => {
-			await page.goto('/chat/login', { waitUntil: 'load' });
+			await page.goto('/login', { waitUntil: 'load' });
 			const send = page.getByRole('button', { name: 'Continue with email' });
 			await expect(send, 'the button should be enabled once the page has hydrated').toBeEnabled({
 				timeout: 15_000
@@ -91,7 +91,7 @@ test.describe('email-OTP sign-in', () => {
 				page.getByText('Enter your email address.'),
 				'a click on an empty field should say what is missing, not do nothing'
 			).toBeVisible();
-			await expect(page).toHaveURL(/\/chat\/login/);
+			await expect(page).toHaveURL(/\/login/);
 			await expect(page.getByRole('heading', { name: 'Sign in to Alpha' })).toBeVisible();
 		}
 	);
@@ -103,7 +103,7 @@ test.describe('email-OTP sign-in', () => {
 		'the passkey route is drawn as an equal button beside the other providers, not as a text link',
 		{ tag: '@A1' },
 		async ({ page }) => {
-			await page.goto('/chat/login', { waitUntil: 'load' });
+			await page.goto('/login', { waitUntil: 'load' });
 			const passkey = page.getByRole('button', { name: /^Use a passkey/ });
 			const provider = page
 				.getByRole('button', { name: /^Continue with (Google|GitHub|Hugging Face)$/ })
@@ -137,7 +137,7 @@ test.describe('email-OTP sign-in', () => {
 		async ({ page }) => {
 			const landingSightings = await watchForChatLanding(page);
 			await signInWithEmailOtp(page, DATABASE_URL!, freshTestEmail());
-			await expect(page).toHaveURL(/\/chat\/?(\?|$)/);
+			await expect(page).toHaveURL(/\/\/[^/]+\/?(\?|$)/);
 
 			const settledOn = new URL(page.url()).pathname;
 			await expect
@@ -160,7 +160,7 @@ test.describe('email-OTP sign-in', () => {
 		{ tag: ['@A1', '@preview-only'] },
 		async ({ page, context, baseURL }) => {
 			await signInWithEmailOtp(page, DATABASE_URL!, freshTestEmail());
-			await expect(page).toHaveURL(/\/chat\/?(\?|$)/);
+			await expect(page).toHaveURL(/\/\/[^/]+\/?(\?|$)/);
 
 			const session = (await context.cookies(baseURL!)).find((c) =>
 				c.name.endsWith('.session_token')
@@ -484,7 +484,7 @@ test.describe('email-OTP sign-in', () => {
 		const emailA = freshTestEmail();
 		const emailB = freshTestEmail();
 		await installOtpBypassHeader(page);
-		await page.goto('/chat/login', { waitUntil: 'load' });
+		await page.goto('/login', { waitUntil: 'load' });
 		await page.locator('#signin-email').fill(emailB);
 		await page.getByRole('button', { name: 'Continue with email' }).click();
 		await page.getByText(`We sent a 6-digit code to ${emailB}.`).waitFor({ state: 'visible' });
@@ -508,7 +508,7 @@ test.describe('email-OTP sign-in', () => {
 		await other.close();
 
 		await page.locator('#signin-otp').fill(await readSignInOtp(DATABASE_URL!, emailB));
-		await page.waitForURL(/\/chat\/?(\?|$)/, { timeout: 15_000 });
+		await page.waitForURL(/\/\/[^/]+\/?(\?|$)/, { timeout: 15_000 });
 		const session = await page.evaluate(async () => {
 			const res = await fetch('/chat/api/auth/get-session');
 			return (await res.json()) as { user?: { email?: string } } | null;
@@ -632,7 +632,7 @@ test.describe('email-OTP sign-in', () => {
 			});
 
 			await page.route(
-				'**/chat/api/auth/sign-out',
+				'**/api/auth/sign-out',
 				(route) =>
 					route.fulfill({
 						status: 503,
@@ -673,7 +673,7 @@ test.describe('email-OTP sign-in', () => {
 			// The recording films this device while the second one signs in off camera. Left on the chat,
 			// it sits on the newcomer tour for those seconds, and row 11's clip opened on it. Waiting on the
 			// account page instead keeps the tour out of the film; the step's own goto lands on the same URL.
-			await page.goto('/chat/settings/account', { waitUntil: 'load' });
+			await page.goto('/settings/account', { waitUntil: 'load' });
 
 			const other = await browser.newContext({ baseURL });
 			try {
@@ -682,7 +682,7 @@ test.describe('email-OTP sign-in', () => {
 
 				// Two visits to row 11: the list with both devices, then what ending one leaves behind.
 				const { sessions, endOther } = await journeyStep(page, 'A1', 11, async () => {
-					await page.goto('/chat/settings/account', { waitUntil: 'load' });
+					await page.goto('/settings/account', { waitUntil: 'load' });
 					const sessions = page
 						.locator('section')
 						.filter({ has: page.getByRole('heading', { name: 'Active sessions' }) });
@@ -959,7 +959,7 @@ test.describe('email-OTP sign-in', () => {
 
 	// ("Show me that I am signed in"): the Done-when bar was "the account
 	// name somewhere visible, and a difference between the signed in and signed out state that you
-	// notice without looking for it." The tests above reach sign-in via page.goto('/chat/login') —
+	// notice without looking for it." The tests above reach sign-in via page.goto('/login') —
 	// a shortcut that never proves a real visitor notices "Log in" or sees it replaced afterward.
 	// This one clicks the actual nav link and asserts the confirmation that change shipped in its place.
 	test(
@@ -1031,7 +1031,7 @@ test.describe('email-OTP sign-in', () => {
 		{ tag: '@A1' },
 		async ({ page }) => {
 			await journeyStep(page, 'A1', 9, async () => {
-				await page.goto('/chat/login?error=account_not_linked', { waitUntil: 'commit' });
+				await page.goto('/login?error=account_not_linked', { waitUntil: 'commit' });
 
 				// The exact copy authErrorMessages.ts ships for this code, held with a real `expect` —
 				// per the frame-sampling note in docs/journeys/README.md, so a graded recording actually
@@ -1065,7 +1065,7 @@ test.describe('email-OTP sign-in', () => {
 		async ({ page }) => {
 			await signInWithEmailOtp(page, DATABASE_URL!, freshTestEmail());
 
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 
 			// `.filter({has})` matches ANY ancestor containing both, so a bare 'div' resolves to every
 			// wrapping container up the tree as well as the row itself (strict-mode violation, 8
@@ -1094,7 +1094,7 @@ test.describe('email-OTP sign-in', () => {
 			const email = freshTestEmail();
 			await signInWithEmailOtp(page, DATABASE_URL!, email);
 
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 
 			const row = page.getByTestId('sign-in-method-email');
 			await expect(row, 'the account page lists no email-code sign-in method').toBeVisible({
@@ -1124,7 +1124,7 @@ test.describe('email-OTP sign-in', () => {
 		{ tag: '@A1' },
 		async ({ page }) => {
 			await installOtpBypassHeader(page);
-			await page.goto('/chat/login');
+			await page.goto('/login');
 
 			const code = page.locator('#signin-otp');
 			const sendTo = async (email: string) => {
@@ -1158,7 +1158,7 @@ test.describe('email-OTP sign-in', () => {
 		{ tag: '@A1' },
 		async ({ page }) => {
 			await installOtpBypassHeader(page);
-			await page.goto('/chat/login');
+			await page.goto('/login');
 
 			const code = page.locator('#signin-otp');
 			for (const attempt of ['first', 'after switching email']) {
@@ -1192,11 +1192,11 @@ test.describe('email-OTP sign-in', () => {
 			await installOtpBypassHeader(page);
 			let release!: () => void;
 			const held = new Promise<void>((resolve) => (release = resolve));
-			await page.route('**/chat/api/auth/sign-in/email-otp', async (route) => {
+			await page.route('**/api/auth/sign-in/email-otp', async (route) => {
 				await held;
 				await route.fallback();
 			});
-			await page.goto('/chat/login');
+			await page.goto('/login');
 			const email = freshTestEmail();
 			await page.locator('#signin-email').fill(email);
 			await page.getByRole('button', { name: 'Continue with email' }).click();
@@ -1343,7 +1343,7 @@ test.describe('email-OTP sign-in', () => {
 					() => ((window as unknown as { signInReloadProbe?: boolean }).signInReloadProbe = true)
 				);
 				await (await accountMenuItem(page, 'Log in', { timeout: 20_000 })).click();
-				await page.waitForURL(/\/chat\/login/);
+				await page.waitForURL(/\/login/);
 				expect(
 					await page.evaluate(
 						() => (window as unknown as { signInReloadProbe?: boolean }).signInReloadProbe
@@ -1384,7 +1384,7 @@ test(
 		const email = freshTestEmail();
 		await signInWithEmailOtp(page, DATABASE_URL!, email);
 
-		await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+		await page.goto('/settings/account', { waitUntil: 'commit' });
 		// Scoped to the page's own line: the sidebar carries the same words when the name is the email.
 		await expect(
 			page.getByTestId('account-email'),
@@ -1421,7 +1421,7 @@ test(
 	'on the login page, the rail\'s "Log in" link does not send sign-in back to the login page',
 	{ tag: ['@preview-only', '@A1'] },
 	async ({ page }) => {
-		await page.goto('/chat/login', { waitUntil: 'load' });
+		await page.goto('/login', { waitUntil: 'load' });
 		const railLogin = await accountMenuItem(page, 'Log in', { timeout: 30_000 });
 		const bare = (await railLogin.getAttribute('href')) ?? '';
 		expect(
@@ -1429,13 +1429,13 @@ test(
 			`on /chat/login the rail's Log in link is "${bare}", which returns sign-in to the login page`
 		).not.toMatch(/next=[^&]*\/login/);
 
-		await page.goto('/chat/login?next=%2Fchat%2Fsettings%2Faccount', { waitUntil: 'load' });
+		await page.goto('/login?next=%2Fsettings%2Faccount', { waitUntil: 'load' });
 		await accountMenuItem(page, 'Log in', { timeout: 30_000 });
 		await expect(railLogin).toBeVisible({ timeout: 30_000 });
 		await expect(
 			railLogin,
 			"the rail's Log in link dropped the destination the login page was opened with"
-		).toHaveAttribute('href', /next=%2Fchat%2Fsettings%2Faccount$/);
+		).toHaveAttribute('href', /next=%2Fsettings%2Faccount$/);
 	}
 );
 
@@ -1446,7 +1446,7 @@ test(
 	"an error appearing on the sign-in card leaves the card's top edge where it was",
 	{ tag: '@A1' },
 	async ({ page }) => {
-		await page.goto('/chat/login', { waitUntil: 'load' });
+		await page.goto('/login', { waitUntil: 'load' });
 		const card = page.getByRole('dialog', { name: 'Sign in to Alpha' });
 		await expect(card).toBeVisible({ timeout: 30_000 });
 		const before = (await card.boundingBox())?.y;
@@ -1474,7 +1474,7 @@ test(
 test.describe('a sign-in code that no longer works', () => {
 	async function openCodeScreen(page: import('@playwright/test').Page, email: string) {
 		await installOtpBypassHeader(page);
-		await page.goto('/chat/login');
+		await page.goto('/login');
 		// Clicks before hydration do nothing, so retry until the code screen shows.
 		await expect(async () => {
 			await page.locator('#signin-email').fill(email);
@@ -1523,7 +1523,7 @@ test.describe('a sign-in code that no longer works', () => {
 		const fresh = await readSignInOtp(databaseUrl, email);
 		expect(fresh, 'the resend reused the dead code').not.toBe(dead);
 		await page.locator('#signin-otp').fill(fresh);
-		await page.waitForURL(/\/chat\/?(\?|$)/, { timeout: 30_000 });
+		await page.waitForURL(/\/\/[^/]+\/?(\?|$)/, { timeout: 30_000 });
 		const session = await page.evaluate(async () =>
 			(await fetch('/chat/api/auth/get-session')).json()
 		);

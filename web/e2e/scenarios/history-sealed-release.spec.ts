@@ -157,7 +157,7 @@ test(
 		await (await accountMenuItem(page, 'Settings', { timeout: 20_000 })).click();
 		const summary = page.waitForResponse((r) => r.url().endsWith('/api/v2/export/summary'));
 		await page.getByRole('link', { name: 'Account', exact: true }).click();
-		await expect(page).toHaveURL(/\/chat\/settings\/account$/, { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/settings\/account$/, { timeout: 15_000 });
 		const counts = (await (await summary).json()) as { sealed?: number };
 		expect(counts.sealed, 'the export summary counts no sealed chat').toBeGreaterThan(0);
 

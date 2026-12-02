@@ -527,7 +527,7 @@ test.describe('at a 900px-wide desktop window', () => {
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await startChattingPastWelcome(welcomeDialog);
 		});
-		await page.goto(`/chat/models/${LARGE_4}`, { waitUntil: 'commit' });
+		await page.goto(`/models/${LARGE_4}`, { waitUntil: 'commit' });
 		// A model's page opens on the welcome dialog. Clicking the composer waits for hydration and lets
 		// the handler above close it now, not part-way through the sign-in below.
 		await page.getByLabel('Message AI Potluck').click({ timeout: 30_000 });
@@ -547,7 +547,7 @@ test.describe('at a 900px-wide desktop window', () => {
 			}
 		);
 		await logIn.click();
-		await page.waitForURL(/\/chat\/login/, { timeout: 15_000 });
+		await page.waitForURL(/\/login/, { timeout: 15_000 });
 
 		const email = page.locator('#signin-email');
 		await expect(email, 'the email field is off screen at a narrow desktop width').toBeInViewport({

@@ -118,7 +118,7 @@ test(
 		}).toPass({ timeout: 30_000, intervals: STORAGE_POLL_INTERVALS });
 
 		// Its old URL no longer serves it to the person who sent it.
-		const output = `/chat/conversation/${conversationId}/output/${sha}`;
+		const output = `/conversation/${conversationId}/output/${sha}`;
 		expect(
 			(await page.request.get(output)).status(),
 			'the declined picture still downloads from its old URL'

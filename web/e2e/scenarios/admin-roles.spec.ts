@@ -43,7 +43,7 @@ async function actionStatus(
 }
 
 async function tryDraft(page: Page): Promise<APIResponse> {
-	return page.request.post('/chat/admin/tuning/try', { data: {} });
+	return page.request.post('/admin/tuning/try', { data: {} });
 }
 
 async function pageStatus(page: Page, path: string): Promise<number> {
@@ -62,20 +62,20 @@ test(
 		await asRole(page, 'operator');
 
 		expect((await tryDraft(page)).status(), 'tuning try refused an operator').toBe(400);
-		expect(await pageStatus(page, '/chat/admin/journeys'), 'journeys').toBe(200);
-		expect(await pageStatus(page, '/chat/admin/audit'), 'audit').toBe(200);
+		expect(await pageStatus(page, '/admin/journeys'), 'journeys').toBe(200);
+		expect(await pageStatus(page, '/admin/audit'), 'audit').toBe(200);
 
 		expect(
-			await actionStatus(page, '/chat/admin/tuning?/save', { expectedEditedAt: STALE }),
+			await actionStatus(page, '/admin/tuning?/save', { expectedEditedAt: STALE }),
 			'an operator saved tuning'
 		).toBe(403);
 		expect(
-			(await page.request.post('/chat/admin/rag/ingest', { data: {} })).status(),
+			(await page.request.post('/admin/rag/ingest', { data: {} })).status(),
 			'an operator wrote to RAG'
 		).toBe(403);
 		// Report detail turns a role without `reports:read` back to the admin home, never to the report.
 		expect(
-			await pageStatus(page, '/chat/admin/reports/000000000000000000000000'),
+			await pageStatus(page, '/admin/reports/000000000000000000000000'),
 			'an operator opened a report'
 		).toBe(303);
 	}
@@ -89,16 +89,16 @@ test(
 		await asRole(page, 'editor');
 
 		expect(
-			await actionStatus(page, '/chat/admin/tuning?/save', { expectedEditedAt: STALE }),
+			await actionStatus(page, '/admin/tuning?/save', { expectedEditedAt: STALE }),
 			'the tuning save stopped before the conflict check'
 		).toBe(409);
 		expect(
-			await pageStatus(page, '/chat/admin/reports/000000000000000000000000'),
+			await pageStatus(page, '/admin/reports/000000000000000000000000'),
 			'an editor opened a report'
 		).toBe(303);
 
 		// The portal opens to the panel list, with no sign-in prompt in its place.
-		await page.goto('/chat/admin');
+		await page.goto('/admin');
 		await expect(page.getByRole('link', { name: /^Tuning\b/ })).toBeVisible();
 		await expect(page.locator('[data-staff-sign-in]')).toHaveCount(0);
 	}
@@ -111,11 +111,11 @@ test(
 		test.setTimeout(120_000);
 		await asRole(page, 'admin');
 		// An id no conversation has: an admin gets past the gate to the lookup, which answers 404.
-		expect(await pageStatus(page, '/chat/admin/reports/000000000000000000000000')).toBe(404);
+		expect(await pageStatus(page, '/admin/reports/000000000000000000000000')).toBe(404);
 
 		const anon = await playwright.request.newContext({ baseURL });
 		try {
-			expect((await anon.post('/chat/admin/tuning/try', { data: {} })).status()).toBe(401);
+			expect((await anon.post('/admin/tuning/try', { data: {} })).status()).toBe(401);
 		} finally {
 			await anon.dispose();
 		}
@@ -134,7 +134,7 @@ test(
 			id?: string;
 			name?: string;
 		}[];
-		const created = await page.request.post('/chat/conversation', {
+		const created = await page.request.post('/conversation', {
 			data: { model: models[0]?.id ?? models[0]?.name }
 		});
 		expect(created.ok(), `POST /chat/conversation answered ${created.status()}`).toBe(true);
@@ -145,7 +145,7 @@ test(
 		});
 		expect(titled.ok(), `PATCH title answered ${titled.status()}`).toBe(true);
 
-		await page.goto(`/chat/admin/reports/${conversationId}`);
+		await page.goto(`/admin/reports/${conversationId}`);
 		await expect(
 			page.getByRole('heading', { name: 'Why are you opening this conversation?' })
 		).toBeVisible();
@@ -202,16 +202,14 @@ test(
 			}
 		});
 		try {
-			expect(
-				(await stale.post('/chat/admin/tuning/try', { data: {} })).status(),
-				'tuning try'
-			).toBe(401);
+			expect((await stale.post('/admin/tuning/try', { data: {} })).status(), 'tuning try').toBe(
+				401
+			);
 			expect((await stale.get('/chat/api/v2/debug/config')).status(), 'debug config').toBe(401);
-			expect(
-				(await stale.get('/chat/admin/journeys/published')).status(),
-				'the published gallery'
-			).toBe(404);
-			const portal = await stale.get('/chat/admin');
+			expect((await stale.get('/admin/journeys/published')).status(), 'the published gallery').toBe(
+				404
+			);
+			const portal = await stale.get('/admin');
 			expect(portal.status()).toBe(200);
 			expect(await portal.text(), 'the portal shows its sign-in prompt').toContain(
 				'data-staff-sign-in'

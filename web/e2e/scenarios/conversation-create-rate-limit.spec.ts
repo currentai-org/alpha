@@ -44,7 +44,7 @@ test(
 			.getByRole('link', { name: /new chat/i })
 			.first()
 			.click();
-		await page.waitForURL(/\/chat\/?(\?.*)?$/, { timeout: 15_000 });
+		await page.waitForURL(/\/\/[^/]+\/?(\?.*)?$/, { timeout: 15_000 });
 		const second = 'What is the capital of Finland?';
 		await composer.click({ timeout: 30_000 });
 		await composer.fill(second);

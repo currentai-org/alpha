@@ -37,7 +37,7 @@ async function openChat(page: Page, context: BrowserContext, choice: string) {
 	await page.addLocatorHandler(welcomeDialog, async () => {
 		await startChattingPastWelcome(welcomeDialog);
 	});
-	// The stored pick is the subject, so the chat enters unpinned: the prod profile's `/chat/models/<id>`
+	// The stored pick is the subject, so the chat enters unpinned: the prod profile's `/models/<id>`
 	// entry would send to production's default and ALIA would never answer.
 	await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
 	const composer = page.getByLabel('Message AI Potluck');

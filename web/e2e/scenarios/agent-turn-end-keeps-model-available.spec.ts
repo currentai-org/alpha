@@ -43,7 +43,7 @@ test(
 		// The develop agent app refuses runs past its concurrency with an answer, not a 504; send again in
 		// a new conversation up to four times, as agent-outlives-the-tab.spec.ts does.
 		for (let attempt = 1; ; attempt++) {
-			await page.goto(`/chat/models/${MEDIUM_MODEL}`, { waitUntil: 'commit' });
+			await page.goto(`/models/${MEDIUM_MODEL}`, { waitUntil: 'commit' });
 			await composer.click({ timeout: 30_000 });
 			await openAgentTools(page, { timeout: 15_000 });
 			await agentOption(page, 'On').click();

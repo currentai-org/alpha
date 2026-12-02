@@ -34,7 +34,7 @@ test(
 	{ tag: '@local-mock' },
 	async ({ page, baseURL }) => {
 		await deleteOrgUser();
-		await page.goto('/chat/login', { waitUntil: 'load' });
+		await page.goto('/login', { waitUntil: 'load' });
 		const button = page.getByRole('button', { name: `Continue with ${ORG_NAME}` });
 		await expect(
 			button,

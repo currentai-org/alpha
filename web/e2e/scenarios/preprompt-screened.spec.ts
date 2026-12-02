@@ -23,7 +23,7 @@ test(
 		});
 
 		let modelId: string | undefined;
-		await page.route('**/chat/conversation', async (route) => {
+		await page.route('**/conversation', async (route) => {
 			if (route.request().method() !== 'POST') return route.continue();
 			const body = JSON.parse(route.request().postData() ?? '{}') as { model?: string };
 			modelId = body.model;
@@ -44,7 +44,7 @@ test(
 			'a plain "Hello" was answered under a preprompt the screen declines: the preprompt was not screened'
 		).toBeVisible({ timeout: 60_000 });
 
-		const oversized = await page.request.post('/chat/conversation', {
+		const oversized = await page.request.post('/conversation', {
 			data: { model: modelId, preprompt: 'x'.repeat(8001) },
 			// The chat's CSRF hook checks Origin; send the page's own, as its fetch would.
 			headers: { origin: new URL(page.url()).origin }

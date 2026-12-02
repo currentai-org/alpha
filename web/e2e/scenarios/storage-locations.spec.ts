@@ -27,7 +27,7 @@ const LINKED_BUCKET = 'current-ai-official/e2e-linked';
 // files are kept); the files, the location tabs and the uploader are on the rail's Files page.
 async function openStorageSettings(page: Page): Promise<void> {
 	await page.goto('/chat', { waitUntil: 'commit' });
-	await page.goto('/chat/settings/storage', { waitUntil: 'commit' });
+	await page.goto('/settings/storage', { waitUntil: 'commit' });
 	await expect(page.getByRole('heading', { name: 'Usage', level: 2 })).toBeVisible({
 		timeout: 30_000
 	});
@@ -37,7 +37,7 @@ async function openStorageSettings(page: Page): Promise<void> {
 /** From Settings → Storage, the files page through its own "Open your files" link. */
 async function openFilesFromSettings(page: Page): Promise<void> {
 	await page.getByRole('link', { name: 'Open your files' }).click();
-	await expect(page).toHaveURL(/\/chat\/storage$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/storage$/, { timeout: 15_000 });
 	await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 		timeout: 30_000
 	});
@@ -91,7 +91,7 @@ test(
 		await signInAsFreshUser(page);
 
 		// Reached through the UI: the settings nav's Storage entry, not a typed URL.
-		await page.goto('/chat/settings', { waitUntil: 'commit' });
+		await page.goto('/settings', { waitUntil: 'commit' });
 		await page
 			.getByRole('link', {
 				name: 'How much storage you use, where new files go, and linked buckets'
@@ -130,7 +130,7 @@ test(
 		await expect(page.locator('[data-file-row]')).toHaveCount(0);
 		await expect(page.getByRole('link', { name: 'Open your files' })).toHaveAttribute(
 			'href',
-			'/chat/storage'
+			'/storage'
 		);
 
 		await journeyStep(page, 'A3', 21, async () => {
@@ -160,7 +160,7 @@ test(
 			'storage-locations': false
 		});
 		await signInAsFreshUser(page);
-		await page.goto('/chat/settings/storage', { waitUntil: 'commit' });
+		await page.goto('/settings/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Usage', level: 2 })).toBeVisible({
 			timeout: 30_000
 		});
@@ -170,7 +170,7 @@ test(
 		).toHaveCount(0);
 		await expect(page.getByTestId('storage-link-section')).toHaveCount(0);
 		// The files page has no location tabs with the flag off either.
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		await expect(page.getByRole('heading', { name: 'Your files', level: 1 })).toBeVisible({
 			timeout: 30_000
 		});
@@ -479,7 +479,7 @@ test(
 		await signInAsFreshUser(page);
 
 		// Data & privacy says where files live, and once a bucket is linked that is two places.
-		await page.goto('/chat/settings/data', { waitUntil: 'commit' });
+		await page.goto('/settings/data', { waitUntil: 'commit' });
 		const filesHome = page.getByTestId('data-home-files');
 		await expect(filesHome).toContainText('in storage held by Current AI', { timeout: 30_000 });
 		await expect(filesHome).not.toContainText('A bucket you linked');
@@ -495,7 +495,7 @@ test(
 		).toBeVisible({ timeout: 30_000 });
 
 		// A fresh account, so wiping it costs nothing shared.
-		await page.goto('/chat/settings/data', { waitUntil: 'commit' });
+		await page.goto('/settings/data', { waitUntil: 'commit' });
 		await expect(
 			filesHome,
 			'Data & privacy still says every file is held by Current AI with a bucket linked'
@@ -534,7 +534,7 @@ test(
 		expect(token, 'this test needs E2E_LINKED_BUCKET_TOKEN, scoped to e2e-linked').toBeTruthy();
 		await flagsOn(context, baseURL!);
 		const openDeleteAccount = async () => {
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 			await page
 				.getByRole('button', { name: 'Delete your account, conversations, and sign-in methods' })
 				.click({ timeout: 30_000 });
@@ -902,7 +902,7 @@ test(
 			const turnStarted = page.waitForResponse(
 				(r) =>
 					r.request().method() === 'POST' &&
-					/\/chat\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
+					/\/conversation\/[a-f0-9]+$/.test(new URL(r.url()).pathname),
 				{ timeout: 60_000 }
 			);
 			await composer.press('Enter');
@@ -1053,7 +1053,7 @@ test(
 			// The first copy goes through for real; the second answers as the server does when the copy
 			// it wrote does not match what it read. A third call, the retry, goes through.
 			let calls = 0;
-			await page.route('**/chat/api/storage/transfer', async (route) => {
+			await page.route('**/api/storage/transfer', async (route) => {
 				calls += 1;
 				if (calls !== 2) return route.continue();
 				return route.fulfill({
@@ -1079,7 +1079,7 @@ test(
 			expect(calls, 'Retry copied the first file again').toBe(3);
 			expect(await filesIn(), 'a source file left Alpha storage').toHaveLength(2);
 		} finally {
-			await page.unroute('**/chat/api/storage/transfer');
+			await page.unroute('**/api/storage/transfer');
 			for (const n of names) await deleteBucketFile(token!, `${folder}/documents/${n}`);
 			await page.request.delete(`/chat/api/storage/locations/${locationId}`);
 		}

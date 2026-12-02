@@ -20,7 +20,7 @@ export async function shownRecoveryKey(scope: Page | Locator): Promise<string> {
 /** Account menu → Account, as a person reaches the Your key section from a chat page. */
 export async function openYourKey(page: Page): Promise<Locator> {
 	await (await accountMenuItem(page, 'Account', { timeout: 20_000 })).click();
-	await expect(page).toHaveURL(/\/chat\/settings\/account$/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/settings\/account$/, { timeout: 15_000 });
 	const section = page.getByTestId('history-key-section');
 	await expect(section.getByRole('heading', { name: 'Your key' })).toBeVisible({ timeout: 30_000 });
 	return section;

@@ -155,13 +155,7 @@ test(
 		test.setTimeout(150_000);
 		// The link page sent every message to its model while the pill and the empty state said
 		// Auto was choosing, and under the gallery's prod profile every spec enters on such a link.
-		const composer = await openChat(
-			page,
-			context,
-			baseURL!,
-			'auto',
-			`/chat/models/${LARGE4_MODEL}`
-		);
+		const composer = await openChat(page, context, baseURL!, 'auto', `/models/${LARGE4_MODEL}`);
 		await expect(
 			page.locator('[data-model-pill]').first(),
 			'the model link left the picker on Auto, though the page sends to the linked model'

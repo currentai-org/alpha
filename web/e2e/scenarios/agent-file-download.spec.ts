@@ -175,7 +175,7 @@ test(
 		// The same file is in My files, filed under this conversation and marked as made by Alpha,
 		// where a file attached in chat is listed without the mark.
 		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
-		await page.goto('/chat/storage', { waitUntil: 'commit' });
+		await page.goto('/storage', { waitUntil: 'commit' });
 		const row = page.locator('[data-file-row]').filter({ hasText: filename });
 		await expect(
 			row,

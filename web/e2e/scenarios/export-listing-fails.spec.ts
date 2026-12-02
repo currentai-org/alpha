@@ -42,7 +42,7 @@ test(
 		await installPageFaultHeader(page, 'storage_listing_down', '/chat/api/v2/export');
 
 		await journeyStep(page, 'A3', 19, async () => {
-			await page.goto('/chat/settings/account', { waitUntil: 'commit' });
+			await page.goto('/settings/account', { waitUntil: 'commit' });
 			const exportRow = page.getByRole('link', {
 				name: 'Download a ZIP of your conversations, files, and where each answer came from'
 			});

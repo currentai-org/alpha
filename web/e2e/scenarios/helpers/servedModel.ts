@@ -34,7 +34,7 @@ export async function defaultModel(request: APIRequestContext): Promise<ServedMo
 
 /** A chat entry that starts the conversation on `modelId`, whatever the target's default is. */
 export function pinnedChatEntry(modelId: string): string {
-	return `/chat/models/${modelId}`;
+	return `/models/${modelId}`;
 }
 
 /**

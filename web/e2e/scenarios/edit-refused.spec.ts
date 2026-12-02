@@ -83,7 +83,7 @@ test(
 		test.setTimeout(150_000);
 		const composer = await answeredChat(page);
 		const reason = "The service has reached today's request limit. Please try again later.";
-		await page.route(/\/chat\/conversation\/[a-f0-9]+$/, (route) =>
+		await page.route(/\/conversation\/[a-f0-9]+$/, (route) =>
 			route.request().method() === 'POST'
 				? route.fulfill({
 						status: 429,
@@ -126,7 +126,7 @@ test(
 		test.setTimeout(150_000);
 		await answeredChat(page);
 		const reason = 'You are sending messages too fast. Please wait a minute and try again.';
-		await page.route(/\/chat\/conversation\/[a-f0-9]+$/, (route) =>
+		await page.route(/\/conversation\/[a-f0-9]+$/, (route) =>
 			route.request().method() === 'POST'
 				? route.fulfill({
 						status: 429,

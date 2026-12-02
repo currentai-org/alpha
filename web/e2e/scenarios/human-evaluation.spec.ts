@@ -132,10 +132,10 @@ test(
 	async ({ page, context, baseURL }) => {
 		await setFlagOverrides(context, baseURL!, { 'human-eval': false });
 
-		const res = await page.goto('/chat/settings/evaluate?language=fra');
+		const res = await page.goto('/settings/evaluate?language=fra');
 		expect(res?.status(), 'the evaluation page rendered while the flag is off').toBe(404);
 
-		await page.goto('/chat/settings/contribute');
+		await page.goto('/settings/contribute');
 		await expect(page.locator('[data-contribute-way]').first()).toBeVisible({ timeout: 30_000 });
 		await expect(
 			page.locator('[data-contribute-way="evaluate"]'),
@@ -161,7 +161,7 @@ test(
 		await page.goto('/chat', { waitUntil: 'commit' });
 		// A click that lands while navigation is still slow leaves the page on Contribute, where the
 		// card isn't rendered, so a retry returns once the URL already matches.
-		const contribute = /\/chat\/settings\/contribute/;
+		const contribute = /\/settings\/contribute/;
 		await expect(async () => {
 			if (contribute.test(page.url())) return;
 			await page.locator('[data-get-involved-link]:visible').first().click({ timeout: 3_000 });
@@ -175,7 +175,7 @@ test(
 			.getByRole('link', { name: /Start evaluating/ });
 		await expect(start, 'Contribute offers no evaluation').toBeVisible({ timeout: 30_000 });
 		await start.click();
-		await page.waitForURL(/\/chat\/settings\/evaluate\?language=fra/, { timeout: 30_000 });
+		await page.waitForURL(/\/settings\/evaluate\?language=fra/, { timeout: 30_000 });
 		// Evaluation is a settings page: the sidebar stays the settings nav, with this section current.
 		await expect(
 			page.locator('a[aria-current="page"]:visible', { hasText: 'Evaluate language' }),
@@ -283,7 +283,7 @@ test(
 			if (r.method() === 'POST' && r.url().includes('/chat/api/eval/')) posted.push(r.url());
 		});
 
-		await page.goto('/chat/settings/evaluate?sample=1&language=fra');
+		await page.goto('/settings/evaluate?sample=1&language=fra');
 		await expect(page.locator('[data-eval-sample]').first()).toBeVisible({ timeout: 30_000 });
 		await expect(page.locator('[data-eval-sample-note]')).toContainText(
 			'Nothing you rate here is saved.'
@@ -298,7 +298,7 @@ test(
 			.getByRole('link', { name: 'Evaluate language' });
 		await expect(crumb, 'no breadcrumb back to the language picker').toHaveAttribute(
 			'href',
-			'/chat/settings/evaluate?sample=1'
+			'/settings/evaluate?sample=1'
 		);
 
 		await page.locator('[data-eval-profile] label', { hasText: 'Native' }).click();
@@ -326,7 +326,7 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
 		await setFlagOverrides(context, baseURL!, { 'human-eval': true });
-		await page.goto('/chat/settings/evaluate?sample=1&language=fra');
+		await page.goto('/settings/evaluate?sample=1&language=fra');
 
 		const results = page.locator('[data-eval-results]');
 		await expect(results, 'no results under the language picker').toBeVisible({ timeout: 30_000 });
@@ -379,7 +379,7 @@ test(
 		expect(next.kind, `${empty.name} offered consent with nothing to rate`).toBe('empty');
 
 		// The page, from its own language picker: a plain "nothing yet", and no Start into consent.
-		await page.goto('/chat/settings/evaluate', { waitUntil: 'commit' });
+		await page.goto('/settings/evaluate', { waitUntil: 'commit' });
 		await expect(page.locator('[data-eval-intro]')).toBeVisible({ timeout: 30_000 });
 		await page.locator('[data-eval-language]').click();
 		// Names like "Portuguese (Brazil)" carry regex characters; the option reads "<name> · <endonym>".
@@ -405,14 +405,14 @@ test(
 		await setFlagOverrides(context, baseURL!, { 'human-eval': true });
 		// Preview counts drafts as open, so every language is open there; the page is handed a list that
 		// omits Spanish, which is what production returns while Spanish is unchecked.
-		await page.route('**/chat/api/eval/languages', async (route) => {
+		await page.route('**/api/eval/languages', async (route) => {
 			await route.fulfill({
 				json: {
 					languages: [{ id: 'fra', name: 'French', dir: 'ltr', varieties: [], hasAnswers: true }]
 				}
 			});
 		});
-		await page.goto('/chat/settings/evaluate', { waitUntil: 'commit' });
+		await page.goto('/settings/evaluate', { waitUntil: 'commit' });
 		await expect(page.locator('[data-eval-intro]')).toBeVisible({ timeout: 30_000 });
 		await page.locator('[data-eval-language]').click();
 		await page.getByRole('option', { name: /^Spanish/ }).click();

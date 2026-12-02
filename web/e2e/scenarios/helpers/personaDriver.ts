@@ -289,11 +289,11 @@ export function validateAction(
  *  surface even when the persona's own goal keeps it in the chat.
  *  */
 export const ACCOUNT_SURFACES = [
-	'/chat/storage',
-	'/chat/settings/account',
-	'/chat/settings/workspace',
-	'/chat/settings/data',
-	'/chat/settings/personalization'
+	'/storage',
+	'/settings/account',
+	'/settings/workspace',
+	'/settings/data',
+	'/settings/personalization'
 ] as const;
 
 /** The surface a persona opens on, stable for one seed so a rerun of the same run lands on the same
@@ -360,11 +360,11 @@ export function pillNamesModel(pillLabel: string, gatewayId: string): boolean {
 export async function pinScenarioModel(page: Page, name: string): Promise<void> {
 	const model = process.env.SCENARIO_MODEL;
 	if (!model) return;
-	await page.goto(`/chat/models/${model}`, { waitUntil: 'load' });
+	await page.goto(`/models/${model}`, { waitUntil: 'load' });
 	// The model page saves the default from onMount; wait for that write rather than for the clock.
 	await page
 		.waitForResponse(
-			(r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/chat/settings',
+			(r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings',
 			{ timeout: 15_000 }
 		)
 		.catch(() => undefined);
