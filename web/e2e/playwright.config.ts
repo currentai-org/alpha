@@ -133,6 +133,11 @@ const EXCLUDED_TAGS = [
 	// modelWithoutTools). mock-model-e2e.sh serves one model, and it can, so a run there leaves them out;
 	// a run against a deployment that serves a toolless model runs them.
 	process.env.SCENARIO_MOCK_MODEL === '1' ? 'no-tools-model' : null,
+	// @multi-model specs pin a named model the mock does not serve (Apertus, Mistral Medium: their
+	// /models/<id> entry, their host and lane) or read how Auto chooses among several (the Language panel,
+	// Auto's pick per language). mock-model-e2e.sh serves one model under one id, so they would test
+	// a stand-in for the thing they name; a run against a deployment that serves those models runs them.
+	process.env.SCENARIO_MOCK_MODEL === '1' ? 'multi-model' : null,
 	// A model on config/picker.ts's WITHDRAWN list is served nowhere, so a spec that pins it
 	// (`@needs-apertus`) has nothing to talk to. Deleting the entry brings the model and its specs back.
 	...WITHDRAWN.map((w) => w.specTag)

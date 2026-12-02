@@ -224,7 +224,7 @@ test(
 // the model itself, and the pick is read from it.
 test(
 	'on Auto, a short English question names Mistral Medium, keeping Large 4 for large tasks',
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		const composer = await openChat(page, context, baseURL!, 'auto');
 		await composer.fill('What is the capital of France? Answer in one sentence.');
@@ -331,7 +331,7 @@ test(
 // "<family> · <size>", once the draft has rested.
 test(
 	'on Auto, an Arabic draft names the model measured best in Arabic, not Apertus on a hand-set estimate',
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		const composer = await openChat(page, context, baseURL!, 'auto');
 		await composer.fill('اشرح لي الفرق بين الفيروس والبكتيريا');
@@ -354,7 +354,7 @@ test(
 // Belebele's noise of each other, so either is a right pick; Medium is not. Read the same way as Arabic.
 test(
 	'on Auto, an Amharic draft names a model measured near the best in Amharic, never Mistral Medium',
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		const composer = await openChat(page, context, baseURL!, 'auto');
 		await composer.fill('በቫይረስ እና በባክቴሪያ መካከል ያለውን ልዩነት አስረዳኝ');
@@ -458,7 +458,7 @@ test(
 // Medium 3.5's rating, 38 Large 4's, 3 Bielik's. Read the same way as Arabic; the draft is never sent.
 test(
 	'on Auto, a short Polish draft names Mistral Medium 3.5, rated 14, not Bielik',
-	{ tag: ['@F2'] },
+	{ tag: ['@F2', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		const composer = await openChat(page, context, baseURL!, 'auto');
 		await composer.fill('Czy możesz mi pomóc z tym? Nie jest to łatwe.');

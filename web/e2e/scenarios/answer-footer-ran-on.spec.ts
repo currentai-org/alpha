@@ -40,7 +40,7 @@ async function askAndRead(page: Page, modelId: string) {
 
 test(
 	'a Mistral Medium answer’s footer names the host its own turn recorded, with its country',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		const { message, recorded } = await askAndRead(page, MEDIUM_MODEL);
@@ -63,7 +63,7 @@ test(
 
 test(
 	'an answer whose routing record names no host shows no host in its footer',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await installFaultInjectionHeader(page, 'provenance_host_stripped');

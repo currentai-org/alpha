@@ -71,7 +71,7 @@ test(
 
 test(
 	"the Language panel's “Other ways to help” opens Contribute already set to the language of the draft",
-	{ tag: ['@contribute', '@preview-only'] },
+	{ tag: ['@contribute', '@preview-only', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		// The Language pill shows only while Auto is choosing (ChatComposerFrame's `languagesOn`).

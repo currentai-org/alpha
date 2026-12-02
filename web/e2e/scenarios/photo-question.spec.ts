@@ -621,7 +621,7 @@ test(
 // the attach button has to come from the flag's own targeting, on the model a visitor gets by default.
 test(
 	'a currentai.org team account gets the attach button on Mistral Medium 3.5 with no flag override, and the answer names the photo',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		await openChat(page, freshTestEmail('currentai.org'), `/models/${MEDIUM_MODEL}`);
@@ -1040,7 +1040,7 @@ test(
 
 test(
 	'a question about an attached photo is answered from the photo, with no web search, and names the logo it shows',
-	{ tag: ['@A6', '@preview-only'] },
+	{ tag: ['@A6', '@preview-only', '@multi-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		// The picture answers this question, so a search here is the defect and not a judgement call.

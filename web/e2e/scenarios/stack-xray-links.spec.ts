@@ -93,7 +93,7 @@ test.describe('x-ray card links', () => {
 	test.use({ viewport: { width: 1280, height: 800 } });
 	test(
 		"the model row's gap-map link opens Apertus's own page in a new tab, and its Hugging Face link is the 1.5 card",
-		{ tag: ['@F3', '@needs-apertus'] },
+		{ tag: ['@F3', '@needs-apertus', '@multi-model'] },
 		async ({ page, context }) => {
 			// Sends a real turn and waits up to 90s for it, after up to 60s of setup (the budget check).
 			test.setTimeout(180_000);
