@@ -108,6 +108,7 @@ declare -A A_PROFILE=() A_ACCT=() A_BUCKET=() A_PATTERNS=() A_STACK=() A_AGENT=(
 # ROOTS_LEFT[label]: the roots whose destroy left resources in state, so step 9 keeps that account's state bucket.
 declare -A ROOTS_LEFT=()
 ACCOUNTS=()
+PARALLEL_PIDS=()
 STARTED=0 FAILED=0 IN_TEARDOWN=0 TEARDOWN_FAILED=0 LISTING_FAILED=0 RESUMED=""
 RUN=
 
@@ -257,7 +258,8 @@ preflight() {
 		case "${HOME_OF[keys]}" in nonprod | prod) refuse "KEYS_PROFILE is the ${HOME_OF[keys]} account; the packet keeps the keys out of the workload accounts" ;; esac
 	fi
 	check_doppler_keys
-	check_main
+	# A teardown runs from the run's own commit, whatever main has done since; it counts toward nothing.
+	[ -n "${TEARDOWN_RUN:-}" ] || check_main
 	local l
 	for l in "${ACCOUNTS[@]}"; do echo "account $l: ${A_ACCT[$l]}"; done
 }
@@ -898,13 +900,13 @@ check8() {
 	local tries=0 err
 	until AWS_CONFIG_FILE=${SECOND_AWS_CONFIG:-${AWS_CONFIG_FILE:-$HOME/.aws/config}} AWS_PROFILE=${!sp} aws --region "$REGION" s3api get-object --bucket "$STATE_BUCKET" --key "$akey" "$TMPDIR/agent-state" >/dev/null 2>"$TMPDIR/agent-state.err"; do
 		tries=$((tries + 1))
-		if [ "$tries" -ge 20 ]; then
+		if [ "$tries" -ge 60 ]; then
 			err=$(tr '\n' ' ' < "$TMPDIR/agent-state.err")
 			rm -f "$TMPDIR/agent-state" "$TMPDIR/agent-state.err"
 			record 8 "$l" FAIL "$sp cannot read the agent state either, so a refusal would prove nothing: $err"
 			return 0
 		fi
-		sleep 15
+		sleep 5
 	done
 	[ "$tries" -eq 0 ] || echo "   $sp read the agent state after $tries retries"
 	rm -f "$TMPDIR/agent-state" "$TMPDIR/agent-state.err"
@@ -942,8 +944,8 @@ drift() {
 	aws --region "$REGION" autoscaling terminate-instance-in-auto-scaling-group --instance-id "$old" \
 		--no-should-decrement-desired-capacity >/dev/null
 	new=None
-	for _ in $(seq 1 40); do
-		sleep 30
+	for _ in $(seq 1 120); do
+		sleep 10
 		new=$(asg_instance "$name")
 		[ "$new" = None ] || [ "$new" = "$old" ] || break
 	done
@@ -954,7 +956,7 @@ drift() {
 	# association execution, so the new host's own status is the one read. Every status it shows is logged; it must
 	# reach Success, and a Failed first run gets the 30-minute schedule's retry, as on a real host.
 	st=none seen="" failed=0
-	for _ in $(seq 1 80); do
+	for _ in $(seq 1 240); do
 		read -r when st < <(aws --region "$REGION" ssm describe-instance-associations-status --instance-id "$new" \
 			--query "InstanceAssociationStatusInfos[?AssociationId=='$aid'] | [0].[ExecutionDate,Status]" \
 			--output text 2>/dev/null || echo "0 none")
@@ -963,7 +965,7 @@ drift() {
 			say "check 14: association on $new: $st at $when"
 			case "$st" in Success) break ;; Failed) failed=$((failed + 1)); [ "$failed" -lt 2 ] || break ;; esac
 		fi
-		sleep 30
+		sleep 10
 	done
 	say "check 14: $name-host-config runs on $new:"
 	aws --region "$REGION" ssm list-command-invocations --instance-id "$new" --details \
@@ -995,13 +997,60 @@ drift() {
 }
 
 # The values later phases read from earlier ones. A resumed run restores them from state.sh, which each passed
-# phase rewrites. -g, because main sources it inside a function.
+# phase rewrites. -g, because main sources it inside a function. A phase running in one account's background
+# shell (in_parallel) writes only that account's values, to state-LABEL.sh, which main reads after the wait.
 save_state() {
+	if [ -n "${STATE_LABEL:-}" ]; then
+		{
+			printf 'INSTANCE[%s]=%q\n' "$STATE_LABEL" "${INSTANCE[$STATE_LABEL]:-}"
+			[ -z "$SUBJECT" ] || printf 'SUBJECT=%q\n' "$SUBJECT"
+		} > "$RUN/state-$STATE_LABEL.sh"
+		return 0
+	fi
 	{
 		declare -p INSTANCE SUBJECT KEY_ARN KEYS_VALS
 		local v
 		for v in $(compgen -v IDC_); do declare -p "$v"; done
 	} 2>/dev/null | sed 's/^declare /declare -g /' > "$RUN/state.sh"
+}
+
+# load_state: the values every account's background shell saved, on top of state.sh.
+load_state() {
+	local f
+	# shellcheck source=/dev/null # written by save_state
+	[ ! -f "$RUN/state.sh" ] || . "$RUN/state.sh"
+	# shellcheck source=/dev/null # written by save_state
+	for f in "$RUN"/state-*.sh; do [ ! -f "$f" ] || . "$f"; done
+}
+
+# in_parallel FUNC LABEL...: FUNC LABEL for each account at once, each in its own background shell with its own
+# provider cache (tofu's cache is not safe for two inits at once), then the values each saved. A FAIL in one
+# account stops only that shell; the others finish the phase they are in, so no apply is killed holding a state
+# lock, and then the run fails into the teardown.
+in_parallel() {
+	local f=$1 l rc=0
+	shift
+	PARALLEL_PIDS=()
+	for l in "$@"; do
+		mkdir -p "$PLUGIN_CACHE/$l"
+		cp -al "$PLUGIN_CACHE"/registry.* "$PLUGIN_CACHE/$l/" 2>/dev/null || true
+		(
+			# Bash runs a trap only after the foreground command returns, so a TERM lets the current apply finish.
+			trap - EXIT
+			trap 'exit 143' TERM INT HUP
+			STATE_LABEL=$l TF_PLUGIN_CACHE_DIR=$PLUGIN_CACHE/$l
+			export TF_PLUGIN_CACHE_DIR
+			"$f" "$l"
+		) &
+		PARALLEL_PIDS+=($!)
+	done
+	for l in "${PARALLEL_PIDS[@]}"; do wait "$l" || rc=1; done
+	PARALLEL_PIDS=()
+	load_state
+	if [ "$rc" != 0 ]; then
+		FAILED=1
+		exit 1
+	fi
 }
 
 # phase NAME CMD...: one phase of the run. In a resumed run, a phase the ledger records as passed is skipped.
@@ -1018,7 +1067,7 @@ phase() {
 }
 
 # workload LABEL: steps 0 to 3 in one workload account, as the checklist's rows 2 to 6 (step 4 is this again in the
-# production account).
+# production account). Both accounts run it at once.
 workload() {
 	local l=$1
 	phase "$l-step0" step0 "$l"
@@ -1030,8 +1079,19 @@ workload() {
 	phase "$l-step2-host-work" step2_host_work "$l"
 	phase "$l-step3" step3 "$l"
 	phase "$l-imds-3" imds_and_ssh "$l" "after step 3"
+}
+
+# identity_checks LABEL: checks 7 and 8, one account after the other, since both accounts share check 8's
+# Identity Center permission set and its profile file.
+identity_checks() {
+	local l=$1
 	phase "$l-check7" check7 "$l"
 	phase "$l-check8" check8 "$l"
+}
+
+# workload_deploy LABEL: the engineer's deploy, and in non-production the drift check. Both accounts at once.
+workload_deploy() {
+	local l=$1
 	phase "$l-deploy" deploy "$l"
 	[ "$l" != nonprod ] || phase "$l-drift" drift "$l"
 }
@@ -1065,13 +1125,13 @@ step5() {
 	[ "$RC" = 0 ] || { show_tail; record 11 "$l" FAIL "step5-deploy exit $RC"; }
 	local manifest=""
 	say "waiting up to ${BACKUP_RUN_TIMEOUT_MIN:-120} minutes for a manifest under snapshots/"
-	for _ in $(seq 1 "${BACKUP_RUN_TIMEOUT_MIN:-120}"); do
+	for _ in $(seq 1 $((${BACKUP_RUN_TIMEOUT_MIN:-120} * 4))); do
 		# Every key, across every page, then the first manifest. A JMESPath filter in --query runs once per
 		# page, so with more than one page of objects it prints "None" per page and never reads as empty.
 		manifest=$(aws --region "$REGION" s3api list-objects-v2 --bucket "$bucket" --prefix snapshots/ \
 			--query 'Contents[].Key' --output text 2>/dev/null | tr '\t' '\n' | grep -m 1 '/MANIFEST\.json$' || true)
 		[ -z "$manifest" ] || break
-		sleep 60
+		sleep 15
 	done
 	if [ -z "$manifest" ]; then
 		record 11 "$l" FAIL "no snapshots/*/MANIFEST.json in ${BACKUP_RUN_TIMEOUT_MIN:-120} minutes"
@@ -1151,8 +1211,8 @@ step6() {
 		record 12 "$l" FAIL "step6-alarm exit $RC, or the key did not end Enabled"
 	fi
 	say "check 12: waiting for ${topic##*:} to publish (CloudWatch metrics lag a few minutes)"
-	for _ in $(seq 1 20); do
-		sleep 30
+	for _ in $(seq 1 40); do
+		sleep 15
 		# shellcheck disable=SC2016 # JMESPath backticks
 		ts=$(aws --region "$REGION" cloudwatch get-metric-statistics --namespace AWS/SNS --metric-name NumberOfMessagesPublished \
 			--dimensions Name=TopicName,Value="${topic##*:}" --start-time "$(date -u -d "@$((t - 120))" +%FT%TZ)" \
@@ -1787,6 +1847,28 @@ teardown_account() {
 	done < <(rows created-state-key "$l")
 }
 
+# teardown_accounts: every account's teardown at once, each in its own background shell with its own provider cache.
+# A shell's exit code carries its TEARDOWN_FAILED back; ROOTS_LEFT never leaves its own account's teardown.
+teardown_accounts() {
+	local l pid
+	PARALLEL_PIDS=()
+	for l in "${ACCOUNTS[@]}"; do
+		mkdir -p "$PLUGIN_CACHE/$l"
+		cp -al "$PLUGIN_CACHE"/registry.* "$PLUGIN_CACHE/$l/" 2>/dev/null || true
+		(
+			trap - EXIT
+			trap 'exit 143' TERM INT HUP
+			TF_PLUGIN_CACHE_DIR=$PLUGIN_CACHE/$l
+			export TF_PLUGIN_CACHE_DIR
+			teardown_account "$l"
+			exit "$TEARDOWN_FAILED"
+		) &
+		PARALLEL_PIDS+=($!)
+	done
+	for pid in "${PARALLEL_PIDS[@]}"; do wait "$pid" || TEARDOWN_FAILED=1; done
+	PARALLEL_PIDS=()
+}
+
 # dns_sweep: every record this run added and has not yet removed, whatever stopped the run.
 dns_sweep() {
 	local l n kind v
@@ -1801,13 +1883,21 @@ on_exit() {
 	set +e
 	IN_TEARDOWN=1
 	if [ -z "$RUN" ]; then exit "$rc"; fi
+	# An account's background shell still running (the run was signalled) finishes the command it is in, so no apply
+	# is cut off holding its state lock, and then stops; the teardown starts after.
+	if [ ${#PARALLEL_PIDS[@]} -gt 0 ]; then
+		say "stopping the accounts' background shells before the teardown"
+		kill -TERM "${PARALLEL_PIDS[@]}" 2>/dev/null
+		wait "${PARALLEL_PIDS[@]}" 2>/dev/null
+		load_state
+	fi
 	if [ "$STARTED" = 1 ] && [ "${HOLD_ON_FAIL:-}" = 1 ] && [ "$rc" != 0 ] && [ -z "${TEARDOWN_RUN:-}" ]; then
 		say "held, not torn down (HOLD_ON_FAIL=1): continue with RESUME_RUN=$RUN, or remove it with TEARDOWN_RUN=$RUN"
 		STARTED=0
 	fi
 	if [ "$STARTED" = 1 ]; then
 		say "teardown (the run's exit so far: $rc)"
-		for ((i = ${#ACCOUNTS[@]} - 1; i >= 0; i--)); do teardown_account "${ACCOUNTS[$i]}"; done
+		teardown_accounts
 		dns_sweep
 		gh_sweep
 		idc_sweep
@@ -1855,14 +1945,16 @@ main() {
 	fi
 	local l
 	if [ -n "$RESUMED" ]; then
-		[ ! -f "$RUN/state.sh" ] || . "$RUN/state.sh"
+		load_state
 		record resume - NOTE "resumed $RUN; this run does not count toward two clean runs"
 	else
 		for l in "${ACCOUNTS[@]}"; do check_empty "$l" before; done
 	fi
 	STARTED=1
-	workload nonprod
-	workload prod
+	in_parallel workload nonprod prod
+	identity_checks nonprod
+	identity_checks prod
+	in_parallel workload_deploy nonprod prod
 	for l in "${ACCOUNTS[@]}"; do
 		case "$l" in nonprod | prod) ;; *) phase "$l-step0" step0 "$l" ;; esac
 	done
