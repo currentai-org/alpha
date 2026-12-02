@@ -126,8 +126,8 @@ test.describe('x-ray card links', () => {
 				'https://huggingface.co/swiss-ai/Apertus-v1.5-70B'
 			);
 
-			// Our own Stack X-Ray card links to the chat on THIS origin. It used to point at production's
-			// /chat from every preview.
+			// Our own Stack X-Ray card links to the chat entry on THIS origin (`/` on a chat-surface
+			// host). It used to point at production's /chat from every preview.
 			await openRow(page, 'stack-provenance');
 			await openRow(page, 'sovereign-compute');
 			await expect(
@@ -135,7 +135,7 @@ test.describe('x-ray card links', () => {
 					.locator('li[data-product-id="stack-provenance"]')
 					.getByRole('link', { name: 'Stack X-Ray' }),
 				"the Stack X-Ray card's link leaves this deployment for production"
-			).toHaveAttribute('href', '/chat');
+			).toHaveAttribute('href', CHAT_ENTRY);
 			// The safety card's maker name, "Mistral AI", went to our own policy page. It now goes
 			// to Mistral like every other maker, and our page is a separate link that says it is ours.
 			await openRow(page, 'trust-and-safety');
