@@ -14,6 +14,7 @@ import { logger } from "$lib/chat/server/logger";
 import { HF_PROVIDER_PIN } from "$lib/chat/server/modelProfiles";
 import { declaresToolCalls, documentsNativeTools } from "$lib/chat/server/harnessProfiles";
 import { operatorMarksTools } from "$lib/chat/server/env/operatorModels";
+import { failsToolProbe, probedToolCalls } from "$lib/chat/server/toolCallProbe";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "$lib/chat/server/models";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { configKey } from "$lib/chat/server/endpointKey";
@@ -29,7 +30,15 @@ function billToDefaultHeaders(baseURL: string | undefined, billTo: string | unde
 // Constrain the upstream router's full catalog to a curated allowlist. `allowlistSpec` is the
 // resolved policy string: "*"/"all" → full catalog; a comma-separated id list → just those ids,
 // reordered to the allowlist order; empty → full catalog (the caller defaults it to Apertus 70B).
-export function selectAllowedModels(data: CatalogEntry[], allowlistSpec: string): CatalogEntry[] {
+export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: string): CatalogEntry[] {
+	// A model the tool-call probe saw answer without a tool call, or refuse the request, is offered by
+	// no deployment, whatever its host lists or the allowlist names, and nor is a model the probe file
+	// excludes for its answers (toolCallProbe.ts).
+	const untooled = listed.filter((m) => failsToolProbe(m.id)).map((m) => m.id);
+	if (untooled.length) {
+		logger.info({ untooled }, "[models] not offered: no tool call from them in the tool-call probe, or excluded beside it");
+	}
+	const data = untooled.length ? listed.filter((m) => !failsToolProbe(m.id)) : listed;
 	const exposeAll = ["*", "all"].includes(allowlistSpec.toLowerCase());
 	const allowlist = allowlistSpec
 		.split(",")
@@ -150,13 +159,14 @@ export function toModelConfigs(
 			? catalogued.readsImages
 			: inputModalities.includes("image") || inputModalities.includes("vision");
 
-		// Tool support from any provider that lists it, from the model's row, or from the operator's models
-		// file: the LiteLLM gateway and an OpenAI-compatible server list no providers, so without one of the
-		// others every model they serve reads as tool-less.
+		// Tool support from any provider that lists it, from the model's row, from the tool-call probe, or
+		// from the operator's models file: the LiteLLM gateway and an OpenAI-compatible server list no
+		// providers, so without one of the others every model they serve reads as tool-less.
 		const supportsTools =
 			Boolean((m.providers ?? []).some((p) => p?.supports_tools === true)) ||
 			declaresToolCalls(m.id) ||
 			documentsNativeTools(m.id) ||
+			probedToolCalls(m.id) ||
 			operatorMarksTools(m.id);
 		return {
 			id: m.id,

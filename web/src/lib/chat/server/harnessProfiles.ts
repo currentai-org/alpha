@@ -18,6 +18,7 @@ import { config } from "./config";
 import { logger } from "./logger";
 import { splitWireId } from "./modelProfiles";
 import { catalogKey } from "../routing/catalog";
+import { probedToolCalls } from "./toolCallProbe";
 import type { DigestRule } from "./textGeneration/answerClauses";
 
 /**
@@ -231,6 +232,11 @@ const APERTUS_70B: HarnessProfile = Object.freeze({
 // A model offered for its answers rather than its tool calling keeps the full scaffold.
 const SCAFFOLDED: HarnessProfile = Object.freeze({ tricks: ALL_TRICKS });
 
+// Every trick but pre-turn retrieval: a model that returned a tool call on 5 of 5 tool-call probe
+// requests (config/tool-call-probe.json) calls RAG and web search itself, and keeps the other tricks
+// its row was offered and tested with until an A/B on that model drops one.
+const TOOL_RETRIEVAL: readonly HarnessTrick[] = Object.freeze(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval"));
+
 const PLAIN: HarnessProfile = Object.freeze({});
 // Mistral Large 4, under La Plateforme's id and the gateway's.
 const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, reasoningTokens: 12_288, nativeTools: true });
@@ -291,7 +297,8 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// searched "what changed in the latest kernel" turn on the self-host demo, 2 of 3 ended on `length`
 	// inside the reasoning (about 4,800 characters) with no answer. 4,096 brings its cap to 8,192 and
 	// leaves the history about 24,000 tokens of the 32,000 floor.
-	"aisingapore/qwen-sea-lion-v4-32b-it": { ...SCAFFOLDED, reasoningTokens: 4_096 },
+	// No tricks: it returned a tool call on 5 of 5 tool-call probe requests (config/tool-call-probe.json).
+	"aisingapore/qwen-sea-lion-v4-32b-it": { reasoningTokens: 4_096 },
 	// Healthy first token p90 is 21.4s across deployments.
 	"aisingapore/gemma-sea-lion-v4-27b-it": { ...SCAFFOLDED, autoRepickGiveUpMs: 25_000 },
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
@@ -300,7 +307,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// autoRepickGiveUpMs: healthy first token p99 is 21.7s across deployments.
 	"aisingapore/nemotron-sea-lion-v4.8-120b-a12b": {
 		firstChunkMs: 20_000,
-		tricks: ALL_TRICKS,
+		tricks: TOOL_RETRIEVAL,
 		callsTools: true,
 		autoRepickGiveUpMs: 25_000,
 	},
@@ -315,7 +322,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	"bsc-lt/alia-40b-instruct": {
 		untaggedReasoningOpen: true,
 		nativeLanguages: ["es", "ca", "gl", "eu"],
-		tricks: ["preTurnRetrieval", "mathPlanner", "groundedDecoding"],
+		tricks: ["mathPlanner", "groundedDecoding"],
 		// The formal rule leaves ALIA without the pushback a blood-pressure plan needs, and
 		// the short rule turns a 1,500-word guide into a list of titles.
 		digestOmit: ["formal", "short"],
@@ -338,6 +345,10 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// where the planner got 28 of 31.
 	"speakleash/bielik-11b-v3.0-instruct": {
 		trailingFenceRule: true,
+		// Every trick, pre-turn retrieval included, though it calls tools on 5 of 5 probes. In a
+		// before/after check of 5 fixed turns, the tool turn searched on neither current-facts turn
+		// (0 sources, a stale kernel answer and a former president named in Polish), where the
+		// scaffolded turn searched both and answered them right; the other 3 turns tied.
 		tricks: ALL_TRICKS,
 		silentGiveUpMs: SILENT_GIVE_UP_MS,
 		// The short rule makes Bielik refuse a long guide for length or write a ten-section
@@ -524,13 +535,16 @@ export function asksCalculateCounts(modelId: string | undefined): boolean {
 }
 
 /**
- * The tricks this model's turn carries. A model with no row gets every trick and the one
+ * The tricks this model's turn carries. A row decides, found as `harnessProfileFor` finds it (a host's
+ * own name for the weights reads our id's row). A model with no row gets none when the tool-call probe
+ * saw it call the tool on every request (toolCallProbe.ts), and otherwise every trick and the one
  * logged error `harnessProfileFor` writes for an unlisted id.
  */
 export function tricksFor(modelId: string | undefined): ReadonlySet<HarnessTrick> {
 	const key = modelId ? harnessProfileKey(modelId) : "";
 	const row = harnessProfileFor(modelId);
-	return new Set(key && rowFor(key) ? (row.tricks ?? []) : ALL_TRICKS);
+	if (key && (rowFor(key) ?? rowFor(catalogKey(key)))) return new Set(row.tricks ?? []);
+	return new Set(probedToolCalls(modelId) ? [] : ALL_TRICKS);
 }
 
 /** The answer-settings digest rules this model's row leaves out. Empty for every other row. */

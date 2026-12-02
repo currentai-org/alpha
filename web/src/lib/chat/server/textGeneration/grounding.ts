@@ -605,12 +605,20 @@ export function holdsAttachedDocument(userTexts: ReadonlyArray<string>): boolean
  * the question's "the attached policy"; the note beside the question is where they read it.
  *
  * The answer-settings digest (answerClauses.ts `answerDigestFor`), when there is one, comes
- * last, after the fence and the document note. Without a digest, nothing follows them.
+ * after the fence and the document note. For a model harnessProfiles.ts `restatesRuleAfterFence`
+ * names, the injection rule comes last, as on the scaffolded turn. Otherwise nothing follows them.
  */
-export function fenceToolTurn(content: string, fence: string, documentAttached: boolean, digest?: string): string {
+export function fenceToolTurn(
+	content: string,
+	fence: string,
+	documentAttached: boolean,
+	digest?: string,
+	ruleAfterFence = false
+): string {
 	const fenced = `<${fence}>\n${content}\n</${fence}>`;
 	const noted = documentAttached ? `${fenced}\n\n${ATTACHED_DOCUMENT_NOTE}` : fenced;
-	return digest ? `${noted}\n\n${digest}` : noted;
+	const digested = digest ? `${noted}\n\n${digest}` : noted;
+	return ruleAfterFence ? `${digested}\n\n${trailingFenceRule(fence)}` : digested;
 }
 
 export async function hardenLastUserTurn(

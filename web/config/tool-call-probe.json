@@ -1,0 +1,327 @@
+{
+  "about": "Tool-call probe: deploy/tool-call-probe.sh. k of n identical requests that came back with tool_calls. pass = n of n (native tool path); fail = an answer without a tool call or a 4xx (not offered); unavailable = only 5xx or timeouts (left as it is). Exceptions are offered as they are whatever they score. Excluded models are not offered whatever they score, each for the reason given.",
+  "gateway": "the Public AI gateway",
+  "ranAt": "2026-12-01",
+  "runs": 5,
+  "exceptions": [
+    "swiss-ai/apertus-v1.5-70b",
+    "swiss-ai/apertus-v1.5-70b-thinking",
+    "swiss-ai/apertus-v1.5-8b",
+    "qwen2.5-0.5b-instruct"
+  ],
+  "excluded": {
+    "swiss-ai/apertus-70b-instruct": "Apertus 1.0 answers too poorly to offer; Apertus 1.5 is the Apertus Alpha supports. Calling tools does not earn it a place."
+  },
+  "models": {
+    "aisingapore/Gemma-SEA-LION-v4-27B-IT": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 5,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "aisingapore/Qwen-SEA-LION-v4-32B-IT": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "aisingapore/Qwen-SEA-LION-v4.5-27B-IT": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "BSC-LT/ALIA-40b-instruct": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/ministral-14b-2512": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/ministral-3b-2512": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/ministral-8b-2512": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-large-2512": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-large-2610": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-large-3-fallback": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-large-4": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-large-4-fallback": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-medium-3-5": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-medium-3-5-fallback": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "mistralai/mistral-small-2603": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "moonshotai/Kimi-K3": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "Qwen/Qwen3-235B-A22B-Thinking-2507": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "Qwen/Qwen3.5-122B-A10B": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "Qwen/Qwen3.5-35B-A3B": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "Qwen/Qwen3.5-9B": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "Qwen/Qwen3.8-27B": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "speakleash/Bielik-11B-v3.0-Instruct": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "speakleash/Bielik-11B-v3.1-Instruct": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "speakleash/Bielik-11B-v3.2-Instruct": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "swiss-ai/apertus-70b-instruct": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "swiss-ai/apertus-8b-instruct": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "swiss-ai/apertus-v1.5-70b": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "swiss-ai/apertus-v1.5-8b": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "zai-org/GLM-5.3": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    },
+    "zai-org/GLM-5.3-Flash": {
+      "k": 0,
+      "n": 5,
+      "verdict": "fail",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 5,
+        "http_5xx": 0
+      }
+    }
+  }
+}

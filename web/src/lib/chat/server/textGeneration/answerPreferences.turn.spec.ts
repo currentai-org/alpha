@@ -5,8 +5,9 @@
  * clause landed: the scaffolded Apertus turn (fenced user turn or persona), the scaffolded minimal plan
  * (guards-only system prompt), the native Large 3 turn (system prompt, since its user turn carries the
  * fence alone), and the endpoint's `replyLanguage` parameter, which the agent reads. The
- * model's harnessProfiles.ts row alone picks its plan, so each path is the model whose row makes it:
- * Apertus the persona plan, ALIA the minimal plan, Large 3 the native plan.
+ * model's harnessProfiles.ts row and its tool support pick its plan, so each path is the model whose row
+ * makes it: Apertus the persona plan, ALIA the minimal plan, Large 3 the native plan. A scaffolded path is
+ * the turn a model gets on a lane that returns no tool calls, so it runs with tool support off.
  *
  * With the defaults the request is byte-identical to the request built with no answer at all, which is
  * the one the characterization snapshots record.
@@ -86,6 +87,9 @@ type Recorded = {
 	replyLanguage: string | undefined;
 };
 
+/** A scaffolded path is a lane without tool calls; a native one has them. */
+const toolsOn = (harness: "native" | "scaffolded") => harness === "native";
+
 const stable = (s: string) => s.replace(/Q_[0-9a-f]{8}/g, "Q_FENCE");
 
 async function requestFor(opts: {
@@ -111,7 +115,7 @@ async function requestFor(opts: {
 		})();
 	};
 	const ctx = {
-		model: { id: opts.modelId, name: opts.modelId, supportsTools: true, parameters: {} },
+		model: { id: opts.modelId, name: opts.modelId, supportsTools: toolsOn(opts.harness), parameters: {} },
 		endpoint,
 		conv: { _id: new ObjectId("000000000000000000000001"), title: "t", messages: [], preprompt: "" },
 		messages: [
@@ -125,7 +129,7 @@ async function requestFor(opts: {
 		browserLanguage: opts.browserLanguage,
 		locals: undefined,
 		abortController: new AbortController(),
-		harness: resolveHarness({ id: opts.modelId, supportsTools: true }),
+		harness: resolveHarness({ id: opts.modelId, supportsTools: toolsOn(opts.harness) }),
 	} as unknown as TextGenerationContext;
 	for await (const _ of textGenerationWithoutTitle(ctx, new AbortController())) void _;
 	const got = recorded as Recorded | undefined;
@@ -151,7 +155,7 @@ const PATHS = [
 // below still reading its old name. This pins each name to the plan it runs.
 describe("each path runs the plan its name says", () => {
 	it("Apertus is scaffolded persona, ALIA scaffolded minimal, Large 3 native", () => {
-		const plan = (p: (typeof PATHS)[number]) => resolveHarness({ id: p.modelId, supportsTools: true });
+		const plan = (p: (typeof PATHS)[number]) => resolveHarness({ id: p.modelId, supportsTools: toolsOn(p.harness) });
 		expect([PATHS[0], PATHS[1], PATHS[2]].map((p) => [plan(p).kind, plan(p).prompt])).toEqual([
 			["scaffolded", "persona"],
 			["scaffolded", "minimal"],
@@ -525,7 +529,7 @@ describe("the answer-settings digest", () => {
 	});
 
 	it("each digest path runs the plan its name says", () => {
-		expect(DIGEST_PATHS.map((p) => resolveHarness({ id: p.modelId, supportsTools: true })).map((h) => `${h.kind}:${h.prompt}`)).toEqual([
+		expect(DIGEST_PATHS.map((p) => resolveHarness({ id: p.modelId, supportsTools: toolsOn(p.harness) })).map((h) => `${h.kind}:${h.prompt}`)).toEqual([
 			"scaffolded:persona",
 			"scaffolded:persona",
 			"scaffolded:minimal",
@@ -560,7 +564,7 @@ describe("the locality note under suggestions off", () => {
 		localityHit = true;
 		try {
 			for (const modelId of [APERTUS, BIELIK]) {
-				expect(resolveHarness({ id: modelId, supportsTools: true }).prompt, modelId).toBe("persona");
+				expect(resolveHarness({ id: modelId, supportsTools: false }).prompt, modelId).toBe("persona");
 				answer = ANSWER_DEFAULTS;
 				expect((await requestFor({ modelId, harness: "scaffolded" })).preprompt, modelId).toContain(LOCALITY_INVITE_CLAUSE);
 				answer = { ...ANSWER_DEFAULTS, suggestions: false };

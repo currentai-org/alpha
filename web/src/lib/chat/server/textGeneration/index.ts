@@ -1217,7 +1217,16 @@ export async function* textGenerationWithoutTitle(
 		const fixed = isAgentTurn ? undefined : fixedLanguage(answer);
 		const toolDigest = fixed ? [digest, fixedLanguageSentence(languageName(fixed))].filter(Boolean).join('\n') : digest;
 		const last = processedMessages.findLast((m) => m.from === 'user');
-		if (last) last.content = fenceToolTurn(last.content ?? '', built.fence, documentAttached, toolDigest);
+		// A model that obeys the fenced message over the guard before it gets the rule again after the
+		// fence on a tool turn too (Bielik).
+		if (last)
+			last.content = fenceToolTurn(
+				last.content ?? '',
+				built.fence,
+				documentAttached,
+				toolDigest,
+				restatesRuleAfterFence(ctx.model.id ?? ctx.model.name)
+			);
 	} else {
 		await hardenLastUserTurn(
 			processedMessages,
