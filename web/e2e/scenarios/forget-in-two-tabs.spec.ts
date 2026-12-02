@@ -2,6 +2,7 @@
 // e2e-area: @history @settings
 import { test, expect } from './helpers/test';
 import postgres from 'postgres';
+import { sslFor } from './helpers/db';
 import { chatEntry } from './helpers/chatEntry';
 import { journeyStep } from './helpers/journeyStep';
 import { holdForRecording } from './helpers/recording';
@@ -17,7 +18,7 @@ import { startChattingPastWelcome } from './helpers/welcome';
 const DATABASE_URL = process.env.SCENARIO_DATABASE_URL;
 
 async function conversationRows(id: string): Promise<number> {
-	const sql = postgres(DATABASE_URL!, { ssl: 'require', max: 1 });
+	const sql = postgres(DATABASE_URL!, { ssl: sslFor(DATABASE_URL!), max: 1 });
 	try {
 		const rows = await sql<
 			{ n: number }[]

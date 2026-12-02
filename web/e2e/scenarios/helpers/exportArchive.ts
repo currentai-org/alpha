@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate';
 import postgres from 'postgres';
+import { sslFor } from './db';
 
 /** One entry of the export archive, decoded to text. */
 export type Archive = Record<string, string>;
@@ -34,7 +35,7 @@ export async function readConversationDoc(
 	databaseUrl: string,
 	conversationId: string
 ): Promise<Record<string, unknown>> {
-	const sql = postgres(databaseUrl, { ssl: 'require', max: 1 });
+	const sql = postgres(databaseUrl, { ssl: sslFor(databaseUrl), max: 1 });
 	try {
 		for (let attempt = 0; attempt < 10; attempt++) {
 			const rows = await sql<{ doc: Record<string, unknown> }[]>`

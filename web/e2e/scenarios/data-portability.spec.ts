@@ -3,6 +3,7 @@
 import { test, expect } from './helpers/test';
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
+import { sslFor } from './helpers/db';
 import { setFlagOverrides } from './helpers/flagOverride';
 import { phrase } from './helpers/text';
 import { freshTestEmail, signInWithEmailOtp } from './helpers/signIn';
@@ -254,7 +255,7 @@ test(
 		const email = freshTestEmail();
 		await signInAsFreshUser(page, email);
 
-		const sql = postgres(DATABASE_URL!, { ssl: 'require', max: 1 });
+		const sql = postgres(DATABASE_URL!, { ssl: sslFor(DATABASE_URL!), max: 1 });
 		const privacyId = `e2e-privacy-${crypto.randomUUID()}`;
 		const childId = `e2e-child-${crypto.randomUUID()}`;
 		try {
