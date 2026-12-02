@@ -21,6 +21,7 @@
 // system prompt and the badge can never disagree about who made the model.
 import { resolveModelIdentity } from "$lib/chat/identity";
 import { publicModelPage } from "$lib/chat/servingProvenance";
+import { PROJECT } from "$lib/chat/brand";
 import { catalogByGatewayId } from "$lib/chat/routing/catalog";
 import { type PromptSection, renderSections } from "./renderSections";
 import { type AnswerPreferences, fixedLanguage, languageName } from "$lib/chat/answerPreferences";
@@ -466,8 +467,8 @@ ${INVESTMENT_RISK_CLAUSE}`;
 // buildPersonaPrompt swaps it for the vendor wording before that when the serving facts carry one.
 // The default names who serves the model and no compute: the gateway picks a host per request, and
 // the model copies its own example. "Run on public compute" would be repeated even when the host is a
-// company, and "served here by Current AI" gets repeated as "served directly by Current AI", though
-// Current AI runs the app and only the host runs the model. Which host served an answer is the
+// company, and "served here by <organisation>" gets repeated as "served directly by <organisation>", though
+// the organisation runs the app and only the host runs the model. Which host served an answer is the
 // badge's to say.
 const DEFAULT_COMPUTE_FEW_SHOT = "used here through {product}, the chat app {organisation} runs";
 
@@ -999,7 +1000,7 @@ export const SESSION_METER_FACT =
 // Contribute and Personalization are listed for every visitor (settingsSections.ts). Links into this
 // site are limited to the pages named here, since the model otherwise invents ones such as /catalog (a 404).
 export const ABOUT_ALPHA_FACT =
-	"Alpha's own code is public and MIT-licensed: a snapshot of this app's source is at https://github.com/currentai-org/alpha, so say it is open source and link that URL when asked about the code. Give no other link to its code or docs, and do not invent a repository path. Compute or GPUs can't be plugged into Alpha directly yet; say so rather than answer about another project, and point anyone with compute to offer to the \"Become a contributor\" form on the AI Potluck Contribute page (aipotluck.org/contribute), where builders bring compute to the coalition. Link no other aipotluck.org page than the ones these instructions name. Settings → Contribute takes datasets, voice recordings and feedback. Settings → Personalization takes standing instructions for every answer; never say this app can't be customised.";
+	`Alpha's own code is public and MIT-licensed: a snapshot of this app's source is at https://github.com/currentai-org/alpha, so say it is open source and link that URL when asked about the code. Give no other link to its code or docs, and do not invent a repository path. Compute or GPUs can't be plugged into Alpha directly yet; say so rather than answer about another project, and point anyone with compute to offer to the "Become a contributor" form on the ${PROJECT.name} Contribute page (aipotluck.org/contribute), where builders bring compute to the coalition. Link no other aipotluck.org page than the ones these instructions name. Settings → Contribute takes datasets, voice recordings and feedback. Settings → Personalization takes standing instructions for every answer; never say this app can't be customised.`;
 
 /** The fixed facts about this app that every turn with {@link FeatureFacts} carries, after the features
  *  sentence: the native base guards and the persona read this one list. */

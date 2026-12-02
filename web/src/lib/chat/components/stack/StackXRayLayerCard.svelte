@@ -5,6 +5,7 @@
 	import RiArrowRightUpLine from '~icons/ri/arrow-right-up-line';
 	import { Favicon } from '@aipotluck/alpha-ds';
 	import { faviconSrc } from '$lib/favicon';
+	import { PROJECT } from '$lib/chat/brand';
 
 	/**
 	 * One part of Alpha's stack, in plain words: an emoji, a friendly name, what it does, and its
@@ -113,7 +114,7 @@
 				{/if}
 				{#if layer.provenance ?? layer.desc}<p>{layer.provenance ?? layer.desc}</p>{/if}
 				{#if layer.status === 'gap'}
-					<p class="text-fg-1">No open option fills this part yet — it’s one of the gaps AI Potluck is working to close.</p>
+					<p class="text-fg-1">No open option fills this part yet — it’s one of the gaps {PROJECT.name} is working to close.</p>
 				{/if}
 				{#if layer.provenanceLinks?.length}
 					<div class="flex flex-wrap gap-x-4">

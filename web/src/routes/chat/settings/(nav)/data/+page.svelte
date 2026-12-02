@@ -27,7 +27,7 @@
 	// Layout data's `shareLinksEnabled`: signed in, share-links flag on.
 	const shareLinksOffered = $derived(page.data.shareLinksEnabled === true);
 
-	// With a bucket of their own linked, "held by Current AI" is false for that bucket's files.
+	// With a bucket of their own linked, "held by <organisation>" is false for that bucket's files.
 	// Read the same way the Forget everything confirm does; unavailable (flag off) reads as none.
 	let hasLinkedBucket = $state(false);
 	$effect(() => {

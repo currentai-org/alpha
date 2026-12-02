@@ -13,6 +13,7 @@
 	import { error as errorStore } from "$lib/chat/stores/errors";
 	import Modal from "$lib/chat/components/Modal.svelte";
 	import { contributeOpen } from "$lib/chat/stores/contribute";
+	import { PROJECT } from "$lib/chat/brand";
 	import { trackEvent } from "$lib/analytics";
 	import { Button, Field, Radio, RadioGroup, Sheet, Toggle, ToggleGroup, useCompact } from "@aipotluck/alpha-ds";
 	import RiArrowRightUpLine from "~icons/ri/arrow-right-up-line";
@@ -105,10 +106,10 @@
 		{#if showTitle}
 			<header class="flex flex-col gap-1.5 pr-8">
 				<h2 class="type-heading text-fg-1">Get involved</h2>
-				<p class="type-body text-fg-2">AI Potluck is a public utility built in the open.</p>
+				<p class="type-body text-fg-2">{PROJECT.name} is a public utility built in the open.</p>
 			</header>
 		{:else}
-			<p class="type-body text-fg-2">AI Potluck is a public utility built in the open.</p>
+			<p class="type-body text-fg-2">{PROJECT.name} is a public utility built in the open.</p>
 		{/if}
 
 		<RadioGroup

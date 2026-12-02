@@ -546,7 +546,7 @@
 	{/if}
 
 	<!-- Social card. The title/description/image are AI-Potluck-specific constants (share.ts) —
-	     NOT the upstream chat-ui defaults — so a shared link previews as AI Potluck regardless
+	     NOT the upstream chat-ui defaults — so a shared link previews under the install's product name regardless
 	     of how PUBLIC_APP_DESCRIPTION is set in the deploy env. Image is the editorial OG card in
 	     static/. Shown everywhere except a model's own page, which sets its own page-specific
 	     og:title/og:url in routes/chat/models/[...model]/+page.svelte that this would otherwise
