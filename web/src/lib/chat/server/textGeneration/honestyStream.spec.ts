@@ -738,13 +738,16 @@ describe("honestyScreenStream — reasoning passes the answer guards untouched, 
 		expect(first).toBeLessThan(keepAlive);
 	});
 
-	it("holds reasoning that follows a withheld markup runaway, so none of the cascade streams", async () => {
+	it("holds reasoning that follows a withheld markup runaway until the end, so none of the cascade streams and the reasoning is kept", async () => {
 		const text = "The answer is 4. ------<function=calculate>\n</function>------ sorry<think>retry</think> again";
 		const out = await drain(
 			honestyScreenStream(src([...tokensOf(text, 9), fin(text)]), { grounded: false, sources: [], allowedUrls: [] })
 		);
 		expect(streamedText(out).startsWith("The answer is 4.")).toBe(true);
 		expect(streamedText(out)).not.toContain("<think>retry");
+		// Held, not lost: the settled answer still carries the reasoning, and drops the tag.
+		expect(finalAnswer(out)?.text).toContain("<think>retry</think>");
+		expect(finalAnswer(out)?.text).not.toContain("<function");
 	});
 
 	it("splits reasoning from answer text across tokens that cut a tag in two", () => {
