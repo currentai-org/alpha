@@ -133,7 +133,7 @@ test(
 // so the turn is pinned to a model without tools, which always gets the scaffolded plan.
 test(
 	"when the gate declines a search, X-ray's receipt says it decided against one, never that one ran",
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@no-tools-model'] },
 	async ({ page }) => {
 		test.setTimeout(120_000);
 		const { stored } = await askOnce(
@@ -264,7 +264,7 @@ test(
 
 test(
 	'a shopping total answered by math routing shows no web search',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@no-tools-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(120_000);
 		await setFlagOverrides(context, baseURL!, {
