@@ -45,3 +45,23 @@ fi
 # for it (printed on exit) shows how much of the prompt it read again.
 SMOKE_CHAT_PATH="" SMOKE_TURN_TIMEOUT="${SMOKE_TURN_TIMEOUT:-300}" \
 	SMOKE_SECOND_PROMPT="${SMOKE_SECOND_PROMPT-And of Italy?}" ../deploy/smoke.sh
+
+# The app takes uploads up to 4.5 MB per request (PLATFORM_BODY_BYTES in uploadLimits.ts), well past
+# adapter-node's 512 kB default. The size check runs when a route reads the body, so the probe posts JSON
+# to a route that does (POST /conversation, open to guests). A 4 MB body must get past the check (the
+# route may then answer anything but 413), and one over the limit must still be refused with 413.
+body_status() {
+	# From a file, so curl sends a Content-Length.
+	local f; f=$(mktemp)
+	{ printf '{"pad":"'; head -c "$1" /dev/zero | tr '\0' 'A'; printf '"}'; } > "$f"
+	curl -s -o /dev/null -w '%{http_code}' -X POST -H "origin: http://127.0.0.1:${PORT:-3000}" \
+		-H 'content-type: application/json' --data-binary @"$f" "http://127.0.0.1:${PORT:-3000}/conversation" || true
+	rm -f "$f"
+}
+under=$(body_status 4000000)
+over=$(body_status 4600000)
+if [ "$under" = 413 ] || [ "$over" != 413 ]; then
+	echo "FAIL body limit: a 4 MB body answered $under (want anything but 413), a 4.6 MB body answered $over (want 413)" >&2
+	exit 1
+fi
+echo "ok   a 4 MB request body is accepted ($under) and 4.6 MB is refused (413)"

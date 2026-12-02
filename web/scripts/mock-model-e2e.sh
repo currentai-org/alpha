@@ -68,6 +68,13 @@ export ALPHA_EDITION=selfhost
 # the image, where the app runs as a non-root user.
 export CSAM_SCAN=off
 export CUSTODIAL_STORAGE_BACKEND=local
+# Sealed history, as a self-hoster who turns it on sets it: the MAC key that checks and writes sealed
+# turns (without one a sealed write fails closed with a 500, never in plaintext). A fresh key per run.
+CONVERSATION_HISTORY_MAC_KEY="$(openssl rand -hex 32)"
+export CONVERSATION_HISTORY_MAC_KEY
+# Uploads up to the app's own request cap (PLATFORM_BODY_BYTES, web/src/lib/chat/constants/uploadLimits.ts),
+# as web/Dockerfile sets it; adapter-node's own default is 512 kB, which refuses a 3 MB attachment.
+export BODY_SIZE_LIMIT=4500000
 export CUSTODIAL_LOCAL_DIR=/tmp/mock-model-e2e-files
 export PUBLIC_ORIGIN="http://localhost:$APP_PORT"
 export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"

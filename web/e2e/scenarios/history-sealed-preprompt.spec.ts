@@ -48,7 +48,10 @@ test(
 			'SCENARIO_DATABASE_URL is unset, so the stored row cannot be read'
 		).toBeTruthy();
 		test.setTimeout(360_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		// An account with a history key: a guest's chats are not sealed.
 		await freshAccountWithHistoryKey(page);
