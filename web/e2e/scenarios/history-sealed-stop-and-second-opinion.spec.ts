@@ -204,7 +204,10 @@ test(
 		).toBeTruthy();
 		test.setTimeout(240_000);
 		// This spec holds the key; the recovery step is not what it tests.
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': false });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': false,
+			'history-seal-writes': true
+		});
 		await signInAsFreshUser(page);
 		await composerHydrated(page);
 		const identity = await enrollSpecKey(page);
