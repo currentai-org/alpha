@@ -14,6 +14,7 @@ import { base } from "$lib/chat/paths";
 import { models } from "$lib/chat/server/models";
 import { render } from "svelte/server";
 import { config } from "$lib/chat/server/config";
+import { serverBrand } from "$lib/chat/server/serverBrand";
 
 export const GET: RequestHandler = (async ({ params }) => {
 	const model = models.find(({ id }) => id === params.model);
@@ -24,6 +25,7 @@ export const GET: RequestHandler = (async ({ params }) => {
 	const renderedComponent = render(ModelThumbnail, {
 		props: {
 			name: model.name,
+			product: serverBrand().product,
 			isHuggingChat: config.isHuggingChat,
 		},
 	});

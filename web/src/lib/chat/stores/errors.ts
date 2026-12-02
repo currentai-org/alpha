@@ -14,7 +14,7 @@ export const ERROR_MESSAGES = {
 	// A 503 capacity shed the server retried on our behalf but couldn't clear. Not a connection loss
 	// or the user's fault: the service is briefly saturated. Distinct copy so the user isn't told to
 	// check a connection that's fine.
-	atCapacity: "AI Potluck is busy right now. Please try again in a moment.",
+	atCapacity: (product: string) => `${product} is busy right now. Please try again in a moment.`,
 	// The server could not build its model list because the model provider is unreachable. The
 	// request gate answers chat and API requests with this copy (503), and the chat shows it.
 	modelUnavailable: "The model is unavailable right now. Try again in a minute.",

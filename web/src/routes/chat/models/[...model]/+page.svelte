@@ -8,7 +8,9 @@ Modified by Current AI from huggingface/chat-ui.
 	import { base } from "$lib/chat/paths";
 	import { onMount } from "svelte";
 	import { usePublicConfig } from "$lib/chat/utils/PublicConfig.svelte";
-	import { APP_NAME } from "$lib/chat/constants/app";
+	import { brandOf } from "$lib/chat/brand";
+
+	const appName = $derived(brandOf(page.data).product);
 
 	import ChatWindow from "$lib/chat/components/chat/ChatWindow.svelte";
 	import NoModelsAvailable from "$lib/chat/components/NoModelsAvailable.svelte";
@@ -81,27 +83,27 @@ Modified by Current AI from huggingface/chat-ui.
 </script>
 
 <svelte:head>
-	<title>{modelId} - {APP_NAME}</title>
-	<meta property="og:title" content="{modelId} - {APP_NAME}" />
+	<title>{modelId} - {appName}</title>
+	<meta property="og:title" content="{modelId} - {appName}" />
 	<meta property="og:type" content="website" />
-	<meta property="og:description" content="Use {modelId} with {APP_NAME}" />
+	<meta property="og:description" content="Use {modelId} with {appName}" />
 	<meta
 		property="og:image"
 		content="{publicConfig.PUBLIC_ORIGIN || page.url.origin}{base}/models/{modelPath}/thumbnail.png"
 	/>
-	<meta property="og:image:alt" content="{modelId} - {APP_NAME}" />
+	<meta property="og:image:alt" content="{modelId} - {appName}" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="648" />
 	<meta property="og:url" content={page.url.href} />
-	<meta property="og:site_name" content={APP_NAME} />
+	<meta property="og:site_name" content={appName} />
 	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:title" content="{modelId} - {APP_NAME}" />
-	<meta name="twitter:description" content="Use {modelId} with {APP_NAME}" />
+	<meta name="twitter:title" content="{modelId} - {appName}" />
+	<meta name="twitter:description" content="Use {modelId} with {appName}" />
 	<meta
 		name="twitter:image"
 		content="{publicConfig.PUBLIC_ORIGIN || page.url.origin}{base}/models/{modelPath}/thumbnail.png"
 	/>
-	<meta name="twitter:image:alt" content="{modelId} - {APP_NAME}" />
+	<meta name="twitter:image:alt" content="{modelId} - {appName}" />
 </svelte:head>
 
 {#if currentModel}

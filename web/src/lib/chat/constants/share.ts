@@ -2,10 +2,8 @@
 // private conversation), with a non-personal `?ref=share` tag the already-wired GTM can attribute.
 // Kept in one place so the share sheet and the <meta> social card stay in sync.
 
-export const SHARE_TITLE = "AI Potluck";
-
-// Appended after the app name on social cards and the browser tab → "AI Potluck — public, open,
-// not-for-profit AI". Matches the landing headline (copy_landingHeadline).
+// Appended after the install's product name (brand.ts) on social cards and the browser tab →
+// "<product> — public, open, not-for-profit AI". Matches the landing headline (copy_landingHeadline).
 export const SHARE_TAGLINE = "public, open, not-for-profit AI";
 
 // Used for the native share sheet's text AND the og/twitter:description, so a shared link

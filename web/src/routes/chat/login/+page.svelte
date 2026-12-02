@@ -16,7 +16,7 @@
 	import { page } from "$app/state";
 	import { base } from "$lib/chat/paths";
 	import { authClient, passkeyOptionsSettled } from "$lib/chat/authClient";
-	import { APP_NAME } from "$lib/chat/constants/app";
+	import { brandOf } from "$lib/chat/brand";
 	import { SIGN_UP_CLOSED_CODE, SIGN_UP_CLOSED_MESSAGE } from "$lib/chat/signUpClosed";
 	import { friendlyAuthErrorMessage, friendlyPasskeyError } from "$lib/chat/authErrorMessages";
 	// The only way to interrupt an in-flight passkey ceremony (navigator.credentials.get())
@@ -392,7 +392,7 @@
 
 <svelte:head>
 	<title>Sign in — Alpha</title>
-	<meta name="description" content="Sign in to {APP_NAME} — a public, open source AI, free to use during the open alpha." />
+	<meta name="description" content="Sign in to {brandOf(page.data).product} — a public, open source AI, free to use during the open alpha." />
 </svelte:head>
 
 {#snippet icon(path: string, cls = "size-4")}

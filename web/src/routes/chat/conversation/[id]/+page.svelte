@@ -16,6 +16,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { repickWait } from "$lib/chat/stores/repickWait";
 	import { onDestroy, onMount, untrack } from "svelte";
 	import { page } from "$app/state";
+	import { brandOf } from "$lib/chat/brand";
 	import { shownThreadTitle } from "$lib/chat/crypto/shownTitle.svelte";
 	import { sealedHistoryForTurn } from "$lib/chat/crypto/openedHistory";
 	import { finishSealedStop } from "$lib/chat/utils/sealedStop";
@@ -765,7 +766,7 @@ Modified by Current AI from huggingface/chat-ui.
 						message: modelUnavailable
 							? ERROR_MESSAGES.modelUnavailable
 							: capacityShed
-								? ERROR_MESSAGES.atCapacity
+								? ERROR_MESSAGES.atCapacity(brandOf(page.data).product)
 								: ERROR_MESSAGES.connectionLost,
 					},
 				];
