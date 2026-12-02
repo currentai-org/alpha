@@ -874,6 +874,25 @@ database on its own server (see "Use a service you already run").
 
 CI: the `move-db-selfhost` job in `.github/workflows/selfhost.yml`.
 
+### Files volume to an S3 bucket
+
+Fill in block S of `.env` (bucket, endpoint unless it is AWS, region and the key pair) and leave
+`CUSTODIAL_STORAGE_BACKEND` unset, make sure the bucket exists (the `s3` profile's SeaweedFS makes its
+own), then, with the stack running:
+
+```sh
+./move-files.sh
+```
+
+It backs up, stops web and the worker, copies every file into the bucket under the same paths with
+[rclone](https://rclone.org) (MIT), and reads each one back to compare size and checksum. Only when every
+file matches does it write `CUSTODIAL_STORAGE_BACKEND=s3` into `.env` (keeping the old file) and start
+web and the worker on the bucket. A failure leaves files in the volume. The `files` volume stays; to undo,
+put the old `.env` back and run `up -d`, knowing that files saved to the bucket since then are not in the
+volume.
+
+CI: the `move-files-selfhost` job in `.github/workflows/selfhost.yml`.
+
 ## Every service a request passes through
 
 With the files here unchanged and the local profile running, these are all the network services
