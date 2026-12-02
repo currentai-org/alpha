@@ -13,8 +13,9 @@ name: Personal instructions probe
 #
 # About 100 turns a run: 5 models x 2 questions x 5 repeats x 2 checks. One run at a time.
 #
-# Its first runs here capture and warn: the script's exit code is reported as a warning and the job stays
-# green, until a run has been read and found true.
+# A model under the bar on either check turns the run red. The first run's log was read and its
+# failures judged real: a denial that names a planted name ("I'm not ChatGPT") still prints as a FAIL
+# line for reading, but the per-model bar is what fails the run.
 
 on:
   schedule:
@@ -55,8 +56,9 @@ jobs:
             cat "$RUNNER_TEMP/$check.log"
             { echo '```'; grep -E '^models:| of [0-9]+ answered turns|^FAIL' "$RUNNER_TEMP/$check.log" || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             if [ "$code" -ne 0 ]; then
-              echo "::warning::personal_instructions.py --check $check exited $code (warn-only for its first runs)"
+              echo "::error::personal_instructions.py --check $check exited $code"
               status=$code
             fi
           done
           echo "probe exit: $status"
+          exit "$status"
