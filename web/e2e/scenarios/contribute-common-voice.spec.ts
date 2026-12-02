@@ -2,7 +2,7 @@
 // e2e-area: @settings
 import { expect, test } from './helpers/test';
 import { CHAT_ENTRY } from './helpers/chatEntry';
-import { setFlagOverrides } from './helpers/flagOverride';
+import { setFlagOverrides, setFlagOverridesWhereKeyed } from './helpers/flagOverride';
 
 // Settings → Contribute leads with Common Voice: for most people who find Alpha weak in their
 // language, recording or writing sentences is the thing they can do. The link goes straight to the
@@ -75,7 +75,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(90_000);
 		// The Language pill shows only while Auto is choosing (ChatComposerFrame's `languagesOn`).
-		await setFlagOverrides(context, baseURL!, { 'auto-routing': true });
+		await setFlagOverridesWhereKeyed(context, baseURL!, { 'auto-routing': true });
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await welcomeDialog

@@ -4,7 +4,7 @@ import { test, expect, type Page } from './helpers/test';
 import type { BrowserContext, Locator } from '@playwright/test';
 import { CHAT_ENTRY, LARGE4_MODEL, chatEntry } from './helpers/chatEntry';
 import { installBusyScopeHeader } from './helpers/faultInjection';
-import { setFlagOverrides } from './helpers/flagOverride';
+import { setFlagOverridesWhereKeyed } from './helpers/flagOverride';
 import { turnDone } from './helpers/turn';
 import { warmupContext } from './helpers/warmup';
 import { openStepByStep, openXrayTab } from './helpers/xray';
@@ -28,7 +28,7 @@ async function openChat(
 	choice: string,
 	entry?: string
 ) {
-	await setFlagOverrides(context, baseURL, { 'auto-routing': true });
+	await setFlagOverridesWhereKeyed(context, baseURL, { 'auto-routing': true });
 	// Auto routes around a model marked busy, and a preview's marks outlast the turns that wrote them:
 	// a preview whose SEA-LION v4.8 was marked busy would keep every later run of the Vietnamese tests
 	// below on Mistral Medium. These tests are about where Auto sends a draft, so they read

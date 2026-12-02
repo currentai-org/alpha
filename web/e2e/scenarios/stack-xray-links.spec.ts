@@ -99,17 +99,28 @@ test.describe('x-ray card links', () => {
 			test.setTimeout(180_000);
 			const card = await answeredModelRow(page, APERTUS, { timeout: 90_000 });
 			const mapLink = card.getByRole('link', { name: /see on the gap map/i });
-			await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
-				timeout: 15_000
-			});
-			await expect(mapLink).toHaveAttribute('target', '_blank');
-			const mapHref = await mapLink.getAttribute('href');
-			const landing = await page.request.get(mapHref ?? '', { maxRedirects: 0 });
-			expect(landing.status(), `${mapHref} did not redirect`).toBe(307);
-			expect(
-				landing.headers()['location'],
-				"the model row's gap-map link does not land on Apertus's catalog page"
-			).toBe('/product/apertus');
+			// The gap map is the website's, which a build without it (the public chat repository's own,
+			// such as the hosted develop deployment) does not carry: its /product pages redirect to the
+			// site's host, and the row has no gap-map link to show (stackXRayLayers.ts's `entityBases`).
+			const websiteHere = (await page.request.get('/product/apertus', { maxRedirects: 0 })).ok();
+			if (websiteHere) {
+				await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
+					timeout: 15_000
+				});
+				await expect(mapLink).toHaveAttribute('target', '_blank');
+				const mapHref = await mapLink.getAttribute('href');
+				const landing = await page.request.get(mapHref ?? '', { maxRedirects: 0 });
+				expect(landing.status(), `${mapHref} did not redirect`).toBe(307);
+				expect(
+					landing.headers()['location'],
+					"the model row's gap-map link does not land on Apertus's catalog page"
+				).toBe('/product/apertus');
+			} else {
+				await expect(
+					mapLink,
+					'the model row links a gap map this deployment does not serve'
+				).toHaveCount(0);
+			}
 			await expect(card.getByRole('link', { name: 'HuggingFace' })).toHaveAttribute(
 				'href',
 				'https://huggingface.co/swiss-ai/Apertus-v1.5-70B'
@@ -208,12 +219,14 @@ test.describe('x-ray card links', () => {
 				).not.toContainText('hosted by CSCS in Lugano');
 			}
 
-			const conversationUrl = page.url();
-			const [popup] = await Promise.all([context.waitForEvent('page'), mapLink.click()]);
-			await popup.waitForLoadState('domcontentloaded');
-			expect(new URL(popup.url()).pathname).toBe('/product/apertus');
-			await expect(popup.getByRole('heading', { level: 1 })).toContainText(/apertus/i);
-			expect(page.url(), 'following the link navigated the chat tab away').toBe(conversationUrl);
+			if (websiteHere) {
+				const conversationUrl = page.url();
+				const [popup] = await Promise.all([context.waitForEvent('page'), mapLink.click()]);
+				await popup.waitForLoadState('domcontentloaded');
+				expect(new URL(popup.url()).pathname).toBe('/product/apertus');
+				await expect(popup.getByRole('heading', { level: 1 })).toContainText(/apertus/i);
+				expect(page.url(), 'following the link navigated the chat tab away').toBe(conversationUrl);
+			}
 		}
 	);
 
