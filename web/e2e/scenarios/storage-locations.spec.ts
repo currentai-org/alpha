@@ -138,7 +138,7 @@ test(
 			await form.getByLabel('Bucket').fill(LINKED_BUCKET);
 			await form.getByLabel('Access token').fill('hf_this_is_not_a_real_token_000000');
 			const linked = page.waitForResponse(
-				(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage/locations')
+				(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage/locations')
 			);
 			await form.getByRole('button', { name: 'Link bucket' }).click();
 			expect((await linked).status(), 'a token Hugging Face rejects must not be linked').toBe(400);
@@ -244,9 +244,7 @@ async function linkedWithAskSaved(
 			}
 		});
 	const linked = await linkTestBucket(page, token);
-	const saved = page.waitForResponse((r) =>
-		r.url().endsWith('/chat/api/storage/locations/default')
-	);
+	const saved = page.waitForResponse((r) => r.url().endsWith('/api/storage/locations/default'));
 	await page.getByRole('radio', { name: /Ask every time/ }).click();
 	expect((await saved).ok(), 'choosing "Ask every time" was not saved').toBe(true);
 	await page.reload({ waitUntil: 'commit' });
@@ -290,7 +288,7 @@ test(
 				});
 				await expect(dialog).toContainText('Where should this file go?');
 				const uploaded = page.waitForResponse(
-					(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+					(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 				);
 				await dialog.getByRole('radio', { name: /Alpha storage/ }).click();
 				await dialog.getByRole('button', { name: 'Add' }).click();
@@ -338,7 +336,7 @@ test(
 			await openFilesFromSettings(page);
 			const name = 'no-prompt.txt';
 			const uploaded = page.waitForResponse(
-				(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+				(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 			);
 			await page
 				.locator('input[type=file]')
@@ -391,9 +389,7 @@ test(
 		let unlinked = false;
 		const name = 'linked-bucket-note.txt';
 		try {
-			const saved = page.waitForResponse((r) =>
-				r.url().endsWith('/chat/api/storage/locations/default')
-			);
+			const saved = page.waitForResponse((r) => r.url().endsWith('/api/storage/locations/default'));
 			await row.getByRole('radio').click();
 			expect((await saved).ok(), 'making the linked bucket the default was not saved').toBe(true);
 			await openFilesFromSettings(page);
@@ -405,7 +401,7 @@ test(
 			);
 
 			const uploaded = page.waitForResponse(
-				(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+				(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 			);
 			await page
 				.locator('input[type=file]')
@@ -617,14 +613,14 @@ test(
 		};
 		const transfer = () =>
 			page.waitForResponse(
-				(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage/transfer')
+				(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage/transfer')
 			);
 
 		try {
 			// Add the file to Alpha storage, which is still the default, on the Files page.
 			await openFilesFromSettings(page);
 			const uploaded = page.waitForResponse(
-				(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+				(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 			);
 			await page
 				.locator('input[type=file]')
@@ -735,7 +731,7 @@ test(
 				await expect(bucketTab).toBeFocused();
 				await expect(alphaTab).toHaveAttribute('aria-selected', 'false');
 				const firstUp = page.waitForResponse(
-					(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+					(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 				);
 				await page
 					.locator('input[type=file]')
@@ -754,7 +750,7 @@ test(
 					'a fresh visit did not open on the last-used place'
 				).toContainText('e2e-linked', { timeout: 30_000 });
 				const secondUp = page.waitForResponse(
-					(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+					(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 				);
 				await page
 					.locator('input[type=file]')
@@ -811,7 +807,7 @@ test(
 			for (const [i, name] of [older, newer].entries()) {
 				if (i > 0) await page.waitForTimeout(2_000);
 				const up = page.waitForResponse(
-					(r) => r.request().method() === 'POST' && r.url().endsWith('/chat/api/storage')
+					(r) => r.request().method() === 'POST' && r.url().endsWith('/api/storage')
 				);
 				await page
 					.locator('input[type=file]')
@@ -865,9 +861,7 @@ test(
 		const name = 'linked-chat-rota.txt';
 		let bucketPath: string | undefined;
 		try {
-			const saved = page.waitForResponse((r) =>
-				r.url().endsWith('/chat/api/storage/locations/default')
-			);
+			const saved = page.waitForResponse((r) => r.url().endsWith('/api/storage/locations/default'));
 			await row.getByRole('radio').click();
 			expect((await saved).ok(), 'making the linked bucket the default was not saved').toBe(true);
 

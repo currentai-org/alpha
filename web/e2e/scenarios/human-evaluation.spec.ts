@@ -257,7 +257,7 @@ test(
 		// A rating with every question answered is saved, and the page says so.
 		await expect(page.locator('[data-eval-page]')).toHaveAttribute('data-eval-phase', 'item');
 		const ratingSaved = page.waitForResponse(
-			(r) => r.url().includes('/chat/api/eval/ratings') && r.request().method() === 'POST'
+			(r) => r.url().includes('/api/eval/ratings') && r.request().method() === 'POST'
 		);
 		await answerEveryQuestion(page);
 		expect((await ratingSaved).status(), 'the rating was refused').toBe(200);
@@ -280,7 +280,7 @@ test(
 		await setFlagOverrides(context, baseURL!, { 'human-eval': true });
 		const posted: string[] = [];
 		page.on('request', (r) => {
-			if (r.method() === 'POST' && r.url().includes('/chat/api/eval/')) posted.push(r.url());
+			if (r.method() === 'POST' && r.url().includes('/api/eval/')) posted.push(r.url());
 		});
 
 		await page.goto('/settings/evaluate?sample=1&language=fra');

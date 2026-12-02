@@ -139,7 +139,7 @@ test(
 		const form = data.locator('[data-contribute-missing]');
 		await form.getByLabel('Your language').fill('Wolof (e2e)');
 		const posted = page.waitForResponse(
-			(r) => r.url().endsWith('/chat/api/contribute') && r.request().method() === 'POST'
+			(r) => r.url().endsWith('/api/contribute') && r.request().method() === 'POST'
 		);
 		await form.getByRole('button', { name: 'Tell us' }).click();
 		const res = await posted;
@@ -170,7 +170,7 @@ test(
 		await expect(model, 'the model link did not put the cursor in the model field').toBeFocused();
 		await model.fill('Salamandra 7B (e2e)');
 		const posted = page.waitForResponse(
-			(r) => r.url().endsWith('/chat/api/contribute') && r.request().method() === 'POST'
+			(r) => r.url().endsWith('/api/contribute') && r.request().method() === 'POST'
 		);
 		await form.getByRole('button', { name: 'Suggest this model' }).click();
 		const res = await posted;

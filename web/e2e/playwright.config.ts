@@ -103,6 +103,10 @@ const EXCLUDED_TAGS = [
 	// e.g. alpha-develop). Only a run against one sets SCENARIO_CHAT_SURFACE=1; every site-surface run
 	// (PR previews, develop, www, the gallery) leaves them out.
 	process.env.SCENARIO_CHAT_SURFACE === '1' ? null : 'root',
+	// @site-surface specs open the site's own pages (the landing at /alpha and its translated URLs), which a
+	// chat-surface build does not serve: /alpha answers 404 there. A run against one leaves them out; a
+	// site-surface run (previews, develop, www) runs them.
+	process.env.SCENARIO_CHAT_SURFACE === '1' ? 'site-surface' : null,
 	process.env.SCENARIO_LOCAL_MOCK === '1' ? null : 'local-mock',
 	// @mock-only specs read the mock model's request journal (aimock), which only mock-model-e2e.sh starts;
 	// it sets SCENARIO_MOCK_MODEL=1.
