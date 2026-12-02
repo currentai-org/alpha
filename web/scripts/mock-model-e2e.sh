@@ -33,6 +33,11 @@ AIMOCK_IMAGE="${AIMOCK_IMAGE:-ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa
 # The id the fixtures list at /v1/models. A row in the model catalog declares its tool calls, so the
 # app offers it tools as it would the real model.
 MOCK_MODEL_ID="${MOCK_MODEL_ID:-mistral-large-2610}"
+# Mailpit 1.34.1 (MIT, github.com/axllent/mailpit), the multi-arch index: an SMTP server that keeps what it
+# is sent. The app mails through it as it would through an operator's own mail server (SMTP_URL), so a
+# self-host run signs in with an emailed code, as the sign-in specs expect, and not with a password.
+MAIL_IMAGE="${MAIL_IMAGE:-docker.io/axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d}"
+MAIL_PORT="${MAIL_PORT:-1025}"
 
 : "${DATABASE_URL:?DATABASE_URL must name a migrated Postgres this run may write to}"
 if [ -f "$WEB_DIR/.env.local" ]; then
@@ -82,6 +87,9 @@ export OPENAI_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
 export OPENAI_API_KEY=mock-model-no-key
 export MODEL_ALLOWLIST="$MOCK_MODEL_ID"
 export TASK_MODEL="$MOCK_MODEL_ID"
+# A mailer, so sign-in is by emailed code (mailer.ts's emailPasswordSignIn is on only with none). The
+# code itself the specs read from the database, as they do on a hosted preview; the mail goes to Mailpit.
+export SMTP_URL="smtp://127.0.0.1:$MAIL_PORT"
 # The committed boot snapshot lists the hosted gateway's models; this run lists the mock's.
 export MODELS_BOOT_SNAPSHOT=off
 # The same mock again as a direct model host (modelsCatalog.ts, withDirectModels): a model served
@@ -108,7 +116,7 @@ cleanup() {
 	local code=$?
 	docker logs mock-model-e2e-aimock > "$LOG_DIR/aimock.log" 2>&1 || true
 	curl -s --max-time 5 "http://127.0.0.1:$MOCK_PORT/__aimock/journal?limit=500" > "$LOG_DIR/aimock-journal.json" 2>/dev/null || true
-	docker rm -f mock-model-e2e-aimock > /dev/null 2>&1 || true
+	docker rm -f mock-model-e2e-aimock mock-model-e2e-mail > /dev/null 2>&1 || true
 	if [ -n "${MOCK_E2E_IMAGE:-}" ]; then
 		docker logs mock-model-e2e-app > "$LOG_DIR/app.log" 2>&1 || true
 		docker rm -f mock-model-e2e-app > /dev/null 2>&1 || true
@@ -127,6 +135,18 @@ docker rm -f mock-model-e2e-aimock > /dev/null 2>&1 || true
 docker run -d --name mock-model-e2e-aimock -p "127.0.0.1:$MOCK_PORT:4010" \
 	-v "$WEB_DIR/e2e/mock-model:/fixtures:ro" "$AIMOCK_IMAGE" \
 	--fixtures /fixtures/fixtures.json --host 0.0.0.0 --validate-on-load > /dev/null
+docker rm -f mock-model-e2e-mail > /dev/null 2>&1 || true
+docker run -d --name mock-model-e2e-mail -p "127.0.0.1:$MAIL_PORT:1025" "$MAIL_IMAGE" > /dev/null
+mail_up=""
+for _ in $(seq 1 30); do
+	if (exec 3<>"/dev/tcp/127.0.0.1/$MAIL_PORT") 2> /dev/null; then mail_up=1; break; fi
+	sleep 1
+done
+if [ -z "$mail_up" ]; then
+	echo "mock-model-e2e: the mail server does not answer on 127.0.0.1:$MAIL_PORT" >&2
+	docker logs mock-model-e2e-mail >&2 || true
+	exit 1
+fi
 models=""
 for _ in $(seq 1 30); do
 	models=$(curl -s --max-time 3 "$OPENAI_BASE_URL/models" || true)
