@@ -33,7 +33,7 @@ variable "state_kms_key" {
 }
 
 variable "ami" {
-  description = "A baked image of this environment's host, with the hermes template built. Empty boots Canonical's Ubuntu and needs build-on-host.sh afterwards."
+  description = "An image of this environment's host baked before templates came from sandbox_image, kept for a cutover from one (README). Empty boots Canonical's Ubuntu, and the host builds its template from sandbox_image."
   type        = string
   default     = ""
 }
@@ -60,4 +60,14 @@ variable "root_volume_size_gb" {
   description = "Root disk in GB. Match the live volume: EBS cannot shrink, so a lower number here fails the apply. develop's volume is 600 GB, production's 400 (production.tfvars)."
   type        = number
   default     = 600
+}
+
+variable "sandbox_image" {
+  description = "The signed sandbox image the host builds its template from, pinned to its digest: ghcr.io/currentai-org/alpha-sandbox:tree-<hash>@sha256:<digest> (agent-service/deploy/e2b-template/wait-for-image.sh). step2-e2b-host.sh passes this checkout's. Empty leaves a host's template as it is."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.sandbox_image == "" || can(regex("^ghcr\\.io/[a-z0-9-]+/[a-z0-9-]+:tree-[0-9a-f]{16}@sha256:[0-9a-f]{64}$", var.sandbox_image))
+    error_message = "sandbox_image is ghcr.io/<owner>/<name>:tree-<16 hex>@sha256:<64 hex>, as wait-for-image.sh prints it."
+  }
 }

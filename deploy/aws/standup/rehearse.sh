@@ -653,52 +653,27 @@ step2() {
 	record 2-host "$l" PASS "instance ${INSTANCE[$l]}"
 }
 
-# step2_host_work LABEL: step 2's items 2 to 4, the template, the contract suite and the image, then the host checks
-# again after the image's reboot.
+# step2_host_work LABEL: step 2's items 2 and 3. The host-config association has built the template from the signed
+# sandbox image step 2 printed, so step2-template must find it already made from that digest.
 step2_host_work() {
-	local l=$1 img i
+	local l=$1 image
 	local -a v=()
 	use_account "$l"
 	mapfile -t v < <(vals "$l")
 	if skipped contract; then
 		record contract "$l" SKIP "SKIP_STEPS names contract"
 	else
+		image=$(out_text "$RUN/steps/$l-step2-2-apply.log" | sed -n 's/^sandbox image: //p' | tail -n 1)
+		[ -n "$image" ] || record template "$l" FAIL "step2-host printed no sandbox image line"
 		doc_block run "$l-step2-template" "$l-step2" step2-template "${v[@]}"
 		[ "$RC" = 0 ] || { show_tail; record template "$l" FAIL "step2-template exit $RC"; }
-		record template "$l" PASS "template built on ${INSTANCE[$l]}"
+		out_text | grep -qF "template hermes is already ${image%%:*}@${image##*@}" ||
+			{ show_tail; record template "$l" FAIL "the association did not build the template from $image"; }
+		record template "$l" PASS "the host built its template from ${image##*@}"
 		doc_block run "$l-step2-contract" "$l-step2" step2-contract "${v[@]}"
 		[ "$RC" = 0 ] || { show_tail; record contract "$l" FAIL "step2-contract exit $RC"; }
 		record contract "$l" PASS "$(out_text | awk 'match($0, /[0-9]+ passed[^=]*/) {m = substr($0, RSTART, RLENGTH)} END {print m}')"
 	fi
-	doc_block run "$l-step2-image" "$l-step2" step2-image "${v[@]}" "date=$(date -u +%Y%m%d)"
-	img=$(out_text | grep -E '^ami-[0-9a-f]+$' | tail -n 1)
-	[ "$RC" = 0 ] && [ -n "$img" ] || { show_tail; record image "$l" FAIL "step2-image exit $RC, no image id"; }
-	ledger created-image "$l" "$img"
-	# Nothing before the day's watch needs the image (the guide, checklist row 7), so the run carries on while its
-	# first snapshot copies the host's written blocks, and images_available checks it at the end.
-	record image "$l" NOTE "$img created; its availability is checked at the end of the run"
-	host_checks "$l"
-	imds_and_ssh "$l" "after the image's reboot"
-}
-
-# images_available: each workload account's step 2 image is available (checklist row 7). The first snapshot copies
-# every block the host has written, about an hour's work; each waiter call gives up after 10 minutes.
-images_available() {
-	local l img
-	for l in nonprod prod; do
-		use_account "$l"
-		for img in $(rows created-image "$l"); do
-			say "waiting up to two hours for $img to be available"
-			for _ in $(seq 1 12); do
-				! aws --region "$REGION" ec2 wait image-available --image-ids "$img" 2>/dev/null || break
-			done
-			if [ "$(aws --region "$REGION" ec2 describe-images --image-ids "$img" --query 'Images[0].State' --output text)" = available ]; then
-				record image "$l" PASS "$img available"
-			else
-				record image "$l" FAIL "$img not available after two hours"
-			fi
-		done
-	done
 }
 
 # host_checks LABEL: check 9's association and firewall, and the memory headroom, on the E2B host over Run Command.
@@ -1963,7 +1938,6 @@ main() {
 	phase step7 step7
 	phase step8 step8
 	phase check6 check6
-	phase images images_available
 	say "every check ran; tearing down"
 }
 

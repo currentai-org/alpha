@@ -21,9 +21,8 @@ the custodial file keys and, optionally, the web app. It covers AWS only.
   terminal (or with `APPLY=1`). The plan file lives in a private temporary directory deleted when the script exits.
 - **Nothing serves until a cutover says so.** Each environment moves on its own change of the web app's
   `AGENT_SERVICE_URL`, and rolls back by changing it back.
-- **Three traps.** (1) The E2B host's sandbox firewall is applied by an SSM association; until it shows
-  **Success**, the host has no firewall and must not serve. (2) A baked E2B image holds the team key and admin
-  token: never share or copy it. (3) The custodial keys decrypt every person's files and there is no escrow: never
+- **Two traps.** (1) The E2B host's sandbox firewall is applied by an SSM association; until it shows
+  **Success**, the host has no firewall and must not serve. (2) The custodial keys decrypt every person's files and there is no escrow: never
   delete an old key until a listing counts zero objects on it, and a rewrap cannot move a key between regions.
 
 ## Who does what
@@ -107,7 +106,7 @@ then again in the production account with `STACK=production` (row 8).
 | 4 | admin | Step 2: E2B host, template, image | association **Success**, contract suite green, image id recorded | instance id, image id |
 | 5 | admin, wait: DNS admin | Step 3: agent pair | certificate issued, apply complete | validation records, load balancer name |
 | 6 | engineer | Develop cutover | `/healthz` on both names, URL changed | — |
-| 7 | engineer | A day's watch | agent tasks complete; step 2's image `available` (`aws ec2 describe-images --image-ids <image-id> --query 'Images[0].State'`) | — |
+| 7 | engineer | A day's watch | agent tasks complete | — |
 | 8 | admin, engineer | Step 4: rows 2 to 7 in the production account | as rows 2 to 7 | as rows 2 to 5 |
 | 9 | admin | Step 5: backups | one run verified | — |
 | 10 | admin, wait: key owner | Step 6: custodial keys and overlap grants | dry-run checks pass | role and key ARNs |
@@ -231,7 +230,9 @@ faces the internet; the agent reaches it over VPC peering from step 3. Its READM
 AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> deploy/aws/standup/step2-e2b-host.sh
 ```
 
-It prints `instance: <instance-id>`. Take no `<guardrail-args>` here: the E2B root has no boundary or path variable
+It first waits for this checkout's sandbox image, the one the host builds its sandbox template from, signed by the
+`sandbox image` workflow on main, and prints `sandbox image: <image>@sha256:<digest>`. Then it prints
+`instance: <instance-id>`. Take no `<guardrail-args>` here: the E2B root has no boundary or path variable
 (Decide these first, item 6). `STACK=production` reads `production.tfvars` (a larger host). Embed mints the team key, and the apply writes it to the
 SSM SecureString `/<stack name>/team-api-key` (`alpha-e2b` for develop, `alpha-e2b-production` for production),
 where the agent deploy reads it. The key never passes through anyone's shell or the secrets store.
@@ -243,17 +244,18 @@ After the apply, in order:
 
 1. **Check the host.** The script waits for the `<stack name>-host-config` association and prints its status; it
    must be **Success**. That association applies the sandbox firewall, a persistent capped journal, and
-   `OOMScoreAdjust` for journald and the SSM agent, and runs again every 30 minutes. A new host's first run can come
-   back Failed without starting (Undeliverable); the script then waits for the next scheduled run, up to 40 minutes.
-   On the host (the printed session command), `sudo iptables -S POTLUCK_IMDS` must list the rules.
-2. **Build the sandbox template:**
+   `OOMScoreAdjust` for journald and the SSM agent, and builds the sandbox template from the printed image after
+   checking its signature. It runs again every 30 minutes. A new host's first run can come back Failed without
+   starting (Undeliverable); the script then waits for the next scheduled run, up to 40 minutes. On the host (the
+   printed session command), `sudo iptables -S POTLUCK_IMDS` must list the rules.
+2. **Check the sandbox template:**
 
    ```sh step2-template
    agent-service/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
    ```
 
-   A new host can still be starting E2B when item 1 finishes, so the script first waits, up to 30 minutes, for
-   E2B's API on the host to report healthy.
+   It must print `template hermes is already` and the printed image's digest. On a host whose association has not
+   built it yet, it builds the template itself, after waiting up to 30 minutes for E2B's API on the host.
 
 3. **Run the contract suite:**
 
@@ -261,20 +263,7 @@ After the apply, in order:
    agent-service/deploy/e2b-template/run-contract-on-host.sh <instance-id> <admin-profile>
    ```
 
-4. **Bake an image** of the host, before it serves anyone (E2B README, "Baking a host image"). It reboots the host
-   and prints `<image-id>`. The image's first snapshot copies every block the host has written (about 55 GB once the
-   template is built) and takes about an hour to become `available`. Nothing before the day's watch (checklist
-   row 7) needs it, so carry on without waiting:
-
-   ```sh step2-image
-   aws ec2 create-image --no-cli-pager --profile <admin-profile> --region <region> --instance-id <instance-id> \
-     --name alpha-e2b-<stack>-hermes-<date> --query ImageId --output text
-   ```
-
-   It holds the team key and admin token: keep it private to this account. Record its id; a replacement host or a
-   cutover passes it as `-var ami=`.
-
-**Send back:** the instance id and the image id.
+**Send back:** the instance id and the sandbox image line.
 
 ## Step 3. The agent service and gateway
 
@@ -649,7 +638,7 @@ association's result (step 2's script waits for it).
 
 - **E2B, Embed:** the open-source sandbox runtime; `embed/` is its single-host install, which the E2B root pins.
 - **Team key, admin token:** the E2B API key the agent service uses, and the E2B runtime's own admin credential.
-- **Template:** the sandbox image E2B starts each conversation from, built on the host (`build-on-host.sh`).
+- **Template:** what E2B starts each conversation from, built on the host from the signed sandbox image.
 - **Contract suite:** the checks that a host runs sandboxes the way the agent service expects.
 - **The deployment's secrets store:** where each stack's keys live; `deploy.sh` reads it through `DOPPLER_CONFIG`.
 - **Custodial key, kid, rewrap:** step 6.

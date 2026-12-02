@@ -66,6 +66,17 @@ output)
 esac
 SH
 
+# The registry: wait-for-image.sh (step 2, build-on-host.sh) asks ghcr.io for a pull token and the sandbox image's manifest. Both answer.
+cat > "$bin/curl" <<'SH'
+#!/usr/bin/env bash
+"$(dirname "$0")/_record" curl "$@"
+case "${*: -1}" in
+https://ghcr.io/token*) echo '{"token":"stub"}' ;;
+https://ghcr.io/v2/*/manifests/*) printf 'content-type: application/vnd.oci.image.index.v1+json\r\ndocker-content-digest: sha256:%064d\r\n\r\n' 7 ;;
+*) echo "stub curl: unexpected call: $*" >&2; exit 99 ;;
+esac
+SH
+
 # The scripts poll with sleep; the stub records each wait and returns at once.
 cat > "$bin/sleep" <<'SH'
 #!/bin/sh
@@ -155,6 +166,9 @@ for stack in develop production; do
 		! grep -q -- -var-file <<< "$args" && grep -qx stack=develop <<< "$args" && ok "step 2 (develop) plans with no var file" ||
 			bad "step 2 (develop) plan args: $(tr '\n' ' ' <<< "$args")"
 	fi
+	tag=$("$repo/agent-service/deploy/e2b-template/image-tag.sh")
+	grep -qx "sandbox_image=ghcr.io/currentai-org/alpha-sandbox:$tag@sha256:$(printf %064d 7)" <<< "$args" && ok "step 2 ($stack) hands the host this tree's image pinned to its digest, $tag" ||
+		bad "step 2 ($stack) plan args name no sandbox_image for $tag: $(tr '\n' ' ' <<< "$args")"
 	n=$(calls sleep)
 	[ "$(calls tofu apply)" = 1 ] && [ "$n" = 0 ] && ok "step 2 ($stack) takes a host check that started after it without waiting" ||
 		bad "step 2 ($stack) waited $n times for a host check that had already finished"
@@ -190,9 +204,14 @@ for s in build-on-host run-contract-on-host; do
 	reset
 	if run "$repo/agent-service/deploy/e2b-template/$s.sh" i-0000000000000000 "" &&
 		names=$(payload_of json 2> "$work/err"); then
-		want=$([ $s = build-on-host ] && echo build.mjs || echo pins.txt)
+		want=$([ $s = build-on-host ] && echo host-template.sh || echo pins.txt)
 		grep -qx "$want" <<< "$names" && ok "$s.sh sends a bundle that unpacks to $want and the rest" ||
 			bad "$s.sh bundle holds: $(tr '\n' ' ' <<< "$names")"
+		if [ $s = build-on-host ]; then
+			tag=$("$repo/agent-service/deploy/e2b-template/image-tag.sh")
+			grep -q "alpha-sandbox:$tag@sha256:$(printf %064d 7)'" "$STUB_LOG" && ok "build-on-host.sh hands the host this tree's image, $tag" ||
+				bad "build-on-host.sh's command does not name alpha-sandbox:$tag"
+		fi
 	else
 		bad "$s.sh:"; cat "$work/out" "$work/err" 2>/dev/null || true
 	fi
