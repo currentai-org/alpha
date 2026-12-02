@@ -13,6 +13,11 @@
 # conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
 # `backup-selfhost` and `backup-deploy`: two conversations, an uploaded document and the IP pepper
 # survive the README's backup, `down -v` and restore.
+# `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
+# Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
+# selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
+# `move-model-selfhost`: after selfhost/move-model.sh moves chat from the local model to a provider, both
+# conversations read back and take a further answered turn.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
 # chat page loads nothing from another host.
 name: Self-host smoke
@@ -42,6 +47,24 @@ on:
         default: none
         type: choice
         options: [none, skip-volume, skip-dump]
+      move_injure:
+        description: "Move job: delete a conversation from the moved database, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, drop-conversation]
+      move_files_injure:
+        description: "Files move job: delete the uploaded document from the bucket after the move, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, drop-object]
+      move_model_injure:
+        description: "Model move job: name a model the provider does not list, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, unlisted-model]
       offline_injure:
         description: "Offline job: block-model stops the local model too, which must fail"
         required: false
@@ -1692,6 +1715,263 @@ jobs:
         if: failure()
         working-directory: selfhost
         run: docker compose --profile local logs --no-color --tail 150 web || true
+
+  # selfhost/README.md, "Move your install": a stack with a guest's and an account's conversation and an
+  # uploaded document moves its database to a separate Postgres with selfhost/move-db.sh. The script
+  # backs up first and compares every table's row count; then the bundled db must be stopped, web must
+  # read the new DATABASE_URL, and all of it must read back (.github/selfhost-backup-walk.sh). The
+  # dispatch input move_injure deletes a conversation from the moved database, which must fail.
+  move-db-selfhost:
+    name: a self-host stack keeps every row when its database moves to another Postgres
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MOVE_INJURE: ${{ inputs.move_injure || 'none' }}
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/move-walk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations and an uploaded document
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      # The Postgres a self-hoster already runs, here a container on the stack's network with its own
+      # user and database, so nothing about the bundled `alpha` user carries over by accident.
+      - name: Another Postgres
+        working-directory: selfhost
+        run: |
+          network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q db)")
+          docker run -d --name extpg --network "$network" -e POSTGRES_USER=ext -e POSTGRES_PASSWORD=ext-pass \
+            -e POSTGRES_DB=extdb "$POSTGRES_IMAGE"
+          for _ in $(seq 1 30); do docker exec extpg pg_isready -U ext -d extdb && break; sleep 2; done
+
+      - name: Move the database with the README's command
+        working-directory: selfhost
+        run: ./move-db.sh 'postgres://ext:ext-pass@extpg:5432/extdb'
+
+      - name: The stack runs on the other Postgres
+        working-directory: selfhost
+        run: |
+          set -euo pipefail
+          [ -z "$(docker compose ps -q db)" ] || { echo "MOVE FAIL: the bundled db still runs"; exit 1; }
+          # The web image has no shell tools, so read the container's environment from Docker.
+          web_url=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^DATABASE_URL=//p')
+          case "$web_url" in *@extpg:5432/extdb) echo "ok   web reads DATABASE_URL on extpg" ;; *) echo "MOVE FAIL: web's DATABASE_URL does not name extpg"; exit 1 ;; esac
+          ls backups/*/db.sql.gz >/dev/null && echo "ok   move-db.sh took a backup first"
+          if [ "$MOVE_INJURE" = drop-conversation ]; then
+            echo "::warning title=injured move::a conversation is deleted from the moved database; this job must fail"
+            docker exec extpg psql -U ext -d extdb -c "delete from conversations where id = (select min(id) from conversations)"
+          fi
+
+      - name: Conversations, document and pepper read back from the moved database
+        working-directory: selfhost
+        env:
+          WALK_PSQL_CONTAINER: extpg
+          WALK_PSQL_USER: ext
+          WALK_PSQL_DB: extdb
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local logs --no-color --tail 150 web || true
+
+  # selfhost/README.md, "Move your install": a stack keeping files in the `files` volume, with block S of
+  # .env already filled for the bundled SeaweedFS, moves its files into that bucket with
+  # selfhost/move-files.sh, which backs up first and checks every file's checksum in the bucket. Then web
+  # must run with CUSTODIAL_STORAGE_BACKEND=s3 and the walk's conversations and document must read back
+  # (.github/selfhost-backup-walk.sh). The dispatch input move_files_injure deletes the document from the
+  # bucket after the move, which must fail.
+  move-files-selfhost:
+    name: a self-host stack keeps every file when its files move from the volume to an S3 bucket
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MOVE_FILES_INJURE: ${{ inputs.move_files_injure || 'none' }}
+      BACKUP_PROFILES: --profile local --profile s3
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/move-files-walk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      # Block S filled for the bundled SeaweedFS, files still in the volume: where an operator stands
+      # just before the move.
+      - name: Install as the README says, with block S filled and files in the volume
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          printf 'CUSTODIAL_S3_BUCKET=alpha-files\nCUSTODIAL_S3_ENDPOINT=http://seaweedfs:8333\nCUSTODIAL_S3_REGION=us-east-1\nAWS_ACCESS_KEY_ID=alpha\nAWS_SECRET_ACCESS_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
+          docker compose --profile local --profile s3 up --build --wait
+
+      - name: Two conversations and an uploaded document
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      - name: Move the files with the README's command
+        working-directory: selfhost
+        run: ./move-files.sh
+
+      - name: The stack reads files from the bucket
+        working-directory: selfhost
+        run: |
+          set -euo pipefail
+          backend=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^CUSTODIAL_STORAGE_BACKEND=//p')
+          if [ "$backend" != s3 ]; then echo "MOVE FAIL: web's backend is '$backend'"; exit 1; fi
+          echo "ok   web runs with CUSTODIAL_STORAGE_BACKEND=s3"
+          ls backups/*/files.tar.gz >/dev/null && echo "ok   move-files.sh took a backup first"
+          if [ "$MOVE_FILES_INJURE" = drop-object ]; then
+            echo "::warning title=injured move::the uploaded document is deleted from the bucket; this job must fail"
+            set -a; . ./.env; set +a
+            docker run --rm --network "$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q web)")" \
+              -e RCLONE_CONFIG_DST_TYPE=s3 -e RCLONE_CONFIG_DST_PROVIDER=Other -e RCLONE_CONFIG_DST_ENDPOINT=http://seaweedfs:8333 \
+              -e RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true -e RCLONE_CONFIG_DST_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
+              -e RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
+              rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466 \
+              deletefile "dst:alpha-files/$(cat "$BACKUP_STATE/doc.path")"
+          fi
+
+      - name: Conversations and document read back, the document from the bucket
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local --profile s3 logs --no-color --tail 150 web || true
+
+  # selfhost/README.md, "Move your install": a stack answering from the local model, holding a guest's and
+  # an account's conversation, moves chat to a provider with selfhost/move-model.sh. The provider is
+  # aimock (MIT, the digest .github/deploy-aimock.compose.yaml pins), so no key is involved. Then the
+  # local model must be stopped, web must name the provider, and both conversations must read back and
+  # take a further answered turn with their earlier messages unchanged (.github/selfhost-backup-walk.sh,
+  # WALK_CONTINUE). The dispatch input move_model_injure names a model the provider does not list, which
+  # move-model.sh must refuse.
+  move-model-selfhost:
+    name: a self-host stack keeps its conversations when chat moves from the local model to a provider
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MOVE_MODEL_INJURE: ${{ inputs.move_model_injure || 'none' }}
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/move-model-walk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations on the local model
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      - name: A model provider
+        working-directory: selfhost
+        run: |
+          network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q web)")
+          docker run -d --name aimock --network "$network" -v "$GITHUB_WORKSPACE/web/e2e/mock-model:/fixtures:ro" \
+            ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d \
+            --fixtures /fixtures/fixtures.json --host 0.0.0.0 --validate-on-load
+
+      - name: Move chat to the provider with the README's command
+        working-directory: selfhost
+        env:
+          MODEL_API_KEY: stand-in-no-key
+        run: |
+          model=mistral-large-2610
+          if [ "$MOVE_MODEL_INJURE" = unlisted-model ]; then
+            echo "::warning title=injured move::the move names a model the provider does not list; this job must fail"
+            model=no-such-model-on-this-provider
+          fi
+          ./move-model.sh http://aimock:4010/v1 "$model"
+
+      - name: The stack answers from the provider
+        working-directory: selfhost
+        run: |
+          set -euo pipefail
+          [ -z "$(docker compose --profile local ps -q llama)" ] || { echo "MOVE FAIL: the local model still runs"; exit 1; }
+          echo "ok   the local model is stopped"
+          base=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^OPENAI_BASE_URL=//p')
+          if [ "$base" != http://aimock:4010/v1 ]; then echo "MOVE FAIL: web's OPENAI_BASE_URL is '$base'"; exit 1; fi
+          echo "ok   web names the provider"
+
+      - name: Both conversations read back and continue on the provider
+        working-directory: selfhost
+        env:
+          WALK_CONTINUE: "1"
+          BACKUP_PROFILES: ""
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose logs --no-color --tail 150 web || true
 
   backup-deploy:
     name: a deploy stack's conversations, files and pepper survive backup and restore

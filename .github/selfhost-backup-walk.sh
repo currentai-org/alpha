@@ -94,4 +94,18 @@ if [ -s "$state/ip-hashes" ]; then
 else
 	echo "note no turn before the backup recorded a per-address hash; the pepper digest is the check"
 fi
+# WALK_CONTINUE=1 (selfhost.yml's move-model-selfhost job): each conversation takes a further turn after
+# the move, answered, with its earlier messages unchanged.
+if [ -n "${WALK_CONTINUE:-}" ]; then
+	for who in guest user; do
+		cid=$(cat "$state/$who.id")
+		continue_turn "$state/$who.jar" "$cid" "Reply with one short sentence: what did I ask you before?"
+		after=$(read_back "$state/$who.jar" "$cid") || fail "the $who cannot read $cid after the further turn: $after"
+		before=$(jq '.messages | length' "$state/$who.json")
+		[ "$(jq '.messages | length' <<< "$after")" -ge $((before + 2)) ] || fail "the further turn in $cid added no question and answer"
+		[ "$(jq -c ".messages[:$before]" <<< "$after")" = "$(jq -c '.messages' "$state/$who.json")" ] ||
+			fail "the further turn in $cid changed its earlier messages"
+		echo "ok   $who conversation $cid continues: a further turn is answered and its earlier messages are unchanged"
+	done
+fi
 echo "BACKUP PASS"

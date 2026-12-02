@@ -847,6 +847,69 @@ at the same time as `backup.sh`, with nobody using the app between the two, and 
 same moment. The database lists every stored file and who owns it, so a database from another moment
 can point at files the restored volume lacks, or leave files that nothing points to.
 
+## Move your install
+
+A running install can move one piece to a place you run yourself and keep its data. Each move is a
+script that takes a backup first (`backup.sh`), and each has a CI job that runs it on a stack holding a
+guest's conversation, an account's conversation and an uploaded document, which must all read back after.
+
+### Local model to a model provider
+
+With the stack running on the `local` profile, give the provider's base URL and the model ids to offer
+(the first is the default), with the key in `MODEL_API_KEY` so it stays out of your shell history:
+
+```sh
+MODEL_API_KEY=<your key> ./move-model.sh https://api.mistral.ai/v1 mistral-large-2512,mistral-small-2603
+```
+
+It backs up, checks that the provider's `/models` lists every id you named, writes `OPENAI_BASE_URL`,
+`OPENAI_API_KEY` and `MODEL_ALLOWLIST` into `.env` (keeping the old file), restarts web and the worker on
+the provider and stops the local model. The database is not touched: a conversation that named the local
+model continues on the new default, and its earlier answers stay as they were. From then on start the
+stack without `--profile local`. To undo, put the old `.env` back and start with `--profile local`.
+
+CI: the `move-model-selfhost` job in `.github/workflows/selfhost.yml`.
+
+### Bundled Postgres to your own
+
+Make an empty database and a user that can create tables in it, then, with the stack running:
+
+```sh
+./move-db.sh 'postgres://<user>:<password>@<host>:5432/<database>'
+```
+
+It backs up, stops web and the worker, copies the database into yours in one transaction, and compares
+every table's row count on both sides. Only when they match does it write `DATABASE_URL` and
+`BUNDLED_DB=0` into `.env` (keeping the old file as `.env.before-move-<time>`), stop the bundled `db` and
+start web and the worker on yours. A failure at any step leaves the stack running on the bundled
+database. The host name is resolved from inside the stack's network, so a name your machine or the
+compose network knows works.
+
+The bundled `db` volume stays. To undo, put `.env.before-move-<time>` back as `.env` and run your usual
+`up -d`; once you are sure, `docker volume rm <project>_db` frees the space. From then on back up the
+database on its own server (see "Use a service you already run").
+
+CI: the `move-db-selfhost` job in `.github/workflows/selfhost.yml`.
+
+### Files volume to an S3 bucket
+
+Fill in block S of `.env` (bucket, endpoint unless it is AWS, region and the key pair) and leave
+`CUSTODIAL_STORAGE_BACKEND` unset, make sure the bucket exists (the `s3` profile's SeaweedFS makes its
+own), then, with the stack running:
+
+```sh
+./move-files.sh
+```
+
+It backs up, stops web and the worker, copies every file into the bucket under the same paths with
+[rclone](https://rclone.org) (MIT), and reads each one back to compare size and checksum. Only when every
+file matches does it write `CUSTODIAL_STORAGE_BACKEND=s3` into `.env` (keeping the old file) and start
+web and the worker on the bucket. A failure leaves files in the volume. The `files` volume stays; to undo,
+put the old `.env` back and run `up -d`, knowing that files saved to the bucket since then are not in the
+volume.
+
+CI: the `move-files-selfhost` job in `.github/workflows/selfhost.yml`.
+
 ## Every service a request passes through
 
 With the files here unchanged and the local profile running, these are all the network services
