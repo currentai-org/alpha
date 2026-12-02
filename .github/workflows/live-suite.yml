@@ -21,6 +21,7 @@ name: Live suite
 on:
   schedule:
     - cron: "33 */4 * * *"
+    - cron: "47 6 * * *"
   workflow_dispatch:
   pull_request:
     paths:
@@ -37,6 +38,7 @@ concurrency:
 jobs:
   live:
     name: "@live scenarios on ${{ matrix.target }}"
+    if: github.event.schedule != '47 6 * * *'
     environment: ${{ github.event_name != 'pull_request' && 'watchers' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -115,5 +117,87 @@ jobs:
             WHAT="$n @live test(s) failed against $SCENARIO_BASE_URL"
           else
             WHAT="the @live suite against $SCENARIO_BASE_URL failed before any test reported"
+          fi
+          WHAT=$WHAT .github/scripts/alert-on-change.sh
+
+  # The scenarios that need a deployment serving several models (@multi-model) or one that cannot call
+  # tools (@no-tools-model). The mock-model run leaves them out, since it serves one model that can. Daily,
+  # against develop only, as a signed-out guest; production is left to the @live set above. Tests
+  # tagged @preview-only (a preview's fault switch), @www (the site) or @third-party stay out.
+  models:
+    name: "@multi-model and @no-tools-model scenarios on develop"
+    if: github.event.schedule != '33 */4 * * *'
+    environment: ${{ github.event_name != 'pull_request' && 'watchers' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPECTED_TESTS: "0"
+      SCENARIO_SKIP_AUTH_SETUP: "1"
+      SCENARIO_CHAT_SURFACE: "1"
+      GREP: "@multi-model|@no-tools-model"
+      GREP_INVERT: "@preview-only|@www"
+    steps:
+      - name: Pick the host
+        if: github.event_name != 'pull_request'
+        env:
+          DEVELOP_HOST: ${{ vars.DEVELOP_HOST }}
+        run: |
+          [ -n "$DEVELOP_HOST" ] || { echo "::error::the develop host is not set in the watchers environment"; exit 1; }
+          echo "SCENARIO_BASE_URL=https://$DEVELOP_HOST" >> "$GITHUB_ENV"
+          echo "runs against https://$DEVELOP_HOST"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        run: |
+          pnpm install --frozen-lockfile
+          cd web && pnpm exec playwright install --with-deps chromium
+
+      - name: Assert the suite collected exactly what it should run
+        working-directory: web
+        run: |
+          pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --grep-invert "$GREP_INVERT" --list --reporter=list
+          COUNT=$(pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --grep-invert "$GREP_INVERT" --list --reporter=list | grep -cE '^\s+\S+.*›' || true)
+          echo "collected ${COUNT:-0} test(s), expected $EXPECTED_TESTS"
+          [ "${COUNT:-0}" = "$EXPECTED_TESTS" ] || { echo "::error::collected ${COUNT:-0} tests, expected $EXPECTED_TESTS: a test was added or renamed without updating EXPECTED_TESTS, or a filter stopped matching"; exit 1; }
+
+      - name: Run the scenarios
+        id: suite
+        if: github.event_name != 'pull_request'
+        working-directory: web
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --grep-invert "$GREP_INVERT" 2>&1 | tee "$RUNNER_TEMP/playwright.log"
+
+      - name: Upload what the failure looked like
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-scenarios-develop-${{ github.run_attempt }}
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Post on a change
+        if: always() && !cancelled() && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: "@multi-model and @no-tools-model scenarios on develop"
+          STATE: ${{ steps.suite.outcome == 'success' && 'ok' || 'firing' }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          n=$(grep -cE '^\s*✘' "$RUNNER_TEMP/playwright.log" 2>/dev/null || true)
+          if [ "${n:-0}" -gt 0 ]; then
+            WHAT="$n model scenario(s) failed against $SCENARIO_BASE_URL"
+          else
+            WHAT="the model scenarios against $SCENARIO_BASE_URL failed before any test reported"
           fi
           WHAT=$WHAT .github/scripts/alert-on-change.sh
