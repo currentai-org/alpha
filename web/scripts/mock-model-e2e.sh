@@ -46,6 +46,10 @@ mkdir -p "$LOG_DIR"
 ENV_BEFORE="$(compgen -e | sort)"
 
 export DEPLOY_ENV=development
+# The scenario suite forces flags for a spec through the fuzz_override cookie, which the server honours
+# only on a test deployment with this set (flags.ts's fuzzOverrideEnabled); without it every
+# setFlagOverrides call is a silent no-op and the spec runs on the unforced flag.
+export FUZZ_OVERRIDE_ENABLED=true
 export APP_SURFACE=chat
 # What selfhost/compose.yaml sets: an operator's own copy, which runs with no safety classifier and no
 # Coop by choice, so a turn reaches the model instead of failing closed on a screen nobody configured.
