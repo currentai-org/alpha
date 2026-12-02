@@ -31,8 +31,8 @@ DOPPLER_CONFIG="${DOPPLER_CONFIG:-$DEFAULT_CONFIG}"
 # What to deploy: a commit, named by STORAGE_BACKUP_DEPLOY_REF (a sha or a release tag like v1.2.3), or the checkout's
 # own commit when unset. It must be on main's history: a release from an unmerged branch runs code nobody reviewed
 # against people's files. Main moving on after that commit is fine; deploying an older commit is a deliberate rollback.
-# STORAGE_BACKUP_DEPLOY_UNMERGED=<reason> is the break-glass for a commit not yet on main; its change still has to
-# reach main.
+# STORAGE_BACKUP_DEPLOY_UNMERGED=<reason> lets the rehearsal stack, which copies only test accounts' files into a scratch
+# account, try a commit not yet on main. Production never takes it: people's files only ever meet reviewed code.
 REF="${STORAGE_BACKUP_DEPLOY_REF:-HEAD}"
 
 # Sets SRC to the commit REF names, fetching a tag that isn't here yet.
@@ -61,10 +61,11 @@ check_source() {
     return 0
   fi
   problem="$REF ($short) is not on main's history"
-  if [ -n "${STORAGE_BACKUP_DEPLOY_UNMERGED:-}" ]; then
+  if [ -n "${STORAGE_BACKUP_DEPLOY_UNMERGED:-}" ] && [ "$STACK" = rehearsal ]; then
     echo "WARNING: deploying anyway ($problem): $STORAGE_BACKUP_DEPLOY_UNMERGED" >&2
     return 0
   fi
+  [ -z "${STORAGE_BACKUP_DEPLOY_UNMERGED:-}" ] || echo "STORAGE_BACKUP_DEPLOY_UNMERGED applies to the rehearsal stack only" >&2
   echo "refusing to deploy: $problem. Merge it, then deploy the merged commit." >&2
   return 1
 }

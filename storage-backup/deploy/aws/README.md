@@ -95,7 +95,8 @@ the checkout's own. That commit must be on `main`'s history; `main` moving on af
 unless `storage-backup/` in the working tree is clean and matches that commit, uploads the commit's `storage-backup/` tree, writes the env parameter, then runs `potluck-release` on the host
 over SSM. The host builds the image, checks that it loads `backup.mjs` and that the env carries every setting the job
 requires, and only then switches to it and arms the timer. A failed check leaves the previous release in place.
-`STORAGE_BACKUP_DEPLOY_UNMERGED=<reason>` is the break-glass for a commit not yet on `main`.
+With `STACK=rehearsal`, `STORAGE_BACKUP_DEPLOY_UNMERGED=<reason>` deploys a commit not yet on `main` into the scratch
+account; production refuses it, so people's files only ever meet reviewed code.
 
 `./deploy.sh --rollback` goes back to the previous release.
 
