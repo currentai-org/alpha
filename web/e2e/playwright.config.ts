@@ -129,6 +129,10 @@ const EXCLUDED_TAGS = [
 	// @real-agent specs need agent-service itself, where every other spec gets the in-process
 	// stand-in (helpers/test.ts's agentServiceFake), so a PR's run leaves them out the same way.
 	process.env.SCENARIO_SKIP_LIVE_MODEL === '1' ? 'real-agent' : null,
+	// @no-tools-model specs pin a served model that cannot call tools (helpers/servedModel.ts's
+	// modelWithoutTools). mock-model-e2e.sh serves one model, and it can, so a run there leaves them out;
+	// a run against a deployment that serves a toolless model runs them.
+	process.env.SCENARIO_MOCK_MODEL === '1' ? 'no-tools-model' : null,
 	// A model on config/picker.ts's WITHDRAWN list is served nowhere, so a spec that pins it
 	// (`@needs-apertus`) has nothing to talk to. Deleting the entry brings the model and its specs back.
 	...WITHDRAWN.map((w) => w.specTag)
