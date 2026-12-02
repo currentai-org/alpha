@@ -5,7 +5,16 @@
 # BASE, `profiles` (compose arguments) set by the caller.
 
 dc() { docker compose "${profiles[@]}" "$@"; }
-sql() { dc exec -T db psql -v ON_ERROR_STOP=1 -U alpha -d alpha -Atc "$1"; }
+# WALK_PSQL_CONTAINER names a container running the stack's database outside compose (a moved install,
+# selfhost.yml's move-db-selfhost job), reached as WALK_PSQL_USER on WALK_PSQL_DB.
+sql() {
+	if [ -n "${WALK_PSQL_CONTAINER:-}" ]; then
+		docker exec -i "$WALK_PSQL_CONTAINER" psql -v ON_ERROR_STOP=1 -U "${WALK_PSQL_USER:-alpha}" \
+			-d "${WALK_PSQL_DB:-alpha}" -Atc "$1"
+	else
+		dc exec -T db psql -v ON_ERROR_STOP=1 -U alpha -d alpha -Atc "$1"
+	fi
+}
 
 healthy() {
 	local code=""

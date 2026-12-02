@@ -13,6 +13,8 @@
 # conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
 # `backup-selfhost` and `backup-deploy`: two conversations, an uploaded document and the IP pepper
 # survive the README's backup, `down -v` and restore.
+# `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
+# Postgres, and the stack then runs on that one.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
 # chat page loads nothing from another host.
 name: Self-host smoke
@@ -42,6 +44,12 @@ on:
         default: none
         type: choice
         options: [none, skip-volume, skip-dump]
+      move_injure:
+        description: "Move job: delete a conversation from the moved database, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, drop-conversation]
       offline_injure:
         description: "Offline job: block-model stops the local model too, which must fail"
         required: false
@@ -1686,6 +1694,92 @@ jobs:
 
       - name: Conversations, document and pepper read back
         working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local logs --no-color --tail 150 web || true
+
+  # selfhost/README.md, "Move your install": a stack with a guest's and an account's conversation and an
+  # uploaded document moves its database to a separate Postgres with selfhost/move-db.sh. The script
+  # backs up first and compares every table's row count; then the bundled db must be stopped, web must
+  # read the new DATABASE_URL, and all of it must read back (.github/selfhost-backup-walk.sh). The
+  # dispatch input move_injure deletes a conversation from the moved database, which must fail.
+  move-db-selfhost:
+    name: a self-host stack keeps every row when its database moves to another Postgres
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MOVE_INJURE: ${{ inputs.move_injure || 'none' }}
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/move-walk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations and an uploaded document
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      # The Postgres a self-hoster already runs, here a container on the stack's network with its own
+      # user and database, so nothing about the bundled `alpha` user carries over by accident.
+      - name: Another Postgres
+        working-directory: selfhost
+        run: |
+          network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q db)")
+          docker run -d --name extpg --network "$network" -e POSTGRES_USER=ext -e POSTGRES_PASSWORD=ext-pass \
+            -e POSTGRES_DB=extdb "$POSTGRES_IMAGE"
+          for _ in $(seq 1 30); do docker exec extpg pg_isready -U ext -d extdb && break; sleep 2; done
+
+      - name: Move the database with the README's command
+        working-directory: selfhost
+        run: ./move-db.sh 'postgres://ext:ext-pass@extpg:5432/extdb'
+
+      - name: The stack runs on the other Postgres
+        working-directory: selfhost
+        run: |
+          set -euo pipefail
+          [ -z "$(docker compose ps -q db)" ] || { echo "MOVE FAIL: the bundled db still runs"; exit 1; }
+          web_url=$(docker compose exec -T web printenv DATABASE_URL)
+          case "$web_url" in *@extpg:5432/extdb) echo "ok   web reads DATABASE_URL on extpg" ;; *) echo "MOVE FAIL: web's DATABASE_URL does not name extpg"; exit 1 ;; esac
+          ls backups/*/db.sql.gz >/dev/null && echo "ok   move-db.sh took a backup first"
+          if [ "$MOVE_INJURE" = drop-conversation ]; then
+            echo "::warning title=injured move::a conversation is deleted from the moved database; this job must fail"
+            docker exec extpg psql -U ext -d extdb -c "delete from conversations where id = (select min(id) from conversations)"
+          fi
+
+      - name: Conversations, document and pepper read back from the moved database
+        working-directory: selfhost
+        env:
+          WALK_PSQL_CONTAINER: extpg
+          WALK_PSQL_USER: ext
+          WALK_PSQL_DB: extdb
         run: ../.github/selfhost-backup-walk.sh check
 
       - name: Web's log on failure

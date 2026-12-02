@@ -847,6 +847,33 @@ at the same time as `backup.sh`, with nobody using the app between the two, and 
 same moment. The database lists every stored file and who owns it, so a database from another moment
 can point at files the restored volume lacks, or leave files that nothing points to.
 
+## Move your install
+
+A running install can move one piece to a place you run yourself and keep its data. Each move is a
+script that takes a backup first (`backup.sh`), and each has a CI job that runs it on a stack holding a
+guest's conversation, an account's conversation and an uploaded document, which must all read back after.
+
+### Bundled Postgres to your own
+
+Make an empty database and a user that can create tables in it, then, with the stack running:
+
+```sh
+./move-db.sh 'postgres://<user>:<password>@<host>:5432/<database>'
+```
+
+It backs up, stops web and the worker, copies the database into yours in one transaction, and compares
+every table's row count on both sides. Only when they match does it write `DATABASE_URL` and
+`BUNDLED_DB=0` into `.env` (keeping the old file as `.env.before-move-<time>`), stop the bundled `db` and
+start web and the worker on yours. A failure at any step leaves the stack running on the bundled
+database. The host name is resolved from inside the stack's network, so a name your machine or the
+compose network knows works.
+
+The bundled `db` volume stays. To undo, put `.env.before-move-<time>` back as `.env` and run your usual
+`up -d`; once you are sure, `docker volume rm <project>_db` frees the space. From then on back up the
+database on its own server (see "Use a service you already run").
+
+CI: the `move-db-selfhost` job in `.github/workflows/selfhost.yml`.
+
 ## Every service a request passes through
 
 With the files here unchanged and the local profile running, these are all the network services
