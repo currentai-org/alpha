@@ -1,0 +1,9 @@
+{"type": "status", "status": "started"}
+{"type": "stream", "token": "<think>The user asks about the latest Linux kernel release.</think>"}
+{"type": "searchProgress", "n": 1}
+{"type": "searchProgress", "n": 1, "sources": 1}
+{"type": "webSearch", "query": "latest linux kernel release", "sources": [{"n": 1, "title": "Linux kernel version history", "link": "https://en.wikipedia.org/wiki/Linux_kernel_version_history"}]}
+{"type": "stream", "token": "Let me try more targeted searches to find current kernel release information.\n\n"}
+{"type": "stream", "token": "<think>The searches mostly failed. "}
+{"type": "stream", "token": "The latest release I have detail on is Linux 6.17, released in September 2025 [1]."}
+{"type": "finalAnswer", "text": "<think>The user asks about the latest Linux kernel release.</think>Let me try more targeted searches to find current kernel release information.\n\n<think>The searches mostly failed. The latest release I have detail on is Linux 6.17, released in September 2025 [1].", "interrupted": false}

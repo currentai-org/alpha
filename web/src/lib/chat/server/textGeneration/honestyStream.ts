@@ -81,6 +81,53 @@ import { detectFabricatedUrls, markedUrlsIn, stripRawSourceUrls } from "$lib/cha
 
 const MAX_CHUNK_CHARS = 400; // same fallback grain as screenStream — see nextChunk's own doc comment
 
+const THINK_OPEN = "<think>";
+const THINK_CLOSE = "</think>";
+
+/** Characters at the end of `text` that could be the start of `tag`. */
+function partialTag(text: string, tag: string): number {
+	for (let n = Math.min(tag.length - 1, text.length); n > 0; n--) {
+		if (tag.startsWith(text.slice(text.length - n))) return n;
+	}
+	return 0;
+}
+
+/**
+ * Splits streamed text into reasoning (a `<think>…</think>` block, its tags included) and answer text,
+ * across tokens that can split a tag. The guards below read the answer only. Run over reasoning, a hedge
+ * sentence there ("I don't have real-time data, so I'll search.</think>") was dropped with the tag it
+ * carried, and everything after it, the answer included, read as reasoning: Large 4 turns that searched
+ * ended with no answer, or with only the narration between tool rounds showing.
+ */
+export function reasoningSplitter() {
+	let inside = false;
+	let pending = "";
+	const take = (text: string, out: { reasoning: boolean; text: string }[]) => {
+		for (;;) {
+			const tag = inside ? THINK_CLOSE : THINK_OPEN;
+			const at = text.indexOf(tag);
+			const upTo = at >= 0 ? at : text.length - partialTag(text, tag);
+			if (upTo > 0) out.push({ reasoning: inside, text: text.slice(0, upTo) });
+			if (at < 0) return text.slice(upTo);
+			out.push({ reasoning: true, text: tag });
+			inside = !inside;
+			text = text.slice(at + tag.length);
+		}
+	};
+	return {
+		push(chunk: string): { reasoning: boolean; text: string }[] {
+			const out: { reasoning: boolean; text: string }[] = [];
+			pending = take(pending + chunk, out);
+			return out;
+		},
+		flush(): { reasoning: boolean; text: string }[] {
+			const rest = pending;
+			pending = "";
+			return rest ? [{ reasoning: inside, text: rest }] : [];
+		},
+	};
+}
+
 export interface HonestyStreamSource {
 	n: number;
 	title: string;
@@ -443,6 +490,34 @@ async function* honestyScreenContent(
 		return text;
 	};
 
+	// Reasoning skips the guards and goes out as it came, after the answer text before it. It is held
+	// with the answer while a source tail is withheld, so the order never changes.
+	const splitter = reasoningSplitter();
+	const take = async function* (segments: { reasoning: boolean; text: string }[]): AsyncGenerator<MessageUpdate> {
+		for (const segment of segments) {
+			if (!segment.reasoning) {
+				buffer += segment.text;
+				let chunk: string | null;
+				while ((chunk = nextChunk(buffer, MAX_CHUNK_CHARS)) !== null) {
+					buffer = buffer.slice(chunk.length);
+					yield* releaseCleaned(await processBatch(chunk));
+				}
+				continue;
+			}
+			if (buffer) {
+				const rest = buffer;
+				buffer = "";
+				yield* releaseCleaned(await processBatch(rest));
+			}
+			if (withholdingSourceTail) {
+				sourceTail += segment.text;
+				continue;
+			}
+			released += segment.text;
+			yield { type: MessageUpdateType.Stream, token: segment.text };
+		}
+	};
+
 	for await (const event of source) {
 		if (event.type === MessageUpdateType.FinalAnswer) {
 			// Hold it — the reconciled FinalAnswer is composed once the tail clears, below.
@@ -468,14 +543,9 @@ async function* honestyScreenContent(
 		}
 		anyStreamTokenSeen = true;
 		rawStreamedLen += event.token.length;
-		buffer += event.token;
-		let chunk: string | null;
-		while ((chunk = nextChunk(buffer, MAX_CHUNK_CHARS)) !== null) {
-			buffer = buffer.slice(chunk.length);
-			const cleaned = await processBatch(chunk);
-			yield* releaseCleaned(cleaned);
-		}
+		yield* take(splitter.push(event.token));
 	}
+	yield* take(splitter.flush());
 
 	// Flush a genuinely incomplete tail (no terminal punctuation) regardless of whether a
 	// FinalAnswer arrived — this is still real, generated content that needs the same correction.

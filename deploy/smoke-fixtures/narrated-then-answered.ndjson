@@ -2,9 +2,9 @@
 {"type":"searchProgress","n":1}
 {"type":"searchProgress","n":1,"sources":0}
 {"type":"stream","token":"<think>no sources yet</think>"}
-{"type":"stream","token":"The first search came back empty, so let me try a more targeted query."}
+{"type":"stream","token":"<think>The first search came back empty, so let me try a more targeted query.</think>"}
 {"type":"searchProgress","n":2}
 {"type":"searchProgress","n":2,"sources":3}
 {"type":"stream","token":"<think>now it has sources</think>"}
 {"type":"stream","token":"Paris is the capital of France."}
-{"type":"finalAnswer","text":"<think>no sources yet</think>The first search came back empty, so let me try a more targeted query.<think>now it has sources</think>Paris is the capital of France.","interrupted":false}
+{"type":"finalAnswer","text":"<think>no sources yet</think><think>The first search came back empty, so let me try a more targeted query.</think><think>now it has sources</think>Paris is the capital of France.","interrupted":false}

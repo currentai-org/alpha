@@ -687,6 +687,48 @@ describe("honestyScreenStream — sources found mid-stream by a tool call", () =
 	});
 });
 
+// A Large 4 turn that searched ended with only reasoning on screen: a hedge-like sentence in its reasoning
+// ("I don't have real-time information, so the search results decide.") was dropped with the `</think>` it
+// carried, and the answer after it read as reasoning.
+describe("honestyScreenStream — reasoning passes the answer guards untouched, so the answer after it stays visible", () => {
+	const visible = (text: string) => text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/<think>[\s\S]*$/, "");
+	const raw =
+		"<think>The user wants the latest release. I don't have real-time information, so the search results decide.</think>" +
+		"The AI Act's obligations phase in from 2025 [1].";
+	const run = (size: number) =>
+		drain(
+			honestyScreenStream(src([...tokensOf(raw, size), fin(raw)]), {
+				grounded: true,
+				sources: SOURCES,
+				allowedUrls: ALLOWED_URLS,
+			})
+		);
+
+	for (const size of [7, 40, raw.length]) {
+		it(`keeps every reasoning tag and the answer, delivered ${size} characters at a time`, async () => {
+			const out = await run(size);
+			const text = finalAnswer(out)?.text ?? "";
+			expect(text).toBe(raw);
+			expect(visible(text)).toBe("The AI Act's obligations phase in from 2025 [1].");
+			expect(streamedText(out)).toBe(raw);
+		});
+	}
+
+	it("still strips a hedge sentence from the answer after the reasoning", async () => {
+		const hedged = "<think>Plan.</think>I don't have real-time information. The obligations phase in from 2025 [1].";
+		const out = await drain(
+			honestyScreenStream(src([...tokensOf(hedged, 12), fin(hedged)]), {
+				grounded: true,
+				sources: SOURCES,
+				allowedUrls: ALLOWED_URLS,
+			})
+		);
+		const text = finalAnswer(out)?.text ?? "";
+		expect(text.startsWith("<think>Plan.</think>")).toBe(true);
+		expect(visible(text)).toBe("The obligations phase in from 2025 [1].");
+	});
+});
+
 describe("honestyScreenStream — abort / no-FinalAnswer handling", () => {
 	it("when the source ends WITHOUT a FinalAnswer, yields no FinalAnswer itself (defers to emitInterruptedFinalAnswer)", async () => {
 		const raw = "Partial answer before the user hit stop";

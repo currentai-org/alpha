@@ -221,26 +221,10 @@ describe("a calculate call: code evaluates it and the model continues from code'
 		expect(final).toBe("Six.");
 	});
 
-	it("keeps text the model streamed before its tool call in the final answer", async () => {
-		const withPreamble = sse([
-			{ delta: { role: "assistant", content: "Let me work that out. " } },
-			{
-				delta: {
-					tool_calls: [
-						{ id: "t1", index: 0, type: "function", function: { name: "calculate", arguments: '{"expression":"2+2"}' } },
-					],
-				},
-				finish: "tool_calls",
-			},
-		]);
-		stubResponses([withPreamble, answerBody("It is 4.")]);
-		const { final, streamed } = await runTurn({ calculateTool: true });
-		expect(streamed).toBe("Let me work that out. It is 4.");
-		expect(final).toBe("Let me work that out. It is 4.");
-	});
-
 	// Text, then a tool call, then more text must not run together: "…para essa mudança." then
-	// "Confirmação: …" read as "mudança.Confirmação".
+	// "Confirmação: …" read as "mudança.Confirmação". Text this long is past the narration hold, so it
+	// streams as the answer (narration before a call is covered below).
+	const LONG = "Conto os dias um a um, do anúncio até à data marcada. ".repeat(8);
 	const sayThenCall = (text: string) =>
 		sse([
 			{ delta: { role: "assistant", content: text } },
@@ -255,17 +239,17 @@ describe("a calculate call: code evaluates it and the model continues from code'
 		]);
 
 	it("puts a paragraph break between a round that ends on a full stop and the next round's first word", async () => {
-		stubResponses([sayThenCall("Faltam 9 dias para essa mudança."), answerBody("Confirmação: faltam 9 dias.")]);
+		stubResponses([sayThenCall(`${LONG}Faltam 9 dias para essa mudança.`), answerBody("Confirmação: faltam 9 dias.")]);
 		const { final, streamed } = await runTurn({ calculateTool: true });
-		expect(streamed).toBe("Faltam 9 dias para essa mudança.\n\nConfirmação: faltam 9 dias.");
-		expect(final).toBe("Faltam 9 dias para essa mudança.\n\nConfirmação: faltam 9 dias.");
+		expect(streamed).toBe(`${LONG}Faltam 9 dias para essa mudança.\n\nConfirmação: faltam 9 dias.`);
+		expect(final).toBe(`${LONG}Faltam 9 dias para essa mudança.\n\nConfirmação: faltam 9 dias.`);
 	});
 
 	it("adds no break where the next round already starts with whitespace", async () => {
-		stubResponses([sayThenCall("Let me check."), answerBody(" It is 4.")]);
+		stubResponses([sayThenCall(`${LONG}Let me check.`), answerBody(" It is 4.")]);
 		const { final, streamed } = await runTurn({ calculateTool: true });
-		expect(streamed).toBe("Let me check. It is 4.");
-		expect(final).toBe("Let me check. It is 4.");
+		expect(streamed).toBe(`${LONG}Let me check. It is 4.`);
+		expect(final).toBe(`${LONG}Let me check. It is 4.`);
 	});
 
 	// A model that reasons, calls calculate, then answers: the round that ended in the call
@@ -289,6 +273,42 @@ describe("a calculate call: code evaluates it and the model continues from code'
 		expect(final?.replace(/<think>[\s\S]*?<\/think>/g, "")).toBe("42");
 		// The reasoning is the model's, not something it said: it does not go back as the assistant's text.
 		expect(messagesOf(sent[1]).at(-2)?.content).toBe("");
+	});
+});
+
+// Large 4 writes a line between tool rounds ("The first round of searches mostly came back empty, so let
+// me try again with different queries.") and the reader got it as the opening of the answer. Frontier chat
+// apps show such a line as a status, not as the answer.
+describe("narration a tool round writes before its call reaches the reader as reasoning, never as the answer", () => {
+	const visible = (text: string | null | undefined) => (text ?? "").replace(/<think>[\s\S]*?<\/think>/g, "");
+	const narrateThenCall = (narration: string, reasoning?: string) =>
+		sse([
+			...(reasoning ? [{ delta: { role: "assistant", reasoning_content: reasoning } }] : []),
+			{ delta: { role: "assistant", content: narration } },
+			{
+				delta: {
+					tool_calls: [
+						{ id: "t1", index: 0, type: "function", function: { name: "calculate", arguments: '{"expression":"2+2"}' } },
+					],
+				},
+				finish: "tool_calls",
+			},
+		]);
+
+	it("the answer the reader sees is the last round's text alone, and the narration is in the reasoning panel", async () => {
+		const narration = "The first round of searches mostly came back empty, so let me try again with different queries.";
+		stubResponses([narrateThenCall(narration, "Searches were thin."), answerBody("Linux 6.23 is the latest release [1].")]);
+		const { final, streamed } = await runTurn({ calculateTool: true });
+		expect(visible(final)).toBe("Linux 6.23 is the latest release [1].");
+		expect(final).toContain(`<think>${narration}</think>`);
+		expect(streamed).toBe(final);
+	});
+
+	it("holds nothing back from a round that answers without calling a tool", async () => {
+		stubResponses([answerBody("It is 4.")]);
+		const { final, streamed } = await runTurn({ calculateTool: true });
+		expect(final).toBe("It is 4.");
+		expect(streamed).toBe("It is 4.");
 	});
 });
 

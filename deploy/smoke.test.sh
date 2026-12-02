@@ -2,8 +2,9 @@
 # shellcheck disable=SC2016 # the stand-in's body expands later, where it runs
 # Checks deploy/smoke.sh's verdict on one turn's stream without a server: a stand-in curl serves the
 # newline-delimited frames in smoke-fixtures/ as the turn. A turn that called tools and wrote no text
-# after the last call (only narration between calls) must fail, whatever its sources; a turn that wrote
-# its answer after the last call, or called no tool, must pass. Run by ci.yml's workflow-lint job.
+# after the last call (only narration between calls), left narration in the answer, or left a reasoning
+# block open over its answer must fail, whatever its sources; a turn that wrote its answer after the
+# last call, or called no tool, must pass. Run by ci.yml's workflow-lint job.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 dir=$(mktemp -d)
@@ -32,6 +33,9 @@ check() { # name fixture expected-exit expected-text
 	fi
 }
 check "tool narration with no text after the last call fails" narration-only 1 "SMOKE FAIL: answer is only tool narration"
-check "an answer after the last tool call passes" narrated-then-answered 0 "SMOKE PASS"
+check "an answer after the last tool call, with the narration in reasoning, passes" narrated-then-answered 0 "SMOKE PASS"
+check "narration between tool rounds left in the answer fails" narration-kept-in-answer 1 "SMOKE FAIL: tool narration is in the answer the reader sees"
+check "a reply that is all reasoning fails" reasoning-only 1 "SMOKE FAIL: empty answer: the reply was"
+check "an answer inside a reasoning block left open fails" reasoning-left-open 1 "SMOKE FAIL: the reply ends inside an unclosed reasoning block"
 check "a turn that called no tool passes" no-tools 0 "SMOKE PASS"
 exit "$failed"
