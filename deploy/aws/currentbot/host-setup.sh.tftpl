@@ -120,7 +120,7 @@ systemctl enable --now currentbot-heal.timer
 
 # currentbot-release <tag>: loads images/<tag>.tar.gz from the bucket, (re)starts the container on it and waits for
 # its first health verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give);
-# 1 anything else, with the container's last log lines.
+# 1 anything else, with the container's last log lines. Older images are removed only after a 0 or a 4.
 cat > /usr/local/sbin/currentbot-release <<'REL'
 #!/bin/bash
 set -euo pipefail
@@ -130,25 +130,39 @@ if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1; then
 fi
 docker image inspect "currentbot:$tag" >/dev/null
 echo "$tag" > /var/lib/currentbot/current
+before=$(docker inspect -f '{{.Id}}' currentbot 2>/dev/null || true)
 systemctl restart currentbot.service
 # Wait for a settled verdict: while the gateway starts, the check says "no running gateway process" and then
-# "degraded" for a minute or two; healthy, or Slack refusing the tokens, is where it settles.
-last() { docker inspect -f '{{json .State.Health.Log}}' currentbot 2>/dev/null |
-  python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(l[-1]["Output"].strip().splitlines()[0] if l else "no health check has run")'; }
-why="no health check has run"
+# "degraded" for a minute or two; healthy, or Slack refusing the tokens, is where it settles. Only the container
+# this release made counts: restart returns once currentbot-run has started, and for a few seconds after that the
+# name can still be the old container, or no container at all.
+last() { { docker inspect -f '{{.Id}} {{.Config.Image}} {{json .State.Health.Log}}' currentbot 2>/dev/null || true; } |
+  python3 -c '
+import json, sys
+fields = sys.stdin.read().strip().split(" ", 2)
+if len(fields) < 3 or fields[0] == sys.argv[1] or fields[1] != sys.argv[2]:
+    print("the new container is not up yet")
+else:
+    l = json.loads(fields[2]) or []
+    print(l[-1]["Output"].strip().splitlines()[0] if l else "no health check has run")' "$before" "currentbot:$tag"; }
+why="the new container is not up yet"
 for _ in $(seq 1 60); do
   sleep 5
   why=$(last)
   case "$why" in healthy* | "unhealthy: Slack is not connected") break ;; esac
 done
-for old in $(docker images currentbot --format '{{.Tag}}'); do [ "$old" = "$tag" ] || docker rmi -f "currentbot:$old" >/dev/null || true; done
 echo "currentbot $tag: health check: $why"
 case "$why" in
-healthy*) exit 0 ;;
-"unhealthy: Slack is not connected") exit 4 ;;
+healthy*) code=0 ;;
+"unhealthy: Slack is not connected") code=4 ;;
+*)
+  # A failed release keeps the older images, so going back to one needs no download.
+  docker logs --tail 40 currentbot >&2 || true
+  exit 1
+  ;;
 esac
-docker logs --tail 40 currentbot >&2 || true
-exit 1
+for t in $(docker images currentbot --format '{{.Tag}}'); do [ "$t" = "$tag" ] || docker rmi -f "currentbot:$t" >/dev/null || true; done
+exit "$code"
 REL
 chmod 0700 /usr/local/sbin/currentbot-release
 
