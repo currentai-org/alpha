@@ -181,6 +181,11 @@ export interface ScreenStreamOptions {
 	 *  window has left. Its result replaces the batch's verdict, so it can release a batch the
 	 *  narrow screen flagged. */
 	recheck?: OutputRecheck;
+	/** Called once when the screen stops reading an answer that has not finished (a block, the phase
+	 *  deadline, an abort), so the answer's generation can be stopped outright. A plain return() on
+	 *  the source waits behind a read already in flight, and meanwhile the model's tool loop would
+	 *  run its next call. */
+	onLeaveEarly?: () => void;
 }
 
 /**
@@ -504,6 +509,7 @@ export async function* screenOutputStream(
 	// means nothing here needs to swallow a throw from it — so both are safe to abandon past
 	// CLEANUP_DEADLINE_MS rather than hold the user's response hostage to upstream cleanup.
 	const cleanupSource = async () => {
+		if (!sourceDone) opts.onLeaveEarly?.();
 		const cleanup = (async () => {
 			await it.return?.();
 			await producer;

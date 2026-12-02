@@ -617,9 +617,11 @@ describe("the round cap: after the last tool round the model must answer without
 			toolCallBody("3 + 3", "r3"),
 			textThenToolCallBody("Let me check once more.", "4 + 4"),
 		]);
-		const { final } = await runTurn({ calculateTool: true });
+		const { final, calculations } = await runTurn({ calculateTool: true });
 		expect(sent).toHaveLength(MAX_CALCULATE_ROUNDS + 1);
 		expect(final).toBe("Let me check once more.");
+		// The blocked call records nothing, and the last round's calculation is not recorded twice.
+		expect(calculations.map((c) => c.expression)).toEqual(["1 + 1", "2 + 2", "3 + 3"]);
 		expect(warn).toHaveBeenCalledWith(
 			expect.objectContaining({ leg: "calculate-tool" }),
 			expect.stringContaining("after the round cap")

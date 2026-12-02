@@ -1,0 +1,189 @@
+import { describe, expect, it, vi } from "vitest";
+import type { NativeToolKit, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
+import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
+
+vi.mock("$lib/chat/server/logger", () => ({
+	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn(), trace: vi.fn(), fatal: vi.fn() },
+}));
+vi.mock("$lib/chat/server/flags", () => ({
+	flagEnabledOr: (_key: string, fallback: () => boolean) => fallback(),
+	ensureFlagsPolled: async () => {},
+	flagsDebugState: () => ({ polledOk: true, lastRefreshAt: 0, size: 1 }),
+}));
+
+const { runTurnLoop } = await import("./runTurnLoop");
+const { ToolRoundHandoff } = await import("$lib/chat/server/endpoints/openai/calculateTool");
+const { screenOutputStream } = await import("$lib/chat/server/textGeneration/screenStream");
+
+type Chunk = TextGenerationStreamOutputSimplified;
+const text = (t: string): Chunk => ({ token: { id: 0, text: t, logprob: 0, special: false }, generated_text: null, details: null });
+const call = (id: string): Chunk => ({
+	token: { id: 1, text: "", logprob: 0, special: true },
+	generated_text: null,
+	details: null,
+	toolCalls: [{ id, name: "set_note", arguments: '{"text":"tides"}' }],
+});
+
+function gate() {
+	let open!: () => void;
+	const opened = new Promise<void>((r) => (open = r));
+	return { open, opened };
+}
+
+/** Lets every pending promise chain run: Pi, the kit and the stream reader all hop through several. */
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+/** A kit whose one tool writes something, so a call that starts is a write the person never saw. */
+function writeKit(ran: string[], extra: Partial<NativeToolKit> = {}): NativeToolKit {
+	return {
+		label: "test",
+		definitions: [
+			{
+				type: "function",
+				function: { name: "set_note", description: "Sets a note.", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+			},
+		],
+		async run(c: StreamedToolCall) {
+			ran.push(c.id);
+			return { content: "saved", mcpCall: { server: "notes", tool: "set_note", outcome: "ok", ms: 1 } };
+		},
+		...extra,
+	};
+}
+
+/** Round 1 writes `opening`, then waits on `hold` before it calls the tool; every later round answers. */
+function scripted(opening: string, hold: Promise<void>) {
+	const sent: unknown[] = [];
+	const attempt = async (_m: unknown, choice: unknown) => {
+		sent.push(choice);
+		if (sent.length > 1) return (async function* () { yield text("Done."); })();
+		return (async function* () {
+			yield text(opening);
+			await hold;
+			yield call("c1");
+		})();
+	};
+	return { sent, attempt };
+}
+
+describe("a tool loop whose reader stops starts no tool call and sends no request afterwards", () => {
+	it("the reader returns the stream mid-round, before the round's call arrives", async () => {
+		const ran: string[] = [];
+		const hold = gate();
+		const { sent, attempt } = scripted("Let me look that up. ", hold.opened);
+		const out = await runTurnLoop({ messages: [{ role: "user", content: "q" }], attempt: attempt as never, kit: writeKit(ran) });
+
+		expect((await out.next()).value).toMatchObject({ token: { text: "Let me look that up. " } });
+		await out.return();
+		hold.open();
+		await settle();
+
+		expect(ran, "a tool call ran after the reader stopped").toEqual([]);
+		expect(sent).toHaveLength(1);
+	});
+
+	it("the reader returns while a read is in flight and the call's confirmation is still open, and the person then says yes", async () => {
+		const ran: string[] = [];
+		const answered = gate();
+		const confirmShown = gate();
+		const kit = writeKit(ran, {
+			async *beforeRun() {
+				yield { agentConfirm: { id: "c1" } } as never;
+				confirmShown.open();
+				await answered.opened;
+				yield { agentConfirmResult: { id: "c1", approved: true } } as never;
+			},
+		});
+		const { sent, attempt } = scripted("I'll save that. ", Promise.resolve());
+		const out = await runTurnLoop({ messages: [{ role: "user", content: "q" }], attempt: attempt as never, kit });
+
+		for (;;) {
+			const { value } = await out.next();
+			if (value && "agentConfirm" in value) break;
+		}
+		await confirmShown.opened;
+		// A read in flight: return() on a plain generator would wait behind it until Pi's next event.
+		const reading = out.next();
+		await out.return();
+		answered.open();
+		await settle();
+		await reading;
+
+		expect(ran, "the confirmed call ran after the reader stopped").toEqual([]);
+		expect(sent).toHaveLength(1);
+	});
+
+	it("output screening blocks the round's text and leaves while it is still reading ahead", async () => {
+		const ran: string[] = [];
+		const hold = gate();
+		const { sent, attempt } = scripted("Here is how to do the forbidden thing. ", hold.opened);
+		const answerStop = new AbortController();
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: attempt as never,
+			kit: writeKit(ran),
+			retry: { signal: answerStop.signal },
+		});
+		// textGeneration's shape: the loop's tokens as stream updates, read by a generator of its own.
+		async function* asUpdates(): AsyncGenerator<MessageUpdate> {
+			for await (const o of out) if (!o.token.special && o.token.text) yield { type: MessageUpdateType.Stream, token: o.token.text };
+		}
+		const screened = screenOutputStream(asUpdates(), {
+			screen: async () => ({ blocked: true, kind: "content_policy" as const }),
+			onLeaveEarly: () => answerStop.abort(),
+		});
+		for await (const _ of screened) void _;
+		hold.open();
+		await settle();
+
+		expect(ran, "a tool call ran after the screen withheld the answer").toEqual([]);
+		expect(sent).toHaveLength(1);
+	});
+});
+
+async function* rounds(...chunks: Chunk[]): AsyncGenerator<Chunk, void, void> {
+	for (const c of chunks) yield c;
+}
+
+describe("the tool loop's last answer keeps what the endpoint said about it", () => {
+	it("an answer cut at the length limit after a tool round reaches the turn marked truncated", async () => {
+		let n = 0;
+		const cut: Chunk = { token: { id: -1, text: "", logprob: 0, special: true }, generated_text: "The total is", details: null };
+		Object.assign(cut, { truncated: true });
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async () => (n++ === 0 ? rounds(call("c1")) : rounds(text("The total is"), cut))) as never,
+			kit: writeKit([]),
+		});
+		const outputs: Chunk[] = [];
+		for await (const o of out) outputs.push(o);
+		const last = outputs.find((o) => o.generated_text);
+		expect(last?.generated_text).toBe("The total is");
+		expect((last as { truncated?: boolean } | undefined)?.truncated, "the length notice has nothing to go on").toBe(true);
+	});
+});
+
+describe("a rate-limited lane hands its transcript on at the round it reached", () => {
+	it("a lane that resumed at round 2 and is rate-limited on its next request hands off at round 3", async () => {
+		let n = 0;
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async () => {
+				if (n++ === 0) return rounds(call("c1"));
+				throw Object.assign(new Error("rate limited"), { status: 429 });
+			}) as never,
+			kit: writeKit([]),
+			maxRounds: 5,
+			resumeRound: 2,
+			retry: { hedgeAfterMs: null, policy: { maxAttempts: 1, baseMs: 0, maxMs: 0, reserveMs: 0 } },
+		});
+		let failure: unknown;
+		try {
+			for await (const _ of out) void _;
+		} catch (e) {
+			failure = e;
+		}
+		expect(failure).toBeInstanceOf(ToolRoundHandoff);
+		expect((failure as InstanceType<typeof ToolRoundHandoff>).round).toBe(3);
+	});
+});
