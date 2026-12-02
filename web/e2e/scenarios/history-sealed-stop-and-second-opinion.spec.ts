@@ -86,7 +86,10 @@ test(
 			'SCENARIO_DATABASE_URL is unset, so the stored row cannot be read'
 		).toBeTruthy();
 		test.setTimeout(300_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		await page.goto(chatEntry(), { waitUntil: 'load' });
 		await composerHydrated(page);
@@ -299,7 +302,10 @@ test(
 		).toBeTruthy();
 		// Two turns' setup and one panel fan-out (30-50s, up to 120s).
 		test.setTimeout(360_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		// A real model, as in second-opinion-from-answer.spec.ts: a canned reply is not an answer, so it
 		// offers no Second opinion action.
 		await page.goto(pinnedChatEntry(LARGE4_MODEL), { waitUntil: 'load' });

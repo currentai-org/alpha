@@ -102,7 +102,10 @@ test(
 			'SCENARIO_DATABASE_URL is unset, so the stored row cannot be read'
 		).toBeTruthy();
 		test.setTimeout(240_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		const id = await signedInWithSealedChat(page, `canary-${Date.now().toString(36)}-search`);
 
 		// The rename is sealed like the turn was; archiving takes the chat out of the sidebar's rows.
@@ -146,6 +149,7 @@ test(
 		test.setTimeout(300_000);
 		await setFlagOverrides(context, baseURL!, {
 			'history-key-enrollment': true,
+			'history-seal-writes': true,
 			// The router sends some prompts to the agent; this test is about the files.
 			'agent-mode': false
 		});
@@ -210,6 +214,7 @@ test(
 		test.setTimeout(300_000);
 		await setFlagOverrides(context, baseURL!, {
 			'history-key-enrollment': true,
+			'history-seal-writes': true,
 			'share-links': true,
 			'agent-mode': false
 		});
