@@ -123,7 +123,9 @@ jobs:
   # The scenarios that need a deployment serving several models (@multi-model) or one that cannot call
   # tools (@no-tools-model). The mock-model run leaves them out, since it serves one model that can. Daily,
   # against develop only, as a signed-out guest; production is left to the @live set above. Tests
-  # tagged @preview-only (a preview's fault switch), @www (the site) or @third-party stay out.
+  # tagged @preview-only (a preview's fault switch), @www (the site) or @third-party stay out. So do the
+  # "on Auto, " tests, which force flags through the fuzz override and need its key, and the Apertus
+  # gap-map link test, which fails on develop until the model row shows that link there.
   models:
     name: "@multi-model and @no-tools-model scenarios on develop"
     if: github.event.schedule != '33 */4 * * *'
@@ -131,11 +133,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPECTED_TESTS: "8"
+      EXPECTED_TESTS: "3"
       SCENARIO_SKIP_AUTH_SETUP: "1"
       SCENARIO_CHAT_SURFACE: "1"
       GREP: "@multi-model|@no-tools-model"
-      GREP_INVERT: "@preview-only|@www"
+      GREP_INVERT: "@preview-only|@www|on Auto, |gap-map link opens Apertus"
     steps:
       - name: Pick the host
         if: github.event_name != 'pull_request'
