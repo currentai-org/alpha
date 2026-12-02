@@ -107,7 +107,7 @@ then again in the production account with `STACK=production` (row 8).
 | 4 | admin | Step 2: E2B host, template, image | association **Success**, contract suite green, image id recorded | instance id, image id |
 | 5 | admin, wait: DNS admin | Step 3: agent pair | certificate issued, apply complete | validation records, load balancer name |
 | 6 | engineer | Develop cutover | `/healthz` on both names, URL changed | — |
-| 7 | engineer | A day's watch | agent tasks complete | — |
+| 7 | engineer | A day's watch | agent tasks complete; step 2's image `available` (`aws ec2 describe-images --image-ids <image-id> --query 'Images[0].State'`) | — |
 | 8 | admin, engineer | Step 4: rows 2 to 7 in the production account | as rows 2 to 7 | as rows 2 to 5 |
 | 9 | admin | Step 5: backups | one run verified | — |
 | 10 | admin, wait: key owner | Step 6: custodial keys and overlap grants | dry-run checks pass | role and key ARNs |
@@ -261,8 +261,9 @@ After the apply, in order:
    ```
 
 4. **Bake an image** of the host, before it serves anyone (E2B README, "Baking a host image"). It reboots the host
-   and prints `<image-id>`. The image's first snapshot copies the host's whole 600 GB volume and takes about an hour
-   to become `available`; nothing else in the step waits on it:
+   and prints `<image-id>`. The image's first snapshot copies every block the host has written (about 55 GB once the
+   template is built) and takes about an hour to become `available`. Nothing before the day's watch (checklist
+   row 7) needs it, so carry on without waiting:
 
    ```sh step2-image
    aws ec2 create-image --no-cli-pager --profile <admin-profile> --region <region> --instance-id <instance-id> \

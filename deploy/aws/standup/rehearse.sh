@@ -667,18 +667,31 @@ step2_host_work() {
 	img=$(out_text | grep -E '^ami-[0-9a-f]+$' | tail -n 1)
 	[ "$RC" = 0 ] && [ -n "$img" ] || { show_tail; record image "$l" FAIL "step2-image exit $RC, no image id"; }
 	ledger created-image "$l" "$img"
-	# The first snapshot of the host's 600 GB volume takes about an hour; each waiter call gives up after 10 minutes.
-	say "waiting up to two hours for $img to be available"
-	for _ in $(seq 1 12); do
-		! aws --region "$REGION" ec2 wait image-available --image-ids "$img" 2>/dev/null || break
-	done
-	if [ "$(aws --region "$REGION" ec2 describe-images --image-ids "$img" --query 'Images[0].State' --output text)" = available ]; then
-		record image "$l" PASS "$img available"
-	else
-		record image "$l" FAIL "$img not available after two hours"
-	fi
+	# Nothing before the day's watch needs the image (the guide, checklist row 7), so the run carries on while its
+	# first snapshot copies the host's written blocks, and images_available checks it at the end.
+	record image "$l" NOTE "$img created; its availability is checked at the end of the run"
 	host_checks "$l"
 	imds_and_ssh "$l" "after the image's reboot"
+}
+
+# images_available: each workload account's step 2 image is available (checklist row 7). The first snapshot copies
+# every block the host has written, about an hour's work; each waiter call gives up after 10 minutes.
+images_available() {
+	local l img
+	for l in nonprod prod; do
+		use_account "$l"
+		for img in $(rows created-image "$l"); do
+			say "waiting up to two hours for $img to be available"
+			for _ in $(seq 1 12); do
+				! aws --region "$REGION" ec2 wait image-available --image-ids "$img" 2>/dev/null || break
+			done
+			if [ "$(aws --region "$REGION" ec2 describe-images --image-ids "$img" --query 'Images[0].State' --output text)" = available ]; then
+				record image "$l" PASS "$img available"
+			else
+				record image "$l" FAIL "$img not available after two hours"
+			fi
+		done
+	done
 }
 
 # host_checks LABEL: check 9's association and firewall, and the memory headroom, on the E2B host over Run Command.
@@ -1752,6 +1765,7 @@ main() {
 	phase step6 step6
 	phase step7 step7
 	phase check6 check6
+	phase images images_available
 	say "every check ran; tearing down"
 }
 
