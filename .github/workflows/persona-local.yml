@@ -137,7 +137,9 @@ jobs:
         run: |
           set +e -o pipefail
           mkdir -p "$LOG_DIR"
-          ./scripts/mock-model-e2e.sh --reporter=list --output=test-results/persona-local-playwright 2>&1 \
+          # No --reporter here: the config's own list keeps journeyArtifacts.ts, which files each
+          # persona's recording under test-results/journeys/<P>/ where the persona critic reads it.
+          ./scripts/mock-model-e2e.sh --output=test-results/persona-local-playwright 2>&1 \
             | tee "$LOG_DIR/personas.log"
           CODE=${PIPESTATUS[0]}
           REFUSED=$(grep -F '[persona refused]' "$LOG_DIR/personas.log" || true)
