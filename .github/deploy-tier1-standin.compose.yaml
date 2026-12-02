@@ -8,7 +8,7 @@
 #   the app's SEARXNG_URL points here: search engines rate-limit runner addresses, and a walk that failed
 #   on that would say nothing about Alpha. It answers SearXNG's JSON API (GET /search?format=json, the
 #   only call web/src/lib/chat/server/search/openSearch.ts makes to it) with one result whose snippet
-#   answers the smoke's question, so the real reranker still has to keep it for the answer to cite it.
+#   answers the question deploy/smoke.sh asks when web search is forced (the latest stable Linux kernel), so the real reranker still has to keep it for the answer to cite it.
 services:
   aimock:
     image: ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d
@@ -45,8 +45,8 @@ configs:
 
       RESULT = {
           "url": "https://example.org/tier1-search-stub",
-          "title": "Paris, capital of France",
-          "content": "Paris is the capital and largest city of France.",
+          "title": "Latest stable Linux kernel version",
+          "content": "The latest stable Linux kernel version is 6.12, released by the kernel maintainers and listed on kernel.org as the current stable release.",
       }
 
 

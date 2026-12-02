@@ -55,6 +55,12 @@ concurrency:
   group: selfhost-${{ github.ref }}
   cancel-in-progress: true
 
+# `shell: bash` runs steps as `bash -eo pipefail`; the default shell has no pipefail, so a smoke piped
+# into `tee` would take tee's exit status and pass when the smoke failed.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   smoke:
     name: self-host stack boots and answers
