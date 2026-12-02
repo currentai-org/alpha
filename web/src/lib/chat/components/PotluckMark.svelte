@@ -2,7 +2,7 @@
 	import { cn } from '@aipotluck/alpha-ds';
 
 	/**
-	 * The AI Potluck mark (the four-diamond cluster from the site logo), used as Alpha's app logo.
+	 * The project mark (the four-diamond cluster from the site logo), used as Alpha's app logo.
 	 * Drawn in the theme's accent — which in the Alpha theme is exactly the brand coral — so it sits
 	 * naturally in every theme. Decorative by default; pass `label` when it stands alone.
 	 */

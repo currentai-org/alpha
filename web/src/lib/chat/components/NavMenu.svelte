@@ -311,17 +311,17 @@ Modified by Current AI from huggingface/chat-ui.
 
 <!-- Sidebar, composed from the design system's Sidebar pattern (inside
      AppShell.Sidebar, which owns the rail/drawer behaviour). /chat is a full-page app with no site
-     header, so the brand here is the way back to AI Potluck. -->
+     header, so the brand here is the way back to the product home. -->
 <Sidebar.Header expandLabel={m.product_expandSidebar()} collapseLabel={m.product_collapseSidebar()} closeLabel={m.product_closeSidebar()}>
 	{#snippet mark()}
 		<PotluckMark class="size-5" label={brandOf(page.data).product} />
 	{/snippet}
-	<!-- Brand: "Alpha", with AI Potluck as the sub-brand. The glyph lines up with the row icons below
+	<!-- Brand: "Alpha", with the product name as the sub-brand. The glyph lines up with the row icons below
 	     (16px from the edge: the rows' 8px list inset + 8px row padding; 12px + 20px icons on phones). -->
 	<div class="flex min-w-0 items-center gap-2.5 pl-2 text-fg-1 max-md:gap-3 max-md:pl-3">
 		<PotluckMark class="size-4 max-md:size-5" />
 		<span class="truncate type-nav">Alpha</span>
-		<!-- The brand itself isn't a link; the AI Potluck sub-brand is, revealing an out-arrow on hover. -->
+		<!-- The brand itself isn't a link; the product sub-brand is, revealing an out-arrow on hover. -->
 		<a
 			href="/"
 			class="group/potluck flex min-w-0 items-center gap-1 type-label text-fg-3 hover:text-fg-1 focus-visible:text-fg-1"

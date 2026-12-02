@@ -93,7 +93,7 @@
 		<!-- Only what is true on this deployment: the sentence names the store CUSTODIAL_STORAGE_BACKEND
 		     picks (a Hugging Face bucket, an S3-compatible store, or the server's own disk), not "inside Alpha". Nothing
 		     here claims per-person isolation or where Hugging Face's own servers are.
-		     It says who Current AI is, since the sentence is the first place a visitor meets it.
+		     It says who the organisation is, since the sentence is the first place a visitor meets it.
 		     Once a bucket of the person's own is linked, "you don't need a Hugging Face
 		     account" is false for that bucket, so the sentence speaks of Alpha storage alone. -->
 		<p class="m-0 type-body text-fg-2" data-testid="storage-where-kept">

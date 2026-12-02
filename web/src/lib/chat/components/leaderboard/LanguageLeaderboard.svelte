@@ -21,6 +21,7 @@
 		modelBoard
 	} from '$lib/chat/routing/leaderboard';
 	import ScoreRow from './ScoreRow.svelte';
+	import { PROJECT } from '$lib/chat/brand';
 
 	/**
 	 * The public language leaderboard: how the models Alpha serves score on Belebele, by
@@ -302,7 +303,7 @@
 									target="_blank"
 									rel="noreferrer">weval</a
 								>
-								were done by <OrgMention org={orgs.cip} />, the others by Current AI. Each score links to the run it comes from.
+								were done by <OrgMention org={orgs.cip} />, the others by {PROJECT.organisation}. Each score links to the run it comes from.
 							</p>
 						{/if}
 					</div>

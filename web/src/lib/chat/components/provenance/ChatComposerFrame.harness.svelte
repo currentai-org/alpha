@@ -4,6 +4,7 @@
 	import { ThemeProvider } from '@aipotluck/alpha-ds';
 	import { catalog } from '$lib/chat/routing/catalog';
 	import ChatComposerFrame from './ChatComposerFrame.svelte';
+	import { BRAND_DEFAULTS } from '$lib/chat/brand';
 
 	let {
 		currentModelId,
@@ -46,7 +47,7 @@
 		>
 			{#snippet children(modelPicker)}
 				<form class="composer-shell flex h-24 items-end justify-end border p-2">
-					<textarea aria-label="Message AI Potluck" class="flex-1"></textarea>
+					<textarea aria-label={`Message ${BRAND_DEFAULTS.product}`} class="flex-1"></textarea>
 					{@render modelPicker()}
 				</form>
 			{/snippet}
