@@ -86,6 +86,7 @@ const THINK_CLOSE = "</think>";
 
 /** Characters at the end of `text` that could be the start of `tag`. */
 function partialTag(text: string, tag: string): number {
+	// Stryker disable next-line MethodExpression,ArithmeticOperator,EqualityOperator: only called when the whole tag is absent, so no suffix as long as the tag matches, and n = 0 returns 0 either way
 	for (let n = Math.min(tag.length - 1, text.length); n > 0; n--) {
 		if (tag.startsWith(text.slice(text.length - n))) return n;
 	}
@@ -504,11 +505,10 @@ async function* honestyScreenContent(
 				}
 				continue;
 			}
-			if (buffer) {
-				const rest = buffer;
-				buffer = "";
-				yield* releaseCleaned(await processBatch(rest));
-			}
+			// Answer text still waiting for its sentence to end goes out first, so the order holds.
+			const rest = buffer;
+			buffer = "";
+			yield* releaseCleaned(await processBatch(rest));
 			if (withholdingSourceTail) {
 				sourceTail += segment.text;
 				continue;
