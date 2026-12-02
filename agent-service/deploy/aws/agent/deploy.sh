@@ -19,55 +19,51 @@ cd "$(dirname "$0")"
 
 STACK="${STACK:-develop}"
 TF="${TF:-tofu}" # the lock file's providers are registry.opentofu.org's
-# Without AGENT_DEPLOY_REF, a stack deploys main's tip. A deploy of a release names its tag in AGENT_DEPLOY_REF.
+# Without AGENT_DEPLOY_REF, a stack deploys the checkout's own commit. A deploy of a release names its tag or sha.
 case "$STACK" in
   develop | production) BRANCH=main ;;
   *) echo "STACK is develop or production" >&2; exit 2 ;;
 esac
 DOPPLER_CONFIG="${DOPPLER_CONFIG:-}"   # the Doppler config holding this stack's keys; required to deploy
-# What to deploy: the stack's branch by default. A repository without that branch layout, or a deploy pinned to a tag
-# or to the commit an earlier stage verified, names it here.
-REF="${AGENT_DEPLOY_REF:-$BRANCH}"
+# What to deploy: a commit, named by AGENT_DEPLOY_REF (a tag or a sha), or the checkout's own commit when unset. It
+# must be on the stack's branch's history (main for both stacks): a release from an unmerged branch serves code nobody
+# reviewed. The branch moving on after that commit is fine; deploying an older commit is a deliberate rollback.
+REF="${AGENT_DEPLOY_REF:-HEAD}"
 
-# Sets SRC to the commit REF names: a branch as the remote holds it now (origin/<branch>, freshly fetched), otherwise
-# the tag or commit this run fetched. A branch moves, so a failed fetch refuses rather than deploy a stale
-# origin/<branch>. A tag or commit never moves, so one already here (a pinned commit a shallow CI checkout holds but
-# cannot fetch by name) is used when the fetch fails.
+# Sets SRC to the commit REF names, fetching it when it isn't here yet (a tag, or a pinned commit a shallow CI
+# checkout lacks).
 resolve_source() {
-  if git fetch -q origin "$REF"; then
-    SRC=$(git rev-parse -q --verify "refs/remotes/origin/$REF^{commit}" ||
-          git rev-parse -q --verify "FETCH_HEAD^{commit}") ||
-      { echo "fetched $REF but could not resolve it to a commit" >&2; return 1; }
-  elif git rev-parse -q --verify "refs/remotes/origin/$REF" > /dev/null || [ "$REF" = "$BRANCH" ]; then
-    echo "could not fetch branch $REF, and its local copy may be stale; refusing to deploy it" >&2
-    return 1
-  else
-    SRC=$(git rev-parse -q --verify "$REF^{commit}") ||
-      { echo "could not fetch $REF, and it is not a tag or commit here" >&2; return 1; }
-  fi
+  SRC=$(git rev-parse -q --verify "$REF^{commit}") && return 0
+  git fetch -q origin "$REF" ||
+    { echo "could not fetch $REF, and it is not a tag or commit here" >&2; return 1; }
+  SRC=$(git rev-parse -q --verify "FETCH_HEAD^{commit}") ||
+    { echo "fetched $REF but could not resolve it to a commit" >&2; return 1; }
 }
 
-# Deploy only what the stack's branch tip (or the named ref) holds, the rule ci-runners/deploy.sh enforces: a release
-# from an unmerged branch serves code nobody reviewed, and one from a stale checkout rolls back whatever merged since.
-# The tarball comes from that commit itself; this check makes sure the Terraform outputs, keys files and render step
-# running here are that commit's too. AGENT_AWS_DEPLOY_UNMERGED=<reason> is the break-glass, and its change still has
-# to reach the deployed branch.
+# The tarball comes from SRC itself; this check makes sure the Terraform outputs, keys files and render step running
+# here are that commit's too, and that SRC is on the stack's branch. AGENT_AWS_DEPLOY_UNMERGED=<reason> is the
+# break-glass for a commit not yet on it, and its change still has to reach the branch.
 check_source() {
   resolve_source || return 1
   local problem=""
+  git fetch -q origin "$BRANCH" ||
+    { echo "could not fetch $BRANCH to check the source" >&2; return 1; }
   if [ -n "$(git status --porcelain -- ../../..)" ]; then
-    problem="agent-service/ has uncommitted or untracked changes"
-  elif git diff --quiet "$SRC" -- ../../..; then
-    echo "source ok: agent-service/ matches $REF ($SRC)"
+    echo "refusing to deploy: agent-service/ has uncommitted or untracked changes" >&2
+    return 1
+  elif ! git diff --quiet "$SRC" -- ../../..; then
+    echo "refusing to deploy: agent-service/ here differs from $REF ($SRC); check out that commit and deploy from it" >&2
+    return 1
+  elif git merge-base --is-ancestor "$SRC" "origin/$BRANCH"; then
+    echo "source ok: agent-service/ is $REF ($SRC), on $BRANCH's history"
     return 0
-  else
-    problem="agent-service/ differs from $REF (behind it, or unmerged)"
   fi
+  problem="$REF ($SRC) is not on $BRANCH's history"
   if [ -n "${AGENT_AWS_DEPLOY_UNMERGED:-}" ]; then
     echo "WARNING: deploying anyway ($problem): $AGENT_AWS_DEPLOY_UNMERGED" >&2
     return 0
   fi
-  echo "refusing to deploy: $problem. Merge your change into $REF and deploy from it." >&2
+  echo "refusing to deploy: $problem. Merge it into $BRANCH, then deploy the merged commit." >&2
   return 1
 }
 # Builds the tarball of rev's agent-service/ tree at dest and checks that it holds the Dockerfile the hosts build

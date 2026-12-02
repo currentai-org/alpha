@@ -28,47 +28,44 @@ esac
 DOPPLER_PROJECT="${DOPPLER_PROJECT:-storage-backup}"
 DOPPLER_CONFIG="${DOPPLER_CONFIG:-$DEFAULT_CONFIG}"
 
-# What to deploy: main's tip by default, or a release tag (v1.2.3, v0.3.0-preview.9) cut from main. Nothing else: a
-# release from an unmerged branch runs code nobody reviewed against people's files, and one from a stale checkout
-# rolls back whatever merged since. STORAGE_BACKUP_DEPLOY_UNMERGED=<reason> is the break-glass for a working tree that
-# differs from the ref; its change still has to reach main.
-REF="${STORAGE_BACKUP_DEPLOY_REF:-main}"
+# What to deploy: a commit, named by STORAGE_BACKUP_DEPLOY_REF (a sha or a release tag like v1.2.3), or the checkout's
+# own commit when unset. It must be on main's history: a release from an unmerged branch runs code nobody reviewed
+# against people's files. Main moving on after that commit is fine; deploying an older commit is a deliberate rollback.
+# STORAGE_BACKUP_DEPLOY_UNMERGED=<reason> is the break-glass for a commit not yet on main; its change still has to
+# reach main.
+REF="${STORAGE_BACKUP_DEPLOY_REF:-HEAD}"
 
-# Sets SRC to the commit REF names. main is fetched fresh, since a stale origin/main would roll back what merged since.
-# A tag must be a release tag, and on main's history.
+# Sets SRC to the commit REF names, fetching a tag that isn't here yet.
 resolve_source() {
-  git fetch -q origin main || { echo "could not fetch main to check the source" >&2; return 1; }
-  if [ "$REF" = main ]; then
-    SRC=$(git rev-parse origin/main)
-    return 0
+  if [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] && ! git rev-parse -q --verify "refs/tags/$REF" > /dev/null; then
+    git fetch -q origin "refs/tags/$REF:refs/tags/$REF" || { echo "could not fetch tag $REF" >&2; return 1; }
   fi
-  [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
-    { echo "STORAGE_BACKUP_DEPLOY_REF is main or a release tag like v1.2.3, not $REF" >&2; return 1; }
-  git fetch -q origin "refs/tags/$REF:refs/tags/$REF" ||
-    { echo "could not fetch tag $REF" >&2; return 1; }
-  SRC=$(git rev-parse "refs/tags/$REF^{commit}")
-  git merge-base --is-ancestor "$SRC" origin/main ||
-    { echo "tag $REF is not on main's history; refusing to deploy it" >&2; return 1; }
+  SRC=$(git rev-parse -q --verify "$REF^{commit}") || { echo "$REF is not a commit or tag here" >&2; return 1; }
 }
 
 # The tarball comes from SRC itself. This check makes sure the Terraform outputs, keys file and render step running
-# here are that commit's too.
+# here are that commit's too, and that SRC is on main.
 check_source() {
   resolve_source || return 1
-  local problem=""
+  local problem="" short
+  short=$(git rev-parse --short "$SRC")
+  git fetch -q origin main || { echo "could not fetch main to check the source" >&2; return 1; }
   if [ -n "$(git status --porcelain -- ../..)" ]; then
-    problem="storage-backup/ has uncommitted or untracked changes"
-  elif git diff --quiet "$SRC" -- ../..; then
-    echo "source ok: storage-backup/ matches $REF ($(git rev-parse --short "$SRC"))"
+    echo "refusing to deploy: storage-backup/ has uncommitted or untracked changes" >&2
+    return 1
+  elif ! git diff --quiet "$SRC" -- ../..; then
+    echo "refusing to deploy: storage-backup/ here differs from $REF ($short); check out $short and deploy from it" >&2
+    return 1
+  elif git merge-base --is-ancestor "$SRC" origin/main; then
+    echo "source ok: storage-backup/ is $REF ($short), on main's history"
     return 0
-  else
-    problem="storage-backup/ differs from $REF"
   fi
+  problem="$REF ($short) is not on main's history"
   if [ -n "${STORAGE_BACKUP_DEPLOY_UNMERGED:-}" ]; then
     echo "WARNING: deploying anyway ($problem): $STORAGE_BACKUP_DEPLOY_UNMERGED" >&2
     return 0
   fi
-  echo "refusing to deploy: $problem. Check out $REF and deploy from it." >&2
+  echo "refusing to deploy: $problem. Merge it, then deploy the merged commit." >&2
   return 1
 }
 check_source || exit 1

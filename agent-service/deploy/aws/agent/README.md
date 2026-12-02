@@ -96,11 +96,12 @@ adds one route and two security-group rules to the E2B side.
     ./deploy.sh
 
 `deploy.sh` refuses unless `agent-service/` is clean and matches the commit it deploys: `AGENT_DEPLOY_REF` (a
-branch, a tag or a commit) when set, otherwise `origin/main` for either stack. It uploads that commit's `agent-service/` tree, writes both env
+tag or a sha) when set, otherwise the checkout's own commit. That commit must be on `main`'s history; `main` moving
+on after it doesn't matter. It uploads that commit's `agent-service/` tree, writes both env
 parameters, then runs `potluck-release` on each host over SSM. The host builds the image, restarts the container
 and waits for its own `/healthz` (the agent's must name the new commit); when that fails it switches back to the
 previous release and the deploy stops. Last, the script checks that the public agent name, through the ALB, serves
-the new commit. `AGENT_AWS_DEPLOY_UNMERGED=<reason>` is the break-glass.
+the new commit. `AGENT_AWS_DEPLOY_UNMERGED=<reason>` is the break-glass for a commit not yet on `main`.
 
 A second stack (production beside a test stack) is the same steps in its own workspace
 (`tofu workspace select -or-create production`), with `-var stack=production`, its own `e2b_name`, a
