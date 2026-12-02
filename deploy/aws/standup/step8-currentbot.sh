@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Step 8 of docs/aws-org-standup.md, in the production account: Currentbot, the Slack intake agent, on one EC2 host
+# (deploy/aws/intake, its README). Nothing connects in, so there is no DNS or certificate pass.
+#
+#   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh apply [tofu args]
+#
+# Prints the instance, its role and the parameters it reads, names and ARNs only. On a re-run, "No changes." and the
+# same lines.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+: "${STATE_BUCKET:?set STATE_BUCKET}"
+PASS=${1:?say apply}
+shift
+[ "$PASS" = apply ] || { echo "say apply" >&2; exit 2; }
+
+init_root "$REPO_ROOT/deploy/aws/intake"
+plan_apply step8 -var region="$REGION" "$@"
+
+echo "instance:  $(tofu output -raw instance_id)"
+echo "host role: $(tofu output -raw host_role_arn)"
+echo "volume:    $(tofu output -raw data_volume_id)"
+echo "reads:     $(tofu output -json parameters | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')"

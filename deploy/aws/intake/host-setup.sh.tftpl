@@ -1,0 +1,156 @@
+#!/bin/bash
+# First boot of Currentbot's host (host.tf). Installs Docker, mounts the data volume, and writes the run, heal and
+# release scripts and their units. It starts nothing: release.sh writes the parameters, uploads an image and runs
+# currentbot-release, which loads it and starts it.
+set -euo pipefail
+
+dnf install -y -q docker
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'JSON'
+{ "log-driver": "json-file", "log-opts": { "max-size": "50m", "max-file": "5" } }
+JSON
+systemctl enable --now docker
+
+# HERMES_HOME's volume, attached after the instance starts, so wait for it. Format it only when it has no filesystem,
+# which is the first boot of a new volume and never a later one, so a replaced host finds the old host's files.
+dev=""
+for _ in $(seq 1 120); do
+  dev=$(lsblk -dnpo NAME,SERIAL | awk '$2 == "${data_vol}" { print $1 }')
+  [ -n "$dev" ] && break
+  sleep 5
+done
+[ -n "$dev" ] || { echo "data volume ${data_vol} never attached" >&2; exit 1; }
+blkid "$dev" >/dev/null || mkfs.ext4 -q -L currentbot-data "$dev"
+install -d -m 0755 /var/lib/currentbot /var/lib/currentbot/data
+grep -q 'LABEL=currentbot-data' /etc/fstab || echo 'LABEL=currentbot-data /var/lib/currentbot/data ext4 defaults,nofail 0 2' >> /etc/fstab
+mount -a
+# The image's user (uid 10001) owns its data and nothing else on the host.
+chown 10001:10001 /var/lib/currentbot/data
+chmod 0700 /var/lib/currentbot/data
+
+# Reads the four secrets and the config from SSM into a root-only file on tmpfs, creates the container from it,
+# deletes the file and runs the container in the foreground for systemd. The container is non-root, has a read-only
+# root filesystem, no capabilities and a 1 GiB cap; only /data (the volume) and a small /tmp are writable. Its health
+# check is the image's own (bin/healthcheck.py): the gateway process, its heartbeat, Hermes's readiness, a connected
+# Slack socket, and a fresh connection to Slack.
+cat > /usr/local/sbin/currentbot-run <<'RUN'
+#!/bin/bash
+set -euo pipefail
+tag=$(cat /var/lib/currentbot/current)
+install -d -m 0700 /run/currentbot
+env=/run/currentbot/env
+umask 077
+: > "$env.tmp"
+aws ssm get-parameter --region ${region} --name '${prefix}/config' --query Parameter.Value --output text |
+  grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
+for k in ${secrets}; do
+  v=$(aws ssm get-parameter --region ${region} --with-decryption --name "${prefix}/$k" --query Parameter.Value --output text)
+  printf '%s=%s\n' "$k" "$v" >> "$env.tmp"
+done
+mv "$env.tmp" "$env"
+docker rm -f currentbot >/dev/null 2>&1 || true
+docker create --name currentbot --env-file "$env" \
+  --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true --memory 1g \
+  -v /var/lib/currentbot/data:/data \
+  --health-cmd 'python3 /opt/intake/bin/healthcheck.py' --health-interval 30s --health-timeout 20s \
+  --health-start-period 120s --health-retries 3 --stop-timeout 30 "currentbot:$tag" >/dev/null
+rm -f "$env"
+exec docker start --attach currentbot
+RUN
+chmod 0700 /usr/local/sbin/currentbot-run
+
+cat > /etc/systemd/system/currentbot.service <<'UNIT'
+[Unit]
+Description=Currentbot container
+After=docker.service network-online.target
+Requires=docker.service
+ConditionPathExists=/var/lib/currentbot/current
+
+[Service]
+ExecStart=/usr/local/sbin/currentbot-run
+ExecStop=/usr/bin/docker stop currentbot
+Restart=always
+RestartSec=5
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+# Docker restarts nothing for being unhealthy, only systemd's Restart=always when the process exits. This timer is
+# the other half: every 30 s, a container Docker marks unhealthy (three failed checks in a row) is restarted.
+cat > /usr/local/sbin/currentbot-heal <<'HEAL'
+#!/bin/bash
+st=$(docker inspect -f '{{.State.Health.Status}}' currentbot 2>/dev/null || echo missing)
+if [ "$st" = unhealthy ]; then
+  why=$(docker inspect -f '{{json .State.Health.Log}}' currentbot | python3 -c 'import json, sys; l = json.load(sys.stdin); print(l[-1]["Output"].strip().splitlines()[0] if l else "")')
+  echo "currentbot unhealthy ($why); restarting"
+  systemctl restart currentbot.service
+fi
+HEAL
+chmod 0700 /usr/local/sbin/currentbot-heal
+
+cat > /etc/systemd/system/currentbot-heal.service <<'UNIT'
+[Unit]
+Description=Restart Currentbot when its health check fails
+ConditionPathExists=/var/lib/currentbot/current
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/currentbot-heal
+UNIT
+
+cat > /etc/systemd/system/currentbot-heal.timer <<'UNIT'
+[Unit]
+Description=Check Currentbot's health every 30 seconds
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable currentbot.service
+systemctl enable --now currentbot-heal.timer
+
+# currentbot-release <tag>: loads images/<tag>.tar.gz from the bucket, (re)starts the container on it and waits for
+# its first health verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give);
+# 1 anything else, with the container's last log lines.
+cat > /usr/local/sbin/currentbot-release <<'REL'
+#!/bin/bash
+set -euo pipefail
+tag=$1
+if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1; then
+  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" - | gunzip | docker load -q >/dev/null
+fi
+docker image inspect "currentbot:$tag" >/dev/null
+echo "$tag" > /var/lib/currentbot/current
+systemctl restart currentbot.service
+# Wait for a settled verdict: while the gateway starts, the check says "no running gateway process" and then
+# "degraded" for a minute or two; healthy, or Slack refusing the tokens, is where it settles.
+last() { docker inspect -f '{{json .State.Health.Log}}' currentbot 2>/dev/null |
+  python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(l[-1]["Output"].strip().splitlines()[0] if l else "no health check has run")'; }
+why="no health check has run"
+for _ in $(seq 1 60); do
+  sleep 5
+  why=$(last)
+  case "$why" in healthy* | "unhealthy: Slack is not connected") break ;; esac
+done
+for old in $(docker images currentbot --format '{{.Tag}}'); do [ "$old" = "$tag" ] || docker rmi -f "currentbot:$old" >/dev/null || true; done
+echo "currentbot $tag: health check: $why"
+case "$why" in
+healthy*) exit 0 ;;
+"unhealthy: Slack is not connected") exit 4 ;;
+esac
+docker logs --tail 40 currentbot >&2 || true
+exit 1
+REL
+chmod 0700 /usr/local/sbin/currentbot-release
+
+# The SSM agent asked for this role's credentials seconds after boot, before they may have been usable, and then
+# backs off for a long time. With them working now, it is restarted so release.sh's first command reaches it.
+for _ in $(seq 1 60); do aws sts get-caller-identity --region ${region} > /dev/null 2>&1 && break; sleep 5; done
+systemctl restart amazon-ssm-agent
