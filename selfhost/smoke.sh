@@ -47,18 +47,19 @@ SMOKE_CHAT_PATH="" SMOKE_TURN_TIMEOUT="${SMOKE_TURN_TIMEOUT:-300}" \
 	SMOKE_SECOND_PROMPT="${SMOKE_SECOND_PROMPT-And of Italy?}" ../deploy/smoke.sh
 
 # The app takes uploads up to 4.5 MB per request (PLATFORM_BODY_BYTES in uploadLimits.ts), well past
-# adapter-node's 512 kB default. A 4 MB body must get past the body-size check (whatever the route then
-# answers, it is not 413), and one over the limit must still be refused with 413.
+# adapter-node's 512 kB default. The size check runs when a route reads the body, so the probe posts JSON
+# to a route that does (POST /conversation, open to guests). A 4 MB body must get past the check (the
+# route may then answer anything but 413), and one over the limit must still be refused with 413.
 body_status() {
-	# From a file, so curl sends a Content-Length: the size check reads that header before any route runs.
+	# From a file, so curl sends a Content-Length.
 	local f; f=$(mktemp)
-	head -c "$1" /dev/zero > "$f"
-	curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/octet-stream' \
-		--data-binary @"$f" "http://127.0.0.1:${PORT:-3000}/healthcheck" || true
+	{ printf '{"pad":"'; head -c "$1" /dev/zero | tr '\0' 'A'; printf '"}'; } > "$f"
+	curl -s -o /dev/null -w '%{http_code}' -X POST -H "origin: http://127.0.0.1:${PORT:-3000}" \
+		-H 'content-type: application/json' --data-binary @"$f" "http://127.0.0.1:${PORT:-3000}/conversation" || true
 	rm -f "$f"
 }
-under=$(body_status 4000000 || true)
-over=$(body_status 4600000 || true)
+under=$(body_status 4000000)
+over=$(body_status 4600000)
 if [ "$under" = 413 ] || [ "$over" != 413 ]; then
 	echo "FAIL body limit: a 4 MB body answered $under (want anything but 413), a 4.6 MB body answered $over (want 413)" >&2
 	exit 1
