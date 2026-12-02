@@ -3,6 +3,7 @@
 // what is produced against them (db/schema.ts, "human evaluation"). Nothing here is read on the chat
 // turn path.
 
+import { inThisInstall } from "$lib/chat/server/serverBrand";
 import languagesFile from "$lib/chat/shared/data/eval/languages.json";
 import rubricFile from "$lib/chat/shared/data/eval/rubric-r1.json";
 import consentFile from "$lib/chat/shared/data/eval/consent-c1.json";
@@ -196,7 +197,9 @@ export function localizedConsent(languageId: string) {
 	return {
 		version: CONSENT.version,
 		title: t?.title ?? CONSENT.title,
-		paragraphs: CONSENT.paragraphs.map((p, i) => withLanguage(t?.paragraphs[i] ?? p, name)),
+		// The reviewed text names the hosted app; a renamed install's raters are told it is that install
+		// which keeps and shows their ratings.
+		paragraphs: CONSENT.paragraphs.map((p, i) => inThisInstall(withLanguage(t?.paragraphs[i] ?? p, name))),
 		agree: t?.agree ?? CONSENT.agree,
 	};
 }
