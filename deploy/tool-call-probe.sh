@@ -89,11 +89,12 @@ jq -s 'add' "$tmp"/row-*.json >"$tmp/rows.json"
 
 jq --argjson prev "$previous" --slurpfile rows "$tmp/rows.json" --arg gw "$GATEWAY" --arg at "$(date -u +%Y-%m-%d)" --argjson runs "$RUNS" '
 	{
-		about: "Tool-call probe: deploy/tool-call-probe.sh. k of n identical requests that came back with tool_calls. pass = n of n (native tool path); fail = an answer without a tool call or a 4xx (not offered); unavailable = only 5xx or timeouts (left as it is). Exceptions are offered as they are whatever they score.",
+		about: "Tool-call probe: deploy/tool-call-probe.sh. k of n identical requests that came back with tool_calls. pass = n of n (native tool path); fail = an answer without a tool call or a 4xx (not offered); unavailable = only 5xx or timeouts (left as it is). Exceptions are offered as they are whatever they score. Excluded models are not offered whatever they score, each for the reason given.",
 		gateway: $gw,
 		ranAt: $at,
 		runs: $runs,
 		exceptions: ($prev.exceptions // []),
+		excluded: ($prev.excluded // {}),
 		models: (
 			($prev.models // {}) as $old
 			# An unavailable run keeps what an earlier run recorded, so an outage moves no model.
@@ -104,7 +105,7 @@ jq --argjson prev "$previous" --slurpfile rows "$tmp/rows.json" --arg gw "$GATEW
 
 # New failures: a model that failed now but was not recorded as failing before, other than an exception.
 newly=$(jq -r --argjson prev "$previous" --slurpfile rows "$tmp/rows.json" '
-	($prev.exceptions // [] | map(ascii_downcase)) as $ex
+	(($prev.exceptions // []) + ($prev.excluded // {} | keys) | map(ascii_downcase)) as $ex
 	| $rows[0] | to_entries[]
 	| select(.value.k < .value.n)
 	| select((.key | ascii_downcase | split("/") | last) as $k | ($ex | map(split("/") | last) | index($k)) | not)

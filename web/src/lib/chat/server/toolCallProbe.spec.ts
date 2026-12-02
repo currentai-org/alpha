@@ -57,6 +57,17 @@ describe("a model whose provider returned no tool call is offered by no deployme
 	});
 });
 
+describe("a model excluded beside the tool-call rule is offered by no deployment", () => {
+	it("Apertus 1.0 70B is not offered although it called the tool 5 of 5", () => {
+		expect(offered("*", "swiss-ai/apertus-70b-instruct", "swiss-ai/apertus-v1.5-70b")).toEqual([
+			"swiss-ai/apertus-v1.5-70b",
+		]);
+		expect(
+			offered("swiss-ai/apertus-70b-instruct,swiss-ai/apertus-v1.5-70b", "swiss-ai/apertus-70b-instruct", "swiss-ai/apertus-v1.5-70b")
+		).toEqual(["swiss-ai/apertus-v1.5-70b"]);
+	});
+});
+
 describe("the two exceptions are offered as they are", () => {
 	it("Apertus 1.5 and the self-host's CPU model are still offered", () => {
 		const ids = [
