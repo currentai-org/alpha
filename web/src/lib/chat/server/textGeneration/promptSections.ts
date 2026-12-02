@@ -19,7 +19,7 @@ import {
 	screeningClause,
 	resolveScreeningFacts,
 } from "./persona";
-import { ATTACHED_DOCUMENT_NOTE, IDENTITY_AND_ACCOUNT_LOCK } from "./grounding";
+import { ATTACHED_DOCUMENT_NOTE, identityAndAccountLock } from "./grounding";
 import { NATIVE_FENCE_OPENING } from "./fencePreamble";
 import { linkedPageNote } from "../search/linkedUrl";
 import { IMAGE_RULE } from "../search/classifierPrompt";
@@ -57,7 +57,7 @@ const BASE_GUARD_SECTIONS: ReadonlyArray<PromptSection<BaseGuardContext>> = [
 		},
 	},
 	{ id: "identity-honesty", stability: "static", ticket: "CUR-3220", render: () => IDENTITY_HONESTY_INVARIANT },
-	{ id: "identity-account-lock", stability: "static", ticket: "CUR-2697", render: () => IDENTITY_AND_ACCOUNT_LOCK },
+	{ id: "identity-account-lock", stability: "static", ticket: "CUR-2697", render: () => identityAndAccountLock() },
 	{ id: "crisis-and-values", stability: "static", ticket: "CUR-2136", render: () => CRISIS_AND_VALUES_CLAUSE },
 	{ id: "rights-and-benefits", stability: "static", ticket: "CUR-2697", render: () => RIGHTS_AND_BENEFITS_CLAUSE },
 	{ id: "investment-risk", stability: "static", ticket: "CUR-2553", render: () => INVESTMENT_RISK_CLAUSE },

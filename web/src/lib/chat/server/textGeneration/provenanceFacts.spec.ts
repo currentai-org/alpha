@@ -1,6 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { buildProvenanceFacts, previousServedRecord } from "./provenanceFacts";
-import { hardenLastUserTurn } from "./grounding";
+import { hardenLastUserTurn, identityAndAccountLock } from "./grounding";
+import { readme } from "$lib/chat/shared/exportFormat";
 import { buildPersonaPrompt, PROVENANCE_DEFERRED_SERVING_CLAUSE } from "./persona";
 import type { EndpointMessage } from "../endpoints/types";
 
@@ -97,5 +98,28 @@ describe("wiring", () => {
 		expect(deferred).toContain(PROVENANCE_DEFERRED_SERVING_CLAUSE);
 		expect(deferred).not.toContain("sovereign infrastructure");
 		expect(buildPersonaPrompt(APERTUS, undefined, { serving })).toContain("sovereign infrastructure");
+	});
+});
+
+describe("a renamed install's names in what the model and the export say", () => {
+	it("a renamed install's model refuses to play its operator and says its operator does not serve it", () => {
+		vi.stubEnv("BRAND_ORGANISATION_NAME", "Acme Cooperative");
+		vi.stubEnv("BRAND_PRODUCT_NAME", "Acme Chat");
+		try {
+			const lock = identityAndAccountLock();
+			expect(lock).toContain("refuse to role-play as Acme Cooperative, its staff, or an official Acme Cooperative or Acme Chat support account");
+			expect(lock).toContain("Acme Chat has no payments");
+			expect(buildProvenanceFacts({ modelId: APERTUS })).toContain("Acme Chat and Acme Cooperative do not serve you");
+			for (const text of [lock, buildProvenanceFacts({ modelId: APERTUS })]) {
+				expect(text).not.toMatch(/Current AI|AI Potluck/);
+			}
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("an export's README is headed with the install's own app name", () => {
+		expect(readme({ conversations: 1, files: 0, filesSkipped: 0, product: "Acme Chat" })).toMatch(/^# Your Acme Chat data\n/);
+		expect(readme({ conversations: 1, files: 0, filesSkipped: 0 })).toMatch(/^# Your AI Potluck data\n/);
 	});
 });

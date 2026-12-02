@@ -33,7 +33,7 @@ import { documentAttachmentsOffered } from "$lib/chat/server/documentAttachments
 import { readAloudEnabled } from "$lib/chat/server/readAloudGate";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
-import { aboutProjectSentence, assistantNameSentence, fillBrand } from "$lib/chat/server/serverBrand";
+import { aboutProjectSentence, assistantNameSentence, fillBrand, inThisInstall } from "$lib/chat/server/serverBrand";
 import policyContext from "./data/policyContext.json";
 
 // The decoding params. Merged OVER model.parameters
@@ -692,7 +692,7 @@ export function accountClause(facts: AccountFacts): string {
 	const noDenial =
 		"If asked about signing in, accounts, or whether a conversation is kept, answer from this and speak to them as \"you\"; never say this app has no sign-in, login, accounts, sessions, or saved conversations.";
 	const controls = dataControlsSentence(facts);
-	const methods = SIGN_IN_METHODS ? ` ${SIGN_IN_METHODS}` : "";
+	const methods = SIGN_IN_METHODS ? ` ${inThisInstall(SIGN_IN_METHODS)}` : "";
 	if (!facts.loginOffered)
 		return `Sign-in is not offered on this deployment, so conversations here are not tied to an account. ${GUEST_RETENTION} ${ONLY_THIS_CONVERSATION} ${controls}`;
 	return facts.signedIn

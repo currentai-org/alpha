@@ -38,7 +38,8 @@ vi.mock("../endpoints/preprocessMessages", () => ({
 }));
 
 import { textGenerationWithoutTitle } from "./index";
-import { IDENTITY_AND_ACCOUNT_LOCK } from "./grounding";
+import { identityAndAccountLock } from "./grounding";
+const IDENTITY_AND_ACCOUNT_LOCK = identityAndAccountLock();
 import { CRISIS_AND_VALUES_CLAUSE, GROUNDED_DECODING, IDENTITY_HONESTY_INVARIANT } from "./persona";
 import { DEFAULT_ANSWER_RESERVE } from "../endpoints/openai/endpointOai";
 import type { TextGenerationContext } from "./types";

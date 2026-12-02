@@ -18,7 +18,8 @@ vi.mock("$lib/chat/server/flags", () => ({
 
 vi.mock("../localitySemantic", () => ({ isLocalityQuerySemantic: async () => false }));
 
-const { hardenLastUserTurn, IDENTITY_AND_ACCOUNT_LOCK } = await import("./grounding");
+const { hardenLastUserTurn, identityAndAccountLock } = await import("./grounding");
+const IDENTITY_AND_ACCOUNT_LOCK = identityAndAccountLock();
 const { nativeSystemPrompt } = await import("./native");
 const { REPLY_LANGUAGE_FLAG } = await import("./replyLanguageGate");
 

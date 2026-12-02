@@ -10,6 +10,12 @@ export function fillBrand(text: string, brand: Brand = serverBrand()): string {
 	return text.replaceAll("{product}", brand.product).replaceAll("{organisation}", brand.organisation);
 }
 
+/** Text written for the hosted app that names it by the project's name (the shipped policy docs, the
+ *  human-eval consent), with this install's app name in its place. Today's names give it unchanged. */
+export function inThisInstall(text: string, brand: Brand = serverBrand()): string {
+	return isDefaultBrand(brand) ? text : text.replaceAll(PROJECT.name, brand.product);
+}
+
 /** The sentence that tells the model which project the app comes from. On an install with today's
  *  names it is the app's own description; on a renamed one it says the app is built from the project. */
 export function aboutProjectSentence(brand: Brand = serverBrand()): string {

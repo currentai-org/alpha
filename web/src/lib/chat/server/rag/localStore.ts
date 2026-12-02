@@ -14,6 +14,7 @@ import { rankByCosine, toSnippet, stripRecallTail, CURATED_SNIPPET_CAP } from ".
 import { embeddingModel, localMinScore, localTopK, ragEnabled } from "./env";
 import { logger } from "$lib/chat/server/logger";
 import { readCatalogEntities } from "./catalogEntitiesFile";
+import { inThisInstall } from "$lib/chat/server/serverBrand";
 
 type IndexChunk = {
 	id: string;
@@ -169,16 +170,23 @@ export async function queryLocalStore(query: string): Promise<Omit<RagSource, "n
 		...(entities.length ? rankByCosine(qv, entities, localMinScore(), localTopK()) : []),
 	].sort((a, b) => b.score - a.score);
 
-	return scored.map(({ chunk, score }) => ({
-		title: chunk.title,
+	return scored.map(({ chunk, score }) => catalogSource(chunk, score));
+}
+
+/** One ranked catalog chunk as a citable source. The policy docs describe this app, so they carry the
+ *  install's own name; every other chunk describes the public catalog and keeps the project's. */
+export function catalogSource(chunk: Pick<IndexChunk, "source" | "title" | "url" | "text">, score: number) {
+	const named = chunk.source === "policy" ? inThisInstall : (t: string) => t;
+	return {
+		title: named(chunk.title),
 		url: chunk.url,
 		// Authored corpus: show the whole chunk (CURATED_SNIPPET_CAP), minus the synonym tail the build
 		// appends for embedding recall. The 480 default is the federated defense and does not belong
 		// here — it would truncate committed chunks mid-sentence (see parseDoc.ts).
-		snippet: toSnippet(stripRecallTail(chunk.text), CURATED_SNIPPET_CAP),
+		snippet: named(toSnippet(stripRecallTail(chunk.text), CURATED_SNIPPET_CAP)),
 		engine: "Potluck" as const,
 		score,
-	}));
+	};
 }
 
 /** Whether the committed index actually has content (gates the local store). */

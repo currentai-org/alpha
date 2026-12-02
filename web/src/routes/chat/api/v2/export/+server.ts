@@ -25,6 +25,7 @@ import { userPrefix } from "$lib/chat/server/storage/custodialBucket";
 import { storedAttachmentKey } from "$lib/chat/server/storage/attachmentsToCustodial";
 import mimeTypes from "mime-types";
 import { logger } from "$lib/chat/server/logger";
+import { serverBrand } from "$lib/chat/server/serverBrand";
 import { humanEvalExport } from "$lib/chat/server/db/humanEval";
 import { listMemoryNotes } from "$lib/chat/server/db/memoryNotes";
 import { memoryNotesFile } from "$lib/chat/shared/memoryNotesFile";
@@ -164,6 +165,7 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 		zipfile.addBuffer(
 			Buffer.from(
 				readme({
+					product: serverBrand().product,
 					conversations: stats.nConversations,
 					humanEvalRatings: humanEval.profiles.length ? humanEval.ratings.length : undefined,
 					files: stats.nStoredFiles,
