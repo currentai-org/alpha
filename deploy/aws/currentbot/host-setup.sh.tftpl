@@ -32,7 +32,8 @@ chmod 0700 /var/lib/currentbot/data
 # deletes the file and runs the container in the foreground for systemd. The container is non-root, has a read-only
 # root filesystem, no capabilities and a 1 GiB cap; only /data (the volume) and a small /tmp are writable. Its health
 # check is the image's own (bin/healthcheck.py): the gateway process, its heartbeat, Hermes's readiness, a connected
-# Slack socket, and a fresh connection to Slack.
+# Slack socket, and a fresh connection to Slack. Images built before the rename keep it under /opt/intake, so a
+# rollback to one still gets its check.
 cat > /usr/local/sbin/currentbot-run <<'RUN'
 #!/bin/bash
 set -euo pipefail
@@ -52,7 +53,8 @@ docker rm -f currentbot >/dev/null 2>&1 || true
 docker create --name currentbot --env-file "$env" \
   --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true --memory 1g \
   -v /var/lib/currentbot/data:/data \
-  --health-cmd 'python3 /opt/intake/bin/healthcheck.py' --health-interval 30s --health-timeout 20s \
+  --health-cmd 'for d in /opt/currentbot /opt/intake; do [ -e $d/bin/healthcheck.py ] && exec python3 $d/bin/healthcheck.py; done; echo "unhealthy: no bin/healthcheck.py"; exit 1' \
+  --health-interval 30s --health-timeout 20s \
   --health-start-period 120s --health-retries 3 --stop-timeout 30 "currentbot:$tag" >/dev/null
 rm -f "$env"
 exec docker start --attach currentbot

@@ -509,7 +509,7 @@ The agent service stays where step 3 put it, reached through `AGENT_SERVICE_URL`
 
 ## Step 8. Currentbot
 
-Currentbot, the team's Slack intake agent, on one small EC2 host in the production account (`deploy/aws/intake`). Its
+Currentbot, the team's Slack intake agent, on one small EC2 host in the production account (`deploy/aws/currentbot`). Its
 README is the one page to review: what it can reach, what it stores and who can read it. It needs nothing from
 steps 1 to 7. Slack's Socket Mode means nothing connects in: there is no load balancer, DNS name or certificate, and
 its security group has no inbound rule and lets out HTTPS alone.
@@ -527,8 +527,8 @@ and releases an image of the bot built from its own repository:
 
 ```sh step8-release
 export AWS_PROFILE=<engineer-profile> STATE_BUCKET=<state-bucket>
-<currentbot-source> deploy/aws/intake/release.sh secrets
-IMAGE=<currentbot-image> deploy/aws/intake/release.sh release
+<currentbot-source> deploy/aws/currentbot/release.sh secrets
+IMAGE=<currentbot-image> deploy/aws/currentbot/release.sh release
 ```
 
 `<currentbot-source>` is `DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config>`. `release` ends with
