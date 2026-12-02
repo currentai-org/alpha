@@ -22,7 +22,7 @@ tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -back
 SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY"
 # The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
 CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
-SLACK_ALLOW_BOTS INTAKE_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL INTAKE_MODEL"
+SLACK_ALLOW_BOTS INTAKE_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL INTAKE_MODEL INTAKE_GUARD_TEAMS INTAKE_GUARD_ORG"
 P=/currentbot
 
 # on_host SCRIPT: runs a bash script on the host through SSM Run Command, prints its output, exits with its status.
