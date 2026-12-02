@@ -92,7 +92,7 @@ AGENT_ROOT=$REPO_ROOT/agent-service/deploy/aws/agent
 BACKUP_ROOT=$REPO_ROOT/storage-backup/deploy/aws
 KMS_ROOT=$REPO_ROOT/custodial-kms/deploy/aws
 WEB_ROOT=$REPO_ROOT/deploy/aws
-INTAKE_ROOT=$REPO_ROOT/deploy/aws/intake
+CURRENTBOT_ROOT=$REPO_ROOT/deploy/aws/currentbot
 DOC=$REPO_ROOT/docs/aws-org-standup.md
 OPERATOR_PATH=${OPERATOR_PATH:-$PATH}
 export REGION=${REGION:-eu-central-1}
@@ -1319,7 +1319,7 @@ step7() {
 on_bot() {
 	local f=$TMPDIR/$2.sh
 	printf '%s\n' "$3" > "$f"
-	ssm_run "$(tf_output "$1" intake "$INTAKE_ROOT" default instance_id | py jget -)" "$f" "$RUN/steps/$2.log"
+	ssm_run "$(tf_output "$1" currentbot "$CURRENTBOT_ROOT" default instance_id | py jget -)" "$f" "$RUN/steps/$2.log"
 	local rc=$?
 	sed 's/^/   /' "$RUN/steps/$2.log"
 	return $rc
@@ -1365,8 +1365,8 @@ step8() {
 	use_account "$l"
 	mapfile -t vv < <(vals "$l")
 	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image=$CURRENTBOT_IMAGE")
-	tofu_step "$l" step8 intake "$INTAKE_ROOT" default quota currentbot "$l-step8" step8-apply "${vv[@]}"
-	tf_init "$l" intake "$INTAKE_ROOT"
+	tofu_step "$l" step8 currentbot "$CURRENTBOT_ROOT" default quota currentbot "$l-step8" step8-apply "${vv[@]}"
+	tf_init "$l" currentbot "$CURRENTBOT_ROOT"
 
 	doc_block run "$l-step8-release" "$l-step8-engineer" step8-release "${vv[@]}"
 	line=$(out_text | grep -m 1 'health check:' || true)
@@ -1736,8 +1736,8 @@ teardown_account() {
 		done
 	fi
 
-	if has_root "$l" intake; then
-		destroy_root "$l" intake "$INTAKE_ROOT" default -var region="$REGION" ${gr[@]+"${gr[@]}"}
+	if has_root "$l" currentbot; then
+		destroy_root "$l" currentbot "$CURRENTBOT_ROOT" default -var region="$REGION" ${gr[@]+"${gr[@]}"}
 	fi
 
 	# 3. The agent roots.

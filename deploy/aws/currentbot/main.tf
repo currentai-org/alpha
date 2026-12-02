@@ -7,7 +7,7 @@ terraform {
   # State holds no secret: the four secret parameters are created holding "unset", and release.sh writes their values
   # as new versions this root ignores. The bucket and region are passed at init (README).
   backend "s3" {
-    key          = "intake/terraform.tfstate"
+    key          = "currentbot/terraform.tfstate"
     encrypt      = true
     use_lockfile = true
   }

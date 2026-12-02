@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Step 8 of docs/aws-org-standup.md, in the production account: Currentbot, the Slack intake agent, on one EC2 host
-# (deploy/aws/intake, its README). Nothing connects in, so there is no DNS or certificate pass.
+# (deploy/aws/currentbot, its README). Nothing connects in, so there is no DNS or certificate pass.
 #
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh apply [tofu args]
 #
@@ -14,7 +14,7 @@ PASS=${1:?say apply}
 shift
 [ "$PASS" = apply ] || { echo "say apply" >&2; exit 2; }
 
-init_root "$REPO_ROOT/deploy/aws/intake"
+init_root "$REPO_ROOT/deploy/aws/currentbot"
 plan_apply step8 -var region="$REGION" "$@"
 
 echo "instance:  $(tofu output -raw instance_id)"

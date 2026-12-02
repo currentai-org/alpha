@@ -2,7 +2,7 @@
 # The engineer's side of Currentbot on AWS (README.md): its parameters, and an image release. Run from anywhere in a
 # clone of this repository, with an image of the bot already built from its own repository.
 #
-#   AWS_PROFILE=<engineer> STATE_BUCKET=<bucket> deploy/aws/intake/release.sh <command>
+#   AWS_PROFILE=<engineer> STATE_BUCKET=<bucket> deploy/aws/currentbot/release.sh <command>
 #
 #   secrets   the four secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
 #             time (never a whole config), or with PLACEHOLDER=1 the word "placeholder" for every secret and an
