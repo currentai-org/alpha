@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0-preview.23](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.22...v0.3.0-preview.23) (2026-12-01)
+
+No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile.
+
+### Features
+
+* **aws:** step 8 of the AWS deploy puts Currentbot on one EC2 host ([#244](https://github.com/currentai-org/alpha/pull/244))
+
+### Bug Fixes
+
+* **chat:** a model that searches before answering no longer loses its answer into the reasoning panel, and its "searching…" narration between tool calls goes to the reasoning panel instead of the answer. An answer round that could have called a tool now starts showing text after 400 characters or 4 seconds ([#254](https://github.com/currentai-org/alpha/pull/254))
+* **deploy:** a deploy targets a named commit on main, not whatever main's tip is when it runs ([#255](https://github.com/currentai-org/alpha/pull/255))
+* **e2b:** the janitor frees a rebuilt template's old builds ([#256](https://github.com/currentai-org/alpha/pull/256))
+
+### Chores
+
+* **rehearsal:** the AWS rehearsal sets up both workload accounts at once and tears them down in parallel ([#257](https://github.com/currentai-org/alpha/pull/257))
+
 ## [0.3.0-preview.22](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.21...v0.3.0-preview.22) (2026-12-01)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. Some models leave the picker and Auto: check the list below if you pinned one.
