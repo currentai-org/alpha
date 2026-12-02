@@ -202,15 +202,13 @@ test(
 			}
 		});
 		try {
-			expect(
-				(await stale.post('/admin/tuning/try', { data: {} })).status(),
-				'tuning try'
-			).toBe(401);
+			expect((await stale.post('/admin/tuning/try', { data: {} })).status(), 'tuning try').toBe(
+				401
+			);
 			expect((await stale.get('/chat/api/v2/debug/config')).status(), 'debug config').toBe(401);
-			expect(
-				(await stale.get('/admin/journeys/published')).status(),
-				'the published gallery'
-			).toBe(404);
+			expect((await stale.get('/admin/journeys/published')).status(), 'the published gallery').toBe(
+				404
+			);
 			const portal = await stale.get('/admin');
 			expect(portal.status()).toBe(200);
 			expect(await portal.text(), 'the portal shows its sign-in prompt').toContain(
