@@ -1846,7 +1846,7 @@ jobs:
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
           printf 'CUSTODIAL_S3_BUCKET=alpha-files\nCUSTODIAL_S3_ENDPOINT=http://seaweedfs:8333\nCUSTODIAL_S3_REGION=us-east-1\nAWS_ACCESS_KEY_ID=alpha\nAWS_SECRET_ACCESS_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
-          docker compose $BACKUP_PROFILES up --build --wait
+          docker compose --profile local --profile s3 up --build --wait
 
       - name: Two conversations and an uploaded document
         working-directory: selfhost
@@ -1861,7 +1861,8 @@ jobs:
         run: |
           set -euo pipefail
           backend=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^CUSTODIAL_STORAGE_BACKEND=//p')
-          [ "$backend" = s3 ] && echo "ok   web runs with CUSTODIAL_STORAGE_BACKEND=s3" || { echo "MOVE FAIL: web's backend is '$backend'"; exit 1; }
+          if [ "$backend" != s3 ]; then echo "MOVE FAIL: web's backend is '$backend'"; exit 1; fi
+          echo "ok   web runs with CUSTODIAL_STORAGE_BACKEND=s3"
           ls backups/*/files.tar.gz >/dev/null && echo "ok   move-files.sh took a backup first"
           if [ "$MOVE_FILES_INJURE" = drop-object ]; then
             echo "::warning title=injured move::the uploaded document is deleted from the bucket; this job must fail"
@@ -1881,7 +1882,7 @@ jobs:
       - name: Web's log on failure
         if: failure()
         working-directory: selfhost
-        run: docker compose $BACKUP_PROFILES logs --no-color --tail 150 web || true
+        run: docker compose --profile local --profile s3 logs --no-color --tail 150 web || true
 
   # selfhost/README.md, "Move your install": a stack answering from the local model, holding a guest's and
   # an account's conversation, moves chat to a provider with selfhost/move-model.sh. The provider is
@@ -1957,7 +1958,8 @@ jobs:
           [ -z "$(docker compose --profile local ps -q llama)" ] || { echo "MOVE FAIL: the local model still runs"; exit 1; }
           echo "ok   the local model is stopped"
           base=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^OPENAI_BASE_URL=//p')
-          [ "$base" = http://aimock:4010/v1 ] && echo "ok   web names the provider" || { echo "MOVE FAIL: web's OPENAI_BASE_URL is '$base'"; exit 1; }
+          if [ "$base" != http://aimock:4010/v1 ]; then echo "MOVE FAIL: web's OPENAI_BASE_URL is '$base'"; exit 1; fi
+          echo "ok   web names the provider"
 
       - name: Both conversations read back and continue on the provider
         working-directory: selfhost
