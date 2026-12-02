@@ -20,7 +20,7 @@ import {
 } from './persona';
 import { ANSWER_DEFAULTS, fixedLanguage, languageName } from '$lib/chat/answerPreferences';
 import { loginEnabled } from '$lib/chat/server/oidcConfig';
-import { fenceToolTurn, hardenLastUserTurn, holdsAttachedDocument } from './grounding';
+import { fenceToolTurn, hardenLastUserTurn, holdsAttachedDocument, REPLY_LANGUAGE_SENTENCE } from './grounding';
 import { digestOmitFor, namesSwitchedLanguage, nativeLanguages, replyLanguageRuleFits, restatesRuleAfterFence, takesCompactFence, weakLanguages } from '../harnessProfiles';
 import { answerDigestFor, fixedLanguageSentence } from './answerClauses';
 import { browserLanguageNote, messageLanguageNote, switchedLanguageNote, weakLanguageNote } from './replyLanguage';
@@ -967,10 +967,12 @@ export async function* textGenerationWithoutTitle(
 	// without them.
 	const answer = turnPrefs.answer ?? ANSWER_DEFAULTS;
 	// The account's preference, minus the models the sentence misfires on. One value, used
-	// for the prompt and for the [identity-opener] log alike, for the reason given above. Only the
-	// pipeline's hardened fence carries the rule, so a tool turn logs it off.
+	// for the prompt and for the [identity-opener] log alike, for the reason given above. A tool turn
+	// carries the rule only for a model whose row lists the languages it is built for: such a model
+	// answers in English unless its language is named, so its native-language note and the reply-language
+	// sentence go on its tool turn too. Any other tool turn logs it off.
 	const languageRuleOn =
-		!toolTurn &&
+		(!toolTurn || nativeLanguages(ctx.model.id ?? ctx.model.name).length > 0) &&
 		turnPrefs.replyInUserLanguage &&
 		replyLanguageRuleFits(ctx.model.id ?? ctx.model.name);
 
@@ -1176,7 +1178,7 @@ export async function* textGenerationWithoutTitle(
 	// (lowResourcePerModelEnabled). A fixed answer language wins, so the note that asks for the
 	// message's own language is skipped.
 	const weak =
-		languageRuleOn && !fixedLanguage(answer) && lowResourcePerModelEnabled()
+		languageRuleOn && !toolTurn && !fixedLanguage(answer) && lowResourcePerModelEnabled()
 			? weakLanguages(ctx.model.id ?? ctx.model.name)
 			: [];
 	if (weak.length) {
@@ -1213,9 +1215,17 @@ export async function* textGenerationWithoutTitle(
 	if (built.kind === 'tools') {
 		// A tool turn's fence carries no language rule, so a fixed answer language reached it
 		// only through the system prompt, and an English opener copied from a style rule after the fence
-		// can take the whole answer into English. The fixed language therefore also sits with the digest.
+		// can take the whole answer into English. The fixed language therefore also sits with the digest,
+		// and so does the reply-language sentence when the rule is on for this tool turn (languageRuleOn).
 		const fixed = isAgentTurn ? undefined : fixedLanguage(answer);
-		const toolDigest = fixed ? [digest, fixedLanguageSentence(languageName(fixed))].filter(Boolean).join('\n') : digest;
+		const languageSentence = isAgentTurn
+			? undefined
+			: fixed
+				? fixedLanguageSentence(languageName(fixed))
+				: languageRuleOn
+					? REPLY_LANGUAGE_SENTENCE
+					: undefined;
+		const toolDigest = languageSentence ? [digest, languageSentence].filter(Boolean).join('\n') : digest;
 		const last = processedMessages.findLast((m) => m.from === 'user');
 		// A model that obeys the fenced message over the guard before it gets the rule again after the
 		// fence on a tool turn too (Bielik).

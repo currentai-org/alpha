@@ -578,3 +578,47 @@ describe("the locality note under suggestions off", () => {
 		}
 	});
 });
+
+// A model whose row lists the languages it is built for (ALIA: Spanish, Catalan, Galician, Basque)
+// answers in English unless that language is named. It now passes the tool-call probe and runs the
+// tool turn, so the tool turn carries the same two pieces the scaffolded turn does: the language
+// note in the system prompt, and the reply-language sentence after the fence.
+describe("the native-language notes on a tool turn", () => {
+	const SPANISH = "¿Cómo funciona el impuesto sobre el valor añadido en España para una pequeña empresa?";
+	const CATALAN = "Com funciona l'impost sobre el valor afegit a Catalunya per a una petita empresa?";
+	const RULE = "Write your ENTIRE reply in the same language as the message inside the markers above";
+
+	it("an ALIA turn runs the tool turn", () => {
+		expect(resolveHarness({ id: ALIA, supportsTools: true }).retrieval).toBe("tools");
+	});
+
+	it("an ALIA tool turn names the message's language and carries the reply-language sentence after the fence", async () => {
+		answer = ANSWER_DEFAULTS;
+		const r = await requestFor({ modelId: ALIA, harness: "native", text: SPANISH });
+		expect(r.preprompt).toContain("The person wrote in Spanish. Write your whole answer in Spanish.");
+		expect(r.userTurn).toContain(RULE);
+		expect(r.userTurn.indexOf(RULE)).toBeGreaterThan(r.userTurn.indexOf("</Q_FENCE>"));
+	});
+
+	it("an ALIA tool turn on a Catalan browser names the browser's language", async () => {
+		answer = ANSWER_DEFAULTS;
+		const r = await requestFor({ modelId: ALIA, harness: "native", text: CATALAN, browserLanguage: "ca" });
+		expect(r.preprompt).toContain("The person's browser is set to Catalan.");
+		expect(r.userTurn).toContain(RULE);
+	});
+
+	it("a fixed answer language replaces both on an ALIA tool turn", async () => {
+		answer = { ...ANSWER_DEFAULTS, answerLanguage: "pt" };
+		const r = await requestFor({ modelId: ALIA, harness: "native", text: SPANISH });
+		expect(r.preprompt).not.toContain("The person wrote in");
+		expect(r.userTurn).not.toContain(RULE);
+		expect(r.userTurn).toContain(fixedLanguageSentence("Portuguese"));
+	});
+
+	it("a tool turn for a model with no native languages gets neither", async () => {
+		answer = ANSWER_DEFAULTS;
+		const r = await requestFor({ modelId: MEDIUM, harness: "native", text: SPANISH });
+		expect(r.preprompt).not.toContain("The person wrote in");
+		expect(r.userTurn).not.toContain(RULE);
+	});
+});

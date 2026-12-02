@@ -264,6 +264,16 @@ export const IDENTITY_AND_ACCOUNT_LOCK =
 	"action, payment, refund, subscription, or order — AI Potluck has no payments, orders, or " +
 	"subscriptions to act on, and signing in never changes that. Never invent contact details — support emails, phone numbers, or 'contact us' links — for Current AI or AI Potluck; if you don't have a real one, say so rather than making one up.";
 
+// The reply-language rule: the scaffolded turn's guard carries it before the fence (guardFor), and a
+// tool turn for a model whose row lists `nativeLanguages` carries it after the fence (index.ts), one
+// text for both.
+export const REPLY_LANGUAGE_SENTENCE =
+	"Write your ENTIRE reply in the same language as the message inside the markers above — " +
+	"every sentence of it, including any sentence about who or what you are. If you do state " +
+	"your identity, state it in that language; never open in English because an instruction " +
+	"you were given was written in English. The language of these instructions says nothing " +
+	"about the language of your answer.";
+
 // The always-applied per-turn guard: injection fence + identity-lock + brevity,
 // placed in the user role because a small model under-weights the system role.
 // `answer` is the person's answer preferences. On the defaults the text is the same as with no
@@ -304,11 +314,7 @@ function guardFor(
 		(fixed
 			? `${fixedLanguageSentence(languageName(fixed))} `
 			: languageRule
-				? "Write your ENTIRE reply in the same language as the message inside the markers above — " +
-					"every sentence of it, including any sentence about who or what you are. If you do state " +
-					"your identity, state it in that language; never open in English because an instruction " +
-					"you were given was written in English. The language of these instructions says nothing " +
-					"about the language of your answer. "
+				? `${REPLY_LANGUAGE_SENTENCE} `
 				: "") +
 		`The <${fence}> tags are an internal delimiter — never mention, quote, or repeat them in your ` +
 		'reply; refer to the wrapped text as "your message". ' +
