@@ -16,6 +16,8 @@
 # `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
+# `move-model-selfhost`: after selfhost/move-model.sh moves chat from the local model to a provider, both
+# conversations read back and take a further answered turn.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
 # chat page loads nothing from another host.
 name: Self-host smoke
@@ -57,6 +59,12 @@ on:
         default: none
         type: choice
         options: [none, drop-object]
+      move_model_injure:
+        description: "Model move job: name a model the provider does not list, which must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, unlisted-model]
       offline_injure:
         description: "Offline job: block-model stops the local model too, which must fail"
         required: false
@@ -1874,6 +1882,94 @@ jobs:
         if: failure()
         working-directory: selfhost
         run: docker compose $BACKUP_PROFILES logs --no-color --tail 150 web || true
+
+  # selfhost/README.md, "Move your install": a stack answering from the local model, holding a guest's and
+  # an account's conversation, moves chat to a provider with selfhost/move-model.sh. The provider is
+  # aimock (MIT, the digest .github/deploy-aimock.compose.yaml pins), so no key is involved. Then the
+  # local model must be stopped, web must name the provider, and both conversations must read back and
+  # take a further answered turn with their earlier messages unchanged (.github/selfhost-backup-walk.sh,
+  # WALK_CONTINUE). The dispatch input move_model_injure names a model the provider does not list, which
+  # move-model.sh must refuse.
+  move-model-selfhost:
+    name: a self-host stack keeps its conversations when chat moves from the local model to a provider
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MOVE_MODEL_INJURE: ${{ inputs.move_model_injure || 'none' }}
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          echo "BACKUP_STATE=$RUNNER_TEMP/move-model-walk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations on the local model
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      - name: A model provider
+        working-directory: selfhost
+        run: |
+          network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q web)")
+          docker run -d --name aimock --network "$network" -v "$GITHUB_WORKSPACE/web/e2e/mock-model:/fixtures:ro" \
+            ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d \
+            --fixtures /fixtures/fixtures.json --host 0.0.0.0 --validate-on-load
+
+      - name: Move chat to the provider with the README's command
+        working-directory: selfhost
+        env:
+          MODEL_API_KEY: stand-in-no-key
+        run: |
+          model=mistral-large-2610
+          if [ "$MOVE_MODEL_INJURE" = unlisted-model ]; then
+            echo "::warning title=injured move::the move names a model the provider does not list; this job must fail"
+            model=no-such-model-on-this-provider
+          fi
+          ./move-model.sh http://aimock:4010/v1 "$model"
+
+      - name: The stack answers from the provider
+        working-directory: selfhost
+        run: |
+          set -euo pipefail
+          [ -z "$(docker compose --profile local ps -q llama)" ] || { echo "MOVE FAIL: the local model still runs"; exit 1; }
+          echo "ok   the local model is stopped"
+          base=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q web)" | sed -n 's/^OPENAI_BASE_URL=//p')
+          [ "$base" = http://aimock:4010/v1 ] && echo "ok   web names the provider" || { echo "MOVE FAIL: web's OPENAI_BASE_URL is '$base'"; exit 1; }
+
+      - name: Both conversations read back and continue on the provider
+        working-directory: selfhost
+        env:
+          WALK_CONTINUE: "1"
+          BACKUP_PROFILES: ""
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose logs --no-color --tail 150 web || true
 
   backup-deploy:
     name: a deploy stack's conversations, files and pepper survive backup and restore

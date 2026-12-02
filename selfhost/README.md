@@ -853,6 +853,23 @@ A running install can move one piece to a place you run yourself and keep its da
 script that takes a backup first (`backup.sh`), and each has a CI job that runs it on a stack holding a
 guest's conversation, an account's conversation and an uploaded document, which must all read back after.
 
+### Local model to a model provider
+
+With the stack running on the `local` profile, give the provider's base URL and the model ids to offer
+(the first is the default), with the key in `MODEL_API_KEY` so it stays out of your shell history:
+
+```sh
+MODEL_API_KEY=<your key> ./move-model.sh https://api.mistral.ai/v1 mistral-large-2512,mistral-small-2603
+```
+
+It backs up, checks that the provider's `/models` lists every id you named, writes `OPENAI_BASE_URL`,
+`OPENAI_API_KEY` and `MODEL_ALLOWLIST` into `.env` (keeping the old file), restarts web and the worker on
+the provider and stops the local model. The database is not touched: a conversation that named the local
+model continues on the new default, and its earlier answers stay as they were. From then on start the
+stack without `--profile local`. To undo, put the old `.env` back and start with `--profile local`.
+
+CI: the `move-model-selfhost` job in `.github/workflows/selfhost.yml`.
+
 ### Bundled Postgres to your own
 
 Make an empty database and a user that can create tables in it, then, with the stack running:

@@ -52,6 +52,18 @@ turn() { # JAR QUESTION -> conversation id; the turn must end on an answer, not 
 	echo "$cid"
 }
 
+continue_turn() { # JAR CONVERSATION_ID QUESTION: a further turn in that conversation, after its last message
+	local jar=$1 cid=$2 parent data
+	parent=$(curl -sf --max-time 20 -b "$jar" -H "origin: $BASE" "$BASE/api/v2/conversations/$cid" |
+		jq -r '.json.messages[-1].id // empty') || fail "GET conversation $cid failed"
+	[ -n "$parent" ] || fail "conversation $cid has no last message to answer after"
+	data=$(jq -cn --arg id "$parent" --arg q "$3" '{inputs:$q, id:$id, is_retry:false}')
+	curl -sN --max-time "${WALK_TURN_TIMEOUT:-300}" -c "$jar" -b "$jar" -H "origin: $BASE" \
+		-F "data=$data" "$BASE/conversation/$cid" > "$tmp/turn" || fail "the turn request failed (curl exit $?)"
+	jq -eRs '[split("\n")[] | fromjson? | select(.type == "finalAnswer")] | length > 0' < "$tmp/turn" > /dev/null ||
+		{ head -c 1500 "$tmp/turn" >&2; fail "the further turn in $cid ended without a final answer"; }
+}
+
 auth() { # JAR PATH BODY: Better Auth answers only under its own base path, which the reroute keeps
 	local code
 	code=$(curl -s -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$1" -b "$1" -H "origin: $BASE" \
