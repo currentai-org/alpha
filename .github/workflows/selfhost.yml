@@ -1804,7 +1804,7 @@ jobs:
         run: |
           network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q db)")
           docker run -d --name extpg --network "$network" -e POSTGRES_USER=ext -e POSTGRES_PASSWORD=ext-pass \
-            -e POSTGRES_DB=extdb "$POSTGRES_IMAGE"
+            -e POSTGRES_DB=extdb postgres:17-alpine
           for _ in $(seq 1 30); do docker exec extpg pg_isready -U ext -d extdb && break; sleep 2; done
 
       - name: Move the database with the README's command
