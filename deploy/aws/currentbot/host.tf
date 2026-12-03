@@ -183,10 +183,13 @@ resource "aws_instance" "host" {
     auto_recovery = "default"
   }
 
+  # The stack's tags on the root volume, set here rather than left to the provider's default tags, and not through
+  # volume_tags, which would also rewrite the data volume's own tags.
   root_block_device {
     volume_type = "gp3"
     volume_size = 20
     encrypted   = true
+    tags        = merge(local.tags, { Name = "${local.name}-root" })
   }
 
   user_data = templatefile("${path.module}/host-setup.sh.tftpl", {

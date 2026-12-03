@@ -95,7 +95,8 @@ resource "aws_dlm_lifecycle_policy" "data" {
         interval      = 14
         interval_unit = "DAYS"
       }
-      tags_to_add = { (local.snapshot_tag) = "data" }
+      # The stack's own tags (project and any the organization adds), which DLM does not copy from the provider.
+      tags_to_add = merge(local.tags, { (local.snapshot_tag) = "data" })
     }
   }
 }
