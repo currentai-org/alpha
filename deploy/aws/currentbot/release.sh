@@ -24,6 +24,7 @@ set -euo pipefail
 # shellcheck disable=SC2034 # read by lib.sh
 NO_TOFU=1 # nothing here runs OpenTofu
 . "$(dirname "$0")/../standup/lib.sh"
+. "$(dirname "$0")/pins.sh"
 
 ENV=""
 if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
@@ -134,7 +135,12 @@ release)
 	sha=${sha%% *}
 	aws_ s3 cp --quiet "$f" "s3://$bucket/images/$tag.tar.gz"
 	echo "uploaded image $tag (sha256 $sha)"
-	on_host "/usr/local/sbin/$BOT-release $tag $sha"
+	rc=0
+	on_host "/usr/local/sbin/$BOT-release $tag $sha" || rc=$?
+	# Healthy, or up with Slack refusing placeholder tokens: the host now runs this image, so it becomes the pinned
+	# current one and the one before it the previous (pins.sh), kept past the 3-day expiry for a rollback.
+	if [ "$rc" = 0 ] || [ "$rc" = 4 ]; then pin "$bucket" "$tag" "$sha"; fi
+	exit "$rc"
 	;;
 status)
 	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"

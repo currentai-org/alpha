@@ -13,7 +13,10 @@
 #   check    read-only: the state is from before environments, one old host, and every value dev needs is in
 #            DOPPLER_CONFIG (default hermes,dev_personal of project currentbot: the intake app's config, then the
 #            personal dev config for the keys it lacks, the GitHub App's and OSO's).
-#   dev      IMAGE=<the image the old host's dev runs>. Stops dev on the old host and snapshots the old volume. Takes
+#   dev      IMAGE=<the image the old host's dev runs>. Picks dev's Doppler config: of hermes and dev_personal, the one
+#            whose SLACK_APP_TOKEN is the one dev runs on now (/currentbot/SLACK_APP_TOKEN, compared by sha256 and never
+#            printed); it refuses unless exactly one matches, and names the other as the one to fix. Every dev value is
+#            then read from that config first and the other second. Stops dev on the old host and snapshots the old volume. Takes
 #            the five old parameters out of state (the parameters stay in SSM) and moves every resource to
 #            module.bot["prd"] (nothing is replaced). Applies only module.bot["dev"] (its own host, role, key, bucket,
 #            network and a volume from the snapshot), writes dev's parameters under /currentbot-dev/ and releases dev.
@@ -25,6 +28,7 @@
 #            scripts and units over the hand-made ones, and restarts prd on the image it already has.
 set -euo pipefail
 . "$(dirname "$0")/../standup/lib.sh"
+. "$(dirname "$0")/split-shared-host.lib.sh"
 
 STAGE=${1:?say check, dev, revoke, adopt or prd}
 : "${STATE_BUCKET:?set STATE_BUCKET}"
@@ -83,6 +87,9 @@ check)
 	;;
 dev)
 	: "${IMAGE:?set IMAGE to the image dev runs on the old host, whose tag is in /var/lib/currentbot/current there}"
+	# Before anything changes: the config whose app token dev runs on now is read first (split-shared-host.lib.sh).
+	DOPPLER_CONFIG=$(dev_source hermes dev_personal)
+	export DOPPLER_CONFIG
 	old=$(old_host)
 	if tofu state list | grep -q '^aws_ebs_volume\.data$'; then
 		vol=$(tofu state show -no-color aws_ebs_volume.data | sed -n 's/^ *id *= *"\(vol-[0-9a-f]*\)"/\1/p')

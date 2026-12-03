@@ -215,7 +215,10 @@ install -d -m 0700 /var/lib/${bot}/incoming /var/lib/${bot}/verified
 seen=/var/lib/${bot}/verified/$tag
 if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1 || [ "$(cat "$seen" 2>/dev/null)" != "$want" ]; then
   f=/var/lib/${bot}/incoming/$tag.tar.gz
-  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" "$f"
+  # images/ holds each upload for 3 days; pinned/ keeps the current and previous release's past that (pins.sh), so
+  # going back to the previous release finds it.
+  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" "$f" 2>/dev/null ||
+    aws s3 cp --region ${region} --quiet "s3://${bucket}/pinned/$tag.tar.gz" "$f"
   got=$(sha256sum "$f" | cut -d' ' -f1)
   if [ "$got" != "$want" ]; then
     # Never loaded, so nothing new is under the tag; a fresh upload and a retry go through.

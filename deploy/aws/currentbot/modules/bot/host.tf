@@ -64,7 +64,7 @@ resource "aws_iam_role_policy" "host" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
-        Resource = "${aws_s3_bucket.images.arn}/images/*"
+        Resource = ["${aws_s3_bucket.images.arn}/images/*", "${aws_s3_bucket.images.arn}/pinned/*"]
       },
     ]
   })
@@ -144,6 +144,21 @@ resource "aws_s3_bucket_lifecycle_configuration" "images" {
     }
     expiration {
       days = 3
+    }
+  }
+  # pinned/ holds the image the host runs and the one before it (release.sh, pins.sh), tagged currentbot:keep=current
+  # and previous, which never expire, so a rollback outlives images/. A third release retags the oldest keep=none.
+  rule {
+    id     = "expire-unpinned-images"
+    status = "Enabled"
+    filter {
+      and {
+        prefix = "pinned/"
+        tags   = { "currentbot:keep" = "none" }
+      }
+    }
+    expiration {
+      days = 1
     }
   }
 }
