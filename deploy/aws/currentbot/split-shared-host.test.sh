@@ -11,12 +11,13 @@ cat > "$work/bin/aws" <<'S'
 #!/bin/bash
 printf '%s\n' "$LIVE"
 S
-# doppler secrets get KEY --project P --config C --plain: the value of $VAL_<C>.
+# doppler secrets get KEY --project P --config C --plain: the value of $VAL_<C>, and a newline after it, as the real
+# doppler prints one.
 cat > "$work/bin/doppler" <<'S'
 #!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = --config ] && c=$2; shift; done
 v=VAL_$c
-printf '%s' "${!v}"
+printf '%s\n' "${!v}"
 S
 chmod +x "$work"/bin/*
 export PATH="$work/bin:$PATH" DOPPLER_PROJECT=currentbot
