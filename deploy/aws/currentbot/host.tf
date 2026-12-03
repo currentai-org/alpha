@@ -42,7 +42,7 @@ resource "aws_iam_role_policy" "ssm_agent" {
   })
 }
 
-# The bot's own eight parameters and its own images, nothing else. The container cannot use these credentials: the
+# The bot's own twelve parameters and its own images, nothing else. The container cannot use these credentials: the
 # metadata hop limit is 1, so nothing on Docker's bridge reaches the metadata service.
 resource "aws_iam_role_policy" "host" {
   name = "${local.name}-host"
@@ -75,7 +75,7 @@ resource "aws_iam_instance_profile" "host" {
   role = aws_iam_role.host.name
 }
 
-# The seven secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
+# The eleven secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
 # (AmazonSSMManagedInstanceCore grants that) could read them, so this key's policy refuses Decrypt to every principal
 # but this host's role and the account's administrators, who could rewrite this policy anyway and need Decrypt for
 # OpenTofu to refresh the parameters. It refuses the other ways to the plaintext as well: re-encrypting a parameter's

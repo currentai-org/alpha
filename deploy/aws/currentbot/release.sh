@@ -4,7 +4,7 @@
 #
 #   AWS_PROFILE=<engineer> STATE_BUCKET=<bucket> deploy/aws/currentbot/release.sh <command>
 #
-#   secrets   the seven secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
+#   secrets   the eleven secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
 #             time (never a whole config), or with PLACEHOLDER=1 the word "placeholder" for every secret and an
 #             empty config. Prints names only.
 #   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which checks the file's
@@ -19,7 +19,8 @@ CMD=${1:?say secrets, release or status}
 cd "$(dirname "$0")"
 tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
 
-SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY NOTION_API_TOKEN LINEAR_CLIENT_ID LINEAR_CLIENT_SECRET"
+SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY NOTION_API_TOKEN LINEAR_CLIENT_ID
+LINEAR_CLIENT_SECRET GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY OSO_API_KEY"
 # The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
 CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
 SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG"
@@ -48,13 +49,18 @@ case "$CMD" in
 secrets)
 	if [ "${PLACEHOLDER:-}" != 1 ]; then : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or PLACEHOLDER=1}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"; fi
 	get() { doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" --plain 2>/dev/null; }
-	# Each value goes through a private file, so it is never on a command line another process can read.
+	# Each value goes through a private file, so it is never on a command line another process can read. It is written
+	# as the store holds it, interior newlines included (GITHUB_APP_PRIVATE_KEY is a PEM), without the store's trailing
+	# newline.
 	private_dir
 	f=$_PLAN_DIR/value
 	key=$(tofu output -raw secrets_key)
 	for k in $SECRETS; do
 		if [ "${PLACEHOLDER:-}" = 1 ]; then printf placeholder > "$f"
-		else get "$k" > "$f" && [ -s "$f" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }; fi
+		else
+			v=$(get "$k") && [ -n "$v" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }
+			printf '%s' "$v" > "$f"
+		fi
 		aws_ ssm put-parameter --name "$P/$k" --type SecureString --key-id "$key" --overwrite --value "file://$f" >/dev/null
 		echo "wrote $P/$k"
 	done

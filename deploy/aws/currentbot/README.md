@@ -13,15 +13,16 @@ Shell access is SSM Session Manager, for whoever the account already lets use it
 S3 and Amazon Linux's package repositories. DNS, the clock and instance metadata are link-local and need no rule. The
 container cannot reach instance metadata (hop limit 1), so it cannot use the host's role.
 
-**What the host's role may do.** Read its own eight SSM parameters (`/currentbot/*`: seven SecureString secrets and one
-plain config), decrypt them through SSM only, and read its own images from its own bucket. Nothing else: no wildcard
+**What the host's role may do.** Read its own twelve SSM parameters (`/currentbot/*`: eleven SecureString secrets and
+one plain config), decrypt them through SSM only, and read its own images from its own bucket. Nothing else: no wildcard
 resource, no other AWS API. The parameters are created holding `unset`; `release.sh` writes their values, so no
 secret is in Terraform state or in user data.
 
 **What the container is.** Non-root (uid 10001), read-only root filesystem, every capability dropped,
 `no-new-privileges`, a 1 GiB memory cap. Only `/data` (the volume) and a 64 MB `/tmp` are writable. The secrets reach
 it as environment variables read from SSM at each start into a root-only file on tmpfs, which is deleted once the
-container is created.
+container is created. A value with newlines (the GitHub App's PEM key) reaches it through the run script's own
+environment and `docker create -e NAME` instead, never on a command line.
 
 **What it stores, and for how long.** On its own encrypted EBS volume, mounted as `/data`:
 
@@ -56,9 +57,10 @@ hardware by EC2's automatic recovery, with the same volume.
 ## Releasing
 
 `release.sh secrets` writes the parameters, one named key at a time from the secrets store, never a whole config. The
-store must hold all seven secrets: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`,
-`NOTION_API_TOKEN`, `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`. A new secret reaches the container at its next start,
-so run `release.sh release` after `secrets`.
+store must hold all eleven secrets: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`,
+`NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
+`GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept) and `OSO_API_KEY` (the Gap Map tools' key). A new
+secret reaches the container at its next start, so run `release.sh release` after `secrets`.
 `IMAGE=<image> release.sh release` saves a local image of the bot (built from its own repository, amd64), uploads it to
 the bucket, and has the host load it and restart on it. The host never builds and never pulls from a registry. It
 prints the first health verdict; `release.sh status` prints the newest.
@@ -66,6 +68,33 @@ prints the first health verdict; `release.sh status` prints the newest.
 The bucket keeps each upload 3 days. The host runs its own loaded copy of the image, so a restart, reboot or recovery
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
+
+## Moving a host that predates the GitHub App and OSO secrets
+
+A host set up before these four secrets were in this root reads them through a grant made by hand, which the next apply
+removes, and reads `OSO_API_KEY` from `/currentbot-prd/`. Before that apply, put the key under this stack's prefix (the
+value goes through a private file and is never printed), have the stack adopt the four existing parameters, then
+replace the host so its run script reads the new list and passes the PEM:
+
+```sh
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=<region>
+cd deploy/aws/currentbot
+tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION"
+f=$(mktemp)
+aws --region "$REGION" ssm get-parameter --with-decryption --name /currentbot-prd/OSO_API_KEY \
+  --query Parameter.Value --output text > "$f"
+aws --region "$REGION" ssm put-parameter --name /currentbot/OSO_API_KEY --type SecureString \
+  --key-id alias/currentbot-secrets --value "file://$f" > /dev/null
+rm -f "$f"
+for k in GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY OSO_API_KEY; do
+  tofu import -var region="$REGION" <guardrail-args> "aws_ssm_parameter.secret[\"$k\"]" "/currentbot/$k"
+done
+../standup/step8-currentbot.sh apply -replace=aws_instance.host <guardrail-args>
+IMAGE=<currentbot-image> ./release.sh release
+```
+
+The plan should replace only the host and its attachment, and create none of the four parameters. Skipped, the
+apply fails on parameters that already exist, and without the copy the Gap Map tools lose their key.
 
 ## Replacing the host
 
