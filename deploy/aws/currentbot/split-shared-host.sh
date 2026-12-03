@@ -10,14 +10,14 @@
 # step8-currentbot.sh, which plans, refuses a plan that puts a secret in state or drops a statement of a host's
 # policy, and asks before it applies.
 #
-#   check    read-only: the state is from before environments, one old host, and every value dev needs is in
-#            DOPPLER_CONFIG (default hermes,dev_personal of project currentbot: the intake app's config, then the
-#            personal dev config for the keys it lacks, the GitHub App's and OSO's).
-#   dev      IMAGE=<the image the old host's dev runs>. Picks dev's Doppler config: of hermes and dev_personal, the one
-#            whose SLACK_APP_TOKEN is the one dev runs on now (/currentbot/SLACK_APP_TOKEN, compared by sha256 and never
-#            printed); it refuses unless exactly one matches, and names the other as the one to fix. Every dev value is
-#            then read from that config first and the other second, except OSO_API_KEY, read from prd's config (and
-#            checked by hash on dev's host to equal it). Stops dev on the old host and snapshots the old volume. Takes
+#   check    read-only: the state is from before environments, and one old host. release.sh compare, for prd against
+#            Doppler currentbot/prd and for the old dev parameters (/currentbot/) against DOPPLER_CONFIG (default dev),
+#            OSO_API_KEY against prd: refuses if any value differs (sha256 only, nothing printed). A missing one is fine;
+#            it is written new.
+#   dev      ARCHIVE=s3://<the old bucket>/images/<tag>.tar.gz, the image the old host's dev runs, released on dev's
+#            new host as it is (no Docker here). The same dev compare first, so nothing changes unless Doppler
+#            holds what dev runs on now. Every dev value is then read from DOPPLER_CONFIG, except OSO_API_KEY, read
+#            from prd's config (and checked by hash on dev's host to equal it). Stops dev on the old host and snapshots the old volume. Takes
 #            the five old parameters out of state (the parameters stay in SSM) and moves every resource to
 #            module.bot["prd"] (nothing is replaced). Applies only module.bot["dev"] (its own host, role, key, bucket,
 #            network and a volume from the snapshot), writes dev's parameters under /currentbot-dev/ and releases dev.
@@ -35,8 +35,12 @@ STAGE=${1:?say check, dev, revoke, adopt or prd}
 : "${STATE_BUCKET:?set STATE_BUCKET}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 STEP8=$HERE/../standup/step8-currentbot.sh
-export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-hermes,dev_personal}
+export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-dev}
 SECRETS=$(grep -v '^$' "$HERE/modules/bot/secrets.txt")
+# The only parameters this move may write that the bot does not have today: dev's Notion, Linear app and OSO keys
+# (shared with prd, or the workspace's Linear app), and prd's GitHub App keys. Any other missing one stops check.
+DEV_NEW="NOTION_API_TOKEN LINEAR_CLIENT_ID LINEAR_CLIENT_SECRET OSO_API_KEY"
+PRD_NEW="GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY"
 
 old_host() {
 	local ids
@@ -84,13 +88,21 @@ check)
 	[ "$miss" = 0 ] || { echo "a value dev needs is in none of $DOPPLER_CONFIG" >&2; exit 2; }
 	echo "prd's parameters (adopt grants the old host exactly modules/bot/secrets.txt and config under /currentbot-prd/):"
 	aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n' | sort
-	next "dev (with IMAGE=<the image the old host's dev runs>)"
+	# What release.sh secrets would write, against what each bot runs on now: hashes and key names only. prd's three
+	# GitHub App keys may be missing here (they are written between adopt and prd); nothing may differ.
+	echo "prd, against Doppler $DOPPLER_PROJECT/prd:"
+	DOPPLER_CONFIG=prd COMPARE_NEW_OK="$PRD_NEW" bash "$HERE/release.sh" --env prd compare || { echo "prd's parameters differ from Doppler prd; fix Doppler first" >&2; exit 2; }
+	echo "dev (/currentbot/), against Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG, OSO_API_KEY from prd:"
+	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot COMPARE_NEW_OK="$DEV_NEW" bash "$HERE/release.sh" --env dev compare ||
+		{ echo "dev's parameters differ from Doppler $DOPPLER_CONFIG; fix Doppler first (a missing one is written new)" >&2; exit 2; }
+	next "dev (with ARCHIVE=s3://<the old bucket>/images/<the tag in /var/lib/currentbot/current>.tar.gz)"
 	;;
 dev)
-	: "${IMAGE:?set IMAGE to the image dev runs on the old host, whose tag is in /var/lib/currentbot/current there}"
-	# Before anything changes: the config whose app token dev runs on now is read first (split-shared-host.lib.sh).
-	DOPPLER_CONFIG=$(dev_source hermes dev_personal)
-	export DOPPLER_CONFIG
+	: "${ARCHIVE:?set ARCHIVE to s3://<the old bucket>/images/<tag>.tar.gz, the tag in /var/lib/currentbot/current on the old host}"
+	aws_ s3 ls "$ARCHIVE" >/dev/null || { echo "$ARCHIVE is not there; nothing changed" >&2; exit 2; }
+	# Before anything changes: Doppler must hold what dev runs on now, or the move would change dev's tokens.
+	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot COMPARE_NEW_OK="$DEV_NEW" bash "$HERE/release.sh" --env dev compare >/dev/null ||
+		{ echo "dev's parameters differ from Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG (run check for which); nothing changed" >&2; exit 2; }
 	old=$(old_host)
 	if tofu state list | grep -q '^aws_ebs_volume\.data$'; then
 		vol=$(tofu state show -no-color aws_ebs_volume.data | sed -n 's/^ *id *= *"\(vol-[0-9a-f]*\)"/\1/p')
@@ -117,7 +129,7 @@ sync; echo dev stopped"
 		'-target=module.bot["dev"]'
 	# OSO_API_KEY alone comes from prd's config, the key prd's Gap Map tools run on; no other prd key reaches dev.
 	DOPPLER_CONFIG_OSO_API_KEY=prd bash "$HERE/release.sh" --env dev secrets
-	IMAGE=$IMAGE bash "$HERE/release.sh" --env dev release
+	ARCHIVE=$ARCHIVE bash "$HERE/release.sh" --env dev release
 	# Only dev's host may decrypt dev's parameters: it hashes what was written, and only the verdict is printed here.
 	h=$(on "$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot-dev \
 		Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text)" \
@@ -158,6 +170,11 @@ adopt)
 	;;
 prd)
 	old=$(old_host)
+	# The module's run script reads every secret and starts nothing if one is missing: refuse before touching the host.
+	have=$(aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n')
+	gap=""
+	for k in $SECRETS config; do grep -qx "/currentbot-prd/$k" <<<"$have" || gap="$gap $k"; done
+	[ -z "$gap" ] || { echo "/currentbot-prd/ lacks:$gap; nothing changed. Write them first: DOPPLER_CONFIG=prd release.sh --env prd secrets" >&2; exit 2; }
 	vol=$(tofu output -json data_volume_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"].replace("-", ""))')
 	bucket=$(tofu output -json images_bucket | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
