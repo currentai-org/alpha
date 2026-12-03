@@ -99,7 +99,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -327,7 +329,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -399,7 +403,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -563,6 +569,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Refuse host-root creates through the socket proxy
         env:
           SOCKET_PROXY_LOG: sockguard.log
@@ -716,13 +724,12 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      # Docker Hub limits anonymous pulls from GitHub-hosted runners' shared addresses.
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
       # A release pull request pins a version whose image is built after its tag; that one case runs the
       # newest published image instead (.github/deploy-compose-image.sh).
       - name: The image the stack names, or the newest release while that one is cut
@@ -758,12 +765,12 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
       - name: The image the stack names, or the newest release while that one is cut
         run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
       # The runner comes with images of its own, some amd64, so only those the stack pulled are checked.
@@ -801,12 +808,12 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
       - name: The image the stack names, or the newest release while that one is cut
         run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
       - name: setup.sh with my-cloud picks your own database and bucket, and the stack answers a guest turn
@@ -860,13 +867,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Hold the reader's containers to 2 CPUs and 2 GB
         run: |
           echo "runner: $(nproc) cpus, $(free -g | awk '/Mem:/{print $2}') GB"
           printf '[Slice]\nAllowedCPUs=0-1\nMemoryMax=2G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
           sudo systemctl daemon-reload
           sudo systemctl start box.slice
-          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          jq '. + {"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
           sudo systemctl restart docker
           # dockerd pulls and unpacks the images on the box's two cores too, as it would on a real box.
           sudo systemctl set-property --runtime docker.service AllowedCPUs=0-1
@@ -970,6 +980,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Skip a pull request that leaves the deploy setup alone
         id: scope
         env:
@@ -993,7 +1005,8 @@ jobs:
           printf '[Slice]\nAllowedCPUs=0-3\nMemoryMax=6G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
           sudo systemctl daemon-reload
           sudo systemctl start box.slice
-          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          jq '. + {"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
           sudo systemctl restart docker
           sudo systemctl set-property --runtime docker.service AllowedCPUs=0-3
           cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
@@ -1069,6 +1082,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Skip a pull request that leaves the deploy setup alone
         id: scope
         env:
@@ -1094,7 +1109,8 @@ jobs:
           printf '[Slice]\nAllowedCPUs=0-3\nMemoryMax=6G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
           sudo systemctl daemon-reload
           sudo systemctl start box.slice
-          echo '{"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' | sudo tee /etc/docker/daemon.json
+          jq '. + {"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
           sudo systemctl restart docker
           sudo systemctl set-property --runtime docker.service AllowedCPUs=0-3
 
@@ -1187,6 +1203,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Skip a pull request that leaves the deploy setup alone
         id: scope
         env:
@@ -1254,12 +1272,12 @@ jobs:
       registry:
         image: mirror.gcr.io/library/registry:2
         ports: ["5000:5000"]
-    env:
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Skip a pull request that leaves the deploy setup and the transcribe route alone
         id: scope
@@ -1303,6 +1321,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Skip a pull request that leaves the deploy setup and the transcribe route alone
         id: scope
         env:
@@ -1336,12 +1356,12 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
-    env:
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Skip a pull request that leaves the deploy setup alone
         id: scope
@@ -1380,12 +1400,12 @@ jobs:
       registry:
         image: mirror.gcr.io/library/registry:2
         ports: ["5000:5000"]
-    env:
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Skip a pull request that leaves the deploy setup and the agent service alone
         id: scope
@@ -1467,7 +1487,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Boot against a closed provider port
         run: .github/selfhost-dead-provider-smoke.sh
@@ -1498,7 +1520,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -1574,12 +1598,13 @@ jobs:
       UPGRADE_FROM: v0.3.0-preview.6
       UPGRADE_TO: ${{ inputs.upgrade_to }}
       UPGRADE_INJURE: ${{ inputs.upgrade_injure || 'none' }}
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Build this commit's image, or name the release tag
         run: |
@@ -1668,7 +1693,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -1732,13 +1759,14 @@ jobs:
       MOVE_INJURE: ${{ inputs.move_injure || 'none' }}
       BACKUP_PROFILES: --profile local
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -1825,7 +1853,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -1907,7 +1937,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |
@@ -1982,11 +2014,12 @@ jobs:
       contents: read
     env:
       BACKUP_INJURE: ${{ inputs.backup_injure || 'none' }}
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: The image the stack names, or the newest release while that one is cut
         run: |
@@ -2104,7 +2137,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/docker-hub-mirror
+        with:
+          buildx: "true"
 
       - name: Model directory
         run: |

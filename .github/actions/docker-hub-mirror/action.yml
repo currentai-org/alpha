@@ -1,0 +1,37 @@
+name: Docker Hub images through Google's mirror, falling back to Docker Hub
+description: >
+  Sets mirror.gcr.io as the Docker Hub mirror for this runner's Docker daemon and, with buildx, for
+  the BuildKit builder. Images keep their Docker Hub names. A pull asks the mirror first and, when the
+  mirror refuses (its shared per-minute quota answers 429) or lacks the image, Docker Hub itself, so
+  one registry's limit no longer fails the job. Needs no account or secret, so a fork's CI runs it too.
+inputs:
+  buildx:
+    description: Also set up a BuildKit builder that pulls through the same mirror.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Docker daemon pulls Docker Hub images through the mirror
+      shell: bash
+      run: |
+        set -euo pipefail
+        conf=/etc/docker/daemon.json
+        if sudo test -s "$conf"; then current=$(sudo cat "$conf"); else current='{}'; fi
+        jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' <<<"$current" > "$RUNNER_TEMP/daemon.json"
+        sudo install -D -m 0644 "$RUNNER_TEMP/daemon.json" "$conf"
+        # A reload (SIGHUP) applies registry-mirrors without stopping the job's service containers.
+        sudo systemctl reload docker
+        for _ in $(seq 1 20); do
+          docker info --format '{{json .RegistryConfig.Mirrors}}' | grep -q 'mirror.gcr.io' && exit 0
+          sleep 1
+        done
+        echo "::error title=docker hub mirror::the Docker daemon did not pick up mirror.gcr.io after a reload"
+        docker info --format '{{json .RegistryConfig.Mirrors}}'
+        exit 1
+
+    - if: inputs.buildx == 'true'
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io"]

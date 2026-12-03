@@ -19,8 +19,8 @@ name: alpha
 
 services:
   db:
-    # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry, as CI
-    # does (mirror.gcr.io), since Docker Hub limits anonymous pulls from shared addresses.
+    # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
+    # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
     image: ${POSTGRES_IMAGE:-postgres:17-alpine}
     # BUNDLED_DB=0 beside a DATABASE_URL naming your own Postgres, and this container never starts.
     deploy:
