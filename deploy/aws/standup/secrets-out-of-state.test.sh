@@ -25,6 +25,8 @@ expect 0 plan plan-migration.json "an apply that first writes through value_wo c
 expect 1 plan plan-policy-drops-statement.json "an apply that drops a statement added to the host policy by hand"
 expect 1 plan plan-policy-narrows-statement.json "an apply that narrows a host policy statement (its condition changes)"
 expect 0 plan plan-policy-keeps-statements.json "an apply that keeps every grant, in other statements and wider"
+expect 1 plan plan-split-before-revoke.json "split-shared-host.sh adopt before revoke: dev's /currentbot/ reads would go"
+expect 0 plan plan-split-after-revoke.json "split-shared-host.sh adopt after revoke: the module's statement covers the hand-made one"
 expect 1 config config-value-unset.json "the root as it was: SecureString parameters holding a value"
 
 if command -v tofu >/dev/null; then

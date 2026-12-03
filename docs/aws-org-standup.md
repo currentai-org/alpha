@@ -509,7 +509,8 @@ The agent service stays where step 3 put it, reached through `AGENT_SERVICE_URL`
 
 ## Step 8. Currentbot
 
-Currentbot, the team's Slack intake agent, on one small EC2 host in the production account (`deploy/aws/currentbot`). Its
+Currentbot, the team's Slack intake agent: its `prd` bot on one small EC2 host in the production account
+(`deploy/aws/currentbot`; its `dev` bot, on a host of its own, belongs to the development account). Its
 README is the one page to review: what it can reach, what it stores and who can read it. It needs nothing from
 steps 1 to 7. Slack's Socket Mode means nothing connects in: there is no load balancer, DNS name or certificate, and
 its security group has no inbound rule and lets out HTTPS alone.
@@ -519,7 +520,7 @@ export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
 deploy/aws/standup/step8-currentbot.sh apply <guardrail-args>
 ```
 
-It prints the instance, its role, its data volume and the twelve parameters the host reads, names only. The root
+It prints, for `prd`, the instance, its role, its data volume and the twelve parameters the host reads, names only. The root
 creates no parameter, so no secret is ever in its state; it refuses a plan that would put one there. A re-run prints
 `No changes.`
 
@@ -528,8 +529,8 @@ and releases an image of the bot built from its own repository:
 
 ```sh step8-release
 export AWS_PROFILE=<engineer-profile>
-<currentbot-source> deploy/aws/currentbot/release.sh secrets
-IMAGE=<currentbot-image> deploy/aws/currentbot/release.sh release
+<currentbot-source> deploy/aws/currentbot/release.sh --env prd secrets
+IMAGE=<currentbot-image> deploy/aws/currentbot/release.sh --env prd release
 ```
 
 `<currentbot-source>` is `DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config>`. `release` ends with

@@ -4,6 +4,8 @@
 #
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh apply [tofu args]
 #
+# The production account runs prd, the default; the development account passes -var 'bots={dev={}}'.
+#
 # Prints the instance, its role and the parameters it reads, names and ARNs only. It refuses a plan that would put a
 # secret in state, or drop or narrow a statement of the host's policy as it stands (secrets-out-of-state.py). On a re-run, "No changes." and the
 # same lines.
@@ -16,16 +18,24 @@ shift
 [ "$PASS" = apply ] || { echo "say apply" >&2; exit 2; }
 
 init_root "$REPO_ROOT/deploy/aws/currentbot"
-# This root creates no SSM parameter; release.sh writes them. A stack applied from an older checkout still has them in
-# its state, where a plan would delete the live parameters: its README's migration takes them out of state first.
-if tofu state list | grep -q '^aws_ssm_parameter\.\(secret\|config\)'; then
-	echo "this stack's state still holds its SSM parameters; see deploy/aws/currentbot/README.md, A stack whose state" \
-		"holds its parameters" >&2
+# A stack applied from a checkout before environments has its resources at the root's top level, its SSM parameters
+# among them: a plan would delete them all and build anew. Its README section moves it first.
+if tofu state list | grep -q '^aws_'; then
+	echo "this stack predates environments (its state has top-level resources); see deploy/aws/currentbot/README.md," \
+		"A stack from before environments" >&2
 	exit 2
 fi
 CHECK_SECRETS=1 plan_apply step8 -var region="$REGION" "$@"
 
-echo "instance:  $(tofu output -raw instance_id)"
-echo "host role: $(tofu output -raw host_role_arn)"
-echo "volume:    $(tofu output -raw data_volume_id)"
-echo "reads:     $(tofu output -json parameters | python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')"
+# One block per environment the stack runs.
+for o in instance_id host_role_arn data_volume_id parameters; do tofu output -json "$o"; done | python3 -c '
+import json, sys
+d = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+inst, role, vol, params = d
+for env in sorted(inst):
+    print(f"{env}:")
+    print(f"  instance:  {inst[env]}")
+    print(f"  host role: {role[env]}")
+    print(f"  volume:    {vol[env]}")
+    print(f"  reads:     {chr(32).join(params[env])}")'
+

@@ -62,3 +62,5 @@ jobs:
       # The host's run and reboot-check scripts as OpenTofu renders them, against stub tools.
       - name: Currentbot's host scripts
         run: bash deploy/aws/currentbot/test-host-scripts.sh
+      - name: Currentbot's release pins and the shared-host split's choice of dev's config
+        run: bash deploy/aws/currentbot/pins.test.sh && bash deploy/aws/currentbot/split-shared-host.test.sh

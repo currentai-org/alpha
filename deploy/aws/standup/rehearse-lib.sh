@@ -235,6 +235,12 @@ def stateattr(src, address, attr):
         if r["address"] == address:
             print(r["values"].get(attr, ""))
 
+def stateaddrs(src, typename):
+    # Every address in the state whose resource is TYPE.NAME, at the top level or in any module instance.
+    for r in state_resources(json.load(open(src)).get("values", {}).get("root_module", {})):
+        if r["address"] == typename or r["address"].endswith("." + typename):
+            print(r["address"])
+
 def jget(src, *keys):
     v = json.load(open(src)) if src != "-" else json.load(sys.stdin)
     for k in keys:
