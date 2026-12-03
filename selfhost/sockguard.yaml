@@ -18,6 +18,12 @@
 
 upstream:
   socket: /var/run/docker.sock
+  # The daemon answers a container start only once the container's process runs, and on a loaded host that
+  # can take longer than sockguard's 30s default header deadline, which turns the start into a 504. The
+  # backend's own client waits 600s; these keep the proxy from being the side that gives up on a slow host,
+  # and still end a call to a hung daemon. Exec streams are hijacked and bound by their inactivity timeout.
+  response_header_timeout: 180s
+  request_timeout: 180s
 
 log:
   level: info

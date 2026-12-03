@@ -271,7 +271,12 @@ class DockerBackend:
             self._remove(key)
             raise SandboxError("the sandbox could not be started; try again") from e
         cid = created["Id"]
-        self._api.start(cid)
+        try:
+            self._api.start(cid)
+        except Exception as e:  # left in place, the stopped container is what the next connect's 409 would find
+            self._log("sandbox.start_failed", tier=tier.value, status=_status(e), detail=str(e)[:300])
+            self._remove(key)
+            raise SandboxError("the sandbox could not be started; try again") from e
         h = Handle(key=key, tier=tier, ref=cid)
         self._last_use[key] = self._clock()
         # From the home directory: an exec whose working directory does not exist yet fails before it runs.

@@ -244,6 +244,19 @@ def test_a_refused_create_is_a_worded_error():
         b.connect("alice", "conv1", Tier.RUN_CODE)
 
 
+def test_a_failed_start_leaves_no_stopped_container_for_the_next_connect():
+    b, api = backend()
+    real_start = api.start
+    api.start = lambda cid: (_ for _ in ()).throw(ApiError(504, "upstream request timed out"))
+    with pytest.raises(SandboxError, match="could not be started"):
+        b.connect("alice", "conv1", Tier.RUN_CODE)
+    assert not api.containers_by_name
+    api.start = real_start
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    assert api.containers_by_name["alpha-sbx-" + key_for("alice", "conv1")]["State"]["Running"] is True
+    assert h.ref == api.called("start")[-1][1][0]
+
+
 def test_destroy_removes_the_container_and_its_network():
     b, api = backend()
     b.connect("alice", "conv1", Tier.AGENT)
