@@ -16,7 +16,8 @@
 #   dev      IMAGE=<the image the old host's dev runs>. Picks dev's Doppler config: of hermes and dev_personal, the one
 #            whose SLACK_APP_TOKEN is the one dev runs on now (/currentbot/SLACK_APP_TOKEN, compared by sha256 and never
 #            printed); it refuses unless exactly one matches, and names the other as the one to fix. Every dev value is
-#            then read from that config first and the other second. Stops dev on the old host and snapshots the old volume. Takes
+#            then read from that config first and the other second, except OSO_API_KEY, read from prd's config (and
+#            checked by hash on dev's host to equal it). Stops dev on the old host and snapshots the old volume. Takes
 #            the five old parameters out of state (the parameters stay in SSM) and moves every resource to
 #            module.bot["prd"] (nothing is replaced). Applies only module.bot["dev"] (its own host, role, key, bucket,
 #            network and a volume from the snapshot), writes dev's parameters under /currentbot-dev/ and releases dev.
@@ -107,8 +108,15 @@ dev)
 	for a in $(tofu state list | grep -v '^data\.\|^terraform_data\.\|^module\.'); do tofu state mv "$a" "module.bot[\"prd\"].$a"; done
 	bash "$STEP8" apply -var-file="$HERE/adopted.tfvars" -var "bots={prd={name=\"currentbot\"},dev={data_snapshot=\"$snap\"}}" \
 		'-target=module.bot["dev"]'
-	bash "$HERE/release.sh" --env dev secrets
+	# OSO_API_KEY alone comes from prd's config, the key prd's Gap Map tools run on; no other prd key reaches dev.
+	DOPPLER_CONFIG_OSO_API_KEY=prd bash "$HERE/release.sh" --env dev secrets
 	IMAGE=$IMAGE bash "$HERE/release.sh" --env dev release
+	# Only dev's host may decrypt dev's parameters: it hashes what was written, and only the verdict is printed here.
+	h=$(on "$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot-dev \
+		Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text)" \
+		"printf '%s' \"\$(aws ssm get-parameter --region $REGION --name /currentbot-dev/OSO_API_KEY --with-decryption --query Parameter.Value --output text)\" | sha256sum | cut -d' ' -f1" |
+		grep -o '^[0-9a-f]\{64\}' | head -n 1)
+	same_as_prd OSO_API_KEY "$h"
 	echo "the snapshot $snap can be deleted once dev is healthy"
 	next revoke
 	;;

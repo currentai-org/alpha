@@ -86,9 +86,11 @@ case "$CMD" in
 secrets)
 	if [ "${PLACEHOLDER:-}" != 1 ]; then : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or PLACEHOLDER=1}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"; fi
 	# DOPPLER_CONFIG may name several configs, comma-separated: each key comes from the first that has it.
+	# DOPPLER_CONFIG_<KEY>, when set, names the config(s) for that one key instead.
 	get() {
-		local c v
-		for c in ${DOPPLER_CONFIG//,/ }; do
+		local c v o=DOPPLER_CONFIG_$1 cfgs=$DOPPLER_CONFIG
+		[ -z "${!o:-}" ] || cfgs=${!o}
+		for c in ${cfgs//,/ }; do
 			v=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$c" --plain 2>/dev/null) && [ -n "$v" ] &&
 				{ printf '%s' "$v"; return 0; }
 		done

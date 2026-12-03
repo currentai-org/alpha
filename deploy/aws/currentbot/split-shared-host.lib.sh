@@ -30,3 +30,11 @@ dev_source() {
 		;;
 	esac
 }
+
+# same_as_prd KEY HASH: whether HASH, the sha256 of the value dev's host reads for KEY, is the sha256 of KEY in
+# $DOPPLER_PROJECT's prd config. Prints match or mismatch only.
+same_as_prd() {
+	local want
+	want=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config prd --plain 2>/dev/null | sha256sum | cut -d' ' -f1)
+	if [ -n "$2" ] && [ "$2" = "$want" ]; then echo "dev $1: match (prd's)"; else echo "dev $1: MISMATCH with prd's" >&2; return 1; fi
+}
