@@ -16,7 +16,7 @@ locals {
   # The AWS resources' names: currentbot-<env> unless the root passes another for a stack it adopted (var.name).
   name = coalesce(var.name, local.bot)
   tags = merge(var.tags, { project = "currentbot", env = var.env })
-  # The host reads exactly these parameters, which release.sh writes: the eleven secrets in secrets.txt (SecureString,
+  # The host reads exactly these parameters, which release.sh writes: the secrets in secrets.txt (SecureString,
   # under this environment's key) and config, the bot's non-secret settings (channels, users, the model) as
   # KEY=VALUE lines (the names in config.txt). secrets.txt is the one list of secrets; release.sh reads both.
   secrets  = compact(split("\n", file("${path.module}/secrets.txt")))

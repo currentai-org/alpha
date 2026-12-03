@@ -61,7 +61,7 @@ check "dev's OSO_API_KEY is prd's" "$(cat "$work/ssm/_currentbot-dev_OSO_API_KEY
 check "dev's SLACK_APP_TOKEN is from dev's config" "$(cat "$work/ssm/_currentbot-dev_SLACK_APP_TOKEN")" "v-dev-SLACK_APP_TOKEN"
 check "prd's config was asked for OSO_API_KEY alone" "$(awk '$1 == "prd" {print $2}' "$work/dlog" | sort -u | tr '\n' ' ')" "OSO_API_KEY "
 check "no other parameter holds a prd value" "$(grep -l 'v-prd-' "$work"/ssm/* | grep -vc 'OSO_API_KEY$')" 0
-check "every parameter was written (eleven and config)" "$(find "$work/ssm" -type f | wc -l | tr -d ' ')" 12
+check "every parameter was written (each secret and config)" "$(find "$work/ssm" -type f | wc -l | tr -d ' ')" "$(( $(grep -c . modules/bot/secrets.txt) + 1 ))"
 
 # release.sh compare: parameters in $work/cmp/<name with / as _>, Doppler values v-<config>-<key>, config keys in VAL_CFG.
 mkdir "$work/bin3" "$work/cmp"
@@ -136,9 +136,9 @@ rm -f "$work/ssm4/.puts"
 run4
 check "rerun: the second run succeeds" "$rc" 0
 check "rerun: it skips the two already written" "$(grep -c '^skip: .* already holds this value$' <<<"$out")" 2
-check "rerun: it writes the rest (nine and config)" "$(grep -c '^wrote ' <<<"$out")" 10
+check "rerun: it writes the rest and config" "$(grep -c '^wrote ' <<<"$out")" "$(( $(grep -c . modules/bot/secrets.txt) - 2 + 1 ))"
 run4
-check "rerun: a third run writes nothing" "$(grep -c '^wrote ' <<<"$out") $(grep -c '^skip: ' <<<"$out")" "0 12"
+check "rerun: a third run writes nothing" "$(grep -c '^wrote ' <<<"$out") $(grep -c '^skip: ' <<<"$out")" "0 $(( $(grep -c . modules/bot/secrets.txt) + 1 ))"
 
 # The real AWS CLI, where there is one, parses put's request: aimed at a closed local port with dummy keys, it may fail
 # to connect but never with ParamValidation, the error aws-cli 2.37 gave a request on a pipe.
