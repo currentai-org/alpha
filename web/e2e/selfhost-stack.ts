@@ -38,11 +38,20 @@ export function compose(
 	});
 }
 
-/** psql on one of the stack's databases, statements on stdin, unaligned tuples out. */
+/**
+ * psql on one of the stack's databases, statements on stdin, unaligned tuples out. SELFHOST_PSQL replaces
+ * the compose exec for a stack on another host: a shell command that runs the statements on its stdin
+ * against that stack's `alpha` database and prints unaligned tuples.
+ */
 export const psql = (database: string, input: string) =>
-	compose(['exec', 'db', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'alpha', '-d', database, '-qAt'], {
-		input
-	});
+	process.env.SELFHOST_PSQL && database === 'alpha'
+		? execFileSync('sh', ['-c', process.env.SELFHOST_PSQL], { input, encoding: 'utf8' })
+		: compose(
+				['exec', 'db', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'alpha', '-d', database, '-qAt'],
+				{
+					input
+				}
+			);
 
 /** The sign-in code Better Auth stored for `email`; the row is "<code>:<attempts>". */
 async function readSignInCode(email: string): Promise<string> {
