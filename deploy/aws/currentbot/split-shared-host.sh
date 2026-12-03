@@ -99,7 +99,9 @@ dev)
 	fi
 	# Dev stops here and starts again on its new host at the end of this stage. Its unit is disabled and its container
 	# removed, so a reboot of the old host (prd's from now on) never brings a second dev bot onto dev's Slack app token.
-	on "$old" "systemctl disable --now currentbot-heal.timer currentbot.service; systemctl disable --now currentbot-reboot-check.timer 2>/dev/null || true
+	# currentbot-heal.timer stays on: on a host from before environments it may heal prd too, and it skips a missing
+	# container. The prd stage turns it off once prd's own heal timer is enabled.
+	on "$old" "systemctl disable --now currentbot.service; systemctl disable --now currentbot-reboot-check.timer 2>/dev/null || true
 docker rm -f currentbot >/dev/null 2>&1 || true
 echo \"currentbot.service: \$(systemctl is-enabled currentbot.service 2>&1 || true), \$(systemctl is-active currentbot.service 2>&1 || true)\"
 echo \"currentbot container: \$(docker ps -a --filter name=^currentbot\$ --format '{{.Status}}' | grep . || echo none)\"
@@ -178,7 +180,10 @@ echo prd files on the volume"
 	on "$old" "$setup
 systemctl daemon-reload
 systemctl restart currentbot-prd.service
-echo restarted currentbot-prd"
+echo restarted currentbot-prd
+systemctl disable --now currentbot-heal.timer 2>/dev/null || true
+echo \"currentbot-prd-heal.timer: \$(systemctl is-enabled currentbot-prd-heal.timer 2>&1 || true), \$(systemctl is-active currentbot-prd-heal.timer 2>&1 || true)\"
+echo \"currentbot-heal.timer: \$(systemctl is-enabled currentbot-heal.timer 2>&1 || true)\""
 	echo "In two minutes: release.sh --env prd status. Once prd is healthy, these can go, by hand: dev-before-split/ on"
 	echo "prd's volume, /var/lib/currentbot-prd/data.rootdisk, and the old currentbot unit, timers and scripts."
 	;;
