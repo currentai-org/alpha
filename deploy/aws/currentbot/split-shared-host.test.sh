@@ -45,7 +45,10 @@ cat > "$work/bin2/aws" <<'S'
 #!/bin/bash
 case " $* " in
 *" describe-instances "*) printf 'i-0\talias/currentbot-dev-secrets\n' ;;
-*" put-parameter "*) python3 -c 'import json, os, sys; d = json.load(sys.stdin); open(os.path.join(sys.argv[1], d["Name"].replace("/", "_")), "w").write(d["Value"])' "$SSMDIR" ;;
+*" put-parameter "*)
+  for a in "$@"; do case "$a" in file://*) req=${a#file://} ;; esac; done
+  [ "$(stat -c %a "$req")" = 600 ] || { echo "stub aws: request file not 0600" >&2; exit 98; }
+  python3 -c 'import json, os, sys; d = json.load(open(sys.argv[2])); open(os.path.join(sys.argv[1], d["Name"].replace("/", "_")), "w").write(d["Value"])' "$SSMDIR" "$req" ;;
 *) echo "stub aws: unexpected $*" >&2; exit 99 ;;
 esac
 S
