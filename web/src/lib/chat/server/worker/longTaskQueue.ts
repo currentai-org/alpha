@@ -32,7 +32,9 @@ export async function startLongTasks(
 	opts: { onDone?: () => void; deps?: LongTaskDeps; env?: Record<string, string | undefined>; sweepEveryMs?: number } = {}
 ): Promise<() => void> {
 	const deps = opts.deps ?? (await defaultLongTaskDeps());
-	await interruptStaleTasks();
+	// On a first boot the worker can start before web has applied the migrations, so this table may not
+	// exist yet. The minute sweep below runs it again; a throw here would kill the worker instead.
+	await interruptStaleTasks().catch((err) => logger.warn({ err }, "[long-task] stale sweep at start failed; the minute sweep retries"));
 	// Retries off: a task's turn may have run tools, so pg-boss never runs it a second time on its own.
 	// A task whose worker died is shown as interrupted, and the person chooses to resume it.
 	await boss.createQueue(LONG_TASK_QUEUE, { policy: "standard", expireInSeconds: LONG_TASK_EXPIRE_SECONDS, retryLimit: 0 });

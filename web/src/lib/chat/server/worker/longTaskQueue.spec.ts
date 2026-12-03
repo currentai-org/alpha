@@ -9,9 +9,11 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("$lib/chat/server/db/backgroundTasks", () => db);
 vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
-vi.mock("./longTask", () => ({ LONG_TASK_QUEUE: "long-task" }));
+const longTask = vi.hoisted(() => ({ interruptStaleTasks: vi.fn(async (): Promise<string[]> => []) }));
+vi.mock("./longTask", () => ({ LONG_TASK_QUEUE: "long-task", interruptStaleTasks: longTask.interruptStaleTasks }));
 
-import { enqueueLongTask, resumeLongTask } from "./longTaskQueue";
+import { enqueueLongTask, resumeLongTask, startLongTasks, type LongTaskBoss } from "./longTaskQueue";
+import type { LongTaskDeps } from "./longTask";
 
 // The queue only calls send; the double stands in for that one method of PgBoss.
 const boss = (fn: () => Promise<unknown> = async () => "job-1") => {
@@ -52,5 +54,21 @@ describe("queueing a new task", () => {
 		await expect(enqueueLongTask(b, { id: "t2", conversationId: "c1", task: "build it" })).rejects.toThrow();
 		expect(db.createBackgroundTask).toHaveBeenCalled();
 		expect(db.finishBackgroundTask).toHaveBeenCalledWith("t2", "failed");
+	});
+});
+
+describe("the worker starts before web has migrated the database", () => {
+	it("still creates the long-task queue and takes work when the startup stale sweep throws", async () => {
+		// What Postgres answers before web's migrations have made the table.
+		longTask.interruptStaleTasks.mockRejectedValueOnce(new Error('relation "background_tasks" does not exist'));
+		const calls: string[] = [];
+		const b = {
+			createQueue: async () => void calls.push("createQueue"),
+			work: async () => (calls.push("work"), "w1"),
+			send: async () => null,
+		} as unknown as LongTaskBoss;
+		const stop = await startLongTasks(b, { deps: {} as LongTaskDeps, sweepEveryMs: 3_600_000 });
+		stop();
+		expect(calls).toEqual(["createQueue", "work"]);
 	});
 });
