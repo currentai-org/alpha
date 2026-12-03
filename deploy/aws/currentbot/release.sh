@@ -192,8 +192,10 @@ release)
 		echo "uploaded image $tag (sha256 $sha)"
 	fi
 	rc=0
-	# Run again after a failure, a release the host already runs, healthy, is not repeated.
-	if [ "$(on_host "cat /var/lib/$BOT/current 2>/dev/null; docker inspect -f '{{.State.Health.Status}}' $BOT 2>/dev/null" 2>/dev/null | tr '\n' ' ')" = "$tag healthy " ]; then
+	# Run again after a failure, a release the host already runs, healthy, is not repeated. The host's answer is two
+	# words, compared as words: the AWS CLI adds a newline of its own after a command's output.
+	now=$(on_host "cat /var/lib/$BOT/current 2>/dev/null; docker inspect -f '{{.State.Health.Status}}' $BOT 2>/dev/null" 2>/dev/null | xargs || true)
+	if [ "$now" = "$tag healthy" ]; then
 		echo "skip: $BOT already runs $tag, healthy"
 		pin "$bucket" "$tag" "$sha"
 		exit 0
