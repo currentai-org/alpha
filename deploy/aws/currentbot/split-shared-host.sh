@@ -97,8 +97,13 @@ dev)
 	else
 		vol=$(tofu state show -no-color 'module.bot["prd"].aws_ebs_volume.data' | sed -n 's/^ *id *= *"\(vol-[0-9a-f]*\)"/\1/p')
 	fi
-	# Dev stops here and starts again on its new host at the end of this stage.
-	on "$old" "systemctl disable --now currentbot-heal.timer currentbot.service; systemctl disable --now currentbot-reboot-check.timer 2>/dev/null || true; sync; echo dev stopped"
+	# Dev stops here and starts again on its new host at the end of this stage. Its unit is disabled and its container
+	# removed, so a reboot of the old host (prd's from now on) never brings a second dev bot onto dev's Slack app token.
+	on "$old" "systemctl disable --now currentbot-heal.timer currentbot.service; systemctl disable --now currentbot-reboot-check.timer 2>/dev/null || true
+docker rm -f currentbot >/dev/null 2>&1 || true
+echo \"currentbot.service: \$(systemctl is-enabled currentbot.service 2>&1 || true), \$(systemctl is-active currentbot.service 2>&1 || true)\"
+echo \"currentbot container: \$(docker ps -a --filter name=^currentbot\$ --format '{{.Status}}' | grep . || echo none)\"
+sync; echo dev stopped"
 	snap=$(aws_ ec2 create-snapshot --volume-id "$vol" --description "currentbot dev's files, for split-shared-host.sh" \
 		--tag-specifications 'ResourceType=snapshot,Tags=[{Key=project,Value=currentbot},{Key=purpose,Value=split-shared-host}]' \
 		--query SnapshotId --output text)
