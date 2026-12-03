@@ -838,6 +838,8 @@ jobs:
           ./setup.sh < /dev/null 2>&1 | tee "$RUNNER_TEMP/setup.log"
           grep -E '^Database +Postgres in your cloud account' "$RUNNER_TEMP/setup.log"
           grep -E '^Files +An S3-compatible bucket' "$RUNNER_TEMP/setup.log"
+          # Agent mode is off unless chosen, so the summary must say long tasks are off and what turns them on.
+          grep -F 'Long tasks are off' "$RUNNER_TEMP/setup.log"
           grep -qx 'BUNDLED_DB=0' .env
           grep -qx 'BUNDLED_FILES=0' .env
           grep -qx 'CUSTODIAL_S3_ENDPOINT=http://cloud-bucket:8333' .env

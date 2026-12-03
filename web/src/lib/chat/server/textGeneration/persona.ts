@@ -31,6 +31,7 @@ import { dictationEnabled } from "$lib/chat/server/dictationMode";
 import { modelTakesImagesNow, multimodalEnabled } from "$lib/chat/server/multimodalMode";
 import { documentAttachmentsOffered } from "$lib/chat/server/documentAttachmentsGate";
 import { readAloudEnabled } from "$lib/chat/server/readAloudGate";
+import { selfHostWithoutAgent } from "$lib/chat/server/agentMode";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
 import { aboutProjectSentence, assistantNameSentence, fillBrand, inThisInstall } from "$lib/chat/server/serverBrand";
@@ -731,6 +732,9 @@ export type FeatureFacts = {
 	searched?: boolean;
 	/** This turn's read-aloud setting from the Tools menu. Absent when read aloud is off here. */
 	readAloudMode?: "off" | "auto" | "always";
+	/** A self-host with no agent service (selfHostWithoutAgent): no sandbox, so no running code, no
+	 *  files and no long tasks, and only its operator can turn them on. Absent everywhere else. */
+	noAgent?: true;
 };
 
 /** This turn's {@link FeatureFacts}, from the gates the composer and the turn path ask. Call after
@@ -858,6 +862,7 @@ export function resolveFeatureFacts(
 		searched: turn.searched,
 		// resolveSpeakMode reads a missing mode as auto, so this does too.
 		readAloudMode: readAloudEnabled() ? (turn.speakMode ?? "auto") : undefined,
+		...(selfHostWithoutAgent() ? { noAgent: true as const } : {}),
 	};
 }
 
@@ -885,6 +890,7 @@ export function featuresClause(facts: FeatureFacts): string {
 		modelChoiceFact(facts.otherModels ?? [], facts.answering, facts.catalogTool),
 		webSearchFact(facts.webSearch, facts.searched),
 		readAloudFact(facts.readAloud ? facts.readAloudMode : undefined),
+		facts.noAgent ? NO_AGENT_FACT : "",
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -892,6 +898,12 @@ export function featuresClause(facts: FeatureFacts): string {
 	const denials = offered.flatMap((f) => f.slice(1));
 	return `This app offers ${offered.map((f) => f[0]).join("; ")}. If asked what this app can or can't do, answer from this sentence, not from search results or sources, which describe other products; never call this app text-only or say it has no ${denials.join(", ")}.${controls ? ` ${controls}` : ""}`;
 }
+
+// On a self-host whose operator did not choose Agent mode, told nothing, the model answers a request for
+// a long task with "this chat has no shell or file access" and files to paste, so nobody learns that long
+// tasks exist or what turns them on.
+export const NO_AGENT_FACT =
+	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say so in one plain sentence, in their language: running code and long tasks need the server's operator to turn on Agent mode. Then help as far as the answer itself can.";
 
 // Nothing tells a turn what My files holds, so asked which saved files it can read, with none
 // attached, the model can describe unrelated material. This says so and what to answer instead.

@@ -468,6 +468,10 @@ if [ "$(choice agent)" = docker ]; then
 		# Chat lets a turn through when the screen misses its time limit; an agent task is refused instead.
 		[ "$cpus" -ge 4 ] || say "  This machine has $cpus CPU(s). Below 4 the screen often misses its time limit, so expect many agent tasks to be refused."
 	fi
+	say "  Long tasks are on: chat can hand a task too long for one answer to the worker, which runs it after the person confirms."
+else
+	say "Long tasks are off, and chat can't run code or read or write files: Agent mode was not chosen, so there is no sandbox."
+	say "  To turn them on, run setup.sh again with ALPHA_PICK=agent=docker, or c at the prompt (../selfhost/README.md, \"Agent mode\")."
 fi
 case "$screen" in
 	"unscreened, none chosen") say "No safety screen: turns go unscreened, and the boot log says SELF-HOST, NO SCREEN." ;;

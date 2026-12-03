@@ -4,7 +4,7 @@ vi.mock("$lib/chat/server/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { backgroundTaskKit, longTasksAvailable, RUN_IN_BACKGROUND_TOOL, type BackgroundTaskDeps } from "./backgroundTaskKit";
+import { backgroundTaskKit, logLongTaskPostureAtBoot, longTasksAvailable, RUN_IN_BACKGROUND_TOOL, type BackgroundTaskDeps } from "./backgroundTaskKit";
 import type { ConfirmDecision, ConfirmStore } from "./confirm";
 
 function confirmStore(answer: ConfirmDecision | undefined): ConfirmStore & { opened: unknown[] } {
@@ -104,5 +104,35 @@ describe("longTasksAvailable", () => {
 		expect(longTasksAvailable({ WORKER_LONG_TASKS: "0" })).toBe(false);
 		expect(longTasksAvailable({ WORKER_LONG_TASKS: "on" })).toBe(true);
 		expect(longTasksAvailable({ WORKER_LONG_TASKS: "1" })).toBe(true);
+	});
+});
+
+// The boot log is where a self-host's operator learns whether long tasks run, and what turns them on.
+describe("logLongTaskPostureAtBoot", () => {
+	const boot = (selfHost: boolean, agentUrl: string, worker: string) => {
+		const info = vi.fn();
+		logLongTaskPostureAtBoot({ info }, { selfHost: () => selfHost, agentUrl: () => agentUrl, env: { WORKER_LONG_TASKS: worker } });
+		return info;
+	};
+
+	it("says long tasks are off, and how to turn them on, on a self-host with no agent service", () => {
+		const info = boot(true, "", "on");
+		expect(info).toHaveBeenCalledTimes(1);
+		expect(info.mock.calls[0][0]).toMatchObject({ longTasks: false, agentService: false });
+		expect(info.mock.calls[0][1]).toMatch(/long tasks are off[^]*no agent service[^]*ALPHA_PICK=agent=docker/);
+	});
+
+	it("says long tasks are on with the agent service and the worker", () => {
+		const info = boot(true, "http://agent:8731", "on");
+		expect(info.mock.calls[0][0]).toMatchObject({ longTasks: true });
+		expect(info.mock.calls[0][1]).toMatch(/long tasks are on/);
+	});
+
+	it("names the missing worker when only the sandbox is there", () => {
+		expect(boot(true, "http://agent:8731", "").mock.calls[0][1]).toMatch(/long tasks are off[^]*WORKER_LONG_TASKS/);
+	});
+
+	it("logs nothing on a hosted edition", () => {
+		expect(boot(false, "", "").mock.calls).toHaveLength(0);
 	});
 });
