@@ -171,11 +171,14 @@ compare)
 			continue
 		fi
 		a=$(printf '%s' "$have" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))' | sha)
+		# The same value with trailing newlines or spaces, which an older writer left, is the same token.
+		at=$(printf '%s' "$have" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin).rstrip())' | sha)
 		have=""
-		if v=$(get "$k"); then b=$(printf '%s' "$v" | sha); else b=none; fi
+		if v=$(get "$k"); then b=$(printf '%s' "$v" | sha); bt=$(printf '%s' "$v" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().rstrip())' | sha); else b=none; fi
 		v=""
 		if [ "$b" = none ]; then echo "$C/$k not in $DOPPLER_PROJECT/$DOPPLER_CONFIG"; bad=1
 		elif [ "$a" = "$b" ]; then echo "$C/$k same"
+		elif [ "$at" = "$bt" ]; then echo "$C/$k same apart from trailing whitespace"
 		else echo "$C/$k DIFFERS"; bad=1; fi
 	done
 	now=$(aws_ ssm get-parameter --name "$C/config" --query Parameter.Value --output text 2>/dev/null || true)

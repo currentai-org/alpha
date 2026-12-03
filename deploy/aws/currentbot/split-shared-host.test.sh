@@ -81,6 +81,9 @@ cmp_run() { rc=0; out=$(PATH="$work/bin3:$PATH" CMPDIR="$work/cmp" DOPPLER_PROJE
 cmp_run
 check "compare: all the same -> exit 0" "$rc" 0
 check "compare: names a same secret" "$(grep -c '^/old/SLACK_APP_TOKEN same$' <<<"$out")" 1
+printf 'v-dev-SLACK_BOT_TOKEN\n' > "$work/cmp/_old_SLACK_BOT_TOKEN"
+cmp_run
+check "compare: a trailing newline alone is the same value" "$rc $(grep -c '^/old/SLACK_BOT_TOKEN same apart from trailing whitespace$' <<<"$out")" "0 1"
 printf 'v-other' > "$work/cmp/_old_SLACK_APP_TOKEN"
 rm "$work/cmp/_old_NOTION_API_TOKEN"
 printf 'SLACK_HOME_CHANNEL=C1\nSLACK_ALLOW_BOTS=mentions\nCURRENTBOT_EXTRA=1\n' > "$work/cmp/_old_config"
