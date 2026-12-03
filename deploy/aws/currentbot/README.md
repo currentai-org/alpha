@@ -85,44 +85,10 @@ The bucket keeps each upload 3 days. The host runs its own loaded copy of the im
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
 
-## Moving a stack whose state holds its parameters
+## A stack whose state holds its parameters
 
-A stack applied from an older checkout has its parameters in state, as `aws_ssm_parameter.secret` and
-`aws_ssm_parameter.config`, and the state holds every secret's value (the provider wrote it there at each refresh).
-`step8-currentbot.sh` refuses such a stack until they are out of state. A host set up before the GitHub App and OSO
-secrets also reads `OSO_API_KEY` from `/currentbot-prd/`, through a grant made by hand, and its run script does not
-read the four newer secrets. The move does not replace the host; each step reads no secret back:
-
-```sh
-export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=<region>
-cd deploy/aws/currentbot
-tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION"
-# 1. All twelve parameters under /currentbot/, from the store: creates OSO_API_KEY and any of the GitHub App's three
-#    that are missing, and overwrites the rest. Encrypt only; the running bot is not touched.
-DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config> ./release.sh secrets
-# 2. Out of state, values and all. state rm reads nothing from AWS, and the live parameters stay.
-tofu state list | grep '^aws_ssm_parameter\.\(secret\|config\)' | while read -r a; do tofu state rm "$a"; done
-# 3. The host's policy names the twelve by ARN, and the key's deny drops the administrators' exemption. In place.
-../standup/step8-currentbot.sh apply <guardrail-args>
-# 4. This checkout's run script on the host (all eleven secrets, the PEM by name), and a restart on its own image.
-./release.sh run-script
-./release.sh status
-```
-
-Run 3 and 4 together: the apply removes the hand-made grant if it was written into the host's policy, and until 4 the
-old run script may still read `/currentbot-prd/`. The plan in 3 should change only `aws_iam_role_policy.host` and
-`aws_kms_key.secrets`, in place: no instance, volume or attachment, and no parameter. `status` should say healthy.
-
-Then check that state holds no value, from the same directory. It prints one line per parameter in state, the name and
-whether a value is there, never the value:
-
-```sh
-tofu state pull | jq -c '.resources[] | select(.type == "aws_ssm_parameter") | .mode as $m | .instances[]
-  | {mode: $m, name: .attributes.name, value_in_state: ((.attributes.value // "") != "")}'
-```
-
-The only line should be the `data` source for Amazon Linux's AMI id (`/aws/service/ami-amazon-linux-latest/...`), a
-public value, with `true`. A `managed` line means step 2 missed a parameter.
+The sandbox stack runs two bots on one host, and its move out of state comes with the change that makes dev and prd
+two instances of this root, so do not apply main there before that; the plan check's dropped-statement rule refuses it.
 
 ## Replacing the host
 

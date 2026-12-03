@@ -10,6 +10,10 @@ key or password. It fails (exit 1) on:
     of OpenTofu (Currentbot's root does: release.sh writes them), or write them through value_wo, the write-only
     argument, which no plan or state holds.
   - a variable named like a secret that is not ephemeral (a non-ephemeral variable's value is saved in the plan).
+In plan mode it also fails when the apply would drop or narrow a statement of an IAM role's inline policy
+(aws_iam_role_policy) as it stands now: every action and resource each current statement allows, under its effect and
+condition, must still be allowed by some statement after the apply. A plan refreshes first, so a statement added by
+hand is in "now", and an apply that would silently remove it stops here.
 The placeholders "unset" and "placeholder" are not secrets. It prints names and booleans only, never a value.
 
 A stack moving to value_wo holds each old value in state until the apply that first writes it through value_wo; such
@@ -17,6 +21,7 @@ a plan shows the old value as the planned one, because the provider drops it onl
 with a NOTE: the apply clears it.
 """
 
+import fnmatch
 import json
 import re
 import sys
@@ -84,7 +89,61 @@ def check_plan(plan):
         if res.get("type") == "aws_ssm_parameter" and is_secret_param(a) and a.get("value") not in PLACEHOLDERS:
             say("NOTE", f"{res['address']}: the current state holds a value (true)")
     say("checked", f"{checked} secret parameter(s)")
+    check_policies_kept(plan, failures)
     return failures
+
+
+def as_list(v):
+    return v if isinstance(v, list) else [] if v is None else [v]
+
+
+def statements(doc):
+    if isinstance(doc, str):
+        doc = json.loads(doc)
+    return [st for st in as_list((doc or {}).get("Statement"))]
+
+
+def grants(st):
+    """(effect, condition, principal, NotAction/NotResource, action, resource) for each pair a statement covers."""
+    key = (st.get("Effect"), json.dumps(st.get("Condition"), sort_keys=True), json.dumps(st.get("Principal"), sort_keys=True),
+           json.dumps([st.get("NotAction"), st.get("NotResource")], sort_keys=True))
+    return [(key, a, r) for a in as_list(st.get("Action")) or [None] for r in as_list(st.get("Resource")) or [None]]
+
+
+def covered(grant, after):
+    key, a, r = grant
+    for st in after:
+        for k2, a2, r2 in grants(st):
+            if k2 != key:
+                continue
+            if (a == a2 or (a and a2 and fnmatch.fnmatchcase(a.lower(), a2.lower()))) and \
+               (r == r2 or (r and r2 and fnmatch.fnmatchcase(r, r2))):
+                return True
+    return False
+
+
+def check_policies_kept(plan, failures):
+    for rc in plan.get("resource_changes") or []:
+        if rc.get("type") != "aws_iam_role_policy" or rc.get("mode") != "managed":
+            continue
+        change = rc.get("change") or {}
+        before = (change.get("before") or {}).get("policy")
+        if not before:
+            continue  # a new policy narrows nothing
+        if (change.get("after_unknown") or {}).get("policy"):
+            failures.append(f"{rc['address']}: its new policy is unknown until apply, so dropping a statement cannot be ruled out")
+            continue
+        after = statements((change.get("after") or {}).get("policy")) if change.get("after") else []
+        lost = 0
+        for i, st in enumerate(statements(before)):
+            missing = [g for g in grants(st) if not covered(g, after)]
+            if missing:
+                lost += 1
+                name = st.get("Sid") or f"statement {i + 1}"
+                what = sorted({f"{a} on {r}" for _, a, r in missing})
+                failures.append(f"{rc['address']}: the apply drops or narrows {name}: {len(what)} grant(s) lost, e.g. {what[0]}")
+        if not lost:
+            say("ok", f"{rc['address']}: every current statement is kept")
 
 
 def check_config(cfg):
@@ -119,7 +178,8 @@ def main():
     failures = check_plan(doc) if sys.argv[1] == "plan" else check_config(doc)
     for f in failures:
         say("FAIL", f)
-    print("PASS no secret reaches state" if not failures else f"FAIL {len(failures)} way(s) a secret reaches state")
+    print("PASS no secret reaches state" + (", and no policy statement is dropped or narrowed" if sys.argv[1] == "plan" else "")
+          if not failures else f"FAIL {len(failures)} finding(s); nothing was applied")
     return 1 if failures else 0
 
 

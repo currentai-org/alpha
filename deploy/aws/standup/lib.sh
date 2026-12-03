@@ -79,7 +79,8 @@ plan_apply() {
 	*) exit $rc ;;
 	esac
 	[ -z "${PLAN_JSON:-}" ] || tofu show -json "$plan" > "$PLAN_JSON"
-	# CHECK_SECRETS=1: refuse a plan that would put a secret in state (secrets-out-of-state.py, which prints names only).
+	# CHECK_SECRETS=1: refuse a plan that would put a secret in state, or drop or narrow a statement of a role's inline
+	# policy (secrets-out-of-state.py, which prints names only).
 	if [ "${CHECK_SECRETS:-}" = 1 ]; then
 		tofu show -json "$plan" | python3 "$REPO_ROOT/deploy/aws/standup/secrets-out-of-state.py" plan ||
 			{ echo "not applied: this plan would put a secret in state" >&2; exit 1; }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# secrets-out-of-state.py goes red for each way a secret reaches OpenTofu state and green for the ways that keep it
-# out, on plan fixtures that OpenTofu 1.13 and the AWS provider wrote (testdata/secrets-out-of-state/, the values in
+# secrets-out-of-state.py goes red for each way a secret reaches OpenTofu state, and for an apply that drops or
+# narrows a statement of a role's inline policy, and green for the ways that avoid both, on plan fixtures that OpenTofu 1.13 and the AWS provider wrote (testdata/secrets-out-of-state/, the values in
 # them fake). With tofu on PATH it then checks Currentbot's root itself, through `tofu show -json -config`, which
 # needs no credentials. No AWS access.
 set -euo pipefail
@@ -22,6 +22,9 @@ expect 1 plan plan-leaky.json "a SecureString parameter with value set from a no
 expect 1 plan plan-stale.json "an adopted parameter whose old value stays in state"
 expect 0 plan plan-clean.json "secrets through value_wo from an ephemeral variable"
 expect 0 plan plan-migration.json "an apply that first writes through value_wo clears the old value"
+expect 1 plan plan-policy-drops-statement.json "an apply that drops a statement added to the host policy by hand"
+expect 1 plan plan-policy-narrows-statement.json "an apply that narrows a host policy statement (its condition changes)"
+expect 0 plan plan-policy-keeps-statements.json "an apply that keeps every grant, in other statements and wider"
 expect 1 config config-value-unset.json "the root as it was: SecureString parameters holding a value"
 
 if command -v tofu >/dev/null; then

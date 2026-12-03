@@ -1,0 +1,43 @@
+{
+ "configuration": {
+  "root_module": {
+   "variables": {}
+  }
+ },
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "aws_iam_role_policy.host",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "after": {
+     "id": "currentbot-host:currentbot-host",
+     "name": "currentbot-host",
+     "policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Action\": [\"ssm:GetParameter\"], \"Effect\": \"Allow\", \"Resource\": [\"arn:aws:ssm:eu-central-1:000000000000:parameter/currentbot/SLACK_BOT_TOKEN\", \"arn:aws:ssm:eu-central-1:000000000000:parameter/currentbot/config\"]}, {\"Action\": [\"kms:Decrypt\"], \"Condition\": {\"StringEquals\": {\"kms:ViaService\": \"ssm.eu-central-1.amazonaws.com\"}}, \"Effect\": \"Allow\", \"Resource\": \"arn:aws:kms:eu-central-1:000000000000:key/00000000-0000-0000-0000-000000000000\"}]}",
+     "role": "currentbot-host"
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null,
+     "role": null
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": {
+     "id": "currentbot-host:currentbot-host",
+     "name": "currentbot-host",
+     "policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Action\": [\"ssm:GetParameter\"], \"Effect\": \"Allow\", \"Resource\": [\"arn:aws:ssm:eu-central-1:000000000000:parameter/currentbot/SLACK_BOT_TOKEN\", \"arn:aws:ssm:eu-central-1:000000000000:parameter/currentbot/config\"]}, {\"Action\": [\"kms:Decrypt\"], \"Condition\": {\"StringEquals\": {\"kms:ViaService\": \"ssm.eu-central-1.amazonaws.com\"}}, \"Effect\": \"Allow\", \"Resource\": \"arn:aws:kms:eu-central-1:000000000000:key/00000000-0000-0000-0000-000000000000\"}, {\"Sid\": \"AddedByHand\", \"Effect\": \"Allow\", \"Action\": [\"ssm:GetParameter\"], \"Resource\": [\"arn:aws:ssm:eu-central-1:000000000000:parameter/otherbot/SLACK_BOT_TOKEN\"]}]}",
+     "role": "currentbot-host"
+    },
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "host",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_iam_role_policy"
+  }
+ ],
+ "terraform_version": "1.13.1"
+}
