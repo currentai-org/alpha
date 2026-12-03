@@ -90,7 +90,15 @@ printf 'SLACK_HOME_CHANNEL=C1\nSLACK_ALLOW_BOTS=mentions\nCURRENTBOT_EXTRA=1\n' 
 cmp_run
 check "compare: a differing secret -> exit 1" "$rc" 1
 check "compare: names it DIFFERS" "$(grep -c '^/old/SLACK_APP_TOKEN DIFFERS$' <<<"$out")" 1
-check "compare: a missing one is named" "$(grep -c '^/old/NOTION_API_TOKEN missing$' <<<"$out")" 1
+check "compare: a missing one not allowed new is named" "$(grep -c '^/old/NOTION_API_TOKEN missing$' <<<"$out")" 1
 check "compare: a config key secrets would drop DIFFERS" "$(grep -c 'CURRENTBOT_EXTRA DIFFERS: secrets would drop it' <<<"$out")" 1
 check "compare: no value printed" "$(grep -c 'v-' <<<"$out")" 0
+rm "$work/cmp/_old_LINEAR_CLIENT_ID"
+printf 'v-dev-SLACK_APP_TOKEN' > "$work/cmp/_old_SLACK_APP_TOKEN"
+printf 'v-dev-NOTION_API_TOKEN' > "$work/cmp/_old_NOTION_API_TOKEN"
+printf 'SLACK_HOME_CHANNEL=C1\nSLACK_ALLOW_BOTS=mentions\n' > "$work/cmp/_old_config"
+rc=0; out=$(PATH="$work/bin3:$PATH" CMPDIR="$work/cmp" DOPPLER_PROJECT=currentbot DOPPLER_CONFIG=dev COMPARE_PREFIX=/old COMPARE_NEW_OK="LINEAR_CLIENT_ID" bash ./release.sh --env dev compare 2>&1) || rc=$?
+check "compare: a missing one in COMPARE_NEW_OK passes" "$rc $(grep -c '^/old/LINEAR_CLIENT_ID missing (allowed new)$' <<<"$out")" "0 1"
+cmp_run
+check "compare: the same missing one not allowed fails" "$rc" 1
 exit $fail

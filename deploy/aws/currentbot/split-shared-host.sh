@@ -36,6 +36,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 STEP8=$HERE/../standup/step8-currentbot.sh
 export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-dev}
 SECRETS=$(grep -v '^$' "$HERE/modules/bot/secrets.txt")
+# The only parameters this move may write that the bot does not have today: dev's Notion, Linear app and OSO keys
+# (shared with prd, or the workspace's Linear app), and prd's GitHub App keys. Any other missing one stops check.
+DEV_NEW="NOTION_API_TOKEN LINEAR_CLIENT_ID LINEAR_CLIENT_SECRET OSO_API_KEY"
+PRD_NEW="GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY"
 
 old_host() {
 	local ids
@@ -86,16 +90,16 @@ check)
 	# What release.sh secrets would write, against what each bot runs on now: hashes and key names only. prd's three
 	# GitHub App keys may be missing here (they are written between adopt and prd); nothing may differ.
 	echo "prd, against Doppler $DOPPLER_PROJECT/prd:"
-	DOPPLER_CONFIG=prd bash "$HERE/release.sh" --env prd compare || { echo "prd's parameters differ from Doppler prd; fix Doppler first" >&2; exit 2; }
+	DOPPLER_CONFIG=prd COMPARE_NEW_OK="$PRD_NEW" bash "$HERE/release.sh" --env prd compare || { echo "prd's parameters differ from Doppler prd; fix Doppler first" >&2; exit 2; }
 	echo "dev (/currentbot/), against Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG, OSO_API_KEY from prd:"
-	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot bash "$HERE/release.sh" --env dev compare ||
+	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot COMPARE_NEW_OK="$DEV_NEW" bash "$HERE/release.sh" --env dev compare ||
 		{ echo "dev's parameters differ from Doppler $DOPPLER_CONFIG; fix Doppler first (a missing one is written new)" >&2; exit 2; }
 	next "dev (with IMAGE=<the image the old host's dev runs>)"
 	;;
 dev)
 	: "${IMAGE:?set IMAGE to the image dev runs on the old host, whose tag is in /var/lib/currentbot/current there}"
 	# Before anything changes: Doppler must hold what dev runs on now, or the move would change dev's tokens.
-	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot bash "$HERE/release.sh" --env dev compare >/dev/null ||
+	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot COMPARE_NEW_OK="$DEV_NEW" bash "$HERE/release.sh" --env dev compare >/dev/null ||
 		{ echo "dev's parameters differ from Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG (run check for which); nothing changed" >&2; exit 2; }
 	old=$(old_host)
 	if tofu state list | grep -q '^aws_ebs_volume\.data$'; then

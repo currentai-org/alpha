@@ -19,7 +19,8 @@
 #   status    the container's state and its newest health verdict.
 #   compare   reads nothing into the output but names and verdicts: for each secret, whether the parameter's sha256
 #             equals the sha256 of what secrets would write (same, DIFFERS, missing, unreadable here); for the config
-#             parameter, the same per key. Exit 1 if anything DIFFERS. COMPARE_PREFIX reads another prefix (an old
+#             parameter, the same per key. Exit 1 if anything differs, is unreadable, or is missing and not named in
+#             COMPARE_NEW_OK, or if secrets would add a config key. COMPARE_PREFIX reads another prefix (an old
 #             /currentbot). Run it before secrets on a live environment: secrets overwrites.
 #   run-script  shows how this checkout's currentbot-<env>-run (modules/bot/host-setup.sh.tftpl) differs from the
 #             host's. With INSTALL=1 it installs it and restarts the bot on the image it already has: how a host set up
@@ -167,7 +168,12 @@ compare)
 	bad=0
 	for k in $SECRETS; do
 		if ! have=$(aws_ ssm get-parameter --name "$C/$k" --with-decryption --query Parameter.Value --output json 2>&1); then
-			case "$have" in *ParameterNotFound*) echo "$C/$k missing" ;; *) echo "$C/$k unreadable here" ;; esac
+			case "$have" in
+			*ParameterNotFound*)
+				# A missing one is written new by secrets: allowed only when COMPARE_NEW_OK names it.
+				case " ${COMPARE_NEW_OK:-} " in *" $k "*) echo "$C/$k missing (allowed new)" ;; *) echo "$C/$k missing"; bad=1 ;; esac ;;
+			*) echo "$C/$k unreadable here"; bad=1 ;;
+			esac
 			continue
 		fi
 		a=$(printf '%s' "$have" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))' | sha)
