@@ -78,7 +78,9 @@ resource "aws_iam_instance_profile" "host" {
 # The seven secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
 # (AmazonSSMManagedInstanceCore grants that) could read them, so this key's policy refuses Decrypt to every principal
 # but this host's role and the account's administrators, who could rewrite this policy anyway and need Decrypt for
-# OpenTofu to refresh the parameters.
+# OpenTofu to refresh the parameters. It refuses the other ways to the plaintext as well: re-encrypting a parameter's
+# ciphertext under a key the caller controls (ReEncryptFrom, and ReEncryptTo for good measure), and a grant, which
+# could hand Decrypt to anyone. Encrypt and GenerateDataKey, which release.sh's put-parameter uses, stay open.
 resource "aws_kms_key" "secrets" {
   description         = "${local.name} secrets: only ${local.name}-host may decrypt"
   enable_key_rotation = true
@@ -96,7 +98,7 @@ resource "aws_kms_key" "secrets" {
         Sid       = "OnlyTheHostDecrypts"
         Effect    = "Deny"
         Principal = { AWS = "*" }
-        Action    = "kms:Decrypt"
+        Action    = ["kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
         Resource  = "*"
         Condition = { ArnNotLike = { "aws:PrincipalArn" = [aws_iam_role.host.arn, local.admin_role_arn] } }
       },
