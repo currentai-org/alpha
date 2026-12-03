@@ -118,13 +118,21 @@ docker rm -f currentbot >/dev/null 2>&1 || true
 echo \"currentbot.service: \$(systemctl is-enabled currentbot.service 2>&1 || true), \$(systemctl is-active currentbot.service 2>&1 || true)\"
 echo \"currentbot container: \$(docker ps -a --filter name=^currentbot\$ --format '{{.Status}}' | grep . || echo none)\"
 sync; echo dev stopped"
-	snap=$(aws_ ec2 create-snapshot --volume-id "$vol" --description "currentbot dev's files, for split-shared-host.sh" \
-		--tag-specifications 'ResourceType=snapshot,Tags=[{Key=project,Value=currentbot},{Key=purpose,Value=split-shared-host}]' \
-		--query SnapshotId --output text)
-	echo "snapshot $snap of $vol"
-	aws_ ec2 wait snapshot-completed --snapshot-ids "$snap"
+	# Run again after a failure, each step skips what is already done: an existing dev volume names its snapshot.
+	if tofu state list | grep -qx 'module.bot\["dev"\].aws_ebs_volume.data'; then
+		snap=$(tofu state show -no-color 'module.bot["dev"].aws_ebs_volume.data' | sed -n 's/^ *snapshot_id *= *"\(snap-[0-9a-f]*\)"/\1/p')
+		echo "skip: dev's volume exists already, made from $snap; no new snapshot"
+	else
+		snap=$(aws_ ec2 create-snapshot --volume-id "$vol" --description "currentbot dev's files, for split-shared-host.sh" \
+			--tag-specifications 'ResourceType=snapshot,Tags=[{Key=project,Value=currentbot},{Key=purpose,Value=split-shared-host}]' \
+			--query SnapshotId --output text)
+		echo "snapshot $snap of $vol"
+		aws_ ec2 wait snapshot-completed --snapshot-ids "$snap"
+	fi
 	for a in $(tofu state list | grep '^aws_ssm_parameter\.\(secret\|config\)'); do tofu state rm "$a"; done
-	for a in $(tofu state list | grep -v '^data\.\|^terraform_data\.\|^module\.'); do tofu state mv "$a" "module.bot[\"prd\"].$a"; done
+	moved=0
+	for a in $(tofu state list | grep -v '^data\.\|^terraform_data\.\|^module\.'); do tofu state mv "$a" "module.bot[\"prd\"].$a"; moved=1; done
+	[ "$moved" = 1 ] || echo "skip: every resource is in module.bot[\"prd\"] already"
 	bash "$STEP8" apply -var-file="$HERE/adopted.tfvars" -var "bots={prd={name=\"currentbot\"},dev={data_snapshot=\"$snap\"}}" \
 		'-target=module.bot["dev"]'
 	# OSO_API_KEY alone comes from prd's config, the key prd's Gap Map tools run on; no other prd key reaches dev.
@@ -181,6 +189,7 @@ prd)
 	setup=$(python3 "$HERE/modules/bot/render.py" "$HERE/modules/bot/host-setup.sh.tftpl" region="$REGION" bucket="$bucket" \
 		prefix=/currentbot-prd bot=currentbot-prd data_vol="$vol" secrets="$(echo $SECRETS)")
 	on "$old" "set -e
+if mountpoint -q /var/lib/currentbot-prd/data; then echo 'skip: the prd files are on the volume already'; exit 0; fi
 systemctl stop currentbot-prd.service
 umount /var/lib/currentbot/data
 m=\$(mktemp -d)

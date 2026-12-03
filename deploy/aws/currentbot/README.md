@@ -82,8 +82,8 @@ the secrets store, never a whole config. `DOPPLER_CONFIG` may name several confi
 from the first that holds it. The store must hold all eleven secrets in `modules/bot/secrets.txt`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
 `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`, `NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`,
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept) and
-`OSO_API_KEY` (the Gap Map tools' key). Each value is held in a shell variable and reaches the AWS CLI as
-`--cli-input-json` on its standard input: never in a file and never in a process's arguments. A changed secret
+`OSO_API_KEY` (the Gap Map tools' key). Each value is held in a shell variable and never in a process's arguments.
+It reaches the AWS CLI as `--cli-input-json` in a 0600 file in memory (`/dev/shm`), removed as soon as the call returns. A changed secret
 reaches the container at its next start, so run `release.sh release` after `secrets`. Adding a secret means a line in
 `modules/bot/secrets.txt`, a step 8 apply (the host's policy), and `release.sh run-script`, which shows how the
 host's run script would change and installs it with `INSTALL=1`.

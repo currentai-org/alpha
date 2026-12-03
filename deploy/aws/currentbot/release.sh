@@ -91,14 +91,24 @@ new_config() {
 # sha VALUE-ON-STDIN: its sha256, hex.
 sha() { python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
 
-# put NAME TYPE [KEY]: creates or overwrites parameter NAME with the value on stdin, byte for byte. The value reaches
-# the AWS CLI as --cli-input-json on its stdin, so it is never in a file or in any process's arguments (the caller's
-# printf is the shell's builtin, not a process).
+# put NAME TYPE [KEY]: creates or overwrites parameter NAME with the value on stdin, byte for byte. The value is never
+# in any process's arguments. The AWS CLI cannot read --cli-input-json from a pipe (it reads the file twice), so the
+# request goes through a file made 0600 in a 0700 directory, in memory (/dev/shm) where there is one, and is removed
+# as soon as the call returns.
 put() {
-	python3 -c 'import json, sys
+	local d f rc=0
+	if [ -d /dev/shm ] && [ -w /dev/shm ]; then d=$(mktemp -d /dev/shm/release.XXXXXX); else private_dir; d=$(mktemp -d "$_PLAN_DIR/put.XXXXXX"); fi
+	chmod 700 "$d"
+	f=$d/request.json
+	python3 -c 'import json, os, sys
 d = {"Name": sys.argv[1], "Type": sys.argv[2], "Value": sys.stdin.read(), "Overwrite": True}
 if sys.argv[3]: d["KeyId"] = sys.argv[3]
-print(json.dumps(d))' "$1" "$2" "${3:-}" | aws_ ssm put-parameter --cli-input-json file:///dev/stdin >/dev/null
+fd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, json.dumps(d).encode())
+os.close(fd)' "$1" "$2" "${3:-}" "$f" || rc=$?
+	[ "$rc" != 0 ] || aws_ ssm put-parameter --cli-input-json "file://$f" >/dev/null || rc=$?
+	rm -rf "$d"
+	return "$rc"
 }
 
 # on_host SCRIPT: runs a bash script on the host through SSM Run Command, prints its output, exits with its status.
@@ -123,21 +133,34 @@ on_host() {
 case "$CMD" in
 secrets)
 	if [ "${PLACEHOLDER:-}" != 1 ]; then : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or PLACEHOLDER=1}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"; fi
-	# Each value is held in a shell variable and handed to put on stdin: never in a file, never in any process's
-	# arguments. It is written as the store holds it, interior newlines included (GITHUB_APP_PRIVATE_KEY is a PEM),
+	# Each value is held in a shell variable and handed to put on stdin, never in any process's arguments; put's request
+	# file lives in memory and only for the one call. It is written as the store holds it, interior newlines included (GITHUB_APP_PRIVATE_KEY is a PEM),
 	# without the store's trailing newline.
 	key=$(host_tag currentbot:secrets-key)
 	for k in $SECRETS; do
 		if [ "${PLACEHOLDER:-}" = 1 ]; then v=placeholder
 		else v=$(get "$k") && [ -n "$v" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }
 		fi
+		# Run again after a failure, it rewrites only what differs: a parameter that already holds this value, read here
+		# and compared by sha256, is skipped. One this identity cannot decrypt (the host-only key) is rewritten.
+		if cur=$(aws_ ssm get-parameter --name "$P/$k" --with-decryption --query Parameter.Value --output json 2>/dev/null) &&
+			[ "$(printf '%s' "$cur" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))' | sha)" = "$(printf '%s' "$v" | sha)" ]; then
+			cur=""
+			echo "skip: $P/$k already holds this value"
+			continue
+		fi
+		cur=""
 		printf '%s' "$v" | put "$P/$k" SecureString "$key"
 		echo "wrote $P/$k"
 	done
 	v=""
 	cfg=$(new_config)
-	printf '%s' "$cfg" | put "$P/config" String
-	echo "wrote $P/config"
+	if [ "$(aws_ ssm get-parameter --name "$P/config" --query Parameter.Value --output text 2>/dev/null || true)" = "$cfg" ]; then
+		echo "skip: $P/config already holds this config"
+	else
+		printf '%s' "$cfg" | put "$P/config" String
+		echo "wrote $P/config"
+	fi
 	;;
 release)
 	bucket=$(host_tag currentbot:images-bucket)
@@ -169,6 +192,12 @@ release)
 		echo "uploaded image $tag (sha256 $sha)"
 	fi
 	rc=0
+	# Run again after a failure, a release the host already runs, healthy, is not repeated.
+	if [ "$(on_host "cat /var/lib/$BOT/current 2>/dev/null; docker inspect -f '{{.State.Health.Status}}' $BOT 2>/dev/null" 2>/dev/null | tr '\n' ' ')" = "$tag healthy " ]; then
+		echo "skip: $BOT already runs $tag, healthy"
+		pin "$bucket" "$tag" "$sha"
+		exit 0
+	fi
 	on_host "/usr/local/sbin/$BOT-release $tag $sha" || rc=$?
 	# Healthy, or up with Slack refusing placeholder tokens: the host now runs this image, so it becomes the pinned
 	# current one and the one before it the previous (pins.sh), kept past the 3-day expiry for a rollback.
