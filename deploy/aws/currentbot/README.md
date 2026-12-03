@@ -37,15 +37,17 @@ volume, five files of 50 MB rotated, as on Alpha's hosts.
 **Who can read it.** Anyone the account lets start an SSM session on the host, or read its volume's snapshots. Both
 volumes use the account's default EBS key.
 
-**Snapshots.** Data Lifecycle Manager snapshots the data volume daily at 03:00 UTC and keeps each one 14 days. It runs
-as this stack's own role (`currentbot-snapshots`, `snapshots.tf`), which may snapshot only volumes tagged
+**Snapshots.** Data Lifecycle Manager snapshots the data volume daily at 03:00 UTC and keeps each one 7 days, matching the bot's own 7-day pruning of Slack
+text. It runs as this stack's own role (`currentbot-snapshots`, `snapshots.tf`), which may snapshot only volumes tagged
 `currentbot-snapshots=daily` (the data volume alone) and delete only the snapshots it tagged.
 
 **Updates.** `dnf-automatic` applies Amazon Linux security updates daily, from the newest repository version. A new
-kernel takes effect at the next reboot. These come from the host's first boot, so an existing host gets them when it is
+kernel takes effect at the next reboot: a daily timer (04:00 UTC plus up to 30 minutes) reboots the host only when
+`needs-restarting -r` says one is due, and the bot starts again once the data volume is mounted. These come from the host's first boot, so an existing host gets them when it is
 replaced.
 
-**How it heals.** systemd restarts the container whenever it exits. Every 30 seconds a timer reads Docker's health
+**How it heals.** The bot never starts unless the data volume is mounted (`RequiresMountsFor`, and `currentbot-run` checks `mountpoint`;
+it then stays stopped instead of looping). systemd restarts the container whenever it exits. Every 30 seconds a timer reads Docker's health
 verdict and restarts a container Docker marks unhealthy (three failed checks 30 s apart). The health check is the
 image's own: the Hermes gateway process is alive, its heartbeat is under two minutes old, Hermes's readiness checks
 pass, Slack is connected, and a fresh connection to Slack succeeds. A failed underlying server is moved to new

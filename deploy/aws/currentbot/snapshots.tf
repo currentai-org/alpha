@@ -1,4 +1,4 @@
-# Daily snapshots of the data volume, each kept 14 days, by Data Lifecycle Manager. The policy targets the volume by a
+# Daily snapshots of the data volume, each kept 7 days, by Data Lifecycle Manager. The policy targets the volume by a
 # tag only it carries (host.tf), and runs as this stack's own role rather than the account's shared default DLM role.
 # README.md, Restoring the data volume, has the restore.
 
@@ -73,7 +73,7 @@ resource "aws_iam_role_policy" "snapshots" {
 }
 
 resource "aws_dlm_lifecycle_policy" "data" {
-  description        = "${local.name} data volume daily kept 14 days"
+  description        = "${local.name} data volume daily kept 7 days"
   execution_role_arn = aws_iam_role.snapshots.arn
   state              = "ENABLED"
   # The role's permissions exist before the first run.
@@ -92,7 +92,7 @@ resource "aws_dlm_lifecycle_policy" "data" {
         times         = ["03:00"]
       }
       retain_rule {
-        interval      = 14
+        interval      = 7
         interval_unit = "DAYS"
       }
       # The stack's own tags (project and any the organization adds), which DLM does not copy from the provider.

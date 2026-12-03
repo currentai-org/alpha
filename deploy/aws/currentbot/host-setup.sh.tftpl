@@ -15,7 +15,7 @@ systemctl enable --now docker
 # and new fixes ship only in newer versions, so dnf follows the latest one; without that, dnf-automatic finds nothing.
 # A new kernel waits for the next reboot; the bot comes back on its own after one.
 mkdir -p /etc/dnf/vars && echo latest > /etc/dnf/vars/releasever
-dnf install -y -q dnf-automatic
+dnf install -y -q dnf-automatic dnf-utils
 cat > /etc/dnf/automatic.conf <<'CONF'
 [commands]
 upgrade_type = security
@@ -57,6 +57,8 @@ chmod 0700 /var/lib/currentbot/data
 cat > /usr/local/sbin/currentbot-run <<'RUN'
 #!/bin/bash
 set -euo pipefail
+# Never start on an empty directory: without the data volume the bot would forget its ledger and file its tickets again.
+mountpoint -q /var/lib/currentbot/data || { echo "currentbot: /var/lib/currentbot/data is not a mounted volume; starting nothing" >&2; exit 3; }
 tag=$(cat /var/lib/currentbot/current)
 install -d -m 0700 /run/currentbot
 env=/run/currentbot/env
@@ -86,6 +88,7 @@ cat > /etc/systemd/system/currentbot.service <<'UNIT'
 Description=Currentbot container
 After=docker.service network-online.target
 Requires=docker.service
+RequiresMountsFor=/var/lib/currentbot/data
 ConditionPathExists=/var/lib/currentbot/current
 
 [Service]
@@ -93,6 +96,8 @@ ExecStart=/usr/local/sbin/currentbot-run
 ExecStop=/usr/bin/docker stop currentbot
 Restart=always
 RestartSec=5
+# Exit 3 is the missing data volume: stay stopped, not a restart every 5 s, until someone fixes the mount.
+RestartPreventExitStatus=3
 TimeoutStopSec=45
 
 [Install]
@@ -134,8 +139,44 @@ AccuracySec=1
 [Install]
 WantedBy=timers.target
 UNIT
+
+# Kernel fixes from dnf-automatic take effect only on a reboot. Once a day in a quiet window, needs-restarting -r says
+# whether one is due (exit 1); only then the host reboots. The bot starts again by itself, after the data volume mounts.
+cat > /usr/local/sbin/currentbot-reboot-check <<'RBT'
+#!/bin/bash
+rc=0
+needs-restarting -r >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 1 ]; then
+  echo "a reboot is needed to apply updates; rebooting"
+  exec systemctl reboot
+fi
+echo "no reboot needed (needs-restarting exit $rc)"
+RBT
+chmod 0700 /usr/local/sbin/currentbot-reboot-check
+
+cat > /etc/systemd/system/currentbot-reboot-check.service <<'UNIT'
+[Unit]
+Description=Reboot when installed updates need it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/currentbot-reboot-check
+UNIT
+
+cat > /etc/systemd/system/currentbot-reboot-check.timer <<'UNIT'
+[Unit]
+Description=Check daily for a pending reboot
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 UTC
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
 systemctl enable currentbot.service
+systemctl enable --now currentbot-reboot-check.timer
 systemctl enable --now currentbot-heal.timer
 
 # currentbot-release <tag> <sha256>: downloads images/<tag>.tar.gz from the bucket, refuses it unless the file's sha256
