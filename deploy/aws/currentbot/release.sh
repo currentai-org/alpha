@@ -4,12 +4,12 @@
 #
 #   AWS_PROFILE=<engineer> STATE_BUCKET=<bucket> deploy/aws/currentbot/release.sh <command>
 #
-#   secrets   the four secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
+#   secrets   the seven secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
 #             time (never a whole config), or with PLACEHOLDER=1 the word "placeholder" for every secret and an
 #             empty config. Prints names only.
-#   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which restarts on it
-#             and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not connected", which is what
-#             placeholder tokens give; anything else 1.
+#   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which checks the file's
+#             sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
+#             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict.
 set -euo pipefail
 . "$(dirname "$0")/../standup/lib.sh"
@@ -19,7 +19,7 @@ CMD=${1:?say secrets, release or status}
 cd "$(dirname "$0")"
 tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
 
-SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY"
+SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY NOTION_API_TOKEN LINEAR_CLIENT_ID LINEAR_CLIENT_SECRET"
 # The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
 CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
 SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG"
@@ -77,14 +77,18 @@ release)
 	[ "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = amd64 ] || { echo "$IMAGE is not amd64; the host is x86_64" >&2; exit 2; }
 	tag=$(docker image inspect -f '{{.Id}}' "$IMAGE" | sed 's/^sha256://' | cut -c1-12)
 	bucket=$(tofu output -raw images_bucket)
-	if aws_ s3api head-object --bucket "$bucket" --key "images/$tag.tar.gz" >/dev/null 2>&1; then
-		echo "image $tag is already uploaded"
-	else
-		docker tag "$IMAGE" "currentbot:$tag"
-		docker save "currentbot:$tag" | gzip -1 | aws_ s3 cp --quiet - "s3://$bucket/images/$tag.tar.gz"
-		echo "uploaded image $tag"
-	fi
-	on_host "/usr/local/sbin/currentbot-release $tag"
+	# Every release uploads the archive afresh and sends the host its sha256, so the host checks the exact file it
+	# downloads against this machine's copy rather than trusting the bucket. The file, not the image ID, so the check
+	# is the same whichever image store Docker uses here or there.
+	private_dir
+	f=$_PLAN_DIR/image.tar.gz
+	docker tag "$IMAGE" "currentbot:$tag"
+	docker save "currentbot:$tag" | gzip -1 > "$f"
+	if command -v sha256sum >/dev/null; then sha=$(sha256sum "$f"); else sha=$(shasum -a 256 "$f"); fi
+	sha=${sha%% *}
+	aws_ s3 cp --quiet "$f" "s3://$bucket/images/$tag.tar.gz"
+	echo "uploaded image $tag (sha256 $sha)"
+	on_host "/usr/local/sbin/currentbot-release $tag $sha"
 	;;
 status)
 	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' currentbot; docker inspect -f '{{json .State.Health.Log}}' currentbot | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"

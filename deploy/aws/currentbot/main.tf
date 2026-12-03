@@ -4,7 +4,7 @@
 
 terraform {
   required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
-  # State holds no secret: the four secret parameters are created holding "unset", and release.sh writes their values
+  # State holds no secret: the seven secret parameters are created holding "unset", and release.sh writes their values
   # as new versions this root ignores. The bucket and region are passed at init (README).
   backend "s3" {
     key          = "currentbot/terraform.tfstate"
@@ -40,10 +40,13 @@ resource "terraform_data" "one_stack" {
 locals {
   name = "currentbot"
   tags = merge(var.extra_tags, { project = "currentbot" })
-  # The host reads exactly these parameters. The four secrets are SecureString; config holds the bot's non-secret
+  # The host reads exactly these parameters. The seven secrets are SecureString; config holds the bot's non-secret
   # settings (channels, users, the model) as KEY=VALUE lines.
-  secrets = ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "LINEAR_API_TOKEN", "MISTRAL_CHAT_API_KEY"]
-  prefix  = "/${local.name}"
+  secrets = [
+    "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "LINEAR_API_TOKEN", "MISTRAL_CHAT_API_KEY",
+    "NOTION_API_TOKEN", "LINEAR_CLIENT_ID", "LINEAR_CLIENT_SECRET",
+  ]
+  prefix = "/${local.name}"
   # IAM Identity Center's administrator permission set, whichever region and suffix it was created with.
   admin_role_arn = "arn:aws:iam::${data.aws_caller_identity.this.account_id}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
 }

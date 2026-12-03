@@ -11,6 +11,26 @@ cat > /etc/docker/daemon.json <<'JSON'
 JSON
 systemctl enable --now docker
 
+# OS security updates, applied daily by dnf-automatic. Amazon Linux 2023 locks dnf to the AMI's repository version,
+# and new fixes ship only in newer versions, so dnf follows the latest one; without that, dnf-automatic finds nothing.
+# A new kernel waits for the next reboot; the bot comes back on its own after one.
+mkdir -p /etc/dnf/vars && echo latest > /etc/dnf/vars/releasever
+dnf install -y -q dnf-automatic
+cat > /etc/dnf/automatic.conf <<'CONF'
+[commands]
+upgrade_type = security
+random_sleep = 3600
+download_updates = yes
+apply_updates = yes
+
+[emitters]
+emit_via = stdio
+
+[base]
+debuglevel = 1
+CONF
+systemctl enable --now dnf-automatic.timer
+
 # HERMES_HOME's volume, attached after the instance starts, so wait for it. Format it only when it has no filesystem,
 # which is the first boot of a new volume and never a later one, so a replaced host finds the old host's files.
 dev=""
@@ -28,7 +48,7 @@ mount -a
 chown 10001:10001 /var/lib/currentbot/data
 chmod 0700 /var/lib/currentbot/data
 
-# Reads the four secrets and the config from SSM into a root-only file on tmpfs, creates the container from it,
+# Reads the seven secrets and the config from SSM into a root-only file on tmpfs, creates the container from it,
 # deletes the file and runs the container in the foreground for systemd. The container is non-root, has a read-only
 # root filesystem, no capabilities and a 1 GiB cap; only /data (the volume) and a small /tmp are writable. Its health
 # check is the image's own (bin/healthcheck.py): the gateway process, its heartbeat, Hermes's readiness, a connected
@@ -118,15 +138,35 @@ systemctl daemon-reload
 systemctl enable currentbot.service
 systemctl enable --now currentbot-heal.timer
 
-# currentbot-release <tag>: loads images/<tag>.tar.gz from the bucket, (re)starts the container on it and waits for
+# currentbot-release <tag> <sha256>: downloads images/<tag>.tar.gz from the bucket, refuses it unless the file's sha256
+# is the one release.sh computed for the archive it uploaded, loads it, (re)starts the container on it and waits for
 # its first health verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give);
-# 1 anything else, with the container's last log lines. Older images are removed only after a 0 or a 4.
+# 1 anything else, with the container's last log lines; 2 a refused file. Older images are removed only after a 0 or
+# a 4.
 cat > /usr/local/sbin/currentbot-release <<'REL'
 #!/bin/bash
 set -euo pipefail
-tag=$1
-if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1; then
-  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" - | gunzip | docker load -q >/dev/null
+tag=$${1:-}
+want=$${2:-}
+[[ "$tag" =~ ^[0-9a-f]{12}$ && "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "usage: currentbot-release <tag> <sha256>" >&2; exit 2; }
+install -d -m 0700 /var/lib/currentbot/incoming /var/lib/currentbot/verified
+# verified/<tag> holds the sha256 of the archive this tag was last loaded from, once checked. A loaded tag is trusted
+# without a download only when that record matches this release's sha256; a tag loaded any other way (before this
+# check existed, or from a different archive) is downloaded and checked again, so a stale load cannot hide a mismatch.
+seen=/var/lib/currentbot/verified/$tag
+if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1 || [ "$(cat "$seen" 2>/dev/null)" != "$want" ]; then
+  f=/var/lib/currentbot/incoming/$tag.tar.gz
+  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" "$f"
+  got=$(sha256sum "$f" | cut -d' ' -f1)
+  if [ "$got" != "$want" ]; then
+    # Never loaded, so nothing new is under the tag; a fresh upload and a retry go through.
+    rm -f "$f"
+    echo "images/$tag.tar.gz has sha256 $got, not $want; refusing it" >&2
+    exit 2
+  fi
+  gunzip -c "$f" | docker load -q >/dev/null
+  rm -f "$f"
+  echo "$want" > "$seen"
 fi
 docker image inspect "currentbot:$tag" >/dev/null
 echo "$tag" > /var/lib/currentbot/current
