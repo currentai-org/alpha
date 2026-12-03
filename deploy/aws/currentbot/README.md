@@ -14,9 +14,16 @@ S3 and Amazon Linux's package repositories. DNS, the clock and instance metadata
 container cannot reach instance metadata (hop limit 1), so it cannot use the host's role.
 
 **What the host's role may do.** Read its own twelve SSM parameters (`/currentbot/*`: eleven SecureString secrets and
-one plain config), decrypt them through SSM only, and read its own images from its own bucket. Nothing else: no wildcard
-resource, no other AWS API. The parameters are created holding `unset`; `release.sh` writes their values, so no
-secret is in Terraform state or in user data.
+one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
+bucket. Nothing else: no wildcard resource, no other AWS API.
+
+**Where the secrets are, and who can decrypt them.** In SSM only, under this stack's own KMS key, whose policy refuses
+Decrypt (and re-encryption and grants) to every principal but the host's role, administrators included. OpenTofu
+creates no parameter: the AWS provider decrypts a SecureString parameter on every refresh and saves the value in
+state, whatever `ignore_changes` says, so this root names the parameters in the host's policy and `release.sh` writes
+them. No secret is in OpenTofu state, a plan or user data; `deploy/aws/standup/secrets-out-of-state.py` refuses any
+step 8 plan that would put one there, and CI runs it on this root. An administrator can still rewrite the key's
+policy, which is the break-glass and leaves a `PutKeyPolicy` event in CloudTrail.
 
 **What the container is.** Non-root (uid 10001), read-only root filesystem, every capability dropped,
 `no-new-privileges`, a 1 GiB memory cap. Only `/data` (the volume) and a 64 MB `/tmp` are writable. The secrets reach
@@ -56,11 +63,20 @@ hardware by EC2's automatic recovery, with the same volume.
 
 ## Releasing
 
-`release.sh secrets` writes the parameters, one named key at a time from the secrets store, never a whole config. The
-store must hold all eleven secrets: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`,
-`NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
-`GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept) and `OSO_API_KEY` (the Gap Map tools' key). A new
-secret reaches the container at its next start, so run `release.sh release` after `secrets`.
+`release.sh secrets` creates or overwrites the parameters, one named key at a time from the secrets store, never a
+whole config. The store must hold all eleven secrets in `secrets.txt`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
+`LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`, `NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`,
+`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept) and
+`OSO_API_KEY` (the Gap Map tools' key). Each value is held in a shell variable and reaches the AWS CLI as
+`--cli-input-json` on its standard input: never in a file and never in a process's arguments. A changed secret
+reaches the container at its next start, so run `release.sh release` after `secrets`. Adding a secret means a line in
+`secrets.txt`, a step 8 apply (the host's policy), and `release.sh run-script`.
+
+`release.sh` needs no OpenTofu state: it finds the host by its tags (`project=currentbot`, `Name=currentbot`), the
+bucket by its `currentbot-images-` name, and uses the key `alias/currentbot-secrets`. Its caller needs
+`ssm:PutParameter` on the twelve parameters, `kms:Encrypt` and `kms:GenerateDataKey` on the key, `s3:ListAllMyBuckets`,
+`s3:PutObject` on the bucket's `images/`, `ec2:DescribeInstances`, and `ssm:SendCommand` with
+`ssm:GetCommandInvocation` on the host. No operator step needs the host's role or Decrypt.
 `IMAGE=<image> release.sh release` saves a local image of the bot (built from its own repository, amd64), uploads it to
 the bucket, and has the host load it and restart on it. The host never builds and never pulls from a registry. It
 prints the first health verdict; `release.sh status` prints the newest.
@@ -69,36 +85,49 @@ The bucket keeps each upload 3 days. The host runs its own loaded copy of the im
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
 
-## Moving a host that predates the GitHub App and OSO secrets
+## Moving a stack whose state holds its parameters
 
-A host set up before these four secrets were in this root reads them through a grant made by hand, which the next apply
-removes, and reads `OSO_API_KEY` from `/currentbot-prd/`. Before that apply, put the key under this stack's prefix (the
-value goes through a private file and is never printed), have the stack adopt the four existing parameters, then
-replace the host so its run script reads the new list and passes the PEM:
+A stack applied from an older checkout has its parameters in state, as `aws_ssm_parameter.secret` and
+`aws_ssm_parameter.config`, and the state holds every secret's value (the provider wrote it there at each refresh).
+`step8-currentbot.sh` refuses such a stack until they are out of state. A host set up before the GitHub App and OSO
+secrets also reads `OSO_API_KEY` from `/currentbot-prd/`, through a grant made by hand, and its run script does not
+read the four newer secrets. The move does not replace the host; each step reads no secret back:
 
 ```sh
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=<region>
 cd deploy/aws/currentbot
 tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION"
-f=$(mktemp)
-aws --region "$REGION" ssm get-parameter --with-decryption --name /currentbot-prd/OSO_API_KEY \
-  --query Parameter.Value --output text > "$f"
-aws --region "$REGION" ssm put-parameter --name /currentbot/OSO_API_KEY --type SecureString \
-  --key-id alias/currentbot-secrets --value "file://$f" > /dev/null
-rm -f "$f"
-for k in GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY OSO_API_KEY; do
-  tofu import -var region="$REGION" <guardrail-args> "aws_ssm_parameter.secret[\"$k\"]" "/currentbot/$k"
-done
-../standup/step8-currentbot.sh apply -replace=aws_instance.host <guardrail-args>
-IMAGE=<currentbot-image> ./release.sh release
+# 1. All twelve parameters under /currentbot/, from the store: creates OSO_API_KEY and any of the GitHub App's three
+#    that are missing, and overwrites the rest. Encrypt only; the running bot is not touched.
+DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config> ./release.sh secrets
+# 2. Out of state, values and all. state rm reads nothing from AWS, and the live parameters stay.
+tofu state list | grep '^aws_ssm_parameter\.\(secret\|config\)' | while read -r a; do tofu state rm "$a"; done
+# 3. The host's policy names the twelve by ARN, and the key's deny drops the administrators' exemption. In place.
+../standup/step8-currentbot.sh apply <guardrail-args>
+# 4. This checkout's run script on the host (all eleven secrets, the PEM by name), and a restart on its own image.
+./release.sh run-script
+./release.sh status
 ```
 
-The plan should replace only the host and its attachment, and create none of the four parameters. Skipped, the
-apply fails on parameters that already exist, and without the copy the Gap Map tools lose their key.
+Run 3 and 4 together: the apply removes the hand-made grant if it was written into the host's policy, and until 4 the
+old run script may still read `/currentbot-prd/`. The plan in 3 should change only `aws_iam_role_policy.host` and
+`aws_kms_key.secrets`, in place: no instance, volume or attachment, and no parameter. `status` should say healthy.
+
+Then check that state holds no value, from the same directory. It prints one line per parameter in state, the name and
+whether a value is there, never the value:
+
+```sh
+tofu state pull | jq -c '.resources[] | select(.type == "aws_ssm_parameter") | .mode as $m | .instances[]
+  | {mode: $m, name: .attributes.name, value_in_state: ((.attributes.value // "") != "")}'
+```
+
+The only line should be the `data` source for Amazon Linux's AMI id (`/aws/service/ami-amazon-linux-latest/...`), a
+public value, with `true`. A `managed` line means step 2 missed a parameter.
 
 ## Replacing the host
 
-`step8-currentbot.sh apply -replace=aws_instance.host`, then `release.sh release` again. The data volume is detached
+`step8-currentbot.sh apply -replace=aws_instance.host`, then `release.sh release` again. The parameters are not in
+state, so a replacement leaves them as they are. The data volume is detached
 from the old host and attached to the new one, which mounts it without formatting, so sessions and the ledger carry
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
 step.

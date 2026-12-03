@@ -519,14 +519,15 @@ export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
 deploy/aws/standup/step8-currentbot.sh apply <guardrail-args>
 ```
 
-It prints the instance, its role, its data volume and the twelve parameters the host reads, names and ARNs only. The
-parameters are created holding `unset`; a re-run prints `No changes.`
+It prints the instance, its role, its data volume and the twelve parameters the host reads, names only. The root
+creates no parameter, so no secret is ever in its state; it refuses a plan that would put one there. A re-run prints
+`No changes.`
 
 Then the engineer writes the bot's secrets, one named key at a time from the secrets store (never a whole config),
 and releases an image of the bot built from its own repository:
 
 ```sh step8-release
-export AWS_PROFILE=<engineer-profile> STATE_BUCKET=<state-bucket>
+export AWS_PROFILE=<engineer-profile>
 <currentbot-source> deploy/aws/currentbot/release.sh secrets
 IMAGE=<currentbot-image> deploy/aws/currentbot/release.sh release
 ```

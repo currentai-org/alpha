@@ -65,15 +65,18 @@ install -d -m 0700 /run/currentbot
 env=/run/currentbot/env
 umask 077
 : > "$env.tmp"
-aws ssm get-parameter --region ${region} --name '${prefix}/config' --query Parameter.Value --output text |
-  grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
+# release.sh writes every parameter; OpenTofu creates none. A missing one stops the start here, by name, rather than
+# starting the bot without it.
+missing() { echo "currentbot-run: cannot read ${prefix}/$1 (missing, or this host may not read it); write it with release.sh secrets" >&2; exit 1; }
+cfg=$(aws ssm get-parameter --region ${region} --name '${prefix}/config' --query Parameter.Value --output text) || missing config
+printf '%s\n' "$cfg" | grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
 # A single-line value goes in the env file. A value with newlines (GITHUB_APP_PRIVATE_KEY is a PEM) cannot, since an
 # env file holds one line per variable: it goes into this script's own environment, which only root can read, and
 # reaches docker create by name alone (-e NAME), so it is never on a command line, in ps, or in a file.
 multi=()
 for k in ${secrets}; do
   v=$(aws ssm get-parameter --region ${region} --with-decryption --name "${prefix}/$k" --query Parameter.Value --output json |
-    python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))')
+    python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))') || missing "$k"
   if [[ "$v" == *$'\n'* ]]; then
     export "$k=$v"
     multi+=(-e "$k")

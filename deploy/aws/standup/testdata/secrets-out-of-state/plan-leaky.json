@@ -1,0 +1,140 @@
+{
+ "configuration": {
+  "root_module": {
+   "variables": {
+    "leak": {
+     "default": false,
+     "type": "bool"
+    },
+    "rotation": {
+     "default": 1,
+     "type": "number"
+    },
+    "secret_values": {
+     "ephemeral": true,
+     "required": true,
+     "sensitive": true,
+     "type": [
+      "map",
+      "string"
+     ]
+    },
+    "slack_bot_token": {
+     "default": null,
+     "sensitive": true,
+     "type": "string"
+    }
+   }
+  }
+ },
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "aws_ssm_parameter.config",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "allowed_pattern": null,
+     "description": null,
+     "name": "/currentbot/config",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "String",
+     "value": "# KEY=VALUE lines, written by release.sh",
+     "value_wo": null,
+     "value_wo_version": null
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null,
+     "region": null
+    },
+    "after_sensitive": {
+     "tags_all": {},
+     "value": true,
+     "value_wo": true
+    },
+    "after_unknown": {
+     "arn": true,
+     "data_type": true,
+     "has_value_wo": true,
+     "id": true,
+     "insecure_value": true,
+     "key_id": true,
+     "tags_all": true,
+     "tier": true,
+     "version": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "config",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_ssm_parameter"
+  },
+  {
+   "address": "aws_ssm_parameter.leaky[0]",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "allowed_pattern": null,
+     "description": null,
+     "name": "/currentbot/SLACK_BOT_TOKEN",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "SecureString",
+     "value": "Qm9va2tlZXBpbmctZml4dHVyZS12YWx1ZQ7f3a91",
+     "value_wo": null,
+     "value_wo_version": null
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null,
+     "region": null
+    },
+    "after_sensitive": {
+     "tags_all": {},
+     "value": true,
+     "value_wo": true
+    },
+    "after_unknown": {
+     "arn": true,
+     "data_type": true,
+     "has_value_wo": true,
+     "id": true,
+     "insecure_value": true,
+     "key_id": true,
+     "tags_all": true,
+     "tier": true,
+     "version": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "index": 0,
+   "mode": "managed",
+   "name": "leaky",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_ssm_parameter"
+  }
+ ],
+ "terraform_version": "1.13.1",
+ "variables": {
+  "leak": {
+   "value": "true"
+  },
+  "rotation": {
+   "value": 1
+  },
+  "slack_bot_token": {
+   "value": "Qm9va2tlZXBpbmctZml4dHVyZS12YWx1ZQ7f3a91"
+  }
+ }
+}

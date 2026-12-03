@@ -33,7 +33,8 @@ need_tofu() {
 	*) echo "OpenTofu $v found; these roots need 1.13.x" >&2; exit 2 ;;
 	esac
 }
-need_tofu
+# A script that runs no OpenTofu (currentbot/release.sh) sets NO_TOFU=1 before sourcing this.
+[ "${NO_TOFU:-}" = 1 ] || need_tofu
 
 # private_dir: sets _PLAN_DIR to a private directory, made on first use and removed when the script exits. Made late
 # on purpose: bash 3.2 (a Mac's stock bash) exits 0 from a failed "${X:?}" check once an EXIT trap is set, so the
@@ -78,6 +79,11 @@ plan_apply() {
 	*) exit $rc ;;
 	esac
 	[ -z "${PLAN_JSON:-}" ] || tofu show -json "$plan" > "$PLAN_JSON"
+	# CHECK_SECRETS=1: refuse a plan that would put a secret in state (secrets-out-of-state.py, which prints names only).
+	if [ "${CHECK_SECRETS:-}" = 1 ]; then
+		tofu show -json "$plan" | python3 "$REPO_ROOT/deploy/aws/standup/secrets-out-of-state.py" plan ||
+			{ echo "not applied: this plan would put a secret in state" >&2; exit 1; }
+	fi
 	if [ "${APPLY:-}" != 1 ]; then
 		if [ -t 0 ]; then
 			read -r -p "Apply this plan? Type yes to apply: " answer

@@ -1,0 +1,95 @@
+{
+ "root_module": {
+  "resources": [
+   {
+    "address": "aws_ssm_parameter.config",
+    "expressions": {
+     "name": {
+      "references": [
+       "local.prefix"
+      ]
+     },
+     "type": {
+      "constant_value": "String"
+     },
+     "value": {
+      "constant_value": "# KEY=VALUE lines, written by release.sh"
+     }
+    },
+    "mode": "managed",
+    "name": "config",
+    "provider_config_key": "aws",
+    "schema_version": 0,
+    "type": "aws_ssm_parameter"
+   },
+   {
+    "address": "aws_ssm_parameter.secret",
+    "expressions": {
+     "key_id": {
+      "references": [
+       "aws_kms_alias.secrets.name",
+       "aws_kms_alias.secrets"
+      ]
+     },
+     "name": {
+      "references": [
+       "local.prefix",
+       "each.key"
+      ]
+     },
+     "type": {
+      "constant_value": "SecureString"
+     },
+     "value": {
+      "constant_value": "unset"
+     }
+    },
+    "for_each_expression": {
+     "references": [
+      "local.secrets"
+     ]
+    },
+    "mode": "managed",
+    "name": "secret",
+    "provider_config_key": "aws",
+    "schema_version": 0,
+    "type": "aws_ssm_parameter"
+   }
+  ],
+  "variables": {
+   "ami": {
+    "description": "Empty: the newest Amazon Linux 2023 for x86_64 at the first apply, then kept (a new one is a -replace).",
+    "type": "string"
+   },
+   "data_gb": {
+    "description": "The encrypted volume that holds HERMES_HOME: sessions, the session database and the guard's ledger.",
+    "type": "number"
+   },
+   "extra_tags": {
+    "type": [
+     "map",
+     "string"
+    ]
+   },
+   "iam_path": {
+    "description": "The path the organization requires on every role (docs/aws-org-standup.md, <guardrail-args>).",
+    "type": "string"
+   },
+   "instance_type": {
+    "description": "x86_64, because release.sh ships an amd64 image. 2 GiB: the container is capped at 1 GiB and runs near 100 MB.",
+    "type": "string"
+   },
+   "permissions_boundary_arn": {
+    "description": "A permissions boundary the organization requires on every role, or null.",
+    "type": "string"
+   },
+   "region": {
+    "type": "string"
+   },
+   "vpc_cidr": {
+    "description": "The bot's own VPC. Nothing peers with it, so it only has to differ from networks you might peer later.",
+    "type": "string"
+   }
+  }
+ }
+}
