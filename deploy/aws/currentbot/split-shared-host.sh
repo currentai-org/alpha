@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Moves a stack from before environments, whose one host runs two bots (dev as currentbot, reading /currentbot/, and
+# prd as a hand-made currentbot-prd, reading /currentbot-prd/), to one host per environment (README.md, A stack from
+# before environments). The old host and its data volume stay and become prd's; dev gets a new host, whose volume
+# starts as a snapshot of the old one, so dev keeps its sessions and its ledger of tickets already filed.
+#
+#   AWS_PROFILE=<admin> STATE_BUCKET=<name> deploy/aws/currentbot/split-shared-host.sh <stage>
+#
+# Run the stages in order. Each stops when it is done and names the next. Every apply goes through
+# step8-currentbot.sh, which plans, refuses a plan that puts a secret in state or drops a statement of a host's
+# policy, and asks before it applies.
+#
+#   check    read-only: the state is from before environments, one old host, and every value dev needs is in
+#            DOPPLER_CONFIG (default hermes,dev_personal of project currentbot: the intake app's config, then the
+#            personal dev config for the keys it lacks, the GitHub App's and OSO's).
+#   dev      IMAGE=<the image the old host's dev runs>. Stops dev on the old host and snapshots the old volume. Takes
+#            the five old parameters out of state (the parameters stay in SSM) and moves every resource to
+#            module.bot["prd"] (nothing is replaced). Applies only module.bot["dev"] (its own host, role, key, bucket,
+#            network and a volume from the snapshot), writes dev's parameters under /currentbot-dev/ and releases dev.
+#   revoke   takes the statement that reads /currentbot/ out of the old host's policy: dev no longer runs there.
+#   adopt    applies everything: the old host becomes prd. Its Name tag, a policy that reads /currentbot-prd/ (in place of
+#            the hand-made CurrentbotPrdParameters statement) and daily snapshots of its volume.
+#   prd      on the old host: moves prd's files from the root disk onto the volume (dev's old files stay on it under
+#            dev-before-split/), mounts it at /var/lib/currentbot-prd/data, installs the module's currentbot-prd
+#            scripts and units over the hand-made ones, and restarts prd on the image it already has.
+set -euo pipefail
+. "$(dirname "$0")/../standup/lib.sh"
+
+STAGE=${1:?say check, dev, revoke, adopt or prd}
+: "${STATE_BUCKET:?set STATE_BUCKET}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+STEP8=$HERE/../standup/step8-currentbot.sh
+export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-hermes,dev_personal}
+SECRETS=$(grep -v '^$' "$HERE/modules/bot/secrets.txt")
+
+old_host() {
+	local ids
+	ids=$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot,currentbot-prd \
+		Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId' --output text)
+	[ "$(echo "$ids" | wc -w)" = 1 ] || { echo "want one old host (Name currentbot or currentbot-prd), found: ${ids:-none}" >&2; exit 2; }
+	echo "$ids"
+}
+
+# on INSTANCE SCRIPT: runs SCRIPT on INSTANCE through SSM Run Command, prints its output, exits with its status.
+on() {
+	local cmd st
+	cmd=$(aws_ ssm send-command --instance-ids "$1" --document-name AWS-RunShellScript --timeout-seconds 1800 \
+		--parameters "commands=[\"echo $(printf '%s' "$2" | base64 | tr -d '\n') | base64 -d | bash\"],executionTimeout=[\"1800\"]" \
+		--query Command.CommandId --output text)
+	while :; do
+		sleep 5
+		st=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$1" --query Status --output text 2>/dev/null || echo Pending)
+		case "$st" in Pending | InProgress | Delayed) ;; *) break ;; esac
+	done
+	aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$1" --query '[StandardOutputContent, StandardErrorContent]' --output text
+	[ "$st" = Success ] || { echo "on $1: $st" >&2; exit 1; }
+}
+
+next() { echo; echo "stage $STAGE done. Next: $0 $1"; }
+
+init_root "$HERE"
+case "$STAGE" in
+check)
+	tofu state list | grep -q '^aws_instance\.host$' || { echo "no top-level aws_instance.host: not a stack from before environments" >&2; exit 2; }
+	echo "old host: $(old_host)"
+	miss=0
+	for k in $SECRETS; do
+		found=""
+		for c in ${DOPPLER_CONFIG//,/ }; do
+			if doppler secrets --project "$DOPPLER_PROJECT" --config "$c" --only-names --json |
+				python3 -c 'import json, sys; sys.exit(sys.argv[1] not in json.load(sys.stdin))' "$k"; then
+				found=$c
+				break
+			fi
+		done
+		echo "dev $k from ${found:-nowhere}"
+		[ -n "$found" ] || miss=1
+	done
+	[ "$miss" = 0 ] || { echo "a value dev needs is in none of $DOPPLER_CONFIG" >&2; exit 2; }
+	echo "prd's parameters (adopt grants the old host exactly modules/bot/secrets.txt and config under /currentbot-prd/):"
+	aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n' | sort
+	next "dev (with IMAGE=<the image the old host's dev runs>)"
+	;;
+dev)
+	: "${IMAGE:?set IMAGE to the image dev runs on the old host, whose tag is in /var/lib/currentbot/current there}"
+	old=$(old_host)
+	if tofu state list | grep -q '^aws_ebs_volume\.data$'; then
+		vol=$(tofu state show -no-color aws_ebs_volume.data | sed -n 's/^ *id *= *"\(vol-[0-9a-f]*\)"/\1/p')
+	else
+		vol=$(tofu state show -no-color 'module.bot["prd"].aws_ebs_volume.data' | sed -n 's/^ *id *= *"\(vol-[0-9a-f]*\)"/\1/p')
+	fi
+	# Dev stops here and starts again on its new host at the end of this stage.
+	on "$old" "systemctl disable --now currentbot-heal.timer currentbot.service; systemctl disable --now currentbot-reboot-check.timer 2>/dev/null || true; sync; echo dev stopped"
+	snap=$(aws_ ec2 create-snapshot --volume-id "$vol" --description "currentbot dev's files, for split-shared-host.sh" \
+		--tag-specifications 'ResourceType=snapshot,Tags=[{Key=project,Value=currentbot},{Key=purpose,Value=split-shared-host}]' \
+		--query SnapshotId --output text)
+	echo "snapshot $snap of $vol"
+	aws_ ec2 wait snapshot-completed --snapshot-ids "$snap"
+	for a in $(tofu state list | grep '^aws_ssm_parameter\.\(secret\|config\)'); do tofu state rm "$a"; done
+	for a in $(tofu state list | grep -v '^data\.\|^terraform_data\.\|^module\.'); do tofu state mv "$a" "module.bot[\"prd\"].$a"; done
+	bash "$STEP8" apply -var-file="$HERE/adopted.tfvars" -var "bots={prd={name=\"currentbot\"},dev={data_snapshot=\"$snap\"}}" \
+		'-target=module.bot["dev"]'
+	bash "$HERE/release.sh" --env dev secrets
+	IMAGE=$IMAGE bash "$HERE/release.sh" --env dev release
+	echo "the snapshot $snap can be deleted once dev is healthy"
+	next revoke
+	;;
+revoke)
+	old=$(old_host)
+	role=currentbot-host
+	private_dir
+	aws_ iam get-role-policy --role-name "$role" --policy-name "$role" --query PolicyDocument --output json > "$_PLAN_DIR/now.json"
+	# Drops the one statement every resource of which is a /currentbot/ parameter (dev's old reads). Prints the rest.
+	python3 - "$_PLAN_DIR/now.json" > "$_PLAN_DIR/new.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+st = d["Statement"] if isinstance(d["Statement"], list) else [d["Statement"]]
+res = lambda s: s.get("Resource") if isinstance(s.get("Resource"), list) else [s.get("Resource")]
+dev = [s for s in st if all(isinstance(r, str) and ":parameter/currentbot/" in r for r in res(s))]
+if len(dev) != 1:
+    sys.exit(f"want one statement that reads only /currentbot/ parameters, found {len(dev)}; nothing changed")
+d["Statement"] = [s for s in st if s is not dev[0]]
+print(json.dumps(d))
+print(f"removing: {dev[0].get('Sid', '(no Sid)')}, {len(res(dev[0]))} /currentbot/ parameter(s). Keeping:", file=sys.stderr)
+for s in d["Statement"]:
+    print(f"  {s.get('Sid', '(no Sid)')} {s.get('Action')} on {len(res(s))} resource(s)", file=sys.stderr)
+PY
+	read -r -p "Remove dev's /currentbot/ statement from $role's policy (old host $old)? Type yes: " answer
+	[ "$answer" = yes ] || { echo "nothing changed"; exit 1; }
+	aws_ iam put-role-policy --role-name "$role" --policy-name "$role" --policy-document "file://$_PLAN_DIR/new.json"
+	next adopt
+	;;
+adopt)
+	bash "$STEP8" apply -var-file="$HERE/adopted.tfvars"
+	next prd
+	;;
+prd)
+	old=$(old_host)
+	vol=$(tofu output -json data_volume_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"].replace("-", ""))')
+	bucket=$(tofu output -json images_bucket | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
+	# shellcheck disable=SC2086,SC2116 # one space-separated list
+	setup=$(python3 "$HERE/modules/bot/render.py" "$HERE/modules/bot/host-setup.sh.tftpl" region="$REGION" bucket="$bucket" \
+		prefix=/currentbot-prd bot=currentbot-prd data_vol="$vol" secrets="$(echo $SECRETS)")
+	on "$old" "set -e
+systemctl stop currentbot-prd.service
+umount /var/lib/currentbot/data
+m=\$(mktemp -d)
+mount LABEL=currentbot-data \$m
+install -d \$m/dev-before-split
+find \$m -mindepth 1 -maxdepth 1 ! -name dev-before-split ! -name lost+found -exec mv -t \$m/dev-before-split {} +
+cp -a /var/lib/currentbot-prd/data/. \$m/
+umount \$m
+mv /var/lib/currentbot-prd/data /var/lib/currentbot-prd/data.rootdisk
+sed -i 's#^LABEL=currentbot-data .*#LABEL=currentbot-data /var/lib/currentbot-prd/data ext4 defaults,nofail 0 2#' /etc/fstab
+echo prd files on the volume"
+	# The module's first-boot script for prd. Run again here it installs nothing new but the currentbot-prd scripts and
+	# units, mounts the volume (fstab, above) and enables the units. It starts nothing; the restart does.
+	on "$old" "$setup
+systemctl daemon-reload
+systemctl restart currentbot-prd.service
+echo restarted currentbot-prd"
+	echo "In two minutes: release.sh --env prd status. Once prd is healthy, these can go, by hand: dev-before-split/ on"
+	echo "prd's volume, /var/lib/currentbot-prd/data.rootdisk, and the old currentbot unit, timers and scripts."
+	;;
+*)
+	echo "unknown stage $STAGE" >&2
+	exit 2
+	;;
+esac

@@ -1,7 +1,19 @@
 # Currentbot on AWS
 
-Currentbot, the team's Slack intake agent, on one EC2 host: Hermes with a Slack connection and a Linear tool, in one
-container. Step 8 of `docs/aws-org-standup.md` applies this root; `release.sh` is the engineer's side.
+Currentbot, the team's Slack intake agent, on one EC2 host per environment: Hermes with a Slack connection and a
+Linear tool, in one container. Step 8 of `docs/aws-org-standup.md` applies this root; `release.sh` is the engineer's
+side.
+
+## Environments
+
+Each environment, `dev` or `prd`, is one instance of `modules/bot`, with its own Slack app, host, role, KMS key, data
+volume, image bucket and network. The environment names the bot `currentbot-<env>`: its parameters are under
+`/currentbot-<env>/`, and on its host its unit, container, scripts and `/var/lib/currentbot-<env>` carry that name, as
+does the instance's `Name` tag. No host runs two bots, and no role reads another environment's parameters.
+
+The root runs the environments `bots` names (`variables.tf`): `prd` alone by default, which is the production
+account; the development account applies with `-var 'bots={dev={}}'`. Every `release.sh` command takes `--env dev` or
+`--env prd` and acts on that environment alone. Outputs are maps by environment.
 
 ## For a reviewer: two minutes
 
@@ -13,12 +25,13 @@ Shell access is SSM Session Manager, for whoever the account already lets use it
 S3 and Amazon Linux's package repositories. DNS, the clock and instance metadata are link-local and need no rule. The
 container cannot reach instance metadata (hop limit 1), so it cannot use the host's role.
 
-**What the host's role may do.** Read its own twelve SSM parameters (`/currentbot/*`: eleven SecureString secrets and
-one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
+**What the host's role may do.** Read its own twelve SSM parameters (`/currentbot-<env>/*`: eleven SecureString
+secrets and one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
 bucket. Nothing else: no wildcard resource, no other AWS API.
 
-**Where the secrets are, and who can decrypt them.** In SSM only, under this stack's own KMS key, whose policy refuses
-Decrypt (and re-encryption and grants) to every principal but the host's role, administrators included. OpenTofu
+**Where the secrets are, and who can decrypt them.** In SSM only, under its environment's own KMS key, whose policy refuses
+Decrypt (and re-encryption and grants) to every principal but that environment's host role, administrators
+included. OpenTofu
 creates no parameter: the AWS provider decrypts a SecureString parameter on every refresh and saves the value in
 state, whatever `ignore_changes` says, so this root names the parameters in the host's policy and `release.sh` writes
 them. No secret is in OpenTofu state, a plan or user data; `deploy/aws/standup/secrets-out-of-state.py` refuses any
@@ -46,15 +59,16 @@ volume, five files of 50 MB rotated, as on Alpha's hosts.
 volumes use the account's default EBS key.
 
 **Snapshots.** Data Lifecycle Manager snapshots the data volume daily at 03:00 UTC and keeps each one 7 days, matching the bot's own 7-day pruning of Slack
-text. It runs as this stack's own role (`currentbot-snapshots`, `snapshots.tf`), which may snapshot only volumes tagged
-`currentbot-snapshots=daily` (the data volume alone) and delete only the snapshots it tagged.
+text. It runs as the environment's own role (`currentbot-<env>-snapshots`, `modules/bot/snapshots.tf`), which may snapshot
+only volumes tagged `currentbot-<env>-snapshots=daily` (its data volume alone) and delete only the snapshots it tagged.
 
 **Updates.** `dnf-automatic` applies Amazon Linux security updates daily, from the newest repository version. A new
 kernel takes effect at the next reboot: a daily timer (04:00 UTC plus up to 30 minutes) reboots the host only when
 `needs-restarting -r` says one is due, and the bot starts again once the data volume is mounted. These come from the host's first boot, so an existing host gets them when it is
 replaced.
 
-**How it heals.** The bot never starts unless the data volume is mounted (`RequiresMountsFor`, and `currentbot-run` checks `mountpoint`;
+**How it heals.** The bot never starts unless the data volume is mounted (`RequiresMountsFor`, and `currentbot-<env>-run` checks
+`mountpoint`;
 it then stays stopped instead of looping). systemd restarts the container whenever it exits. Every 30 seconds a timer reads Docker's health
 verdict and restarts a container Docker marks unhealthy (three failed checks 30 s apart). The health check is the
 image's own: the Hermes gateway process is alive, its heartbeat is under two minutes old, Hermes's readiness checks
@@ -63,19 +77,21 @@ hardware by EC2's automatic recovery, with the same volume.
 
 ## Releasing
 
-`release.sh secrets` creates or overwrites the parameters, one named key at a time from the secrets store, never a
-whole config. The store must hold all eleven secrets in `secrets.txt`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
+`release.sh --env <env> secrets` creates or overwrites that environment's parameters, one named key at a time from
+the secrets store, never a whole config. `DOPPLER_CONFIG` may name several configs, comma-separated; each key comes
+from the first that holds it. The store must hold all eleven secrets in `modules/bot/secrets.txt`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
 `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`, `NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`,
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept) and
 `OSO_API_KEY` (the Gap Map tools' key). Each value is held in a shell variable and reaches the AWS CLI as
 `--cli-input-json` on its standard input: never in a file and never in a process's arguments. A changed secret
 reaches the container at its next start, so run `release.sh release` after `secrets`. Adding a secret means a line in
-`secrets.txt`, a step 8 apply (the host's policy), and `release.sh run-script`.
+`modules/bot/secrets.txt`, a step 8 apply (the host's policy), and `release.sh run-script`, which shows how the
+host's run script would change and installs it with `INSTALL=1`.
 
-`release.sh` needs no OpenTofu state: it finds the host by its tags (`project=currentbot`, `Name=currentbot`), the
-bucket by its `currentbot-images-` name, and uses the key `alias/currentbot-secrets`. Its caller needs
-`ssm:PutParameter` on the twelve parameters, `kms:Encrypt` and `kms:GenerateDataKey` on the key, `s3:ListAllMyBuckets`,
-`s3:PutObject` on the bucket's `images/`, `ec2:DescribeInstances`, and `ssm:SendCommand` with
+`release.sh` needs no OpenTofu state: it finds the environment's host by its tags (`project=currentbot`,
+`Name=currentbot-<env>`), and reads the bucket and the key from the host's `currentbot:images-bucket` and
+`currentbot:secrets-key` tags. Its caller needs `ssm:PutParameter` on the twelve parameters, `kms:Encrypt` and
+`kms:GenerateDataKey` on the key, `s3:PutObject` on the bucket's `images/`, `ec2:DescribeInstances`, and `ssm:SendCommand` with
 `ssm:GetCommandInvocation` on the host. No operator step needs the host's role or Decrypt.
 `IMAGE=<image> release.sh release` saves a local image of the bot (built from its own repository, amd64), uploads it to
 the bucket, and has the host load it and restart on it. The host never builds and never pulls from a registry. It
@@ -85,14 +101,26 @@ The bucket keeps each upload 3 days. The host runs its own loaded copy of the im
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
 
-## A stack whose state holds its parameters
+## A stack from before environments
 
-The sandbox stack runs two bots on one host, and its move out of state comes with the change that makes dev and prd
-two instances of this root, so do not apply main there before that; the plan check's dropped-statement rule refuses it.
+A stack applied before environments has its resources at the root's top level, and may hold its SSM parameters in
+state; `step8-currentbot.sh` refuses it. One such stack ran both bots on one host: dev as `currentbot`, reading
+`/currentbot/`, and prd as a hand-made `currentbot-prd`, reading `/currentbot-prd/` through a statement added to the
+host's policy by hand. `split-shared-host.sh` moves it, stage by stage (`check`, `dev`, `revoke`, `adopt`, `prd`;
+its header says what each does), without replacing the host or its volume:
+
+- the five parameters leave state (they stay in SSM) and every resource moves to `module.bot["prd"]`, keeping its
+  name through `adopted.tfvars` (`name = "currentbot"`);
+- dev gets its own host, whose volume starts as a snapshot of the shared one, so it keeps its sessions and ledger;
+- `revoke` takes dev's `/currentbot/` statement out of the old host's policy once dev has left it. Without it the
+  adopt plan drops those grants, and the plan check refuses it (`plan-split-before-revoke.json`);
+- the adopt apply then replaces the hand-made statement with the module's, which names every prd parameter;
+- `prd` moves prd's files onto the volume and installs the module's scripts and units for it.
 
 ## Replacing the host
 
-`step8-currentbot.sh apply -replace=aws_instance.host`, then `release.sh release` again. The parameters are not in
+`step8-currentbot.sh apply '-replace=module.bot["<env>"].aws_instance.host'`, then `release.sh --env <env> release`
+again. The parameters are not in
 state, so a replacement leaves them as they are. The data volume is detached
 from the old host and attached to the new one, which mounts it without formatting, so sessions and the ledger carry
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
@@ -100,44 +128,45 @@ step.
 
 ## Checking a new stack
 
-After the first 03:00 UTC run following an apply, the snapshot policy must have made a snapshot tagged
-`currentbot-snapshots=data`:
+After the first 03:00 UTC run following an apply, each environment's snapshot policy must have made a snapshot
+tagged `currentbot-<env>-snapshots=data` (`currentbot-snapshots=data` for a stack adopted with `name = "currentbot"`):
 
 ```sh
-aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=tag:currentbot-snapshots,Values=data \
+aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=tag:currentbot-prd-snapshots,Values=data \
   --query 'Snapshots[].[SnapshotId, StartTime, State]' --output text
 ```
 
 No snapshot is a failure, not a delay. The likeliest cause is the role's `ec2:CreateAction` condition refusing DLM's
 tags; DLM's `SnapshotsCreateFailed` metric (`AWS/EBS`, by `DLMPolicyId`) counts it.
 
-In the rehearsal account, try adding `aws:SourceAccount` to the DLM trust (`snapshots.tf`); keep it if snapshots still
+In the rehearsal account, try adding `aws:SourceAccount` to the DLM trust (`modules/bot/snapshots.tf`); keep it if snapshots still
 run.
 
 ## Restoring the data volume
 
-A snapshot becomes a new volume that the stack adopts in place of the current one, which stays in the account until
-you delete it. From the repository root, with the operator's profile:
+A snapshot becomes a new volume that the environment adopts in place of the current one, which stays in the account
+until you delete it. From the repository root, with the operator's profile (prd shown; for dev, its name throughout):
 
 ```sh
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=<region>
 cd deploy/aws/currentbot
 tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION"
-old=$(tofu output -raw data_volume_id)
+old=$(tofu output -json data_volume_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
 az=$(aws --region "$REGION" ec2 describe-volumes --volume-ids "$old" --query 'Volumes[0].AvailabilityZone' --output text)
 # The snapshots, oldest first; pick one.
-aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=tag:currentbot-snapshots,Values=data \
+aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=tag:currentbot-prd-snapshots,Values=data \
   --query 'sort_by(Snapshots, &StartTime)[].[SnapshotId, StartTime]' --output text
 new=$(aws --region "$REGION" ec2 create-volume --snapshot-id <snapshot-id> --availability-zone "$az" \
   --volume-type gp3 --encrypted --query VolumeId --output text)
 aws --region "$REGION" ec2 wait volume-available --volume-ids "$new"
-tofu state rm aws_ebs_volume.data
-tofu import -var region="$REGION" <guardrail-args> aws_ebs_volume.data "$new"
+tofu state rm 'module.bot["prd"].aws_ebs_volume.data'
+tofu import -var region="$REGION" <guardrail-args> 'module.bot["prd"].aws_ebs_volume.data' "$new"
 ../standup/step8-currentbot.sh apply <guardrail-args>
 # The old volume is detached now; untag it so the snapshot policy stops taking it.
-aws --region "$REGION" ec2 delete-tags --resources "$old" --tags Key=currentbot-snapshots
-aws --region "$REGION" ec2 start-instances --instance-ids "$(tofu output -raw instance_id)"
-./release.sh status
+aws --region "$REGION" ec2 delete-tags --resources "$old" --tags Key=currentbot-prd-snapshots
+aws --region "$REGION" ec2 start-instances \
+  --instance-ids "$(tofu output -json instance_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')"
+./release.sh --env prd status
 ```
 
 The apply tags the new volume and moves the attachment: it stops the host, detaches the old volume and attaches the

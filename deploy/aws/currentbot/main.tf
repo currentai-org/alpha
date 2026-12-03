@@ -1,4 +1,4 @@
-# Currentbot, the Slack intake agent, on one EC2 host (README.md). Slack Socket Mode means nothing connects in: no
+# Currentbot, the Slack intake agent, one EC2 host per environment (README.md). Slack Socket Mode means nothing connects in: no
 # load balancer, no DNS name, no certificate. One stack per account, in the default workspace. The account comes from
 # AWS_PROFILE and the region from var.region.
 
@@ -28,7 +28,8 @@ provider "aws" {
 }
 
 # One stack per account: a second workspace would build a second bot on the same Slack app, and Slack splits a Socket
-# Mode app's events between its connections.
+# Mode app's events between its connections. Environments are module instances in this one stack, each with its own
+# Slack app.
 resource "terraform_data" "one_stack" {
   lifecycle {
     precondition {
@@ -39,17 +40,24 @@ resource "terraform_data" "one_stack" {
 }
 
 locals {
-  name = "currentbot"
   tags = merge(var.extra_tags, { project = "currentbot" })
-  # The host reads exactly these parameters, which release.sh writes: the eleven secrets in secrets.txt (SecureString,
-  # under this stack's key) and config, the bot's non-secret settings (channels, users, the model) as KEY=VALUE lines.
-  # secrets.txt is the one list; release.sh reads it too.
-  secrets = compact(split("\n", file("${path.module}/secrets.txt")))
-  prefix  = "/${local.name}"
-  # Each parameter's ARN, built from its name: the parameters are not resources here, so nothing in this root reads
-  # their values. A name that begins with "/" appears in its ARN without that slash.
-  parameter_arn = "arn:${data.aws_partition.this.partition}:ssm:${var.region}:${data.aws_caller_identity.this.account_id}:parameter${local.prefix}"
 }
 
-data "aws_caller_identity" "this" {}
-data "aws_partition" "this" {}
+# One bot per environment, each on its own host (modules/bot). An account runs the environments var.bots names: in the
+# organization, dev in the development account and prd in the production account.
+module "bot" {
+  source   = "./modules/bot"
+  for_each = var.bots
+
+  env                      = each.key
+  name                     = each.value.name
+  region                   = var.region
+  vpc_cidr                 = each.value.vpc_cidr
+  instance_type            = each.value.instance_type
+  data_gb                  = each.value.data_gb
+  ami                      = each.value.ami
+  data_snapshot            = each.value.data_snapshot
+  tags                     = local.tags
+  permissions_boundary_arn = var.permissions_boundary_arn
+  iam_path                 = var.iam_path
+}

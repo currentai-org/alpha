@@ -3,28 +3,27 @@ variable "region" {
   default = "eu-central-1"
 }
 
-variable "vpc_cidr" {
-  description = "The bot's own VPC. Nothing peers with it, so it only has to differ from networks you might peer later."
-  type        = string
-  default     = "10.50.0.0/24"
-}
-
-variable "instance_type" {
-  description = "x86_64, because release.sh ships an amd64 image. 2 GiB: the container is capped at 1 GiB and runs near 100 MB."
-  type        = string
-  default     = "t3.small"
-}
-
-variable "data_gb" {
-  description = "The encrypted volume that holds HERMES_HOME: sessions, the session database and the guard's ledger."
-  type        = number
-  default     = 5
-}
-
-variable "ami" {
-  description = "Empty: the newest Amazon Linux 2023 for x86_64 at the first apply, then kept (a new one is a -replace)."
-  type        = string
-  default     = ""
+variable "bots" {
+  description = "The environments this account runs, dev and/or prd, each on its own host. The organization's production account runs prd (the default), its development account dev (-var 'bots={dev={}}')."
+  type = map(object({
+    # Null: currentbot-<env>. Only for a stack adopted from before environments (modules/bot, var.name).
+    name = optional(string)
+    # The bot's own VPC. Null: 10.50.0.0/24 for prd, 10.51.0.0/24 for dev. Nothing peers with it.
+    vpc_cidr = optional(string)
+    # x86_64, because release.sh ships an amd64 image. 2 GiB: the container is capped at 1 GiB and runs near 100 MB.
+    instance_type = optional(string, "t3.small")
+    # The encrypted volume that holds HERMES_HOME: sessions, the session database and the guard's ledger.
+    data_gb = optional(number, 5)
+    # Empty: the newest Amazon Linux 2023 for x86_64 at the first apply, then kept (a new one is a -replace).
+    ami = optional(string, "")
+    # A snapshot to create the data volume from (split-shared-host.sh). Read only when the volume is created.
+    data_snapshot = optional(string)
+  }))
+  default = { prd = {} }
+  validation {
+    condition     = length(var.bots) > 0 && alltrue([for k in keys(var.bots) : contains(["dev", "prd"], k)])
+    error_message = "bots names dev and/or prd."
+  }
 }
 
 variable "extra_tags" {

@@ -1,7 +1,8 @@
 #!/bin/bash
 # First boot of Currentbot's host (host.tf). Installs Docker, mounts the data volume, and writes the run, heal and
-# release scripts and their units. It starts nothing: release.sh writes the parameters, uploads an image and runs
-# currentbot-release, which loads it and starts it.
+# release scripts and their units, all named after the bot, currentbot-<env> (here ${bot}): ${bot}-run,
+# ${bot}.service, the ${bot} container and /var/lib/${bot}. It starts nothing: release.sh writes the parameters,
+# uploads an image and runs ${bot}-release, which loads it and starts it.
 set -euo pipefail
 
 dnf install -y -q docker
@@ -41,12 +42,12 @@ for _ in $(seq 1 120); do
 done
 [ -n "$dev" ] || { echo "data volume ${data_vol} never attached" >&2; exit 1; }
 blkid "$dev" >/dev/null || mkfs.ext4 -q -L currentbot-data "$dev"
-install -d -m 0755 /var/lib/currentbot /var/lib/currentbot/data
-grep -q 'LABEL=currentbot-data' /etc/fstab || echo 'LABEL=currentbot-data /var/lib/currentbot/data ext4 defaults,nofail 0 2' >> /etc/fstab
+install -d -m 0755 /var/lib/${bot} /var/lib/${bot}/data
+grep -q 'LABEL=currentbot-data' /etc/fstab || echo 'LABEL=currentbot-data /var/lib/${bot}/data ext4 defaults,nofail 0 2' >> /etc/fstab
 mount -a
 # The image's user (uid 10001) owns its data and nothing else on the host.
-chown 10001:10001 /var/lib/currentbot/data
-chmod 0700 /var/lib/currentbot/data
+chown 10001:10001 /var/lib/${bot}/data
+chmod 0700 /var/lib/${bot}/data
 
 # Reads the eleven secrets and the config from SSM into a root-only file on tmpfs (a multi-line one, through the
 # script's environment instead), creates the container from it,
@@ -55,19 +56,19 @@ chmod 0700 /var/lib/currentbot/data
 # check is the image's own (bin/healthcheck.py): the gateway process, its heartbeat, Hermes's readiness, a connected
 # Slack socket, and a fresh connection to Slack. Images built before the rename keep it under /opt/intake, so a
 # rollback to one still gets its check.
-cat > /usr/local/sbin/currentbot-run <<'RUN'
+cat > /usr/local/sbin/${bot}-run <<'RUN'
 #!/bin/bash
 set -euo pipefail
 # Never start on an empty directory: without the data volume the bot would forget its ledger and file its tickets again.
-mountpoint -q /var/lib/currentbot/data || { echo "currentbot: /var/lib/currentbot/data is not a mounted volume; starting nothing" >&2; exit 3; }
-tag=$(cat /var/lib/currentbot/current)
-install -d -m 0700 /run/currentbot
-env=/run/currentbot/env
+mountpoint -q /var/lib/${bot}/data || { echo "${bot}: /var/lib/${bot}/data is not a mounted volume; starting nothing" >&2; exit 3; }
+tag=$(cat /var/lib/${bot}/current)
+install -d -m 0700 /run/${bot}
+env=/run/${bot}/env
 umask 077
 : > "$env.tmp"
 # release.sh writes every parameter; OpenTofu creates none. A missing one stops the start here, by name, rather than
 # starting the bot without it.
-missing() { echo "currentbot-run: cannot read ${prefix}/$1 (missing, or this host may not read it); write it with release.sh secrets" >&2; exit 1; }
+missing() { echo "${bot}-run: cannot read ${prefix}/$1 (missing, or this host may not read it); write it with release.sh secrets" >&2; exit 1; }
 cfg=$(aws ssm get-parameter --region ${region} --name '${prefix}/config' --query Parameter.Value --output text) || missing config
 printf '%s\n' "$cfg" | grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
 # A single-line value goes in the env file. A value with newlines (GITHUB_APP_PRIVATE_KEY is a PEM) cannot, since an
@@ -86,31 +87,31 @@ for k in ${secrets}; do
 done
 unset v
 mv "$env.tmp" "$env"
-docker rm -f currentbot >/dev/null 2>&1 || true
-docker create --name currentbot --env-file "$env" "$${multi[@]}" \
+docker rm -f ${bot} >/dev/null 2>&1 || true
+docker create --name ${bot} --env-file "$env" "$${multi[@]}" \
   --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true --memory 1g \
-  -v /var/lib/currentbot/data:/data \
+  -v /var/lib/${bot}/data:/data \
   --health-cmd 'for d in /opt/currentbot /opt/intake; do [ -e $d/bin/healthcheck.py ] && exec python3 $d/bin/healthcheck.py; done; echo "unhealthy: no bin/healthcheck.py"; exit 1' \
   --health-interval 30s --health-timeout 20s \
   --health-start-period 120s --health-retries 3 --stop-timeout 30 "currentbot:$tag" >/dev/null
 rm -f "$env"
 # The container holds them now; docker start, which runs for the container's life, does not.
 for a in "$${multi[@]}"; do [ "$a" = -e ] || unset "$a"; done
-exec docker start --attach currentbot
+exec docker start --attach ${bot}
 RUN
-chmod 0700 /usr/local/sbin/currentbot-run
+chmod 0700 /usr/local/sbin/${bot}-run
 
-cat > /etc/systemd/system/currentbot.service <<'UNIT'
+cat > /etc/systemd/system/${bot}.service <<'UNIT'
 [Unit]
 Description=Currentbot container
 After=docker.service network-online.target
 Requires=docker.service
-RequiresMountsFor=/var/lib/currentbot/data
-ConditionPathExists=/var/lib/currentbot/current
+RequiresMountsFor=/var/lib/${bot}/data
+ConditionPathExists=/var/lib/${bot}/current
 
 [Service]
-ExecStart=/usr/local/sbin/currentbot-run
-ExecStop=/usr/bin/docker stop currentbot
+ExecStart=/usr/local/sbin/${bot}-run
+ExecStop=/usr/bin/docker stop ${bot}
 Restart=always
 RestartSec=5
 # Exit 3 is the missing data volume: stay stopped, not a restart every 5 s, until someone fixes the mount.
@@ -123,28 +124,28 @@ UNIT
 
 # Docker restarts nothing for being unhealthy, only systemd's Restart=always when the process exits. This timer is
 # the other half: every 30 s, a container Docker marks unhealthy (three failed checks in a row) is restarted.
-cat > /usr/local/sbin/currentbot-heal <<'HEAL'
+cat > /usr/local/sbin/${bot}-heal <<'HEAL'
 #!/bin/bash
-st=$(docker inspect -f '{{.State.Health.Status}}' currentbot 2>/dev/null || echo missing)
+st=$(docker inspect -f '{{.State.Health.Status}}' ${bot} 2>/dev/null || echo missing)
 if [ "$st" = unhealthy ]; then
-  why=$(docker inspect -f '{{json .State.Health.Log}}' currentbot | python3 -c 'import json, sys; l = json.load(sys.stdin); print(l[-1]["Output"].strip().splitlines()[0] if l else "")')
-  echo "currentbot unhealthy ($why); restarting"
-  systemctl restart currentbot.service
+  why=$(docker inspect -f '{{json .State.Health.Log}}' ${bot} | python3 -c 'import json, sys; l = json.load(sys.stdin); print(l[-1]["Output"].strip().splitlines()[0] if l else "")')
+  echo "${bot} unhealthy ($why); restarting"
+  systemctl restart ${bot}.service
 fi
 HEAL
-chmod 0700 /usr/local/sbin/currentbot-heal
+chmod 0700 /usr/local/sbin/${bot}-heal
 
-cat > /etc/systemd/system/currentbot-heal.service <<'UNIT'
+cat > /etc/systemd/system/${bot}-heal.service <<'UNIT'
 [Unit]
 Description=Restart Currentbot when its health check fails
-ConditionPathExists=/var/lib/currentbot/current
+ConditionPathExists=/var/lib/${bot}/current
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/currentbot-heal
+ExecStart=/usr/local/sbin/${bot}-heal
 UNIT
 
-cat > /etc/systemd/system/currentbot-heal.timer <<'UNIT'
+cat > /etc/systemd/system/${bot}-heal.timer <<'UNIT'
 [Unit]
 Description=Check Currentbot's health every 30 seconds
 
@@ -159,7 +160,7 @@ UNIT
 
 # Kernel fixes from dnf-automatic take effect only on a reboot. Once a day in a quiet window, needs-restarting -r says
 # whether one is due (exit 1); only then the host reboots. The bot starts again by itself, after the data volume mounts.
-cat > /usr/local/sbin/currentbot-reboot-check <<'RBT'
+cat > /usr/local/sbin/${bot}-reboot-check <<'RBT'
 #!/bin/bash
 rc=0
 needs-restarting -r >/dev/null 2>&1 || rc=$?
@@ -169,18 +170,18 @@ if [ "$rc" -eq 1 ]; then
 fi
 echo "no reboot needed (needs-restarting exit $rc)"
 RBT
-chmod 0700 /usr/local/sbin/currentbot-reboot-check
+chmod 0700 /usr/local/sbin/${bot}-reboot-check
 
-cat > /etc/systemd/system/currentbot-reboot-check.service <<'UNIT'
+cat > /etc/systemd/system/${bot}-reboot-check.service <<'UNIT'
 [Unit]
 Description=Reboot when installed updates need it
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/currentbot-reboot-check
+ExecStart=/usr/local/sbin/${bot}-reboot-check
 UNIT
 
-cat > /etc/systemd/system/currentbot-reboot-check.timer <<'UNIT'
+cat > /etc/systemd/system/${bot}-reboot-check.timer <<'UNIT'
 [Unit]
 Description=Check daily for a pending reboot
 
@@ -192,28 +193,28 @@ RandomizedDelaySec=30min
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-systemctl enable currentbot.service
-systemctl enable --now currentbot-reboot-check.timer
-systemctl enable --now currentbot-heal.timer
+systemctl enable ${bot}.service
+systemctl enable --now ${bot}-reboot-check.timer
+systemctl enable --now ${bot}-heal.timer
 
 # currentbot-release <tag> <sha256>: downloads images/<tag>.tar.gz from the bucket, refuses it unless the file's sha256
 # is the one release.sh computed for the archive it uploaded, loads it, (re)starts the container on it and waits for
 # its first health verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give);
 # 1 anything else, with the container's last log lines; 2 a refused file. Older images are removed only after a 0 or
 # a 4.
-cat > /usr/local/sbin/currentbot-release <<'REL'
+cat > /usr/local/sbin/${bot}-release <<'REL'
 #!/bin/bash
 set -euo pipefail
 tag=$${1:-}
 want=$${2:-}
-[[ "$tag" =~ ^[0-9a-f]{12}$ && "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "usage: currentbot-release <tag> <sha256>" >&2; exit 2; }
-install -d -m 0700 /var/lib/currentbot/incoming /var/lib/currentbot/verified
+[[ "$tag" =~ ^[0-9a-f]{12}$ && "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "usage: ${bot}-release <tag> <sha256>" >&2; exit 2; }
+install -d -m 0700 /var/lib/${bot}/incoming /var/lib/${bot}/verified
 # verified/<tag> holds the sha256 of the archive this tag was last loaded from, once checked. A loaded tag is trusted
 # without a download only when that record matches this release's sha256; a tag loaded any other way (before this
 # check existed, or from a different archive) is downloaded and checked again, so a stale load cannot hide a mismatch.
-seen=/var/lib/currentbot/verified/$tag
+seen=/var/lib/${bot}/verified/$tag
 if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1 || [ "$(cat "$seen" 2>/dev/null)" != "$want" ]; then
-  f=/var/lib/currentbot/incoming/$tag.tar.gz
+  f=/var/lib/${bot}/incoming/$tag.tar.gz
   aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" "$f"
   got=$(sha256sum "$f" | cut -d' ' -f1)
   if [ "$got" != "$want" ]; then
@@ -227,14 +228,14 @@ if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1 || [ "$(cat "$seen" 
   echo "$want" > "$seen"
 fi
 docker image inspect "currentbot:$tag" >/dev/null
-echo "$tag" > /var/lib/currentbot/current
-before=$(docker inspect -f '{{.Id}}' currentbot 2>/dev/null || true)
-systemctl restart currentbot.service
+echo "$tag" > /var/lib/${bot}/current
+before=$(docker inspect -f '{{.Id}}' ${bot} 2>/dev/null || true)
+systemctl restart ${bot}.service
 # Wait for a settled verdict: while the gateway starts, the check says "no running gateway process" and then
 # "degraded" for a minute or two; healthy, or Slack refusing the tokens, is where it settles. Only the container
 # this release made counts: restart returns once currentbot-run has started, and for a few seconds after that the
 # name can still be the old container, or no container at all.
-last() { { docker inspect -f '{{.Id}} {{.Config.Image}} {{json .State.Health.Log}}' currentbot 2>/dev/null || true; } |
+last() { { docker inspect -f '{{.Id}} {{.Config.Image}} {{json .State.Health.Log}}' ${bot} 2>/dev/null || true; } |
   python3 -c '
 import json, sys
 fields = sys.stdin.read().strip().split(" ", 2)
@@ -249,20 +250,20 @@ for _ in $(seq 1 60); do
   why=$(last)
   case "$why" in healthy* | "unhealthy: Slack is not connected") break ;; esac
 done
-echo "currentbot $tag: health check: $why"
+echo "${bot} $tag: health check: $why"
 case "$why" in
 healthy*) code=0 ;;
 "unhealthy: Slack is not connected") code=4 ;;
 *)
   # A failed release keeps the older images, so going back to one needs no download.
-  docker logs --tail 40 currentbot >&2 || true
+  docker logs --tail 40 ${bot} >&2 || true
   exit 1
   ;;
 esac
 for t in $(docker images currentbot --format '{{.Tag}}'); do [ "$t" = "$tag" ] || docker rmi -f "currentbot:$t" >/dev/null || true; done
 exit "$code"
 REL
-chmod 0700 /usr/local/sbin/currentbot-release
+chmod 0700 /usr/local/sbin/${bot}-release
 
 # The SSM agent asked for this role's credentials seconds after boot, before they may have been usable, and then
 # backs off for a long time. With them working now, it is restarted so release.sh's first command reaches it.

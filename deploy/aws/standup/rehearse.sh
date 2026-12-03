@@ -1319,7 +1319,7 @@ step7() {
 on_bot() {
 	local f=$TMPDIR/$2.sh
 	printf '%s\n' "$3" > "$f"
-	ssm_run "$(tf_output "$1" currentbot "$CURRENTBOT_ROOT" default instance_id | py jget -)" "$f" "$RUN/steps/$2.log"
+	ssm_run "$(tf_output "$1" currentbot "$CURRENTBOT_ROOT" default instance_id | py jget - prd)" "$f" "$RUN/steps/$2.log"
 	local rc=$?
 	sed 's/^/   /' "$RUN/steps/$2.log"
 	return $rc
@@ -1370,7 +1370,7 @@ step8() {
 
 	doc_block run "$l-step8-release" "$l-step8-engineer" step8-release "${vv[@]}"
 	# release.sh writes the bot's parameters outside any state, so the teardown deletes them by name.
-	for n in $(grep -v '^$' "$CURRENTBOT_ROOT/secrets.txt") config; do ledger param "$l" "/currentbot/$n"; done
+	for n in $(grep -v '^$' "$CURRENTBOT_ROOT/modules/bot/secrets.txt") config; do ledger param "$l" "/currentbot-prd/$n"; done
 	line=$(out_text | grep -m 1 'health check:' || true)
 	if [ "$RC" = 0 ] || { [ "$RC" = 4 ] && bot_verdict_ok "$line"; }; then record 16 "$l" PASS "release: ${line:-no verdict}"
 	else show_tail; record 16 "$l" FAIL "step8-release exit $RC: ${line:-no health verdict}"; fi
@@ -1399,7 +1399,7 @@ back_after \$t0") && bot_verdict_ok "$out"; then
 		record 16 "$l" FAIL "could not write the marker on the data volume"
 	read -r -a gr <<< "$(guardrails)"
 	BLOCK_ENV=(APPLY=1 AWS_PROFILE="${A_PROFILE[$l]}" STATE_BUCKET="${A_BUCKET[$l]}")
-	run_logged "$l-step8-replace" operator_env bash "$STANDUP/step8-currentbot.sh" apply -replace=aws_instance.host ${gr[@]+"${gr[@]}"}
+	run_logged "$l-step8-replace" operator_env bash "$STANDUP/step8-currentbot.sh" apply '-replace=module.bot["prd"].aws_instance.host' ${gr[@]+"${gr[@]}"}
 	BLOCK_ENV=()
 	[ "$RC" = 0 ] || { show_tail; record 16 "$l" FAIL "step8 apply -replace exit $RC"; }
 	doc_block run "$l-step8-release-2" "$l-step8-engineer" step8-release "${vv[@]}"
@@ -1651,8 +1651,13 @@ td() {
 rows() { awk -F'\t' -v k="$1" -v l="$2" 'BEGIN {OFS = "\t"} $1 == k && $2 == l {$1 = $2 = ""; sub(/^\t\t/, ""); print}' "$RUN/ledger.tsv"; }
 
 # protected ROOT: the addresses of ROOT's resources with prevent_destroy.
+# protected ROOT STATE: the address in STATE of each resource with prevent_destroy in ROOT or one of its modules
+# (ROOT/modules/*), under whichever module instance holds it.
 protected() {
-	awk '/^resource "/ {gsub(/"/, ""); a = $2 "." $3} /prevent_destroy *= *true/ {print a}' "$1"/*.tf
+	local r
+	{ cat "$1"/*.tf; find "$1/modules" -name '*.tf' -exec cat {} + 2>/dev/null; } |
+		awk '/^resource "/ {gsub(/"/, ""); a = $2 "." $3} /prevent_destroy *= *true/ {print a}' |
+		while read -r r; do py stateaddrs "$2" "$r"; done
 }
 
 # destroy_root LABEL ROOTKEY ROOT WS VARS...: destroy one workspace, check its state is empty, delete the workspace.
@@ -1664,7 +1669,7 @@ destroy_root() {
 	tf "$l" "$key" "$root" workspace select "$ws" >/dev/null 2>&1 || { echo "   ${root#"$REPO_ROOT"/} has no workspace $ws"; return 0; }
 	state=$TMPDIR/destroy-state.json
 	tf "$l" "$key" "$root" show -json > "$state" 2>/dev/null || true
-	for a in $(protected "$root"); do
+	for a in $(protected "$root" "$state"); do
 		id=$(py stateattr "$state" "$a" id 2>/dev/null || true)
 		[ -n "$id" ] || continue
 		ledger protected "$l" "$a" "$id"
@@ -1693,10 +1698,10 @@ delete_protected() {
 	local l=$1 a id
 	while IFS=$'\t' read -r a id; do
 		case "$a" in
-		aws_ebs_volume.*)
+		aws_ebs_volume.* | module.*.aws_ebs_volume.*)
 			# shellcheck disable=SC2016 # expanded by the child shell
 			td "$l" "delete volume $id" bash -c 'aws --region "$1" ec2 wait volume-available --volume-ids "$2" && aws --region "$1" ec2 delete-volume --volume-id "$2"' _ "$REGION" "$id" ;;
-		aws_s3_bucket.*) td "$l" "empty and delete bucket $id" empty_and_delete_bucket "$id" ;;
+		aws_s3_bucket.* | module.*.aws_s3_bucket.*) td "$l" "empty and delete bucket $id" empty_and_delete_bucket "$id" ;;
 		*) TEARDOWN_FAILED=1; record teardown "$l" FAIL "no rule to delete $a ($id); delete it by hand" ;;
 		esac
 	done < <(rows protected "$l")

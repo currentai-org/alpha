@@ -180,11 +180,19 @@ resource "aws_instance" "host" {
     region   = var.region
     bucket   = aws_s3_bucket.images.id
     prefix   = local.prefix
+    bot      = local.bot
     secrets  = join(" ", local.secrets)
     data_vol = replace(aws_ebs_volume.data.id, "-", "")
   })
 
-  tags = { Name = local.name }
+  # release.sh finds the host by project and Name, and reads the bucket and key it needs from these tags, so a
+  # release needs no OpenTofu state.
+  tags = {
+    Name                       = local.bot
+    env                        = var.env
+    "currentbot:images-bucket" = aws_s3_bucket.images.id
+    "currentbot:secrets-key"   = aws_kms_alias.secrets.name
+  }
 
   lifecycle {
     # A new host is a deliberate -replace (README, Replacing the host), never a drift a plan quietly acts on.
@@ -199,9 +207,13 @@ resource "aws_ebs_volume" "data" {
   size              = var.data_gb
   type              = "gp3"
   encrypted         = true
-  tags              = { Name = "${local.name}-data", (local.snapshot_tag) = "daily" }
+  # A volume seeded from a snapshot (split-shared-host.sh gives dev the old shared host's files this way). The seed
+  # matters only at creation, so a later plan without it keeps the volume.
+  snapshot_id = var.data_snapshot
+  tags        = { Name = "${local.name}-data", (local.snapshot_tag) = "daily" }
   lifecycle {
     prevent_destroy = true
+    ignore_changes  = [snapshot_id]
   }
 }
 

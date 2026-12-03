@@ -1,19 +1,21 @@
 #!/bin/bash
-# Offline test of the host scripts: renders host-setup.sh.tftpl, extracts currentbot-run and currentbot-reboot-check,
-# and runs them with stub mountpoint, docker, aws, needs-restarting and systemctl on PATH. Run: ./test-host-scripts.sh
+# Offline test of the host scripts: renders modules/bot/host-setup.sh.tftpl for currentbot-dev, checks render.py gives
+# what OpenTofu gives, extracts currentbot-dev-run and currentbot-dev-reboot-check, and runs them with stub mountpoint, docker, aws, needs-restarting and systemctl on PATH. Run: ./test-host-scripts.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 PWD_SRC=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/tf"
-(cd "$work/tf" && echo 'templatefile("'"$PWD_SRC"'/host-setup.sh.tftpl", { data_vol = "vol0", region = "r", prefix = "/p", secrets = "A B", bucket = "b" })' |
+(cd "$work/tf" && echo 'templatefile("'"$PWD_SRC"'/modules/bot/host-setup.sh.tftpl", { data_vol = "vol0", region = "r", prefix = "/p", secrets = "A B", bucket = "b", bot = "currentbot-dev" })' |
   tofu console -no-color) | sed -e '1{/^<<EOT$/d}' -e '/^EOT$/d' > "$work/rendered.sh"
+python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl data_vol=vol0 region=r prefix=/p secrets="A B" bucket=b \
+  bot=currentbot-dev > "$work/render-py.sh"
 # Pull a heredoc body out by its terminator word.
 extract() { awk -v t="$1" '$0 ~ "<<.'"'"'?" t "'"'"'?$" {on=1; next} $0 == t {on=0} on' "$work/rendered.sh"; }
 extract RUN > "$work/run.sh"; extract RBT > "$work/reboot.sh"
 mkdir "$work/bin"
-sed -i "s#/var/lib/currentbot/current#$work/current#; s#/run/currentbot#$work/run#g" "$work/run.sh"
+sed -i "s#/var/lib/currentbot-dev/current#$work/current#; s#/run/currentbot-dev#$work/run#g" "$work/run.sh"
 echo tag123 > "$work/current"
 cat > "$work/bin/docker" <<'S'
 #!/bin/bash
@@ -42,6 +44,8 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got $2, want $3)"; fail=1; fi; }
 
 : > "$STUBLOG"; rc=0; MP_RC=1 bash "$work/run.sh" 2>"$work/err" || rc=$?
+# The console prints one blank line after the heredoc that is not part of the value.
+check "render.py renders the template as OpenTofu does" "$(sed '$ {/^$/d}' "$work/rendered.sh" | cmp -s - "$work/render-py.sh" && echo same)" same
 check "run: mount missing -> exit 3" "$rc" 3
 check "run: mount missing -> message" "$(grep -c 'not a mounted volume' "$work/err")" 1
 check "run: mount missing -> docker untouched" "$(wc -c < "$STUBLOG")" 0

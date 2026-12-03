@@ -1,57 +1,56 @@
 #!/usr/bin/env bash
 # The engineer's side of Currentbot on AWS (README.md): its parameters, and an image release. Run from anywhere in a
 # clone of this repository, with an image of the bot already built from its own repository. It needs no OpenTofu
-# state: it finds the host by its tags and the bucket by its name, and the secrets' key is alias/currentbot-secrets.
+# state: it finds the environment's host by its tags (project=currentbot, Name=currentbot-<env>), and reads the
+# bucket and the secrets' key from the host's own tags.
 #
-#   AWS_PROFILE=<engineer> deploy/aws/currentbot/release.sh <command>
+#   AWS_PROFILE=<engineer> deploy/aws/currentbot/release.sh --env dev|prd <command>
 #
-#   secrets   the eleven secrets (secrets.txt) and the config parameter, created or overwritten. From DOPPLER_PROJECT
-#             and DOPPLER_CONFIG, one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
+# Every command acts on that environment alone: its parameters under /currentbot-<env>/, its host, and on the host
+# its currentbot-<env> container, unit and scripts.
+#
+#   secrets   the eleven secrets (modules/bot/secrets.txt) and the config parameter, created or overwritten. From DOPPLER_PROJECT
+#             and DOPPLER_CONFIG (several, comma-separated: the first holding a key wins), one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
 #             "placeholder" for every secret and an empty config. Prints names only. Needs ssm:PutParameter on the
 #             twelve and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
 #   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which checks the file's
 #             sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict.
-#   run-script  installs this checkout's currentbot-run (from host-setup.sh.tftpl) on the host and restarts the bot on
-#             the image it already has. A host set up by an older checkout reads a changed parameter list this way,
-#             without being replaced.
+#   run-script  shows how this checkout's currentbot-<env>-run (modules/bot/host-setup.sh.tftpl) differs from the
+#             host's. With INSTALL=1 it installs it and restarts the bot on the image it already has: how a host set up
+#             by an older checkout reads a changed parameter list without being replaced.
 set -euo pipefail
 # shellcheck disable=SC2034 # read by lib.sh
 NO_TOFU=1 # nothing here runs OpenTofu
 . "$(dirname "$0")/../standup/lib.sh"
 
+ENV=""
+if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
+case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status or run-script" >&2; exit 2 ;; esac
 CMD=${1:?say secrets, release, status or run-script}
 cd "$(dirname "$0")"
 
-SECRETS=$(grep -v '^$' secrets.txt)
-KEY=alias/currentbot-secrets
+BOT=currentbot-$ENV
+SECRETS=$(grep -v '^$' modules/bot/secrets.txt)
 # The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
 CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
 SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG"
-P=/currentbot
+P=/$BOT
 
-# instance_id: the one live instance tagged project=currentbot and Name=currentbot (host.tf).
-instance_id() {
-	local ids
-	ids=$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot \
-		Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[].Instances[].InstanceId' --output text)
-	# shellcheck disable=SC2086 # split the ids
-	set -- $ids
-	[ $# = 1 ] || { echo "want one Currentbot host (tags project=currentbot, Name=currentbot) in $REGION, found $#: ${ids:-none}" >&2; exit 1; }
-	echo "$1"
-}
-
-# images_bucket: the one bucket named currentbot-images-<suffix> (host.tf).
-images_bucket() {
-	local b
+# host_tag KEY: KEY's value on the one live instance tagged project=currentbot and Name=currentbot-<env>
+# (modules/bot/host.tf); InstanceId for its id.
+host_tag() {
+	local out
 	# shellcheck disable=SC2016 # JMESPath backticks
-	b=$(aws_ s3api list-buckets --query 'Buckets[?starts_with(Name, `currentbot-images-`)].Name' --output text)
-	# shellcheck disable=SC2086 # split the names
-	set -- $b
-	[ $# = 1 ] || { echo "want one currentbot-images-* bucket, found $#: ${b:-none}" >&2; exit 1; }
-	echo "$1"
+	out=$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot "Name=tag:Name,Values=$BOT" \
+		Name=instance-state-name,Values=pending,running,stopping,stopped \
+		--query "Reservations[].Instances[].[InstanceId, Tags[?Key==\`$1\`].Value | [0]]" --output text)
+	[ "$(printf '%s\n' "$out" | grep -c .)" = 1 ] ||
+		{ echo "want one $BOT host (tags project=currentbot, Name=$BOT) in $REGION, found: ${out:-none}" >&2; exit 1; }
+	if [ "$1" = InstanceId ]; then echo "${out%%$'\t'*}"; else echo "${out#*$'\t'}"; fi
 }
+instance_id() { host_tag InstanceId; }
 
 # put NAME TYPE [KEY]: creates or overwrites parameter NAME with the value on stdin, byte for byte. The value reaches
 # the AWS CLI as --cli-input-json on its stdin, so it is never in a file or in any process's arguments (the caller's
@@ -85,15 +84,24 @@ on_host() {
 case "$CMD" in
 secrets)
 	if [ "${PLACEHOLDER:-}" != 1 ]; then : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or PLACEHOLDER=1}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"; fi
-	get() { doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" --plain 2>/dev/null; }
+	# DOPPLER_CONFIG may name several configs, comma-separated: each key comes from the first that has it.
+	get() {
+		local c v
+		for c in ${DOPPLER_CONFIG//,/ }; do
+			v=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$c" --plain 2>/dev/null) && [ -n "$v" ] &&
+				{ printf '%s' "$v"; return 0; }
+		done
+		return 1
+	}
 	# Each value is held in a shell variable and handed to put on stdin: never in a file, never in any process's
 	# arguments. It is written as the store holds it, interior newlines included (GITHUB_APP_PRIVATE_KEY is a PEM),
 	# without the store's trailing newline.
+	key=$(host_tag currentbot:secrets-key)
 	for k in $SECRETS; do
 		if [ "${PLACEHOLDER:-}" = 1 ]; then v=placeholder
 		else v=$(get "$k") && [ -n "$v" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }
 		fi
-		printf '%s' "$v" | put "$P/$k" SecureString "$KEY"
+		printf '%s' "$v" | put "$P/$k" SecureString "$key"
 		echo "wrote $P/$k"
 	done
 	v=""
@@ -114,7 +122,7 @@ release)
 	: "${IMAGE:?set IMAGE to an image of the bot, built from its own repository}"
 	[ "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = amd64 ] || { echo "$IMAGE is not amd64; the host is x86_64" >&2; exit 2; }
 	tag=$(docker image inspect -f '{{.Id}}' "$IMAGE" | sed 's/^sha256://' | cut -c1-12)
-	bucket=$(images_bucket)
+	bucket=$(host_tag currentbot:images-bucket)
 	# Every release uploads the archive afresh and sends the host its sha256, so the host checks the exact file it
 	# downloads against this machine's copy rather than trusting the bucket. The file, not the image ID, so the check
 	# is the same whichever image store Docker uses here or there.
@@ -126,32 +134,23 @@ release)
 	sha=${sha%% *}
 	aws_ s3 cp --quiet "$f" "s3://$bucket/images/$tag.tar.gz"
 	echo "uploaded image $tag (sha256 $sha)"
-	on_host "/usr/local/sbin/currentbot-release $tag $sha"
+	on_host "/usr/local/sbin/$BOT-release $tag $sha"
 	;;
 status)
-	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' currentbot; docker inspect -f '{{json .State.Health.Log}}' currentbot | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
+	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
 	;;
 run-script)
-	# The run script's section of the first-boot template, rendered with this stack's values. Every ${name} in it must
-	# be one of the three below; any other stops here rather than reaching the host unrendered.
-	script=$(python3 - "$REGION" "$P" "$SECRETS" <<'PY'
-import re, sys
-region, prefix, secrets = sys.argv[1], sys.argv[2], " ".join(sys.argv[3].split())
-t = open("host-setup.sh.tftpl").read()
-body = t.split("cat > /usr/local/sbin/currentbot-run <<'RUN'\n", 1)[1].split("\nRUN\n", 1)[0] + "\n"
-body = body.replace("$${", "\0")
-vals = {"region": region, "prefix": prefix, "secrets": secrets}
-left = set(re.findall(r"\$\{([^}]*)\}", body)) - set(vals)
-if left:
-    sys.exit("unrendered template values: " + ", ".join(sorted(left)))
-body = re.sub(r"\$\{(region|prefix|secrets)\}", lambda m: vals[m.group(1)], body)
-sys.stdout.write(body.replace("\0", "${"))
-PY
-)
+	# The run script's section of the first-boot template, rendered with this environment's values (render.py).
+	# shellcheck disable=SC2086,SC2116 # one space-separated list
+	script=$(python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --run region="$REGION" prefix="$P" bot="$BOT" \
+		secrets="$(echo $SECRETS)")
 	b64=$(printf '%s\n' "$script" | base64 | tr -d '\n')
-	# Written beside the old one, syntax-checked, then moved over it. The restart runs the image the host already has.
-	on_host "set -e; f=/usr/local/sbin/currentbot-run; echo $b64 | base64 -d > \$f.new; chmod 0700 \$f.new; bash -n \$f.new; mv \$f.new \$f; echo installed \$f; systemctl restart currentbot.service; echo restarted currentbot"
-	echo "run release.sh status in two minutes for its health verdict"
+	# Written beside the host's own, syntax-checked and compared with it. Only with INSTALL=1 is it moved over it and
+	# the unit restarted, on the image the host already has.
+	go=0
+	[ "${INSTALL:-}" != 1 ] || go=1
+	on_host "set -e; f=/usr/local/sbin/$BOT-run; echo $b64 | base64 -d > \$f.new; chmod 0700 \$f.new; bash -n \$f.new; diff -u \$f \$f.new && echo 'no change' || true; if [ $go = 1 ]; then mv \$f.new \$f; echo installed \$f; systemctl restart $BOT.service; echo restarted $BOT; else rm -f \$f.new; echo 'not installed: read the diff, then INSTALL=1'; fi"
+	[ "$go" = 0 ] || echo "run release.sh --env $ENV status in two minutes for its health verdict"
 	;;
 *)
 	echo "say secrets, release, status or run-script" >&2
