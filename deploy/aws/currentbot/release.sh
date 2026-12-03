@@ -9,10 +9,10 @@
 # Every command acts on that environment alone: its parameters under /currentbot-<env>/, its host, and on the host
 # its currentbot-<env> container, unit and scripts.
 #
-#   secrets   the eleven secrets (modules/bot/secrets.txt) and the config parameter, created or overwritten. From DOPPLER_PROJECT
+#   secrets   the secrets in modules/bot/secrets.txt and the config parameter, created or overwritten. From DOPPLER_PROJECT
 #             and DOPPLER_CONFIG (several, comma-separated: the first holding a key wins), one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
 #             "placeholder" for every secret and an empty config. Prints names only. Needs ssm:PutParameter on the
-#             twelve and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
+#             secrets and config and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
 #   release   IMAGE=<local image> is saved (or ARCHIVE=s3://.../images/<tag>.tar.gz, already uploaded, is copied), uploaded to the bot's bucket and loaded on the host, which checks the file's
 #             sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.

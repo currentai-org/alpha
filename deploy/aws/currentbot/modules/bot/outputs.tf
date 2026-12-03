@@ -11,7 +11,7 @@ output "data_volume_id" {
 }
 
 output "parameters" {
-  description = "The parameters the host reads, which release.sh writes: the eleven secrets and the config. Names only."
+  description = "The parameters the host reads, which release.sh writes: the secrets and the config. Names only."
   value       = [for k in concat(local.secrets, ["config"]) : "${local.prefix}/${k}"]
 }
 
@@ -20,7 +20,7 @@ output "images_bucket" {
 }
 
 output "secrets_key" {
-  description = "The key the eleven secrets are encrypted under; release.sh reads it from the instance's tags."
+  description = "The key the secrets are encrypted under; release.sh reads it from the instance's tags."
   value       = aws_kms_alias.secrets.name
 }
 
