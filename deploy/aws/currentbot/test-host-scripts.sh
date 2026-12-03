@@ -1,6 +1,6 @@
 #!/bin/bash
 # Offline test of the host scripts: renders modules/bot/host-setup.sh.tftpl for currentbot-dev, checks render.py gives
-# what OpenTofu gives, extracts currentbot-dev-run and currentbot-dev-reboot-check, and runs them with stub mountpoint, docker, aws, needs-restarting and systemctl on PATH. Run: ./test-host-scripts.sh
+# what OpenTofu gives, extracts currentbot-dev-run and currentbot-dev-reboot-check, runs them with stub mountpoint, docker, aws, needs-restarting and systemctl on PATH, and checks the security-update and reboot settings. Run: ./test-host-scripts.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 PWD_SRC=$PWD
@@ -57,4 +57,16 @@ check "reboot: needs-restarting 1 -> reboots" "$(grep -c 'systemctl reboot' "$ST
 check "reboot: needs-restarting 0 -> no reboot" "$(wc -c < "$STUBLOG")" 0
 : > "$STUBLOG"; NR_RC=2 bash "$work/reboot.sh" >/dev/null
 check "reboot: needs-restarting error -> no reboot" "$(wc -c < "$STUBLOG")" 0
+# Security updates and reboot safety, read from the rendered first-boot script: dnf-automatic applies security fixes
+# daily from the latest release, the reboot check runs once a day in a quiet window, and after a reboot the bot
+# service and its heal timer come back by themselves.
+extract CONF > "$work/automatic.conf"
+check "updates: dnf-automatic applies security fixes only" \
+  "$(grep -cxE 'upgrade_type = security|apply_updates = yes' "$work/automatic.conf")" 2
+check "updates: dnf follows the latest release, not the AMI's" "$(grep -cx 'mkdir -p /etc/dnf/vars && echo latest > /etc/dnf/vars/releasever' "$work/rendered.sh")" 1
+check "updates: the dnf-automatic timer is enabled" "$(grep -cx 'systemctl enable --now dnf-automatic.timer' "$work/rendered.sh")" 1
+check "reboot: the check runs daily at 04:00 UTC" "$(extract UNIT | grep -cx 'OnCalendar=\*-\*-\* 04:00:00 UTC')" 1
+check "reboot: its timer is enabled" "$(grep -cx 'systemctl enable --now currentbot-dev-reboot-check.timer' "$work/rendered.sh")" 1
+check "reboot: the bot service starts again at boot" "$(grep -cx 'systemctl enable currentbot-dev.service' "$work/rendered.sh")" 1
+check "reboot: the heal timer starts again at boot" "$(grep -cx 'systemctl enable --now currentbot-dev-heal.timer' "$work/rendered.sh")" 1
 exit $fail
