@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { config } from "$lib/chat/server/config";
 import { firstKey } from "$lib/chat/server/env/firstKey";
+import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { warmModeration, coopReviewConfigMissing, isDeployment, isSelfHostEdition } from "$lib/chat/server/moderation";
 import {
 	probeGuardHealth,
@@ -266,6 +267,12 @@ export async function warmModel(): Promise<void> {
 						authorization: `Bearer ${key}`,
 						// The HF router WAF 403s the OpenAI SDK's default UA; mirror the endpoint's override.
 						"User-Agent": APP_USER_AGENT,
+						// A turn on this lane bills the org (endpointOai.ts), so the probe of it does too.
+						...hfBillToHeader(
+							baseURL,
+							{ ownLane: false },
+							firstKey(["HF_BILL_TO"], "warmBillTo", { allowEmpty: true })
+						),
 					},
 					signal: AbortSignal.timeout(20_000),
 				}

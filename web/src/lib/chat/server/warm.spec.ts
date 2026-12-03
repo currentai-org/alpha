@@ -244,6 +244,24 @@ describe("warmModel — shared-model prewarm", () => {
 		expect(body.stream).toBe(false);
 	});
 
+	it("a probe on the HF router bills the org, as the turn it warms does, and no other host hears the org", async () => {
+		cfg.HF_BILL_TO = "some-org";
+		cfg.OPENAI_BASE_URL = "https://router.huggingface.co/v1";
+		fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+		let { warmModel } = await import("./warm");
+		await warmModel();
+		let [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(new Headers(init.headers).get("X-HF-Bill-To")).toBe("some-org");
+
+		vi.resetModules();
+		fetchMock.mockClear();
+		cfg.OPENAI_BASE_URL = "https://router.test/v1";
+		({ warmModel } = await import("./warm"));
+		await warmModel();
+		[, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(new Headers(init.headers).has("X-HF-Bill-To")).toBe(false);
+	});
+
 	// Apertus 1.5 refused any system role on some hosts, so its answers go out flattened to one
 	// user message. The probe sends the answer lane's shape, never an easier one.
 	it("sends a flattened model one user message, the shape its answers go out in", async () => {
