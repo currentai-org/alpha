@@ -84,6 +84,9 @@ aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=ta
 No snapshot is a failure, not a delay. The likeliest cause is the role's `ec2:CreateAction` condition refusing DLM's
 tags; DLM's `SnapshotsCreateFailed` metric (`AWS/EBS`, by `DLMPolicyId`) counts it.
 
+In the rehearsal account, try adding `aws:SourceAccount` to the DLM trust (`snapshots.tf`); keep it if snapshots still
+run.
+
 ## Restoring the data volume
 
 A snapshot becomes a new volume that the stack adopts in place of the current one, which stays in the account until
@@ -104,11 +107,13 @@ aws --region "$REGION" ec2 wait volume-available --volume-ids "$new"
 tofu state rm aws_ebs_volume.data
 tofu import -var region="$REGION" <guardrail-args> aws_ebs_volume.data "$new"
 ../standup/step8-currentbot.sh apply <guardrail-args>
+# The old volume is detached now; untag it so the snapshot policy stops taking it.
+aws --region "$REGION" ec2 delete-tags --resources "$old" --tags Key=currentbot-snapshots
 aws --region "$REGION" ec2 start-instances --instance-ids "$(tofu output -raw instance_id)"
 ./release.sh status
 ```
 
 The apply tags the new volume and moves the attachment: it stops the host, detaches the old volume and attaches the
 new one. The host mounts it by its filesystem label at boot and starts the bot on its loaded image. Once `status`
-says healthy and the data looks right, delete the old volume, which still carries the snapshot tag:
+says healthy and the data looks right, delete the old volume:
 `aws --region "$REGION" ec2 delete-volume --volume-id "$old"`.
