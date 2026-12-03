@@ -1,0 +1,5 @@
+# zizmor's self-repository hint asks for `uses: $/path` in place of `uses: ./path`. actionlint, which
+# runs beside it in CI, still rejects `$/` as an action without a ref, so local actions keep `./`.
+rules:
+  self-repository:
+    disable: true

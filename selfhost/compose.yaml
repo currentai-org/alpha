@@ -26,8 +26,8 @@ services:
   # reboot, Docker starts it again by itself, and only `docker compose stop` or `down` keeps it down. A
   # service that is up but unhealthy is not restarted (README.md, "When a service crashes").
   db:
-    # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry, as CI
-    # does (mirror.gcr.io), since Docker Hub limits anonymous pulls from shared addresses.
+    # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
+    # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
     image: ${POSTGRES_IMAGE:-postgres:17-alpine}
     environment:
       POSTGRES_USER: alpha

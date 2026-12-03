@@ -22,7 +22,7 @@
 # nothing else, with no shell or package manager. Most of the base image's scan findings were in
 # packages the server never runs (util-linux, PAM, perl, ncurses).
 
-FROM mirror.gcr.io/library/node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS build
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS build
 WORKDIR /app
 # The version in package.json's packageManager field.
 RUN npm install -g pnpm@11.0.8
@@ -41,7 +41,7 @@ RUN pnpm build:operator-cli
 # Production dependencies only, from the same lockfile: the runtime stage below copies this tree, not
 # the build's, so no dev dependency ships. drizzle-kit and vite's tooling bring esbuild's Go binaries,
 # which carried every Go finding the image scan reported.
-FROM mirror.gcr.io/library/node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS prod-deps
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS prod-deps
 WORKDIR /app
 RUN npm install -g pnpm@11.0.8
 COPY . .
