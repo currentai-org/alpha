@@ -3,6 +3,7 @@
 # stub aws and doppler. Run: ./split-shared-host.test.sh
 set -euo pipefail
 cd "$(dirname "$0")"
+real_aws=$(command -v aws || true) # before the stubs below shadow it
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
@@ -104,4 +105,49 @@ rc=0; out=$(PATH="$work/bin3:$PATH" CMPDIR="$work/cmp" DOPPLER_PROJECT=currentbo
 check "compare: a missing one in COMPARE_NEW_OK passes" "$rc $(grep -c '^/old/LINEAR_CLIENT_ID missing (allowed new)$' <<<"$out")" "0 1"
 cmp_run
 check "compare: the same missing one not allowed fails" "$rc" 1
+
+# Run twice after a failure: the first run's aws fails the third put the way aws-cli 2.37 failed every one
+# (ParamValidation, Invalid JSON received); the second skips what the first wrote and writes the rest.
+mkdir "$work/bin4" "$work/ssm4"
+cat > "$work/bin4/aws" <<'S'
+#!/bin/bash
+n=""; prev=""
+for a in "$@"; do [ "$prev" = --name ] && n=$a; prev=$a; done
+case " $* " in
+*" describe-instances "*) printf 'i-0\talias/currentbot-dev-secrets\n' ;;
+*" get-parameter "*)
+  f="$SSMDIR/${n//\//_}"
+  [ -f "$f" ] || { echo "An error occurred (ParameterNotFound)" >&2; exit 254; }
+  case " $* " in *" --output json "*) python3 -c 'import json, sys; print(json.dumps(open(sys.argv[1]).read()))' "$f" ;; *) cat "$f" ;; esac ;;
+*" put-parameter "*)
+  c=$(( $(cat "$SSMDIR/.puts" 2>/dev/null || echo 0) + 1 )); echo "$c" > "$SSMDIR/.puts"
+  if [ -n "${FAIL_AT:-}" ] && [ "$c" = "$FAIL_AT" ]; then echo "aws: [ERROR]: An error occurred (ParamValidation): Error parsing parameter 'cli-input-json': Invalid JSON received." >&2; exit 252; fi
+  for a in "$@"; do case "$a" in file://*) req=${a#file://} ;; esac; done
+  python3 -c 'import json, os, sys; d = json.load(open(sys.argv[2])); open(os.path.join(sys.argv[1], d["Name"].replace("/", "_")), "w").write(d["Value"])' "$SSMDIR" "$req" ;;
+*) echo "stub aws: unexpected $*" >&2; exit 99 ;;
+esac
+S
+chmod +x "$work"/bin4/*
+run4() { rc=0; out=$(PATH="$work/bin4:$work/bin2:$PATH" DLOG="$work/dlog4" SSMDIR="$work/ssm4" DOPPLER_PROJECT=currentbot DOPPLER_CONFIG=dev FAIL_AT=${1:-} bash ./release.sh --env dev secrets 2>&1) || rc=$?; }
+run4 3
+check "rerun: the first run fails on the third write" "$rc $(grep -c '^wrote ' <<<"$out")" "252 2"
+rm -f "$work/ssm4/.puts"
+run4
+check "rerun: the second run succeeds" "$rc" 0
+check "rerun: it skips the two already written" "$(grep -c '^skip: .* already holds this value$' <<<"$out")" 2
+check "rerun: it writes the rest (nine and config)" "$(grep -c '^wrote ' <<<"$out")" 10
+run4
+check "rerun: a third run writes nothing" "$(grep -c '^wrote ' <<<"$out") $(grep -c '^skip: ' <<<"$out")" "0 12"
+
+# The real AWS CLI, where there is one, parses put's request: aimed at a closed local port with dummy keys, it may fail
+# to connect but never with ParamValidation, the error aws-cli 2.37 gave a request on a pipe.
+if [ -n "$real_aws" ]; then
+  here=$PWD
+  out=$(cd "$work" && env -u AWS_PROFILE PATH="$(dirname "$real_aws"):/usr/bin:/bin" AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x AWS_ENDPOINT_URL=http://127.0.0.1:9 AWS_MAX_ATTEMPTS=1 \
+    bash -c '. "$1/../standup/lib.sh" >/dev/null 2>&1; eval "$(sed -n "/^put() {/,/^}/p" "$1/release.sh")"; printf v | put /x/y SecureString' _ "$here" 2>&1 || true)
+  check "real aws parses put's request" "$(grep -c ParamValidation <<<"$out")" 0
+  check "real aws got as far as the network" "$(grep -ciE 'endpoint|connect' <<<"$out" | tr -d ' ' | sed 's/^[1-9][0-9]*$/yes/')" yes
+else
+  echo "SKIP real aws parses put's request (no aws here)"
+fi
 exit $fail

@@ -141,13 +141,26 @@ secrets)
 		if [ "${PLACEHOLDER:-}" = 1 ]; then v=placeholder
 		else v=$(get "$k") && [ -n "$v" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }
 		fi
+		# Run again after a failure, it rewrites only what differs: a parameter that already holds this value, read here
+		# and compared by sha256, is skipped. One this identity cannot decrypt (the host-only key) is rewritten.
+		if cur=$(aws_ ssm get-parameter --name "$P/$k" --with-decryption --query Parameter.Value --output json 2>/dev/null) &&
+			[ "$(printf '%s' "$cur" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))' | sha)" = "$(printf '%s' "$v" | sha)" ]; then
+			cur=""
+			echo "skip: $P/$k already holds this value"
+			continue
+		fi
+		cur=""
 		printf '%s' "$v" | put "$P/$k" SecureString "$key"
 		echo "wrote $P/$k"
 	done
 	v=""
 	cfg=$(new_config)
-	printf '%s' "$cfg" | put "$P/config" String
-	echo "wrote $P/config"
+	if [ "$(aws_ ssm get-parameter --name "$P/config" --query Parameter.Value --output text 2>/dev/null || true)" = "$cfg" ]; then
+		echo "skip: $P/config already holds this config"
+	else
+		printf '%s' "$cfg" | put "$P/config" String
+		echo "wrote $P/config"
+	fi
 	;;
 release)
 	bucket=$(host_tag currentbot:images-bucket)
@@ -179,6 +192,12 @@ release)
 		echo "uploaded image $tag (sha256 $sha)"
 	fi
 	rc=0
+	# Run again after a failure, a release the host already runs, healthy, is not repeated.
+	if [ "$(on_host "cat /var/lib/$BOT/current 2>/dev/null; docker inspect -f '{{.State.Health.Status}}' $BOT 2>/dev/null" 2>/dev/null | tr '\n' ' ')" = "$tag healthy " ]; then
+		echo "skip: $BOT already runs $tag, healthy"
+		pin "$bucket" "$tag" "$sha"
+		exit 0
+	fi
 	on_host "/usr/local/sbin/$BOT-release $tag $sha" || rc=$?
 	# Healthy, or up with Slack refusing placeholder tokens: the host now runs this image, so it becomes the pinned
 	# current one and the one before it the previous (pins.sh), kept past the 3-day expiry for a rollback.
