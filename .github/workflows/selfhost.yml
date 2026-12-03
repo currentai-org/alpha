@@ -1272,11 +1272,6 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
-    services:
-      # The image this commit builds is served from here, since web's pull_policy is always.
-      registry:
-        image: mirror.gcr.io/library/registry:2
-        ports: ["5000:5000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1296,6 +1291,12 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ or transcribe route change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # The image this commit builds is served from here, since web's pull_policy is always.
+      # A step, not a job service: services are pulled before any step, so before the mirror is set.
+      - name: Local registry
+        if: steps.scope.outputs.run == 'true'
+        run: docker run -d --name registry -p 5000:5000 registry:2
 
       - name: Build this commit's image
         if: steps.scope.outputs.run == 'true'
@@ -1401,11 +1402,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-    services:
-      # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
-      registry:
-        image: mirror.gcr.io/library/registry:2
-        ports: ["5000:5000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1429,6 +1425,12 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, agent-service/ or long-task change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
+      # A step, not a job service: services are pulled before any step, so before the mirror is set.
+      - name: Local registry
+        if: steps.scope.outputs.run == 'true'
+        run: docker run -d --name registry -p 5000:5000 registry:2
 
       # This commit's web, so the long-task turns test the code under review rather than the last release.
       - name: Build this commit's image
@@ -1597,11 +1599,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-    services:
-      # The image this commit builds is served from here, so the README's `docker compose pull` pulls it.
-      registry:
-        image: mirror.gcr.io/library/registry:2
-        ports: ["5000:5000"]
     env:
       UPGRADE_FROM: v0.3.0-preview.6
       UPGRADE_TO: ${{ inputs.upgrade_to }}
@@ -1613,6 +1610,11 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/docker-hub-mirror
+
+      # The image this commit builds is served from here, so the README's `docker compose pull` pulls it.
+      # A step, not a job service: services are pulled before any step, so before the mirror is set.
+      - name: Local registry
+        run: docker run -d --name registry -p 5000:5000 registry:2
 
       - name: Build this commit's image, or name the release tag
         run: |
