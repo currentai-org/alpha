@@ -42,8 +42,8 @@ resource "aws_iam_role_policy" "ssm_agent" {
   })
 }
 
-# The bot's own eight parameters and its own images, nothing else. The container cannot use these credentials: the
-# metadata hop limit is 1, so nothing on Docker's bridge reaches the metadata service.
+# The bot's own twelve parameters, by exact ARN, and its own images, nothing else. The container cannot use these
+# credentials: the metadata hop limit is 1, so nothing on Docker's bridge reaches the metadata service.
 resource "aws_iam_role_policy" "host" {
   name = "${local.name}-host"
   role = aws_iam_role.host.name
@@ -53,7 +53,7 @@ resource "aws_iam_role_policy" "host" {
       {
         Effect   = "Allow"
         Action   = ["ssm:GetParameter"]
-        Resource = concat([for p in aws_ssm_parameter.secret : p.arn], [aws_ssm_parameter.config.arn])
+        Resource = [for k in concat(local.secrets, ["config"]) : "${local.parameter_arn}/${k}"]
       },
       {
         Effect    = "Allow"
@@ -75,12 +75,14 @@ resource "aws_iam_instance_profile" "host" {
   role = aws_iam_role.host.name
 }
 
-# The seven secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
+# The eleven secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
 # (AmazonSSMManagedInstanceCore grants that) could read them, so this key's policy refuses Decrypt to every principal
-# but this host's role and the account's administrators, who could rewrite this policy anyway and need Decrypt for
-# OpenTofu to refresh the parameters. It refuses the other ways to the plaintext as well: re-encrypting a parameter's
-# ciphertext under a key the caller controls (ReEncryptFrom, and ReEncryptTo for good measure), and a grant, which
-# could hand Decrypt to anyone. Encrypt and GenerateDataKey, which release.sh's put-parameter uses, stay open.
+# but this host's role, administrators included: no operator step reads a secret back, and OpenTofu never reads the
+# parameters. It refuses the other ways to the plaintext as well: re-encrypting a parameter's ciphertext under a key
+# the caller controls (ReEncryptFrom, and ReEncryptTo for good measure), and a grant, which could hand Decrypt to
+# anyone. Encrypt and GenerateDataKey, which release.sh's put-parameter uses, stay open. The account's root keeps
+# kms:* on the key, so an administrator can still rewrite this policy: that is the break-glass, and it leaves a
+# PutKeyPolicy event in CloudTrail.
 resource "aws_kms_key" "secrets" {
   description         = "${local.name} secrets: only ${local.name}-host may decrypt"
   enable_key_rotation = true
@@ -100,7 +102,7 @@ resource "aws_kms_key" "secrets" {
         Principal = { AWS = "*" }
         Action    = ["kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
         Resource  = "*"
-        Condition = { ArnNotLike = { "aws:PrincipalArn" = [aws_iam_role.host.arn, local.admin_role_arn] } }
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = aws_iam_role.host.arn } }
       },
     ]
   })
@@ -111,27 +113,9 @@ resource "aws_kms_alias" "secrets" {
   target_key_id = aws_kms_key.secrets.key_id
 }
 
-# Created holding "unset" so their ARNs exist for the policy above; release.sh writes the real values as new
-# versions, which this root ignores, so no value is in state or in user data.
-resource "aws_ssm_parameter" "secret" {
-  for_each = toset(local.secrets)
-  name     = "${local.prefix}/${each.key}"
-  type     = "SecureString"
-  key_id   = aws_kms_alias.secrets.name
-  value    = "unset"
-  lifecycle {
-    ignore_changes = [value]
-  }
-}
-
-resource "aws_ssm_parameter" "config" {
-  name  = "${local.prefix}/config"
-  type  = "String"
-  value = "# KEY=VALUE lines, written by release.sh"
-  lifecycle {
-    ignore_changes = [value]
-  }
-}
+# No aws_ssm_parameter here. The provider's Read decrypts a SecureString parameter on every refresh and saves the
+# value in state, whatever ignore_changes says, and only the host may decrypt (above). release.sh writes the twelve
+# parameters; the host's policy names them by ARN (local.parameter_arn).
 
 # Images release.sh uploads. Rebuildable from the bot's repository, so a destroy empties it. The bucket only carries an
 # image to the host: currentbot-release loads it into the host's own Docker storage, and every later start (a restart,

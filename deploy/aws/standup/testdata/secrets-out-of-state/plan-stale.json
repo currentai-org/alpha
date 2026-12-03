@@ -1,0 +1,184 @@
+{
+ "configuration": {
+  "root_module": {
+   "variables": {
+    "leak": {
+     "default": false,
+     "type": "bool"
+    },
+    "rotation": {
+     "default": 1,
+     "type": "number"
+    },
+    "secret_values": {
+     "ephemeral": true,
+     "required": true,
+     "sensitive": true,
+     "type": [
+      "map",
+      "string"
+     ]
+    }
+   }
+  }
+ },
+ "format_version": "1.2",
+ "resource_changes": [
+  {
+   "address": "aws_ssm_parameter.config",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "allowed_pattern": null,
+     "description": null,
+     "name": "/currentbot/config",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "String",
+     "value": "# KEY=VALUE lines, written by release.sh",
+     "value_wo": null,
+     "value_wo_version": null
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null,
+     "region": null
+    },
+    "after_sensitive": {
+     "tags_all": {},
+     "value": true,
+     "value_wo": true
+    },
+    "after_unknown": {
+     "arn": true,
+     "data_type": true,
+     "has_value_wo": true,
+     "id": true,
+     "insecure_value": true,
+     "key_id": true,
+     "tags_all": true,
+     "tier": true,
+     "version": true
+    },
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "config",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_ssm_parameter"
+  },
+  {
+   "address": "aws_ssm_parameter.secret[\"OSO_API_KEY\"]",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "after": {
+     "allowed_pattern": null,
+     "description": null,
+     "name": "/currentbot/OSO_API_KEY",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "SecureString",
+     "value": "Qm9va2tlZXBpbmctZml4dHVyZS12YWx1ZQ7f3a91",
+     "value_wo": null,
+     "value_wo_version": 1
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null,
+     "region": null
+    },
+    "after_sensitive": {
+     "tags_all": {},
+     "value": true,
+     "value_wo": true
+    },
+    "after_unknown": {},
+    "before": {
+     "allowed_pattern": null,
+     "arn": "arn:aws:ssm:eu-central-1:000000000000:parameter/currentbot/OSO_API_KEY",
+     "description": null,
+     "name": "/currentbot/OSO_API_KEY",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "SecureString",
+     "value": "Qm9va2tlZXBpbmctZml4dHVyZS12YWx1ZQ7f3a91",
+     "value_wo": null,
+     "value_wo_version": 1
+    },
+    "before_sensitive": false
+   },
+   "index": "OSO_API_KEY",
+   "mode": "managed",
+   "name": "secret",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_ssm_parameter"
+  },
+  {
+   "address": "aws_ssm_parameter.secret[\"SLACK_BOT_TOKEN\"]",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "after": {
+     "allowed_pattern": null,
+     "description": null,
+     "name": "/currentbot/SLACK_BOT_TOKEN",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "SecureString",
+     "value": "Qm9va2tlZXBpbmctZml4dHVyZS12YWx1ZQ7f3a91",
+     "value_wo": null,
+     "value_wo_version": 1
+    },
+    "after_identity": {
+     "account_id": null,
+     "name": null,
+     "region": null
+    },
+    "after_sensitive": {
+     "tags_all": {},
+     "value": true,
+     "value_wo": true
+    },
+    "after_unknown": {},
+    "before": {
+     "allowed_pattern": null,
+     "arn": "arn:aws:ssm:eu-central-1:000000000000:parameter/currentbot/SLACK_BOT_TOKEN",
+     "description": null,
+     "name": "/currentbot/SLACK_BOT_TOKEN",
+     "overwrite": null,
+     "region": "eu-central-1",
+     "tags": null,
+     "type": "SecureString",
+     "value": "Qm9va2tlZXBpbmctZml4dHVyZS12YWx1ZQ7f3a91",
+     "value_wo": null,
+     "value_wo_version": 1
+    },
+    "before_sensitive": false
+   },
+   "index": "SLACK_BOT_TOKEN",
+   "mode": "managed",
+   "name": "secret",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "type": "aws_ssm_parameter"
+  }
+ ],
+ "terraform_version": "1.13.1",
+ "variables": {
+  "leak": {
+   "value": "false"
+  },
+  "rotation": {
+   "value": 1
+  }
+ }
+}

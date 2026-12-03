@@ -83,8 +83,9 @@ data "aws_iam_policy_document" "agent_deploy" {
     resources = [for n in local.all_roles[each.key].host_names : "arn:${local.part}:ssm:${var.region}:${local.account}:parameter/${n}/team-api-key"]
   }
   statement {
-    # The state bucket's default encryption and the SecureString parameters both use AWS-managed keys; only those
-    # two services may use them on the role's behalf.
+    # The state bucket's default encryption (alias/tofu-state, step0-state.sh) and the SecureString parameters' keys;
+    # only those two services may use them on the role's behalf, so OpenTofu's own encryption of E2B state, which
+    # calls KMS directly, stays out of reach.
     sid       = "KmsThroughS3AndSsm"
     actions   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
     resources = ["*"]

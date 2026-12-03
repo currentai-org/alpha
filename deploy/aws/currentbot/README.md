@@ -13,15 +13,23 @@ Shell access is SSM Session Manager, for whoever the account already lets use it
 S3 and Amazon Linux's package repositories. DNS, the clock and instance metadata are link-local and need no rule. The
 container cannot reach instance metadata (hop limit 1), so it cannot use the host's role.
 
-**What the host's role may do.** Read its own eight SSM parameters (`/currentbot/*`: seven SecureString secrets and one
-plain config), decrypt them through SSM only, and read its own images from its own bucket. Nothing else: no wildcard
-resource, no other AWS API. The parameters are created holding `unset`; `release.sh` writes their values, so no
-secret is in Terraform state or in user data.
+**What the host's role may do.** Read its own twelve SSM parameters (`/currentbot/*`: eleven SecureString secrets and
+one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
+bucket. Nothing else: no wildcard resource, no other AWS API.
+
+**Where the secrets are, and who can decrypt them.** In SSM only, under this stack's own KMS key, whose policy refuses
+Decrypt (and re-encryption and grants) to every principal but the host's role, administrators included. OpenTofu
+creates no parameter: the AWS provider decrypts a SecureString parameter on every refresh and saves the value in
+state, whatever `ignore_changes` says, so this root names the parameters in the host's policy and `release.sh` writes
+them. No secret is in OpenTofu state, a plan or user data; `deploy/aws/standup/secrets-out-of-state.py` refuses any
+step 8 plan that would put one there, and CI runs it on this root. An administrator can still rewrite the key's
+policy, which is the break-glass and leaves a `PutKeyPolicy` event in CloudTrail.
 
 **What the container is.** Non-root (uid 10001), read-only root filesystem, every capability dropped,
 `no-new-privileges`, a 1 GiB memory cap. Only `/data` (the volume) and a 64 MB `/tmp` are writable. The secrets reach
 it as environment variables read from SSM at each start into a root-only file on tmpfs, which is deleted once the
-container is created.
+container is created. A value with newlines (the GitHub App's PEM key) reaches it through the run script's own
+environment and `docker create -e NAME` instead, never on a command line.
 
 **What it stores, and for how long.** On its own encrypted EBS volume, mounted as `/data`:
 
@@ -55,10 +63,20 @@ hardware by EC2's automatic recovery, with the same volume.
 
 ## Releasing
 
-`release.sh secrets` writes the parameters, one named key at a time from the secrets store, never a whole config. The
-store must hold all seven secrets: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`,
-`NOTION_API_TOKEN`, `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`. A new secret reaches the container at its next start,
-so run `release.sh release` after `secrets`.
+`release.sh secrets` creates or overwrites the parameters, one named key at a time from the secrets store, never a
+whole config. The store must hold all eleven secrets in `secrets.txt`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`,
+`LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`, `NOTION_API_TOKEN`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`,
+`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept) and
+`OSO_API_KEY` (the Gap Map tools' key). Each value is held in a shell variable and reaches the AWS CLI as
+`--cli-input-json` on its standard input: never in a file and never in a process's arguments. A changed secret
+reaches the container at its next start, so run `release.sh release` after `secrets`. Adding a secret means a line in
+`secrets.txt`, a step 8 apply (the host's policy), and `release.sh run-script`.
+
+`release.sh` needs no OpenTofu state: it finds the host by its tags (`project=currentbot`, `Name=currentbot`), the
+bucket by its `currentbot-images-` name, and uses the key `alias/currentbot-secrets`. Its caller needs
+`ssm:PutParameter` on the twelve parameters, `kms:Encrypt` and `kms:GenerateDataKey` on the key, `s3:ListAllMyBuckets`,
+`s3:PutObject` on the bucket's `images/`, `ec2:DescribeInstances`, and `ssm:SendCommand` with
+`ssm:GetCommandInvocation` on the host. No operator step needs the host's role or Decrypt.
 `IMAGE=<image> release.sh release` saves a local image of the bot (built from its own repository, amd64), uploads it to
 the bucket, and has the host load it and restart on it. The host never builds and never pulls from a registry. It
 prints the first health verdict; `release.sh status` prints the newest.
@@ -67,9 +85,15 @@ The bucket keeps each upload 3 days. The host runs its own loaded copy of the im
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
 
+## A stack whose state holds its parameters
+
+The sandbox stack runs two bots on one host, and its move out of state comes with the change that makes dev and prd
+two instances of this root, so do not apply main there before that; the plan check's dropped-statement rule refuses it.
+
 ## Replacing the host
 
-`step8-currentbot.sh apply -replace=aws_instance.host`, then `release.sh release` again. The data volume is detached
+`step8-currentbot.sh apply -replace=aws_instance.host`, then `release.sh release` again. The parameters are not in
+state, so a replacement leaves them as they are. The data volume is detached
 from the old host and attached to the new one, which mounts it without formatting, so sessions and the ledger carry
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
 step.

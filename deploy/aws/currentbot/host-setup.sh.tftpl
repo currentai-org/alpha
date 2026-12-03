@@ -48,7 +48,8 @@ mount -a
 chown 10001:10001 /var/lib/currentbot/data
 chmod 0700 /var/lib/currentbot/data
 
-# Reads the seven secrets and the config from SSM into a root-only file on tmpfs, creates the container from it,
+# Reads the eleven secrets and the config from SSM into a root-only file on tmpfs (a multi-line one, through the
+# script's environment instead), creates the container from it,
 # deletes the file and runs the container in the foreground for systemd. The container is non-root, has a read-only
 # root filesystem, no capabilities and a 1 GiB cap; only /data (the volume) and a small /tmp are writable. Its health
 # check is the image's own (bin/healthcheck.py): the gateway process, its heartbeat, Hermes's readiness, a connected
@@ -64,21 +65,37 @@ install -d -m 0700 /run/currentbot
 env=/run/currentbot/env
 umask 077
 : > "$env.tmp"
-aws ssm get-parameter --region ${region} --name '${prefix}/config' --query Parameter.Value --output text |
-  grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
+# release.sh writes every parameter; OpenTofu creates none. A missing one stops the start here, by name, rather than
+# starting the bot without it.
+missing() { echo "currentbot-run: cannot read ${prefix}/$1 (missing, or this host may not read it); write it with release.sh secrets" >&2; exit 1; }
+cfg=$(aws ssm get-parameter --region ${region} --name '${prefix}/config' --query Parameter.Value --output text) || missing config
+printf '%s\n' "$cfg" | grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
+# A single-line value goes in the env file. A value with newlines (GITHUB_APP_PRIVATE_KEY is a PEM) cannot, since an
+# env file holds one line per variable: it goes into this script's own environment, which only root can read, and
+# reaches docker create by name alone (-e NAME), so it is never on a command line, in ps, or in a file.
+multi=()
 for k in ${secrets}; do
-  v=$(aws ssm get-parameter --region ${region} --with-decryption --name "${prefix}/$k" --query Parameter.Value --output text)
-  printf '%s=%s\n' "$k" "$v" >> "$env.tmp"
+  v=$(aws ssm get-parameter --region ${region} --with-decryption --name "${prefix}/$k" --query Parameter.Value --output json |
+    python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))') || missing "$k"
+  if [[ "$v" == *$'\n'* ]]; then
+    export "$k=$v"
+    multi+=(-e "$k")
+  else
+    printf '%s=%s\n' "$k" "$v" >> "$env.tmp"
+  fi
 done
+unset v
 mv "$env.tmp" "$env"
 docker rm -f currentbot >/dev/null 2>&1 || true
-docker create --name currentbot --env-file "$env" \
+docker create --name currentbot --env-file "$env" "$${multi[@]}" \
   --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true --memory 1g \
   -v /var/lib/currentbot/data:/data \
   --health-cmd 'for d in /opt/currentbot /opt/intake; do [ -e $d/bin/healthcheck.py ] && exec python3 $d/bin/healthcheck.py; done; echo "unhealthy: no bin/healthcheck.py"; exit 1' \
   --health-interval 30s --health-timeout 20s \
   --health-start-period 120s --health-retries 3 --stop-timeout 30 "currentbot:$tag" >/dev/null
 rm -f "$env"
+# The container holds them now; docker start, which runs for the container's life, does not.
+for a in "$${multi[@]}"; do [ "$a" = -e ] || unset "$a"; done
 exec docker start --attach currentbot
 RUN
 chmod 0700 /usr/local/sbin/currentbot-run

@@ -2,8 +2,9 @@
 # Step 0a of docs/aws-org-standup.md, in each workload account: what every OpenTofu root here assumes exists.
 #   - the Auto Scaling service-linked role, so step 2's first launch does not race its creation
 #   - the KMS key the E2B root encrypts its state and plans with (alias/tofu-state), rotation on
-#   - the state bucket: versioned, public access blocked, SSE-S3, noncurrent versions expire after 90 days,
-#     non-TLS denied, and E2B state readable only by the admin roles named in ADMIN_ROLE_PATTERNS
+#   - the state bucket: versioned, public access blocked, SSE-KMS under alias/tofu-state by default, noncurrent
+#     versions expire after 90 days, non-TLS denied, and E2B and Currentbot state readable and writable only by the
+#     admin roles named in ADMIN_ROLE_PATTERNS
 #
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> ADMIN_ROLE_PATTERNS='<pattern> [<pattern> ...]' \
 #     deploy/aws/standup/step0-state.sh
@@ -20,11 +21,11 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 : "${STATE_BUCKET:?set STATE_BUCKET to the state bucket name}"
-: "${ADMIN_ROLE_PATTERNS:?set ADMIN_ROLE_PATTERNS to the role ARNs or patterns allowed to read E2B state}"
+: "${ADMIN_ROLE_PATTERNS:?set ADMIN_ROLE_PATTERNS to the role ARNs or patterns allowed to read E2B and Currentbot state}"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 PART=$(aws sts get-caller-identity --query Arn --output text | cut -d: -f2)
 
-# --- The admin roles the E2B-state deny exempts ---
+# --- The admin roles the admin-only state deny exempts ---
 read -r -a patterns <<< "$ADMIN_ROLE_PATTERNS"
 roles_json=$(aws iam list-roles --query 'Roles[].Arn' --output json)
 for p in "${patterns[@]}"; do
@@ -50,8 +51,9 @@ else
 fi
 
 # --- The state key ---
-# The account's default key policy: IAM policies decide who may use it, so the admin roles can and the CI roles,
-# which never read E2B state, cannot.
+# The account's default key policy: IAM policies decide who may use it. The admin roles can. The agent pair's deploy
+# role may use it only through S3 (step 1's KmsThroughS3AndSsm), so it reads its own stack's state, which the bucket
+# now encrypts under this key, but cannot decrypt E2B's state, which OpenTofu encrypts with this key directly.
 if key=$(aws_ kms describe-key --key-id alias/tofu-state --query KeyMetadata.KeyId --output text 2>/dev/null); then
 	echo "ok key alias/tofu-state"
 else
@@ -71,8 +73,11 @@ fi
 aws_ s3api put-public-access-block --bucket "$STATE_BUCKET" --public-access-block-configuration \
 	BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 aws_ s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled
+# Every object written from now on is encrypted under the state key; one written before stays SSE-S3 until its next
+# write. A bucket key keeps the KMS calls to one per object rather than one per request.
+key_arn=$(aws_ kms describe-key --key-id alias/tofu-state --query KeyMetadata.Arn --output text)
 aws_ s3api put-bucket-encryption --bucket "$STATE_BUCKET" --server-side-encryption-configuration \
-	'{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+	"{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\",\"KMSMasterKeyID\":\"$key_arn\"},\"BucketKeyEnabled\":true}]}"
 aws_ s3api put-bucket-lifecycle-configuration --bucket "$STATE_BUCKET" --lifecycle-configuration >/dev/null \
 	'{"Rules":[{"ID":"expire-noncurrent","Status":"Enabled","Filter":{},"NoncurrentVersionExpiration":{"NoncurrentDays":90}}]}'
 policy=$(python3 - "$PART" "$STATE_BUCKET" "$admins" <<'PY'
@@ -84,6 +89,12 @@ print(json.dumps({"Version": "2012-10-17", "Statement": [
      "Resource": [arn, f"{arn}/*"], "Condition": {"Bool": {"aws:SecureTransport": "false"}}},
     {"Sid": "E2BStateAdminOnly", "Effect": "Deny", "Principal": "*", "Action": "s3:GetObject",
      "Resource": [f"{arn}/e2b/*", f"{arn}/env:/*/e2b/*"],
+     "Condition": {"ArnNotLike": {"aws:PrincipalArn": admins}}},
+    # Currentbot's state holds no secret (its root creates no parameter), and only an administrator applies it, so
+    # nobody else reads or writes it: the engineer's release.sh needs no state.
+    {"Sid": "CurrentbotStateAdminOnly", "Effect": "Deny", "Principal": "*",
+     "Action": ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
+     "Resource": [f"{arn}/currentbot/*", f"{arn}/env:/*/currentbot/*"],
      "Condition": {"ArnNotLike": {"aws:PrincipalArn": admins}}},
 ]}))
 PY

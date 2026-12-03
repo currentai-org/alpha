@@ -1369,6 +1369,8 @@ step8() {
 	tf_init "$l" currentbot "$CURRENTBOT_ROOT"
 
 	doc_block run "$l-step8-release" "$l-step8-engineer" step8-release "${vv[@]}"
+	# release.sh writes the bot's parameters outside any state, so the teardown deletes them by name.
+	for n in $(grep -v '^$' "$CURRENTBOT_ROOT/secrets.txt") config; do ledger param "$l" "/currentbot/$n"; done
 	line=$(out_text | grep -m 1 'health check:' || true)
 	if [ "$RC" = 0 ] || { [ "$RC" = 4 ] && bot_verdict_ok "$line"; }; then record 16 "$l" PASS "release: ${line:-no verdict}"
 	else show_tail; record 16 "$l" FAIL "step8-release exit $RC: ${line:-no health verdict}"; fi

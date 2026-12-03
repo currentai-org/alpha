@@ -1,7 +1,9 @@
 # The AWS stand-up packet's scripts (docs/aws-org-standup.md) run on an administrator's own machine, often a Mac:
 # bash 3.2 and BSD date and base64. This runs their argument checks, time and base64 helpers, and step 2, stack.sh
 # and the E2B host scripts end to end against stub aws and tofu (deploy/aws/standup/portability.test.sh), under the
-# Mac's own /bin/bash. No credentials, no network beyond the checkout.
+# Mac's own /bin/bash. No credentials, no network beyond the checkout. A second job checks that no secret reaches
+# Currentbot's OpenTofu state (deploy/aws/standup/secrets-out-of-state.test.sh): no credentials, and the network only
+# for the AWS provider's download.
 name: AWS stand-up portability
 
 on:
@@ -10,12 +12,14 @@ on:
     paths:
       - "deploy/aws/stack.sh"
       - "deploy/aws/standup/**"
+      - "deploy/aws/currentbot/**"
       - "agent-service/deploy/e2b-template/*.sh"
       - ".github/workflows/aws-standup-portability.yml"
   pull_request:
     paths:
       - "deploy/aws/stack.sh"
       - "deploy/aws/standup/**"
+      - "deploy/aws/currentbot/**"
       - "agent-service/deploy/e2b-template/*.sh"
       - ".github/workflows/aws-standup-portability.yml"
 
@@ -38,3 +42,23 @@ jobs:
       # /bin/bash is the Mac's own 3.2, whatever bash is first on PATH.
       - name: portability test under /bin/bash
         run: /bin/bash deploy/aws/standup/portability.test.sh
+
+  secrets-out-of-state:
+    name: no secret reaches Currentbot's OpenTofu state
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.1
+          tofu_wrapper: false
+      # Red on each fixture plan that puts a secret in state, green on the ones that keep it out, then the root itself
+      # through `tofu show -json -config`.
+      - name: secrets-out-of-state on its fixtures and on Currentbot's root
+        run: bash deploy/aws/standup/secrets-out-of-state.test.sh
+      # The host's run and reboot-check scripts as OpenTofu renders them, against stub tools.
+      - name: Currentbot's host scripts
+        run: bash deploy/aws/currentbot/test-host-scripts.sh
