@@ -138,17 +138,22 @@ systemctl daemon-reload
 systemctl enable currentbot.service
 systemctl enable --now currentbot-heal.timer
 
-# currentbot-release <tag>: loads images/<tag>.tar.gz from the bucket, (re)starts the container on it and waits for
-# its first health verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give);
-# 1 anything else, with the container's last log lines. Older images are removed only after a 0 or a 4.
+# currentbot-release <tag> <image ID>: loads images/<tag>.tar.gz from the bucket, refuses it unless its ID is the full
+# ID release.sh read from the engineer's own image, (re)starts the container on it and waits for its first health
+# verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give); 1 anything else,
+# with the container's last log lines; 2 a refused image. Older images are removed only after a 0 or a 4.
 cat > /usr/local/sbin/currentbot-release <<'REL'
 #!/bin/bash
 set -euo pipefail
 tag=$1
+want=$${2:-}
+[[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "usage: currentbot-release <tag> <sha256:image ID>" >&2; exit 2; }
 if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1; then
   aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" - | gunzip | docker load -q >/dev/null
 fi
-docker image inspect "currentbot:$tag" >/dev/null
+got=$(docker image inspect -f '{{.Id}}' "currentbot:$tag")
+# Nothing starts on an image that is not the one release.sh was given. It stays loaded for inspection; it will not run.
+[ "$got" = "$want" ] || { echo "currentbot:$tag is $got, not $want; refusing it" >&2; exit 2; }
 echo "$tag" > /var/lib/currentbot/current
 before=$(docker inspect -f '{{.Id}}' currentbot 2>/dev/null || true)
 systemctl restart currentbot.service
