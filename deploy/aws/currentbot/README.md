@@ -71,6 +71,19 @@ from the old host and attached to the new one, which mounts it without formattin
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
 step.
 
+## Checking a new stack
+
+After the first 03:00 UTC run following an apply, the snapshot policy must have made a snapshot tagged
+`currentbot-snapshots=data`:
+
+```sh
+aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=tag:currentbot-snapshots,Values=data \
+  --query 'Snapshots[].[SnapshotId, StartTime, State]' --output text
+```
+
+No snapshot is a failure, not a delay. The likeliest cause is the role's `ec2:CreateAction` condition refusing DLM's
+tags; DLM's `SnapshotsCreateFailed` metric (`AWS/EBS`, by `DLMPolicyId`) counts it.
+
 ## Restoring the data volume
 
 A snapshot becomes a new volume that the stack adopts in place of the current one, which stays in the account until

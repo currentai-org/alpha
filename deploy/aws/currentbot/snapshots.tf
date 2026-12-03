@@ -52,12 +52,14 @@ resource "aws_iam_role_policy" "snapshots" {
         Resource = local.snapshot_arns
       },
       {
-        # Scoped to this region's snapshots only: DLM tags a snapshot as it creates it, before the snapshot holds any
-        # tag a condition could test, and with keys of its own (aws:dlm:*) besides the one below.
-        Sid      = "TagSnapshots"
-        Effect   = "Allow"
-        Action   = "ec2:CreateTags"
-        Resource = local.snapshot_arns
+        # Only as a snapshot is created, never an existing one: otherwise this role could tag any snapshot in the
+        # region with the tag DeleteOwnSnapshots tests, and then delete it. DLM applies its tags on creation; the README's
+        # first-run check is what proves this condition lets it.
+        Sid       = "TagSnapshotsOnCreate"
+        Effect    = "Allow"
+        Action    = "ec2:CreateTags"
+        Resource  = local.snapshot_arns
+        Condition = { StringEquals = { "ec2:CreateAction" = ["CreateSnapshot", "CreateSnapshots"] } }
       },
       {
         Sid       = "DeleteOwnSnapshots"
