@@ -19,9 +19,10 @@ cat > "$work/bin/docker" <<'S'
 #!/bin/bash
 echo "docker $*" >> "$STUBLOG"
 S
+# get-parameter: a JSON string with --output json (how currentbot-run reads a secret), plain text otherwise.
 cat > "$work/bin/aws" <<'S'
 #!/bin/bash
-echo v
+case " $* " in *" --output json "*) echo '"v"' ;; *) echo v ;; esac
 S
 cat > "$work/bin/mountpoint" <<'S'
 #!/bin/bash
