@@ -14,7 +14,8 @@
 #            Doppler currentbot/prd and for the old dev parameters (/currentbot/) against DOPPLER_CONFIG (default dev),
 #            OSO_API_KEY against prd: refuses if any value differs (sha256 only, nothing printed). A missing one is fine;
 #            it is written new.
-#   dev      IMAGE=<the image the old host's dev runs>. The same dev compare first, so nothing changes unless Doppler
+#   dev      ARCHIVE=s3://<the old bucket>/images/<tag>.tar.gz, the image the old host's dev runs, released on dev's
+#            new host as it is (no Docker here). The same dev compare first, so nothing changes unless Doppler
 #            holds what dev runs on now. Every dev value is then read from DOPPLER_CONFIG, except OSO_API_KEY, read
 #            from prd's config (and checked by hash on dev's host to equal it). Stops dev on the old host and snapshots the old volume. Takes
 #            the five old parameters out of state (the parameters stay in SSM) and moves every resource to
@@ -94,10 +95,11 @@ check)
 	echo "dev (/currentbot/), against Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG, OSO_API_KEY from prd:"
 	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot COMPARE_NEW_OK="$DEV_NEW" bash "$HERE/release.sh" --env dev compare ||
 		{ echo "dev's parameters differ from Doppler $DOPPLER_CONFIG; fix Doppler first (a missing one is written new)" >&2; exit 2; }
-	next "dev (with IMAGE=<the image the old host's dev runs>)"
+	next "dev (with ARCHIVE=s3://<the old bucket>/images/<the tag in /var/lib/currentbot/current>.tar.gz)"
 	;;
 dev)
-	: "${IMAGE:?set IMAGE to the image dev runs on the old host, whose tag is in /var/lib/currentbot/current there}"
+	: "${ARCHIVE:?set ARCHIVE to s3://<the old bucket>/images/<tag>.tar.gz, the tag in /var/lib/currentbot/current on the old host}"
+	aws_ s3 ls "$ARCHIVE" >/dev/null || { echo "$ARCHIVE is not there; nothing changed" >&2; exit 2; }
 	# Before anything changes: Doppler must hold what dev runs on now, or the move would change dev's tokens.
 	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot COMPARE_NEW_OK="$DEV_NEW" bash "$HERE/release.sh" --env dev compare >/dev/null ||
 		{ echo "dev's parameters differ from Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG (run check for which); nothing changed" >&2; exit 2; }
@@ -127,7 +129,7 @@ sync; echo dev stopped"
 		'-target=module.bot["dev"]'
 	# OSO_API_KEY alone comes from prd's config, the key prd's Gap Map tools run on; no other prd key reaches dev.
 	DOPPLER_CONFIG_OSO_API_KEY=prd bash "$HERE/release.sh" --env dev secrets
-	IMAGE=$IMAGE bash "$HERE/release.sh" --env dev release
+	ARCHIVE=$ARCHIVE bash "$HERE/release.sh" --env dev release
 	# Only dev's host may decrypt dev's parameters: it hashes what was written, and only the verdict is printed here.
 	h=$(on "$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot-dev \
 		Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text)" \
