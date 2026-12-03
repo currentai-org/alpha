@@ -1,13 +1,10 @@
 name: Docker Hub images through Google's mirror, falling back to Docker Hub
 description: >
-  Sets mirror.gcr.io as the Docker Hub mirror for this runner's Docker daemon and, with buildx, for
-  the BuildKit builder. Images keep their Docker Hub names. A pull asks the mirror first and, when the
-  mirror refuses (its shared per-minute quota answers 429) or lacks the image, Docker Hub itself, so
-  one registry's limit no longer fails the job. Needs no account or secret, so a fork's CI runs it too.
-inputs:
-  buildx:
-    description: Also set up a BuildKit builder that pulls through the same mirror.
-    default: "false"
+  Sets mirror.gcr.io as the Docker Hub mirror for this runner's Docker daemon, and writes the same
+  mirror into $RUNNER_TEMP/buildkitd-docker-hub-mirror.toml for setup-buildx's buildkitd-config.
+  Images keep their Docker Hub names. A pull asks the mirror first and, when the mirror refuses (its
+  shared per-minute quota answers 429) or lacks the image, Docker Hub itself, so one registry's limit
+  no longer fails the job. Needs no account or secret, so a fork's CI runs it too.
 runs:
   using: composite
   steps:
@@ -29,9 +26,10 @@ runs:
         docker info --format '{{json .RegistryConfig.Mirrors}}'
         exit 1
 
-    - if: inputs.buildx == 'true'
-      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      with:
-        buildkitd-config-inline: |
-          [registry."docker.io"]
-            mirrors = ["mirror.gcr.io"]
+    # A file rather than a nested setup-buildx step: a nested action's post step runs from this
+    # action's directory at the end of the job, and jobs that check out an older release no longer
+    # have it there.
+    - name: BuildKit config with the same mirror
+      shell: bash
+      run: |
+        printf '[registry."docker.io"]\n  mirrors = ["mirror.gcr.io"]\n' > "$RUNNER_TEMP/buildkitd-docker-hub-mirror.toml"
