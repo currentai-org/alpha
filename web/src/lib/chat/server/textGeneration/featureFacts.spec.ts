@@ -6,6 +6,8 @@ vi.mock("$lib/chat/server/dictationMode", () => ({ dictationEnabled: () => gates
 vi.mock("$lib/chat/server/multimodalMode", () => ({ modelTakesImagesNow: () => gates.images, multimodalEnabled: () => gates.multimodal }));
 vi.mock("$lib/chat/server/documentAttachmentsGate", () => ({ documentAttachmentsOffered: () => gates.documents }));
 vi.mock("$lib/chat/server/readAloudGate", () => ({ readAloudEnabled: () => gates.readAloud }));
+const agent = vi.hoisted(() => ({ selfHostWithout: false }));
+vi.mock("$lib/chat/server/agentMode", () => ({ selfHostWithoutAgent: () => agent.selfHostWithout }));
 
 const { resolveFeatureFacts, featuresClause } = await import("./persona");
 
@@ -185,5 +187,30 @@ describe("resolveFeatureFacts model choice and web search", () => {
 	it("reads web search from the turn's mode, and says nothing about search when the turn carries none", () => {
 		expect(resolveFeatureFacts({}, { webSearchMode: "off" }).webSearch).toBe("off");
 		expect(resolveFeatureFacts({}, {}).webSearch).toBeUndefined();
+	});
+});
+
+// On a self-host without the agent option, a request for a long task got "this chat has no shell or file
+// access" and nothing about what would make it possible, so neither the person nor the operator learned
+// that long tasks exist. The prompt now names what is missing and who turns it on.
+describe("a self-host with no agent service says long tasks need Agent mode", () => {
+	beforeEach(() => {
+		Object.assign(gates, { scanner: true, multimodal: true, dictation: true, images: true, documents: true, readAloud: true });
+		agent.selfHostWithout = false;
+	});
+
+	it("tells the model there is no sandbox and that the operator's Agent mode turns long tasks on", () => {
+		agent.selfHostWithout = true;
+		const facts = resolveFeatureFacts({ multimodal: true });
+		expect(facts.noAgent).toBe(true);
+		const clause = featuresClause(facts);
+		expect(clause).toMatch(/can't run code, read or write files, or run a long task in the background here/);
+		expect(clause).toMatch(/long tasks need the server's operator to turn on Agent mode/);
+	});
+
+	it("says nothing about a sandbox where the agent service is configured, or on hosted", () => {
+		const facts = resolveFeatureFacts({ multimodal: true });
+		expect(facts).not.toHaveProperty("noAgent");
+		expect(featuresClause(facts)).not.toMatch(/Agent mode|sandbox/);
 	});
 });

@@ -95,6 +95,13 @@ export function assertAgentServiceAddressAtBoot(): void {
 	}
 }
 
+/** A self-host with no agent service: setup.sh's agent choice was not taken and the operator set no
+ *  AGENT_SERVICE_URL of their own. Chat then has no sandbox, so it can't run code, read or write files,
+ *  or queue a long task, however much a person asks. */
+export function selfHostWithoutAgent(): boolean {
+	return selfHostEdition() && !agentServiceUrl();
+}
+
 /** The configured agent service bearer token, or "" when the service's own auth is disabled.
  *  Colocated with agentServiceUrl() for the same reason: one accessor per config key, read from
  *  the same place every caller needs it (models.ts's registry build, the artifact-download proxy
