@@ -4,7 +4,7 @@
 #
 #   AWS_PROFILE=<engineer> STATE_BUCKET=<bucket> deploy/aws/currentbot/release.sh <command>
 #
-#   secrets   the four secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
+#   secrets   the seven secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
 #             time (never a whole config), or with PLACEHOLDER=1 the word "placeholder" for every secret and an
 #             empty config. Prints names only.
 #   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which restarts on it
@@ -19,7 +19,7 @@ CMD=${1:?say secrets, release or status}
 cd "$(dirname "$0")"
 tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION" >/dev/null
 
-SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY"
+SECRETS="SLACK_BOT_TOKEN SLACK_APP_TOKEN LINEAR_API_TOKEN MISTRAL_CHAT_API_KEY NOTION_API_TOKEN LINEAR_CLIENT_ID LINEAR_CLIENT_SECRET"
 # The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
 CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
 SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG"

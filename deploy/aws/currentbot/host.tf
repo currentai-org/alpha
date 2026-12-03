@@ -42,7 +42,7 @@ resource "aws_iam_role_policy" "ssm_agent" {
   })
 }
 
-# The bot's own five parameters and its own images, nothing else. The container cannot use these credentials: the
+# The bot's own eight parameters and its own images, nothing else. The container cannot use these credentials: the
 # metadata hop limit is 1, so nothing on Docker's bridge reaches the metadata service.
 resource "aws_iam_role_policy" "host" {
   name = "${local.name}-host"
@@ -75,7 +75,7 @@ resource "aws_iam_instance_profile" "host" {
   role = aws_iam_role.host.name
 }
 
-# The four secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
+# The seven secrets' own key. Under the account's default SSM key, any role allowed ssm:GetParameter on every parameter
 # (AmazonSSMManagedInstanceCore grants that) could read them, so this key's policy refuses Decrypt to every principal
 # but this host's role and the account's administrators, who could rewrite this policy anyway and need Decrypt for
 # OpenTofu to refresh the parameters.
@@ -131,7 +131,10 @@ resource "aws_ssm_parameter" "config" {
   }
 }
 
-# Images release.sh uploads. Rebuildable from the bot's repository, so a destroy empties it; each is kept 30 days.
+# Images release.sh uploads. Rebuildable from the bot's repository, so a destroy empties it. The bucket only carries an
+# image to the host: currentbot-release loads it into the host's own Docker storage, and every later start (a restart,
+# a reboot, EC2's recovery) runs that local copy and never reads the bucket. So each upload is kept 3 days. Only a new
+# host needs the bucket again, and its release.sh release uploads the image afresh when the old upload has expired.
 resource "aws_s3_bucket" "images" {
   bucket_prefix = "${local.name}-images-"
   force_destroy = true
@@ -154,7 +157,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "images" {
       prefix = "images/"
     }
     expiration {
-      days = 30
+      days = 3
     }
   }
 }
@@ -200,13 +203,14 @@ resource "aws_instance" "host" {
   }
 }
 
-# HERMES_HOME: it outlives a host replacement, and a destroy refuses it.
+# HERMES_HOME: it outlives a host replacement, and a destroy refuses it. Its snapshot tag is what the snapshot policy
+# (snapshots.tf) targets; nothing else in the account carries it.
 resource "aws_ebs_volume" "data" {
   availability_zone = aws_subnet.host.availability_zone
   size              = var.data_gb
   type              = "gp3"
   encrypted         = true
-  tags              = { Name = "${local.name}-data" }
+  tags              = { Name = "${local.name}-data", (local.snapshot_tag) = "daily" }
   lifecycle {
     prevent_destroy = true
   }

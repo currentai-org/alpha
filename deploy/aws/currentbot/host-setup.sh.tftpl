@@ -11,6 +11,26 @@ cat > /etc/docker/daemon.json <<'JSON'
 JSON
 systemctl enable --now docker
 
+# OS security updates, applied daily by dnf-automatic. Amazon Linux 2023 locks dnf to the AMI's repository version,
+# and new fixes ship only in newer versions, so dnf follows the latest one; without that, dnf-automatic finds nothing.
+# A new kernel waits for the next reboot; the bot comes back on its own after one.
+mkdir -p /etc/dnf/vars && echo latest > /etc/dnf/vars/releasever
+dnf install -y -q dnf-automatic
+cat > /etc/dnf/automatic.conf <<'CONF'
+[commands]
+upgrade_type = security
+random_sleep = 3600
+download_updates = yes
+apply_updates = yes
+
+[emitters]
+emit_via = stdio
+
+[base]
+debuglevel = 1
+CONF
+systemctl enable --now dnf-automatic.timer
+
 # HERMES_HOME's volume, attached after the instance starts, so wait for it. Format it only when it has no filesystem,
 # which is the first boot of a new volume and never a later one, so a replaced host finds the old host's files.
 dev=""
@@ -28,7 +48,7 @@ mount -a
 chown 10001:10001 /var/lib/currentbot/data
 chmod 0700 /var/lib/currentbot/data
 
-# Reads the four secrets and the config from SSM into a root-only file on tmpfs, creates the container from it,
+# Reads the seven secrets and the config from SSM into a root-only file on tmpfs, creates the container from it,
 # deletes the file and runs the container in the foreground for systemd. The container is non-root, has a read-only
 # root filesystem, no capabilities and a 1 GiB cap; only /data (the volume) and a small /tmp are writable. Its health
 # check is the image's own (bin/healthcheck.py): the gateway process, its heartbeat, Hermes's readiness, a connected

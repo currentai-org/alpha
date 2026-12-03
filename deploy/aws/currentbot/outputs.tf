@@ -11,7 +11,7 @@ output "data_volume_id" {
 }
 
 output "parameters" {
-  description = "The parameters the host reads: the four secrets and the config. Names only."
+  description = "The parameters the host reads: the seven secrets and the config. Names only."
   value       = concat([for p in aws_ssm_parameter.secret : p.name], [aws_ssm_parameter.config.name])
 }
 
@@ -20,6 +20,11 @@ output "images_bucket" {
 }
 
 output "secrets_key" {
-  description = "The key the four secrets are encrypted under; release.sh passes it to put-parameter."
+  description = "The key the seven secrets are encrypted under; release.sh passes it to put-parameter."
   value       = aws_kms_alias.secrets.name
+}
+
+output "snapshot_policy_id" {
+  description = "The DLM policy that snapshots the data volume daily."
+  value       = aws_dlm_lifecycle_policy.data.id
 }

@@ -13,7 +13,7 @@ Shell access is SSM Session Manager, for whoever the account already lets use it
 S3 and Amazon Linux's package repositories. DNS, the clock and instance metadata are link-local and need no rule. The
 container cannot reach instance metadata (hop limit 1), so it cannot use the host's role.
 
-**What the host's role may do.** Read its own five SSM parameters (`/currentbot/*`: four SecureString secrets and one
+**What the host's role may do.** Read its own eight SSM parameters (`/currentbot/*`: seven SecureString secrets and one
 plain config), decrypt them through SSM only, and read its own images from its own bucket. Nothing else: no wildcard
 resource, no other AWS API. The parameters are created holding `unset`; `release.sh` writes their values, so no
 secret is in Terraform state or in user data.
@@ -34,8 +34,16 @@ container is created.
 The container's stdout (each turn's model, latency and outcome) is Docker's local log on the host's encrypted root
 volume, five files of 50 MB rotated, as on Alpha's hosts.
 
-**Who can read it.** Anyone the account lets start an SSM session on the host, or snapshot its volume. Both volumes
-use the account's default EBS key.
+**Who can read it.** Anyone the account lets start an SSM session on the host, or read its volume's snapshots. Both
+volumes use the account's default EBS key.
+
+**Snapshots.** Data Lifecycle Manager snapshots the data volume daily at 03:00 UTC and keeps each one 14 days. It runs
+as this stack's own role (`currentbot-snapshots`, `snapshots.tf`), which may snapshot only volumes tagged
+`currentbot-snapshots=daily` (the data volume alone) and delete only the snapshots it tagged.
+
+**Updates.** `dnf-automatic` applies Amazon Linux security updates daily, from the newest repository version. A new
+kernel takes effect at the next reboot. These come from the host's first boot, so an existing host gets them when it is
+replaced.
 
 **How it heals.** systemd restarts the container whenever it exits. Every 30 seconds a timer reads Docker's health
 verdict and restarts a container Docker marks unhealthy (three failed checks 30 s apart). The health check is the
@@ -45,10 +53,16 @@ hardware by EC2's automatic recovery, with the same volume.
 
 ## Releasing
 
-`release.sh secrets` writes the parameters, one named key at a time from the secrets store, never a whole config.
+`release.sh secrets` writes the parameters, one named key at a time from the secrets store, never a whole config. The
+store must hold all seven secrets: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `LINEAR_API_TOKEN`, `MISTRAL_CHAT_API_KEY`,
+`NOTION_API_TOKEN`, `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`. A new secret reaches the container at its next start,
+so run `release.sh release` after `secrets`.
 `IMAGE=<image> release.sh release` saves a local image of the bot (built from its own repository, amd64), uploads it to
 the bucket, and has the host load it and restart on it. The host never builds and never pulls from a registry. It
 prints the first health verdict; `release.sh status` prints the newest.
+
+The bucket keeps each upload 3 days. The host runs its own loaded copy of the image, so a restart, reboot or recovery
+never reads the bucket; a release whose upload has expired uploads it again.
 
 ## Replacing the host
 
@@ -56,3 +70,32 @@ prints the first health verdict; `release.sh status` prints the newest.
 from the old host and attached to the new one, which mounts it without formatting, so sessions and the ledger carry
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
 step.
+
+## Restoring the data volume
+
+A snapshot becomes a new volume that the stack adopts in place of the current one, which stays in the account until
+you delete it. From the repository root, with the operator's profile:
+
+```sh
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=<region>
+cd deploy/aws/currentbot
+tofu init -input=false -reconfigure -backend-config=bucket="$STATE_BUCKET" -backend-config=region="$REGION"
+old=$(tofu output -raw data_volume_id)
+az=$(aws --region "$REGION" ec2 describe-volumes --volume-ids "$old" --query 'Volumes[0].AvailabilityZone' --output text)
+# The snapshots, oldest first; pick one.
+aws --region "$REGION" ec2 describe-snapshots --owner-ids self --filters Name=tag:currentbot-snapshots,Values=data \
+  --query 'sort_by(Snapshots, &StartTime)[].[SnapshotId, StartTime]' --output text
+new=$(aws --region "$REGION" ec2 create-volume --snapshot-id <snapshot-id> --availability-zone "$az" \
+  --volume-type gp3 --encrypted --query VolumeId --output text)
+aws --region "$REGION" ec2 wait volume-available --volume-ids "$new"
+tofu state rm aws_ebs_volume.data
+tofu import -var region="$REGION" <guardrail-args> aws_ebs_volume.data "$new"
+../standup/step8-currentbot.sh apply <guardrail-args>
+aws --region "$REGION" ec2 start-instances --instance-ids "$(tofu output -raw instance_id)"
+./release.sh status
+```
+
+The apply tags the new volume and moves the attachment: it stops the host, detaches the old volume and attaches the
+new one. The host mounts it by its filesystem label at boot and starts the bot on its loaded image. Once `status`
+says healthy and the data looks right, delete the old volume, which still carries the snapshot tag:
+`aws --region "$REGION" ec2 delete-volume --volume-id "$old"`.
