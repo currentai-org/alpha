@@ -10,14 +10,13 @@
 # step8-currentbot.sh, which plans, refuses a plan that puts a secret in state or drops a statement of a host's
 # policy, and asks before it applies.
 #
-#   check    read-only: the state is from before environments, one old host, and every value dev needs is in
-#            DOPPLER_CONFIG (default hermes,dev_personal of project currentbot: the intake app's config, then the
-#            personal dev config for the keys it lacks, the GitHub App's and OSO's).
-#   dev      IMAGE=<the image the old host's dev runs>. Picks dev's Doppler config: of hermes and dev_personal, the one
-#            whose SLACK_APP_TOKEN is the one dev runs on now (/currentbot/SLACK_APP_TOKEN, compared by sha256 and never
-#            printed); it refuses unless exactly one matches, and names the other as the one to fix. Every dev value is
-#            then read from that config first and the other second, except OSO_API_KEY, read from prd's config (and
-#            checked by hash on dev's host to equal it). Stops dev on the old host and snapshots the old volume. Takes
+#   check    read-only: the state is from before environments, and one old host. release.sh compare, for prd against
+#            Doppler currentbot/prd and for the old dev parameters (/currentbot/) against DOPPLER_CONFIG (default dev),
+#            OSO_API_KEY against prd: refuses if any value differs (sha256 only, nothing printed). A missing one is fine;
+#            it is written new.
+#   dev      IMAGE=<the image the old host's dev runs>. The same dev compare first, so nothing changes unless Doppler
+#            holds what dev runs on now. Every dev value is then read from DOPPLER_CONFIG, except OSO_API_KEY, read
+#            from prd's config (and checked by hash on dev's host to equal it). Stops dev on the old host and snapshots the old volume. Takes
 #            the five old parameters out of state (the parameters stay in SSM) and moves every resource to
 #            module.bot["prd"] (nothing is replaced). Applies only module.bot["dev"] (its own host, role, key, bucket,
 #            network and a volume from the snapshot), writes dev's parameters under /currentbot-dev/ and releases dev.
@@ -35,7 +34,7 @@ STAGE=${1:?say check, dev, revoke, adopt or prd}
 : "${STATE_BUCKET:?set STATE_BUCKET}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 STEP8=$HERE/../standup/step8-currentbot.sh
-export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-hermes,dev_personal}
+export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-dev}
 SECRETS=$(grep -v '^$' "$HERE/modules/bot/secrets.txt")
 
 old_host() {
@@ -95,9 +94,9 @@ check)
 	;;
 dev)
 	: "${IMAGE:?set IMAGE to the image dev runs on the old host, whose tag is in /var/lib/currentbot/current there}"
-	# Before anything changes: the config whose app token dev runs on now is read first (split-shared-host.lib.sh).
-	DOPPLER_CONFIG=$(dev_source hermes dev_personal)
-	export DOPPLER_CONFIG
+	# Before anything changes: Doppler must hold what dev runs on now, or the move would change dev's tokens.
+	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot bash "$HERE/release.sh" --env dev compare >/dev/null ||
+		{ echo "dev's parameters differ from Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG (run check for which); nothing changed" >&2; exit 2; }
 	old=$(old_host)
 	if tofu state list | grep -q '^aws_ebs_volume\.data$'; then
 		vol=$(tofu state show -no-color aws_ebs_volume.data | sed -n 's/^ *id *= *"\(vol-[0-9a-f]*\)"/\1/p')
