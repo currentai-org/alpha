@@ -24,6 +24,9 @@
 #   revoke   takes the statement that reads /currentbot/ out of the old host's policy: dev no longer runs there.
 #   adopt    applies everything: the old host becomes prd. Its Name tag, a policy that reads /currentbot-prd/ (in place of
 #            the hand-made CurrentbotPrdParameters statement) and daily snapshots of its volume.
+#   prd-rollback  on the old host: puts prd back as the prd stage found it (the copy that stage saves first), on
+#            the image it had, and waits for it to be healthy. For a prd stage whose restart fails.
+#   rehearse-rollback  on dev's host only: saves dev the same way, breaks its run script, and times the rollback.
 #   prd      on the old host: moves prd's files from the root disk onto the volume (dev's old files stay on it under
 #            dev-before-split/), mounts it at /var/lib/currentbot-prd/data, installs the module's currentbot-prd
 #            scripts and units over the hand-made ones, and restarts prd on the image it already has.
@@ -31,7 +34,7 @@ set -euo pipefail
 . "$(dirname "$0")/../standup/lib.sh"
 . "$(dirname "$0")/split-shared-host.lib.sh"
 
-STAGE=${1:?say check, dev, revoke, adopt or prd}
+STAGE=${1:?say check, dev, revoke, adopt, prd, prd-rollback or rehearse-rollback}
 : "${STATE_BUCKET:?set STATE_BUCKET}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 STEP8=$HERE/../standup/step8-currentbot.sh
@@ -66,6 +69,41 @@ on() {
 }
 
 next() { echo; echo "stage $STAGE done. Next: $0 $1"; }
+
+# save_script BOT: on the host, keeps what the prd stage overwrites (BOT's scripts and units, and /etc/fstab) in
+# /var/lib/BOT/pre-split.tgz, once: a second run keeps the first copy, the one from before anything changed.
+save_script() {
+	printf '%s\n' "b=/var/lib/$1/pre-split.tgz
+if [ -e \$b ]; then echo \"skip: \$b exists already\"; else
+tar -czPf \$b.new /etc/fstab \$(ls -d /usr/local/sbin/$1-* /etc/systemd/system/$1.service /etc/systemd/system/$1-* 2>/dev/null)
+mv \$b.new \$b; echo \"saved \$(tar -tzPf \$b | wc -l) files in \$b\"; fi"
+}
+
+# rollback_script BOT: on the host, puts BOT back as pre-split.tgz has it: its own scripts and units (the module's
+# extra ones removed), /etc/fstab, its files on the root disk if the prd stage moved them, and the shared heal timer;
+# then restarts BOT and waits up to three minutes for it to be healthy. Prints the seconds it took.
+rollback_script() {
+	printf '%s\n' "set -e
+t0=\$(date +%s)
+b=/var/lib/$1/pre-split.tgz
+[ -f \$b ] || { echo \"no \$b: nothing to roll back to\"; exit 2; }
+systemctl disable --now $1-heal.timer $1-reboot-check.timer 2>/dev/null || true
+systemctl stop $1.service || true
+if [ -d /var/lib/$1/data.rootdisk ]; then
+  umount /var/lib/$1/data 2>/dev/null || true
+  rmdir /var/lib/$1/data 2>/dev/null || mv /var/lib/$1/data /var/lib/$1/data.after-split
+  mv /var/lib/$1/data.rootdisk /var/lib/$1/data
+fi
+rm -f /usr/local/sbin/$1-* /etc/systemd/system/$1.service /etc/systemd/system/$1-*
+tar -xzPf \$b
+systemctl daemon-reload
+mount -a || true
+systemctl enable --now currentbot-heal.timer 2>/dev/null || true
+systemctl restart $1.service
+for i in \$(seq 36); do [ \"\$(docker inspect -f '{{.State.Health.Status}}' $1 2>/dev/null)\" = healthy ] && break; sleep 5; done
+echo \"$1: \$(docker inspect -f '{{.Config.Image}} started {{.State.StartedAt}} health {{.State.Health.Status}}' $1 2>&1)\"
+echo \"rolled back in \$((\$(date +%s) - t0)) s\""
+}
 
 init_root "$HERE"
 case "$STAGE" in
@@ -190,6 +228,7 @@ prd)
 		prefix=/currentbot-prd bot=currentbot-prd data_vol="$vol" secrets="$(echo $SECRETS)")
 	on "$old" "set -e
 if mountpoint -q /var/lib/currentbot-prd/data; then echo 'skip: the prd files are on the volume already'; exit 0; fi
+$(save_script currentbot-prd)
 systemctl stop currentbot-prd.service
 umount /var/lib/currentbot/data
 m=\$(mktemp -d)
@@ -212,6 +251,29 @@ echo \"currentbot-prd-heal.timer: \$(systemctl is-enabled currentbot-prd-heal.ti
 echo \"currentbot-heal.timer: \$(systemctl is-enabled currentbot-heal.timer 2>&1 || true)\""
 	echo "In two minutes: release.sh --env prd status. Once prd is healthy, these can go, by hand: dev-before-split/ on"
 	echo "prd's volume, /var/lib/currentbot-prd/data.rootdisk, and the old currentbot unit, timers and scripts."
+	;;
+prd-rollback)
+	# Puts prd back as it was before the prd stage (save_script's copy), on the image it had. For a failed start.
+	on "$(old_host)" "$(rollback_script currentbot-prd)"
+	;;
+rehearse-rollback)
+	# On dev's host, never prd's: saves dev as the prd stage saves prd, leaves a root-disk files directory
+	# as the prd stage leaves prd's (an empty marker directory stands in for the files; the restored fstab mounts the
+# volume back over it), breaks its run script so a restart fails, then times rollback_script.
+	dev=$(aws_ ec2 describe-instances --filters Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot-dev \
+		Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text)
+	[ "$(echo "$dev" | wc -w)" = 1 ] || { echo "want one running dev host, found: ${dev:-none}" >&2; exit 2; }
+	on "$dev" "set -e
+rm -f /var/lib/currentbot-dev/pre-split.tgz
+$(save_script currentbot-dev)
+install -d /var/lib/currentbot-dev/data.rootdisk
+echo rehearsal > /var/lib/currentbot-dev/data.rootdisk/REHEARSAL
+printf '#!/bin/bash\\nexit 1\\n' > /usr/local/sbin/currentbot-dev-run
+systemctl restart currentbot-dev.service || echo 'restart failed, as meant'
+sleep 10
+echo \"dev after the failed start: \$(docker inspect -f '{{.State.Status}}' currentbot-dev 2>&1)\""
+	on "$dev" "$(rollback_script currentbot-dev)"
+	on "$dev" "rm -f /var/lib/currentbot-dev/pre-split.tgz; mountpoint /var/lib/currentbot-dev/data; ls /var/lib/currentbot-dev"
 	;;
 *)
 	echo "unknown stage $STAGE" >&2
