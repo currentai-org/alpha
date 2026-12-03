@@ -17,6 +17,10 @@
 #             sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict.
+#   compare   reads nothing into the output but names and verdicts: for each secret, whether the parameter's sha256
+#             equals the sha256 of what secrets would write (same, DIFFERS, missing, unreadable here); for the config
+#             parameter, the same per key. Exit 1 if anything DIFFERS. COMPARE_PREFIX reads another prefix (an old
+#             /currentbot). Run it before secrets on a live environment: secrets overwrites.
 #   run-script  shows how this checkout's currentbot-<env>-run (modules/bot/host-setup.sh.tftpl) differs from the
 #             host's. With INSTALL=1 it installs it and restarts the bot on the image it already has: how a host set up
 #             by an older checkout reads a changed parameter list without being replaced.
@@ -36,7 +40,9 @@ BOT=currentbot-$ENV
 SECRETS=$(grep -v '^$' modules/bot/secrets.txt)
 # The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
 CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
-SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG"
+SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG
+CURRENTBOT_DECIDER_SLACK_ID SLACK_HOME_CHANNEL SLACK_ALLOW_ALL_USERS INTAKE_GUARD_TEAMS INTAKE_GUARD_ORG INTAKE_MODEL
+INTAKE_OWNERS_ISSUE"
 P=/$BOT
 
 # host_tag KEY: KEY's value on the one live instance tagged project=currentbot and Name=currentbot-<env>
@@ -52,6 +58,37 @@ host_tag() {
 	if [ "$1" = InstanceId ]; then echo "${out%%$'\t'*}"; else echo "${out#*$'\t'}"; fi
 }
 instance_id() { host_tag InstanceId; }
+
+# DOPPLER_CONFIG may name several configs, comma-separated: each key comes from the first that has it.
+# DOPPLER_CONFIG_<KEY>, when set, names the config(s) for that one key instead.
+get() {
+	local c v o=DOPPLER_CONFIG_$1 cfgs=$DOPPLER_CONFIG
+	[ -z "${!o:-}" ] || cfgs=${!o}
+	for c in ${cfgs//,/ }; do
+		v=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$c" --plain 2>/dev/null) && [ -n "$v" ] &&
+			{ printf '%s' "$v"; return 0; }
+	done
+	return 1
+}
+
+# new_config: the config parameter secrets writes, from the store (CONFIG's keys that it holds). Names go to stderr.
+new_config() {
+	local cfg k v
+	cfg="# written by release.sh"
+	# The bot refuses to start without a workspace URL; a placeholder one lets it start and fail Slack's auth.
+	[ "${PLACEHOLDER:-}" != 1 ] || cfg=$(printf '%s\nSLACK_WORKSPACE_URL=https://example.slack.com' "$cfg")
+	if [ "${PLACEHOLDER:-}" != 1 ]; then
+		for k in $CONFIG; do
+			if v=$(get "$k") && [ -n "$v" ]; then cfg=$(printf '%s\n%s=%s' "$cfg" "$k" "$v"); echo "config $k" >&2; fi
+		done
+		# The bot's compose.yaml default, when the store does not set it: answer other bots only when mentioned.
+		case "$cfg" in *SLACK_ALLOW_BOTS=*) ;; *) cfg=$(printf '%s\nSLACK_ALLOW_BOTS=mentions' "$cfg"); echo "config SLACK_ALLOW_BOTS (default)" >&2 ;; esac
+	fi
+	printf '%s' "$cfg"
+}
+
+# sha VALUE-ON-STDIN: its sha256, hex.
+sha() { python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
 
 # put NAME TYPE [KEY]: creates or overwrites parameter NAME with the value on stdin, byte for byte. The value reaches
 # the AWS CLI as --cli-input-json on its stdin, so it is never in a file or in any process's arguments (the caller's
@@ -85,17 +122,6 @@ on_host() {
 case "$CMD" in
 secrets)
 	if [ "${PLACEHOLDER:-}" != 1 ]; then : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT and DOPPLER_CONFIG, or PLACEHOLDER=1}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"; fi
-	# DOPPLER_CONFIG may name several configs, comma-separated: each key comes from the first that has it.
-	# DOPPLER_CONFIG_<KEY>, when set, names the config(s) for that one key instead.
-	get() {
-		local c v o=DOPPLER_CONFIG_$1 cfgs=$DOPPLER_CONFIG
-		[ -z "${!o:-}" ] || cfgs=${!o}
-		for c in ${cfgs//,/ }; do
-			v=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$c" --plain 2>/dev/null) && [ -n "$v" ] &&
-				{ printf '%s' "$v"; return 0; }
-		done
-		return 1
-	}
 	# Each value is held in a shell variable and handed to put on stdin: never in a file, never in any process's
 	# arguments. It is written as the store holds it, interior newlines included (GITHUB_APP_PRIVATE_KEY is a PEM),
 	# without the store's trailing newline.
@@ -108,16 +134,7 @@ secrets)
 		echo "wrote $P/$k"
 	done
 	v=""
-	cfg="# written by release.sh"
-	# The bot refuses to start without a workspace URL; a placeholder one lets it start and fail Slack's auth.
-	[ "${PLACEHOLDER:-}" != 1 ] || cfg=$(printf '%s\nSLACK_WORKSPACE_URL=https://example.slack.com' "$cfg")
-	if [ "${PLACEHOLDER:-}" != 1 ]; then
-		for k in $CONFIG; do
-			if v=$(get "$k") && [ -n "$v" ]; then cfg=$(printf '%s\n%s=%s' "$cfg" "$k" "$v"); echo "config $k"; fi
-		done
-		# The bot's compose.yaml default, when the store does not set it: answer other bots only when mentioned.
-		case "$cfg" in *SLACK_ALLOW_BOTS=*) ;; *) cfg=$(printf '%s\nSLACK_ALLOW_BOTS=mentions' "$cfg"); echo "config SLACK_ALLOW_BOTS (default)" ;; esac
-	fi
+	cfg=$(new_config)
 	printf '%s' "$cfg" | put "$P/config" String
 	echo "wrote $P/config"
 	;;
@@ -143,6 +160,45 @@ release)
 	# current one and the one before it the previous (pins.sh), kept past the 3-day expiry for a rollback.
 	if [ "$rc" = 0 ] || [ "$rc" = 4 ]; then pin "$bucket" "$tag" "$sha"; fi
 	exit "$rc"
+	;;
+compare)
+	: "${DOPPLER_PROJECT:?set DOPPLER_PROJECT}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"
+	C=${COMPARE_PREFIX:-$P}
+	bad=0
+	for k in $SECRETS; do
+		if ! have=$(aws_ ssm get-parameter --name "$C/$k" --with-decryption --query Parameter.Value --output json 2>&1); then
+			case "$have" in *ParameterNotFound*) echo "$C/$k missing" ;; *) echo "$C/$k unreadable here" ;; esac
+			continue
+		fi
+		a=$(printf '%s' "$have" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))' | sha)
+		have=""
+		if v=$(get "$k"); then b=$(printf '%s' "$v" | sha); else b=none; fi
+		v=""
+		if [ "$b" = none ]; then echo "$C/$k not in $DOPPLER_PROJECT/$DOPPLER_CONFIG"; bad=1
+		elif [ "$a" = "$b" ]; then echo "$C/$k same"
+		else echo "$C/$k DIFFERS"; bad=1; fi
+	done
+	now=$(aws_ ssm get-parameter --name "$C/config" --query Parameter.Value --output text 2>/dev/null || true)
+	new=$(new_config 2>/dev/null)
+	python3 - "$C/config" 3<<<"$now" 4<<<"$new" <<'PY' || bad=1
+import sys
+def kv(f):
+    out = {}
+    for line in open(f).read().splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            out[k.strip()] = v
+    return out
+now, new = kv("/dev/fd/3"), kv("/dev/fd/4")
+bad = False
+for k in sorted(set(now) | set(new)):
+    if k not in new: print(f"{sys.argv[1]} {k} DIFFERS: secrets would drop it"); bad = True
+    elif k not in now: print(f"{sys.argv[1]} {k} new" + (" (the bot's default)" if (k, new[k]) == ("SLACK_ALLOW_BOTS", "mentions") else "")); bad = bad or (k, new[k]) != ("SLACK_ALLOW_BOTS", "mentions")
+    elif now[k] != new[k]: print(f"{sys.argv[1]} {k} DIFFERS"); bad = True
+    else: print(f"{sys.argv[1]} {k} same")
+sys.exit(1 if bad else 0)
+PY
+	exit "$bad"
 	;;
 status)
 	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"

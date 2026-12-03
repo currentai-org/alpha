@@ -84,6 +84,13 @@ check)
 	[ "$miss" = 0 ] || { echo "a value dev needs is in none of $DOPPLER_CONFIG" >&2; exit 2; }
 	echo "prd's parameters (adopt grants the old host exactly modules/bot/secrets.txt and config under /currentbot-prd/):"
 	aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n' | sort
+	# What release.sh secrets would write, against what each bot runs on now: hashes and key names only. prd's three
+	# GitHub App keys may be missing here (they are written between adopt and prd); nothing may differ.
+	echo "prd, against Doppler $DOPPLER_PROJECT/prd:"
+	DOPPLER_CONFIG=prd bash "$HERE/release.sh" --env prd compare || { echo "prd's parameters differ from Doppler prd; fix Doppler first" >&2; exit 2; }
+	echo "dev (/currentbot/), against Doppler $DOPPLER_PROJECT/$DOPPLER_CONFIG, OSO_API_KEY from prd:"
+	DOPPLER_CONFIG_OSO_API_KEY=prd COMPARE_PREFIX=/currentbot bash "$HERE/release.sh" --env dev compare ||
+		{ echo "dev's parameters differ from Doppler $DOPPLER_CONFIG; fix Doppler first (a missing one is written new)" >&2; exit 2; }
 	next "dev (with IMAGE=<the image the old host's dev runs>)"
 	;;
 dev)
@@ -158,6 +165,11 @@ adopt)
 	;;
 prd)
 	old=$(old_host)
+	# The module's run script reads every secret and starts nothing if one is missing: refuse before touching the host.
+	have=$(aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n')
+	gap=""
+	for k in $SECRETS config; do grep -qx "/currentbot-prd/$k" <<<"$have" || gap="$gap $k"; done
+	[ -z "$gap" ] || { echo "/currentbot-prd/ lacks:$gap; nothing changed. Write them first: DOPPLER_CONFIG=prd release.sh --env prd secrets" >&2; exit 2; }
 	vol=$(tofu output -json data_volume_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"].replace("-", ""))')
 	bucket=$(tofu output -json images_bucket | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
