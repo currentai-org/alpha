@@ -146,6 +146,11 @@ if [ -n "$real_aws" ]; then
   here=$PWD
   out=$(cd "$work" && env -u AWS_PROFILE AWS_REGION=eu-central-1 PATH="$(dirname "$real_aws"):/usr/bin:/bin" AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x AWS_ENDPOINT_URL=http://127.0.0.1:9 AWS_MAX_ATTEMPTS=1 \
     bash -c 'aws_() { aws --region eu-central-1 "$@"; }; _PLAN_DIR=""; eval "$(sed -n "/^private_dir() {/,/^}/p" "$1/../standup/lib.sh")"; eval "$(sed -n "/^put() {/,/^}/p" "$1/release.sh")"; printf v | put /x/y SecureString; echo "put exited $?"' _ "$here" 2>&1 || true)
+  # Diagnostic: the first version of this check sourced lib.sh with its output discarded and printed nothing on the
+  # runner. Source it the same way, output kept, to show whether that is where it stopped.
+  lib=$(cd "$work" && env -u AWS_PROFILE AWS_REGION=eu-central-1 PATH="$(dirname "$real_aws"):/usr/bin:/bin" \
+    bash -c '. "$1/../standup/lib.sh"; echo "lib.sh sourced"' _ "$here" 2>&1; echo "rc=$?")
+  printf 'lib.sh under the check'"'"'s env: %s\n' "$(tr '\n' ' ' <<<"$lib")"
   check "real aws parses put's request" "$(grep -c ParamValidation <<<"$out")" 0
   [ "$(grep -ciE 'endpoint|connect' <<<"$out")" != 0 ] || printf 'real aws printed:\n%s\n' "$out"
   check "real aws got as far as the network" "$(grep -ciE 'endpoint|connect' <<<"$out" | tr -d ' ' | sed 's/^[1-9][0-9]*$/yes/')" yes
