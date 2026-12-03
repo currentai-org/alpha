@@ -143,7 +143,7 @@ check "rerun: a third run writes nothing" "$(grep -c '^wrote ' <<<"$out") $(grep
 # to connect but never with ParamValidation, the error aws-cli 2.37 gave a request on a pipe.
 if [ -n "$real_aws" ]; then
   here=$PWD
-  out=$(cd "$work" && env -u AWS_PROFILE PATH="$(dirname "$real_aws"):/usr/bin:/bin" AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x AWS_ENDPOINT_URL=http://127.0.0.1:9 AWS_MAX_ATTEMPTS=1 \
+  out=$(cd "$work" && env -u AWS_PROFILE AWS_REGION=eu-central-1 PATH="$(dirname "$real_aws"):/usr/bin:/bin" AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x AWS_ENDPOINT_URL=http://127.0.0.1:9 AWS_MAX_ATTEMPTS=1 \
     bash -c '. "$1/../standup/lib.sh" >/dev/null 2>&1; eval "$(sed -n "/^put() {/,/^}/p" "$1/release.sh")"; printf v | put /x/y SecureString' _ "$here" 2>&1 || true)
   check "real aws parses put's request" "$(grep -c ParamValidation <<<"$out")" 0
   check "real aws got as far as the network" "$(grep -ciE 'endpoint|connect' <<<"$out" | tr -d ' ' | sed 's/^[1-9][0-9]*$/yes/')" yes
