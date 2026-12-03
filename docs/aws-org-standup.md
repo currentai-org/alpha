@@ -519,7 +519,7 @@ export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
 deploy/aws/standup/step8-currentbot.sh apply <guardrail-args>
 ```
 
-It prints the instance, its role, its data volume and the eight parameters the host reads, names and ARNs only. The
+It prints the instance, its role, its data volume and the twelve parameters the host reads, names and ARNs only. The
 parameters are created holding `unset`; a re-run prints `No changes.`
 
 Then the engineer writes the bot's secrets, one named key at a time from the secrets store (never a whole config),
