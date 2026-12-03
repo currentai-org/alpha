@@ -7,6 +7,8 @@
 // It is offered only where a worker runs (WORKER_LONG_TASKS, which compose sets on web beside its worker
 // service): a task queued with no worker to take it would sit queued forever.
 import { logger } from "$lib/chat/server/logger";
+import { agentServiceUrl } from "$lib/chat/server/agentMode";
+import { selfHostEdition } from "$lib/chat/server/edition";
 import type { NativeToolKit, NativeToolResult, StreamedToolCall } from "$lib/chat/server/endpoints/types";
 import { parseToolArgs } from "./schema";
 import { awaitConfirmation, CONFIRM_WINDOW_MS, type ConfirmDecision, type ConfirmStore } from "./confirm";
@@ -19,6 +21,26 @@ const MAX_TASK_CHARS = 8_000;
 /** Whether a worker runs beside this web, to take what the tool queues. */
 export function longTasksAvailable(env: Record<string, string | undefined> = process.env): boolean {
 	return ["1", "on", "true"].includes((env.WORKER_LONG_TASKS ?? "").trim().toLowerCase());
+}
+
+/** Called once from server init on a self-host: says whether long tasks are available, and what turns
+ *  them on when they are not, so an operator learns it from the boot log rather than from a person told
+ *  "this chat has no shell or file access". A long task needs both the chat sandbox (the agent service)
+ *  and a worker beside this web. Silent on a hosted edition. */
+export function logLongTaskPostureAtBoot(
+	log: Pick<typeof logger, "info"> = logger,
+	deps: { selfHost?: () => boolean; agentUrl?: () => string; env?: Record<string, string | undefined> } = {}
+): void {
+	if (!(deps.selfHost ?? selfHostEdition)()) return;
+	const agent = (deps.agentUrl ?? agentServiceUrl)() !== "";
+	const worker = longTasksAvailable(deps.env ?? process.env);
+	const msg =
+		agent && worker
+			? "[long-task] self-host: long tasks are on: chat has the agent service's sandbox, and the worker runs a long task after the person confirms it"
+			: !agent
+				? `[long-task] self-host: long tasks are off, and chat can't run code or read or write files: there is no agent service (AGENT_SERVICE_URL is unset). Re-run deploy/setup.sh with ALPHA_PICK=agent=docker, or start the stack with --profile agent (selfhost/README.md, "Agent mode")`
+				: "[long-task] self-host: long tasks are off: chat has the sandbox, but WORKER_LONG_TASKS is not on, so nothing would run a queued task. Compose sets it on beside its worker service";
+	log.info({ longTasks: agent && worker, agentService: agent, worker }, msg);
 }
 
 /** What the model is told when the tool is offered. */
