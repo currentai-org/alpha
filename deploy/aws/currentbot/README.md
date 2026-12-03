@@ -88,6 +88,10 @@ reaches the container at its next start, so run `release.sh release` after `secr
 `modules/bot/secrets.txt`, a step 8 apply (the host's policy), and `release.sh run-script`, which shows how the
 host's run script would change and installs it with `INSTALL=1`.
 
+The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
+`secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
+Adding a setting means a line there and a `secrets` run, with no apply.
+
 `release.sh` needs no OpenTofu state: it finds the environment's host by its tags (`project=currentbot`,
 `Name=currentbot-<env>`), and reads the bucket and the key from the host's `currentbot:images-bucket` and
 `currentbot:secrets-key` tags. Its caller needs `ssm:PutParameter` on the twelve parameters, `kms:Encrypt` and
