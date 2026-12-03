@@ -18,7 +18,7 @@ locals {
   tags = merge(var.tags, { project = "currentbot", env = var.env })
   # The host reads exactly these parameters, which release.sh writes: the eleven secrets in secrets.txt (SecureString,
   # under this environment's key) and config, the bot's non-secret settings (channels, users, the model) as
-  # KEY=VALUE lines. secrets.txt is the one list; release.sh reads it too.
+  # KEY=VALUE lines (the names in config.txt). secrets.txt is the one list of secrets; release.sh reads both.
   secrets  = compact(split("\n", file("${path.module}/secrets.txt")))
   prefix   = "/${local.bot}"
   vpc_cidr = coalesce(var.vpc_cidr, var.env == "prd" ? "10.50.0.0/24" : "10.51.0.0/24")

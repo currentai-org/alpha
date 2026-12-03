@@ -39,11 +39,8 @@ cd "$(dirname "$0")"
 
 BOT=currentbot-$ENV
 SECRETS=$(grep -v '^$' modules/bot/secrets.txt)
-# The bot's settings that are not secret (its repository's compose.yaml lists them). Each is optional.
-CONFIG="SLACK_WORKSPACE_URL SLACK_ALLOWED_CHANNELS SLACK_FREE_RESPONSE_CHANNELS SLACK_ALLOWED_USERS SLACK_ADMIN_USERS
-SLACK_ALLOW_BOTS CURRENTBOT_OWNERS_ISSUE MISTRAL_CHAT_BASE_URL CURRENTBOT_MODEL CURRENTBOT_GUARD_TEAMS CURRENTBOT_GUARD_ORG
-CURRENTBOT_DECIDER_SLACK_ID SLACK_HOME_CHANNEL SLACK_ALLOW_ALL_USERS INTAKE_GUARD_TEAMS INTAKE_GUARD_ORG INTAKE_MODEL
-INTAKE_OWNERS_ISSUE"
+# The bot's settings that are not secret (its repository's compose.yaml lists them), one per line. Each is optional.
+CONFIG=$(grep -v '^$' modules/bot/config.txt)
 P=/$BOT
 
 # host_tag KEY: KEY's value on the one live instance tagged project=currentbot and Name=currentbot-<env>
