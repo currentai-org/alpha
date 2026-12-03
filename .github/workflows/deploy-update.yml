@@ -90,20 +90,21 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.legs) }}
-    services:
-      # This build's image is served from here; update.sh pulls it by digest.
-      registry:
-        image: mirror.gcr.io/library/registry:2
-        ports: ["5000:5000"]
     env:
       UPDATE_FROM: ${{ matrix.from }}
       UPDATE_STACK: ${{ matrix.stack }}
-      POSTGRES_IMAGE: mirror.gcr.io/library/postgres:17-alpine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      # This build's image is served from here; update.sh pulls it by digest. A step, not a job service:
+      # services are pulled before any step, so before the mirror is set.
+      - name: Local registry
+        run: docker run -d --name registry -p 5000:5000 registry:2
 
       - name: Build this commit as the release under test and tag it on the runner
         run: |
