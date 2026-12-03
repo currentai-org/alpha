@@ -7,9 +7,9 @@
 #   secrets   the seven secrets and the config parameter. From DOPPLER_PROJECT and DOPPLER_CONFIG, one named key at a
 #             time (never a whole config), or with PLACEHOLDER=1 the word "placeholder" for every secret and an
 #             empty config. Prints names only.
-#   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which checks its full
-#             ID, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not connected", which is what
-#             placeholder tokens give; anything else 1.
+#   release   IMAGE=<local image> is saved, uploaded to the bot's bucket and loaded on the host, which checks the file's
+#             sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
+#             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict.
 set -euo pipefail
 . "$(dirname "$0")/../standup/lib.sh"
@@ -75,19 +75,20 @@ secrets)
 release)
 	: "${IMAGE:?set IMAGE to an image of the bot, built from its own repository}"
 	[ "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = amd64 ] || { echo "$IMAGE is not amd64; the host is x86_64" >&2; exit 2; }
-	# The full ID goes to the host with the tag, and the host refuses an image whose ID differs, so what it loads
-	# from the bucket is checked against the image on this machine rather than trusted.
-	id=$(docker image inspect -f '{{.Id}}' "$IMAGE")
-	tag=$(printf '%s' "$id" | sed 's/^sha256://' | cut -c1-12)
+	tag=$(docker image inspect -f '{{.Id}}' "$IMAGE" | sed 's/^sha256://' | cut -c1-12)
 	bucket=$(tofu output -raw images_bucket)
-	if aws_ s3api head-object --bucket "$bucket" --key "images/$tag.tar.gz" >/dev/null 2>&1; then
-		echo "image $tag is already uploaded"
-	else
-		docker tag "$IMAGE" "currentbot:$tag"
-		docker save "currentbot:$tag" | gzip -1 | aws_ s3 cp --quiet - "s3://$bucket/images/$tag.tar.gz"
-		echo "uploaded image $tag"
-	fi
-	on_host "/usr/local/sbin/currentbot-release $tag $id"
+	# Every release uploads the archive afresh and sends the host its sha256, so the host checks the exact file it
+	# downloads against this machine's copy rather than trusting the bucket. The file, not the image ID, so the check
+	# is the same whichever image store Docker uses here or there.
+	private_dir
+	f=$_PLAN_DIR/image.tar.gz
+	docker tag "$IMAGE" "currentbot:$tag"
+	docker save "currentbot:$tag" | gzip -1 > "$f"
+	if command -v sha256sum >/dev/null; then sha=$(sha256sum "$f"); else sha=$(shasum -a 256 "$f"); fi
+	sha=${sha%% *}
+	aws_ s3 cp --quiet "$f" "s3://$bucket/images/$tag.tar.gz"
+	echo "uploaded image $tag (sha256 $sha)"
+	on_host "/usr/local/sbin/currentbot-release $tag $sha"
 	;;
 status)
 	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' currentbot; docker inspect -f '{{json .State.Health.Log}}' currentbot | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"

@@ -62,7 +62,8 @@ the bucket, and has the host load it and restart on it. The host never builds an
 prints the first health verdict; `release.sh status` prints the newest.
 
 The bucket keeps each upload 3 days. The host runs its own loaded copy of the image, so a restart, reboot or recovery
-never reads the bucket; a release whose upload has expired uploads it again.
+never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
+the one `release.sh` computed for the archive it uploaded.
 
 ## Replacing the host
 

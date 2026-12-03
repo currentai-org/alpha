@@ -138,22 +138,37 @@ systemctl daemon-reload
 systemctl enable currentbot.service
 systemctl enable --now currentbot-heal.timer
 
-# currentbot-release <tag> <image ID>: loads images/<tag>.tar.gz from the bucket, refuses it unless its ID is the full
-# ID release.sh read from the engineer's own image, (re)starts the container on it and waits for its first health
-# verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give); 1 anything else,
-# with the container's last log lines; 2 a refused image. Older images are removed only after a 0 or a 4.
+# currentbot-release <tag> <sha256>: downloads images/<tag>.tar.gz from the bucket, refuses it unless the file's sha256
+# is the one release.sh computed for the archive it uploaded, loads it, (re)starts the container on it and waits for
+# its first health verdict. Exit 0 healthy; 4 unhealthy because Slack is not connected (what placeholder tokens give);
+# 1 anything else, with the container's last log lines; 2 a refused file. Older images are removed only after a 0 or
+# a 4.
 cat > /usr/local/sbin/currentbot-release <<'REL'
 #!/bin/bash
 set -euo pipefail
-tag=$1
+tag=$${1:-}
 want=$${2:-}
-[[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "usage: currentbot-release <tag> <sha256:image ID>" >&2; exit 2; }
-if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1; then
-  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" - | gunzip | docker load -q >/dev/null
+[[ "$tag" =~ ^[0-9a-f]{12}$ && "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "usage: currentbot-release <tag> <sha256>" >&2; exit 2; }
+install -d -m 0700 /var/lib/currentbot/incoming /var/lib/currentbot/verified
+# verified/<tag> holds the sha256 of the archive this tag was last loaded from, once checked. A loaded tag is trusted
+# without a download only when that record matches this release's sha256; a tag loaded any other way (before this
+# check existed, or from a different archive) is downloaded and checked again, so a stale load cannot hide a mismatch.
+seen=/var/lib/currentbot/verified/$tag
+if ! docker image inspect "currentbot:$tag" >/dev/null 2>&1 || [ "$(cat "$seen" 2>/dev/null)" != "$want" ]; then
+  f=/var/lib/currentbot/incoming/$tag.tar.gz
+  aws s3 cp --region ${region} --quiet "s3://${bucket}/images/$tag.tar.gz" "$f"
+  got=$(sha256sum "$f" | cut -d' ' -f1)
+  if [ "$got" != "$want" ]; then
+    # Never loaded, so nothing new is under the tag; a fresh upload and a retry go through.
+    rm -f "$f"
+    echo "images/$tag.tar.gz has sha256 $got, not $want; refusing it" >&2
+    exit 2
+  fi
+  gunzip -c "$f" | docker load -q >/dev/null
+  rm -f "$f"
+  echo "$want" > "$seen"
 fi
-got=$(docker image inspect -f '{{.Id}}' "currentbot:$tag")
-# Nothing starts on an image that is not the one release.sh was given. It stays loaded for inspection; it will not run.
-[ "$got" = "$want" ] || { echo "currentbot:$tag is $got, not $want; refusing it" >&2; exit 2; }
+docker image inspect "currentbot:$tag" >/dev/null
 echo "$tag" > /var/lib/currentbot/current
 before=$(docker inspect -f '{{.Id}}' currentbot 2>/dev/null || true)
 systemctl restart currentbot.service

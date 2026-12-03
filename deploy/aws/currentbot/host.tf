@@ -136,7 +136,7 @@ resource "aws_ssm_parameter" "config" {
 # Images release.sh uploads. Rebuildable from the bot's repository, so a destroy empties it. The bucket only carries an
 # image to the host: currentbot-release loads it into the host's own Docker storage, and every later start (a restart,
 # a reboot, EC2's recovery) runs that local copy and never reads the bucket. So each upload is kept 3 days. Only a new
-# host needs the bucket again, and its release.sh release uploads the image afresh when the old upload has expired.
+# host needs the bucket again, and every release.sh release uploads the image afresh, with the sha256 the host checks.
 resource "aws_s3_bucket" "images" {
   bucket_prefix = "${local.name}-images-"
   force_destroy = true
