@@ -23,8 +23,8 @@ import type { ScheduledJob } from "../src/lib/chat/server/worker/schedules";
 
 // The environment is filled in before any app module loads, because config.ts copies process.env once,
 // when it is first imported. A value set after that copy (the agent profile's token from the agent-token
-// volume) never reaches config, and the `one-chat-sandbox` flag, which waits on AGENT_SERVICE_URL and
-// AGENT_SERVICE_TOKEN, reads as off on every long task's turn. Static imports of the app would be
+// volume) would never reach config, and the `one-chat-sandbox` flag, which waits on AGENT_SERVICE_URL and
+// AGENT_SERVICE_TOKEN, would read as off on every long task's turn. Static imports of the app would be
 // evaluated first, even when written after this, since the bundle hoists them into shared chunks; so the
 // app is imported dynamically below. web's start (serve.mjs) adopts the token before it imports the server.
 const env = process.env;

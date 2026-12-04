@@ -53,13 +53,13 @@ export function sandboxServerFor(
 	deps: { enabled?: () => boolean; url?: () => string; token?: () => string; selfHost?: () => boolean } = {}
 ): McpServerConfig | undefined {
 	if (!locals?.user?._id) return undefined;
-	// A signed-in turn that gets no sandbox says which condition refused it, so an operator whose long
-	// tasks cannot run code sees why without a debugger.
+	// The flag off is the operator's choice. Past it, a signed-in turn that still gets no sandbox says
+	// which setting refused it, so an operator whose chat cannot run code sees why.
+	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return undefined;
 	const none = (reason: string) => {
 		logger.info({ leg: "sandbox", reason, backgroundTask: Boolean(locals.backgroundTask) }, "[sandbox] not offered this turn");
 		return undefined;
 	};
-	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return none("one-chat-sandbox is off");
 	const base = (deps.url ?? agentServiceUrl)();
 	if (!base) return none("AGENT_SERVICE_URL is unset");
 	if (!conversationId) return none("no conversation id");
