@@ -1,9 +1,8 @@
 """Each conversation's home machine, so its sandbox calls reach the machine holding its workdir.
 
-A conversation's workdir is local disk on whichever machine first served it (`_sandbox_workdir`, `_resolve_workdir`
-in app.py), and Fly's proxy balances requests across the app's machines. Chat pins an agent turn's follow-ups
-with `Fly-Force-Instance-Id`, but its sandbox MCP calls and artifact downloads carry no pin, so on a two-machine
-app a code call could land on the other machine and silently start in an empty workdir.
+A conversation's workdir is local disk on whichever machine first served it (`_sandbox_workdir` in app.py), and
+Fly's proxy balances requests across the app's machines. Chat's sandbox MCP calls and artifact downloads carry no
+pin, so on a two-machine app a code call could land on the other machine and silently start in an empty workdir.
 
 The fix here is rendezvous hashing: every machine computes the same home for a conversation from the app's machine
 list, and a request that lands elsewhere is answered with `fly-replay`, which Fly's proxy follows to the home
@@ -68,7 +67,7 @@ def replay_target(
 
     Served here when: no conversation, no machine id of our own (not on Fly), fewer than two machines, the
     request was already replayed once (`fly-replay-src`), the caller pinned a machine itself
-    (`fly-force-instance-id`, an agent turn's follow-up to the machine running its task), the body is too large
+    (`fly-force-instance-id`), the body is too large
     for Fly to replay, or we are the home."""
     if not conversation or not self_id:
         return None

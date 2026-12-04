@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+- The agent engine. The service no longer runs agent tasks: `/run*`, `/route`, the model gateway (the proxy
+  role), the Hermes and Kilo harnesses and their ACP clients, the agent sandbox tier and every probe and shell
+  harness that drove them are gone. The service is now only chat's code sandbox: `/mcp`, the artifact
+  download route, the conversation and account delete and migrate routes, `/healthz` and `/metrics`. Task
+  rows an earlier version wrote are kept only for retention, sign-in migration and account deletion.
+
 ### Added
 - Open-source scaffolding: Apache-2.0 `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, this changelog,
   and `pyproject.toml` (ruff + pytest + coverage config).

@@ -3,10 +3,9 @@
 The same cases run against each backend: bwrap here and in CI, the bake-off's backends against the live account
 with `SANDBOX_CONTRACT_BACKEND=e2b|agentsandbox`, and the docker backend through the
 self-host socket proxy with `SANDBOX_CONTRACT_BACKEND=docker`. A backend that passes them can serve chat's
-run-code tools; the stdio cases are what agent mode's ACP session to Hermes needs.
+run-code tools.
 """
 
-import asyncio
 import os
 import shutil
 import tempfile
@@ -27,7 +26,6 @@ def _bwrap(tmp_path, monkeypatch):
     # The same allowances test_sandbox_mcp.py makes for a developer desktop.
     monkeypatch.setattr(app, "SANDBOX", "bwrap")
     monkeypatch.setattr(app, "RLIMIT_ENABLED", False)
-    monkeypatch.setattr(app, "HERMES_BIN", shutil.which("python3") or "/usr/bin/python3")
     dirs: dict[tuple[str, str], str] = {}
 
     def workdir_for(principal: str, conversation: str) -> str:
@@ -60,16 +58,14 @@ def _e2b():
 
 def _docker():
     """The docker backend through a socket proxy: DOCKER_HOST names the proxy, SANDBOX_CONTRACT_IMAGE a
-    digest-pinned image with python3 and bash, and SANDBOX_CONTRACT_GATEWAY the container agent sandboxes may reach.
-    .github/selfhost-socket-proxy-smoke.sh runs this against the pinned sockguard."""
+    digest-pinned image with python3 and bash. .github/selfhost-socket-proxy-smoke.sh runs this against the
+    pinned sockguard."""
     from sandbox_docker import DockerBackend, DockerConfig
 
     host, image = os.environ.get("DOCKER_HOST", ""), os.environ.get("SANDBOX_CONTRACT_IMAGE", "")
     if not (host and image):
         pytest.skip("DOCKER_HOST and SANDBOX_CONTRACT_IMAGE name the proxy and image to test")
-    gateway = os.environ.get("SANDBOX_CONTRACT_GATEWAY", "")
-    cfg = DockerConfig(docker_host=host, image=image, gateway_host="gateway" if gateway else "",
-                       gateway_container=gateway)
+    cfg = DockerConfig(docker_host=host, image=image)
     return _FreshKeys(DockerBackend(cfg), uuid.uuid4().hex[:8])
 
 
@@ -231,45 +227,3 @@ def test_kill_leaves_an_empty_workspace_for_the_next_connect(backend):
     h = backend.connect("alice", "conv-1", Tier.RUN_CODE)
     assert backend.list(h, 50) == []
 
-
-def _stdio_roundtrip(backend, h, argv, send: bytes):
-    async def go():
-        async with backend.open_stdio(h, argv, {}) as (reader, writer, proc):
-            writer.write(send)
-            await writer.drain()
-            line = await asyncio.wait_for(reader.readline(), 10)
-            return line, proc
-
-    return asyncio.run(go())
-
-
-def test_a_stdio_process_answers_what_it_is_sent(backend):
-    """Agent mode's ACP session to Hermes runs over these two streams."""
-    h = backend.connect("alice", "stdio-echo", Tier.AGENT)
-    line, _ = _stdio_roundtrip(
-        backend, h, ["python3", "-c", "import sys; print(sys.stdin.readline().upper(), end='', flush=True)"], b"ping\n"
-    )
-    assert line == b"PING\n"
-
-
-def test_a_stdio_process_runs_in_the_conversation_workspace(backend):
-    h = backend.connect("alice", "stdio-cwd", Tier.AGENT)
-    backend.write(h, "marker.txt", b"here")
-    line, _ = _stdio_roundtrip(
-        backend,
-        h,
-        ["python3", "-c", "import sys; sys.stdin.readline(); print(open('marker.txt').read(), flush=True)"],
-        b"go\n",
-    )
-    assert line == b"here\n"
-
-
-def test_a_stdio_process_is_gone_once_the_session_closes(backend):
-    h = backend.connect("alice", "stdio-reap", Tier.AGENT)
-    _, proc = _stdio_roundtrip(
-        backend,
-        h,
-        ["python3", "-c", "import sys, time; print(sys.stdin.readline(), end='', flush=True); time.sleep(60)"],
-        b"hi\n",
-    )
-    assert proc.returncode is not None

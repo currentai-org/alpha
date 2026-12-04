@@ -1,15 +1,12 @@
 #!/bin/sh
 # Default-deny egress, then drop to the unprivileged app user.
 #
-# WHY THIS FILE EXISTS. The agent's toolset carries `terminal` and `code_execution`, and the bwrap profile
-# (api/app.py) unshares pid/ipc/uts but NOT net. Without this file, a process inside the sandbox can reach
-# any public site. A deployment with open signup would then be an open HTTP proxy with a web form in front
-# of it, billed to its operator and attributed to its egress IP.
+# WHY THIS FILE EXISTS. The bwrap sandbox (api/app.py) runs code with no network of its own
+# (`--unshare-net`); this filter is the second wall, around the service process itself. Without it a bug in
+# the service, or code that escaped the sandbox, could reach any public site from the operator's egress IP.
 #
 # The control is a destination allowlist rather than a per-process one because the service's own outbound
-# needs are tiny and stable — the model gateway over 6PN, and the Axiom log sink — so the agent and the app
-# can share one allowlist without the agent gaining anything. Filtering per-uid or per-cgroup would let the
-# app keep wider reach, at the cost of a uid split and a cgroup delegation this does not need.
+# needs are tiny and stable: the E2B link when that backend is selected, and the Axiom log sink.
 #
 # TWO ALLOWLISTS, ONE LIST. The connect filter (nftables, below) says which ADDRESSES may be dialled. The
 # name filter (AGENT_DNS, below) says which NAMES may be turned into addresses. They are generated from the
@@ -17,7 +14,7 @@
 # name it can connect to but not resolve is an outage. Keeping one table behind both is what stops them
 # drifting apart.
 #
-# ROOT IS ONLY FOR THIS SCRIPT. Installing packet filters needs NET_ADMIN; running the agent as root would
+# ROOT IS ONLY FOR THIS SCRIPT. Installing packet filters needs NET_ADMIN; running the server as root would
 # break bwrap, which uses the unprivileged user-namespace path in a container (see deploy/Dockerfile). So
 # the rules go in as root and the last line drops to $RUN_UID before anything else starts. Leaving root
 # behind matters twice: RLIMIT_NPROC does not apply to uid 0, and the DNS exemption below is written in
@@ -33,20 +30,13 @@ DNS_REFRESH="${AGENT_DNS_REFRESH:-60}"             # seconds between re-resoluti
 DNS_CACHE="${AGENT_DNS_CACHE:-/run/agent-dns.tsv}"  # "addr<TAB>name", the one table behind both allowlists
 # Overridable ONLY so the block-rewrite logic can be tested without root and without a container — the
 # marker handling, the carry-forward, and the atomic rename are the parts most likely to be wrong and the
-# least likely to be noticed, since a bad rewrite of /etc/hosts fails as "the gateway went away".
+# least likely to be noticed, since a bad rewrite of /etc/hosts fails as a host that went away.
 HOSTS_FILE="${AGENT_HOSTS_FILE:-/etc/hosts}"
 DNS_MARK_A='#agent-dns-begin'
 DNS_MARK_B='#agent-dns-end'
-# Public hostnames the SERVICE needs, resolved once at boot into an nft set. The model gateway is NOT
-# listed here — it isn't a public hostname, and allow_addrs() below pins its 6PN address separately, fed
-# by the same resolve_all()/managed_names() pass as everything else in this file.
-#
-# huggingface.co IS DELIBERATELY ABSENT. The agent's HF client fetches tokenizer and config metadata from
-# the hub even though HF_BASE_URL redirects model calls to our gateway; that fetch is refused, and the
-# `reject` ending the chain makes the refusal immediate, so it costs the turn nothing. The hub sits on
-# rotating CDN edge addresses shared with a large slice of the web, and boot-time resolution does not
-# match what the agent dials, so pinning them would be unreliable as well as wider. Do not add it to fix
-# a slow turn; check that the chain still ends in `reject` first.
+# Public hostnames the SERVICE needs, resolved once at boot into an nft set. Internal hosts are NOT listed
+# here; allow_addrs() below pins their addresses separately, fed by the same resolve_all()/managed_names()
+# pass as everything else in this file.
 #
 # AND THIS DEFAULT MUST NEVER BE WIDER THAN WHAT WE DEPLOY. Every surface sets AGENT_EGRESS_ALLOW_HOSTS
 # explicitly, so nothing reaches this fallback, and that is how a default drifts unnoticed. An unreachable
@@ -80,40 +70,26 @@ url_host() {
                              -e 's|:[0-9]*$||' -e 's|^\[||' -e 's|\]$||'
 }
 
-# Hosts of the MCP servers agent mode is configured to call, from AGENT_MCP_SERVERS, through the
-# same parser the app validates it with (api/mcp_config.py), so a server the app refuses never gets an
-# egress hole and one it accepts is never left without one. Unset prints nothing. A config error prints
-# nothing on stdout and says why on stderr; it never fails the boot, since `|| true` keeps `set -e` out of it.
-MCP_CONFIG_PY="${AGENT_MCP_CONFIG_PY:-/srv/api/mcp_config.py}"
-mcp_hosts() {
-    [ -n "${AGENT_MCP_SERVERS:-}" ] || return 0
-    python3 "$MCP_CONFIG_PY" hosts || true
-}
-
 # Names in the CONNECT allowlist — these get nft set entries.
-allow_names() { { printf '%s\n' "$ALLOW_HOSTS" | tr ',' '\n'; mcp_hosts; } | sed '/^[[:space:]]*$/d' | sort -u; }
+allow_names() { printf '%s\n' "$ALLOW_HOSTS" | tr ',' '\n' | sed '/^[[:space:]]*$/d' | sort -u; }
 
-# Internal hosts the service dials by URL and pins by address, the way the gateway is: never names in the
-# public allowlist. The E2B link joins only when a deploy selects that backend, so a bwrap deploy
-# gains no reach into another app on the org's private network.
+# Internal hosts the service dials by URL and pins by address: never names in the public allowlist. The E2B
+# link joins only when a deploy selects that backend, so a bwrap deploy gains no reach into another app on the
+# org's private network.
 pinned_hosts() {
-    [ -n "${AGENT_MODEL_PROXY_URL:-}" ] && url_host "$AGENT_MODEL_PROXY_URL"
     if [ "${AGENT_SANDBOX_BACKEND:-e2b}" = "e2b" ]; then
         for u in "${E2B_API_URL:-}" "${E2B_SANDBOX_URL:-}"; do [ -n "$u" ] && url_host "$u"; done
     fi
     return 0
 }
 
-# Every name the service resolves. The model gateway rides this same resolution pass — allow_addrs()
-# below pulls its address out of the same $DNS_CACHE this function fills — so its hosts
-# entry and its nft pin come from one pass, never two that could disagree.
-# COOP_URL is different: it's coop.publicai.co, a real external host, so unlike the gateway it also
-# needs an actual entry in ALLOW_HOSTS (the CONNECT allowlist), not just here. This loop only makes a
-# name resolvable; it does not by itself make it reachable.
+# Every name the service resolves. The pinned internal hosts ride this same resolution pass — allow_addrs()
+# below pulls their addresses out of the same $DNS_CACHE this function fills — so a hosts entry and its nft
+# pin come from one pass, never two that could disagree. This loop only makes a name resolvable; it does
+# not by itself make it reachable.
 managed_names() {
     { allow_names
       pinned_hosts
-      [ -n "${COOP_URL:-}" ] && url_host "$COOP_URL"
       printf '%s\n' "${AGENT_DNS_EXTRA_HOSTS:-}" | tr ',' '\n'
     } | sed '/^[[:space:]]*$/d' | sort -u
 }
@@ -126,9 +102,9 @@ addrs_of() {
     awk -F'\t' -v h="$2" '$2 == h { print $1 }' "$1" 2>/dev/null || true
 }
 
-# The addresses behind the CONNECT allowlist, deduped — the nft sets' contents. The model gateway joins
-# this set too, as a pinned address rather than an accept on all of Fly's 6PN range; resolve_all()
-# refreshes its address on the same DNS_REFRESH timer as every public host below.
+# The addresses behind the CONNECT allowlist, deduped — the nft sets' contents. The pinned internal hosts
+# join this set too, as addresses rather than an accept on all of Fly's 6PN range; resolve_all()
+# refreshes them on the same DNS_REFRESH timer as every public host below.
 allow_addrs() {
     { for h in $(allow_names); do addrs_of "$DNS_CACHE" "$h"; done
       for h in $(pinned_hosts); do addrs_of "$DNS_CACHE" "$h"; done
@@ -152,7 +128,7 @@ resolve_all() {
         got="$(getent -s dns ahosts "$h" 2>/dev/null | awk '{print $1}' | sort -u)"
         [ -z "$got" ] && got="$(getent ahosts "$h" 2>/dev/null | awk '{print $1}' | sort -u)"
         # CARRY FORWARD on failure, never delete. This table feeds both /etc/hosts and the connect filter,
-        # so a name dropping out on one flaky lookup would take the gateway or the log sink down until the
+        # so a name dropping out on one flaky lookup would take the sandbox host or the log sink down until the
         # next refresh — a self-inflicted outage caused by a transient, which is strictly worse than a
         # stale address. A CDN that genuinely moves is picked up on the next successful pass.
         [ -z "$got" ] && got="$(addrs_of "$DNS_CACHE" "$h")"
@@ -201,14 +177,7 @@ install_dns() {
     [ "$EGRESS" = "allowlist" ] || { dns_fail "AGENT_DNS=hosts needs AGENT_EGRESS=allowlist (the :53 block lives in that ruleset)"; return; }
     [ "$(id -u)" = "0" ] || { dns_fail "not root (uid $(id -u)) — cannot manage $HOSTS_FILE"; return; }
     apply_hosts || { dns_fail "could not write $HOSTS_FILE"; return; }
-    # The gateway is the one name whose loss means the service cannot do its job at all, so it is the one
-    # name worth refusing to boot over. The rest warn: Axiom having a DNS blip should not take us down,
-    # and a quiet log sink is already what scripts/axiom_alert.py watches for.
-    for u in "${AGENT_MODEL_PROXY_URL:-}"; do
-        [ -n "$u" ] || continue
-        h="$(url_host "$u")"
-        [ -n "$(addrs_of "$DNS_CACHE" "$h")" ] || { dns_fail "gateway host '$h' did not resolve — refusing to serve names without it"; return; }
-    done
+    # A name that did not resolve warns rather than fails: Axiom having a DNS blip should not take us down.
     for h in $(allow_names); do
         [ -n "$(addrs_of "$DNS_CACHE" "$h")" ] || \
             echo "{\"event\":\"dns.unresolved\",\"host\":\"$h\",\"note\":\"allowlisted but has no address — the service cannot reach it\"}" >&2
@@ -257,7 +226,7 @@ table inet egress {
     chain output {
         type filter hook output priority filter; policy drop;
         # DNS FIRST, ahead of the conntrack accept below. Fly's recursive resolver lives at fdaa::3, inside
-        # Fly's internal 6PN range, so without these rules the sandbox could resolve any name at all —
+        # Fly's internal 6PN range, so without these rules the server could resolve any name at all —
         # which is a working exfiltration channel: an arbitrary label looked up from uid 10001 is forwarded
         # to the authoritative nameservers, so attacker-chosen bytes leave this host and reach a third party.
         # The same query path returns \`TXT _apps.internal\`, which is a directory of every app in the org,
@@ -281,10 +250,9 @@ $dns_rules
         meta l4proto ipv6-icmp accept
         ip6 daddr ff02::/16 accept
         # There is deliberately no wholesale \`ip6 daddr fdaa::/16 accept\`: that would reach every other
-        # app in the org over Fly's internal network. The model gateway, also on 6PN, is pinned like the
-        # public hosts: allow_addrs() resolves it on the same refresh timer, so its address is in @allow6
-        # below. A recreated gateway machine can leave that address stale for at most one DNS_REFRESH
-        # cycle (default 60s). Root's own :53 access (the DNS rules above) is a separate rule.
+        # app in the org over Fly's internal network. Internal hosts are pinned like the public ones:
+        # allow_addrs() resolves them on the same refresh timer, so their addresses are in @allow6 below.
+        # Root's own :53 access (the DNS rules above) is a separate rule.
         ip daddr @allow4 accept
         ip6 daddr @allow6 accept
         # A bare counted rule, so \`nft list table inet egress\` shows how much was refused rather than
@@ -293,10 +261,8 @@ $dns_rules
         # this to fail.
         counter
         # REJECT, not the chain's silent drop policy. A dropped SYN makes the client wait out its full TCP
-        # retry ladder, so a refused fetch (the agent's HF client reaching huggingface.co for tokenizer
-        # metadata, for one) would add many seconds to a turn. A refusal is exactly as closed and returns
-        # instantly. Adding those CDN addresses to the allowlist is the wrong fix: they rotate, and
-        # boot-time resolution does not match what the agent dials.
+        # retry ladder, so a refused fetch would add many seconds to a call. A refusal is exactly as closed
+        # and returns instantly.
         reject
     }
 }
@@ -347,44 +313,14 @@ refresh_loop() {
     done
 }
 
-# The gateway can legitimately have ZERO running machines for a short window right after its OWN
-# redeploy: Fly scales it to zero when idle, and a rolling update briefly has neither the old nor the new
-# machine fully "started". resolve_all() tries the lookup exactly once, so landing in that window fails
-# install_dns()'s gateway-host check and dns_fail() (DNS_REQUIRED=1) exits 1. Fly's container restart
-# loop burns through its whole retry budget faster than a gateway redeploy finishes, and the machine then
-# stays down until someone starts it by hand.
-#
-# Retry the resolution HERE, bounded, instead of relying on the whole-container restart loop to outlast
-# it. Same shape as scripts/jelastic/lib.sh and api/proxy.py use for the same "this is probably
-# transient" case.
-BOOT_DNS_RETRY_MAX="${AGENT_DNS_BOOT_RETRY_MAX:-6}"
-BOOT_DNS_RETRY_DELAY_S="${AGENT_DNS_BOOT_RETRY_DELAY_S:-15}"
-
-# True once the gateway's own hostname has a cached address. Absent AGENT_MODEL_PROXY_URL trivially
-# "resolves" — nothing to wait on, matching install_dns()'s own `continue` for an unset URL.
-gateway_host_resolves() {
-    h="$(url_host "${AGENT_MODEL_PROXY_URL:-}")"
-    [ -z "$h" ] && return 0
-    [ -n "$(addrs_of "$DNS_CACHE" "$h")" ]
-}
-
 # Everything above defines; everything below acts. The split is here so a test can source this file and
 # exercise the name-table logic directly — the marker rewrite and the carry-forward are the parts most
-# likely to be subtly wrong and least likely to announce it, since a bad /etc/hosts presents as "the
-# gateway went away" half an hour later rather than as an error at boot.
+# likely to be subtly wrong and least likely to announce it, since a bad /etc/hosts presents as a host that
+# went away half an hour later rather than as an error at boot.
 [ "${AGENT_ENTRYPOINT_LIB:-0}" = "1" ] && return 0
 
 if [ "$EGRESS" = "allowlist" ] || [ "$DNS" = "hosts" ]; then
     resolve_all || echo '{"event":"dns.resolve_failed","note":"no name table — allowlists will be empty"}' >&2
-    if [ "$DNS" = "hosts" ]; then
-        attempt=1
-        while ! gateway_host_resolves && [ "$attempt" -lt "$BOOT_DNS_RETRY_MAX" ]; do
-            echo "{\"event\":\"dns.boot_retry\",\"attempt\":$attempt,\"max\":$BOOT_DNS_RETRY_MAX,\"delay_s\":$BOOT_DNS_RETRY_DELAY_S}" >&2
-            sleep "$BOOT_DNS_RETRY_DELAY_S"
-            resolve_all || true
-            attempt=$((attempt + 1))
-        done
-    fi
 fi
 # /etc/hosts BEFORE the ruleset, always. The reverse order opens a window where :53 is already refused and
 # nothing has been written to resolve names out of instead.
@@ -422,9 +358,9 @@ echo "{\"event\":\"boot.identity\",\"uid_now\":\"$(id -u)\",\"will_drop_to\":\"$
 # leave Fly's stop signal going to the wrong process.
 if [ "$(id -u)" = "0" ] && [ "$RUN_UID" != "0" ]; then
     # setpriv preserves the environment, so without this the server runs as 10001 while HOME still points
-    # at /root — a directory that uid cannot write. Nothing on the startup path needs it (the agent gets a
-    # per-task HERMES_HOME), which is why a wrong HOME would go unnoticed until some library cached
-    # something under ~ and failed somewhere unrelated.
+    # at /root — a directory that uid cannot write. Nothing on the startup path needs it, which is why a
+    # wrong HOME would go unnoticed until some library cached something under ~ and failed somewhere
+    # unrelated.
     export HOME="${AGENT_RUN_HOME:-/home/agent}"
     exec setpriv --reuid="$RUN_UID" --regid="$RUN_UID" --clear-groups "$@"
 fi

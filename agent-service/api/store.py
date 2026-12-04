@@ -1,25 +1,22 @@
-"""Durable task store (SQLite) for the agent service — closes the "state is in-memory, lost on restart"
-maturity gap. The live in-memory dict still holds runtime handles (the agent subprocess, cancel flag) for
-RUNNING tasks; this is the durable record of every task's outcome, so a restart/crash doesn't lose results,
-and per-user spend can be summed across history for budgets (see app.py budget/rate-limit checks).
+"""The sandbox service's store (SQLite, optionally a shared Postgres for the task rows).
 
-One machine by default: SQLite, WAL + a process-wide lock, safe for the thread-per-task model. With
-`tasks_url` set (AGENT_TASKS_DATABASE_URL, agent-service's own Postgres) the task rows, their event logs and
-cancel requests live there instead, so every machine of the app can serve any task. The owning
-machine renews a lease on each running task; a machine that finds a lapsed lease ends the task. Session
-workdirs and the verify corpus stay in the local SQLite file: a workdir path names this machine's disk.
+Two things live here:
+
+- `session_workdirs`: which host directory holds each (principal, conversation)'s workspace under the bwrap backend,
+  and when it was last used. Always the local SQLite file, since a workdir path names this machine's disk.
+- `tasks`, `task_events` and `verify_corpus`: rows an earlier version of this service wrote. Nothing writes them any
+  more. They stay until their retention runs out (`prune`, `prune_corpus`), and account deletion and account merge
+  (`delete_for_user`, `migrate_caller`) still reach them, so a person's old rows go with their account. With
+  `tasks_url` set (AGENT_TASKS_DATABASE_URL) the task rows live in that Postgres.
 """
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import LiteralString, cast
-
-_TERMINAL = ("COMPLETED", "FAILED", "CANCELED")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -108,13 +105,6 @@ _ADD_COLUMNS = (("artifacts", "TEXT"), ("caller_wall_clock", "INTEGER"), ("sessi
                 ("unrun_detail", "TEXT"), ("owner", "TEXT"), ("lease_until", "REAL"),
                 ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"), ("model", "TEXT"))
 
-# Columns update() is allowed to set — guards against the SET clause interpolating an arbitrary/injected
-# column name (values are already parameterized; this allowlists the keys too).
-_UPDATABLE = {"state", "result", "result_truncated", "error", "summary", "verified",
-              "model_calls", "tokens", "updated_at", "artifacts", "session_expired", "unrun_detail",
-              "model"}
-
-
 class _Tasks:
     """Where task rows, their events and cancel requests live: this machine's SQLite connection, or a shared
     Postgres. The queries are written once, for SQLite, with `"user"` quoted (a reserved word in Postgres)
@@ -178,7 +168,7 @@ class _PgTasks(_Tasks):
 
     @staticmethod
     def _pg(sql: str) -> LiteralString:
-        # Every query reaching here is a literal in this file (column names from _UPDATABLE included).
+        # Every query reaching here is a literal in this file.
         return cast(LiteralString, sql.replace("?", "%s"))
 
     def run(self, sql, params=(), fetch=None):
@@ -196,15 +186,6 @@ class _PgTasks(_Tasks):
 
     def close(self) -> None:
         self._pool.close()
-
-
-_DUPLICATE = (sqlite3.IntegrityError,)
-try:  # the error a duplicate task id raises on Postgres, so callers can catch either
-    import psycopg.errors as _pg_errors
-
-    _DUPLICATE = (sqlite3.IntegrityError, _pg_errors.UniqueViolation)
-except ImportError:  # pragma: no cover — psycopg is in requirements.txt; a bare dev env may lack it
-    pass
 
 
 class Store:
@@ -259,47 +240,13 @@ class Store:
         """True when other machines read and write the same task rows."""
         return self._tasks.shared
 
-    def create(self, task_id: str, user: str, state: str, caller_wall_clock: int | None = None,
-               owner: str | None = None, lease_until: float | None = None) -> None:
-        now = time.time()
-        # plain INSERT (not INSERT OR REPLACE): a task-id collision must error loudly, never clobber.
-        self._tasks.run(
-            'INSERT INTO tasks (id,"user",state,created_at,updated_at,caller_wall_clock,owner,lease_until) '
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (task_id, user, state, now, now, caller_wall_clock, owner, lease_until),
-        )
-
-    def caller_deadline_count(self) -> int:
-        """How many stored tasks arrived with a caller-stated deadline. Ever — that is the whole point.
-
-        It is read from the store, not an in-process counter: the app runs `min_machines_running = 0`, so
-        it scales to zero when idle and an in-process counter resets. A metric that answers a question about all time has to be as durable as the
-        thing it is compared against."""
-        row = self._tasks.run("SELECT COUNT(*) AS n FROM tasks WHERE caller_wall_clock IS NOT NULL", fetch="one")
-        return int(row["n"])
-
-    def update(self, task_id: str, **fields) -> None:
-        if not fields:
-            return
-        fields = {k: (int(v) if isinstance(v, bool) else v) for k, v in fields.items()}
-        fields["updated_at"] = time.time()
-        bad = set(fields) - _UPDATABLE
-        if bad:                                  # column-name allowlist — never interpolate an unknown key
-            raise ValueError(f"store.update: disallowed columns {sorted(bad)}")
-        cols = ", ".join(f"{k}=?" for k in fields)
-        self._tasks.run(f"UPDATE tasks SET {cols} WHERE id=?",  # noqa: S608 — cols come from
-                        (*fields.values(), task_id))           # _UPDATABLE, checked above; values are bound
-
     def prune(self, older_than_secs: float) -> int:
-        """Delete TERMINAL tasks whose last update is older than the cutoff — retention so the durable store
-        doesn't grow without bound (the live table is capped by MAX_TASKS; the DB wasn't). Returns # deleted.
-        Their events go with them."""
+        """Delete task rows whose last update is older than the cutoff, and their events. Returns # deleted. Every
+        row is old history now, so its state does not matter: one a crash left mid-run goes the same way."""
         cutoff = time.time() - older_than_secs
-        self._tasks.run(
-            "DELETE FROM task_events WHERE task_id IN "
-            "(SELECT id FROM tasks WHERE state IN (?,?,?) AND updated_at < ?)", (*_TERMINAL, cutoff)
-        )
-        return self._tasks.run("DELETE FROM tasks WHERE state IN (?,?,?) AND updated_at < ?", (*_TERMINAL, cutoff))
+        self._tasks.run("DELETE FROM task_events WHERE task_id IN (SELECT id FROM tasks WHERE updated_at < ?)",
+                        (cutoff,))
+        return self._tasks.run("DELETE FROM tasks WHERE updated_at < ?", (cutoff,))
 
     def get_session_workdir(self, user: str, session_id: str) -> str | None:
         with self._lock:
@@ -309,9 +256,7 @@ class Store:
         return row["workdir"] if row else None
 
     def get_session_workdir_info(self, user: str, session_id: str) -> tuple[str, float] | None:
-        """(workdir, last_used_at) for its artifact fetch — needs last_used_at to state a real
-        expiry, which get_session_workdir's callers (_run) have never needed. Separate method rather than
-        widening get_session_workdir's return so that its one existing call site keeps its exact contract."""
+        """(workdir, last_used_at) for an artifact fetch, which needs last_used_at to state a real expiry."""
         with self._lock:
             row = self._db.execute(
                 "SELECT workdir, last_used_at FROM session_workdirs WHERE user=? AND session_id=?",
@@ -321,7 +266,7 @@ class Store:
 
     def touch_session_workdir(self, user: str, session_id: str, workdir: str) -> None:
         """Creates the row on first call; on a repeat call, sets workdir to whatever is passed AND bumps
-        last_used_at. The caller (api/app.py's _run) always passes the workdir it actually used this turn
+        last_used_at. The caller (api/app.py's _sandbox_workdir) always passes the workdir it actually uses
         — the SAME value on an ordinary reuse (so this is a no-op on workdir), or a NEW one when the prior
         directory was gone and a fresh one had to be made (the expired-session case). Both must land: an
         `ON CONFLICT` that updated only last_used_at would leave an expired session's row pointing at a
@@ -356,164 +301,11 @@ class Store:
             rows = self._db.execute("SELECT workdir FROM session_workdirs").fetchall()
         return {r["workdir"] for r in rows}
 
-    def get(self, task_id: str) -> dict | None:
-        return self._tasks.run("SELECT * FROM tasks WHERE id=?", (task_id,), fetch="one")
-
-    def recover_orphans(self, owner: str | None = None) -> int:
-        """On startup, any task still non-terminal was interrupted by the crash/restart — its agent process
-        is gone. Mark it FAILED honestly rather than leaving a zombie WORKING row forever.
-
-        AWAITING_CONFIRMATION gets a message naming what specifically happened, not the generic
-        one — a human who answered (or was about to) deserves to know their answer never had anywhere to
-        go, not just that the task failed for some unspecified reason. This is the correct degrade, not a
-        bug: the worker thread and its `hermes acp` subprocess really are gone.
-
-        on a shared store only this machine's own tasks (`owner`) and ownerless rows are this
-        restart's to end; another machine's running tasks are left to their owner, or to `fail_lapsed`."""
-        now = time.time()
-        # Two fixed WHERE tails, never caller text, so the concatenation below is not an injection path.
-        scope, scope_args = ("", ()) if not self.shared else (" AND (owner=? OR owner IS NULL)", (owner,))
-        awaiting = ("UPDATE tasks SET state='FAILED', error='interrupted by server restart while awaiting your answer', "
-                    "summary='failed: server restart (awaiting confirmation)', updated_at=? "
-                    "WHERE state='AWAITING_CONFIRMATION'")
-        running = ("UPDATE tasks SET state='FAILED', error='interrupted by server restart', "
-                   "summary='failed: server restart', updated_at=? WHERE state NOT IN (?,?,?,?)")
-        n1 = self._tasks.run(awaiting + scope, (now, *scope_args))
-        n2 = self._tasks.run(running + scope, (now, *_TERMINAL, "AWAITING_CONFIRMATION", *scope_args))
-        return n1 + n2
-
-    # ---- what lets a second machine serve a task the first one runs --------------------------
-
-    def renew_leases(self, owner: str, task_ids: list[str], until: float) -> list[str]:
-        """The owner says these tasks are still alive, until `until`. Returns the ones it may no longer run:
-        rows already terminal, which another machine ended after this owner's lease lapsed (a stalled
-        tick, a database blip). The owner stops those rather than finish work nobody will read."""
-        if not task_ids:
-            return []
-        marks = ",".join("?" * len(task_ids))
-        self._tasks.run(
-            f"UPDATE tasks SET lease_until=? WHERE owner=? AND id IN ({marks}) "  # noqa: S608 — marks are "?"
-            "AND state NOT IN (?,?,?)",
-            (until, owner, *task_ids, *_TERMINAL),
-        )
-        rows = self._tasks.run(
-            f"SELECT id FROM tasks WHERE id IN ({marks}) AND state IN (?,?,?)",  # noqa: S608 — marks are "?"
-            (*task_ids, *_TERMINAL), fetch="all",
-        )
-        return [r["id"] for r in rows]
-
-    def fail_lapsed(self, now: float | None = None) -> list[dict]:
-        """End every running task whose owner stopped renewing its lease, naming the machine that went
-        quiet. Returns the ended rows (id, owner). Until a run can be reattached a task
-        whose machine died is gone, and saying so beats a stream that never ends."""
-        now = time.time() if now is None else now
-        rows = self._tasks.run(
-            "SELECT id, owner FROM tasks WHERE state NOT IN (?,?,?) AND lease_until IS NOT NULL AND lease_until < ?",
-            (*_TERMINAL, now), fetch="all",
-        )
-        for r in rows:
-            reason = f"the agent machine running this task ({r['owner']}) stopped responding"
-            self._tasks.run(
-                "UPDATE tasks SET state='FAILED', error=?, summary='failed: agent machine lost', updated_at=? "
-                "WHERE id=? AND state NOT IN (?,?,?) AND lease_until < ?",
-                (reason, now, r["id"], *_TERMINAL, now),
-            )
-        return rows
-
-    def request_cancel(self, task_id: str) -> int:
-        """A cancel asked on a machine that does not run the task; its owner picks it up (`cancels_for`)."""
-        return self._tasks.run(
-            "UPDATE tasks SET cancel_requested=1 WHERE id=? AND state NOT IN (?,?,?)", (task_id, *_TERMINAL)
-        )
-
-    def cancels_for(self, task_ids: list[str]) -> list[str]:
-        """Which of the owner's running tasks another machine asked to cancel."""
-        if not task_ids:
-            return []
-        marks = ",".join("?" * len(task_ids))
-        rows = self._tasks.run(
-            f"SELECT id FROM tasks WHERE cancel_requested=1 AND id IN ({marks})",  # noqa: S608 — marks are "?"
-            tuple(task_ids), fetch="all",
-        )
-        return [r["id"] for r in rows]
-
-    def append_events(self, rows: list[tuple[str, int, str, dict]]) -> None:
-        """(task_id, seq, type, data) rows, in any order; a seq already stored is kept, not overwritten."""
-        if not rows:
-            return
-        sql = "INSERT INTO task_events (task_id, seq, type, data) VALUES (?,?,?,?)"
-        if not self.shared:
-            sql = sql.replace("INSERT", "INSERT OR IGNORE", 1)
-        self._tasks.many(sql, [(t, seq, typ, json.dumps(data)) for t, seq, typ, data in rows])
-
-    def events_since(self, task_id: str, after_seq: int, limit: int = 500) -> list[tuple[int, str, dict]]:
-        rows = self._tasks.run(
-            "SELECT seq, type, data FROM task_events WHERE task_id=? AND seq>? ORDER BY seq LIMIT ?",
-            (task_id, after_seq, limit), fetch="all",
-        )
-        return [(int(r["seq"]), r["type"], json.loads(r["data"])) for r in rows]
-
-    def user_tokens_since(self, user: str, since_ts: float) -> int:
-        row = self._tasks.run(
-            'SELECT COALESCE(SUM(tokens),0) AS t FROM tasks WHERE "user"=? AND created_at>=?',
-            (user, since_ts), fetch="one",
-        )
-        return int(row["t"])
-
-    def user_tasks_since(self, user: str, since_ts: float) -> int:
-        row = self._tasks.run(
-            'SELECT COUNT(*) AS c FROM tasks WHERE "user"=? AND created_at>=?', (user, since_ts), fetch="one",
-        )
-        return int(row["c"])
-
-    # A CALLER is the authenticated token subject; a PRINCIPAL is `caller` or `caller/<subject>`, where the
-    # subject is self-asserted (X-Agent-Subject) so a visitor can be attributed without user accounts. The
-    # two queries above ration one principal. These two ration a caller across every subject it has ever
-    # named, which is the bound a self-asserted subject must not be able to get out from under: without it,
-    # rotating the header mints a fresh bucket on demand and the ceiling stops existing.
-    #
-    # Prefix-matched with substr rather than LIKE. A caller id containing `%` or `_` — neither is excluded,
-    # since the token subject is whatever the issuer put there — silently over-matches under LIKE, counting
-    # OTHER callers' rows into this one's ceiling. That direction is a spurious 429 for an innocent caller
-    # and it would be near-impossible to read off the logs.
-    def caller_tasks_since(self, caller: str, since_ts: float) -> int:
-        p = caller + "/"
-        row = self._tasks.run(
-            'SELECT COUNT(*) AS c FROM tasks WHERE ("user"=? OR substr("user",1,?)=?) AND created_at>=?',
-            (caller, len(p), p, since_ts), fetch="one",
-        )
-        return int(row["c"])
-
-    def caller_tokens_since(self, caller: str, since_ts: float) -> int:
-        p = caller + "/"
-        row = self._tasks.run(
-            "SELECT COALESCE(SUM(tokens),0) AS t FROM tasks "
-            'WHERE ("user"=? OR substr("user",1,?)=?) AND created_at>=?',
-            (caller, len(p), p, since_ts), fetch="one",
-        )
-        return int(row["t"])
-
-    def caller_history(self, caller: str) -> dict:
-        """A caller's whole-lifetime footprint, not a windowed count like
-        the two methods above — `first_seen` is `None` for a caller with no rows at all. Same
-        prefix-match idiom as `caller_tasks_since`, same reason."""
-        p = caller + "/"
-        row = self._tasks.run(
-            "SELECT MIN(created_at) AS first_seen, COUNT(*) AS c FROM tasks "
-            'WHERE ("user"=? OR substr("user",1,?)=?)',
-            (caller, len(p), p), fetch="one",
-        )
-        return {"first_seen": row["first_seen"], "task_count": int(row["c"])}
-
     def migrate_caller(self, caller: str, old_subject: str, new_subject: str) -> dict:
-        """Re-key one caller's task rows from an old X-Agent-Subject onto a new one: the
-        anonymous session a visitor accrued trust under and the account they then sign into
-        are different subjects, so without this, signing in silently resets `caller_history` to zero
-        instead of carrying the accrual forward — authentication should only ever raise a caller's
-        trust ceiling, never zero it. A straight re-key, not a merge: `caller_history` is a live
-        aggregate over this table (MIN(created_at)/COUNT(*)), so once the old rows carry the new
-        subject they fold in automatically alongside whatever the new subject already had, and a
-        returning signed-in user's own prior history is untouched. Idempotent — once migrated, no row
+        """Re-key one caller's task rows from an old X-Agent-Subject onto a new one: the anonymous session a
+        visitor used and the account they then sign into are different subjects, and the rows follow the account,
+        so deleting the account later reaches them. A straight re-key, not a merge: a returning signed-in user's
+        own prior rows are untouched. Idempotent — once migrated, no row
         matches `old_subject` any more, so a repeat call (a retried request, a double sign-in event)
         touches zero rows, mirroring migrateAnonymousConversations' contract on the chat side.
         Scoped to `caller` (the endpoint's own authenticated identity), never a value the request body
@@ -530,15 +322,14 @@ class Store:
 
     def delete_for_user(self, caller: str, subject: str) -> dict:
         """Delete every task row and session_workdirs row for ONE (caller, subject) principal — the
-        account-deletion counterpart to migrate_caller's re-key. Exact-principal match,
-        not the caller-wide prefix match caller_tasks_since/caller_history use for rationing: this
-        deletes one person's history, not every subject a caller has ever asserted.
+        account-deletion counterpart to migrate_caller's re-key. Exact-principal match, not a caller-wide
+        prefix match: this deletes one person's history, not every subject a caller has ever asserted.
 
         Returns the deleted session_workdirs paths too — this method does no filesystem I/O, the
         same contract prune_idle_sessions already uses; the caller rmtrees them.
 
         Does NOT touch verify_corpus: those rows are keyed by task_id, not by user, and are a
-        deliberately separate training dataset with its own age-based retention. A per-user delete does not reach it."""
+        separate dataset with its own age-based retention (`prune_corpus`). A per-user delete does not reach it."""
         principal = f"{caller}/{subject}" if subject else caller
         with self._lock:
             workdir_rows = self._db.execute(
@@ -571,23 +362,6 @@ class Store:
 
     def count(self) -> int:
         return int(self._tasks.run("SELECT COUNT(*) AS c FROM tasks", fetch="one")["c"])
-
-    def log_corpus(self, task_id: str, tier: str, kind: str, prompt: str,
-                   code: str, output: str, detail: str) -> None:
-        """One Tier 1/2 catch, for the corpus. Caller's job to keep `code`/`output` bounded —
-        this method does no truncation of its own, so a caller that starts passing raw multi-MB scratch
-        dumps would grow this table unbounded; see api/app.py's _corpus_snapshot_text for the cap."""
-        with self._lock:
-            self._db.execute(
-                "INSERT INTO verify_corpus (task_id,created_at,tier,kind,prompt,code,output,detail) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (task_id, time.time(), tier, kind, prompt, code, output, detail),
-            )
-            self._db.commit()
-
-    def corpus_count(self) -> int:
-        with self._lock:
-            return int(self._db.execute("SELECT COUNT(*) AS c FROM verify_corpus").fetchone()["c"])
 
     def prune_corpus(self, older_than_secs: float) -> int:
         """Delete verify_corpus rows older than the cutoff. Unlike `prune` (terminal tasks only —

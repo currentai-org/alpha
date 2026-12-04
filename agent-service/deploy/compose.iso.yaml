@@ -1,6 +1,6 @@
 # Overlay for the ISOLATED config (bwrap), used by deploy/smoke-iso.sh:
 #   docker compose -f compose.yaml -f deploy/compose.iso.yaml up -d --build
-# Sandbox ON + fail-closed. Runs NON-root (default agent uid): bwrap then uses the unprivileged
+# Sandbox ON + fail-closed. Runs NON-root (default uid): bwrap then uses the unprivileged
 # user-namespace path for its mounts. (Root-in-container is WORSE — it takes bwrap's privileged path,
 # which fails "make / slave: Permission denied" because a container's root mount can't be re-propagated
 # even with SYS_ADMIN.) Needs: host allows unprivileged userns (it does) + seccomp/apparmor not blocking
