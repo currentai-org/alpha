@@ -294,6 +294,9 @@ services:
     build:
       context: ../agent-service
       dockerfile: deploy/Dockerfile
+      labels:
+        # update.sh rebuilds the image when the checkout's agent-service tree differs from this.
+        org.currentai.agent-service-tree: ${AGENT_SERVICE_TREE:-}
     image: alpha-deploy-agent
     pull_policy: never # built here, never published
     entrypoint:
