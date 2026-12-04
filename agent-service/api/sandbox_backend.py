@@ -180,8 +180,10 @@ class BwrapBackend:
         return ExecResult(proc.stdout, proc.stderr, proc.returncode, int((time.monotonic() - t0) * 1000))
 
     def read(self, h: Handle, path: str, limit: int) -> bytes:
-        target = confine(str(h.ref), path)
-        if not target.is_file():
+        # confine() already refused anything outside the workspace; the prefix test is repeated here, where the
+        # file is opened, because code scanning reads a guard only beside the open it protects.
+        target = os.path.realpath(confine(str(h.ref), path))
+        if not target.startswith(os.path.realpath(str(h.ref)) + os.sep) or not os.path.isfile(target):
             raise SandboxError(f"{path!r} is not a file in the workspace")
         with open(target, "rb") as f:
             return f.read(limit)
