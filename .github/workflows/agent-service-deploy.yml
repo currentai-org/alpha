@@ -1,15 +1,16 @@
 name: agent-service deploy
 
-# Deploys the AWS agent pair (agent-service/deploy/aws/agent/) with that directory's deploy.sh, the same script a
-# person runs by hand, then verifies it (a build stamp, then a real task) and rolls back to the previous release when
-# that fails. A develop deploy then runs the sandbox contract suite on the develop E2B host.
+# Deploys the sandbox service to its AWS stack (agent-service/deploy/aws/agent/) with that directory's deploy.sh,
+# the same script a person runs by hand, then verifies it (a build stamp, then one run_code call through /mcp) and
+# rolls back to the previous release when that fails. A develop deploy then runs the sandbox contract suite on the
+# develop E2B host.
 #
 # The AWS roles (agent-service/deploy/aws/e2b/ci-role/trust.tf in the private infrastructure repo) trust this file
 # only at this path, and only from a job that names the role's GitHub environment:
 #
 #   target    environment     admits            deploys
-#   preview   agent-develop   branch main       main's tip to the develop pair
-#   production production     v* tags           the tag the run is on, to the production pair
+#   preview   agent-develop   branch main       main's tip to the develop stack
+#   production production     v* tags           the tag the run is on, to the production stack
 #
 # Each environment holds its own variables and secrets, so a develop run cannot read production's. A pull_request
 # run names no environment and can never assume a role.
@@ -25,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "preview deploys the develop pair from main; production deploys a v* tag (run it on the tag)"
+        description: "preview deploys the develop stack from main; production deploys a v* tag (run it on the tag)"
         type: choice
         options: [preview, production]
         default: preview
@@ -133,7 +134,7 @@ jobs:
     outputs:
       sha: ${{ steps.deploy.outputs.sha }}
     env:
-      # The develop pair takes main's tip; production takes the tag the run is on. deploy.sh refuses a tree that
+      # The develop stack takes main's tip; production takes the tag the run is on. deploy.sh refuses a tree that
       # differs from this ref.
       DEPLOY_REF: ${{ inputs.target == 'production' && github.ref_name || 'main' }}
     steps:
@@ -167,7 +168,7 @@ jobs:
             exit 1
           fi
           if [ -z "$role" ] || [ -z "$STATE_BUCKET" ] || [ "$doppler" != true ]; then
-            echo "::error::The $stack agent pair was not deployed: the environment needs vars AGENT_AWS_DEPLOY_ROLE_ARN_${stack^^} and AGENT_AWS_STATE_BUCKET and secret DOPPLER_TOKEN_AGENT_SERVICE_$([ "$stack" = production ] && echo PRD || echo STG) (agent-service/deploy/aws/agent/README.md)."
+            echo "::error::The $stack sandbox service was not deployed: the environment needs vars AGENT_AWS_DEPLOY_ROLE_ARN_${stack^^} and AGENT_AWS_STATE_BUCKET and secret DOPPLER_TOKEN_AGENT_SERVICE_$([ "$stack" = production ] && echo PRD || echo STG) (agent-service/deploy/aws/agent/README.md)."
             exit 1
           fi
           {
@@ -222,7 +223,7 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "== the $STACK agent serves build=${build:-(none)}"
 
-      - name: Release with deploy.sh (source, env, gateway, then agent)
+      - name: Release with deploy.sh (source, env, then the service)
         id: deploy
         working-directory: agent-service/deploy/aws/agent
         env:
@@ -235,7 +236,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # The smoke token is the stack's own, minted with its WEBUI_SECRET_KEY, read from the same Doppler config.
-      - name: Verify the deploy (build stamp, then a real task)
+      - name: Verify the deploy (build stamp, then run_code through /mcp)
         id: verify
         working-directory: agent-service
         env:
@@ -298,7 +299,7 @@ jobs:
           else
             what="the deploy failed before deploy.sh ran (credentials, Doppler or Terraform state). Nothing changed on the hosts."
           fi
-          jq -n --arg t "🔴 agent-service AWS $STACK pair (alpha) — $what"$'\n\n'"$RUN_URL" '{text: $t}' \
+          jq -n --arg t "🔴 agent-service AWS $STACK stack (alpha) — $what"$'\n\n'"$RUN_URL" '{text: $t}' \
             | curl -sS --fail -X POST "$SLACK_ALERT_WEBHOOK" -H "content-type: application/json" -d @-
 
   # The sandbox contract suite (agent-service/api/test_sandbox_backend_contract.py) on the develop E2B host, over SSM

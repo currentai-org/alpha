@@ -275,7 +275,7 @@ nothing is lost. The failed release is skipped until a newer one is tagged. If e
 not come up, the stack stays stopped and the restore commands are printed. A good update keeps the
 newest three backups (`ALPHA_UPDATE_KEEP_BACKUPS`) and two Alpha images, the new release's and the one
 before it, so going back a release needs no download; older `ghcr.io/currentai-org/alpha` images are
-removed, and no other image is touched. On a host that built the agent image, build cache unused for 72
+removed, and no other image is touched. On a host that built the sandbox image, build cache unused for 72
 hours goes too (`ALPHA_UPDATE_BUILD_CACHE_HOURS`, `0` keeps it). Before it changes anything it needs 3 GB
 free for the new image (`ALPHA_UPDATE_MIN_FREE_GB`): short of that it removes old Alpha images first, and
 if that is not enough it stops with the old release serving and says what to free. Each step is

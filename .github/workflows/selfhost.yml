@@ -547,18 +547,16 @@ jobs:
           exit 0
 
   socket-proxy:
-    # The Docker socket proxy agent mode's sandbox goes through (sockguard, agent profile in
+    # The Docker socket proxy the code sandbox goes through (sockguard, sandbox profile in
     # selfhost/compose.yaml, policy in selfhost/sockguard.yaml). .github/selfhost-socket-proxy-smoke.sh
-    # starts only that service and requires a plain create and an internal network's lifecycle to pass,
-    # and each of these creates to be refused with sockguard's own message: a `-v /:/host` bind, a bind of
+    # starts only that service and requires a plain create to pass, and each of these creates to be refused with sockguard's own message: a `-v /:/host` bind, a bind of
     # the Docker socket, a `--mount` bind of /, a local-driver volume bound to /, `--privileged`,
     # `--cap-add SYS_ADMIN`, `--device /dev/null`, `--pid host`, `--ipc host`, `--network host` and
     # `--security-opt seccomp=unconfined`. So a sockguard upgrade or a policy edit that lets a caller of
     # the proxy reach host root fails here.
     # Then agent-service's docker sandbox backend runs its contract and live hardening tests through the
     # same proxy: a command runs as uid 1000 with no capability on a read-only root, run-code reaches no
-    # network, an agent sandbox reaches only the gateway, and a privileged create, a host-root bind and a
-    # root exec sent the backend's way come back 403. A skipped test fails the job too.
+    # network, and a privileged create, a host-root bind and a root exec sent the backend's way come back 403. A skipped test fails the job too.
     # No secret, no model, two small images pulled. Blocking: a FAIL line fails the job.
     name: socket proxy refuses host-root creates
     runs-on: ubuntu-latest
@@ -1304,10 +1302,11 @@ jobs:
         run: .github/deploy-rag-smoke.sh
 
   # The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker (.github/deploy-agent-smoke.sh):
-  # aimock stands in for the model, and a long task (run_in_background) must run code in a sandbox made through
-  # sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a second task is
-  # interrupted and resumed, and a third runs in a browser. Prints each service's memory for features.json's agent
-  # row. amd64 only: the sandbox runs on the runner's own Docker.
+  # the sandbox image builds from agent-service/, aimock stands in for the model, one run_code call through the
+  # sandbox service's /mcp must print its answer, and a long task (run_in_background) must run code in a sandbox
+  # made through sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a
+  # second task is interrupted and resumed, and a third runs in a browser. Prints each service's memory for
+  # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   tier1-agent:
     name: a long task runs code in the chat sandbox and returns its output
     if: github.event_name != 'merge_group'
@@ -1368,7 +1367,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
 
-      - name: setup.sh writes the agent profile, and a long task runs code in the sandbox
+      - name: setup.sh writes the sandbox profile, and code runs in the sandbox through /mcp and a long task
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-agent-smoke.sh
 

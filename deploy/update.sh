@@ -113,6 +113,15 @@ git rev-parse --git-dir > /dev/null 2>&1 || fail "$here is not in a git checkout
 exec 9> .update.lock
 flock -n 9 || fail "another update.sh is running"
 
+# The compose profile `agent` became `sandbox`. The update that brings that change is run by the
+# previous release's update.sh, which leaves .env naming a profile no service has any more, so the
+# sandbox stays down until a run of this script renames it, which happens on the next timer run.
+if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && docker compose config --profiles 2> /dev/null | grep -qx sandbox; then
+	sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/\bagent\b/sandbox/g' .env
+	log "COMPOSE_PROFILES: the agent profile is now called sandbox; starting it"
+	docker compose up -d --remove-orphans || true
+fi
+
 envval() { sed -n "s/^[[:space:]]*$1=//p" .env | tail -n 1 | sed -E "s/^[\"']//; s/[\"']$//"; }
 channel=${ALPHA_UPDATE_CHANNEL:-$(envval ALPHA_UPDATE_CHANNEL)}
 channel=${channel:-stable}

@@ -1,12 +1,11 @@
-# Policy for the `sockguard` service in compose.yaml (agent profile): the Docker socket proxy agent mode's
-# sandbox backend (agent-service/api/sandbox_docker.py) creates its per-conversation containers through.
+# Policy for the `sockguard` service in compose.yaml (sandbox profile): the Docker socket proxy the code
+# sandbox's backend (agent-service/api/sandbox_docker.py) creates its per-conversation containers through.
 # sockguard (MIT, github.com/CodesWhat/sockguard) reads each create body, which a proxy that filters by method
 # and path alone does not: with create, start, exec and remove allowed by path, `docker run -v /:/host` and
 # `docker run --privileged` both pass, and either one is root on the host.
 #
 # Everything not listed below is refused. The rules are the calls the backend makes and nothing else (each
-# is named against the backend method that makes it), plus two reads the proxy's own check needs (/_ping and
-# a network inspect). Image pulls, builds, archive copies, attach, logs and every swarm, volume, plugin and
+# is named against the backend method that makes it), plus the read the proxy's own check needs (/_ping). Image pulls, builds, archive copies, attach, logs and every swarm, volume, plugin and
 # system endpoint are refused. Every create must set no-new-privileges and may not bind a host path, run
 # privileged, share a host namespace, add a capability or pass a device; an exec may not run as root.
 #
@@ -34,8 +33,8 @@ health:
   enabled: true
   path: /health
 
-# Exec takes arbitrary argv from the run-code tools, so it cannot be pinned to a command list, and agent mode's
-# stdio runs over a started exec's stream. Both are reads or writes sockguard cannot constrain by body, and need
+# Exec takes arbitrary argv from the run-code tools, so it cannot be pinned to a command list, and its output
+# comes back over a started exec's stream. Both are reads or writes sockguard cannot constrain by body, and need
 # these acknowledgements. A privileged exec and an exec as root stay refused (request_body.exec below).
 insecure_allow_body_blind_writes: true
 insecure_allow_read_exfiltration: true
@@ -97,26 +96,19 @@ rules:
   - match: { method: DELETE, path: "/containers/*" } # destroy, kill, sweep, reap (forced remove)
     action: allow
 
-  # Exec: run-code calls, file reads and writes, and agent mode's stdio, inside a conversation's container.
-  - match: { method: POST, path: "/containers/*/exec" } # exec, open_stdio, spawn
+  # Exec: run-code calls, file reads and writes, inside a conversation's container.
+  - match: { method: POST, path: "/containers/*/exec" } # exec
     action: allow
   - match: { method: POST, path: "/exec/*/start" }
     action: allow
   - match: { method: GET, path: "/exec/*/json" } # the exit code
     action: allow
 
-  # One internal network per agent conversation, with the model gateway connected to it.
-  - match: { method: POST, path: "/networks/create" } # _network_for
-    action: allow
-  - match: { method: POST, path: "/networks/*/connect" } # _network_for (the gateway)
-    action: allow
-  - match: { method: POST, path: "/networks/*/disconnect" } # _remove_network
-    action: allow
+  # A run-code sandbox has no network (NetworkMode none), so no network is created or connected. Only the
+  # removal of a network an earlier version made for a conversation stays.
   - match: { method: DELETE, path: "/networks/*" } # _remove_network
     action: allow
   - match: { method: GET, path: "/networks" } # reap (filtered to the backend's label)
-    action: allow
-  - match: { method: GET, path: "/networks/*" } # the smoke check's docker CLI inspects before connecting
     action: allow
 
   - match: { method: "*", path: "/**" }

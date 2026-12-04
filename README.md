@@ -11,7 +11,7 @@ Each answer records its provenance: the organisation that made the model, the ho
 hop the request took. The maker and the host are often different organisations, so Alpha records both.
 
 The app is SvelteKit, forked from Hugging Face's [chat-ui](https://github.com/huggingface/chat-ui). A
-separate Python service runs longer agent tasks in sandboxes.
+separate Python service runs the code chat writes, in a sandbox of each conversation's own.
 
 These terms appear throughout the code and this page:
 
@@ -145,9 +145,9 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | **Sign-in mail** | off | | | | | People sign in with email and password, and the address is never checked. | | |
 | | your cloud | Your SMTP server, or any provider's SMTP relay | nothing here | an SMTP server or relay | your mail provider's bill | sign-in addresses and codes go to that mail server | the mail server you pick | `SMTP_URL`, `SMTP_FROM` |
 | | this machine | none | | | | Mail from this machine itself is not set up; the first account owns the install and sign-up closes. | | |
-| **Agent mode (sandbox)** | off | | | | | Agent mode is withheld. | | |
-| | this machine | The agent service with sandboxes on this machine's Docker | 1 GB, 1 CPUs (`tier1-agent`) | nothing | none | files the agent writes stay in a sandbox on this machine | open source | `setup.sh`, if chosen |
-| | your cloud | The agent service with self-hosted E2B in your cloud | nothing here | self-hosted E2B | your cloud's bill | tasks and their files go to your sandbox hosts | open source (E2B, Apache-2.0) | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` (agent-service/) |
+| **Code sandbox** | off | | | | | Chat can't run code or read or write files. | | |
+| | this machine | The sandbox service, with a container per conversation on this machine's Docker | 1 GB, 1 CPUs (`tier1-agent`) | nothing | none | code and the files it writes stay in a sandbox on this machine | open source | `setup.sh`, if chosen |
+| | your cloud | The sandbox service with self-hosted E2B in your cloud | nothing here | self-hosted E2B | your cloud's bill | code and its files go to your sandbox hosts | open source (E2B, Apache-2.0) | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` (agent-service/) |
 | | a provider | none | | | | A hosted sandbox has not been checked. | | |
 | **Read-aloud** | off | | | | | Answers have no read-aloud button. | | |
 | | this machine | Kokoro-82M on CPU (Kokoro-FastAPI), the speech profile | 1.2 GB, 1 CPUs (`tier1-read-aloud`) | nothing | none | answer text stays on this machine | open weight (Kokoro, Apache-2.0) | `COMPOSE_PROFILES` with speech, `READ_ALOUD_BASE_URL`=http://speech:8880/v1, `READ_ALOUD_MODEL`=kokoro |
@@ -218,13 +218,17 @@ TLS.
 Each release is a semver tag with a GitHub release and notes in `CHANGELOG.md`. Until 0.3.0, releases
 are previews, tagged `v0.3.0-preview.N`. Run a tag, not `main`.
 
-Each tag publishes the app image `ghcr.io/currentai-org/alpha` and the agent service image
+Each tag publishes the app image `ghcr.io/currentai-org/alpha` and the sandbox service image
 `ghcr.io/currentai-org/alpha-workspace`. Both are built for amd64 and arm64, signed with `cosign`, and
 carry a build provenance attestation. `deploy/compose.yaml` pins the app image to the newest release.
 
 To move a `deploy/` stack to the newest release, run `./update.sh` in `deploy/`. It verifies the new
 image's signature, backs up, and starts the new release. It takes previews only when `.env` sets
 `ALPHA_UPDATE_CHANNEL=preview`. `deploy/README.md` ("Upgrade") has the manual steps and an hourly timer.
+
+The `agent` compose profile is gone, with agent mode and its model gateway. A stack that ran with it runs
+with `sandbox` instead: change `agent` to `sandbox` in `COMPOSE_PROFILES` in `.env` (or the `--profile` you
+start with). `selfhost/README.md` ("Code sandbox (demo)") has the rest.
 
 ## Run the app by hand
 
@@ -294,8 +298,8 @@ column says what happens without it.
 | PostHog                              | Feature flags and product analytics                     | `PUBLIC_POSTHOG_KEY`, `PUBLIC_POSTHOG_HOST`                                              | Each flag takes the fallback written at its call site                 |
 | Vercel                               | Hosting for the hosted install, and the deployment environment | `ADAPTER` (build), `DEPLOY_ENV` (falls back to `VERCEL_ENV`)                      | `ADAPTER` defaults to `vercel`; see [Build for a Node host](#build-for-a-node-host) |
 | Firecrawl                            | General web search                                      | `FIRECRAWL_API_KEY`                                                                      | Search still runs on Wikipedia, Wikinews, arXiv and OpenAlex          |
-| The agent service (`agent-service/`) | Agent mode                                              | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN`                                               | Agent mode is withheld                                                |
-| A self-hosted E2B install            | The sandbox each agent conversation runs in             | `E2B_API_URL`, `E2B_API_KEY`, `AGENT_GATEWAY_PUBLIC_URL`, `PROXY_ADMIN_KEY` (read by `agent-service/`) | The agent service refuses to boot unless `AGENT_SANDBOX_BACKEND` is `bwrap` or `docker` |
+| The sandbox service (`agent-service/`) | Running code and files in chat                        | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN`                                               | Chat can't run code or read or write files                            |
+| A self-hosted E2B install            | The sandbox each conversation's code runs in            | `E2B_API_URL`, `E2B_API_KEY` (read by `agent-service/`)                                  | The sandbox service refuses to boot unless `AGENT_SANDBOX_BACKEND` is `bwrap` or `docker` |
 | Coop                                 | Content and child-safety moderation                     | `COOP_URL`, `COOP_API_KEY`                                                               | Off a deployment, moderation allows everything. On a deployment, child safety fails closed and every turn is declined, unless the Shieldstral guard is the screen |
 | The Shieldstral input guard          | Screens each message against `rules.json` before the model sees it | `GUARD_SHADOW_URL` (and the `guard-primary` flag)                             | With the flag off (the default), Coop is the screen                   |
 | Resend                               | Sign-in code emails                                     | `RESEND_API_KEY`                                                                         | `SMTP_URL` sends the codes through your own mail server instead. With neither, `vite dev` logs the codes; a self-host edition offers email-and-password sign-in; anywhere else email sign-in does not work (`web/src/lib/chat/server/mailer.ts`) |
@@ -369,7 +373,7 @@ DATABASE_URL=postgres://... web/scripts/mock-model-e2e.sh
 The `@provider-contract` scenarios need real models and a deployed preview, so they do not run from a fresh
 clone.
 
-The agent service has its own unit suite. `make venv` needs Python 3.11+, `uv`, and network access for the
+The sandbox service has its own unit suite. `make venv` needs Python 3.11+, `uv`, and network access for the
 dependencies. The tests call no model. Install bubblewrap (`bwrap`) for a full pass; without it, the tests
 that need it skip or fail.
 
@@ -454,35 +458,21 @@ Auto reads the draft as you type and picks a model before you send.
   system prompt.
 - `web/src/lib/chat/server/citationGuard.ts` strips citation markers that no retrieved source backs.
 
-### Trace an agent-mode task
+### Trace a code sandbox call
 
-Agent mode hands a turn to the agent service. The service runs an agent against the model, and each tool
-call the agent makes runs in a sandbox. `AGENT_ENGINE` picks the agent:
-[Hermes](https://github.com/NousResearch/hermes-agent) by default, or
-[Kilo](https://github.com/Kilo-Org/kilocode) with `AGENT_ENGINE=kilo`, which needs `AGENT_ACP=1`. The
-`deploy/` stack's `agent` profile sets `kilo`. The service carries its patches to Hermes in
-`agent-service/deploy/hermes/`.
+When a chat turn runs code, writes a file or lists a conversation's files, chat calls the sandbox service's
+`/mcp` endpoint, and the code runs in a sandbox of that conversation's own.
 
-- `web/src/lib/chat/server/agentMode.ts` decides whether agent mode is on. It needs the `agent-mode` flag,
-  `AGENT_SERVICE_URL`, and either a self-host edition (`ALPHA_EDITION=selfhost`) or a `DEPLOY_ENV` of
-  `preview` or `production`. A second flag, `agent-mode-access`, decides per account who sees the toggle, so
-  `agent-mode` alone can still show nothing. Without PostHog, a self-host reads both flags' self-host
-  defaults from `flagKeys.ts`: `agent-mode` is on once `AGENT_SERVICE_URL` and `AGENT_SERVICE_TOKEN` are set,
-  and `agent-mode-access` is on.
-- Agent mode is offered only to signed-in accounts. Setting `DEPLOY_ENV` has the other effects listed under
-  [Choose which models the picker offers](#choose-which-models-the-picker-offers).
-- `web/src/lib/chat/server/endpoints/agent/endpointAgent.ts` starts a run on the agent service and streams
-  its events back into the chat.
-- `agent-service/api/app.py` is the service's API. `agent-service/api/proxy.py` is a separate gateway that
-  holds the real model key, so the agent process never sees it, and caps steps and spend per task.
+- `agent-service/api/sandbox_mcp.py` serves the tools (`run_code`, `run_command`, `read_file`, `write_file`,
+  `list_files`), and `agent-service/api/app.py` the rest of the service's API.
 - `AGENT_SANDBOX_BACKEND` picks the sandbox and defaults to `e2b`.
   `agent-service/api/sandbox_e2b.py` gives each conversation its own microVM on a self-hosted
-  [E2B](https://github.com/e2b-dev/infra) install. `docker` runs each task in a container on the same
-  Docker host, which the `deploy/` stack uses. `bwrap` runs each task under bubblewrap on the same machine.
+  [E2B](https://github.com/e2b-dev/infra) install. `docker` runs each conversation's code in a container on the
+  same Docker host, which the `deploy/` and `selfhost/` stacks' `sandbox` profile uses. `bwrap` runs it under
+  bubblewrap on the same machine.
 - `agent-service/deploy/e2b-template/` builds the sandbox image.
 
-`agent-service/README.md` covers the service's design, its own variables (`MODEL_UPSTREAM_BASE`,
-`MODEL_UPSTREAM_TOKEN`) and its unit suite (`make test`).
+`agent-service/README.md` covers the service's design, its routes and its unit suite (`make test`).
 
 ### Change the look
 
