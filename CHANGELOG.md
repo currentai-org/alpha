@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0-preview.25](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.24...v0.3.0-preview.25) (2026-12-04)
+
+No database migration. The `agent` compose profile is now `sandbox`. On a host whose `.env` names `agent`, the code sandbox comes back on `./update.sh`'s next run after the upgrade, within the hour on the timer; run `./update.sh` once by hand to do it at once. From this release on, an update that changes the code sandbox rebuilds its image on the host, which takes a few minutes and some build cache. Until now the sandbox was built once at install, so earlier sandbox changes never reached an auto-updated host. This update is one of those rebuilds. `deploy/update.sh` upgrades to this release from preview.12 or later.
+
+### Features
+
+* **chat:** each account has a daily token budget for long tasks ([#327](https://github.com/currentai-org/alpha/pull/327))
+* **selfhost:** move an install's database, files or model to another place, keeping its data ([#284](https://github.com/currentai-org/alpha/pull/284))
+
+### Bug Fixes
+
+* **sandbox:** agent-service is cut down to the code sandbox: it serves the sandbox's MCP tools, artifact downloads, deletes and health, and every sandbox command runs with only its fixed environment ([#324](https://github.com/currentai-org/alpha/pull/324))
+* **chat:** agent mode is gone; every turn, long tasks included, runs on the conversation's model ([#187](https://github.com/currentai-org/alpha/pull/187))
+* **worker:** a long task's turn runs code in the chat sandbox on a self-host ([#325](https://github.com/currentai-org/alpha/pull/325)), and the worker survives starting before web has migrated ([#313](https://github.com/currentai-org/alpha/pull/313))
+* **chat:** a tool result cut at the size cap says so to the model, which tells the person ([#326](https://github.com/currentai-org/alpha/pull/326), [#328](https://github.com/currentai-org/alpha/pull/328))
+* **chat:** the model warm probe bills the org on the Hugging Face router ([#321](https://github.com/currentai-org/alpha/pull/321))
+* **chat:** a renamed install's model, raters, policy sources, export, decline line and busy notice carry its own name ([#281](https://github.com/currentai-org/alpha/pull/281), [#283](https://github.com/currentai-org/alpha/pull/283), [#288](https://github.com/currentai-org/alpha/pull/288))
+* **selfhost:** the socket proxy no longer times out a slow container start ([#319](https://github.com/currentai-org/alpha/pull/319)); uploads go up to the app's request cap ([#280](https://github.com/currentai-org/alpha/pull/280))
+* **account:** the deletion receipt covers the deleted account's page ([#299](https://github.com/currentai-org/alpha/pull/299))
+* **storage-backup:** production deploys only a commit on main ([#277](https://github.com/currentai-org/alpha/pull/277))
+* **currentbot:** one host per environment, secrets kept out of OpenTofu state, daily reboots for kernel fixes, and a rehearsed rollback ([#304](https://github.com/currentai-org/alpha/pull/304), [#303](https://github.com/currentai-org/alpha/pull/303), [#302](https://github.com/currentai-org/alpha/pull/302), [#309](https://github.com/currentai-org/alpha/pull/309))
+
 ## [0.3.0-preview.24](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.23...v0.3.0-preview.24) (2026-12-02)
 
 No database migration and no setting to change. `deploy/update.sh` upgrades to this release from preview.12 or later, with or without the agent profile. From this release on, the updater keeps only the running image and the one before it.
