@@ -31,6 +31,7 @@ import { peekServedModel, sameModelId, withServedModel, withoutLitellmProvider }
 import { isSameMistralModel, routerUpstreamFor } from "$lib/chat/server/mistralVersions";
 import { MOCK_HEADER, replayOrRecord, type ReplayMode } from "./modelReplay";
 import { getRequestContext } from "$lib/chat/server/requestContext";
+import { budgetedRetry, meterRoundTokens } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { isDirectLane } from "./directLane";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { dropsReasoning, reasoningOffRequest } from "./thinkFilter";
@@ -1080,6 +1081,9 @@ export async function endpointOai(
 						return at;
 					};
 					const loopStartedAt = Date.now();
+					// A long task's turn: each round's tokens count against the account's daily long-task
+					// budget, and once it is spent the next round closes the loop (db/longTaskTokenAllowance.ts).
+					const longTaskBudget = getRequestContext()?.longTaskBudget;
 					return runTurnLoop({
 						// A backup lane continues the loop the lane before it could not finish.
 						messages: toolTranscript?.messages ?? messagesOpenAI,
@@ -1093,18 +1097,21 @@ export async function endpointOai(
 							}
 							const sentAt = Date.now();
 							return send(msgs, signal ?? abortSignal, toolChoice).then((stream) =>
-								observeRound(stream, {
-									sentAt,
-									onDone: (sample, calledTools) => {
-										pace.observe(sample);
-										if (!calledTools) recordAnswerRound(requestedModel, sample.completionTokens);
-									},
-								})
+								meterRoundTokens(
+									observeRound(stream, {
+										sentAt,
+										onDone: (sample, calledTools) => {
+											pace.observe(sample);
+											if (!calledTools) recordAnswerRound(requestedModel, sample.completionTokens);
+										},
+									}),
+									longTaskBudget
+								)
 							);
 						},
 						kit,
 						...(kit.maxRounds ? { maxRounds: kit.maxRounds } : {}),
-						retry: {
+						retry: budgetedRetry({
 							deadlineAt: turnDeadlineAt,
 							// A search loop answers by the earlier of a fixed bound and the moment the answer round
 							// would stop fitting before the turn's ceiling. The loop reads this before each round, so
@@ -1122,7 +1129,7 @@ export async function endpointOai(
 								? TOOL_ROUND_HEDGE_AFTER_MS
 								: null,
 							log: { model: requestedModel, lane },
-						},
+						}, longTaskBudget),
 					});
 				}
 				logger.warn(

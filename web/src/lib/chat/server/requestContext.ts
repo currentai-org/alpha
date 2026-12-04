@@ -41,6 +41,9 @@ export interface RequestContext {
 	 *  turn checks and writes MACs as a deployment does after its MAC key is rotated. Undefined on any
 	 *  request without the fault-inject token. */
 	macKeyRotated?: boolean;
+	/** A long task's turn: its account's daily token budget, fed by each model round and read before the
+	 *  next (db/longTaskTokenAllowance.ts). Undefined on every other turn. */
+	longTaskBudget?: import("$lib/chat/server/db/longTaskTokenAllowance").LongTaskTurnBudget;
 }
 
 const asyncLocalStorage = new AsyncLocalStorage<RequestContext>();

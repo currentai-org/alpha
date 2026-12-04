@@ -226,7 +226,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			source = () =>
 				withRetry(
 					() =>
-						sendRound((signal) => attempt(closingRound(chat, choice), choice, signal), {
+						sendRound((signal) => attempt(closingRound(chat, choice, retry.closingNote), choice, signal), {
 							hedgeAfterMs: retry.hedgeAfterMs ?? null,
 							turnSignal: signal,
 							throttle: retry.throttle ?? roundHedgeThrottle,

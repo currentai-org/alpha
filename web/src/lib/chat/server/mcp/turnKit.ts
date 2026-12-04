@@ -37,6 +37,7 @@ import {
 } from "./sandboxServer";
 import { backgroundTaskKit, longTasksAvailable, RUN_IN_BACKGROUND_CLAUSE, RUN_IN_BACKGROUND_TOOL } from "./backgroundTaskKit";
 import { enqueueLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
+import { longTaskBudgetRoom } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { withSandboxAllowance } from "./sandboxAllowance";
 import { isTeamAccount, isTestAccountEmail } from "$lib/chat/server/teamAccount";
 
@@ -119,7 +120,11 @@ export async function mcpServersKitForTurn(
 	opts: {
 		withSandbox?: boolean;
 		sandboxFor?: typeof sandboxServerFor;
-		longTasks?: { available?: () => boolean; enqueue?: typeof enqueueLongTaskFromWeb };
+		longTasks?: {
+			available?: () => boolean;
+			enqueue?: typeof enqueueLongTaskFromWeb;
+			budgetRoom?: () => ReturnType<typeof longTaskBudgetRoom>;
+		};
 		googleFor?: typeof googleServerFor;
 	} = {}
 ): Promise<McpServersKit | undefined> {
@@ -192,6 +197,7 @@ export async function mcpServersKitForTurn(
 			...(ctx.generationId ? { originGenerationId: ctx.generationId } : {}),
 			...(ctx.webSearchMode ? { webSearchMode: ctx.webSearchMode } : {}),
 			enqueue: opts.longTasks?.enqueue ?? enqueueLongTaskFromWeb,
+			budgetRoom: opts.longTasks?.budgetRoom ?? (() => longTaskBudgetRoom(ctx.locals?.user)),
 			confirm: dbConfirmStore(ctx.conv._id),
 			...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
 		})

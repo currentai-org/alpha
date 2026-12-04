@@ -72,6 +72,10 @@ export interface BackgroundTaskDeps {
 	/** This turn's generation: the task's turn waits for it to end before it starts. */
 	originGenerationId?: string;
 	webSearchMode?: "off" | "auto" | "always";
+	/** Whether the account has long-task budget left today (db/longTaskTokenAllowance.ts
+	 *  longTaskBudgetRoom). Asked before the card opens: with none left, no card opens and the task is not
+	 *  queued. Omitted: no budget to check. */
+	budgetRoom?: () => Promise<{ ok: true } | { ok: false; text: string }>;
 	/** Records the task and queues it (longTaskQueue.ts enqueueLongTask). */
 	enqueue(task: {
 		id: string;
@@ -93,6 +97,8 @@ type Confirm = NonNullable<NativeToolKit["beforeRun"]>;
 export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 	const now = deps.now ?? Date.now;
 	const decisions = new Map<string, ConfirmDecision>();
+	// Calls refused because the day's long-task budget is spent, with what to tell the person.
+	const overBudget = new Map<string, string>();
 	// One task per turn: a second call would queue a turn behind a turn the person has not seen yet.
 	let queued: string | undefined;
 
@@ -100,6 +106,12 @@ export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 		for (const c of calls) {
 			if (c.name !== RUN_IN_BACKGROUND_TOOL) continue;
 			if (!deps.confirm) {
+				decisions.set(c.id, "deny");
+				continue;
+			}
+			const room = deps.budgetRoom ? await deps.budgetRoom() : { ok: true as const };
+			if (!room.ok) {
+				overBudget.set(c.id, room.text);
 				decisions.set(c.id, "deny");
 				continue;
 			}
@@ -139,6 +151,9 @@ export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 			return { content, mcpCall: { server: SERVER, tool: c.name, outcome, ms } };
 		};
 		if (c.name !== RUN_IN_BACKGROUND_TOOL) return done("unknown_tool", `error: there is no tool named "${c.name}"`);
+		const spent = overBudget.get(c.id);
+		if (spent !== undefined)
+			return done("over_budget", `not queued: ${spent} Tell the person so, with when it comes back, and offer to keep going here.`);
 		const decision = decisions.get(c.id) ?? "deny";
 		if (decision === "timeout") return done("timeout", "not queued: the person did not confirm in time. Say so.");
 		if (decision !== "allow")

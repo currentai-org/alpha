@@ -1,0 +1,180 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { NativeToolKit, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
+
+const { insertOne, find } = vi.hoisted(() => ({ insertOne: vi.fn(), find: vi.fn() }));
+vi.mock("$lib/chat/server/database", () => ({ collections: { messageEvents: { insertOne, find } } }));
+vi.mock("$lib/chat/server/logger.js", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
+vi.mock("$lib/chat/server/logger", () => ({
+	logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), trace: vi.fn(), fatal: vi.fn() },
+}));
+vi.mock("$lib/chat/server/flags", () => ({
+	flagEnabledOr: (_key: string, fallback: () => boolean) => fallback(),
+	ensureFlagsPolled: async () => {},
+	flagsDebugState: () => ({ polledOk: true, lastRefreshAt: 0, size: 1 }),
+}));
+
+const {
+	budgetedRetry,
+	longTaskBudgetRoom,
+	longTaskTokensPerDay,
+	longTaskTokensSpent,
+	longTaskTurnBudget,
+	meterRoundTokens,
+	recordLongTaskTokens,
+} = await import("./longTaskTokenAllowance");
+const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
+const { LONG_TASK_TOKENS_PER_DAY } = await import("../../../../../config/longTasks");
+const { STAFF_TIER } = await import("$lib/chat/server/teamAccount");
+
+const visitor = { _id: "u1", email: "someone@example.com", emailVerified: true } as unknown as App.Locals["user"];
+const team = { _id: "u2", email: "someone@currentai.org", emailVerified: true } as unknown as App.Locals["user"];
+const task = { backgroundTask: { id: "t1" } };
+const NOW = 1_800_000_000_000;
+
+beforeEach(() => {
+	insertOne.mockReset().mockResolvedValue(undefined);
+	find.mockReset();
+});
+
+describe("the daily long-task token budget's size", () => {
+	it("gives a visitor the committed number and a verified team account the staff tier's", () => {
+		expect(longTaskTokensPerDay(visitor)).toBe(LONG_TASK_TOKENS_PER_DAY);
+		expect(longTaskTokensPerDay(team)).toBe(STAFF_TIER.longTaskTokensPerDay);
+		expect(STAFF_TIER.longTaskTokensPerDay).toBeGreaterThan(LONG_TASK_TOKENS_PER_DAY);
+	});
+});
+
+describe("what the account has spent is the sum of its unexpired rounds", () => {
+	it("sums tokens and finds when the oldest stops counting", async () => {
+		const early = new Date(NOW + 3_600_000);
+		find.mockReturnValue({ toArray: async () => [{ tokens: 1000, expiresAt: new Date(NOW + 7_200_000) }, { tokens: 500, expiresAt: early }] });
+		expect(await longTaskTokensSpent("u1", NOW)).toEqual({ used: 1500, oldestExpiresAt: early });
+		expect(find.mock.calls[0][0]).toMatchObject({ type: "longTaskTokens", userId: "u1" });
+	});
+
+	it("reads as unknown, not as zero, when the read fails", async () => {
+		find.mockImplementation(() => {
+			throw new Error("db down");
+		});
+		expect(await longTaskTokensSpent("u1", NOW)).toBeNull();
+	});
+
+	it("records a round's tokens for 24 hours, and nothing for a round that spent none", async () => {
+		await recordLongTaskTokens("u1", 1234.4, NOW);
+		await recordLongTaskTokens("u1", 0, NOW);
+		expect(insertOne).toHaveBeenCalledTimes(1);
+		expect(insertOne.mock.calls[0][0]).toMatchObject({ type: "longTaskTokens", userId: "u1", tokens: 1234, expiresAt: new Date(NOW + 86_400_000) });
+	});
+});
+
+describe("a task is not queued once the day's budget is spent", () => {
+	it("refuses at the limit, saying when budget comes back", async () => {
+		const spent = async () => ({ used: LONG_TASK_TOKENS_PER_DAY, oldestExpiresAt: new Date(NOW + 3 * 3_600_000) });
+		const room = await longTaskBudgetRoom(visitor, { now: () => NOW, spent });
+		expect(room).toEqual({ ok: false, text: expect.stringContaining("used up") });
+		expect(room.ok === false && room.text).toContain("in about 3 hours");
+	});
+
+	it("allows under the limit, a team account past a visitor's limit, and a failed read", async () => {
+		const at = (used: number) => async () => ({ used });
+		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent: at(LONG_TASK_TOKENS_PER_DAY - 1) })).toEqual({ ok: true });
+		expect(await longTaskBudgetRoom(team, { now: () => NOW, spent: at(LONG_TASK_TOKENS_PER_DAY) })).toEqual({ ok: true });
+		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent: async () => null })).toEqual({ ok: true });
+	});
+});
+
+describe("a long task's turn meters its rounds", () => {
+	it("only a long task's turn, for a signed-in account, gets a meter", async () => {
+		const spent = async () => ({ used: 0 });
+		expect(await longTaskTurnBudget({ user: visitor }, { spent })).toBeUndefined();
+		expect(await longTaskTurnBudget({ user: undefined, ...task } as never, { spent })).toBeUndefined();
+		expect(await longTaskTurnBudget({ user: visitor, ...task }, { spent })).toBeDefined();
+	});
+
+	it("starts from what the account already spent today and is exhausted at the limit", async () => {
+		const recorded: number[] = [];
+		const budget = await longTaskTurnBudget(
+			{ user: visitor, ...task },
+			{ now: () => NOW, spent: async () => ({ used: LONG_TASK_TOKENS_PER_DAY - 100 }), record: async (_u, n) => void recorded.push(n) }
+		);
+		expect(budget!.exhausted()).toBe(false);
+		budget!.spend(60);
+		expect(budget!.exhausted()).toBe(false);
+		budget!.spend(40);
+		expect(budget!.exhausted()).toBe(true);
+		expect(recorded).toEqual([60, 40]);
+		expect(budget!.closingNote()).toContain("used up");
+	});
+
+	it("counts the usage a round's stream carries, passing every chunk on", async () => {
+		const seen: number[] = [];
+		const budget = { spend: (n: number) => void seen.push(n), exhausted: () => false, closingNote: () => "" };
+		const chunks = [{ token: { text: "a" } }, { usage: { totalTokens: 900 } }, { usage: { promptTokens: 70, completionTokens: 30 } }];
+		const out: unknown[] = [];
+		for await (const c of meterRoundTokens((async function* () { yield* chunks; })(), budget)) out.push(c);
+		expect(out).toEqual(chunks);
+		expect(seen).toEqual([900, 100]);
+	});
+});
+
+// The check this file exists for: once a running task's rounds spend the account's budget, its next round
+// is the closing one, which carries the note telling the person, and no more tools run.
+describe("a running task stops calling tools at the next round once its account's budget is spent", () => {
+	type Chunk = TextGenerationStreamOutputSimplified;
+	const toolCall = (id: string): Chunk => ({
+		token: { id: 1, text: "", logprob: 0, special: true },
+		generated_text: null,
+		details: null,
+		toolCalls: [{ id, name: "run_code", arguments: "{}" }],
+	});
+	const usage = (totalTokens: number) => ({ token: { id: 0, text: "", logprob: 0, special: true }, generated_text: null, details: null, usage: { totalTokens } }) as unknown as Chunk;
+	const answer: Chunk = { token: { id: 0, text: "Done.", logprob: 0, special: false }, generated_text: null, details: null };
+
+	function kit(ran: string[]): NativeToolKit {
+		return {
+			label: "test",
+			definitions: [{ type: "function", function: { name: "run_code", description: "Runs code.", parameters: { type: "object", properties: {} } } }],
+			async run(c: StreamedToolCall) {
+				ran.push(c.id);
+				return { content: "ran", mcpCall: { server: "sandbox", tool: "run_code", outcome: "ok", ms: 1 } };
+			},
+			sequential: true,
+		};
+	}
+
+	async function runTask(budgetLeft: number) {
+		const budget = await longTaskTurnBudget(
+			{ user: visitor, ...task },
+			{ now: () => NOW, spent: async () => ({ used: LONG_TASK_TOKENS_PER_DAY - budgetLeft }), record: async () => {} }
+		);
+		const sent: { choice: unknown; last: unknown }[] = [];
+		const ran: string[] = [];
+		let n = 0;
+		const attempt = async (messages: { content?: unknown }[], choice: unknown) => {
+			sent.push({ choice, last: messages[messages.length - 1]?.content });
+			const round = n++;
+			const stream =
+				choice === "none"
+					? (async function* () { yield answer; })()
+					: (async function* () { yield usage(1000); yield toolCall(`c${round}`); })();
+			return meterRoundTokens(stream, budget);
+		};
+		// The endpoint's options for a sandbox kit: no time bound, only the round cap.
+		const retry = budgetedRetry({ answerBy: undefined as number | undefined }, budget);
+		const out = await runTurnLoop({ messages: [{ role: "user", content: "build it" }], attempt: attempt as never, kit: kit(ran), maxRounds: 5, retry });
+		for await (const _ of out) void _;
+		return { sent, ran };
+	}
+
+	it("a round that crosses the budget is followed by the closing round, which tells the model to say so", async () => {
+		const { sent, ran } = await runTask(1500);
+		expect(sent.map((s) => s.choice)).toEqual(["auto", "auto", "none"]);
+		expect(ran).toEqual(["c0", "c1"]);
+		expect(String(sent[2].last)).toContain("Today's budget for long tasks on this account is used up.");
+	});
+
+	it("with budget to spare the task runs to its round cap", async () => {
+		const { sent } = await runTask(1_000_000);
+		expect(sent.filter((s) => s.choice !== "none")).toHaveLength(5);
+	});
+});

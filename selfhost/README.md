@@ -528,6 +528,21 @@ Compose reads `.env` next to `compose.yaml`.
 The app reads many more variables (`web/.env.example` lists every one). Each feature they configure
 stays off while its config is unset.
 
+### Usage limits
+
+Each account's daily limits are committed numbers, not settings, so every install starts from the same
+ones. To change one, edit the file and rebuild (`../selfhost/` builds from this checkout). Team accounts
+(`web/src/lib/chat/server/teamAccount.ts`, `STAFF_TIER`) get higher ones.
+
+| Limit | Default | File |
+| --- | --- | --- |
+| Chat turns per account in any 24 hours | 200 | `web/config/chatTurns.ts` (`CHAT_TURNS_PER_DAY`) |
+| Model tokens per account's long tasks in any 24 hours | 8,000,000, about five heavy tasks | `web/config/longTasks.ts` (`LONG_TASK_TOKENS_PER_DAY`) |
+
+Once an account has spent its long-task tokens, a new long task is not queued, and one still running
+answers from what it has done instead of starting another round. Both tell the person when the budget
+comes back. Ordinary chat turns never count against it.
+
 ### Your own model list
 
 To choose which models Alpha offers, and which model does each job, from one file of your own instead of

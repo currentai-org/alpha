@@ -75,6 +75,25 @@ describe("run_in_background queues a long task only after the person says yes", 
 		}
 	});
 
+	it("with the day's long-task budget spent, no card opens, nothing is queued, and the model is told when it comes back", async () => {
+		const confirm = confirmStore("allow");
+		const text = "Today's budget for long tasks on this account is used up. It starts coming back in 3 hours.";
+		const { k, queued } = kit("allow", { confirm, budgetRoom: async () => ({ ok: false, text }) });
+		const { events, result } = await confirmAndRun(k, call("a"));
+		expect(confirm.opened).toEqual([]);
+		expect(events).toEqual([]);
+		expect(queued).toEqual([]);
+		expect(result.mcpCall?.outcome).toBe("over_budget");
+		expect(result.content).toContain(text);
+	});
+
+	it("with budget left, the card opens and a yes queues the task", async () => {
+		const { k, queued } = kit("allow", { budgetRoom: async () => ({ ok: true }) });
+		const { result } = await confirmAndRun(k, call("a"));
+		expect(result.mcpCall?.outcome).toBe("queued");
+		expect(queued).toHaveLength(1);
+	});
+
 	it("without a card to show, nothing is queued", async () => {
 		const { k, queued } = kit("allow", { confirm: undefined });
 		const { result } = await confirmAndRun(k, call("a"));

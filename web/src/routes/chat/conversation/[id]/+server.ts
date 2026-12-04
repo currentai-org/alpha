@@ -24,6 +24,7 @@ import { ObjectId } from "bson";
 import { z } from "zod";
 import { chargeScreeningCost, enforceRequestRateLimits } from "$lib/chat/server/chat/rateLimit";
 import { chatTurnsPerDay } from "$lib/chat/server/db/chatTurnAllowance";
+import { longTaskTurnBudget } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { loadAuthorizedConversation } from "$lib/chat/server/chat/loadConversation";
 import { parseChatRequest } from "$lib/chat/server/chat/parseRequest";
 import { autoRouteForTurn } from "$lib/chat/server/chat/autoRoute";
@@ -439,6 +440,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	if (await resolveGuardLive(request)) updateRequestContext({ guardLive: true });
 	// The turn checks and writes history MACs as after a MAC key rotation. See sealedTurn.ts.
 	if (faultInjection === "history_mac_key_rotated") updateRequestContext({ macKeyRotated: true });
+	// A long task's turn meters its model rounds against the account's daily long-task budget, which the
+	// endpoint reads between rounds (db/longTaskTokenAllowance.ts).
+	const longTaskBudget = await longTaskTurnBudget(locals);
+	if (longTaskBudget) updateRequestContext({ longTaskBudget });
 	// A PR preview's scenario send may ask for a screen that allows everything, so the suite
 	// stops queueing the one Shieldstral GPU production screens through. See previewScreenStub.ts.
 	const screenStub = await resolvePreviewScreenStub(request);
