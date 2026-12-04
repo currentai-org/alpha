@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Agent mode on deploy/compose.yaml as setup.sh writes it. setup.sh runs with agent=docker, the chat model is
-# swapped for aimock (.github/deploy-aimock.compose.yaml, with .github/deploy-agent.compose.yaml for the CI-only
-# settings), and one signed-in agent turn must then finish: the answer is aimock's, the task's row in tasks.db
-# reaches COMPLETED, and the task ran in a sandbox container the docker backend made through sockguard. Each
-# agent service's memory is printed for features.json's agent row.
+# The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker. setup.sh runs with
+# agent=docker, the chat model is swapped for aimock (.github/deploy-aimock.compose.yaml, with
+# .github/deploy-agent.compose.yaml for the CI-only settings), and a long task (run_in_background) must then run
+# code in a sandbox container the docker backend made through sockguard: the code writes shapes/circle.py there,
+# imports it and prints a value only that run computes, and the stored conversation carries that value back. Each
+# service's memory is printed for features.json's agent row.
 #
 #   .github/deploy-agent-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -15,14 +16,13 @@ cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 BASE="http://localhost:${PORT:-3000}"
-EXPECT="comes from the mock model"
 # The label the docker sandbox backend puts on each container it makes, read from the backend itself.
 SBX_LABEL=$(sed -n 's/^_LABEL = "\([^"]*\)".*/\1/p' ../agent-service/api/sandbox_docker.py)
 [ -n "$SBX_LABEL" ] || { echo "could not read the sandbox label from sandbox_docker.py" >&2; exit 2; }
 work=$(mktemp -d)
 
 fail() {
-	echo "::error title=deploy agent mode::$*" >&2
+	echo "::error title=deploy sandbox::$*" >&2
 	exit 1
 }
 cleanup() {
@@ -71,10 +71,6 @@ export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PW
 started=$(date +%s)
 docker compose up -d --build --wait --wait-timeout 1500
 echo "stack up in $(($(date +%s) - started)) s, agent image built from ../agent-service" | tee -a "$summary"
-# Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
-docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
-grep -q 'agent mode: token from /agent-token/token' "$work/web.log" ||
-	fail "web did not take agent-init's token from the agent-token volume"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at boot: /' | tee -a "$summary"
 
 jar="$work/a.jar"
@@ -86,30 +82,6 @@ code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$
 
 newid() { cat /proc/sys/kernel/random/uuid; }
 model=$(curl -sf --max-time 20 -b "$jar" "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
-cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
-	-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
-[ -n "$cid" ] || fail "no conversation for the agent turn"
-data=$(jq -cn --arg p "Write a file called hello.txt that says hello, then tell me you did." --arg id "$(newid)" \
-	--arg a "$(newid)" '{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}, agentMode:"on"}')
-turn_started=$(date +%s)
-curl -sN --max-time 300 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$data" "$BASE/conversation/$cid" > "$work/turn" || true
-answer=$(jq -rRs '[split("\n")[] | fromjson? ] as $ev
-	| ($ev | map(select(.type=="finalAnswer") | .text) | last)
-	// ($ev | map(select(.type=="stream") | .token) | join(""))' < "$work/turn")
-echo "answer in $(($(date +%s) - turn_started)) s: $(tr '\n' ' ' <<< "$answer" | cut -c1-300)" | tee -a "$summary"
-grep -qF "$EXPECT" <<< "$answer" || fail "the agent turn's answer is not the mock model's"
-
-row=$(docker compose exec -T agent python -c '
-import json, sqlite3
-r = sqlite3.connect("/data/tasks.db").execute("select id, state, model_calls from tasks order by created_at desc limit 1").fetchone()
-print(json.dumps(r))')
-echo "latest task: $row" | tee -a "$summary"
-[ "$(jq -r '.[1] // empty' <<< "$row")" = "COMPLETED" ] || fail "the agent task did not end COMPLETED: ${row:-no row}"
-n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
-[ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the task did not run in a sandbox"
-echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
-docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the task: /' | tee -a "$summary"
-
 # Long tasks (run_in_background): a native turn's model asks to run a task in the background, the smoke says
 # yes on the card the way the browser does, and the worker runs the task as the conversation's next turn. Then
 # a second task whose turn aimock holds for 30 s: the worker is killed mid-turn, the task becomes interrupted,
@@ -150,6 +122,17 @@ wait_state "$c1" done 120
 grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
 	fail "the long task's turn is not the conversation's last answer: $(last_answer "$c1" | cut -c1-200)"
 echo "long task: queued from a turn, ran on the worker as the next turn in $(($(date +%s) - lt_started)) s" | tee -a "$summary"
+# The task's turn ran sandbox__run_code (web/e2e/mock-model/fixtures.json, LONGTASK-SMOKE-RUN): a file in the
+# sandbox, and a value the code computed from it that only the sandbox's output can carry into the conversation.
+n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
+[ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the long task did not run code in a sandbox"
+sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | head -n 1)
+docker exec "$sbx" sh -c 'cat "$(find / -path "*/shapes/circle.py" 2>/dev/null | head -n 1)"' > "$work/circle.py" 2>&1 || true
+grep -q 'def area' "$work/circle.py" || fail "the sandbox has no shapes/circle.py from the long task: $(head -c 300 "$work/circle.py")"
+curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$c1" > "$work/c1.json" || fail "could not read the long task's conversation"
+grep -qF "12.566371" "$work/c1.json" || fail "the conversation does not carry the value the sandbox computed (12.566371)"
+echo "long task: ran code in $n_sbx sandbox container(s) made through sockguard, wrote shapes/circle.py, and its output reached the conversation" | tee -a "$summary"
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
 c2=$(long_turn LONGTASK-INTERRUPT)
 wait_state "$c2" running 60
@@ -178,4 +161,4 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | s
 	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
 	fail "in a browser, the long task's answer did not show in the conversation reopened after the tab closed"
 echo "long task in a browser: finished with the tab closed, and the reopened conversation shows its answer" | tee -a "$summary"
-echo "DEPLOY AGENT PASS"
+echo "DEPLOY SANDBOX PASS"

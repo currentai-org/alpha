@@ -31,10 +31,7 @@ test(
 		const tools = page.getByRole('button', { name: /^Add files and tools/ });
 		await tools.click({ timeout: 30_000 });
 		const attach = page.getByRole('menuitem', { name: /^Attach files/ });
-		await expect(
-			attach,
-			"a new chat's empty composer offered no Attach files"
-		).toBeVisible();
+		await expect(attach, "a new chat's empty composer offered no Attach files").toBeVisible();
 
 		const chooser = page.waitForEvent('filechooser');
 		await attach.click();
