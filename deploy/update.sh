@@ -119,6 +119,7 @@ flock -n 9 || fail "another update.sh is running"
 if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && docker compose config --profiles 2> /dev/null | grep -qx sandbox; then
 	sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/\bagent\b/sandbox/g' .env
 	log "COMPOSE_PROFILES: the agent profile is now called sandbox; starting it"
+	docker compose rm -fs gateway > /dev/null 2>&1 || true
 	docker compose up -d --remove-orphans || true
 fi
 

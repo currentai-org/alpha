@@ -344,6 +344,16 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # The old agent profile's model gateway, which no release runs any more. The previous release's update.sh
+  # stops every running service by name before its backup, so an upgrading host's gateway container must
+  # still name a service here; nothing starts it, and this release's update.sh removes the container.
+  gateway:
+    profiles: [retired]
+    image: alpha-deploy-agent
+    pull_policy: never
+    container_name: alpha-deploy-agent-gateway
+    entrypoint: ["true"]
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.24} # x-release-please-version
