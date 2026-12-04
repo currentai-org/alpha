@@ -373,6 +373,8 @@ export type ToolRoundRetry = {
 	/** When the loop stops offering tools: the next round is the closing one. Omitted: no
 	 *  time limit, only `maxRounds`. */
 	answerBy?: number;
+	/** Read when the loop closes: what the closing round tells the model to say first, if anything. */
+	closingNote?: string;
 	signal?: AbortSignal;
 	policy?: RetryPolicy;
 	/** How long a later round's request may go without response headers before a second one goes out
@@ -394,9 +396,11 @@ export type ToolRoundRetry = {
 const CLOSING_ROUND_MESSAGE =
 	"Tool use is finished for this turn. Answer the question now from the tool results above, in prose, in the language the question was asked in. Do not call or mention a tool. If the results do not cover something, say so.";
 
-/** The messages to send for a round: a round that may not call a tool ends on the closing message. */
-export function closingRound(messages: ChatMessage[], choice: ToolChoice): ChatMessage[] {
-	return choice === "none" ? [...messages, { role: "user", content: CLOSING_ROUND_MESSAGE }] : messages;
+/** The messages to send for a round: a round that may not call a tool ends on the closing message, led
+ *  by `note` when the loop was closed for a reason the person should hear (a spent long-task budget). */
+export function closingRound(messages: ChatMessage[], choice: ToolChoice, note?: string): ChatMessage[] {
+	if (choice !== "none") return messages;
+	return [...messages, { role: "user", content: note ? `${note} ${CLOSING_ROUND_MESSAGE}` : CLOSING_ROUND_MESSAGE }];
 }
 
 /** A later round that has not reached response headers after 12 s gets a second request. A round

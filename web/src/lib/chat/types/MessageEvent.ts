@@ -16,6 +16,8 @@ export interface MessageEvent extends Pick<Timestamps, "createdAt"> {
 	// "sandboxRun" = one run-code sandbox call that ran, counted against the account's tier.
 	// "localEndpointCreate" / "localEndpointStatus" = one create or status check of a local inference
 	// endpoint, counted against that account's own budget.
+	// "longTaskTokens" = the tokens one model round of a long task spent, counted against the account's
+	// daily long-task budget (db/longTaskTokenAllowance.ts).
 	type:
 		| "message"
 		| "export"
@@ -26,9 +28,12 @@ export interface MessageEvent extends Pick<Timestamps, "createdAt"> {
 		| "chatAttachment"
 		| "sandboxRun"
 		| "localEndpointCreate"
-		| "localEndpointStatus";
+		| "localEndpointStatus"
+		| "longTaskTokens";
 	/** A chatAttachment row's size, so the allowance can bound bytes as well as files. */
 	bytes?: number;
+	/** A longTaskTokens row's tokens, so the allowance can sum them. */
+	tokens?: number;
 	/** A sandboxRun row's conversation, so the live-sandbox count can tell conversations apart. */
 	conversationId?: string;
 }

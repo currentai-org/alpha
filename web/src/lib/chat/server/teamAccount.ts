@@ -42,6 +42,9 @@ export const STAFF_TIER = {
 	/** Chat turns per 24 hours, 10x a visitor's CHAT_TURNS_PER_DAY (web/config/chatTurns.ts). A
 	 *  teammate testing all day sends a few hundred; a runaway script still stops. */
 	chatTurnsPerDay: 2000,
+	/** Long-task tokens per 24 hours, 10x a visitor's LONG_TASK_TOKENS_PER_DAY (web/config/longTasks.ts).
+	 *  A teammate testing long tasks all day stays under it; a runaway loop of tasks still stops. */
+	longTaskTokensPerDay: 80_000_000,
 } as const;
 
 type MaybeUser = { email?: string; emailVerified?: boolean } | null | undefined;
