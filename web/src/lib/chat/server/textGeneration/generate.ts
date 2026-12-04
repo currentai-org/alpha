@@ -724,7 +724,7 @@ async function* generateImpl(
 			// token is discarded — we `continue` without yielding it as a Stream token, so anything the
 			// transform appended to `token.text` never reaches the screening rebuild.
 			const truncated = Boolean(Reflect.get(output, "truncated"));
-			if (truncated && !output.agentHandoff && visibleAnswerText(finalAnswer) === "") {
+			if (truncated && visibleAnswerText(finalAnswer) === "") {
 				const pass = yield* answerAfterSpentReasoning(finalAnswer);
 				yield {
 					type: MessageUpdateType.FinalAnswer,

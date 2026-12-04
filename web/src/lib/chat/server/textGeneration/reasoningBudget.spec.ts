@@ -169,7 +169,7 @@ describe("a turn whose reasoning uses up the output cap still ends with an answe
 		expect(streamed.endsWith("</think>Linux 7.3 added ")).toBe(true);
 	});
 
-	it("makes no second request when the first one answered, stopped on its own, or handed off to an agent run", async () => {
+	it("makes no second request when the first one answered or stopped on its own", async () => {
 		const answered = provider({ deltas: ["<think>Short.</think>", "An answer."], finish: "length" });
 		const a = await run(answered.endpoint);
 		expect(answered.calls).toHaveLength(1);
@@ -178,20 +178,5 @@ describe("a turn whose reasoning uses up the output cap still ends with an answe
 		const stopped = provider({ deltas: ["<think>Only thinking.</think>"], finish: "stop" });
 		await run(stopped.endpoint);
 		expect(stopped.calls).toHaveLength(1);
-
-		const handoff = { calls: [] as EndpointParameters[] };
-		await run(async (params: EndpointParameters) => {
-			handoff.calls.push(params);
-			return (async function* () {
-				yield {
-					token: { id: 0, text: "", logprob: 0, special: true },
-					generated_text: "<think>Started the run",
-					details: null,
-					truncated: true,
-					agentHandoff: true,
-				} as unknown as TextGenerationStreamOutputSimplified;
-			})();
-		});
-		expect(handoff.calls).toHaveLength(1);
 	});
 });

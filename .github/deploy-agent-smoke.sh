@@ -33,6 +33,16 @@ cleanup() {
 			echo "--- $s log" >&2
 			docker compose logs --no-color --no-log-prefix --tail 60 "$s" 2>&1 | cut -c1-600 >&2 || true
 		done
+		echo "--- worker lines about the sandbox or MCP" >&2
+		docker compose logs --no-color --no-log-prefix worker 2>&1 | grep -iE 'sandbox|mcp|one-chat' | cut -c1-600 >&2 || true
+		# What each model request offered: the last user message and the tool names, from aimock's journal.
+		echo "--- aimock journal: last user message and offered tools per request" >&2
+		docker compose exec -T web node -e 'fetch("http://aimock:4010/__aimock/journal").then((r) => r.text()).then((t) => {
+			const j = JSON.parse(t); const rows = Array.isArray(j) ? j : (j.entries ?? []);
+			for (const e of rows) { const b = e.body ?? {}; const u = [...(b.messages ?? [])].reverse().find((m) => m.role === "user");
+				const text = typeof u?.content === "string" ? u.content : JSON.stringify(u?.content ?? "");
+				console.log(text.slice(0, 80).replace(/\n/g, " "), "| tools:", (b.tools ?? []).map((x) => x.function?.name ?? x.name).join(",")); }
+		})' >&2 || true
 	fi
 	docker compose down -v > /dev/null 2>&1 || true
 	docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker rm -f > /dev/null 2>&1 || true
