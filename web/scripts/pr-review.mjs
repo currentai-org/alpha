@@ -35,6 +35,8 @@ if (!args.base || !args.head || !args.out) {
 // Opus 5.5 decides the verdict: on a set of 19 PRs with a verified defect it stopped 11, against 7 for
 // Sonnet 5.5 and 3 for GLM-5.3.
 const MODEL = process.env.REVIEW_MODEL || "claude-opus-5-5";
+// Reasoning depth for the review call. It is part of the diff hash, so changing it reviews again.
+const EFFORT = "medium";
 // Lockfiles are machine-written and huge; the dependency change they record is in package.json.
 const EXCLUDE = [":(exclude,glob)**/pnpm-lock.yaml", ":(exclude,glob)**/package-lock.json"];
 const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -60,10 +62,10 @@ const unshown = git(
 		const [add, del, path] = l.split("\t");
 		return `${path} (+${add} -${del})`;
 	});
-// The model, prompt and schema are in the hash too, so changing any of them reviews again rather than
+// The model, prompt, schema and effort are in the hash too, so changing any of them reviews again rather than
 // reusing a verdict the old reviewer gave.
 const diffHash = createHash("sha256")
-	.update(JSON.stringify([MODEL, SYSTEM, SCHEMA]))
+	.update(JSON.stringify([MODEL, SYSTEM, SCHEMA, EFFORT]))
 	.update(fileDiffs.map((f) => f.diff).join("") + unshown.join("\n"))
 	.digest("hex");
 console.log(`diff-hash ${diffHash} (${files.length} files)`);
@@ -108,6 +110,7 @@ const call = orFail(() =>
 		system: SYSTEM,
 		schema: SCHEMA,
 		maxTokens: 8000,
+		effort: EFFORT,
 		timeoutMs: 300_000,
 		retries: 2,
 		log,

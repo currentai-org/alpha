@@ -5,7 +5,9 @@
  * A `call(user)` bound to one system prompt and one JSON schema, resolving to the parsed object.
  * Logs time to first byte, total time and token use through `log`. A 429, a 5xx or a network error is
  * tried again up to `retries` times, waiting 5 s, then 10 s.
- * @param {{apiKey: string, model: string, system: string, schema: object, maxTokens?: number,
+ * `effort` ("low" | "medium" | "high" | "xhigh" | "max") is sent as output_config.effort; left unset, the
+ * field is omitted and the model's own default applies.
+ * @param {{apiKey: string, model: string, system: string, schema: object, maxTokens?: number, effort?: string,
  *          timeoutMs?: number, retries?: number, fetchImpl?: typeof fetch, log?: (line: string) => void}} opts
  */
 export function createJsonCall({
@@ -14,6 +16,7 @@ export function createJsonCall({
 	system,
 	schema,
 	maxTokens = 800,
+	effort,
 	timeoutMs = 90000,
 	retries = 0,
 	fetchImpl = fetch,
@@ -29,7 +32,7 @@ export function createJsonCall({
 				model,
 				max_tokens: maxTokens,
 				system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-				output_config: { format: { type: "json_schema", schema } },
+				output_config: { format: { type: "json_schema", schema }, ...(effort ? { effort } : {}) },
 				messages: [{ role: "user", content: user }],
 			}),
 			signal: AbortSignal.timeout(timeoutMs),
