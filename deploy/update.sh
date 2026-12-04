@@ -116,7 +116,9 @@ flock -n 9 || fail "another update.sh is running"
 # The compose profile `agent` became `sandbox`. The update that brings that change is run by the
 # previous release's update.sh, which leaves .env naming a profile no service has any more, so the
 # sandbox stays down until a run of this script renames it, which happens on the next timer run.
-if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && docker compose config --profiles 2> /dev/null | grep -qx sandbox; then
+# Each compose listing is read whole before grep: under pipefail, `grep -q` exiting on its match can SIGPIPE
+# compose and fail the pipeline.
+if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox <<< "$(docker compose config --profiles 2> /dev/null || true)"; then
 	sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/\bagent\b/sandbox/g' .env
 	log "COMPOSE_PROFILES: the agent profile is now called sandbox; starting it"
 	docker compose rm -fs gateway > /dev/null 2>&1 || true
@@ -128,7 +130,7 @@ fi
 # agent-service, it is built again and the sandbox restarted on it. Only a host running the sandbox
 # profile builds anything.
 sandbox_current() {
-	docker compose config --services 2> /dev/null | grep -qx agent-init || return 0
+	grep -qx agent-init <<< "$(docker compose config --services 2> /dev/null || true)" || return 0
 	local tree built
 	tree=$(git rev-parse HEAD:agent-service 2> /dev/null) || return 0
 	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' alpha-deploy-agent 2> /dev/null || true)
