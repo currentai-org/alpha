@@ -4,7 +4,6 @@ import { test, expect } from './helpers/test';
 import { CHAT_ENTRY, LARGE4_MODEL } from './helpers/chatEntry';
 import type { Page } from './helpers/test';
 import { pinnedChatEntry } from './helpers/servedModel';
-import { setFlagOverrides } from './helpers/flagOverride';
 import { installFaultInjectionHeader } from './helpers/faultInjection';
 import { backendHost, backendIsSwiss, laneVendor } from '../../src/lib/chat/servingProvenance';
 import { backendOrg } from '../../src/lib/chat/routing/catalog';
@@ -319,35 +318,6 @@ test.describe('x-ray card links', () => {
 		}
 	);
 });
-
-// A visitor agent mode does not clear sees the Task helper row in X-ray's stack. Its badge
-// said "Not available to you", which reads as a locked door; it now says the part is not switched on.
-test(
-	'X-ray tells a visitor without agent mode that the task helper is not switched on, in plain words',
-	{ tag: ['@preview-only', '@F3'] },
-	async ({ page, context, baseURL }) => {
-		await setFlagOverrides(context, baseURL!, { 'agent-mode': false });
-		const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
-		await page.addLocatorHandler(welcome, async () => {
-			await welcome.getByRole('button', { name: /start chatting/i }).click();
-		});
-		await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
-		await page.getByLabel('Message AI Potluck').click({ timeout: 30_000 });
-		await page.getByRole('button', { name: 'X-ray — see what happened behind the answer' }).click();
-
-		const row = page.locator('[data-xray-panel] li[data-product-id="agent-service"]');
-		await expect(
-			row,
-			'X-ray lists no task helper row for a visitor without agent mode'
-		).toBeVisible({
-			timeout: 15_000
-		});
-		await expect(row).toContainText('Not switched on for you');
-		await expect(row, 'the row still reads as a locked door').not.toContainText(
-			'Not available to you'
-		);
-	}
-);
 
 // A laptop on a projector is about 690px tall. X-ray's tab bodies were a fixed 384px and the
 // panel sits above the composer, so opening it there left no room for the answer it describes. The

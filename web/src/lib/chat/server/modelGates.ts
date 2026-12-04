@@ -2,7 +2,7 @@
 // readable.
 //
 // ── Why these live together ──────────────────────────────────────────────────────────────────────
-// The Omni router alias, the agent model and the side-call lane are unrelated features, but
+// The Omni router alias and the side-call lane are unrelated features, but
 // they are asked the same question at the same instant: `buildModelsFromCatalog` decides, once, what
 // the registry contains. Co-locating them is not tidiness — it is what makes `resolveRegistryGates`
 // the only way to get an answer, and that is the fix for the wrinkle below.
@@ -11,10 +11,9 @@
 // Gates read a flag SNAPSHOT refreshed by the warm cron. On a cold instance that snapshot is still
 // empty when the registry builds — ALWAYS in preview, which has no cron, and briefly in prod on a cold
 // start. A gate read then returns its fallback (off) and the instance caches that answer for its whole
-// life, so the flag looks broken rather than off. `maybeAddAgentModel` already solved this by calling
-// `refreshFlags()` at build time; both new gates need the same treatment.
+// life, so the flag looks broken rather than off. Each gate needs a `refreshFlags()` ahead of its read.
 //
-// Repeating that call per gate is how it drifts. So the refresh moved HERE, in front of all three:
+// Repeating that call per gate is how it drifts. So the refresh lives HERE, in front of every gate:
 // `resolveRegistryGates` is the sole producer of a `RegistryGates`, and it cannot produce one without
 // awaiting the poll first. A future gate added to that function inherits the fix; a future gate that
 // reads a flag directly during the build does not, which is the one thing to watch for.
@@ -32,7 +31,6 @@
 // Every gate here falls back OFF, like every rollout gate (kill switches such as
 // `crisis-referral-order` fall back ON). A deployment that never reaches PostHog gets no alias.
 
-import { agentModeEnabled } from "$lib/chat/server/agentMode";
 import { config } from "$lib/chat/server/config";
 import { flagEnabledOr, refreshFlags, whenFlagsPolled } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
@@ -52,9 +50,8 @@ export function routerRoutesPath(): string {
  * Should the Omni router alias be prepended to the registry? Fallback OFF.
  *
  * Flag ON with no `LLM_ROUTER_ROUTES_PATH` is a MISCONFIGURATION, not a silent off: the flag opened a
- * feature with no policy to route by. Say so and withhold the alias, exactly as `agentModeEnabled`
- * does for a missing `AGENT_SERVICE_URL` — never let a blank env var quietly mask a flagged-on feature,
- * which is the anti-pattern this whole change removes.
+ * feature with no policy to route by. Say so and withhold the alias — never let a blank env var
+ * quietly mask a flagged-on feature.
  */
 export function routerAliasEnabled(): boolean {
 	if (!flagEnabledOr(ROUTER_ALIAS_FLAG, () => false)) return false;
@@ -75,8 +72,6 @@ export const SIDE_CALL_OWN_LANE_FLAG = "side-call-own-lane";
 export type RegistryGates = {
 	/** Prepend the Omni router alias at models[0]. */
 	routerAlias: boolean;
-	/** Append the Potluck agent model. */
-	agent: boolean;
 	/** Register a side-call model that Mistral serves on the Mistral lane, not the compare endpoint. */
 	sideCallLane: boolean;
 };
@@ -104,9 +99,7 @@ export function onRegistryPollLanded(fn: () => unknown): void {
  * build, off the hot path (the registry is memoised), and `routerAlias`/`sideCallLane` each read a live
  * value instead of a cold-start empty snapshot. `refreshFlags` swallows its own failures, so an
  * unreachable PostHog leaves those fallbacks in effect rather than throwing out of the top-level await
- * and 500ing every route. `agent` depends on the poll again as — it reads the `agent-mode`
- * flag from the same snapshot, so the cold-start-reads-its-fallback wrinkle applies to every gate. It kept its own `deployEnv` short-circuit, which is why a local or
- * test env answers `agent: false` without reading a flag at all.
+ * and 500ing every route.
  */
 export async function resolveRegistryGates(): Promise<RegistryGates> {
 	const pollStart = Date.now();
@@ -149,7 +142,6 @@ export async function resolveRegistryGates(): Promise<RegistryGates> {
 	// Read as the deployment: the registry is shared, so one request's override cookie must not set it.
 	return runAsDeployment(() => ({
 		routerAlias: routerAliasEnabled(),
-		agent: agentModeEnabled(),
 		sideCallLane: flagEnabledOr(SIDE_CALL_OWN_LANE_FLAG, () => false),
 	}));
 }

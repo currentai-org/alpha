@@ -171,12 +171,6 @@ export interface ScreenStreamOptions {
 	 *  watchdogs own it. Set only by the route's `output_screen_timeout` fault, so a spec reaches the
 	 *  no-token decline in a second. */
 	preTokenDeadlineMs?: number;
-	/** Agent turns only. A non-content event re-arms the phase deadline while no screen is in
-	 *  flight. The agent works silently for longer than the window and pulses a keepalive every 4s
-	 *  (endpointAgent.ts HEARTBEAT_MS) so the turn is not read as dead; without this the window counted
-	 *  only releases and declined every agent turn that worked for more than 25s. A screen that never
-	 *  settles still trips the deadline, because a keepalive re-arms nothing while one is pending. */
-	rearmOnProgress?: boolean;
 	/** Asked about a flagged batch before the answer is cut, with the answer before it and the time the
 	 *  window has left. Its result replaces the batch's verdict, so it can release a batch the
 	 *  narrow screen flagged. */
@@ -279,7 +273,7 @@ export async function* screenOutputStream(
 	let resolvePhaseDeadline!: () => void;
 	const phaseDeadline = new Promise<void>((resolve) => (resolvePhaseDeadline = resolve));
 	const deadlineMs = opts.phaseDeadlineMs ?? PHASE_DEADLINE_MS;
-	type ArmReason = "pre_token" | "first_token" | "release" | "failover" | "keepalive";
+	type ArmReason = "pre_token" | "first_token" | "release" | "failover";
 	let windowOpen = false;
 	let preTokenWaitMs: number | undefined;
 	let lastArmedAt = screenPhaseStart;
@@ -433,9 +427,6 @@ export async function* screenOutputStream(
 					if (clipVerdict === "pending") heldClips.push(event);
 				} else {
 					passthrough.push(event);
-					// See rearmOnProgress.
-					if (opts.rearmOnProgress && windowOpen && unsettledScreens === 0 && !phaseDeadlineHit)
-						armPhaseDeadline("keepalive");
 				}
 				// A switch to the backup lane is progress. Without this the backup inherits whatever
 				// is left of the window the silent primary spent, 13s after a 12s failover deadline, which a

@@ -12,7 +12,6 @@
  * unservable-registry case be a real assertion rather than a restatement of the mock.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 
 const H = vi.hoisted(() => ({
 	ready: vi.fn(),
@@ -31,7 +30,7 @@ vi.mock("$lib/chat/server/storage/custodialCrypto", () => ({
 vi.mock("$lib/chat/server/models", () => ({
 	ensureModelsReady: H.ready,
 	get registryCanServe() {
-		return () => H.models.some((m) => m.id !== AGENT_MODEL_ID && !m.unlisted);
+		return () => H.models.some((m) => !m.unlisted);
 	},
 }));
 
@@ -81,8 +80,8 @@ describe("chat healthcheck", () => {
 	// THE ONE THAT MATTERS, and the one the previous spec could not express. This is the exact
 	// state: the registry is non-empty, so the request gate is satisfied, and there is still nothing a
 	// visitor can pick. An endpoint that answers 200 here is the reason that deployment survived.
-	it("is 503 when the registry holds only the agent and compare models", async () => {
-		H.models = [{ id: AGENT_MODEL_ID, name: "agent" }, unlisted("compare/one"), unlisted("compare/two")];
+	it("is 503 when the registry holds only unlisted side-call and compare models", async () => {
+		H.models = [unlisted("task/side-call"), unlisted("compare/one"), unlisted("compare/two")];
 		const { GET } = await import("./+server");
 
 		const res = await call(GET);

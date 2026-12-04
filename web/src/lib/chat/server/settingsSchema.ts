@@ -39,7 +39,7 @@ export function settingsSchema(activeModelSchema: z.ZodType<string> = validModel
 		// throw a user whose selected model has rotated out of the gateway pool cannot record dismissing
 		// it, and the modal returns on every visit.
 		//
-		// Coercing to the default preserves the intent (an unregistered or agent model id is
+		// Coercing to the default preserves the intent (an unregistered model id is
 		// never persisted) while letting the rest of the write land. The warn is
 		// deliberate: a model id falling out of the registry is worth seeing, and a silent `.catch()`
 		// would trade a loud bug for an invisible one.

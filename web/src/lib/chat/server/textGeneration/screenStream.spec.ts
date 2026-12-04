@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
 	nextChunk,
 	screenOutputStream,
@@ -412,9 +412,8 @@ describe("screenOutputStream — hold-and-release per sentence", () => {
 	});
 
 	it("abort with only an unclosed <think> placeholder yields NO FinalAnswer", async () => {
-		// The bug this pins: an agent turn's own "Working on it…" opener is wrapped in an unclosed <think> tag
-		// (endpointAgent.ts) and streamed as real, screened content — so a stall right after it leaves `released`
-		// holding only that placeholder. Yielding a FinalAnswer with that raw text regardless would set
+		// The bug this pins: an opener wrapped in an unclosed <think> tag is streamed as real, screened
+		// content — so a stall right after it leaves `released` holding only that placeholder. Yielding a FinalAnswer with that raw text regardless would set
 		// state.finalAnswerReceived before +server.ts's own abort handler (the one that knows about completed
 		// agentConfirmations) ever got a turn — the placeholder would ship as the answer instead of a real "here's
 		// what finished" summary, or instead of nothing at all.
@@ -1095,87 +1094,6 @@ describe("screenOutputStream — a lane switch re-arms the phase deadline", () =
 		const events = await drain(mod.screenOutputStream(switchedSrc(), { screen }));
 		expect(streamedText(events)).toBe("Bern. ");
 		expect(finalOf(events)?.text).not.toMatch(/at capacity/i);
-	});
-});
-
-// An agent turn works for longer than the phase window with no text, pulsing a non-content
-// keepalive every 4s (endpointAgent.ts HEARTBEAT_MS). On agent turns those keepalives count as progress
-// while no screen is in flight, so a turn that is working is not declined as a stuck one.
-describe("screenOutputStream — agent keepalives re-arm the phase deadline", () => {
-	// Fake timers: on real ones a host stall landing inside a 30 ms keepalive sleep lets the
-	// 60 ms window expire first, which makes the test fail under load.
-	beforeEach(() => {
-		vi.useFakeTimers();
-	});
-	afterEach(() => {
-		vi.useRealTimers();
-		vi.unstubAllEnvs();
-		vi.resetModules();
-	});
-	// Advances the fake clock in small steps until the stream ends, so every timer fires in due order.
-	async function drainOnClock(gen: AsyncGenerator<MessageUpdate>) {
-		let done = false;
-		const events = drain(gen).finally(() => (done = true));
-		while (!done) await vi.advanceTimersByTimeAsync(5);
-		return events;
-	}
-
-	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-	const keepalive = {
-		type: MessageUpdateType.RouterMetadata,
-		route: "",
-		model: "",
-	} as MessageUpdate;
-	// Says it is starting, then works silently for 3× the window pulsing a keepalive at half the
-	// window, then answers. The window opens at the first token, so the silence has to
-	// come after one for the keepalives to matter.
-	async function* workingAgentSrc(): AsyncGenerator<MessageUpdate> {
-		yield tok("Starting on it. ");
-		for (let i = 0; i < 6; i++) {
-			await sleep(30);
-			yield keepalive;
-		}
-		yield tok("The file is written. ");
-	}
-	async function fresh() {
-		vi.stubEnv("OUTPUT_SCREEN_PHASE_TIMEOUT_MS", "60");
-		vi.resetModules();
-		return import("./screenStream");
-	}
-
-	it("releases the answer of an agent turn that worked silently past the window while pulsing keepalives", async () => {
-		const mod = await fresh();
-		const screen = vi.fn(() => Promise.resolve(clean));
-		const events = await drainOnClock(
-			mod.screenOutputStream(workingAgentSrc(), { screen, rearmOnProgress: true })
-		);
-		expect(streamedText(events)).toBe("Starting on it. The file is written. ");
-		expect(finalOf(events)?.text).not.toMatch(/couldn't finish verifying|at capacity/i);
-	});
-
-	it("without the agent option, the same keepalives do not re-arm, so ordinary turns keep the backstop", async () => {
-		const mod = await fresh();
-		const screen = vi.fn(() => Promise.resolve(clean));
-		const events = await drainOnClock(mod.screenOutputStream(workingAgentSrc(), { screen }));
-		expect(streamedText(events)).toBe("Starting on it. ");
-		expect(finalOf(events)?.text).toMatch(/couldn't be verified in time/i);
-	});
-
-	it("still declines when a screen never settles, even while keepalives keep arriving", async () => {
-		const mod = await fresh();
-		async function* stuckScreenSrc(): AsyncGenerator<MessageUpdate> {
-			yield tok("Starting on it. ");
-			for (;;) {
-				await sleep(20);
-				yield keepalive;
-			}
-		}
-		const screen = vi.fn(() => new Promise<OutputScreenResult>(() => {}));
-		const events = await drainOnClock(
-			mod.screenOutputStream(stuckScreenSrc(), { screen, rearmOnProgress: true })
-		);
-		expect(streamedText(events)).toBe("");
-		expect(finalOf(events)?.text).toMatch(/couldn't finish verifying/i);
 	});
 });
 

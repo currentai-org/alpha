@@ -7,7 +7,7 @@
 // ── The FLAG is the gate; MULTIMODAL_ENABLED is config ───────────────────────────────────────────
 // The PostHog `multimodal` flag decides on/off. An env var left unset is an absence, not a
 // decision anyone made, cannot be rolled out to a fraction of users, and is one unreviewed edit from
-// live. Same shape as agentMode.ts's AGENT_SERVICE_URL.
+// live.
 //
 // MULTIMODAL_ENABLED survives as the deployment's own consent: the environment stating that it is
 // prepared to accept images and audio. Two independent keys, and that is deliberate for this surface
@@ -28,7 +28,7 @@
 // stays off until the flag explicitly opens it. A gated feature defaults closed.
 //
 // NOT per-user yet. This is the DEPLOYMENT gate. Scoping the re-enable to named testers is the
-// re-enable ticket's job and wants `flagEnabledForUser`, the way agentMode.ts does it.
+// re-enable's job and wants `flagEnabledForUser`.
 
 import { config } from "$lib/chat/server/config";
 import { selfHostDefaultFor } from "$lib/chat/server/edition";

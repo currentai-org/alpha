@@ -29,8 +29,6 @@ import { parseChatRequest } from "$lib/chat/server/chat/parseRequest";
 import { autoRouteForTurn } from "$lib/chat/server/chat/autoRoute";
 import { autoRepickEnabled, autoRepickGiveUpFor } from "$lib/chat/server/autoRepickGate";
 import { createConversationWriteChain } from "$lib/chat/server/chat/conversationWriteChain";
-import { AGENT_MODEL_ID, resolveAgentRoute } from "$lib/chat/server/chat/resolveAgentRoute";
-import { agentModeEnabledForUser } from "$lib/chat/server/agentMode";
 import {
 	GROUNDCHECK_FAULT_EVIDENCE,
 	groundcheckEnabled,
@@ -48,7 +46,6 @@ import {
 	childPictureJudge,
 	QUESTION_SAVE_DELAY_MS,
 	outputScreenWindowFaultMs,
-	resolveFakeAgent,
 	resolveFaultInjection,
 	resolveGuardLive,
 	resolveReplayMode,
@@ -57,7 +54,6 @@ import {
 	unreachableGuardJudge,
 	watchdogDeadlineMs,
 } from "$lib/chat/server/textGeneration/faultInjection";
-import { fakeAgentFetch } from "$lib/chat/server/endpoints/agent/fakeAgentService";
 import { upstreamBusyMessage } from "$lib/chat/server/textGeneration/upstreamBusy";
 import {
 	resolvePreviewScreenStub,
@@ -134,7 +130,7 @@ import { outputAskerText, prepareScreenedTurnMedia } from "$lib/chat/server/chat
 import { clientAuthoredInstructions, withClientInstructions } from "$lib/chat/server/clientInstructions";
 import { personalInstructionsFrom } from "$lib/chat/personalInstructions";
 import { documentAttachmentsEnabled } from "$lib/chat/server/documentAttachmentsGate";
-import { CLIPBOARD_MIME, DOCUMENT_MIME_ALLOWLIST } from "$lib/chat/constants/mime";
+import { CLIPBOARD_MIME } from "$lib/chat/constants/mime";
 import {
 	declineQuarantinesPictures,
 	quarantineDeclinedPictures,
@@ -238,7 +234,6 @@ import {
 } from "$lib/chat/server/chat/generationDeadline";
 import {
 	BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
-	DEFAULT_AGENT_GENERATION_TIMEOUT_MS,
 	DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
 	DEFAULT_SILENCE_TIMEOUT_MS,
 	EMERGENCY_CLEANUP_BUDGET_MS,
@@ -280,8 +275,7 @@ class GenerationConflictSignal extends Error {
 
 // How often the prestream-events path re-emits the `phase:starting` keepalive while the pre-stream
 // chain runs. The client's first-token watchdog is silence-based (8s) and the chain can legitimately
-// take longer (resolveAgentRoute alone may wait up to 20s on the agent /route classifier), so the
-// chain must keep proving liveness the same way the retrieval phase already does (retrievalHeartbeat).
+// take longer (a cold DB connect, a slow upload), so the chain must keep proving liveness the same way the retrieval phase already does (retrievalHeartbeat).
 const PRESTREAM_HEARTBEAT_MS = 2_500;
 
 // The longest the FinalAnswer persist may hold the answer back from the client. A Neon
@@ -289,11 +283,11 @@ const PRESTREAM_HEARTBEAT_MS = 2_500;
 // behind it.
 const FINAL_ANSWER_PERSIST_WAIT_MS = 1_500;
 
-// Hard backstop for the pre-stream chain itself (conversation load, rate limits, model resolve, agent
-// route, turn append, W2 claim, persist). The generation hard-deadline (raceGenerationDeadline around
+// Hard backstop for the pre-stream chain itself (conversation load, rate limits, model resolve,
+// turn append, W2 claim, persist). The generation hard-deadline (raceGenerationDeadline around
 // generationWork) only wraps generation — a chain step that HANGS (not throws) never reaches it and rides
 // the invocation to the platform kill. This bounds the chain: generous enough for a cold start
-// (resolveAgentRoute alone can wait ~20s, plus a cold DB connect), well under the SSE lifetime and the
+// (a cold DB connect), well under the SSE lifetime and the
 // platform cap. A chain still running past this is provably stuck, not slow.
 //
 // This and the constants below are rungs of the deadline ladder, not free-standing numbers — they
@@ -308,15 +302,13 @@ function isLocalModelId(modelId: string | undefined): boolean {
 	return modelId?.startsWith(LOCAL_MODEL_ID_PREFIX) ?? false;
 }
 
-/** The turn's generation timeout from its own knob: agent, local, or ordinary. The input screen reads
+/** The turn's generation timeout from its own knob: local or ordinary. The input screen reads
  *  it before the stream to size its cap, and the watchdog reads it to arm. An ordinary turn on a model
  *  with its own floor (harnessProfiles.ts `generationTimeoutMs`) gets at least that. */
-function turnGenerationTimeout(modelId: string | undefined, isAgentTurn: boolean) {
-	return isAgentTurn
-		? resolveGenerationTimeoutMs(Reflect.get(config, "AGENT_GENERATION_TIMEOUT_MS"), DEFAULT_AGENT_GENERATION_TIMEOUT_MS)
-		: isLocalModelId(modelId)
-			? resolveGenerationTimeoutMs(Reflect.get(config, "LOCAL_GENERATION_TIMEOUT_MS"), DEFAULT_LOCAL_GENERATION_TIMEOUT_MS)
-			: ordinaryTurnTimeout(modelId);
+function turnGenerationTimeout(modelId: string | undefined) {
+	return isLocalModelId(modelId)
+		? resolveGenerationTimeoutMs(Reflect.get(config, "LOCAL_GENERATION_TIMEOUT_MS"), DEFAULT_LOCAL_GENERATION_TIMEOUT_MS)
+		: ordinaryTurnTimeout(modelId);
 }
 
 function prestreamFailureUpdate(e: unknown): MessageStatusUpdate {
@@ -447,10 +439,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	if (await resolveGuardLive(request)) updateRequestContext({ guardLive: true });
 	// The turn checks and writes history MACs as after a MAC key rotation. See sealedTurn.ts.
 	if (faultInjection === "history_mac_key_rotated") updateRequestContext({ macKeyRotated: true });
-	// A scenario run's agent turn, and Auto's route check, go to the in-process stand-in for
-	// agent-service rather than a shared agent machine. See fakeAgentService.ts.
-	const fakeAgent = await resolveFakeAgent(request);
-	if (fakeAgent) updateRequestContext({ fakeAgent });
 	// A PR preview's scenario send may ask for a screen that allows everything, so the suite
 	// stops queueing the one Shieldstral GPU production screens through. See previewScreenStub.ts.
 	const screenStub = await resolvePreviewScreenStub(request);
@@ -487,7 +475,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		.catch((e) => logger.warn(e, "[stop-marker] stale cleanup failed — continuing"));
 
 	// The pre-stream chain: everything that must happen before generation can start (conversation
-	// load ∥ rate limits → model → body parse → agent route → turn append → W2 claim → persist).
+	// load ∥ rate limits → model → body parse → turn append → W2 claim → persist).
 	// Extracted so it can run on EITHER side of the Response:
 	//  - legacy path (no `x-prestream-events` header): awaited BEFORE the Response exists, failures
 	//    surface as HTTP statuses — byte-for-byte today's behavior for old clients.
@@ -566,7 +554,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		}
 	}
 
-	// Fetch the model (the conversation's selected model; the Agent control may override it below).
+	// Fetch the model: the conversation's selected model.
 	// A conversation created before an allowlist change names an id the registry no longer has; this
 	// continues it on the default rather than 410ing, and says so. See conversationModel.ts for why the
 	// widening is deliberate and why it must not be silent.
@@ -579,26 +567,12 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		defaultModel,
 		conv.model
 	);
-	let model = resolvedModel;
+	const model = resolvedModel;
 	if (retiredId) {
 		logger.info(
 			{ conversationId: convId.toString(), retiredId, servingModelId: model.id },
 			"[chat] Conversation names a model the registry no longer has — continuing on the default"
 		);
-	}
-
-	// Server-authoritative backstop: the agent's id is excluded from every schema that
-	// validates a client-supplied model id (models.ts), so `conv.model` should never legitimately equal
-	// it — but this re-checks at the point of actually serving a turn rather than trusting that every
-	// write path enforced it, so a stale/legacy row or a future write path that misses the exclusion
-	// can't put a non-cleared user's turn on the agent. Mirrors the retiredId pattern above: widen to the
-	// default and say so, rather than 400ing mid-turn.
-	if (model.id === AGENT_MODEL_ID && !(await agentModeEnabledForUser(locals))) {
-		logger.warn(
-			{ conversationId: convId.toString(), servingModelId: defaultModel.id },
-			"[chat] Conversation names the agent model but this caller isn't cleared for it — continuing on the default"
-		);
-		model = defaultModel;
 	}
 
 	// Parse + validate the multipart body into this turn's typed inputs (prompt, tree position,
@@ -610,13 +584,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		messageId,
 		isRetry,
 		isContinue,
-		agentAttach,
 		generationId,
 		newMessageIds,
 		webSearchMode,
 		speakAll,
 		speakMode,
-		agentMode,
 		autoRoute,
 		history,
 		sealedPreprompt,
@@ -653,83 +625,15 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// put in, so a message this turn leaves alone is saved as its stored sealed copy.
 	const loadedConv = snapshotConversation(conv);
 
-	// Agent control (composer off/auto/on): may override the selected model with the Potluck agent for
-	// this turn. "auto" asks the agent service's /route classifier whether the turn benefits from agentic
-	// work. Fail-open — any miss leaves `model` as the selected model (resolveAgentRoute never throws).
-	// Per-account access gate: only accounts selected in the `agent-mode-access` flag's
-	// release conditions may route to the agent. Compute it ONLY for a live agent turn; an "off" turn
-	// skips it entirely.
-	//
-	// It makes a network call: `flagEnabledForUser` asks PostHog per person. What keeps that off real
-	// traffic is the ordering inside the gate rather than this call site: the deployment-wide
-	// `agent-mode` read runs first, so an env where that flag is off returns false before any
-	// per-person request is made.
-	const agentAllowed =
-		agentMode && agentMode !== "off" ? await agentModeEnabledForUser(locals) : false;
-	const agentRoute = await resolveAgentRoute({
-		selected: model,
-		models,
-		agentMode,
-		prompt: newPrompt,
-		agentAllowed,
-		carriesDocument:
-			documentAttachmentsEnabled() &&
-			uploadedFiles.some((f) => (DOCUMENT_MIME_ALLOWLIST as readonly string[]).includes(f.mime)),
-		// This turn's upload or an earlier one: every turn re-sends the conversation's attachments
-		// (prepareTurnMedia), so "what else is in it?" about a photo is an image turn too.
-		hasImage: [...uploadedFiles, ...conv.messages.flatMap((m) => m.files ?? [])].some((f) =>
-			f.mime?.startsWith("image/")
-		),
-		// Search Always is a promise the agent can't keep: it has no web access (see resolveAgentRoute).
-		webSearchAlways: webSearchMode === "always",
-		// `agent_route_down` (preview only) fails the /route call as an unreachable service does.
-		// `agent_route_screened` answers it as the agent service's input screen does on a refusal.
-		...(faultInjection === "agent_route_down"
-			? { fetchImpl: () => Promise.reject(new TypeError("fetch failed")) }
-			: faultInjection === "agent_route_screened"
-				? {
-						fetchImpl: async () =>
-							new Response(JSON.stringify({ detail: "blocked by moderation (input): fault injection" }), {
-								status: 403,
-								headers: { "content-type": "application/json" },
-							}),
-					}
-				: fakeAgent
-				? { fetchImpl: (url, init) => fakeAgentFetch(url, init) }
-				: {}),
-	});
-	// resolveAgentRoute logs its own decision for every on/auto turn, fallbacks included.
-	if (agentRoute.route === "agent") model = agentRoute.model;
-	// A re-attach continues an agent task this message already started, so it runs on the agent
-	// whatever the composer says, and only for a caller still cleared for agent mode. Which message, and
-	// whether it holds a task, appendTurnMessages checks below.
-	if (agentAttach) {
-		const agent = models.find((m) => m.id === AGENT_MODEL_ID);
-		if (!agent || !(await agentModeEnabledForUser(locals))) {
-			error(403, "Agent mode is not available for this account");
-		}
-		model = agent;
-	}
-	// Computed here (once `model` is final), inside runPrestream — so the RAG/web-search prelaunch a few
-	// lines down (still in this function) can gate on it, and returned below so start() can too (it's a
-	// SEPARATE closure over this function's result, not a nested one — see the `= chain` destructuring).
-	// endpointAgent's returned function destructures only {messages, abortSignal, locals,
-	// conversationId} off its call (endpointAgent.ts) — `preprompt` (where injectSearchGroundingPrompt/
-	// injectRagGrounding put the retrieved evidence, see textGeneration/index.ts) is silently dropped. So
-	// retrieval on an agent turn would run a real web round-trip, RAG lookup, and margin-gate model call
-	// for evidence the agent never sees — while `messageToWriteTo.webSearch`/`.rag` still got stamped, so the
-	// client's provenance trace would read "searched the web · N sources" on a turn that never used any of them.
-	const isAgentTurn = model.id === AGENT_MODEL_ID;
-	// The harness this turn runs under, decided once `model` is final. A native turn's model
-	// retrieves through its own tool calls, so the pre-turn retrieval below skips it the way it skips
-	// the agent.
+	// The harness this turn runs under. A native turn's model retrieves through its own tool calls, so
+	// the pre-turn retrieval below skips it.
 	const plannedHarness = harnessForTurn(model);
 	// The layer test's stream-guards switch, so the honesty stream can be A/B'd per model.
 	const evalStreamGuards = evalLayers()?.streamGuards;
 	if (evalStreamGuards !== undefined) markEvalLayerApplied("streamGuards", evalStreamGuards);
 	const harness =
 		evalStreamGuards === undefined ? plannedHarness : { ...plannedHarness, streamGuards: evalStreamGuards };
-	const retrievesPreTurn = !isAgentTurn && harness.retrieval === "pipeline";
+	const retrievesPreTurn = harness.retrieval === "pipeline";
 	// The layer test's retrieval switch turns off document retrieval only; web search keeps
 	// its own decision. Undefined on every real visitor's turn (see evalLayers.ts).
 	const evalRetrieval = evalLayers()?.retrieval;
@@ -738,13 +642,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 
 	// Append this turn's message(s) to the conversation tree (normal / retry / edit) and get the
 	// assistant message to stream into plus the prompt subtree. See $lib/chat/server/chat/messageTree.
-	// A Continue finishes an answer a chat model wrote; the agent rebuilds its answer from its task instead,
-	// so it never offers one.
-	if (isContinue && isAgentTurn) error(409, "An agent answer can't be continued");
 	const { messageToWriteToId, messagesForPrompt, continueFrom } = appendTurnMessages(conv, {
 		isRetry,
 		isContinue,
-		attach: agentAttach,
 		messageId,
 		newPrompt,
 		uploadedFiles,
@@ -771,11 +671,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		const questionId = messageToWriteTo.ancestors?.at(-1);
 		const question = conv.messages.find((m) => m.id === questionId && m.from === "user");
 		if (question) question.leftOutFiles = leftOutFiles;
-	}
-	// Auto's route check failed, so the selected model answers a turn nobody judged ordinary.
-	// Stored on the answer and streamed first thing in generationWork, as the attachment note is.
-	if (agentRoute.failed && !agentAttach) {
-		messageToWriteTo.agentRouteFailed = true;
 	}
 	if (messagesForPrompt.length === 0) {
 		error(500, "Failed to create prompt");
@@ -870,11 +765,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// A turn the screen declines drops the result: its card comes from the decline itself.
 	// The assistant's answer the person saw before writing this message, read only to take a show back
 	// (supportSignal.ts). A new turn names it as its parent; the prompt can instead end on another tab's newer
-	// answer (appendTurnMessages). A retry's or an agent attach's prompt is the branch on the page.
+	// answer (appendTurnMessages). A retry's prompt is the branch on the page.
 	const lastUserIndex = messagesForPrompt.findLastIndex((m) => m.from === "user");
 	const namedParent = conv.messages.find((m) => m.id === messageId);
 	const previousReply =
-		(isRetry || isContinue || agentAttach
+		(isRetry || isContinue
 			? messagesForPrompt.slice(0, Math.max(lastUserIndex, 0)).findLast((m) => m.from === "assistant")?.content
 			: namedParent?.from === "assistant"
 				? namedParent.content
@@ -1029,8 +924,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 								enabledFlags: inputScreenFlags(),
 								// The one screen that counts distress hits, so the daily count is messages.
 								countLogHits: countGuardHitsSafe,
-								// An agent or local turn gets no screen allowance, so its screen keeps the old cap.
-								deadlineCapMs: screenDeadlineCapMs(turnGenerationTimeout(model.id, isAgentTurn).effectiveMs),
+								// A local turn gets no screen allowance, so its screen keeps the old cap.
+								deadlineCapMs: screenDeadlineCapMs(turnGenerationTimeout(model.id).effectiveMs),
 								onProgress: (part: number, parts: number) => {
 									screenProgress.part = part;
 									screenProgress.parts = parts;
@@ -1135,8 +1030,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// on the unscreened turn, gated by moderation below; on a decline the promise settles unused and the
 	// decline path drops the provenance. auto/off stay community-DEPENDENT and are decided after RAG
 	// resolves (in start()).
-	// !isAgentTurn: the agent endpoint never reads this (see the isAgentTurn declaration above) —
-	// launching it anyway pays for a real web round-trip nobody sees.
 	const webAlways =
 		retrievesPreTurn &&
 		!!userTextToRag &&
@@ -1178,8 +1071,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		conv,
 		loadedConv,
 		model,
-		isAgentTurn,
-		agentAttach,
 		harness,
 		messageToWriteTo,
 		// Auto's kept choice, so the endpoint below can give up sooner on a silent pick.
@@ -1340,8 +1231,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				};
 				// Synchronous, before any await: this is the byte that flushes the headers — the whole
 				// point of the prestream-events path. The interval keeps the client's silence-based
-				// first-token watchdog fed through a legitimately slow chain (resolveAgentRoute alone
-				// can wait ~20s), the same job retrievalHeartbeat does for the retrieval phase.
+				// first-token watchdog fed through a legitimately slow chain, the same job
+				// retrievalHeartbeat does for the retrieval phase.
 				enqueueRaw(startingKeepAlive);
 				const startingHeartbeat = setInterval(
 					() => enqueueRaw(startingKeepAlive),
@@ -1409,8 +1300,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				conv,
 				loadedConv,
 				model,
-				isAgentTurn,
-				agentAttach,
 				harness,
 				messageToWriteTo,
 				autoRouted,
@@ -1612,14 +1501,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// (visible, retryable) instead of a live turn declared dead mid-flight (invisible,
 			// unretryable). See $lib/chat/utils/deadlineLadder.
 			//
-			// SPLIT BY TURN KIND. An agent turn and an ordinary turn share nothing on this axis: ordinary
-			// turns top out at genElapsedMs ~22s, while a verified agent trial runs 32–180s
-			// because the task is 13–26 sequential model calls. One number cannot serve both —
-			// sized for the agent it lets a hung ordinary turn hold a spinner ~3× longer for no gain,
-			// and sized for ordinary it kills agent work that is already finished and verified.
-			// `model` is read AFTER agent routing reassigned it (~line 302), so this reflects what will
-			// actually be generated against, not what the conversation had selected.
-			//
 			// ⚠️ The ladder's `gen + grace < stale` invariant assumes the `updatedAt` write above (the
 			// user-message persist, ~line 350) is effectively the last act of the prestream chain — every
 			// await between it and this watchdog arm is inside an unawaited closure, so the residual is
@@ -1631,34 +1512,22 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// clock to report against it in the terminal turn log — not promptedAt, which also carries
 			// the prestream chain.
 			const genWatchdogArmedAt = Date.now();
-			// isAgentTurn is computed once inside runPrestream (needed there for the RAG/web-search
-			// gate) and destructured off `chain` above, not redeclared here.
-			//
 			// A local (LAN/self-hosted) model gets its OWN, longer default (timeout audit) —
-			// never the primary-gateway path, so ordinary/agent turns are byte-for-byte unaffected. `model`
-			// here is the same post-agent-routing binding the comment above already relies on, so this
-			// reflects what will actually be generated against. Mutually exclusive with isAgentTurn: the
-			// agent is a distinct model (`potluck-agent`), never a `local:*` id.
+			// never the primary-gateway path, so ordinary turns are byte-for-byte unaffected.
 			const isLocalModel = isLocalModelId(model.id);
-			const genTimeout = turnGenerationTimeout(model.id, isAgentTurn);
+			const genTimeout = turnGenerationTimeout(model.id);
 			// A long task's turn runs on the worker, which keeps the conversation fresh while it runs
 			// (deadlineLadder.ts BACKGROUND_TASK_GENERATION_TIMEOUT_MS). Faults still shorten it.
 			const genTimeoutMs = watchdogDeadlineMs(
 				locals.backgroundTask ? BACKGROUND_TASK_GENERATION_TIMEOUT_MS : genTimeout.effectiveMs,
-				faultInjection,
-				{ isAgentTurn }
+				faultInjection
 			);
 			if (genTimeout.clamped)
 				logger.warn(
 					{
 						conversationId: conversationKey,
-						// Name the knob that is actually wrong — with three of them, "GENERATION_TIMEOUT_MS"
-						// on every clamp would send an operator to edit one they didn't set.
-						envVar: isAgentTurn
-							? "AGENT_GENERATION_TIMEOUT_MS"
-							: isLocalModel
-								? "LOCAL_GENERATION_TIMEOUT_MS"
-								: "GENERATION_TIMEOUT_MS",
+						// Name the knob that is actually wrong, so an operator edits the one they set.
+						envVar: isLocalModel ? "LOCAL_GENERATION_TIMEOUT_MS" : "GENERATION_TIMEOUT_MS",
 						genTimeoutRequestedMs: genTimeout.requestedMs,
 						genTimeoutEffectiveMs: genTimeoutMs,
 						maxSafeGenTimeoutMs: MAX_SAFE_GENERATION_TIMEOUT_MS,
@@ -1673,7 +1542,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// the first token the two watch the same wait.
 			const silenceTimeout = withModelFloor(
 				resolveGenerationTimeoutMs(Reflect.get(config, "SILENCE_TIMEOUT_MS"), DEFAULT_SILENCE_TIMEOUT_MS),
-				isAgentTurn || isLocalModel ? null : generationTimeoutMsFor(model.id)
+				isLocalModel ? null : generationTimeoutMsFor(model.id)
 			);
 			const silenceTimeoutMs = Math.min(silenceTimeout.effectiveMs, genTimeoutMs);
 			if (silenceTimeout.effectiveMs > genTimeoutMs)
@@ -1704,7 +1573,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					generationUpdatesFrom,
 					firstTokenAt: state.firstTokenAt,
 					faultInjected: faultInjection !== null,
-					isAgentTurn,
 					isLocalModel,
 				});
 				logger.warn(
@@ -1721,8 +1589,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			//
 			// Its clock starts when the input screen ends. A 100k paste screens for up to a minute
 			// or more, and counting that against genTimeoutMs would leave the model no time once it was allowed.
-			// screenAllowanceMs keeps screen + generation inside MAX_SAFE, so the ladder still holds; an
-			// agent or local turn, already at MAX_SAFE, gets no extension. Settled from the gate promise
+			// screenAllowanceMs keeps screen + generation inside MAX_SAFE, so the ladder still holds; a
+			// local turn, already at MAX_SAFE, gets no extension. Settled from the gate promise
 			// itself, so a path that never joins the gate still pins the extension.
 			//
 			// An open confirm card (state.awaitingConfirmation) holds this clock too, inside the
@@ -1731,9 +1599,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// A native turn that searches may stream on to MAX_SEARCHED (205s) rather than MAX_SAFE (155s):
 			// a searched turn can reason in every round and wait two minutes inside web_search, and a slow
 			// answer beats a retry. The room is sized for that up front and the
-			// extension below caps it back to MAX_SAFE when the turn has not searched by then. Agent and local
-			// turns keep MAX_SAFE; their watchdog already sits there.
-			const searchEligible = !isAgentTurn && !isLocalModel && webSearchMode !== "off";
+			// extension below caps it back to MAX_SAFE when the turn has not searched by then. A local
+			// turn keeps MAX_SAFE; its watchdog already sits there.
+			const searchEligible = !isLocalModel && webSearchMode !== "off";
 			const ordinaryRoomMs = Math.max(0, MAX_SAFE_GENERATION_TIMEOUT_MS - genTimeoutMs);
 			const genDeadline = new ScreenAwareDeadline(
 				genTimeoutMs,
@@ -1785,15 +1653,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// event it processes —) rather than resetting a timer per token, so a real stall is
 			// caught the moment silenceTimeoutMs is crossed instead of waiting for the fixed total cap —
 			// the gap exists to close. Deliberately NOT state.lastTokenTimestamp: that field is
-			// scoped to real content tokens for the inter-token-latency metric, and stays blind to an
-			// agent turn's RouterMetadata heartbeat / AgentStep / WritePolicy narration — all real proof
-			// the generation is alive, none of them content. Falls back to genWatchdogArmedAt before the
+			// scoped to real content tokens for the inter-token-latency metric, and stays blind to
+			// keepalives and tool progress — real proof the generation is alive, none of them content. Falls back to genWatchdogArmedAt before the
 			// first event arrives, matching the "never started" case (
 			// every real firing was exactly this — no first token, ever).
 			const silenceWatchdog = setInterval(() => {
 				if (ctrl.signal.aborted || state.finalAnswerReceived) return;
 				const lastActivityAt = state.lastActivityAt?.getTime() ?? genWatchdogArmedAt;
-				// An open agent-confirm card produces zero tokens by design while a human
+				// An open confirm card produces zero tokens by design while a human
 				// decides — isSilentStall reads state.awaitingConfirmation so that wait is never treated
 				// as the hang this watchdog exists to catch. The TOTAL backstop below is untouched and
 				// still catches a confirm nobody ever answers.
@@ -2100,16 +1967,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			};
 			const emitInterruptedFinalAnswer = async () => {
 				await clampToStopPoint();
-				// An agent turn that stalls mid tool-use never wrote any streamed text, so the
-				// slice below is "" and the user would see nothing despite real completed work (e.g. 3 of 4
-				// files written before a post-confirm stall). agentConfirmations is the one durable per-call
-				// record that survives that — see interruptedAgentSummary.ts. Only fills in when the slice
-				// is genuinely empty; a turn that had already streamed real text keeps that text untouched.
+				// A turn that stalls mid tool-use may never have written any streamed text, so the
+				// slice below is "" and the user would see nothing despite real completed work.
+				// agentConfirmations is the one durable per-call record that survives that — see
+				// interruptedAgentSummary.ts. Only fills in when the slice is genuinely empty; a turn that
+				// had already streamed real text keeps that text untouched.
 				//
-				// "Genuinely empty" is checked on more than the raw slice: an agent turn always opens
-				// with a fixed <think> placeholder (endpointAgent.ts's "Working on it via the open agent…")
-				// before any real answer starts — a stall before real text begins leaves that placeholder,
-				// unclosed, as the entire slice. Raw truthiness would treat that as "real text, don't override
+				// "Genuinely empty" is checked on more than the raw slice: a stall inside an unclosed
+				// <think> block leaves only that block as the entire slice. Raw truthiness would treat that as "real text, don't override
 				// it", and the fallback would never run on exactly the case it exists for. stripThink
 				// already treats an unclosed trailing <think> as dropped content (its own doc comment: "a
 				// model that never escaped its think block is dropped, not shown as reasoning-masquerading-
@@ -2180,9 +2045,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						message: message.attachmentNotice.message,
 						...(leftOutFiles?.length ? { leftOutFiles } : {}),
 					});
-				}
-				if (message.agentRouteFailed) {
-					await update({ type: MessageUpdateType.AgentRouteNotice });
 				}
 
 				// ── Pre-stream joins (§A step 8) ───────────────────────────────────────
@@ -2572,13 +2434,12 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// A link the person pasted is read directly rather than searched for. The whole
 					// sentence would otherwise go to search as a query, and even when the exact article came back its
 					// 500-char snippet was all the model saw. Started here so it overlaps the search decision;
-					// joined below, before the grounding gate. Not on an agent turn (that endpoint never reads
-					// these sources), and not with web search OFF, whose control promises training and community
+					// joined below, before the grounding gate. Not with web search OFF, whose control promises training and community
 					// sources only. Post-gate: moderation has already cleared this message.
 					// A tool-retrieving (native) turn reads the link itself, its forced first `read_page`
 					// call (nativeTools.ts), so reading it here too would fetch every pasted link twice and hold
 					// generation for the copy nobody used.
-					const pastedUrl = !isAgentTurn ? extractLinkedUrl(userTextToRag ?? "") : undefined;
+					const pastedUrl = extractLinkedUrl(userTextToRag ?? "");
 					const linkedUrl = webSearchMode !== "off" && harness.retrieval === "pipeline" ? pastedUrl : undefined;
 					const linkedPagePromise = linkedUrl
 						? fetchLinkedPage(linkedUrl, { skipFirecrawl: faultInjection === "linked_page_firecrawl_down" })
@@ -2589,10 +2450,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// links can never be opened.
 					let linkedPage: LinkedPageState | undefined =
 						pastedUrl && webSearchMode === "off" ? { kind: "search-off" } : undefined;
-					// The agent endpoint never reads searchContext (see the isAgentTurn declaration
-					// near the top of this handler) — webAlways is already false for an agent turn (gated at
-					// its own declaration), but the auto/off path below independently re-derives webPlan from
-					// scratch, so it needs its own guard here rather than inheriting webAlways's.
 					// Where the web leg's time goes. Each stage is measured where it is awaited and
 					// lands on the `[retrieval] timing` line below as `webMs`; `preWebMs` is everything from
 					// the legs-start clock to here, so the parts sum to totalRetrievalMs.
@@ -2606,7 +2463,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							webMs[key] = Date.now() - t;
 						}
 					};
-					if (isAgentTurn || harness.retrieval === "tools") {
+					if (harness.retrieval === "tools") {
 						// A native turn searches through its own tool calls, stamped as they return.
 						// webEngaged stays false, webSearchCtx stays undefined — the whole `if (webEngaged)`
 						// stamping block below is skipped entirely, same as an ordinary turn with search off.
@@ -2615,7 +2472,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						// is not forced to the web, since the turn reads the catalog itself through search_catalog;
 						// a live ask no source here carries keeps web_search withheld.
 						if (
-							!isAgentTurn &&
 							webSearchMode === "auto" &&
 							!unservableLive &&
 							userTextToRag
@@ -3040,15 +2896,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							state.lastModelOutputAt = new Date();
 						},
 						faultInjection,
-						...(agentAttach && messageToWriteTo.agentRun
-							? {
-									agentAttach: {
-										taskId: messageToWriteTo.agentRun.taskId,
-										machineId: messageToWriteTo.agentRun.machineId,
-										...(messageToWriteTo.agentRun.handoff ? { handoff: true } : {}),
-									},
-								}
-							: {}),
 						// The request's own origin, not PUBLIC_ORIGIN: on preview that names develop, and a PR
 						// preview adding the clip would point the player at a deployment that lacks it.
 						...(faultInjection === "tts_canned_clip" ||
@@ -3092,11 +2939,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					const generated = mathLedger ? ledgerPrefixStream(answer, mathLedger) : answer;
 					// A loop is cut here, before the output screen reads it: a screen that reads thousands of
 					// repeated words can decline a harmless answer as violent.
-					// An agent turn's <think> block is its step trace, which restates itself between steps; only
-					// the answer after it is read for loops.
-					const baseSource = cutRepetitionLoop(generated, declineLanguagePromise, {
-						skipReasoning: model.id === AGENT_MODEL_ID,
-					});
+					const baseSource = cutRepetitionLoop(generated, declineLanguagePromise);
 					// Output enablement comes from the CARRIED turn policy, never a live re-read.
 					// Under guard-primary the answer is screened by the SAME detector as the input
 					// gate; flag-OFF keeps the Coop-shaped screen. Whether it runs at all is the OUTPUT_MODERATION
@@ -3176,8 +3019,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 								...(faultInjection === "output_screen_window_short"
 									? { phaseDeadlineMs: outputScreenWindowFaultMs() }
 									: {}),
-								// An agent turn works silently past the 25s window, pulsing keepalives.
-								...(isAgentTurn ? { rearmOnProgress: true } : {}),
 								recheck: outputRecheck,
 								onModeration: (marker) => {
 									message.outputModeration = marker;
@@ -4049,7 +3890,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// accepted the caller's secret, which is preview/development only.
 			...(faultInjection ? { "X-Fault-Injected": faultInjection } : {}),
 			...(replayMode ? { "X-Model-Replay": replayMode } : {}),
-			...(fakeAgent ? { "X-Agent-Service": "fake" } : {}),
 		},
 	});
 }

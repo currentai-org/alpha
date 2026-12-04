@@ -59,9 +59,7 @@ test('A3: your data is yours to take, see, and delete', async ({ page, context, 
 	expect(DATABASE_URL, 'SCENARIO_DATABASE_URL is needed to read the sign-in code').toBeTruthy();
 	await setFlagOverrides(context, baseURL!, {
 		'custodial-storage-view': true,
-		'storage-locations': true,
-		// The router would send a how-to question to the agent; this tour is about the person's data.
-		'agent-mode': false
+		'storage-locations': true
 	});
 
 	// Off camera: sign in by email code in a browser of its own, then hand its cookies to the take.

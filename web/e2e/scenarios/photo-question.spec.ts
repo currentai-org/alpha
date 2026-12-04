@@ -14,8 +14,6 @@ import { pinnedChatEntry } from './helpers/servedModel';
 import { startChattingPastWelcome } from './helpers/welcome';
 import { installFaultInjectionHeader } from './helpers/faultInjection';
 import { phonePhotoJpeg } from './helpers/phonePhoto';
-import { setFlagOverrides } from './helpers/flagOverride';
-import { agentOption, openAgentTools } from './helpers/agentTool';
 
 // A6 step "send a photo". The default model reads images; a catalog entry with no
 // modality field offered no image type, so a pasted or dropped photo was dropped
@@ -219,8 +217,7 @@ test(
 		await holdForRecording(page);
 
 		// A follow-up attaches nothing new, but the turn still carries the photo, so it must stay on the
-		// model that reads it. The agent's /route classifier sent image questions to the agent, which
-		// never receives the image.
+		// model that reads it.
 		const assistant = page.locator('[data-message-role="assistant"]');
 		const answersBefore = await assistant.count();
 		await composer.fill('And what colour is the background? Answer with one word.');
@@ -234,70 +231,6 @@ test(
 			followUp,
 			'the follow-up does not name the background as yellow, so the second turn lost the photo'
 		).toContainText(/yellow/i);
-		await holdForRecording(page);
-	}
-);
-
-// with the composer's Agent control on, the photo used to stop at chat, since the agent run
-// carried text only, and the agent answered about a picture it never saw. The run now carries the
-// conversation's photos: copied into the agent's workdir and shown to its model as image input.
-// The control is chosen in the + menu the way a person chooses it, and the send is read to show the turn
-// really asked for the agent. `@real-agent`: only the real agent machine can see the photo, so this runs
-// on develop's push run, not on PR runs, where the stand-in answers.
-test(
-	'with Agent set to On, a photo question is still answered from the photo',
-	{ tag: ['@A6', '@preview-only', '@real-agent'] },
-	async ({ page, context, baseURL }) => {
-		// An agent turn runs a sandbox and several model rounds (agent-math-turn.spec.ts).
-		test.setTimeout(300_000);
-		await setFlagOverrides(context, baseURL!, { 'agent-mode': true });
-		await openChat(page);
-
-		await openAgentTools(page, { timeout: 15_000 });
-		await agentOption(page, 'On').click();
-		await expect(agentOption(page, 'On')).toHaveAttribute('aria-checked', 'true', {
-			timeout: 10_000
-		});
-		await page.keyboard.press('Escape');
-
-		await pasteImage(page, 'shapes.png', 'image/png', await shapesPng());
-		await expect(
-			page.getByAltText('shapes.png').or(page.getByText('shapes.png')).first(),
-			'the pasted photo was not attached'
-		).toBeVisible({ timeout: 10_000 });
-
-		const sent = page.waitForRequest(
-			(r) => r.method() === 'POST' && /\/conversation\/[a-f0-9]+$/.test(r.url()),
-			{ timeout: 30_000 }
-		);
-		const composer = page.getByLabel('Message AI Potluck');
-		await composer.fill('What colour is the circle in this picture? Answer with one word.');
-		await composer.press('Enter');
-		expect(
-			(await sent).postData() ?? '',
-			'the turn did not ask for the agent, so this test is not exercising Agent: On'
-		).toContain('"agentMode":"on"');
-
-		// The develop agent asks before running code; a person asking about their photo would allow it.
-		const answer = page.locator('[data-message-role="assistant"]').last();
-		const allow = page.getByRole('button', { name: 'Allow', exact: true }).first();
-		await expect
-			.poll(
-				async () => {
-					if (await allow.isVisible()) await allow.click();
-					return turnDone(answer).isVisible();
-				},
-				{
-					message: 'the agent turn did not finish' + warmupContext(),
-					timeout: 240_000,
-					intervals: [1_000]
-				}
-			)
-			.toBe(true);
-		await expect(
-			answer,
-			'the answer does not name the circle as blue: with Agent on, the photo did not reach the model that answered'
-		).toContainText(/blue/i);
 		await holdForRecording(page);
 	}
 );

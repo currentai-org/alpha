@@ -4,7 +4,7 @@
 import type { Message } from "$lib/chat/types/Message";
 import { showsLiveProvenanceTrace } from "$lib/chat/messageProvenance";
 import { MessageUpdateStatus, MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
-import { AGENT_HANDOFF_RUN_CEILING_MS, AGENT_RUN_CEILING_MS, GENERATION_STALE_MS } from "./deadlineLadder";
+import { GENERATION_STALE_MS } from "./deadlineLadder";
 
 export function isAssistantGenerationTerminal(message?: Message): boolean {
 	if (!message || message.from !== "assistant") return true;
@@ -72,73 +72,6 @@ export function isConversationGenerationActive(messages: Message[]): boolean {
 	if (!lastAssistant) return false;
 
 	return !isAssistantGenerationTerminal(lastAssistant);
-}
-
-/**
- * The answer at the end of the visible thread, when it is an agent run the tab lost and could pick up
- * again: interrupted, holding the task it started, and not closed by Stop or by agent-service
- * forgetting it. Anything else leaves the page as it is.
- */
-export function agentRunToReattach(path: Message[]): Message | undefined {
-	const last = path.at(-1);
-	if (last?.from !== "assistant" || !last.interrupted) return undefined;
-	return last.agentRun && !last.agentRun.closed ? last : undefined;
-}
-
-/**
- * Did this turn hand its agent run off to the page? The run outlasted the request, so the server stopped
- * reading it before its watchdog and stored the answer interrupted with the run still open
- * (deadlineLadder.ts agentHandoffAt). The page that sent the turn then follows the run, as a reload
- * would (agentRunToReattach). A turn ended by an error, or a run that is closed, is not one.
- *
- * only a run the server stored as submitted to hand off (`handoff` on its AgentRun update)
- * counts. The page never consults its own copy of `agent-run-handoff`, which is read once at tab load
- * on another instance and can disagree with the server that handed the run off.
- */
-export function handedOffAgentRun(updates: MessageUpdate[] | undefined): boolean {
-	const list = updates ?? [];
-	const run = list.findLast((u) => u.type === MessageUpdateType.AgentRun);
-	const final = list.findLast((u) => u.type === MessageUpdateType.FinalAnswer);
-	const errored = list.some(
-		(u) => u.type === MessageUpdateType.Status && u.status === MessageUpdateStatus.Error
-	);
-	return (
-		run?.type === MessageUpdateType.AgentRun &&
-		run.handoff === true &&
-		run.closed !== true &&
-		final?.type === MessageUpdateType.FinalAnswer &&
-		final.interrupted === true &&
-		!errored
-	);
-}
-
-/**
- * Is this tab's own request still delivering a turn that hands its agent run off? The server ends
- * such a turn with an interrupted final answer while the run goes on; once the request closes, the
- * page drops that answer and follows the run. Between the final answer arriving and the
- * request closing, the turn reads as interrupted, so the page would show Retry on a run that is still
- * going, with its approval card still open. This keeps the turn loading through that window. A request
- * that has closed answers false, so a handed-off run the page does not follow still settles.
- */
-export function ownRequestHandingOff(messages: Message[], requestInFlight: boolean): boolean {
-	if (!requestInFlight) return false;
-	const lastAssistant = messages.findLast((message) => message.from === "assistant");
-	return handedOffAgentRun(lastAssistant?.updates);
-}
-
-/**
- * When a page stops re-attaching to an agent run: the run's ceiling, counted from when its
- * answer was first written. An attach keeps the answer's `createdAt`, so this is the run's own start,
- * not the latest re-attach. A message with no readable start counts from `now`. With `agent-run-handoff`
- * on the ceiling covers every attempt the service may make.
- */
-export function agentRunReattachDeadline(
-	message: Pick<Message, "createdAt">,
-	now: number,
-	handoff = false
-): number {
-	const started = message.createdAt ? new Date(message.createdAt).getTime() : Number.NaN;
-	return (Number.isFinite(started) ? started : now) + (handoff ? AGENT_HANDOFF_RUN_CEILING_MS : AGENT_RUN_CEILING_MS);
 }
 
 /** An update that ends a turn: a final answer, or an error or finished status. */
@@ -288,11 +221,9 @@ export function isGenerationStale(lastWriteAt: Date | string | undefined): boole
 /**
  * What the page's post-first-token "total silence" watchdog should do when its timer fires.
  *
- * The watchdog stays armed for the whole turn, not only until the first content update. Once an
- * agent turn's opening "Working on it…" token has streamed, the client still needs liveness detection
- * for the rest of a turn that can legitimately run past two minutes. `endpointAgent.ts`'s SSE relay
- * pulses a keepalive at least every 4s FOR THE WHOLE TURN because "any inbound update
- * re-arms the watchdog client-side".
+ * The watchdog stays armed for the whole turn, not only until the first content update. Once a
+ * turn's first token has streamed, the client still needs liveness detection for the rest of a turn
+ * that can legitimately run past two minutes; the server's keepalive pulse re-arms it.
  *
  * A connection that dies AFTER that point is a real, observed failure mode: a `fetch()` reader has
  * no way to detect a network-level black hole (a dropped TCP session a proxy/NAT never signals),

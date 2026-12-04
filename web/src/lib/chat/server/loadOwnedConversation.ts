@@ -4,8 +4,8 @@ import { error } from "@sveltejs/kit";
 import { ObjectId } from "bson";
 import { z } from "zod";
 
-// The ownership check every agent-service proxy route under conversation/[id]/ shares (agent-artifact
-// download, agent-confirm) — one path, so a fix cannot land on one copy and not the other (the
+// The ownership check every agent-service proxy route under conversation/[id]/ shares (the
+// agent-artifact download) — one path, so a fix cannot land on one copy and not the other (the
 // dual-path bug class the duplication gate in scripts/audit-dup.mjs exists to catch). Same
 // shape-authority reasoning as messageProvenance.ts.
 //

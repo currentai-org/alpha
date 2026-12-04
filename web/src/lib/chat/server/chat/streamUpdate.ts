@@ -57,15 +57,10 @@ export interface StreamState {
 	/**
 	 * Timestamp of the last event of ANY kind the reducer processed. The route's silence
 	 * watchdog reads this, not `lastTokenTimestamp`, because a content token is not the only liveness
-	 * signal worth watching: endpointAgent.ts's 4s heartbeat (built for exactly "the agent computes
-	 * silently for many seconds") and the plan/tool_call/tool_result/writePolicy narration all prove the
-	 * underlying connection and agent process are alive, and all arrive as
-	 * MessageUpdateType.RouterMetadata / AgentStep / WritePolicy — none of them touch
-	 * lastTokenTimestamp, which is scoped to real Stream content only. During agent-service's own
-	 * internal model-retry window (proxy.py's stall retry, up to 60s) NOTHING but heartbeats arrives,
-	 * so a watchdog on tokens alone would end the turn at 45s before that retry could finish. This field
-	 * is the actual "is anything still happening" signal; lastTokenTimestamp stays scoped to the metric
-	 * it was built for.
+	 * signal worth watching: keepalives, tool progress and status narration all prove the underlying
+	 * connection is alive without touching lastTokenTimestamp, which is scoped to real Stream content
+	 * only. This field is the actual "is anything still happening" signal; lastTokenTimestamp stays
+	 * scoped to the metric it was built for.
 	 */
 	lastActivityAt: Date | undefined;
 	/**
@@ -370,14 +365,11 @@ export async function applyMessageUpdate(
 	// differs from its id) plus provider info.
 	else if (event.type === MessageUpdateType.RouterMetadata) {
 		// Last-non-empty-wins merge: route/model/provider can arrive in SEPARATE frames (a router
-		// sends route/model first, provider later; the agent sends its real executor as a route+model
-		// done.model correction, then a provider-only finalize frame arrives with model:""). Merging
-		// non-empty fields keeps each frame's contribution and stops a later empty frame clobbering a
-		// model already set. A router model always merges; a non-router model merges only when a frame
-		// actually carries something — so the agent (selects "potluck-agent", serves e.g. Mistral) gets
-		// its executor recorded, while a plain single-model turn (never sends a differing route/model)
-		// is unaffected. Without this the non-router path would store provider ONLY and drop route/model,
-		// so the agent's executor would be lost and the badge would show the conversation default.
+		// sends route/model first, provider later). Merging non-empty fields keeps each frame's
+		// contribution and stops a later empty frame clobbering a model already set. A router model
+		// always merges; a non-router model merges only when a frame actually carries something — so a
+		// model whose served backend differs from its id gets that backend recorded, while a plain
+		// single-model turn (never sends a differing route/model) is unaffected.
 		if (
 			model.isRouter ||
 			event.route ||

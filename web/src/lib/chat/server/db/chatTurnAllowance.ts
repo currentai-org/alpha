@@ -3,9 +3,8 @@
  *
  * The service-wide daily cap in chat/rateLimit.ts bounds what the whole deployment spends in a day, and
  * the per-minute limits bound how fast one person sends. Neither stops one account from sending all day
- * and spending the day's room for everyone else. This does, on the same shape as the agent-task
- * allowance (agentTaskAllowance.ts): one `message_events` row per accepted turn, counted
- * through eventWindow.ts over a sliding 24 hours.
+ * and spending the day's room for everyone else. This does: one `message_events` row per accepted
+ * turn, counted through eventWindow.ts over a sliding 24 hours.
  *
  * Keyed on the account id when signed in, else the guest's signed session id (the same `userId` the
  * per-session limit counts). A team account (teamAccount.ts) gets STAFF_TIER.chatTurnsPerDay.

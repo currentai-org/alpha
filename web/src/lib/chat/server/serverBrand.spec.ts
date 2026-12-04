@@ -3,7 +3,6 @@ import { BRAND_DEFAULTS, resolveBrand } from "$lib/chat/brand";
 import { buildPersonaPrompt } from "$lib/chat/server/textGeneration/persona";
 import { nativeSystemPrompt } from "$lib/chat/server/textGeneration/native";
 import { buildProvenanceFacts } from "$lib/chat/server/textGeneration/provenanceFacts";
-import { agentIdentityPreamble } from "$lib/chat/server/endpoints/agent/endpointAgent";
 
 const FEATURES = { dictation: false, textFiles: false, images: false, documents: false, readAloud: false };
 const NATIVE = { modelId: "m", fence: "Q_x", web: true, today: "2026-10-01", account: { loginOffered: true, signedIn: false }, features: FEATURES };
@@ -37,7 +36,6 @@ describe("the model is told this install's names, and today's when none are set"
 			buildPersonaPrompt("m", undefined, { features: FEATURES }),
 			nativeSystemPrompt(NATIVE),
 			buildProvenanceFacts({ modelId: "m" }),
-			agentIdentityPreamble("m"),
 		];
 		for (const p of prompts) {
 			expect(p).toContain("AI Potluck, a chat app that Current AI runs");
@@ -52,7 +50,6 @@ describe("the model is told this install's names, and today's when none are set"
 			buildPersonaPrompt("m", undefined, { features: FEATURES }),
 			nativeSystemPrompt(NATIVE),
 			buildProvenanceFacts({ modelId: "m" }),
-			agentIdentityPreamble("m"),
 		];
 		for (const p of prompts) {
 			expect(p).toContain("Acme Chat, a chat app that Acme runs; Acme did not build you");
@@ -72,6 +69,5 @@ describe("the model is told this install's names, and today's when none are set"
 		const named = buildPersonaPrompt("m");
 		expect(named).toMatch(/On this app you are called Ada; when asked your name, say you are Ada, running on \S/);
 		expect(named).not.toContain("{model}");
-		expect(agentIdentityPreamble("m")).toContain("On this app you are called Ada");
 	});
 });

@@ -306,23 +306,6 @@ export const FLAG_KEYS = defineFlagKeys([
 			"local-inference",
 		ticket: "CUR-3175",
 	},
-	{
-		key: "agent-mode",
-		scope: "deployment",
-		specs: { on: "everyday-jobs.spec.ts", off: "data-portability.spec.ts" },
-		codeDefault: "env",
-		selfHost: { onWhenEnv: ["AGENT_SERVICE_URL", "AGENT_SERVICE_TOKEN"] },
-		class: "feature",
-		owner: "chat",
-		gates:
-			// Both agentModeEnabled() and agentModeEnabledForUser() (agentMode.ts) check deployEnv() first,
-			// then poll AGENT_MODE_FLAG, and this description has to match that call site.
-			"registration of the Apertus-Agent model and per-user access to it (both agentMode.ts: deployEnv() === \"preview\" | \"production\" gates first, then AGENT_MODE_FLAG is polled from PostHog — CUR-770/CUR-771)",
-		whenAbsent: "agent mode off everywhere — the model is never registered and never offered",
-		// PostHog's actual tag, not the ticket that put agent-mode behind a flag: trig's
-		// Linear↔PostHog link work used agent-mode as its pilot/reference flag.
-		ticket: "CUR-515",
-	},
 	// There is deliberately no `apertus15` flag: a rollout ends by making the checkpoint the
 	// configured default, not by leaving a permanently-100% flag behind. A flag nobody removes is worse
 	// than no flag (flags.ts). Delete the definition in PostHog too: a key that
@@ -497,38 +480,6 @@ export const FLAG_KEYS = defineFlagKeys([
 		whenAbsent:
 			"loginEnabled falls back to !!OIDConfig.CLIENT_ID — today's env-presence behavior, unchanged from before this flag existed",
 		ticket: "CUR-246",
-	},
-	{
-		key: "agent-auto-mode",
-		scope: "deployment",
-		codeDefault: "on",
-		selfHost: "on",
-		class: "feature",
-		owner: "chat",
-		gates:
-			"agent auto mode for everyone (agentConfirmUi.ts agentAutoApproveFor, CUR-3142): chat sends approval_mode=auto on /run unless the person turned on Settings → Personalization → Ask before every step. agent-service then runs what its reviewer clears and opens a card only before a delete. A kill switch: one deployment-wide answer, so setting it to 0% puts every agent turn back in ask mode with no deploy",
-		whenAbsent: "auto mode, the default: only a person's own Ask before every step switch opens a card per step. Production enable: CUR-4487",
-		ticket: "CUR-3142",
-		specs: { on: "agent-auto-mode.spec.ts", off: "agent-auto-mode.spec.ts" },
-		requires: ["agent-mode"],
-	},
-	{
-		key: "agent-mode-access",
-		scope: "account",
-		codeDefault: "off",
-		selfHost: "on",
-		class: "feature",
-		owner: "chat",
-		gates:
-			"WHICH ACCOUNTS see agent mode, where `agent-mode` decides whether it exists at all. Read per-person by agentModeEnabledForUser (agentMode.ts) with the account's real id as the distinct id and its email as a person property, so the selection of people lives in this flag's release conditions in PostHog and never as a roster in this repo. The user-visible surface is exactly this gate: the agent model registers `unlisted`, so the composer's AgentMode toggle (layoutData.ts `agentEnabled`) is the only path onto it",
-		whenAbsent:
-			"no account sees the toggle, even where agent-mode is on and the service URL is set — a per-person gate that cannot reach PostHog must not guess that the person is allowed",
-		ticket: "CUR-1440",
-		// A SECOND key rather than a release condition on `agent-mode`, for a mechanical reason and not
-		// a stylistic one: `agent-mode` is read deployment-wide from the getAllFlags() snapshot with no
-		// person attached, so a person-scoped condition on it would match nobody AND would stop the
-		// agent model registering at all. One question per key.
-		requires: ["agent-mode"],
 	},
 	{
 		key: "router-alias",
@@ -1063,20 +1014,6 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-1380",
 	},
 	{
-		key: "agent-run-handoff",
-		scope: "deployment",
-		specs: { on: "agent-run-outlives-the-request.spec.ts", off: "agent-outlives-the-tab.spec.ts" },
-		class: "feature",
-		codeDefault: "off",
-		selfHost: { onWhenEnv: ["AGENT_SERVICE_URL", "AGENT_SERVICE_TOKEN"] },
-		owner: "chat",
-		gates:
-			"An agent run outliving the chat request (agentRunHandoffGate.ts, read when a run is submitted and stored on it as agentRun.handoff). On, an agent turn asks agent-service for its whole 300s attempt instead of 150s, hands the run to the page about 15s before the route's watchdog (the answer is stored interrupted with the run open), and the page that sent it re-attaches until the run ends, for up to every attempt the service may make",
-		whenAbsent:
-			"OFF: an agent run is asked to stop at 150s and the turn ends at the 155s watchdog, as before. Fails closed if PostHog is unreachable. Enabling it in production is CUR-4685",
-		ticket: "CUR-4410",
-	},
-	{
 		key: "auto-repick",
 		scope: "deployment",
 		specs: { on: "auto-repick.spec.ts", off: "auto-repick.spec.ts" },
@@ -1239,8 +1176,8 @@ export const FLAG_KEYS = defineFlagKeys([
 	// the honest shape; rolling it back is a one-line revert.
 	//
 	// Deliberately NOT here: the local (LAN/self-hosted) inference endpoint feature
-	// (localEndpointsGate.ts) reads no PostHog flag — see that file's header for why it follows
-	// agentMode.ts's deployment-plane precedent (a plain deployEnv() === "preview" check) instead.
+	// (localEndpointsGate.ts) reads no PostHog flag — see that file's header for why it is a plain
+	// deployEnv() === "preview" check instead.
 ]);
 
 /**

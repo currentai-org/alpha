@@ -276,41 +276,6 @@ describe("appendTurnMessages — adopts the page's ids so the answer isn't remou
 	});
 });
 
-describe("appendTurnMessages — re-attaching to an agent task", () => {
-	function withAgentRun(run: { taskId: string; closed?: boolean } | undefined) {
-		const seeded = seededConv();
-		const answer = seeded.conv.messages.find((m) => m.id === seeded.assistantId)!;
-		Object.assign(answer, { agentRun: run, interrupted: true, content: "Stopped early." });
-		return { ...seeded, answer };
-	}
-
-	it("rewrites the interrupted answer in place: no new message, emptied, and left out of the prompt", () => {
-		const { conv, assistantId, answer } = withAgentRun({ taskId: "t1" });
-		const before = conv.messages.length;
-
-		const { messageToWriteToId, messagesForPrompt } = appendTurnMessages(conv, {
-			attach: true,
-			messageId: assistantId,
-			uploadedFiles: [],
-		});
-
-		expect(conv.messages.length).toBe(before);
-		expect(messageToWriteToId).toBe(assistantId);
-		expect(answer).toMatchObject({ content: "", interrupted: false, agentRun: { taskId: "t1" } });
-		expect(messagesForPrompt.at(-1)?.content).toBe("follow up");
-	});
-
-	it("refuses (409) a message with no agent task, or one that is closed (stopped, or gone from agent-service), rather than generating anew", () => {
-		for (const run of [undefined, { taskId: "t1", closed: true }]) {
-			const { conv, assistantId, answer } = withAgentRun(run);
-			expect(() =>
-				appendTurnMessages(conv, { attach: true, messageId: assistantId, uploadedFiles: [] })
-			).toThrow(expect.objectContaining({ status: 409 }));
-			expect(answer.content).toBe("Stopped early.");
-		}
-	});
-});
-
 describe("appendTurnMessages — Continue finishes an answer the time limit cut off", () => {
 	it("adds a sibling that starts with the cut answer's visible text, and prompts from the question", () => {
 		const { conv, assistantId } = seededConv();

@@ -13,20 +13,17 @@
 		/** True while a turn is streaming — drives turn-end staged reveal. */
 		active?: boolean;
 		messages?: Message[];
-		/** layoutData.ts's `agentEnabled` (agentModeEnabledForUser(locals)) — resolved server-side,
-		 *  where user context exists, and passed down as a plain boolean. Never read as a flag here:
-		 *  this component has no `locals` to decide availability with, only the caller does. */
-		agentAvailable?: boolean;
-		/** layoutData.ts's `autoRoutingEnabled`, passed down the same way. */
+		/** layoutData.ts's `autoRoutingEnabled` — resolved server-side, where user context exists, and
+		 *  passed down as a plain boolean. Never read as a flag here: this component has no `locals`. */
 		autoAvailable?: boolean;
 		/** layoutData.ts's `storageRegion`: the region label of the database, for "Where your last
 		 *  message went". */
 		storageRegion?: string | null;
 	}
-	let { active = false, messages = [], agentAvailable = false, autoAvailable = false, storageRegion = null }: Props = $props();
+	let { active = false, messages = [], autoAvailable = false, storageRegion = null }: Props = $props();
 
 	const lastAnswer = $derived([...messages].reverse().find((m) => m.from === 'assistant'));
-	const layers = $derived(deriveStackXRayLayers(lastAnswer, { agentAvailable, autoAvailable }));
+	const layers = $derived(deriveStackXRayLayers(lastAnswer, { autoAvailable }));
 	// Grouped by what each part does for you (stackPlainLanguage.ts), in the roadmap's order.
 	const groups = $derived(
 		STACK_GROUPS.map((g) => ({ ...g, layers: layers.filter((l) => plainPart(l.name).group === g.id) }))

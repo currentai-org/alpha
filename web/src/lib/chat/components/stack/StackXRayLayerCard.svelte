@@ -36,7 +36,7 @@
 					: undefined
 	);
 
-	// Agent mode reads as unavailable, not absent, for someone its flag doesn't clear.
+	// A flag-gated part reads as unavailable, not absent, for someone its flag doesn't clear.
 	const chip = $derived(
 		layer.available === false
 			? { label: 'Not switched on for you', cls: 'bg-tint-subtle text-fg-3' }

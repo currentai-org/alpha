@@ -18,8 +18,7 @@ test.use({ welcome: 'show' });
 test.beforeEach(async ({ context, baseURL }) => {
 	await setFlagOverrides(context, baseURL!, {
 		multimodal: true,
-		'document-attachments': true,
-		'agent-mode': false
+		'document-attachments': true
 	});
 });
 

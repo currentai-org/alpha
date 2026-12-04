@@ -7,7 +7,6 @@ import { composerTools, mimeOffered, offeredMimeTypes, photoTypesHint, refusedPa
 function bindings(initial: Partial<Record<ToolId, string>> = {}) {
 	const state: Record<ToolId, string> = {
 		webSearch: 'off',
-		agent: 'off',
 		readAloud: 'off',
 		reasoning: 'medium',
 		...initial
@@ -20,7 +19,6 @@ function bindings(initial: Partial<Record<ToolId, string>> = {}) {
 	});
 	const b: Record<ToolId, ToolBinding> = {
 		webSearch: bind('webSearch'),
-		agent: bind('agent'),
 		readAloud: bind('readAloud'),
 		reasoning: bind('reasoning')
 	};
@@ -29,7 +27,6 @@ function bindings(initial: Partial<Record<ToolId, string>> = {}) {
 
 const flags = (over: Partial<ToolFlags> = {}): ToolFlags => ({
 	readAloudEnabled: false,
-	agentEnabled: false,
 	reasoningEffortEnabled: false,
 	...over
 });
@@ -40,7 +37,7 @@ describe('read-aloud has ONE gate: the readAloudEnabled flag', () => {
 		expect(ids).toContain('readAloud');
 	});
 	it('withholds it when the flag is off — and nothing else can turn it back on', () => {
-		const ids = composerTools(flags({ readAloudEnabled: false, agentEnabled: true, reasoningEffortEnabled: true }), bindings().b).map((t) => t.id);
+		const ids = composerTools(flags({ readAloudEnabled: false, reasoningEffortEnabled: true }), bindings().b).map((t) => t.id);
 		expect(ids).not.toContain('readAloud');
 	});
 	it('selecting a read-aloud option writes through its binding (the speakMode store)', () => {
@@ -77,15 +74,15 @@ describe('chips show exactly the tools that are on', () => {
 		expect(tools.filter((t) => t.active).map((t) => t.id)).toEqual(['webSearch']);
 	});
 	it("tapping a chip returns the tool to its rest value (off, or reasoning's medium)", () => {
-		const { state, b } = bindings({ agent: 'on', reasoning: 'low' });
-		const tools = composerTools(flags({ agentEnabled: true, reasoningEffortEnabled: true }), b);
+		const { state, b } = bindings({ webSearch: 'always', reasoning: 'low' });
+		const tools = composerTools(flags({ reasoningEffortEnabled: true }), b);
 		for (const t of tools.filter((t) => t.active)) t.set(t.restValue);
-		expect([state.agent, state.reasoning]).toEqual(['off', 'medium']);
+		expect([state.webSearch, state.reasoning]).toEqual(['off', 'medium']);
 	});
-	it('web search and agent show no chip while on; read aloud and reasoning still do', () => {
-		const { b } = bindings({ webSearch: 'always', agent: 'on', readAloud: 'auto', reasoning: 'high' });
-		const tools = composerTools(flags({ agentEnabled: true, readAloudEnabled: true, reasoningEffortEnabled: true }), b);
-		expect(tools.filter((t) => t.active).map((t) => t.id)).toEqual(['webSearch', 'agent', 'readAloud', 'reasoning']);
+	it('web search shows no chip while on; read aloud and reasoning still do', () => {
+		const { b } = bindings({ webSearch: 'always', readAloud: 'auto', reasoning: 'high' });
+		const tools = composerTools(flags({ readAloudEnabled: true, reasoningEffortEnabled: true }), b);
+		expect(tools.filter((t) => t.active).map((t) => t.id)).toEqual(['webSearch', 'readAloud', 'reasoning']);
 		expect(tools.filter((t) => t.showsChip).map((t) => t.id)).toEqual(['readAloud', 'reasoning']);
 	});
 	it('web search is always available (the P0 control), whatever the flags', () => {
@@ -288,8 +285,8 @@ describe('a tool chip says the mode it is in', () => {
 	});
 
 	it('names the mode for every tool that shows a chip', () => {
-		const { b } = bindings({ webSearch: 'always', agent: 'on', readAloud: 'always', reasoning: 'high' });
-		const labels = composerTools(flags({ agentEnabled: true, readAloudEnabled: true, reasoningEffortEnabled: true }), b)
+		const { b } = bindings({ webSearch: 'always', readAloud: 'always', reasoning: 'high' });
+		const labels = composerTools(flags({ readAloudEnabled: true, reasoningEffortEnabled: true }), b)
 			.filter((t) => t.showsChip)
 			.map((t) => t.chipLabel);
 		expect(labels).toEqual(['Read aloud · Always', 'Reasoning effort · High']);

@@ -33,8 +33,7 @@ const KIND_COPY: Record<(typeof KIND_ORDER)[number], KindCopy> = {
 	fetch: { noun: ["resource", "resources"], past: "Fetched" },
 };
 
-// Same "say the least specific true thing, never drop it" posture INERT_TOOL_KINDS/
-// CODE_ARTIFACT_EXTENSIONS already use in endpointAgent.ts — an extension either list hasn't caught up
+// "Say the least specific true thing, never drop it": a kind this list hasn't caught up
 // to yet (agent-service's own "other" bucket, or a future kind) must still show up, generically, rather
 // than vanish.
 const FALLBACK_COPY: KindCopy = { noun: ["tool call", "tool calls"], past: "Made" };

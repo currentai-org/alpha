@@ -13,9 +13,8 @@ import {
 } from "$lib/chat/server/guardGate";
 import { safetyScreenToken } from "$lib/chat/server/safetyScreen";
 import { takeErrorCount, captureServerException } from "$lib/chat/server/errorTracking";
-import { takeAgentRouteFailureCount } from "$lib/chat/server/chat/resolveAgentRoute";
 import { recordProbe } from "$lib/chat/server/alerting";
-import { agentServiceToken } from "$lib/chat/server/agentMode";
+import { agentServiceToken } from "$lib/chat/server/agentService";
 import { AGENT_TOKEN_WARN_DAYS, agentTokenExpiry } from "$lib/chat/server/agentTokenExpiry";
 import { countFailClosedChildDeclines } from "$lib/chat/server/db/safetyEvents";
 import {
@@ -553,7 +552,7 @@ export async function warmDb(): Promise<void> {
 	});
 }
 
-/** Re-check the model registry's flag-derived gates (picker/router-alias/agent-mode) every cron tick,
+/** Re-check the model registry's flag-derived gates (picker/router-alias/side-call lane) every cron tick,
  *  and republish only on a real change. `ensureModelsReady` builds the registry once per
  *  process and never again — this is what stops a flag flip from being invisible for the rest of that
  *  process's life, which in practice can span more than one deploy. No throttle: cheap when
@@ -888,35 +887,6 @@ export async function warmErrorRate(): Promise<void> {
 	});
 }
 
-// The auto-route classifier fails open (answers normally, agent mode silently never engages) rather
-// than throwing, so warmErrorRate's own counter never sees it — a person in agent mode can't tell "the
-// router decided no tool was needed" from "the router fell over", and without a count the failures are
-// only scattered `[agent-route]` warn lines. There is no steady-state baseline yet, so the
-// threshold is conservative and is tuned from observed rates.
-const AGENT_ROUTE_FAILURE_THRESHOLD = 5;
-const AGENT_ROUTE_FAILURE_RUNBOOK =
-	"The agent-mode auto-route classifier (POST /route on the agent service) is failing at a sustained " +
-	"rate and every failure falls open to 'answer normally' — CUR-671's 'agent mode rarely reaches for a " +
-	"tool' finding may be this, not a model preference. Check Axiom for `[agent-route]` warn lines; each " +
-	"now carries a `reason` (http_error | timeout | network | parse_error | unknown) instead of a raw " +
-	"error blob. `timeout`/`network` point at the agent service being slow or unreachable; `http_error` " +
-	"points at a bad deploy there; `parse_error` means it answered with something that isn't the expected " +
-	"JSON shape.";
-
-/** Alert on the auto-route classifier's fail-open rate. Same shape as warmErrorRate: reads and resets
- *  an in-process counter kept in resolveAgentRoute.ts itself (not errorTracking.ts's generic exception
- *  counter — this is an intentional fallback path, not an unhandled throw, and conflating the two rates
- *  would hide either signal inside the other). */
-export async function warmAgentRouteFailureRate(): Promise<void> {
-	const n = takeAgentRouteFailureCount();
-	const healthy = n < AGENT_ROUTE_FAILURE_THRESHOLD;
-	logger.info({ leg: "agent-route", ok: healthy, n }, "[warm] leg");
-	await recordProbe("agent-route:failure-rate", healthy, {
-		label: "Agent auto-route classifier failures",
-		runbook: AGENT_ROUTE_FAILURE_RUNBOOK,
-	});
-}
-
 // ── Turn-outcome RATE (burn rate and failure layers) ─────────────────────────
 // The probes above each watch a failure someone predicted: a dead vendor, a thrown exception, a Coop
 // failure. None answers "what fraction of REAL turns did not produce an answer, for a reason not on the
@@ -1100,9 +1070,8 @@ async function processLegs(): Promise<unknown> {
 		warmDb(),
 		warmIpPepper(),
 		warmSyftCatalog(),
-		// The error-rate and agent-route legs read and reset counters held in THIS process.
+		// The error-rate leg reads and resets a counter held in THIS process.
 		warmErrorRate(),
-		warmAgentRouteFailureRate(),
 		// The flag plane is READ synchronously from a snapshot, and this is the only thing that
 		// refreshes it — without it the snapshot silently reads its env fallback forever. `warmRegistryGates`
 		// additionally re-derives+republishes the model REGISTRY on a real gate change, which the
@@ -1148,8 +1117,8 @@ async function deploymentLegs(): Promise<unknown> {
 
 /** The page's warm ping (/chat/api/warm, on load/focus): wake the upstreams a visitor is about to call.
  *  On Vercel it also runs the process legs, as it did before the split, since an instance there has
- *  no keepalive of its own. Those include the error and agent-route counters, which record a probe
- *  and are reset by every ping, so on Vercel a page ping still feeds those two alerts. It never runs
+ *  no keepalive of its own. Those include the error counter, which records a probe and is reset by
+ *  every ping, so on Vercel a page ping still feeds that alert. It never runs
  *  the deployment probes. All legs best-effort; never throws. */
 export async function warmPagePing(): Promise<void> {
 	await Promise.allSettled([pageLegs(), ...(process.env.VERCEL ? [processLegs()] : [])]);

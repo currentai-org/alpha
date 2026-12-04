@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
 import type { BackendModel } from "$lib/chat/server/models";
-import type { AgentMode } from "$lib/chat/stores/agentMode";
 
 export type GETModelsResponse = Array<{
 	id: string;
@@ -54,14 +53,6 @@ export interface FeatureFlags {
 	documentAttachmentsEnabled: boolean;
 	/** The `multimodal` flag, evaluated for this visitor's account. */
 	imageInputEnabled: boolean;
-	// Per-user access: agentModeEnabledForUser(), not the deployment-wide
-	// agentModeEnabled(). The composer toggle renders only when this is true, so the control never
-	// shows for a user who'd just get denied at turn time.
-	agentEnabled: boolean;
-	// What the composer's AgentMode toggle should default to for THIS caller, the one time
-	// nothing is in localStorage yet — "auto" for a cleared tester, "off" otherwise. Never overrides an
-	// explicit past choice; see stores/agentMode.ts's seeding function.
-	agentModeDefault: AgentMode;
 	// Read-aloud / TTS (readAloudGate.ts). Drives BOTH client surfaces, the in-message audio player and
 	// the `hidden` class on the composer toggle, so one switch turns the whole feature on or off together.
 	readAloudEnabled: boolean;

@@ -73,13 +73,11 @@ export function watchdogCountsTowardBusy(turn: {
 	generationUpdatesFrom: number | undefined;
 	firstTokenAt: Date | undefined;
 	faultInjected: boolean;
-	isAgentTurn: boolean;
 	isLocalModel: boolean;
 }): boolean {
 	return (
 		turn.firstTokenAt === undefined &&
 		!turn.faultInjected &&
-		!turn.isAgentTurn &&
 		!turn.isLocalModel &&
 		watchdogBlamesModel(turn.updates, turn.generationUpdatesFrom)
 	);

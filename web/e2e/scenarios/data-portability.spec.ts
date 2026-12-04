@@ -421,14 +421,9 @@ test(
 test(
 	'the "Download your data" control on the account page produces a real export, not just the route',
 	{ tag: ['@preview-only', '@A3'] },
-	async ({ page, context, baseURL }) => {
+	async ({ page }) => {
 		// A full chat turn has to finish before the account page can count its answer.
 		test.setTimeout(240_000);
-		await setFlagOverrides(context, baseURL!, {
-			// Off for the same reason as the round-trip test below: the router sends this prompt to the
-			// agent, and this test is about the export control.
-			'agent-mode': false
-		});
 		await signInAsFreshUser(page);
 
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -656,12 +651,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(120_000);
 		await setFlagOverrides(context, baseURL!, {
-			'custodial-storage-view': true,
-			// This test exports a conversation; it does not test agent mode. With the composer on
-			// "Agent: auto", its earlier prompt ("…has to come back out of the zip") was routed to the agent
-			// as "multi-step file transformation", and an agent turn that outlasted the output-screen window
-			// failed the export on a turn it never meant to take.
-			'agent-mode': false
+			'custodial-storage-view': true
 		});
 		await signInAsFreshUser(page);
 

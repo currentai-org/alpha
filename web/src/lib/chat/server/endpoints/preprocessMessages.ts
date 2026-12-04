@@ -12,9 +12,8 @@
 //                      them, or by sha when they gave no name. The agent endpoint copies them
 //                      into its workdir under that name.
 //   non-user messages → passed through UNCHANGED, without hydration. Their files are never read
-//                      downstream: prepareMessagesWithFiles formats files only for from === "user",
-//                      and endpointAgent builds its prompt from {from, content} alone. Nothing
-//                      else in prepareFiles.ts, endpointOai.ts or agent/ reads
+//                      downstream: prepareMessagesWithFiles formats files only for from === "user".
+//                      Nothing else in prepareFiles.ts or endpointOai.ts reads
 //                      EndpointMessage.files.
 //
 // The route passes the turn's already-settled PreparedTurnMedia; when absent (tests, non-route

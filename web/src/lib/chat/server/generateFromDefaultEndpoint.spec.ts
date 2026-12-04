@@ -1,19 +1,8 @@
-/**
- * generateFromDefaultEndpoint is EVERY side-call (title, search-decision, reasoning-summary) — never
- * the answer the user reads. A caller that resolves modelId to the turn's serving model (e.g.
- * searchDecision's `servingModel?.id`) can land on the agent model when the turn is agent-routed.
- * endpointAgent has no notion of a side-call: it always submits a full, independent /run task and
- * ignores preprompt/generateSettings, so a 3-token classifier or a 24-token title would instead get a
- * second, unrelated agent run as its "answer" (fabricated conversation titles, and auto web
- * search silently never triggering under agent mode). This pins the fix: resolving to the agent model
- * id redirects to taskModel instead of ever reaching endpointAgent from this function.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 
 // vi.mock is hoisted above any top-level const, so the fakes it references must be built inside
 // vi.hoisted rather than declared alongside it.
-const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, gatewayModel, apertusModel, thinkingModel, seen } =
+const { otherModel, fallbackTaskModel, hangingModel, refusingModel, gatewayModel, apertusModel, thinkingModel, seen } =
 	vi.hoisted(() => {
 	function fakeModel(id: string) {
 		// getEndpoint resolves to an ENDPOINT FUNCTION (params) => AsyncGenerator, not to the generator
@@ -117,7 +106,6 @@ const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, 
 		thinkingModel,
 		gatewayModel,
 		apertusModel,
-		agentModel: fakeModel("potluck-agent"),
 		refusingModel,
 		otherModel: fakeModel("some-other-model"),
 		fallbackTaskModel: fakeModel("test-task-model"),
@@ -127,7 +115,7 @@ const { agentModel, otherModel, fallbackTaskModel, hangingModel, refusingModel, 
 });
 
 vi.mock("$lib/chat/server/models", () => ({
-	models: [agentModel, otherModel, hangingModel, refusingModel, gatewayModel, apertusModel, thinkingModel],
+	models: [otherModel, hangingModel, refusingModel, gatewayModel, apertusModel, thinkingModel],
 	defaultModel: fallbackTaskModel,
 	taskModel: fallbackTaskModel,
 }));
@@ -137,19 +125,6 @@ import { getReturnFromGenerator } from "$lib/chat/utils/getReturnFromGenerator";
 import { logger } from "$lib/chat/server/logger";
 
 describe("generateFromDefaultEndpoint", () => {
-	it("redirects to taskModel when modelId resolves to the agent model, rather than calling endpointAgent", async () => {
-		const result = await getReturnFromGenerator(
-			generateFromDefaultEndpoint({
-				messages: [{ from: "user", content: "hi" }],
-				modelId: AGENT_MODEL_ID,
-				locals: undefined,
-			})
-		);
-		expect(agentModel.getEndpoint).not.toHaveBeenCalled();
-		expect(fallbackTaskModel.getEndpoint).toHaveBeenCalledTimes(1);
-		expect(result).toBe(`from ${fallbackTaskModel.id}`);
-	});
-
 	it("hands the endpoint the caller's isMultimodal and the message's image files, and leaves it unset when the caller says nothing", async () => {
 		apertusModel.sent.length = 0;
 		const files = [{ type: "base64" as const, value: "aGk=", mime: "image/png", name: "sha-1" }];
@@ -173,7 +148,7 @@ describe("generateFromDefaultEndpoint", () => {
 		expect(apertusModel.sent[1].isMultimodal).toBeUndefined();
 	});
 
-	it("still uses the requested model when it is not the agent id", async () => {
+	it("uses the requested model when it is registered", async () => {
 		const result = await getReturnFromGenerator(
 			generateFromDefaultEndpoint({
 				messages: [{ from: "user", content: "hi" }],
@@ -182,7 +157,6 @@ describe("generateFromDefaultEndpoint", () => {
 			})
 		);
 		expect(otherModel.getEndpoint).toHaveBeenCalledTimes(1);
-		expect(agentModel.getEndpoint).not.toHaveBeenCalled();
 		expect(result).toBe(`from ${otherModel.id}`);
 	});
 

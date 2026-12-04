@@ -10,7 +10,6 @@ import {
 	myFilesFullMessage,
 	attachmentAllowanceMessage,
 	SIGN_IN_TO_ATTACH_MESSAGE,
-	SIGN_IN_TO_USE_AGENT_MESSAGE,
 } from "$lib/chat/constants/uploadLimits";
 import {
 	attachmentAllowanceEnforced,
@@ -83,7 +82,6 @@ export interface ParsedChatRequest {
 	messageId: ChatRequestPayload["id"];
 	isRetry: ChatRequestPayload["is_retry"];
 	isContinue: ChatRequestPayload["is_continue"];
-	agentAttach: ChatRequestPayload["agent_attach"];
 	generationId: ChatRequestPayload["generationId"];
 	newMessageIds: ChatRequestPayload["newMessageIds"];
 	searchContext: ChatRequestPayload["searchContext"];
@@ -92,7 +90,6 @@ export interface ParsedChatRequest {
 	webSearchMode: NonNullable<ChatRequestPayload["webSearchMode"]>;
 	speakAll: ChatRequestPayload["speakAll"];
 	speakMode: ChatRequestPayload["speakMode"];
-	agentMode: ChatRequestPayload["agentMode"];
 	autoRoute: ChatRequestPayload["autoRoute"];
 	/** Sealed history the browser opened, checked by hydrateSealedHistory before anything reads it. */
 	history: ChatRequestPayload["history"];
@@ -160,7 +157,7 @@ export async function parseChatRequest(opts: {
 		id: messageId,
 		is_retry: isRetry,
 		is_continue: isContinue,
-		agent_attach: agentAttach,
+		agent_attach,
 		generationId,
 		newMessageIds,
 		selectedMcpServerNames,
@@ -168,18 +165,15 @@ export async function parseChatRequest(opts: {
 		timezone,
 		searchContext,
 		webSearchMode,
-		agentMode,
 		autoRoute,
 		history,
 		preprompt: sealedPreprompt,
 	} = parseChatRequestData(json);
 
-	// Agent mode is for signed-in accounts. The composer never offers it to a guest, so this
-	// holds the line for a request that asks anyway: an explicit "on", or a re-attach to an agent task.
-	// "auto" is left to agentModeEnabledForUser, which routes a guest's turn to chat.
-	if (!locals.user && (agentMode === "on" || agentAttach)) {
-		error(403, SIGN_IN_TO_USE_AGENT_MESSAGE);
-	}
+	// A page loaded before agent runs were removed may still ask to re-attach an answer to its
+	// agent task. There is no task to follow, and read as an ordinary request it would regenerate the
+	// stored answer, so it is refused. A stray `agentMode` from such a page is dropped by the schema.
+	if (agent_attach) error(410, "This agent answer can no longer be resumed.");
 
 	// Attach MCP selection to locals so the text generation pipeline can consume it.
 	// FORWARD-LOOKING: nothing reads locals.mcp yet — MCP tools are gated off for the alpha.
@@ -510,7 +504,6 @@ export async function parseChatRequest(opts: {
 		messageId,
 		isRetry,
 		isContinue,
-		agentAttach,
 		generationId,
 		newMessageIds,
 		searchContext,
@@ -518,7 +511,6 @@ export async function parseChatRequest(opts: {
 		webSearchMode: isContinue ? "off" : (webSearchMode ?? "off"),
 		speakAll,
 		speakMode,
-		agentMode,
 		autoRoute,
 		history,
 		sealedPreprompt,

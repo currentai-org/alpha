@@ -113,10 +113,6 @@ export interface TextGenerationContext {
 	turnCeilingAt?: () => number;
 	/** Continue: the visible text of the answer this turn finishes, cut off at the time limit. */
 	continueFrom?: string;
-	/** Re-attach this turn to the agent task its assistant message already started, rather than
-	 *  submitting a new one. Set by the route only for an attach request on a message that holds one.
-	 *  `handoff` is the stored fact that the run was submitted to hand off. */
-	agentAttach?: { taskId: string; machineId?: string; handoff?: boolean };
 	/** Under the `tts_canned_clip` fault, the absolute URL of the canned clip this
 	 *  deployment serves, built by the route from the request's own origin. Unset otherwise. */
 	ttsCannedClipUrl?: string;

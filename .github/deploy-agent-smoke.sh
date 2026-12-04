@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Agent mode on deploy/compose.yaml as setup.sh writes it. setup.sh runs with agent=docker, the chat model is
-# swapped for aimock (.github/deploy-aimock.compose.yaml, with .github/deploy-agent.compose.yaml for the CI-only
-# settings), and one signed-in agent turn must then finish: the answer is aimock's, the task's row in tasks.db
-# reaches COMPLETED, and the task ran in a sandbox container the docker backend made through sockguard. Each
-# agent service's memory is printed for features.json's agent row.
+# Long tasks on deploy/compose.yaml as setup.sh writes it with agent=docker. setup.sh runs with agent=docker,
+# the chat model is swapped for aimock (.github/deploy-aimock.compose.yaml, with .github/deploy-agent.compose.yaml
+# for the CI-only settings), and a long task (run_in_background) queued from a turn must then run on the worker as
+# the conversation's next turn; a second is interrupted by killing the worker and resumed; a third runs in a
+# browser. Each service's memory is printed for features.json's agent row. The task's own turn does not yet get the
+# chat sandbox on the worker, so nothing here asserts code ran in one.
 #
 #   .github/deploy-agent-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -15,14 +16,13 @@ cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 BASE="http://localhost:${PORT:-3000}"
-EXPECT="comes from the mock model"
 # The label the docker sandbox backend puts on each container it makes, read from the backend itself.
 SBX_LABEL=$(sed -n 's/^_LABEL = "\([^"]*\)".*/\1/p' ../agent-service/api/sandbox_docker.py)
 [ -n "$SBX_LABEL" ] || { echo "could not read the sandbox label from sandbox_docker.py" >&2; exit 2; }
 work=$(mktemp -d)
 
 fail() {
-	echo "::error title=deploy agent mode::$*" >&2
+	echo "::error title=deploy sandbox::$*" >&2
 	exit 1
 }
 cleanup() {
@@ -33,6 +33,16 @@ cleanup() {
 			echo "--- $s log" >&2
 			docker compose logs --no-color --no-log-prefix --tail 60 "$s" 2>&1 | cut -c1-600 >&2 || true
 		done
+		echo "--- worker lines about the sandbox or MCP" >&2
+		docker compose logs --no-color --no-log-prefix worker 2>&1 | grep -iE 'sandbox|mcp|one-chat' | cut -c1-600 >&2 || true
+		# What each model request offered: the last user message and the tool names, from aimock's journal.
+		echo "--- aimock journal: last user message and offered tools per request" >&2
+		docker compose exec -T web node -e 'fetch("http://aimock:4010/__aimock/journal").then((r) => r.text()).then((t) => {
+			const j = JSON.parse(t); const rows = Array.isArray(j) ? j : (j.entries ?? []);
+			for (const e of rows) { const b = e.body ?? {}; const u = [...(b.messages ?? [])].reverse().find((m) => m.role === "user");
+				const text = typeof u?.content === "string" ? u.content : JSON.stringify(u?.content ?? "");
+				console.log(text.slice(0, 80).replace(/\n/g, " "), "| tools:", (b.tools ?? []).map((x) => x.function?.name ?? x.name).join(",")); }
+		})' >&2 || true
 	fi
 	docker compose down -v > /dev/null 2>&1 || true
 	docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker rm -f > /dev/null 2>&1 || true
@@ -71,10 +81,6 @@ export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PW
 started=$(date +%s)
 docker compose up -d --build --wait --wait-timeout 1500
 echo "stack up in $(($(date +%s) - started)) s, agent image built from ../agent-service" | tee -a "$summary"
-# Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
-docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
-grep -q 'agent mode: token from /agent-token/token' "$work/web.log" ||
-	fail "web did not take agent-init's token from the agent-token volume"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at boot: /' | tee -a "$summary"
 
 jar="$work/a.jar"
@@ -86,30 +92,6 @@ code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$
 
 newid() { cat /proc/sys/kernel/random/uuid; }
 model=$(curl -sf --max-time 20 -b "$jar" "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
-cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
-	-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
-[ -n "$cid" ] || fail "no conversation for the agent turn"
-data=$(jq -cn --arg p "Write a file called hello.txt that says hello, then tell me you did." --arg id "$(newid)" \
-	--arg a "$(newid)" '{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}, agentMode:"on"}')
-turn_started=$(date +%s)
-curl -sN --max-time 300 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$data" "$BASE/conversation/$cid" > "$work/turn" || true
-answer=$(jq -rRs '[split("\n")[] | fromjson? ] as $ev
-	| ($ev | map(select(.type=="finalAnswer") | .text) | last)
-	// ($ev | map(select(.type=="stream") | .token) | join(""))' < "$work/turn")
-echo "answer in $(($(date +%s) - turn_started)) s: $(tr '\n' ' ' <<< "$answer" | cut -c1-300)" | tee -a "$summary"
-grep -qF "$EXPECT" <<< "$answer" || fail "the agent turn's answer is not the mock model's"
-
-row=$(docker compose exec -T agent python -c '
-import json, sqlite3
-r = sqlite3.connect("/data/tasks.db").execute("select id, state, model_calls from tasks order by created_at desc limit 1").fetchone()
-print(json.dumps(r))')
-echo "latest task: $row" | tee -a "$summary"
-[ "$(jq -r '.[1] // empty' <<< "$row")" = "COMPLETED" ] || fail "the agent task did not end COMPLETED: ${row:-no row}"
-n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
-[ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the task did not run in a sandbox"
-echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
-docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the task: /' | tee -a "$summary"
-
 # Long tasks (run_in_background): a native turn's model asks to run a task in the background, the smoke says
 # yes on the card the way the browser does, and the worker runs the task as the conversation's next turn. Then
 # a second task whose turn aimock holds for 30 s: the worker is killed mid-turn, the task becomes interrupted,
@@ -150,6 +132,7 @@ wait_state "$c1" done 120
 grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
 	fail "the long task's turn is not the conversation's last answer: $(last_answer "$c1" | cut -c1-200)"
 echo "long task: queued from a turn, ran on the worker as the next turn in $(($(date +%s) - lt_started)) s" | tee -a "$summary"
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
 c2=$(long_turn LONGTASK-INTERRUPT)
 wait_state "$c2" running 60
@@ -178,4 +161,4 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | s
 	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
 	fail "in a browser, the long task's answer did not show in the conversation reopened after the tab closed"
 echo "long task in a browser: finished with the tab closed, and the reopened conversation shows its answer" | tee -a "$summary"
-echo "DEPLOY AGENT PASS"
+echo "DEPLOY SANDBOX PASS"

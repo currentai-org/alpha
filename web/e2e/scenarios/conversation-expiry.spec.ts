@@ -38,9 +38,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(300_000);
 		await setFlagOverrides(context, baseURL!, {
-			'conversation-expiry': true,
-			// The router sends some prompts to the agent; this test is about the notice.
-			'agent-mode': false
+			'conversation-expiry': true
 		});
 		await signInAsFreshUser(page);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -91,8 +89,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, {
-			'conversation-expiry': false,
-			'agent-mode': false
+			'conversation-expiry': false
 		});
 		await signInAsFreshUser(page);
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -124,8 +121,7 @@ test(
 		if (!databaseUrl)
 			throw new Error('SCENARIO_DATABASE_URL is not set — global-setup.ts should have caught this');
 		await setFlagOverrides(context, baseURL!, {
-			'conversation-expiry': true,
-			'agent-mode': false
+			'conversation-expiry': true
 		});
 		const sql = postgres(databaseUrl, { ssl: sslFor(databaseUrl), max: 1 });
 		try {
@@ -206,8 +202,7 @@ test(
 		if (!databaseUrl)
 			throw new Error('SCENARIO_DATABASE_URL is not set — global-setup.ts should have caught this');
 		await setFlagOverrides(context, baseURL!, {
-			'conversation-expiry': true,
-			'agent-mode': false
+			'conversation-expiry': true
 		});
 		const sql = postgres(databaseUrl, { ssl: sslFor(databaseUrl), max: 1 });
 		try {

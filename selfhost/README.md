@@ -576,10 +576,6 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | --- | --- | --- |
 | `account-rollout-probe` | off | none |
 | `accounts` | on | none |
-| `agent-auto-mode` | on | none |
-| `agent-mode` | on when all of its env is set | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` |
-| `agent-mode-access` | on | none |
-| `agent-run-handoff` | on when all of its env is set | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` |
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |

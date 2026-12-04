@@ -18,9 +18,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import RiDashboard3 from '~icons/ri/dashboard-3-line';
 	import { webSearchMode, type WebSearchMode } from '$lib/chat/stores/webSearchMode';
 	import { speakMode, type SpeakMode } from '$lib/chat/stores/speakMode';
-	import { agentMode, type AgentMode } from '$lib/chat/stores/agentMode';
 	import type { ReasoningEffort } from '$lib/chat/types/Settings';
-	import RiRobot from '~icons/ri/robot-line';
 	import RiLoader from '~icons/ri/loader-line';
 	import RiAttachment from '~icons/ri/attachment-line';
 	import { composerTools, mimeOffered, pickerAccept, refusedPasteMessage } from './composerTools';
@@ -58,7 +56,7 @@ Modified by Current AI from huggingface/chat-ui.
 		// Per-model "Reasoning effort" override from settings. Shown only when the
 		// model's own settings-page switch is on; the level itself lives here, in the footer,
 		// per the settings page's own copy ("Show a Low / Medium / High selector in the chat
-		// footer for this model"). Cycles like webSearchMode/speakMode/agentMode.
+		// footer for this model"). Cycles like webSearchMode/speakMode.
 		reasoningEffortEnabled?: boolean;
 		reasoningEffort?: ReasoningEffort;
 		// Open-web search composer toggle. When the toggle
@@ -292,17 +290,15 @@ Modified by Current AI from huggingface/chat-ui.
 
 	// The composer's tools (Tools menu + chips) as data — gating and write-through live in
 	// composerTools.ts and are tested there.
-	const TOOL_ICONS = { webSearch: RiGlobe, agent: RiRobot, readAloud: RiVolumeUp, reasoning: RiDashboard3 };
+	const TOOL_ICONS = { webSearch: RiGlobe, readAloud: RiVolumeUp, reasoning: RiDashboard3 };
 	const tools = $derived(
 		composerTools(
 			{
 				readAloudEnabled: !!page.data.readAloudEnabled,
-				agentEnabled: !!page.data.agentEnabled,
 				reasoningEffortEnabled
 			},
 			{
 				webSearch: { get: () => $webSearchMode, set: (v) => webSearchMode.set(v as WebSearchMode) },
-				agent: { get: () => $agentMode, set: (v) => agentMode.set(v as AgentMode) },
 				readAloud: { get: () => $speakMode, set: (v) => setSpeak(v as SpeakMode) },
 				reasoning: { get: () => reasoningEffort, set: (v) => (reasoningEffort = v as ReasoningEffort) }
 			}
@@ -636,10 +632,6 @@ Modified by Current AI from huggingface/chat-ui.
 															</Menu.RadioItem>
 														{/each}
 													</Menu.RadioGroup>
-													{#if tool.id === 'webSearch' && $agentMode !== 'off' && $webSearchMode !== 'off'}
-														<!-- an agent turn never reads searchContext; say so rather than promise a search. -->
-														<p class="px-2 pb-1 type-caption text-fg-3">{m.product_agentNotApplied({ value: $agentMode === 'auto' ? m.product_auto() : m.product_on() })}</p>
-													{/if}
 												</Menu.Group>
 											</Menu.Popup>
 										</Menu.Positioner>
@@ -660,7 +652,7 @@ Modified by Current AI from huggingface/chat-ui.
 			</Menu.Root>
 
 			<!-- Active tools as chips (enabled tools show beside the composer); web search
-			     and agent show none, their mode reads on the + menu's row. -->
+			     shows none, its mode reads on the + menu's row. -->
 			{#if showWebSearch}
 				<!-- Dormant per-turn "ground this answer" opt-in (showWebSearch is false today). -->
 				<Toggle pressed={webSearchEnabled} onPressedChange={toggleWebSearch} disabled={loading} aria-label={m.product_searchCurrent()} title={m.product_groundSources()}>

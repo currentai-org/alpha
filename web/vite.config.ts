@@ -129,6 +129,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/api/__tests__/cleanupRoute.spec.ts',
 	// The worker's cleanup job, from a real pg-boss queue, deletes expired guest rows and files.
 	'src/lib/chat/server/worker/schedules.stateful.spec.ts',
+	// a long task's turn runs as the stored conversation's owner, with only the owner's connector.
+	'src/lib/chat/server/worker/longTaskOwner.spec.ts',
 	'src/routes/chat/conversation/[id]/report/report.spec.ts',
 	'src/routes/chat/conversation/[id]/server.turn.spec.ts',
 	// the guard conformance suite on today's request path: the real turn, a scripted model on loopback.

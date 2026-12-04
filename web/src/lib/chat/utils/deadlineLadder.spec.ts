@@ -1,15 +1,6 @@
 import { describe, expect, test } from "vitest";
 
 import {
-	AGENT_HANDOFF_MARGIN_MS,
-	AGENT_HANDOFF_RUN_CEILING_MS,
-	AGENT_HANDOFF_WALL_CLOCK_SECS,
-	AGENT_RUN_CEILING_MS,
-	AGENT_SERVICE_BEST_OF,
-	AGENT_SERVICE_WALL_CLOCK_SECS,
-	AGENT_TERMINAL_TAIL_MS,
-	agentHandoffAt,
-	DEFAULT_AGENT_GENERATION_TIMEOUT_MS,
 	DEFAULT_GENERATION_TIMEOUT_MS,
 	DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
 	EMERGENCY_CLEANUP_BUDGET_MS,
@@ -90,76 +81,21 @@ describe("deadline ladder ordering", () => {
 	test("the default generation timeout is itself within the clamp", () => {
 		// A default that needed clamping would warn on every cold start.
 		expect(DEFAULT_GENERATION_TIMEOUT_MS).toBeLessThanOrEqual(MAX_SAFE_GENERATION_TIMEOUT_MS);
-		expect(DEFAULT_AGENT_GENERATION_TIMEOUT_MS).toBeLessThanOrEqual(
-			MAX_SAFE_GENERATION_TIMEOUT_MS
-		);
 		expect(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS).toBeLessThanOrEqual(
 			MAX_SAFE_GENERATION_TIMEOUT_MS
 		);
 	});
 
 	// A local (LAN/self-hosted) model's cold-start load time has nothing to do with the
-	// primary gateway's own measured latency, so it gets the SAME longer ceiling agent turns already
-	// use — not a fresh, unvetted number of its own.
-	test("the local-model default equals the agent default — the safe ceiling, not a new number", () => {
-		expect(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS).toBe(DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
+	// primary gateway's own measured latency, so it gets the safe ceiling, not a fresh number.
+	test("the local-model default is the safe ceiling, not a new number", () => {
 		expect(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS).toBe(MAX_SAFE_GENERATION_TIMEOUT_MS);
 	});
 
 	test("an ordinary turn's deadline stays SHORTER than a local model's — the split is the point", () => {
-		// Same reasoning as the agent split below: a hung ordinary (primary-gateway) turn should not
+		// A hung ordinary (primary-gateway) turn should not
 		// hold a spinner for as long as a local model legitimately might need to cold-start.
 		expect(DEFAULT_GENERATION_TIMEOUT_MS).toBeLessThan(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS);
-	});
-
-	test("the ceiling we ask agent-service for still leaves room for the terminal tail", () => {
-		// The failure this names: the service bounds one attempt at its own 300s while this client
-		// stops listening at the agent watchdog, so a turn runs to completion for nobody — the user
-		// reads a timeout and the result is persisted unseen. Asking for less is the whole fix, and
-		// asking for less than the watchdog is not sufficient: the tail between the agent stopping and
-		// the client seeing `done` has to fit too.
-		expect(AGENT_SERVICE_WALL_CLOCK_SECS * 1000 + AGENT_TERMINAL_TAIL_MS).toBeLessThanOrEqual(
-			DEFAULT_AGENT_GENERATION_TIMEOUT_MS
-		);
-		// A tail of zero would satisfy the line above while budgeting nothing for the thing it names.
-		expect(AGENT_TERMINAL_TAIL_MS).toBeGreaterThan(0);
-	});
-
-	test("with agent-run-handoff on, a run is not cut at the chat watchdog: we ask for the whole attempt", () => {
-		// agent-service/deploy/env/agent.toml AGENT_WALL_CLOCK_SECS, the most its lower-only clamp gives.
-		expect(AGENT_HANDOFF_WALL_CLOCK_SECS).toBe(300);
-		expect(AGENT_HANDOFF_WALL_CLOCK_SECS * 1000).toBeGreaterThan(DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
-	});
-
-	test("an agent turn hands its run off before the watchdog, with the terminal tail and a heartbeat to spare", () => {
-		// The endpoint notices the mark within one 4s heartbeat of the agent stream (endpointAgent.ts
-		// HEARTBEAT_MS); after that the terminal path has to land before the watchdog calls it a timeout.
-		const heartbeatMs = 4_000;
-		const deadline = 1_000_000;
-		const handoff = agentHandoffAt(deadline, deadline - DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
-		expect(handoff + heartbeatMs + AGENT_TERMINAL_TAIL_MS).toBeLessThanOrEqual(deadline);
-		expect(handoff).toBe(deadline - AGENT_HANDOFF_MARGIN_MS);
-	});
-
-	test("a short forced agent deadline hands off halfway, not before the run has streamed anything", () => {
-		// `agent_turn_deadline_20s` gives the turn 20s; a 15s margin would hand off at 5s.
-		expect(agentHandoffAt(20_000, 0)).toBe(10_000);
-	});
-
-	test("a page follows an agent run for as long as every attempt agent-service may make", () => {
-		expect(AGENT_HANDOFF_RUN_CEILING_MS).toBeGreaterThanOrEqual(
-			AGENT_SERVICE_BEST_OF * AGENT_HANDOFF_WALL_CLOCK_SECS * 1000 + AGENT_TERMINAL_TAIL_MS
-		);
-		// Off, the ceiling is what it was: one attempt plus the tail.
-		expect(AGENT_RUN_CEILING_MS).toBe(300_000 + AGENT_TERMINAL_TAIL_MS);
-	});
-
-	test("an ordinary turn's deadline stays SHORTER than an agent turn's — the split is the point", () => {
-		// If these ever converge, the split has silently collapsed back to one number and whichever
-		// way it collapsed is a regression: at the agent's value a hung ordinary turn holds a spinner
-		// ~3x longer for no gain, and at the ordinary value agent work that is already finished and
-		// verified is killed.
-		expect(DEFAULT_GENERATION_TIMEOUT_MS).toBeLessThan(DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
 	});
 
 	test("every rung is positive and the cleanup tail is a whole number of budgets", () => {
@@ -218,22 +154,22 @@ describe("resolveGenerationTimeoutMs", () => {
 		expect(r.clamped).toBe(false);
 	});
 
-	test("an unset ORDINARY turn does not inherit the agent's longer deadline", () => {
+	test("an unset ORDINARY turn does not inherit the local model's longer deadline", () => {
 		// The silently-widening direction. The caller picks the fallback, so a refactor that drops the
 		// second argument, or a shared `config` read that stops distinguishing the two env vars, would
-		// hand every ordinary turn the agent ceiling — and nothing would look broken, because a longer
+		// hand every ordinary turn the local ceiling — and nothing would look broken, because a longer
 		// deadline never fails a test, it just holds hung turns open ~3x longer in production.
 		expect(resolveGenerationTimeoutMs(undefined).effectiveMs).toBe(DEFAULT_GENERATION_TIMEOUT_MS);
 		expect(resolveGenerationTimeoutMs(undefined).effectiveMs).not.toBe(
-			DEFAULT_AGENT_GENERATION_TIMEOUT_MS
+			DEFAULT_LOCAL_GENERATION_TIMEOUT_MS
 		);
 	});
 
 	test("an explicit fallback is used when the env value is absent, and is itself clamped", () => {
-		// Agent turns rely on this: no AGENT_GENERATION_TIMEOUT_MS set anywhere, correct anyway.
-		expect(resolveGenerationTimeoutMs(undefined, DEFAULT_AGENT_GENERATION_TIMEOUT_MS)).toEqual({
-			requestedMs: DEFAULT_AGENT_GENERATION_TIMEOUT_MS,
-			effectiveMs: DEFAULT_AGENT_GENERATION_TIMEOUT_MS,
+		// Local turns rely on this: no LOCAL_GENERATION_TIMEOUT_MS set anywhere, correct anyway.
+		expect(resolveGenerationTimeoutMs(undefined, DEFAULT_LOCAL_GENERATION_TIMEOUT_MS)).toEqual({
+			requestedMs: DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
+			effectiveMs: DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
 			clamped: false,
 		});
 		// A fallback is not a way around the ladder — it clamps like any other value.
@@ -245,13 +181,13 @@ describe("resolveGenerationTimeoutMs", () => {
 	test("an env value still wins over the fallback for either turn kind", () => {
 		const explicit = 30_000;
 		expect(
-			resolveGenerationTimeoutMs(String(explicit), DEFAULT_AGENT_GENERATION_TIMEOUT_MS)
+			resolveGenerationTimeoutMs(String(explicit), DEFAULT_LOCAL_GENERATION_TIMEOUT_MS)
 				.effectiveMs
 		).toBe(explicit);
 	});
 });
 
-// A turn was killed by the silence watchdog while its agent-confirm card was still open —
+// A turn was killed by the silence watchdog while its confirm card was still open —
 // nobody had answered yet, which produces exactly the zero-token silence this watchdog exists to catch,
 // for a reason that isn't a hang. isSilentStall is the guard; these pin its two failure directions.
 describe("isSilentStall", () => {
@@ -317,8 +253,7 @@ describe("screenAllowanceMs: the input screen's time never pushes a turn past MA
 		expect(screenAllowanceMs(DEFAULT_GENERATION_TIMEOUT_MS)).toBe(MAX_INPUT_SCREEN_MS);
 	});
 
-	test("an agent or local turn, already at MAX_SAFE, gets no extension and screens inside its own budget", () => {
-		expect(screenAllowanceMs(DEFAULT_AGENT_GENERATION_TIMEOUT_MS)).toBe(0);
+	test("a local turn, already at MAX_SAFE, gets no extension and screens inside its own budget", () => {
 		expect(screenAllowanceMs(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS)).toBe(0);
 	});
 });
@@ -328,11 +263,10 @@ describe("screenDeadlineCapMs: a turn whose clock won't wait for the screen keep
 		expect(screenDeadlineCapMs(DEFAULT_GENERATION_TIMEOUT_MS)).toBe(screenAllowanceMs(DEFAULT_GENERATION_TIMEOUT_MS));
 	});
 
-	test("an agent or local turn's screen keeps a shorter cap than the ordinary turn's, and a nonzero one", () => {
-		const agentCap = screenDeadlineCapMs(DEFAULT_AGENT_GENERATION_TIMEOUT_MS);
-		expect(agentCap).toBeGreaterThan(0);
-		expect(agentCap).toBeLessThan(MAX_INPUT_SCREEN_MS);
-		expect(screenDeadlineCapMs(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS)).toBe(agentCap);
+	test("a local turn's screen keeps a shorter cap than the ordinary turn's, and a nonzero one", () => {
+		const localCap = screenDeadlineCapMs(DEFAULT_LOCAL_GENERATION_TIMEOUT_MS);
+		expect(localCap).toBeGreaterThan(0);
+		expect(localCap).toBeLessThan(MAX_INPUT_SCREEN_MS);
 	});
 });
 

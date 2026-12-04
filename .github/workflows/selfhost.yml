@@ -3,8 +3,7 @@
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
 # signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
 # agent profile's socket proxy refuses host-root creates. `agent-owui-names`: the agent profile's model
-# gateway starts on Open WebUI's env names. `agent-connectors`: an agent turn uses its owner's own Google connector and no
-# one else's, read-only, with the token kept out of the sandbox. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
+# gateway starts on Open WebUI's env names. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
 # secret, and leaving the profile out needs no key. No job reads a secret: models download from
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
 # runner, reach a first answer in 15 minutes. `dead-provider`: with the model provider unreachable the
@@ -676,43 +675,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" -ne 0 ]; then
             echo "::error title=selfhost agent on Open WebUI names::the check exited $code. Read agent-owui-names.log in the job log: a FAIL line names the claim, and the gateway log follows it."
-            exit 1
-          fi
-          exit 0
-
-  agent-connectors:
-    # A person's connected Google account on an agent turn, through `--profile agent --profile google`, with the
-    # connector and the model stood in for (.github/selfhost-agent-connectors.compose.yaml) and Google's consent
-    # and token endpoint answered by the web app's own stand-in under the `google_connector_stub` fault.
-    # .github/selfhost-agent-connectors-smoke.sh signs up two accounts and connects Google for one, then requires
-    # that one's agent turn to answer from the stand-in's Gmail message, the other's turn to send no connector and
-    # its grants to carry none, a send to be refused at the gateway, a 401 from the connector to end the answer
-    # with "Reconnect Google", and the access token to be absent from the sandbox's env and files, the service
-    # logs and tasks.db. No secret: every credential is made up in the run. Blocking: a FAIL line fails the job.
-    name: agent turns use the owner's own connectors
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Agent turns use the owner's own connectors, read-only, without the token reaching the sandbox
-        run: |
-          set +e
-          ./.github/selfhost-agent-connectors-smoke.sh 2>&1 | tee agent-connectors.log
-          code=${PIPESTATUS[0]}
-          set -e
-          {
-            echo "### agent turns and the owner's connectors"
-            echo '```'
-            grep -E '^(ok |FAIL|answer:|AGENT CONNECTORS)' agent-connectors.log | cut -c1-400 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$code" -ne 0 ]; then
-            echo "::error title=selfhost agent connectors::the check exited $code. Read agent-connectors.log in the job log: a FAIL line names the claim, and each service's log follows."
             exit 1
           fi
           exit 0
@@ -1391,12 +1353,12 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-rag-smoke.sh
 
-  # Agent mode on deploy/compose.yaml as setup.sh writes it with agent=docker (.github/deploy-agent-smoke.sh): the
-  # agent image builds from agent-service/, aimock stands in for the model, and one signed-in agent turn must
-  # finish in a sandbox made through sockguard, with the task's row at `done`. Prints each agent service's memory
-  # for features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
+  # Long tasks on deploy/compose.yaml as setup.sh writes it with agent=docker (.github/deploy-agent-smoke.sh):
+  # aimock stands in for the model; a long task (run_in_background) queued from a turn runs on the worker as the
+  # conversation's next turn, a second is interrupted and resumed, and a third runs in a browser. Prints each
+  # service's memory for features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   tier1-agent:
-    name: setup.sh with agent=docker finishes an agent task in a sandbox
+    name: a long task runs on the worker and survives an interruption
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1418,7 +1380,7 @@ jobs:
           git fetch --quiet --depth=1 origin "$BASE"
           # The long-task turns also drive web's worker, sandbox and background-task code and the mock model.
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ agent-service/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
-            web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentMode.ts \
+            web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/e2e/mock-model/ \
             web/e2e/selfhost-longtask.spec.ts web/e2e/selfhost-longtask.config.ts web/e2e/selfhost-stack.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
@@ -1455,7 +1417,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
 
-      - name: setup.sh writes the agent profile, and one agent task finishes in a sandbox
+      - name: setup.sh writes the agent profile, and a long task runs on the worker
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-agent-smoke.sh
 

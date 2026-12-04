@@ -163,12 +163,10 @@ export function countSpeechCitations(text: string): number {
  *  cap), then trims to the last sentence end within the cap (else the last word) so it never cuts
  *  mid-word; appends an ellipsis when it had to truncate so the listener knows it's partial. */
 export function capForSpeech(text: string, max = 1200): string {
-	// Agent turns wrap their step narration in a literal <think>…</think> block that survives into
-	// finalAnswer — the client hides it from the rendered markdown, but nothing server-side strips it
-	// for the model-config-driven reasoning models (generate.ts's begin/endToken strip only fires when
-	// the model declares a `reasoning` config, which the agent model deliberately doesn't, since its
-	// think-block is a client rendering device, not model reasoning tokens). Left unstripped, the TTS
-	// Space reads the opening tag as the bare word "think" before the real answer.
+	// A literal <think>…</think> block can survive into finalAnswer (a stored agent answer's step
+	// narration, or a model with no `reasoning` config, for which generate.ts's begin/endToken strip does
+	// not fire). The client hides it from the rendered markdown; left unstripped, the TTS Space reads the
+	// opening tag as the bare word "think" before the real answer.
 	text = stripThink(text);
 	text = stripCitationsForSpeech(text);
 	if (text.length <= max) return text;

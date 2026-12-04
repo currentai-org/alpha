@@ -21,7 +21,6 @@ vi.mock("$lib/chat/server/config", () => {
 
 import { applyLiveRegistry, publishRegistry, models } from "./models";
 import type { ProcessedModel } from "./models";
-import { AGENT_MODEL_ID } from "./chat/resolveAgentRoute";
 import { logger } from "./logger";
 // The three reassigned exports are read via the live namespace binding (not a captured local) so the
 // test observes the reassignment publishRegistry performs.
@@ -54,18 +53,6 @@ describe("publishRegistry", () => {
 		publishRegistry([mk("x/1")]);
 		expect(models).toBe(ref); // same object — an importer holding the array observes the update
 		expect(ref.map((m) => m.id)).toEqual(["x/1"]);
-	});
-
-	// The agent's id is excluded from validModelIdSchema even when it IS a registered model —
-	// it's never a directly-selectable id, only resolveAgentRoute can produce it on a live turn. This is
-	// the one place that matters: every PATCH/settings/create endpoint validates through this (or, for a
-	// per-user request, getEffectiveValidModelIdSchema — localModels.ts — which applies the identical
-	// exclusion over the effective registry), so proving it here proves it everywhere real traffic goes.
-	it("validModelIdSchema rejects the agent id even when it's a registered model", () => {
-		publishRegistry([mk("a/one"), mk(AGENT_MODEL_ID)]);
-
-		expect(modelsModule.validModelIdSchema.safeParse("a/one").success).toBe(true);
-		expect(modelsModule.validModelIdSchema.safeParse(AGENT_MODEL_ID).success).toBe(false);
 	});
 
 	// The task model, the compare panel and the backup lane are registered `unlisted` so the
@@ -111,18 +98,18 @@ describe("applyLiveRegistry", () => {
 	});
 
 	// and the reason the `length === 0` guard above was not enough. buildModelsFromCatalog
-	// appends the agent model and the compare panel AFTER the allowlisted chat models, so a build whose
+	// appends the compare panel AFTER the allowlisted chat models, so a build whose
 	// allowlist matched NOTHING still returns several entries — all of them unlisted, none of them
 	// something a visitor can send a message to. Counting the array instead of the servable models let
 	// exactly this replace a working snapshot, which then serves "No models available" for the rest of
 	// its life while every route answers 200.
-	it("keeps the snapshot when the live build has only the agent and compare models", () => {
+	it("keeps the snapshot when the live build has only unlisted compare models", () => {
 		const unlisted = (id: string): ProcessedModel => ({ id, name: id, unlisted: true }) as ProcessedModel;
 		const info = vi.spyOn(logger, "info").mockImplementation(() => logger);
 
 		const republished = applyLiveRegistry(
 			[mk("a")],
-			[mk(AGENT_MODEL_ID), unlisted("compare/one"), unlisted("compare/two")]
+			[unlisted("compare/one"), unlisted("compare/two")]
 		);
 
 		expect(republished).toBe(false);

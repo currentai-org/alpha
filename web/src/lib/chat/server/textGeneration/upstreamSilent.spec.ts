@@ -43,7 +43,6 @@ describe("watchdogCountsTowardBusy", () => {
 		generationUpdatesFrom: 1,
 		firstTokenAt: undefined,
 		faultInjected: false,
-		isAgentTurn: false,
 		isLocalModel: false,
 	};
 
@@ -64,8 +63,7 @@ describe("watchdogCountsTowardBusy", () => {
 		expect(watchdogCountsTowardBusy({ ...silentTurn, faultInjected: true })).toBe(false);
 	});
 
-	it("never counts the agent or a visitor's local model, which Auto does not route to", () => {
-		expect(watchdogCountsTowardBusy({ ...silentTurn, isAgentTurn: true })).toBe(false);
+	it("never counts a visitor's local model, which Auto does not route to", () => {
 		expect(watchdogCountsTowardBusy({ ...silentTurn, isLocalModel: true })).toBe(false);
 	});
 });

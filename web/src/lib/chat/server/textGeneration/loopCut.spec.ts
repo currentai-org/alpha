@@ -4,7 +4,7 @@ import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUp
 vi.mock("$lib/chat/server/flags", () => ({ flagEnabledOr: (_key: string, fallback: () => boolean) => fallback() }));
 
 import { logger } from "$lib/chat/server/logger.js";
-import { WINDOW_WORDS, createLoopCounter, cutRepetitionLoop, type LoopCutOptions } from "./loopCut";
+import { WINDOW_WORDS, createLoopCounter, cutRepetitionLoop } from "./loopCut";
 import { DEGENERATE_REPETITION_FALLBACK_MESSAGE, repetitionNotice } from "./repetitionGuard";
 import { DECLINE_LANGUAGES, type DeclineLanguage } from "$lib/chat/server/declineCopy";
 
@@ -13,7 +13,7 @@ const countAll = (tokens: string[]) => {
 	return tokens.map((t) => counter.push(t)).find((hit) => hit !== null) ?? null;
 };
 
-async function run(tokens: string[], language?: Promise<DeclineLanguage>, options?: LoopCutOptions) {
+async function run(tokens: string[], language?: Promise<DeclineLanguage>) {
 	let pulled = 0;
 	let returned = false;
 	async function* source(): AsyncGenerator<MessageUpdate> {
@@ -28,7 +28,7 @@ async function run(tokens: string[], language?: Promise<DeclineLanguage>, option
 		}
 	}
 	const out: MessageUpdate[] = [];
-	for await (const e of cutRepetitionLoop(source(), language, options)) out.push(e);
+	for await (const e of cutRepetitionLoop(source(), language)) out.push(e);
 	const final = out.find((e) => e.type === MessageUpdateType.FinalAnswer);
 	return { out, final: final && "text" in final ? final.text : undefined, pulled, returned };
 }
@@ -144,10 +144,9 @@ describe("the loop notice reads in the language the person wrote in", () => {
 	});
 });
 
-// An agent narrates between its own file checks in near-identical sentences. A cut that
-// fires inside <think>, before </think>, would lose the answer and the file, and the page would show
-// "No answer was produced".
-describe("an agent turn's step trace is not read for loops", () => {
+// A reasoning block that restates itself is read for loops like the answer. A cut that fires inside
+// <think> must close it, or the page would show "No answer was produced".
+describe("a loop inside a reasoning block", () => {
 	const restate =
 		"Created `hong_kong_neighbourhoods.xlsx` with a table comparing the 5 neighbourhoods on rent (HKD), commute to Central (minutes), and feel, plus a bar chart of the rents. All rent and commute figures are illustrative estimates, marked as such in the file.\n\n" +
 		"`hong_kong_neighbourhoods.xlsx` is in your working directory. It contains a table comparing Kennedy Town, Sai Ying Pun, Tai Koo, Sha Tin, and Discovery Bay on typical 2-bedroom rent (HKD), commute to Central (minutes), and feel, plus a bar chart of the rents. All rent and commute figures are illustrative estimates, marked as such in the file.\n\n" +
@@ -156,18 +155,6 @@ describe("an agent turn's step trace is not read for loops", () => {
 		"<think>\nWorking on it via the open agent…\n\n→ step 1: execute\n   completed\nRan 21 step(s) · 129531 tokens.\n" + restate;
 	const answer = "</think>\nI made `hong_kong_neighbourhoods.xlsx`: five neighbourhoods with rent, commute and feel, and a bar chart of the rents.";
 	const tokens = (trace + answer).match(/.{1,5}/gs)!;
-
-	it("lets a finished agent turn through whole, answer and FinalAnswer included, when its trace restates the file three times", async () => {
-		const { final, returned } = await run(tokens, undefined, { skipReasoning: true });
-		expect(final).toBe(trace + answer);
-		expect(returned).toBe(true);
-	});
-
-	it("still cuts a loop in the answer after the agent's trace", async () => {
-		const loop = "No crushing. No smashing. No breaking. ".repeat(WINDOW_WORDS / 3);
-		const { final } = await run([trace, answer, loop], undefined, { skipReasoning: true });
-		expect(final!.endsWith(DEGENERATE_REPETITION_FALLBACK_MESSAGE)).toBe(true);
-	});
 
 	it("closes an open <think> before the notice when a cut lands inside reasoning, so the notice is the visible answer", async () => {
 		const { final } = await run(tokens);

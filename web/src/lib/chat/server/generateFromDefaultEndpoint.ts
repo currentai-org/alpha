@@ -3,7 +3,6 @@
 // Modified by Current AI from huggingface/chat-ui.
 import { taskModel, models } from "$lib/chat/server/models";
 import { logger } from "$lib/chat/server/logger";
-import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import type { EndpointMessage } from "./endpoints/types";
 import { flattenForApertus } from "./endpoints/openai/flattenForApertus";
@@ -158,16 +157,7 @@ export async function* generateFromDefaultEndpoint({
 				"[side-call] requested model is not registered; the task model serves it instead"
 			);
 		}
-		const resolved = found ?? taskModel;
-		// This function is EVERY side-call (title, search-decision, reasoning-summary — never the
-		// answer the user reads; see the answer-marker field on EndpointParameters). A caller that
-		// passes the turn's serving model through (e.g. searchDecision's `servingModel?.id`) can resolve here to
-		// the agent model on an agent-routed turn. endpointAgent has no notion of a side-call: it
-		// always submits a full, independent /run task and ignores preprompt/generateSettings
-		// — so a 3-token yes/no classifier or a 24-token title would instead get a second, unrelated
-		// agent run as its "answer". Redirect to taskModel instead of ever handing the agent model a
-		// call it can't serve as a side-call.
-		const model = resolved.id === AGENT_MODEL_ID ? taskModel : resolved;
+		const model = found ?? taskModel;
 		onServed?.({ requestedModel: model.id });
 		const shaped = shapeForModel(model.id, messages, preprompt);
 		const endpoint = await model.getEndpoint();

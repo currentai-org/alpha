@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
-import { AGENT_MODEL_ID } from "$lib/chat/server/chat/resolveAgentRoute";
 import {
 	compactRenderedLedgers,
 	ledgerAnswerNote,
@@ -337,13 +336,6 @@ describe("plansTurnFor — which turns get a plan call", () => {
 	it("plans for a model that cannot call tools, as Apertus is registered", () => {
 		expect(plansTurnFor({ supportsTools: false })).toBe(true);
 		expect(plansTurnFor({})).toBe(true);
-	});
-
-	// The agent model declares no tool support, so without this exception it would be planned, and a
-	// ledger would hand its turn to the planner's model with no agent run.
-	it("skips the agent model, so an agent turn with a number in it still runs the agent", () => {
-		expect(plansTurnFor({ id: AGENT_MODEL_ID })).toBe(false);
-		expect(plansTurnFor({ id: AGENT_MODEL_ID, supportsTools: false })).toBe(false);
 	});
 });
 

@@ -138,37 +138,27 @@ describe("outputScreenWindowFaultMs", () => {
 // `generation_timeout` uses a shorter watchdog than the real 45s, which reaches the same
 // abort path without the wait.
 describe("watchdogDeadlineMs", () => {
-	const plain = { isAgentTurn: false };
-	const agent = { isAgentTurn: true };
-
-	it("keeps the configured deadline when no fault applies, including an agent fault on a plain turn", async () => {
+	it("keeps the configured deadline when no fault applies", async () => {
 		const { watchdogDeadlineMs } = await import("./faultInjection");
-		expect(watchdogDeadlineMs(45_000, null, plain)).toBe(45_000);
-		expect(watchdogDeadlineMs(240_000, null, agent)).toBe(240_000);
-		expect(watchdogDeadlineMs(45_000, "latency_30s", plain)).toBe(45_000);
-		expect(watchdogDeadlineMs(45_000, "agent_turn_deadline_20s", plain)).toBe(45_000);
+		expect(watchdogDeadlineMs(45_000, null)).toBe(45_000);
+		expect(watchdogDeadlineMs(45_000, "latency_30s")).toBe(45_000);
 	});
 
 	it("shortens the watchdog under generation_timeout, but never lengthens a shorter configured one", async () => {
 		const { watchdogDeadlineMs } = await import("./faultInjection");
-		expect(watchdogDeadlineMs(45_000, "generation_timeout", plain)).toBe(15_000);
-		expect(watchdogDeadlineMs(5_000, "generation_timeout", plain)).toBe(5_000);
-	});
-
-	it("gives an agent turn the 20s deadline under agent_turn_deadline_20s", async () => {
-		const { watchdogDeadlineMs } = await import("./faultInjection");
-		expect(watchdogDeadlineMs(240_000, "agent_turn_deadline_20s", agent)).toBe(20_000);
+		expect(watchdogDeadlineMs(45_000, "generation_timeout")).toBe(15_000);
+		expect(watchdogDeadlineMs(5_000, "generation_timeout")).toBe(5_000);
 	});
 
 	it("keeps a silent primary's real watchdog, since the backup the silent-lane deadline moves to needs it", async () => {
 		const { watchdogDeadlineMs } = await import("./faultInjection");
-		expect(watchdogDeadlineMs(45_000, "primary_lane_hangs", plain)).toBe(45_000);
+		expect(watchdogDeadlineMs(45_000, "primary_lane_hangs")).toBe(45_000);
 	});
 
 	it("answer_streams_past_cap shortens a plain turn's total cap to 4s, never lengthens a shorter one", async () => {
 		const { watchdogDeadlineMs } = await import("./faultInjection");
-		expect(watchdogDeadlineMs(45_000, "answer_streams_past_cap", plain)).toBe(4_000);
-		expect(watchdogDeadlineMs(2_000, "answer_streams_past_cap", plain)).toBe(2_000);
+		expect(watchdogDeadlineMs(45_000, "answer_streams_past_cap")).toBe(4_000);
+		expect(watchdogDeadlineMs(2_000, "answer_streams_past_cap")).toBe(2_000);
 	});
 });
 

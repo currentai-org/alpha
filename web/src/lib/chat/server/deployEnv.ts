@@ -1,15 +1,15 @@
 // The deployment environment, as OUR variable rather than the host's.
 //
 // Every environment-scoped feature decision in the app reads this: the `env` person-property on
-// PostHog flag evaluations (`flags.ts`, `agentMode.ts`) and the env allowlists that decide which
+// PostHog flag evaluations (`flags.ts`) and the env allowlists that decide which
 // models a deployment registers at all (`models.ts`). Reading `process.env.VERCEL_ENV` directly
 // would tie every one of them to a single host.
 //
 // The failure that motivates it is silent. Off Vercel, `process.env.VERCEL_ENV` is `undefined`, the
 // flag sites fall back to the literal string "development", and any flag scoped
 // `env == "production"` or `env == "preview"` matches nothing and evaluates false — for everyone,
-// while the deployment boots, serves, and healthchecks green. agentMode.ts records the same
-// failure on Vercel when an env condition had no property to match against, and why it is so hard to
+// while the deployment boots, serves, and healthchecks green. The same failure happens on Vercel when
+// an env condition has no property to match against, and it is hard to
 // see — "a fail-closed gate returning false looks identical" to the feature simply not being enabled
 // for you.
 //

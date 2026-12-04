@@ -155,10 +155,9 @@ function satisfiedInstead(name: string, condition: FlagSelfHostCondition | undef
 // unless BOTH are true. Two read paths honour it: `flagEnabledOr` (which `flagEnabled` delegates to)
 // and `flagEnabledForUser`.
 //
-// Both must, because agent mode has two gates: `agentModeEnabled()` reads AGENT_MODE_FLAG through
-// `flagEnabledOr`, and `agentModeEnabledForUser()` reads AGENT_MODE_ACCESS_FLAG through
-// `flagEnabledForUser`. With only the first honouring the override, an override request turns agent
-// mode on deployment-wide and is still refused per-account, so the A7 journey cannot be exercised.
+// Both must, because a feature can have a deployment gate read through `flagEnabledOr` and a
+// per-account gate read through `flagEnabledForUser`. With only the first honouring the override, an
+// override request turns the feature on deployment-wide and is still refused per-account.
 //
 // The override never changes what a production visitor gets: a fuzz-override request needs a
 // non-production deployment, FUZZ_OVERRIDE_ENABLED set and the cookie present, and
@@ -266,9 +265,9 @@ export function flagEnabled(key: string, envFallbackKey: string): boolean {
 /**
  * Same contract as `flagEnabled`, but the fallback is COMPUTED rather than read from a boolean env var.
  *
- * Needed because not every gate we're migrating from is a `"true"`/`"false"` string. `AGENT_SERVICE_URL`
- * is the clearest case: a URL whose NON-EMPTINESS doubles as the feature gate, so the current
- * behaviour it must fall back to is "is that URL set", not "is that env var the word true".
+ * Needed because not every gate we're migrating from is a `"true"`/`"false"` string: a URL whose
+ * NON-EMPTINESS doubles as the feature gate falls back to "is that URL set", not "is that env var
+ * the word true".
  *
  * `fallback` is a thunk, not a value, so it is only evaluated when actually needed — and so callers
  * can't accidentally freeze a config read at module-init time, which is the bug this whole plane exists
@@ -504,8 +503,8 @@ async function getClient(): Promise<MinimalPostHog | undefined> {
  *
  * MEMBERSHIP, NOT TRUTH — the assumption the whole check rests on. `getAllFlags` RETURNS a flag
  * that evaluates false; it does not omit it. For example:
- *     env=production  {"apertus15":false,"agent-mode":false}
- *     env=preview     {"apertus15":false,"agent-mode":true}
+ *     env=production  {"apertus15":false,"multimodal":false}
+ *     env=preview     {"apertus15":false,"multimodal":true}
  * `apertus15` matches no group for this distinctId (it requires a
  * `tester` property the deployment poll never sends) and still comes back as a key. Were it omitted,
  * `snapshot.has` would report a healthy flag missing on every prod tick — crying wolf on the most ordinary state a flag has, which is
@@ -552,8 +551,7 @@ export async function refreshFlags(): Promise<void> {
 		const c = await getClient();
 		if (!c) return;
 		// Carry the deployment env as a person-property so a flag can register a feature on preview
-		// deployments without touching prod (the agent model registers where `env == "preview"`,
-		// then per-user surface gates keep it hidden from everyone but a cleared tester).
+		// deployments without touching prod (a release condition on `env == "preview"`).
 		// `deployEnv` reads DEPLOY_ENV then VERCEL_ENV and warns when neither names an
 		// environment; "development" is the harmless placeholder for that undeclared case, so it still
 		// fails closed rather than leaking a preview feature into a misconfigured prod deployment.
@@ -665,9 +663,8 @@ export async function ensureFlagsPolled(timeoutMs = 2000): Promise<void> {
 // without one it is one billed `getAllFlags` call per active account per FLAG_SNAPSHOT_MAX_AGE_MS per
 // instance, made in the background after the account's first request.
 //
-// The person properties are `env`, `account_id`, `signed_in` and `email`, the same `email`
-// agentModeEnabledForUser already sends on every signed-in page load, so a condition written the way
-// `agent-mode-access`'s is (`email` matches `@<domain>$`) works on every flag. The address is passed
+// The person properties are `env`, `account_id`, `signed_in` and `email`, so a condition written
+// as `email` matches `@<domain>$` works on every flag. The address is passed
 // inline for one evaluation; no person profile is created.
 // The distinct id is the account id, never anything the request carries (below). The one
 // exception is the guest sign-in hint (`guestSignInFlagValues`), which decides copy and nothing else.
@@ -803,7 +800,7 @@ export async function guestSignInFlagValues(
 // Everything above is DEPLOYMENT-level: one fixed distinctId, a warm-cron snapshot, sync reads. This is
 // the other axis — evaluate a flag for a SPECIFIC user, so a flag's release conditions can target one
 // tester without every visitor getting it. Necessarily async (a live remote read), so it is NOT for the
-// hot path of every request; callers gate it on a cheap identity check first (see agentModeEnabledForUser).
+// hot path of every request; callers gate it on a cheap identity check first.
 //
 // No stored person profile: `personProperties` are passed INLINE for this one evaluation, which is the
 // documented way to target anonymous users under `identified_only` without calling identify() (which

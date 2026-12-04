@@ -20,13 +20,11 @@ import {
 import { fileTypeLabel } from '$lib/chat/utils/fileTypeLabel';
 import { CONVERTIBLE_IMAGE_MIME, convertibleType } from '$lib/chat/utils/shrinkImage';
 
-export type ToolId = 'webSearch' | 'agent' | 'readAloud' | 'reasoning';
+export type ToolId = 'webSearch' | 'readAloud' | 'reasoning';
 
 export interface ToolFlags {
 	/** page.data.readAloudEnabled — the single read-aloud gate. */
 	readAloudEnabled: boolean;
-	/** page.data.agentEnabled — the agent service is configured. */
-	agentEnabled: boolean;
 	/** The per-model reasoning override is on (ChatWindow's showReasoningEffort). */
 	reasoningEffortEnabled: boolean;
 }
@@ -48,8 +46,8 @@ export interface ComposerTool {
 	options: ToolOption[];
 	/** The value that means "not active" — no chip is shown at this value, and a chip resets to it. */
 	restValue: string;
-	/** Whether the tool shows a chip beside the composer while it is on. Web search and agent don't:
-	 *  their mode reads on the + menu's row, and a chip for a tool that is on by default is noise. */
+	/** Whether the tool shows a chip beside the composer while it is on. Web search doesn't:
+	 *  its mode reads on the + menu's row, and a chip for a tool that is on by default is noise. */
 	chip: boolean;
 	get(): string;
 	set(value: string): void;
@@ -83,17 +81,6 @@ const DEFINITIONS: Record<ToolId, Omit<ComposerTool, 'get' | 'set' | 'active' | 
 			{ value: 'always', label: 'Always', description: 'Search the open web every turn' }
 		]
 	},
-	agent: {
-		id: 'agent',
-		label: 'Agent',
-		restValue: 'off',
-		chip: false,
-		options: [
-			{ value: 'off', label: 'Off', description: 'The model answers directly' },
-			{ value: 'auto', label: 'Auto', description: 'When a task needs multi-step work' },
-			{ value: 'on', label: 'On', description: 'Every turn runs as an agent' }
-		]
-	},
 	readAloud: {
 		id: 'readAloud',
 		label: 'Read aloud',
@@ -120,15 +107,13 @@ const DEFINITIONS: Record<ToolId, Omit<ComposerTool, 'get' | 'set' | 'active' | 
 
 /** Tools available under `flags`, in menu order, each wired to its binding. */
 export function composerTools(flags: ToolFlags, bindings: Record<ToolId, ToolBinding>): ComposerTool[] {
-	const labels = { webSearch: m.product_webSearch(), agent: m.product_agent(), readAloud: m.product_readAloud(), reasoning: m.product_reasoning() };
+	const labels = { webSearch: m.product_webSearch(), readAloud: m.product_readAloud(), reasoning: m.product_reasoning() };
 	const optionLabels: Record<string, string> = { off: m.product_off(), auto: m.product_auto(), on: m.product_on(), always: m.product_always(), low: m.product_low(), medium: m.product_medium(), high: m.product_high() };
 	const descriptions: Partial<Record<ToolId, Record<string, string>>> = {
 		webSearch: { off: m.product_searchOffHelp(), auto: m.product_searchAutoHelp(), always: m.product_searchAlwaysHelp() },
-		agent: { off: m.product_agentOffHelp(), auto: m.product_agentAutoHelp(), on: m.product_agentOnHelp() },
 		readAloud: { auto: m.product_whenAsked(), always: m.product_everyReply() }
 	};
 	const ids: ToolId[] = ['webSearch'];
-	if (flags.agentEnabled) ids.push('agent');
 	if (flags.readAloudEnabled) ids.push('readAloud');
 	if (flags.reasoningEffortEnabled) ids.push('reasoning');
 

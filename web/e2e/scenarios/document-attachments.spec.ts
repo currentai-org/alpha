@@ -66,11 +66,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
 		await setFlagOverrides(context, baseURL!, {
-			'document-attachments': true,
-			// A minted @example.org account has agent mode on preview. Off pins the turn to
-			// the chat path this spec is about; auto routing of a document turn is unit-tested in
-			// resolveAgentRoute.spec.ts.
-			'agent-mode': false
+			'document-attachments': true
 		});
 		await signInAsFreshUser(page);
 		const composer = await openChat(page);
@@ -167,8 +163,7 @@ test(
 		if (!token)
 			throw new Error('E2E_FAULT_INJECT_TOKEN is not set, so the guard-down fault cannot fire');
 		await setFlagOverrides(context, baseURL!, {
-			'document-attachments': true,
-			'agent-mode': false
+			'document-attachments': true
 		});
 		await page.route(CONVERSATION_POST, (route) =>
 			route.request().method() === 'POST'
@@ -208,8 +203,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(150_000);
 		await setFlagOverrides(context, baseURL!, {
-			'document-attachments': true,
-			'agent-mode': false
+			'document-attachments': true
 		});
 		await signInAsFreshUser(page);
 		const composer = await openChat(page);
@@ -250,7 +244,6 @@ test(
 		await setFlagOverrides(context, baseURL!, {
 			'document-attachments': false,
 			'document-text-only': true,
-			'agent-mode': false,
 			// A3 row 17 opens My files to show what was kept.
 			'custodial-storage-view': true
 		});

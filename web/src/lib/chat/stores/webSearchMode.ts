@@ -44,7 +44,7 @@ export function nextWebSearchMode(m: WebSearchMode): WebSearchMode {
 
 if (browser) {
 	// Module-level, not component-scoped: this runs for the whole page session with nothing to key
-	// an unmount off of (mirrors agentMode.ts/speakMode.ts's identical idiom). The unsubscribe this
+	// an unmount off of (mirrors speakMode.ts's identical idiom). The unsubscribe this
 	// rule wants captured would never be called anyway.
 	// Bare disable (no rule name): this rule only exists in the main eslint config, which loads
 	// eslint-plugin-svelte -- eslint.quality.config.js lints this same file WITHOUT that plugin, and

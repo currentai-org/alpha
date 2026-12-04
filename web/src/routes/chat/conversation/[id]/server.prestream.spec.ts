@@ -60,12 +60,10 @@ const h = vi.hoisted(() => {
 	const readGeneration = vi.fn(async () => ({ status: "in_flight", messageId: "asst-1" }));
 	const finishGeneration = vi.fn(async () => {});
 	const textGeneration = vi.fn(() => (async function* (): AsyncGenerator<MessageUpdate> {})());
-	// One shape, overridable: a case needs both "an agent turn" and "webSearchMode: always" at once,
-	// which the plain module-level default (both "off") can't express on its own.
+	// One shape, overridable per case.
 	const baseParsedRequest = (
 		overrides: Partial<{
 			webSearchMode: "off" | "auto" | "always";
-			agentMode: "off" | "auto" | "on";
 		}> = {}
 	) => ({
 		newPrompt: "hi",
@@ -76,15 +74,11 @@ const h = vi.hoisted(() => {
 		webSearchMode: "off" as "off" | "auto" | "always",
 		speakAll: false,
 		speakMode: undefined,
-		agentMode: "off" as "off" | "auto" | "on",
 		uploadedFiles: [],
 		leftOutFiles: [],
 		...overrides,
 	});
 	const parseChatRequest = vi.fn(async () => baseParsedRequest());
-	const resolveAgentRoute = vi.fn(
-		async (): Promise<{ route: string; reason?: string; model?: unknown }> => ({ route: "selected" })
-	);
 	const milaSpCheck = vi.fn(async (_c: MilaSpAnswerCheck) => {});
 	return {
 		milaSpCheck,
@@ -105,7 +99,6 @@ const h = vi.hoisted(() => {
 		textGeneration,
 		baseParsedRequest,
 		parseChatRequest,
-		resolveAgentRoute,
 	};
 });
 
@@ -171,14 +164,6 @@ vi.mock("$lib/chat/server/chat/rateLimit", () => ({
 
 vi.mock("$lib/chat/server/chat/parseRequest", () => ({
 	parseChatRequest: h.parseChatRequest,
-}));
-
-vi.mock("$lib/chat/server/chat/resolveAgentRoute", () => ({
-	// Re-exported because the route imports it to pick this turn's generation deadline.
-	// Omitting it fails loudly here; the danger is a mock that DEFINES it as something else, which
-	// would make agent turns look ordinary and silently assert the wrong deadline.
-	AGENT_MODEL_ID: "potluck-agent",
-	resolveAgentRoute: h.resolveAgentRoute,
 }));
 
 vi.mock("$lib/chat/server/chat/messageTree", () => ({
@@ -286,7 +271,6 @@ describe("POST /conversation/[id] — pre-stream overlap", () => {
 		h.textGeneration.mockReset();
 		h.textGeneration.mockImplementation(() => (async function* (): AsyncGenerator<MessageUpdate> {})());
 		h.parseChatRequest.mockResolvedValue(h.baseParsedRequest());
-		h.resolveAgentRoute.mockResolvedValue({ route: "selected" });
 		h.ragWillSearch.mockReturnValue(true);
 	});
 
@@ -512,42 +496,13 @@ describe("POST /conversation/[id] — pre-stream overlap", () => {
 		expect(persistedAfterTitle).toBe(true);
 	});
 
-	// ── retrieval is skipped on an agent turn ───────────────────────────────────────────────
-	// endpointAgent's returned function destructures only {messages, abortSignal, locals, conversationId}
-	// off its call — `preprompt` (where the evidence these legs produce gets injected, see
-	// textGeneration/index.ts) is dropped. Retrieval on an agent turn would pay for a round-trip
-	// nobody uses and stamp `message.webSearch`/`.rag`, so the client's provenance trace would read
-	// "searched the web · N sources" on a turn that never used a single one.
-
-	it("an agent turn launches ZERO retrieval legs, even with webSearchMode: always", async () => {
-		h.parseChatRequest.mockResolvedValue(h.baseParsedRequest({ webSearchMode: "always", agentMode: "on" }));
-		h.resolveAgentRoute.mockResolvedValue({
-			route: "agent",
-			reason: "test",
-			// getEndpoint: the route calls it unconditionally while building the generation ctx (before
-			// textGeneration, which IS mocked, ever runs) — omitting it here errors the turn with a
-			// harmless-but-noisy TypeError that has nothing to do with what this test asserts.
-			model: { id: "potluck-agent", name: "potluck-agent", getEndpoint: vi.fn() },
-		});
-
-		const res = await makePost();
-		await drain(res);
-
-		expect(h.maybeRagGrounding).not.toHaveBeenCalled();
-		expect(h.runWebRetrieval).not.toHaveBeenCalled();
-		expect(h.runWebSearch).not.toHaveBeenCalled();
-		expect(h.decideWebSearch).not.toHaveBeenCalled();
-	});
-
-	it("control: an ORDINARY turn with webSearchMode: always still launches retrieval — the gate is agent-specific", async () => {
+	it("a turn with webSearchMode: always launches retrieval before the stream", async () => {
 		h.parseChatRequest.mockResolvedValue(h.baseParsedRequest({ webSearchMode: "always" }));
-		// resolveAgentRoute stays "selected" (the beforeEach default) — an ordinary turn.
 
 		const res = await makePost();
 		await drain(res);
 
-		// "always" mode's no-history pre-launch retrieval (webRetrievalPromise) is what actually fires
-		// here — without the fix's gate, this is the SAME code path an agent turn would also hit.
+		// "always" mode's no-history pre-launch retrieval (webRetrievalPromise) is what fires here.
 		expect(h.runWebRetrieval).toHaveBeenCalled();
 	});
 

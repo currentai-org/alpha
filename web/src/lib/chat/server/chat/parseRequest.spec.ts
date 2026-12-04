@@ -248,33 +248,18 @@ describe("parseChatRequest", () => {
 		).rejects.toMatchObject({ status: 415 });
 	});
 
-	describe("guests cannot use agent mode, on every deployment", () => {
-		it("refuses a guest's agent-mode-on turn with 403 and the sign-in line, even where no sign-in is offered", async () => {
-			signIn.offered = false;
-			await expect(
-				parseChatRequest({ request: makeRequest({ inputs: "hi", agentMode: "on" }), conv, locals: makeLocals() })
-			).rejects.toMatchObject({ status: 403, body: { message: "Sign in to use agent mode." } });
+	describe("requests from a page that still offered agent mode", () => {
+		it("ignores an agentMode field rather than rejecting the turn", async () => {
+			const parsed = await parseChatRequest({ request: makeRequest({ inputs: "hi", agentMode: "on" }), conv, locals: makeLocals() });
+			expect(parsed.newPrompt).toBe("hi");
+			expect(parsed).not.toHaveProperty("agentMode");
 		});
 
-		it("refuses a guest's re-attach to an agent task the same way", async () => {
-			await expect(
-				parseChatRequest({ request: makeRequest({ inputs: "hi", agent_attach: true }), conv, locals: makeLocals() })
-			).rejects.toMatchObject({ status: 403, body: { message: "Sign in to use agent mode." } });
-		});
-
-		it("leaves a guest's auto or off turn to the router, which keeps it on chat", async () => {
-			for (const agentMode of ["auto", "off"] as const) {
-				await expect(
-					parseChatRequest({ request: makeRequest({ inputs: "hi", agentMode }), conv, locals: makeLocals() })
-				).resolves.toMatchObject({ agentMode });
-			}
-		});
-
-		it("takes a signed-in account's agent-mode-on turn, leaving access to agentModeEnabledForUser", async () => {
+		it("refuses a re-attach to an agent task with 410, so the stored answer is not regenerated", async () => {
 			const locals = { ...makeLocals(), user: { _id: "u1" } } as unknown as App.Locals;
 			await expect(
-				parseChatRequest({ request: makeRequest({ inputs: "hi", agentMode: "on" }), conv, locals })
-			).resolves.toMatchObject({ agentMode: "on" });
+				parseChatRequest({ request: makeRequest({ agent_attach: true }), conv, locals })
+			).rejects.toMatchObject({ status: 410 });
 		});
 	});
 

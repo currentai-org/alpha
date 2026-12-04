@@ -186,52 +186,15 @@ describe("deriveStackXRayLayers", () => {
 		expect(layer(m, "web-search").osProduct).toBe("Firecrawl");
 	});
 
-	// A flag-gated feature (agent-mode-access) has no row of its own in PROVENANCE_PRODUCTS —
-	// it rides on the existing `agent-service` row, so a visitor without access must see something that
-	// distinguishes "not built" from "not for you". These pin it: `available` is a THIRD state, independent of `touched` and `status`.
-	describe("available ( per-user access, distinct from touched/status)", () => {
-		it("agent-service defaults to unavailable when the caller passes no flag state (fail-closed)", () => {
-			expect(layer(base(), "agent-service").available).toBe(false);
-		});
-
-		it("agent-service is available when the caller resolves agentAvailable true, even if untouched", () => {
-			const layers = deriveStackXRayLayers(base(), { agentAvailable: true });
-			const row = layers.find((l) => l.name === "agent-service")!;
-			expect(row.available).toBe(true);
-			expect(row.touched).toBe(false);
-		});
-
-		it("agent-service is unavailable when the caller resolves agentAvailable false, even if touched", () => {
-			// A stale/expired flag mid-conversation: the turn used agent tools, but access is now off.
-			// `available` must not be inferred from `touched` — they answer different questions.
-			const m = base({ agentTools: { toolKinds: ["write_file"] } });
-			const layers = deriveStackXRayLayers(m, { agentAvailable: false });
-			const row = layers.find((l) => l.name === "agent-service")!;
-			expect(row.touched).toBe(true);
-			expect(row.available).toBe(false);
-		});
-
+	// `available` is a third state, independent of `touched` and `status`, reserved for a product
+	// behind a per-user flag. No product is behind one today.
+	describe("available (per-user access, distinct from touched/status)", () => {
 		it("every product NOT behind a per-user flag reports available as undefined, not false", () => {
 			// undefined means "not gated" — a real absence signal is `false` and must stay reserved for
 			// an actual flag-gated product a user genuinely can't reach, per the header of this file.
-			for (const row of deriveStackXRayLayers(base(), { agentAvailable: true })) {
-				if (row.name === "agent-service") continue;
+			for (const row of deriveStackXRayLayers(base(), { autoAvailable: true })) {
 				expect(row.available, `expected "${row.name}".available to be undefined`).toBeUndefined();
 			}
-		});
-
-		it("agent-mode-access still exists in FLAG_KEYS — the declared tie-back this row's `available` resolves", async () => {
-			// Runs in Node (vitest), never bundled for the browser — stackXRayLayers.ts itself imports
-			// nothing from server/flagKeys.ts (availability arrives as a resolved boolean prop,
-			// never a flag read in client-reachable code). This is what makes "declared from FLAG_KEYS"
-			// a checkable fact instead of a comment: rename or remove agent-mode-access without updating
-			// StackXRay.svelte's wiring, and this goes red before the drift ships silently.
-			const { FLAG_KEYS } = await import("$lib/chat/server/flagKeys");
-			const flag = FLAG_KEYS.find((f) => f.key === "agent-mode-access");
-			expect(flag, "agent-mode-access must still be a registered flag key").toBeTruthy();
-			// The one product this repo currently wires a flag-gated `available` onto — if a future flag
-			// gates a new product without adding it to FLAG_GATED_PRODUCTS, this list is where it's missing.
-			expect(PROVENANCE_PRODUCTS.some((p) => p.name === "agent-service")).toBe(true);
 		});
 	});
 });

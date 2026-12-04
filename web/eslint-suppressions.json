@@ -4,41 +4,6 @@
       "count": 1
     }
   },
-  "e2e/scenarios/agent-daily-limit.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 3
-    }
-  },
-  "e2e/scenarios/agent-math-turn.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 1
-    }
-  },
-  "e2e/scenarios/agent-outlives-the-tab.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 2
-    }
-  },
-  "e2e/scenarios/agent-reads-earlier-attachment.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 1
-    }
-  },
-  "e2e/scenarios/agent-run-outlives-the-request.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 1
-    }
-  },
-  "e2e/scenarios/agent-stop-cancels-the-task.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 2
-    }
-  },
-  "e2e/scenarios/agent-turn-end-keeps-model-available.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 2
-    }
-  },
   "e2e/scenarios/answer-footer-ran-on.spec.ts": {
     "e2e/no-model-wording-assertion": {
       "count": 2
@@ -221,7 +186,7 @@
   },
   "e2e/scenarios/photo-question.spec.ts": {
     "e2e/no-model-wording-assertion": {
-      "count": 15
+      "count": 14
     }
   },
   "e2e/scenarios/production-promises.spec.ts": {
@@ -1185,11 +1150,6 @@
   },
   "src/lib/chat/shared/exportFormat.ts": {
     "alpha-ds/require-static-classes": {
-      "count": 1
-    }
-  },
-  "src/lib/chat/stores/agentMode.ts": {
-    "@eslint-community/eslint-comments/require-description": {
       "count": 1
     }
   },

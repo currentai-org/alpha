@@ -161,19 +161,17 @@ describe("silentGiveUpMsFor", () => {
 		expect(silentGiveUpMsFor(undefined)).toBeNull();
 	});
 
-	// A missing row on a user's local endpoint or the agent route is expected, and an error line
-	// for it counted toward axiom-alert's server-errors. A catalog id with no row must still log at error.
-	it("logs a missing row at error for an unknown catalog id, at warn for a local endpoint or the agent route", () => {
+	// A missing row on a user's local endpoint is expected, and an error line for it counted toward
+	// axiom-alert's server-errors. A catalog id with no row must still log at error.
+	it("logs a missing row at error for an unknown catalog id, at warn for a local endpoint", () => {
 		error.mockClear();
 		warn.mockClear();
 		replyLanguageRuleFits("acme/never-heard-of-it-cur4358");
 		expect(error.mock.calls.map((c) => (c[0] as { model: string }).model)).toEqual(["acme/never-heard-of-it-cur4358"]);
 		error.mockClear();
 		replyLanguageRuleFits("local:ce4969c63b0ca773ce030e45:unsloth/qwen3.5-4b-gguf");
-		replyLanguageRuleFits("potluck-agent");
 		expect(error).not.toHaveBeenCalled();
-		expect(warn).toHaveBeenCalledTimes(2);
-		expect((warn.mock.calls[1][0] as { model: string }).model).toBe("potluck-agent");
+		expect(warn).toHaveBeenCalledTimes(1);
 	});
 });
 

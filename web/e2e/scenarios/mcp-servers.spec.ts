@@ -9,7 +9,6 @@
 // confirmation are what is under test. Preview-only: production refuses both the fault and the override.
 import { test, expect, type Page } from './helpers/test';
 import { LARGE4_MODEL, chatPath } from './helpers/chatEntry';
-import { agentOption, openAgentTools } from './helpers/agentTool';
 import { faultInjectionHeaders, installFaultInjectionHeader } from './helpers/faultInjection';
 import { setFlagOverrides } from './helpers/flagOverride';
 import { journeyStep } from './helpers/journeyStep';
@@ -184,15 +183,6 @@ test(
 		await signInAsFreshUser(page);
 		await openComposer(page);
 		const reply = page.locator('[data-message-role="assistant"]').last();
-
-		// A team account has agent mode on, and an agent turn does not reach the configured servers yet,
-		// so the person turns agent off in the Tools menu first (the journey doc's Known gaps).
-		await openAgentTools(page, { timeout: 15_000 });
-		await agentOption(page, 'Off').click();
-		await expect(agentOption(page, 'Off')).toHaveAttribute('aria-checked', 'true', {
-			timeout: 10_000
-		});
-		await page.keyboard.press('Escape');
 
 		await journeyStep(page, 'F1', 1, async () => {
 			await send(
@@ -386,14 +376,6 @@ test(
 		await stubOnConnectorsPage(page);
 		await signInAsFreshUser(page);
 		await openComposer(page);
-
-		// A team account has agent mode on, and an agent turn does not reach the servers.
-		await openAgentTools(page, { timeout: 15_000 });
-		await agentOption(page, 'Off').click();
-		await expect(agentOption(page, 'Off')).toHaveAttribute('aria-checked', 'true', {
-			timeout: 10_000
-		});
-		await page.keyboard.press('Escape');
 
 		await openConnectors(page);
 

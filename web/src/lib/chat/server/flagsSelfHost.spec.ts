@@ -156,7 +156,6 @@ describe("self-host defaults, PostHog not configured", () => {
 			"violence-recheck": { GUARD_SHADOW_URL: "https://guard.example/v1" },
 			"support-signal-classifier": { GUARD_SHADOW_URL: "https://guard.example/v1" },
 			"read-aloud": { READ_ALOUD_BASE_URL: "http://speech:8880/v1" },
-			"agent-run-handoff": { AGENT_SERVICE_URL: "http://agent:8000", AGENT_SERVICE_TOKEN: "t" },
 		};
 		for (const [key, env] of Object.entries(needs)) {
 			for (const k of Object.keys(cfg)) delete cfg[k];
@@ -175,7 +174,6 @@ describe("self-host defaults, PostHog not configured", () => {
 			["violence-recheck", "GUARD_SHADOW_URL"],
 			["support-signal-classifier", "GUARD_SHADOW_URL"],
 			["read-aloud", "READ_ALOUD_BASE_URL"],
-			["agent-run-handoff", "AGENT_SERVICE_URL and AGENT_SERVICE_TOKEN"],
 		]) {
 			expect(warnings().some((m) => m.includes(`${key} is off until ${env}`)), `${key} named with ${env}`).toBe(true);
 		}
@@ -183,11 +181,6 @@ describe("self-host defaults, PostHog not configured", () => {
 		(logger.info as ReturnType<typeof vi.fn>).mockClear();
 		logSelfHostFlagPostureAtBoot();
 		expect(warnings().some((m) => m.includes("read-aloud"))).toBe(false);
-	});
-
-	it("with PostHog unset, agent-mode-access reads on for a signed-in account, so a self-host reaches the agent toggle once agent-mode is on", async () => {
-		expect(await flagEnabledForUser("agent-mode-access", "acct-1", {}, () => false)).toBe(true);
-		expect(getFeatureFlag).not.toHaveBeenCalled();
 	});
 
 	it("every registry key declares a self-host default", () => {

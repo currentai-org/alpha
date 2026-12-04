@@ -42,9 +42,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, {
-			'thunderbolt-export': true,
-			// The router sends some prompts to the agent; this test is about the download.
-			'agent-mode': false
+			'thunderbolt-export': true
 		});
 		await signInAsFreshUser(page);
 

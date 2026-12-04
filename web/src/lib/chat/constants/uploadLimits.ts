@@ -209,5 +209,3 @@ export function admitAttachments(
 /** Guests cannot attach files: where sign-in is offered, the composer asks for it and the server
  *  refuses a guest's attachment with this line. */
 export const SIGN_IN_TO_ATTACH_MESSAGE = "Sign in to attach files.";
-/** Guests cannot use agent mode: the server refuses a guest's agent turn with this line. */
-export const SIGN_IN_TO_USE_AGENT_MESSAGE = "Sign in to use agent mode.";

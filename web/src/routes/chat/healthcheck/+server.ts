@@ -16,7 +16,7 @@ import { runInBackground } from "$lib/chat/server/vercelBackground";
 //
 // TWO conditions, because the first alone is not enough. `ensureModelsReady` is the gate hooks.handle
 // puts in front of every request, so awaiting it asks what a visitor's first request asks. But the gate
-// answers on the registry's LENGTH, and a registry of five unlisted entries — the agent model and the
+// answers on the registry's LENGTH, and a registry of five unlisted entries — side-call models and the
 // compare panel — is non-empty and serves nobody. That is the state produced, and this
 // endpoint would answer 200 through it. `registryCanServe()` asks the question that actually matters.
 //

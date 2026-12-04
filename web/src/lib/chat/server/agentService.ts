@@ -1,0 +1,102 @@
+// How chat reaches agent-service: its address, its token, and the headers that name the visitor.
+//
+// Chat calls agent-service for the conversation sandbox's MCP tools (mcp/sandboxServer.ts), for
+// files an earlier agent turn produced (the agent-artifact route), and to delete or migrate a
+// person's stored agent history (deleteAgentServiceData.ts, migrateAgentTrust.ts). Every one of
+// those builds its address and headers here, so the visitor subject agent-service keys its
+// workdirs and history on is derived one way.
+
+import { createHmac } from "node:crypto";
+import { config } from "$lib/chat/server/config";
+import { selfHostEdition } from "$lib/chat/server/edition";
+import { isPrivateHostname } from "$lib/chat/server/urlSafety";
+
+/** The configured agent service address, or "" when none is configured. */
+export function agentServiceUrl(): string {
+	return ((Reflect.get(config, "AGENT_SERVICE_URL") as string | undefined) ?? "").trim();
+}
+
+/** The configured agent service bearer token, or "" when the service's own auth is disabled. */
+export function agentServiceToken(): string {
+	return ((Reflect.get(config, "AGENT_SERVICE_TOKEN") as string | undefined) ?? "").trim();
+}
+
+/**
+ * May the agent service be reached over plain http at this address? Only on the stack's own network: a
+ * single-label compose service name (`agent`), localhost, or a loopback or private IP literal. Anywhere
+ * else the bearer token would cross the internet in cleartext.
+ */
+export function agentHttpHostIsLocal(url: URL): boolean {
+	const host = url.hostname;
+	const singleLabel = host.length > 0 && !host.includes(".") && !host.includes(":") && !host.startsWith("[");
+	return singleLabel || isPrivateHostname(host);
+}
+
+/**
+ * Refuses to start a self-host edition whose AGENT_SERVICE_URL is plain http to a host off its own
+ * network (agentHttpHostIsLocal): its token would go in cleartext on every sandbox call.
+ * Called once from server init.
+ */
+export function assertAgentServiceAddressAtBoot(): void {
+	if (!selfHostEdition()) return;
+	const raw = agentServiceUrl();
+	if (!raw) return;
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return;
+	}
+	if (url.protocol === "http:" && !agentHttpHostIsLocal(url)) {
+		throw new Error(
+			`AGENT_SERVICE_URL is plain http to ${url.hostname}, a host off this stack's network, so the agent token would be sent in cleartext. Use https, or the stack's own agent service (http://agent:8731).`
+		);
+	}
+}
+
+/**
+ * Derive the `X-Agent-Subject` value: per-visitor attribution under one shared service token.
+ *
+ * One static service token stands for every visitor, so on its own agent-service sees this
+ * deployment, not a person. The subject names the visitor inside that caller; agent-service keys
+ * session workdirs and stored history on it. It is self-asserted, and agent-service checks the
+ * authenticated caller first, so forging it buys nothing beyond the caller's own allowance.
+ *
+ * It is keyed because both possible inputs are unsafe to send in the clear or as a bare digest:
+ * `locals.sessionId` is the session cookie value, and the signed-in `_id` is email-derived, so an
+ * unkeyed digest would let anyone holding agent-service's tables test a guessed address offline. The
+ * service token is the key; both sides already share it and neither logs it. An absent key returns ""
+ * and the caller omits the header rather than send that oracle.
+ *
+ * HMAC-SHA256 truncated to 128 bits: the standard keyed digest, not length-extendable.
+ */
+export function deriveAgentSubject(key: string, visitor: string): string {
+	if (!key || !visitor) return "";
+	return createHmac("sha256", key).update(`agent-subject:${visitor}`).digest("hex").slice(0, 32);
+}
+
+/**
+ * The headers every call to agent-service on a visitor's behalf carries: the deployment's token, the
+ * visitor's subject (from the same `locals` fields every caller uses, so the sandbox, the artifact
+ * route and the history wipe agree on whose workdir is whose), and whether the visitor has an account.
+ */
+export function agentServiceHeaders(
+	apiKey: string,
+	locals: App.Locals | undefined
+): Record<string, string> {
+	const headers: Record<string, string> = {};
+	if (apiKey) headers["authorization"] = `Bearer ${apiKey}`;
+	const visitor = locals?.user?._id?.toString() ?? locals?.sessionId ?? "";
+	const subject = deriveAgentSubject(apiKey, visitor);
+	if (subject) headers["x-agent-subject"] = subject;
+	// The subject is a hash, so agent-service cannot tell an account from a guest without this.
+	if (locals?.user?._id) headers["x-agent-account"] = "user";
+	return headers;
+}
+
+/** A self-host with no agent service: setup.sh's agent choice was not taken and the operator set no
+ *  AGENT_SERVICE_URL of their own. Chat then has no sandbox, so it can't run code, read or write files,
+ *  or queue a long task, however much a person asks. */
+export function selfHostWithoutAgent(): boolean {
+	return selfHostEdition() && !agentServiceUrl();
+}

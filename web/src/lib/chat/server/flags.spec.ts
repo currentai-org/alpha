@@ -155,7 +155,7 @@ describe("refreshFlags — credential and configuration failures must be loud", 
 
 	// The snapshot poll carries the deployment env as a person-property so a flag can register a feature
 	// on preview only. Without it, an `env == "preview"` targeting group never matches the
-	// server distinctId and the agent model never registers on develop.
+	// server distinctId and a preview-only feature never registers on develop.
 	it("polls with the deployment env as a person-property", async () => {
 		configured();
 		vi.stubEnv("VERCEL_ENV", "preview");
@@ -243,8 +243,8 @@ describe("flagEnabledOr — computed fallback for gates that aren't boolean env 
 	it("uses the computed fallback when PostHog is configured but has never been polled", async () => {
 		configured();
 		const { flagEnabledOr } = await import("./flags");
-		expect(flagEnabledOr("agent-mode", () => true)).toBe(true);
-		expect(flagEnabledOr("agent-mode", () => false)).toBe(false);
+		expect(flagEnabledOr("multimodal", () => true)).toBe(true);
+		expect(flagEnabledOr("multimodal", () => false)).toBe(false);
 	});
 
 	it("uses the computed fallback when polled but the flag is undefined in PostHog", async () => {
@@ -254,25 +254,25 @@ describe("flagEnabledOr — computed fallback for gates that aren't boolean env 
 		await refreshFlags();
 		expect(flagsDebugState().polledOk).toBe(true);
 		// A flag not yet CREATED must not read as `false` and silently turn the feature off.
-		expect(flagEnabledOr("agent-mode", () => true)).toBe(true);
+		expect(flagEnabledOr("multimodal", () => true)).toBe(true);
 	});
 
 	it("PostHog's value wins over the fallback once polled — both directions", async () => {
 		configured();
-		getAllFlags.mockResolvedValue({ "agent-mode": false, other: true });
+		getAllFlags.mockResolvedValue({ "multimodal": false, other: true });
 		const { refreshFlags, flagEnabledOr } = await import("./flags");
 		await refreshFlags();
-		expect(flagEnabledOr("agent-mode", () => true)).toBe(false); // off despite a true fallback
+		expect(flagEnabledOr("multimodal", () => true)).toBe(false); // off despite a true fallback
 		expect(flagEnabledOr("other", () => false)).toBe(true); // on despite a false fallback
 	});
 
 	it("does not evaluate the fallback when PostHog defines the flag", async () => {
 		configured();
-		getAllFlags.mockResolvedValue({ "agent-mode": true });
+		getAllFlags.mockResolvedValue({ "multimodal": true });
 		const { refreshFlags, flagEnabledOr } = await import("./flags");
 		await refreshFlags();
 		const fallback = vi.fn(() => false);
-		expect(flagEnabledOr("agent-mode", fallback)).toBe(true);
+		expect(flagEnabledOr("multimodal", fallback)).toBe(true);
 		// A thunk, not a value — so a caller can't freeze a config read at module-init time.
 		expect(fallback).not.toHaveBeenCalled();
 	});
@@ -332,13 +332,13 @@ describe("flagEnabledForUser — per-user evaluation", () => {
 		configured();
 		getFeatureFlag.mockResolvedValue(true);
 		const { flagEnabledForUser } = await import("./flags");
-		const out = await flagEnabledForUser("agent-mode", ACCOUNT_ID, {
+		const out = await flagEnabledForUser("multimodal", ACCOUNT_ID, {
 			env: "preview",
 			is_internal_test: true,
 		});
 		expect(out).toBe(true);
 		// sendFeatureFlagEvents:false is the invariant — this module never captures events.
-		expect(getFeatureFlag).toHaveBeenCalledWith("agent-mode", ACCOUNT_ID, {
+		expect(getFeatureFlag).toHaveBeenCalledWith("multimodal", ACCOUNT_ID, {
 			personProperties: { env: "preview", instance: "www", account_id: "", signed_in: "", email: "", is_internal_test: true },
 			sendFeatureFlagEvents: false,
 		});
@@ -620,13 +620,12 @@ describe("fuzz override — local-only, never reachable in production", () => {
 		vi.unstubAllEnvs();
 	});
 
-	// agentModeEnabled() reads AGENT_MODE_FLAG through flagEnabledOr, which has the override;
-	// agentModeEnabledForUser() reads AGENT_MODE_ACCESS_FLAG through flagEnabledForUser, which must have
-	// it too, or an override request clears the first agent-mode gate and is refused at the second.
+	// flagEnabledOr has the override; flagEnabledForUser must have it too, or an override request clears
+	// a deployment-wide gate and is refused at a per-account one.
 	// Asserting on getFeatureFlag rather than only on the
 	// return value: the contract is that the override SHORT-CIRCUITS, so a version that happened to
 	// return true because PostHog also said true would not satisfy this.
-	it("reaches the per-user path, so the second agent-mode gate can be exercised too", async () => {
+	it("reaches the per-user path, so a per-account gate can be exercised too", async () => {
 		configured();
 		cfg.FUZZ_OVERRIDE_ENABLED = "true";
 		vi.stubEnv("DEPLOY_ENV", "preview");
@@ -634,12 +633,12 @@ describe("fuzz override — local-only, never reachable in production", () => {
 		const { flagEnabledForUser } = await import("./flags");
 		const { runWithRequestContext } = await import("./requestContext");
 		const result = await runWithRequestContext(
-			() => flagEnabledForUser("agent-mode-access", ACCOUNT_ID, {}, () => false),
-			{ fuzzOverride: { "agent-mode-access": true } }
+			() => flagEnabledForUser("local-inference", ACCOUNT_ID, {}, () => false),
+			{ fuzzOverride: { "local-inference": true } }
 		);
 		expect(
 			result,
-			"the fuzz override never reached the per-user path — a harness can clear the deployment-wide agent-mode gate and is still refused per-account"
+			"the fuzz override never reached the per-user path — a harness can clear a deployment-wide gate and is still refused per-account"
 		).toBe(true);
 		expect(
 			getFeatureFlag,
@@ -657,8 +656,8 @@ describe("fuzz override — local-only, never reachable in production", () => {
 		const { flagEnabledForUser } = await import("./flags");
 		const { runWithRequestContext } = await import("./requestContext");
 		const result = await runWithRequestContext(
-			() => flagEnabledForUser("agent-mode-access", ACCOUNT_ID, {}, fallback),
-			{ fuzzOverride: { "agent-mode-access": false } }
+			() => flagEnabledForUser("local-inference", ACCOUNT_ID, {}, fallback),
+			{ fuzzOverride: { "local-inference": false } }
 		);
 		expect(result, "the fallback answered over the override").toBe(false);
 		expect(fallback).not.toHaveBeenCalled();
@@ -673,8 +672,8 @@ describe("fuzz override — local-only, never reachable in production", () => {
 		const { flagEnabledForUser } = await import("./flags");
 		const { runWithRequestContext } = await import("./requestContext");
 		const result = await runWithRequestContext(
-			() => flagEnabledForUser("agent-mode-access", ACCOUNT_ID, {}),
-			{ fuzzOverride: { "agent-mode-access": true } }
+			() => flagEnabledForUser("local-inference", ACCOUNT_ID, {}),
+			{ fuzzOverride: { "local-inference": true } }
 		);
 		expect(
 			result,
@@ -948,8 +947,8 @@ describe("local evaluation — a secret key makes every read in-process", () => 
 		withSecret();
 		getFeatureFlag.mockResolvedValue(true);
 		const { flagEnabledForUser } = await import("./flags");
-		await flagEnabledForUser("agent-mode", ACCOUNT, { email: "a@example.org" });
-		expect(getFeatureFlag).toHaveBeenCalledWith("agent-mode", ACCOUNT, {
+		await flagEnabledForUser("multimodal", ACCOUNT, { email: "a@example.org" });
+		expect(getFeatureFlag).toHaveBeenCalledWith("multimodal", ACCOUNT, {
 			personProperties: { env: "preview", instance: "www", account_id: "", signed_in: "", email: "a@example.org" },
 			onlyEvaluateLocally: true,
 			sendFeatureFlagEvents: false,
@@ -1014,7 +1013,7 @@ describe("local evaluation — a secret key makes every read in-process", () => 
 			withSecret();
 			hungUntilLoaded();
 			const { flagEnabledForUser } = await import("./flags");
-			await expect(flagEnabledForUser("agent-mode", ACCOUNT, { email: "a@example.org" }, () => true)).resolves.toBe(true);
+			await expect(flagEnabledForUser("multimodal", ACCOUNT, { email: "a@example.org" }, () => true)).resolves.toBe(true);
 			expect(getFeatureFlag).not.toHaveBeenCalled();
 		});
 	});
@@ -1187,9 +1186,9 @@ describe("local evaluation — a secret key makes every read in-process", () => 
 			withSecret();
 			getFeatureFlag.mockResolvedValueOnce(undefined).mockResolvedValueOnce(true);
 			const { flagEnabledForUser } = await import("./flags");
-			expect(await flagEnabledForUser("agent-mode", ACCOUNT, {})).toBe(true);
+			expect(await flagEnabledForUser("multimodal", ACCOUNT, {})).toBe(true);
 			expect(getFeatureFlag.mock.calls[1][2]).not.toHaveProperty("onlyEvaluateLocally");
-			expect(remoteWarn()[0][0].keys).toEqual(["agent-mode"]);
+			expect(remoteWarn()[0][0].keys).toEqual(["multimodal"]);
 		});
 	});
 });
@@ -1201,7 +1200,7 @@ describe("flagEmail — only a verified address reaches a flag evaluation", () =
 
 	it("an unverified email on a team domain sends PostHog no email, so team-only flags stay off for it", async () => {
 		configured();
-		getAllFlags.mockResolvedValue({ "agent-mode-access": false });
+		getAllFlags.mockResolvedValue({ "local-inference": false });
 		const { accountFlagValues } = await import("./flags");
 		const { flagEmail } = await import("./flagEmail");
 		await accountFlagValues(ACCOUNT, flagEmail({ email: "someone@currentai.org", emailVerified: false }));
@@ -1218,7 +1217,7 @@ describe("flagEmail — only a verified address reaches a flag evaluation", () =
 
 	it("a verified email is sent as the person property team-only conditions match on", async () => {
 		configured();
-		getAllFlags.mockResolvedValue({ "agent-mode-access": true });
+		getAllFlags.mockResolvedValue({ "local-inference": true });
 		const { accountFlagValues } = await import("./flags");
 		const { flagEmail } = await import("./flagEmail");
 		await accountFlagValues(ACCOUNT, flagEmail({ email: "someone@currentai.org", emailVerified: true }));
