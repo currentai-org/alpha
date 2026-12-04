@@ -15,24 +15,20 @@ assessment within **30 days**, then coordinate a disclosure timeline with you â€
 
 ## Security model (what the design already enforces)
 
-- **Two planes, split credentials.** The app (`api/app.py`) is credential-free; it never holds the
-  real model token. The proxy/gateway (`api/proxy.py`) holds the upstream token and hands the agent
-  only a per-task nonce, swapping in the real secret at the boundary. Server secrets
-  (`PROXY_ADMIN_KEY`, `WEBUI_SECRET_KEY`, `MODEL_UPSTREAM_TOKEN`) are scrubbed from the agent subprocess env.
-- **Sandbox, fail-closed.** The `/run` path executes inside `bwrap` with the durable store, `$HOME`,
-  and app source replaced by empty tmpfs, so one caller's task can't read another's. Deployments set
-  `AGENT_SANDBOX_REQUIRED=1`.
-- **SSRF guard on webhooks.** Callback URLs are validated and pinned (loopback, link-local/metadata,
-  and private ranges blocked, including IPv4-mapped IPv6).
-- **No model-supplied shell.** Auto-derived verify specs are declarative-only (`expect_file` /
-  `expect_contains`); a model-emitted `check_cmd` is dropped during parsing.
-- **Spend + step caps** are enforced gateway-side (defense-in-depth) and clamped server-side, per
-  task and per user.
+- **Sandbox, fail-closed.** Code runs in an E2B microVM per conversation, a hardened container per
+  conversation (docker backend), or `bwrap` beside the app with the durable store, `$HOME` and app source
+  replaced by empty tmpfs, so one caller's code can't read another's. With the sandbox off, the service
+  refuses to run code at all.
+- **No network for code.** The run-code sandbox reaches nothing: E2B denies all egress, the docker backend
+  starts containers with no network, and bwrap unshares the network namespace.
+- **No service secret in the code's environment.** Every sandbox command gets only a fixed set of
+  variables (`sandbox_env` in `api/sandbox_backend.py`), never the service's own.
+- **Bearer-gated MCP.** `/mcp` requires a signed bearer token naming the caller, and can require a
+  signed-in account.
 
-These guarantees are covered by the offline test suite (`make test`) â€” the budget clamps, secret
-scrubbing, SSRF guard, sandbox profile, and store column allowlist all have regression tests.
+These guarantees are covered by the offline test suite (`make test`) and `sandbox-test.sh`.
 
 ## Scope
 
-In scope: the agent service code in this repository (`api/`, `deploy/`, `scripts/`).
-Out of scope: the upstream model serving stack, Hermes itself, and third-party providers.
+In scope: the sandbox service code in this repository (`api/`, `deploy/`, `scripts/`).
+Out of scope: the sandbox hosts' own software (E2B, Docker) and third-party providers.

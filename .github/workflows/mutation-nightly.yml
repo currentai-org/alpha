@@ -1,7 +1,6 @@
 name: Mutation testing (whole files)
 
-# Stryker over every candidate web/stryker.conf.json names, and mutmut over the agent service's route
-# probe scoring (agent-service/pyproject.toml, [tool.mutmut]). Both report and fail nothing on a score:
+# Stryker over every candidate web/stryker.conf.json names. It reports and fails nothing on a score:
 # the per-pull-request run (mutation-pr.yml) is the gate. Run by hand; a pull request that changes this
 # file or the Stryker config runs it too.
 
@@ -66,26 +65,3 @@ jobs:
         with:
           name: stryker-mutation-report
           path: web/reports/mutation/
-
-  mutmut-route-probe-scoring:
-    name: mutmut (agent-service route probe scoring)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: agent-service
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.14"
-          enable-cache: false
-      - run: make venv
-      - name: mutmut
-        run: |
-          .venv/bin/mutmut run || true
-          .venv/bin/mutmut results
-          .venv/bin/mutmut export-cicd-stats
-          cat mutants/mutmut-cicd-stats.json

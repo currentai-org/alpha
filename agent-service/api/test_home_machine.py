@@ -1,7 +1,7 @@
-"""A conversation's sandbox calls, file downloads and first agent turn reach one home machine.
+"""A conversation's sandbox calls and file downloads reach one home machine.
 
 The MCP face's own replay case lives in test_sandbox_mcp.py, which owns the one MCP session manager a test
-process may run; this file covers the routing rule itself and the two plain HTTP routes.
+process may run; this file covers the routing rule itself and the plain HTTP artifact route.
 """
 
 import app
@@ -86,13 +86,6 @@ def on_wrong_machine(monkeypatch):
 def test_an_artifact_download_on_the_wrong_machine_is_replayed_home(on_wrong_machine):
     home = on_wrong_machine("conv-9")
     r = TestClient(app.app).get("/sessions/conv-9/artifacts/out.csv", headers=AUTH)
-    assert r.status_code == 204
-    assert r.headers["fly-replay"] == f"prefer_instance={home}"
-
-
-def test_a_first_agent_turn_on_the_wrong_machine_is_replayed_home(on_wrong_machine):
-    home = on_wrong_machine("conv-9")
-    r = TestClient(app.app).post("/run", headers=AUTH, json={"prompt": "hi", "session_id": "conv-9"})
     assert r.status_code == 204
     assert r.headers["fly-replay"] == f"prefer_instance={home}"
 

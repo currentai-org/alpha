@@ -1,7 +1,7 @@
 name: agent-service image
 
-# On a release tag, builds the agent service's single app/proxy image (agent-service/deploy/Dockerfile) for amd64 and
-# arm64 and pushes it to ghcr.io/currentai-org/alpha-workspace, the agent workspace image a self-hoster pulls by tag.
+# On a release tag, builds the sandbox service's image (agent-service/deploy/Dockerfile) for amd64 and arm64 and
+# pushes it to ghcr.io/currentai-org/alpha-workspace, the sandbox image a self-hoster pulls by tag.
 # The metadata step's labels carry org.opencontainers.image.source, which links the package to this repository.
 # Nothing pulled the earlier name, ghcr.io/currentai-org/agent-service, from this workflow: the hosted deployment
 # pulls its own registry's copy, and deploy/ and selfhost/ build the image locally.

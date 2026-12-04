@@ -1,5 +1,5 @@
 # Keep the build context small and the runtime image clean. The image needs only requirements.txt,
-# deploy/hermes/, and api/ source — not the dev toolchain, tests, or local artifacts.
+# deploy/entrypoint.sh, deploy/seccomp/, and api/ source — not the dev toolchain, tests, or local artifacts.
 .git
 .github
 .venv

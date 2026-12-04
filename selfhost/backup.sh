@@ -13,7 +13,7 @@
 #                          left out, with a line saying so, when DATABASE_URL names a Postgres outside the stack
 #   <volume>.tar.gz        one per volume the stack has of: files (people's files on the local store,
 #                          key objects included), objects (the s3 profile's SeaweedFS), agent-secrets and
-#                          agent-data (agent mode)
+#                          agent-data (the sandbox profile)
 #
 # The dump runs while the app serves. The services that write to those volumes are stopped for the
 # seconds the copy takes and started again, so no file is copied half written. .env is not copied: it
@@ -67,7 +67,7 @@ fi
 # `seaweedfs`, deploy's is `files`), in the order they start again: what web calls before web, and the
 # worker, whose daily cleanup deletes rows and files, after it.
 writers=()
-for svc in seaweedfs files gateway agent web worker; do
+for svc in seaweedfs files agent web worker; do
 	while read -r id; do [ -n "$id" ] && writers+=("$id"); done < <(docker ps -q \
 		--filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc")
 done

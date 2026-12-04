@@ -154,44 +154,37 @@ Zentropi's `zentropiai/cope-s1-sglang` image, which answers `POST /v1/systemone`
 on when both are set, and then text goes to S1 alone (`detectors/s1.ts`). This directory does not run
 it.
 
-## Agent mode (demo)
+## Code sandbox (demo)
 
-Agent mode lets the model run code and write files for the people signed in to your stack. It is off
-until you start the stack with its profile, and it needs a model that handles tool calls well: the
-a small CPU model usually fails multi-step tasks, so point `OPENAI_BASE_URL` at a hosted or larger
-model first and set `AGENT_MODEL` in `.env` to an id that endpoint serves.
+The code sandbox lets chat run code and read and write files for the people signed in to your stack. It is
+off until you start the stack with its profile. Chat reaches it through its tool loop, so it needs a model
+that calls tools ("Your own model list", below, says how to mark a model of your own).
 
 ```sh
-docker compose --profile agent up --build                   # with a hosted provider (block B)
-docker compose --profile local --profile agent up --build   # with the local model
+docker compose --profile sandbox up --build                   # with a hosted provider (block B)
+docker compose --profile local --profile sandbox up --build   # with the local model
 ```
 
-The first start builds the agent image (about 5 minutes). Put `DOCKER_SOCK_GID` in `.env` only when the
+The first start builds the sandbox image (about 5 minutes). Put `DOCKER_SOCK_GID` in `.env` only when the
 Docker socket's group is not 999 (`stat -c %g /var/run/docker.sock`). Nothing else is set: the profile
-starts agent-service, its model gateway and a socket proxy beside the app, and web finds them.
+starts the sandbox service (`agent-service/`) and a socket proxy beside the app, and web finds them.
 
-- **Auth is on and its secret is yours.** The first start generates a random signing key and a random
-  gateway key and keeps them in the `agent-secrets` volume. Web gets a token signed with that key, from
-  the `agent-token` volume. Agent-service is not published on the host and refuses any call without that
-  token. `docker volume rm alpha_agent-secrets alpha_agent-token` makes new ones on the next start. To use
-  an agent-service of your own instead, set `AGENT_SERVICE_URL` and `AGENT_SERVICE_TOKEN` in `.env`.
-- **The engine is Kilo.** Each task is driven by Kilo (Kilo-Org/kilocode, MIT) over ACP, inside the
-  sandbox, pointed at your endpoint through the gateway; it needs no Kilo account.
-  `AGENT_ENGINE=hermes` in `.env` runs the previous engine instead.
-- **The model is the one chat uses.** The gateway forwards to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, or,
-  with those unset, to the first URL and key of Open WebUI's `OPENAI_API_BASE_URLS` / `OPENAI_API_KEYS`
-  (`agent-service/api/openwebui_env.py`). Chat offers every URL's models; the agent uses the first. The agent's sandbox never holds that key:
-  it holds a one-task grant the gateway honours.
-- **What the sandbox isolates.** Each conversation's agent runs in a container of its own: a non-root user,
+**Upgrading from a stack that used `--profile agent`:** that profile is gone, and so are its model gateway
+and agent mode. Start the stack with `--profile sandbox` instead (in `COMPOSE_PROFILES` too, if your `.env`
+sets it), and remove `AGENT_MODEL`, `AGENT_ENGINE`, `AGENT_SANDBOX_EGRESS_HOSTS` and `EGRESS_PROXY_IMAGE`
+from `.env`: nothing reads them now. The `agent-secrets`, `agent-token` and `agent-data` volumes keep their
+names, so the token web holds still works.
+
+- **Auth is on and its secret is yours.** The first start generates a random signing key and keeps it in
+  the `agent-secrets` volume. Web gets a token signed with that key, from the `agent-token` volume. The
+  sandbox service is not published on the host and refuses any call without that token.
+  `docker volume rm alpha_agent-secrets alpha_agent-token` makes new ones on the next start. To use a
+  sandbox service of your own instead, set `AGENT_SERVICE_URL` and `AGENT_SERVICE_TOKEN` in `.env`.
+- **What the sandbox isolates.** Each conversation's code runs in a container of its own: a non-root user,
   every Linux capability dropped, `no-new-privileges`, a read-only root filesystem, a 512 MB in-memory
-  home that holds its files, 1 CPU, 1 GB of memory and 256 processes, and no host path mounted. Its network
-  has no route out: it reaches the model gateway and nothing else, so it cannot download packages or
-  call the internet. To let tasks reach some hosts, list them in `AGENT_SANDBOX_EGRESS_HOSTS` in `.env`.
-  Each conversation then gets an egress proxy of its own (iron-proxy, Apache-2.0) as its network's only way
-  out. Listed hosts answer, everything else is refused and logged in that proxy's log, and private
-  addresses are never dialled. The proxy decrypts the conversation's HTTPS with a certificate authority it
-  makes at start, which the sandbox trusts. The `socket-proxy` job checks that an unlisted host is refused,
-  that a credential the proxy adds never reaches the code, and that two conversations' lists stay apart.
+  home that holds its files, 1 CPU, 1 GB of memory and 256 processes, and no host path mounted. It has no
+  network at all, so code cannot download packages or call the internet, and every command gets a fixed
+  environment that holds none of the service's settings or keys.
   Containers are created through a socket proxy (sockguard) that refuses a host bind
   mount, a privileged container, host namespaces, added capabilities and devices. The self-host CI's
   `socket-proxy` job fails when any of these gets through it: a host-root bind (by `-v`, by `--mount`
@@ -199,14 +192,13 @@ starts agent-service, its model gateway and a socket proxy beside the app, and w
   capability, a device, the host PID or IPC namespace, the host network or an unconfined seccomp
   profile.
 - **What it does not isolate.** The container shares your host's kernel (runc, no gVisor), so a kernel
-  flaw is a way out. The socket proxy's policy is all that stands between agent-service and root on the
-  host through the Docker socket: anyone who can reach port 2375 on the compose network can create
-  containers within that policy, so do not publish it or attach other services to that network. Tasks are
-  not screened for harmful content. One token serves every account on the stack, and agent-service trusts
-  web's word for which person a task is for, so it is only as safe as web is. Every signed-in account can
-  use agent mode. Files the agent writes live in the sandbox's memory and are gone when it is removed
-  (after a while idle, or when agent-service restarts). The agent-service and gateway containers are not
-  sandboxed: they hold the signing key and your model key.
+  flaw is a way out. The socket proxy's policy is all that stands between the sandbox service and root on
+  the host through the Docker socket: anyone who can reach port 2375 on the compose network can create
+  containers within that policy, so do not publish it or attach other services to that network. One token
+  serves every account on the stack, and the sandbox service trusts web's word for which person a call is
+  for, so it is only as safe as web is. Every signed-in account can use the sandbox. Files the code writes
+  live in the sandbox's memory and are gone when it is removed (after a while idle, or when the sandbox
+  service restarts). The sandbox service's container is not sandboxed: it holds the signing key.
 
 Treat it as a demo: run it for yourself or people you trust, not for the public.
 
@@ -264,7 +256,6 @@ Gmail and Calendar, and Settings → Connectors offers them a reconnect for Driv
 - **Disconnect** in Settings → Connectors deletes the stored token, and so does **Forget everything**.
   Google keeps the grant itself until the person removes it at
   [their Google account](https://myaccount.google.com/connections).
-- Agent mode tasks do not reach Google yet; only chat turns do.
 - Our CI boots the connector and checks that it asks Google for nothing
   wider than read-only. A real connect needs a person at Google's consent screen, so CI does not walk it.
 
@@ -758,7 +749,7 @@ build both ignore it):
 It holds `db.sql.gz`, a `pg_dump --clean --if-exists` of the database taken while the app serves (all
 but the worker's job queue, schema `pgboss`, which the worker sets up again when it starts), and a
 tarball of each of these volumes the stack has: `files`, `objects` (the `s3` profile), `agent-secrets`
-and `agent-data` (the `agent` profile). The services that write to those volumes stop for the seconds
+and `agent-data` (the `sandbox` profile). The services that write to those volumes stop for the seconds
 the copy takes, then start again. The `models` volume is not copied: the model downloads again. Run it
 from cron for a nightly copy, and keep copies somewhere other than this machine.
 
@@ -788,7 +779,7 @@ pepper must come back too, so per-address limits carry over (`.github/selfhost-b
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
 | `CUSTODIAL_MASTER_IDENTITIES` | `.env` only; `backup.sh` never copies it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
-| `agent-secrets` | `agent-secrets.tar.gz`, `agent` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes new keys (see Agent mode). |
+| `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 
 Keep `.env` in a password manager or another place apart from the backups. A copy of the backups plus
 `.env` is everything: whoever holds both can read every file, sealed or not.
@@ -800,7 +791,8 @@ Web applies the database migrations every time it starts (the image's start,
 upgrade begins with a backup, and rolling back means the older release plus that backup.
 
 1. Read the release notes for each version between yours and the new one, and compare `.env.example`
-   with your `.env` for new keys.
+   with your `.env` for new keys. A stack started with `--profile agent` starts with `--profile sandbox`
+   from now on ("Code sandbox (demo)", above).
 2. `./backup.sh`
 3. Move to the new version and start it:
    - From source (`compose.yaml` alone): `git fetch --tags && git checkout <tag>`, then
@@ -847,7 +839,7 @@ Every service the stack bundles or calls can be one you already run, set in `.en
 | Safety screen | `GUARD_SHADOW_URL` | none, or `shieldstral` with the `safety` profile |
 | Picture scanner | `CSAM_SCAN_PROVIDER`, `CSAM_SCAN_BASE_URL`, `CSAM_SCAN_TOKEN` | none |
 | Moderation (Coop) | `COOP_URL`, `COOP_API_KEY` | none |
-| Agent mode | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` | none, or `agent` with the `agent` profile |
+| Code sandbox | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` | none, or `agent` with the `sandbox` profile |
 | Google connector | `GOOGLE_CONNECTOR_URL` | none, or `google` with the `google` profile |
 
 With your own Postgres, the app creates its tables there on first start, as it does in the bundled one.
@@ -935,7 +927,7 @@ involved:
 | `rerank`, llama.cpp server with bge-reranker-v2-m3 | your machine | only with the `rerank` profile: every turn that searches, to score the pages it found |
 | `seaweedfs`, SeaweedFS's S3 gateway | your machine | only with the `s3` profile and block S: every read and write of a person's files |
 | api.openalex.org, export.arxiv.org, huggingface.co/api/models, `<lang>`.wikipedia.org, wikinews.org | third parties | only when a turn searches the web. The composer's search setting defaults to Auto, and the model decides whether to search. Turn search off in the composer to stop this. A turn sent over HTTP without a `webSearchMode` field never searches. |
-| `sockguard`, `gateway`, `agent`, `agent-init` | your machine | only with the `agent` profile: agent mode's socket proxy, model gateway, task service and one-shot secret maker. The sandbox containers it creates run on your Docker host. |
+| `sockguard`, `agent`, `agent-init` | your machine | only with the `sandbox` profile: the code sandbox's socket proxy, sandbox service and one-shot key maker. The sandbox containers it creates run on your Docker host. |
 | icons.duckduckgo.com | DuckDuckGo, through the app's own `/api/favicon` route | to show the favicons of cited sources |
 
 With profile B, the model calls go to the provider you set in place of `llama`.
@@ -1029,7 +1021,7 @@ throwaway container in its namespaces:
   Moderation (above) names; with none, it reaches the model unscreened like the rest of the turn.
 - **Agent mode** needs `AGENT_SERVICE_URL` and `AGENT_SERVICE_TOKEN` (the agent service in
   `agent-service/`, read by `agentServiceUrl` and `agentServiceToken` in `web/src/lib/chat/server/agentMode.ts`).
-  `--profile agent` starts one and sets both (Agent mode (demo), above); together they turn the
+  `--profile sandbox` starts one and sets both (Code sandbox (demo), above); together they turn the
   `agent-mode` flag on in self-host (its entry in `FLAG_KEYS` in `web/src/lib/chat/server/flagKeys.ts`). A self-host
   edition (`ALPHA_EDITION=selfhost`, which compose sets) may offer agent mode whatever `DEPLOY_ENV` says
   (`agentModeDeployment` in `web/src/lib/chat/server/agentMode.ts`), and `agent-mode-access` is on in self-host (the

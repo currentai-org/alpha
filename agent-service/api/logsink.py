@@ -1,9 +1,7 @@
 """Ship the structured log lines somewhere they outlive the process.
 
-Both planes already emit one JSON object per line with a shared `ts` — `_log_event` (app.py) and
-`_plog` (proxy.py) — so that the app's timeline and the gateway's merge on one axis. Without a sink that
-merge is theoretical: both end at stdout, which on most hosts is a live tail and not
-a history. If nobody was watching, it did not happen.
+The service emits one JSON object per line with a shared `ts` (`_log_event` in app.py). Without a sink
+those lines end at stdout, which on most hosts is a live tail and not a history. If nobody was watching, it did not happen.
 
 WHY AN HTTP SINK IN-PROCESS, AND NOT A PLATFORM LOG DRAIN. The service can run on any
 platform, and a platform-specific shipper would not move with it. A POST from inside the process

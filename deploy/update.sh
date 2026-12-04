@@ -113,6 +113,37 @@ git rev-parse --git-dir > /dev/null 2>&1 || fail "$here is not in a git checkout
 exec 9> .update.lock
 flock -n 9 || fail "another update.sh is running"
 
+# The compose profile `agent` became `sandbox`. The update that brings that change is run by the
+# previous release's update.sh, which leaves .env naming a profile no service has any more, so the
+# sandbox stays down until a run of this script renames it, which happens on the next timer run.
+# Each compose listing is read whole before grep: under pipefail, `grep -q` exiting on its match can SIGPIPE
+# compose and fail the pipeline.
+if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox <<< "$(docker compose config --profiles 2> /dev/null || true)"; then
+	sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/\bagent\b/sandbox/g' .env
+	log "COMPOSE_PROFILES: the agent profile is now called sandbox; starting it"
+	docker compose rm -fs gateway > /dev/null 2>&1 || true
+	docker compose up -d --remove-orphans || true
+fi
+
+# No release publishes the sandbox image: it is built here from ../agent-service, labelled with the
+# agent-service tree it came from. When the checkout's tree differs, as after an update that changed
+# agent-service, it is built again and the sandbox restarted on it. Only a host running the sandbox
+# profile builds anything.
+sandbox_current() {
+	grep -qx agent-init <<< "$(docker compose config --services 2> /dev/null || true)" || return 0
+	local tree built
+	tree=$(git rev-parse HEAD:agent-service 2> /dev/null) || return 0
+	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' alpha-deploy-agent 2> /dev/null || true)
+	[ "$tree" != "$built" ] || return 0
+	log "building the sandbox image for agent-service ${tree:0:12}"
+	if AGENT_SERVICE_TREE=$tree docker compose build agent-init; then
+		docker compose up -d --remove-orphans || true
+	else
+		log "the sandbox image did not build; the sandbox keeps the image it had, and the next run tries again"
+	fi
+}
+sandbox_current
+
 envval() { sed -n "s/^[[:space:]]*$1=//p" .env | tail -n 1 | sed -E "s/^[\"']//; s/[\"']$//"; }
 channel=${ALPHA_UPDATE_CHANNEL:-$(envval ALPHA_UPDATE_CHANNEL)}
 channel=${channel:-stable}
@@ -344,12 +375,13 @@ if came_up "$newest"; then
 	find backups -maxdepth 1 -name 'pre-*' -type d -printf '%T@ %p\n' | sort -rn | sed -n "$((keep + 1)),\$p" | cut -d' ' -f2- | xargs -r rm -rf --
 	# Releases pile up as images: keep this one and the one before it.
 	prune_images "$image_repo@$digest" "$prev_image" "$old_image"
-	# The agent image is built here once and then reused, never rebuilt by an update, so its build cache
-	# only fills the disk. The filter takes entries unused for days, so a build in progress or a recent
+	# The sandbox image is rebuilt only when agent-service changes, so its build cache mostly
+	# fills the disk. The filter takes entries unused for days, so a build in progress or a recent
 	# one, Alpha's or anyone's, keeps its cache.
 	if [ "$cache_hours" != 0 ] && docker image inspect alpha-deploy-agent > /dev/null 2>&1; then
 		docker builder prune -f --filter "until=${cache_hours}h" > /dev/null 2>&1 || true
 	fi
+	sandbox_current
 	log "now serving $newest; the backup from before it is $here/$backup"
 	exit 0
 fi

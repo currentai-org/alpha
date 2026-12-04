@@ -58,13 +58,12 @@ def test_run_code_refused_on_the_host_runner_without_the_bwrap_profile(monkeypat
 
 def test_an_unset_backend_boots_as_e2b_and_refuses_without_its_config():
     env = {k: v for k, v in os.environ.items()
-           if k != "AGENT_SANDBOX_BACKEND" and not k.startswith("E2B_") and k != "AGENT_GATEWAY_PUBLIC_URL"}
+           if k != "AGENT_SANDBOX_BACKEND" and not k.startswith("E2B_")}
     env.update(AGENT_DB_PATH=":memory:", AGENT_WATCHDOG_SECS="0")
     r = subprocess.run([sys.executable, "-c", "import app"], cwd=Path(__file__).resolve().parent, env=env,
                        capture_output=True, text=True, timeout=120)
     assert r.returncode != 0
     assert "AGENT_SANDBOX_BACKEND=e2b needs" in r.stderr, r.stderr[-2000:]
-
 
 
 def test_the_docker_backend_refuses_to_boot_without_its_config_or_on_the_raw_socket():
@@ -73,9 +72,8 @@ def test_the_docker_backend_refuses_to_boot_without_its_config_or_on_the_raw_soc
     base = {k: v for k, v in os.environ.items() if not k.startswith(("DOCKER_", "AGENT_SANDBOX"))}
     base.update(AGENT_DB_PATH=":memory:", AGENT_WATCHDOG_SECS="0", AGENT_SANDBOX_BACKEND="docker")
     cases = [({}, "AGENT_SANDBOX_BACKEND=docker needs"),
-             ({"DOCKER_HOST": "unix:///var/run/docker.sock", "AGENT_SANDBOX_IMAGE": "x@sha256:" + "a" * 64,
-               "AGENT_GATEWAY_PUBLIC_URL": "http://gateway:8732", "AGENT_SANDBOX_GATEWAY_CONTAINER": "gw",
-               "PROXY_ADMIN_KEY": "k"}, "never a socket")]
+             ({"DOCKER_HOST": "unix:///var/run/docker.sock", "AGENT_SANDBOX_IMAGE": "x@sha256:" + "a" * 64},
+              "never a socket")]
     for extra, said in cases:
         r = subprocess.run([sys.executable, "-c", "import app"], cwd=Path(__file__).resolve().parent,
                            env={**base, **extra}, capture_output=True, text=True, timeout=120)
