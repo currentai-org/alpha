@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import enum
 import hashlib
+import os
 import shutil
 import subprocess
 import time
@@ -104,11 +105,11 @@ def confine(work: str, rel: str) -> Path:
     pointing outside the workdir is refused rather than followed by the service process."""
     if not rel or "\x00" in rel:
         raise SandboxError("a path is required")
-    root = Path(work).resolve()
-    target = (root / rel).resolve()
-    if target != root and root not in target.parents:
+    root = os.path.realpath(work)
+    target = os.path.realpath(os.path.join(root, rel))
+    if target != root and not target.startswith(root + os.sep):
         raise SandboxError(f"{rel!r} is outside the workspace")
-    return target
+    return Path(target)
 
 
 _ENV_BASE = {

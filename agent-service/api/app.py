@@ -686,7 +686,7 @@ def _resolve_artifact_path(work: str, filename: str) -> tuple[str, int, int] | N
         return None
     work_real = os.path.realpath(work)
     resolved = os.path.realpath(os.path.join(work, filename))
-    if os.path.commonpath([resolved, work_real]) != work_real:
+    if not resolved.startswith(work_real + os.sep):
         return None
     if not _downloadable(Path(os.path.relpath(resolved, work_real)).parts):
         return None
