@@ -1,8 +1,13 @@
 name: Code review
 
-# A model reads the head of every pull request into main, and its verdict is a check on that head. The
+# A model reads the head of a pull request into main, and its verdict is a check on that head. The
 # review runs here, where the author cannot skip it, and records which commit it read. Findings go in one
 # comment, edited in place, that always describes the newest head.
+#
+# It runs once when a pull request opens, reopens or leaves draft, so findings arrive while the author
+# still has the change in mind. After that it runs when the `review` label is added, and on every push
+# while that label is on. A push to a pull request without the label starts no review, and the check
+# stays as the last review left it. Add the label to ask for a fresh read of the newest head.
 #
 # It is report only for now: a blocking or unfinished review is a warning on the run, and the check ends
 # green. Set the repository variable PR_REVIEW_ENFORCE to `true` and the same verdicts fail the check, which
@@ -19,7 +24,7 @@ name: Code review
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   # A required check must also report in the merge queue. There the head was already reviewed on the pull
   # request, so the queue's run passes without reading it again.
   merge_group:
@@ -29,7 +34,15 @@ permissions: {}
 jobs:
   review:
     name: Code review
-    if: github.event_name == 'merge_group' || !github.event.pull_request.draft
+    # Job level, so a run this job skips never enters the group below and cannot cancel a review in progress.
+    # A label other than `review` being added reviews nothing. The label added on a draft is a request to
+    # review it; a push to a draft without the label is not.
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'review') ||
+      (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'review')) ||
+      (!github.event.pull_request.draft &&
+        (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review'))
     concurrency:
       group: pr-review-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
