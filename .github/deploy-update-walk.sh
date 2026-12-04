@@ -186,6 +186,14 @@ update)
 	[ "$(serving)" = "$UPDATE_CANDIDATE" ] || fail "web reports $(serving), not $UPDATE_CANDIDATE"
 	[ "$(git describe --tags --exact-match)" = "v$UPDATE_CANDIDATE" ] || fail "the checkout is not at v$UPDATE_CANDIDATE"
 	echo "update.sh moved $from to $UPDATE_CANDIDATE in $took s, no rollback" | tee -a "$summary"
+	if [ "${UPDATE_STACK:-}" = agent ] && grep -q '^COMPOSE_PROFILES=.*\bagent\b' .env; then
+		# The starting release's update.sh can't know the agent profile became sandbox; the next timer
+		# run, now this release's update.sh, renames it. Run it as the timer would.
+		./update.sh > "$work/update-next.log" 2>&1 || fail "the next timer run of update.sh failed: $(tail -n 3 "$work/update-next.log" | tr '\n' ' ')"
+		cat "$work/update-next.log"
+		grep -q '^COMPOSE_PROFILES=.*\bsandbox\b' .env || fail "the next timer run did not rename the agent profile to sandbox"
+		echo "the next timer run renamed the agent profile to sandbox" | tee -a "$summary"
+	fi
 	;;
 
 *) fail "unknown mode $mode" ;;

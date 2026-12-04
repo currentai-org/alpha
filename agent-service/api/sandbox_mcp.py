@@ -1,23 +1,19 @@
-"""The per-conversation sandbox as an MCP server, with no agent loop behind it.
+"""The per-conversation sandbox as an MCP server.
 
-Chat already runs its own tool loop and already has web search. What it lacks is a place to run code.
-This module serves the same box the agent runs in (`_sandbox_prefix` in app.py: read-only host, hidden
-home and data dirs, the conversation's workdir as the only writable path, prlimit caps) as five MCP tools,
-so chat's model can search and then compute in one turn. Two things differ from the agent's box:
+Chat already runs its own tool loop and already has web search. What it lacks is a place to run code. This module
+serves a sandbox of the conversation's own as five MCP tools, so chat's model can search and then compute in one turn:
 
-- The network is unshared. The agent needs the model gateway, so its egress is an nftables allowlist; a
-  code call needs nothing, so it gets no network at all (`--unshare-net`), allowlisted hosts included.
-- The environment is built from nothing rather than filtered, so no secret can reach the code by a name
-  `_SECRET_ENV_RE` does not know.
+- The sandbox has no network at all. The code looks nothing up; chat's web search does that before it runs.
+- The code's environment is a fixed set of names built from nothing (`sandbox_env`), so no secret of this service
+  can reach it.
 
-The tools reach the code and its files only through a `SandboxBackend`, so moving each
-conversation into a sandbox of its own is a backend swap. With `BwrapBackend` the workdir is the one the
-agent uses for the same (principal, conversation), so a file one writes the other can read, and the
-existing artifact route serves anything the code writes.
+The tools reach the code and its files only through a `SandboxBackend` (`sandbox_backend.py`): E2B hosted, Docker
+for self-host, bubblewrap for local stacks and the tests. With `BwrapBackend` the workspace is the conversation's
+session workdir, so the artifact route serves anything the code writes.
 
 Auth is the service's own: `Authorization: Bearer <token>` checked by `require_user`, `X-Agent-Subject`
 for the visitor inside the caller. `X-Agent-Session` names the conversation; without it a call is refused,
-since an unkeyed workdir would be a fresh one per call and nothing would carry between calls.
+since an unkeyed workspace would be a fresh one per call and nothing would carry between calls.
 """
 
 from __future__ import annotations
@@ -31,14 +27,12 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from remote_work import QUARANTINE_DIRNAME
 from sandbox_backend import (  # noqa: F401  (sandbox_env re-exported)
     Handle,
     OnWait,
     SandboxBackend,
     SandboxError,
     Tier,
-    agent_conversation,
     sandbox_env,
 )
 
@@ -76,12 +70,6 @@ def _listing(backend: SandboxBackend, h: Handle, limit: int = 50) -> list[str]:
     if len(files) > limit:
         out.append("…")
     return out
-
-
-def _agent_visible(rel: str) -> bool:
-    """False for what the agent keeps in its workspace for itself: its Hermes home and its quarantine."""
-    top = rel.split("/", 1)[0]
-    return not (top.startswith("hermes-home") or top == QUARANTINE_DIRNAME)
 
 
 def build_sandbox_server(
@@ -132,15 +120,6 @@ def build_sandbox_server(
         for minutes just to answer "empty", and on a full host a busy error instead."""
         principal, session = _caller(ctx)
         return backend.find(principal, session, Tier.RUN_CODE)
-
-    def _agent_box(ctx: Context) -> Handle | None:
-        """The agent-tier sandbox of this conversation, if a handed-off task made one. On a remote backend the
-        agent works in a sandbox of its own, so the files it wrote are there, not in the run-code sandbox."""
-        principal, session = _caller(ctx)
-        try:
-            return backend.find(principal, agent_conversation(session), Tier.AGENT)
-        except SandboxError:
-            return None
 
     def _refusing(fn: Callable[[], str]) -> str:
         try:
@@ -196,16 +175,9 @@ def build_sandbox_server(
     async def read_file(path: str, ctx: Context) -> str:
         def go() -> str:
             h = _existing(ctx)
-            try:
-                if h is None:
-                    raise SandboxError("not a file")
-                return _clip(backend.read(h, path, READ_MAX_BYTES).decode("utf-8", "replace"))
-            except SandboxError:
-                # A file the handed-off agent wrote lives in its own sandbox.
-                a = _agent_box(ctx) if _agent_visible(path.lstrip("./")) else None
-                if a is None:
-                    raise
-                return _clip(backend.read(a, path, READ_MAX_BYTES).decode("utf-8", "replace"))
+            if h is None:
+                raise SandboxError("not a file")
+            return _clip(backend.read(h, path, READ_MAX_BYTES).decode("utf-8", "replace"))
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(
@@ -230,13 +202,7 @@ def build_sandbox_server(
     async def list_files(ctx: Context) -> str:
         def go() -> str:
             h = _existing(ctx)
-            own = backend.list(h, 501) if h is not None else []
-            a = _agent_box(ctx)
-            seen = {rel for rel, _ in own}
-            theirs = [(rel, n) for rel, n in backend.list(a, 501) if rel not in seen and _agent_visible(rel)] if a else []
-            files = [f"{rel} ({size} bytes)" for rel, size in (own + theirs)[:50]]
-            if len(own) + len(theirs) > 50:
-                files.append("…")
+            files = _listing(backend, h) if h is not None else []
             return "\n".join(files) if files else "The workspace is empty."
         return await to_thread.run_sync(lambda: _refusing(go))
 

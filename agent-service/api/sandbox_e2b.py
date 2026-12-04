@@ -4,11 +4,9 @@ E2B Embed (`e2b-dev/infra`, `embed/`, Apache-2.0) runs the whole E2B runtime on 
 the `e2b` SDK (MIT) is the same one E2B Cloud uses. This backend is that SDK behind `SandboxBackend`:
 
 - A conversation's sandbox carries `key_for(principal, conversation)` as metadata, so `connect` finds it with a
-  metadata query from any agent machine. A paused sandbox resumes on connect, memory and files intact.
-- The run-code tier is created with all egress denied. The agent tier may reach only the model gateway, with the
-  task's own capped, revoked-at-the-end nonce. Embed stores header-rewrite rules but never applies them,
-  so none is set.
-- An idle sandbox pauses itself after its tier's idle window (`idle_for`, E2B's own lifecycle). `sweep` kills one
+  metadata query from any service machine. A paused sandbox resumes on connect, memory and files intact.
+- Every sandbox is created with all egress denied, and with an empty environment.
+- An idle sandbox pauses itself after `run_code_idle_secs` (E2B's own lifecycle). `sweep` kills one
   unused past the session limit,
   read from E2B's own timestamps, so it keeps no state either.
 - File operations run inside the guest through E2B's file API. A path is still confined to the workspace, since a
@@ -19,7 +17,6 @@ Nothing imports this module unless `AGENT_SANDBOX_BACKEND=e2b`, and the `e2b` pa
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import ipaddress
 import posixpath
@@ -27,9 +24,8 @@ import shlex
 import socket
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -40,14 +36,13 @@ from sandbox_backend import (
     ExecResult,
     Handle,
     OnWait,
-    Proc,
     SandboxAccountLimit,
     SandboxBusy,
     SandboxError,
-    StdioStreams,
     Tier,
     key_for,
     owner_for,
+    sandbox_env,
 )
 
 if TYPE_CHECKING:
@@ -55,7 +50,8 @@ if TYPE_CHECKING:
     from e2b.connection_config import ApiParams
     from e2b.sandbox.sandbox_api import SandboxLifecycle, SandboxNetworkOpts
 
-WORK = "/home/user/work"
+HOME = "/home/user"
+WORK = HOME + "/work"
 _BOUNDARY = "\x1e"  # separates a listing's records; a file name can't hold it in practice and we only ever split
 
 
@@ -64,21 +60,19 @@ class E2BConfig:
     api_url: str  # through the WireGuard link (deploy/e2b-link), never Embed's public address: it speaks plain HTTP
     api_key: str
     sandbox_url: str = ""  # client-proxy, port 3002 on the same path; empty lets the SDK derive it
-    # The image agent mode runs in (deploy/e2b-template). Embed's own "base" lacks Hermes and the guest libraries, and
-    # on a fresh host its parent layers may be absent, so a client that forgot to name a template must still get this.
+    # The template the sandbox host builds from deploy/e2b-template, by the alias the hosts already serve. Embed's
+    # own "base" lacks the guest libraries, so a client that forgot to name a template must still get this one.
     template: str = "hermes"
-    idle_secs: int = 600  # the agent tier's pause window: a task's attempts and confirm cards sit inside it
     # The run-code tier's pause window. A running sandbox holds its whole guest memory on the host and a paused one
     # holds none, so this window, not the number of people, is what fills the host: a long window keeps each slot
     # occupied after its person has gone, and an account on the first tier is refused a second conversation until it ends.
     # A call resumes a paused sandbox with its memory and files, so a shorter window costs a resume, not the work.
     run_code_idle_secs: int = 120
-    gateway_host: str = ""  # the agent tier's one allowed destination
     # After the host refuses a create for capacity, refuse new sandboxes here for this long rather than queue every
     # conversation behind the SDK's own retries; the first create after it decides whether the host has room again.
     busy_cooloff_secs: int = 30
     # How long a connect waits for a slot on a full host before it gives up with "the host is full"; 0
-    # refuses at once. The first wait is `busy_retry_secs`, the 5 s the run endpoint's Retry-After already names, and
+    # refuses at once. The first wait is `busy_retry_secs` (5 s by default), and
     # each one after is half again as long, up to `_WAIT_MAX_STEP_SECS`.
     busy_wait_secs: float = 0.0
     busy_retry_secs: float = 5.0
@@ -105,10 +99,10 @@ class E2BConfig:
         if self.slots > 1 and any(u and urlsplit(u).port is None for u in (self.api_url, self.sandbox_url)):
             raise ValueError("with E2B_SLOTS above 1, E2B_API_URL and E2B_SANDBOX_URL name their ports")
 
-    def idle_for(self, tier: Tier | str | None) -> int:
-        """Seconds without a call before a sandbox of `tier` pauses. A tier read from metadata is its string value,
-        which a StrEnum compares equal to."""
-        return self.run_code_idle_secs if tier == Tier.RUN_CODE else self.idle_secs
+    def idle_for(self, tier: Tier | str | None = None) -> int:
+        """Seconds without a call before a sandbox pauses. Every sandbox is a run-code one, so `tier` changes nothing;
+        it is kept so a sandbox listed from metadata and one in hand read the same."""
+        return self.run_code_idle_secs
 
     def api(self, slot: int = 1) -> ApiParams:
         by = SLOT_PORT_STEP * (slot - 1)
@@ -159,6 +153,13 @@ def _is_ip(host: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def guest_command(cmd: str) -> str:
+    """`cmd` as the guest runs it: under `env -i` with only `sandbox_env`'s fixed names, so neither the template
+    image's own ENV lines nor the guest agent's environment reach the code."""
+    env = [f"{k}={v}" for k, v in sandbox_env(HOME).items()]
+    return shlex.join(["env", "-i", *env, "bash", "-c", cmd])
 
 
 def _sbx(h: Handle) -> Sandbox:
@@ -315,10 +316,10 @@ class E2BBackend:
 
     # -- lifecycle ---------------------------------------------------------------------------------------------
 
-    def _network(self, tier: Tier) -> SandboxNetworkOpts:
-        if tier is Tier.RUN_CODE or not self._cfg.gateway_host:
-            return {"deny_out": ["0.0.0.0/0"], "allow_public_traffic": False}
-        return {"deny_out": ["0.0.0.0/0"], "allow_out": [self._cfg.gateway_host], "allow_public_traffic": False}
+    @staticmethod
+    def _network(tier: Tier) -> SandboxNetworkOpts:
+        """No egress at all: the code looks nothing up, and chat's own web search does that before it runs."""
+        return {"deny_out": ["0.0.0.0/0"], "allow_public_traffic": False}
 
     def find(self, principal: str, conversation: str, tier: Tier) -> Handle | None:
         """The conversation's sandbox if one exists, resumed; None rather than a new one. With several slots, None only
@@ -350,7 +351,7 @@ class E2BBackend:
 
     def _pick(self, found: list[tuple[int, Any]]) -> tuple[int, Any]:
         """The conversation's sandbox when the listing holds several: the one used last by `end_at` (a running
-        sandbox's last connect plus `idle_secs`, a paused one's moment of pausing), then the earliest started. Several
+        sandbox's last connect plus `run_code_idle_secs`, a paused one's moment of pausing), then the earliest started. Several
         means a slot came back from auto-off holding the conversation's older sandbox, or a create race still
         settling. Every machine reads the same listing, so they agree; nothing is killed here."""
         if len(found) > 1:
@@ -381,20 +382,12 @@ class E2BBackend:
             raise SandboxError("a sandbox of this conversation could not be killed; the idle sweep will retry")
         return sum(1 for r in results if r)
 
-    def sweep(self, older_than_secs: float, *, running_older_than_secs: float | None = None,
-              keep: frozenset[str] = frozenset()) -> list[str]:
+    def sweep(self, older_than_secs: float) -> list[str]:
         """Kill every sandbox of ours unused for longer than `older_than_secs`, returning their keys.
 
-        Each connect sets the sandbox's timeout to its tier's idle window from now, so `end_at` is the last use
-        plus that window while it runs, and the moment it paused once it has: either way the last use is
-        `end_at` minus the window. A running sandbox is never past the limit by this measure.
-
-        `running_older_than_secs` also kills an agent sandbox still RUNNING whose last use is older
-        than that. A task connects its sandbox once it starts and ends within its hard limit, so passing that
-        limit plus a grace means no task on any machine holds it any more: its task ended without pausing it, or
-        its machine went away mid-run. A running agent sandbox holds its whole guest memory on the host, which is
-        what refused other runs as "host full". A key in `keep` (held by a live task on this machine) is never
-        killed by this rule, whatever its timestamps say. Run-code sandboxes are left to their own short window."""
+        Each connect sets the sandbox's timeout to the idle window from now, so `end_at` is the last use plus that
+        window while it runs, and the moment it paused once it has: either way the last use is `end_at` minus the
+        window. A running sandbox is never past the limit by this measure."""
         from e2b.api.client.models.sandbox_state import SandboxState
         from e2b.sandbox.sandbox_api import SandboxQuery
 
@@ -407,16 +400,8 @@ class E2BBackend:
             while pages.has_next:
                 for info in pages.next_items():
                     key = info.metadata.get("key") or ""
-                    tier = info.metadata.get("tier")
-                    idle = self._cfg.idle_for(tier)
-                    unused = now - (info.end_at.timestamp() - idle)
-                    stale = bool(key) and unused > older_than_secs
-                    stuck = (running_older_than_secs is not None and bool(key) and key not in keep
-                             and tier == Tier.AGENT.value and getattr(info, "state", None) == SandboxState.RUNNING
-                             and unused > running_older_than_secs)
-                    if (stale or stuck) and self._kill(slot, info.sandbox_id):
-                        if stuck and not stale:
-                            self._log("sandbox.stuck_killed", key=key, slot=slot, unused_s=round(unused))
+                    unused = now - (info.end_at.timestamp() - self._cfg.idle_for(info.metadata.get("tier")))
+                    if key and unused > older_than_secs and self._kill(slot, info.sandbox_id):
                         killed.append(key)
             return killed
         return [k for _s, keys in self._each(on)[0] for k in cast("list[str]", keys)]  # the next pass takes a miss
@@ -428,13 +413,12 @@ class E2BBackend:
     def _admit(self, principal: str, key: str, tier: Tier) -> None:
         """Refuse a run-code sandbox that would be the account's one past `account_max_live` running at once.
 
-        Counted from the host's own listing, by the owner metadata every new sandbox carries, so it holds across agent
+        Counted from the host's own listing, by the owner metadata every new sandbox carries, so it holds across service
         machines and restarts and keeps no state here. A sandbox made before the metadata existed is not counted; it
-        pauses within its idle window. Agent mode is not counted either: its tasks already have their own per-account
-        limit (AGENT_SUBJECT_MAX_CONCURRENCY). A slot that does not answer is not counted, so a host being down never
+        pauses within its idle window. A slot that does not answer is not counted, so a host being down never
         locks an account out."""
         cap = self._cfg.account_max_live
-        if cap <= 0 or tier is not Tier.RUN_CODE:
+        if cap <= 0:
             return
         from e2b.api.client.models.sandbox_state import SandboxState
         from e2b.sandbox.sandbox_api import SandboxQuery
@@ -485,7 +469,7 @@ class E2BBackend:
         """The conversation's sandbox, resumed or new. On a full host it waits up to `busy_wait_secs` for a slot,
         asking again with a growing pause and telling `on_wait` once when the wait starts; `cancelled`
         ends the wait early. The wait holds no lock, and runs on the caller's thread, which is never a request's
-        event loop: the agent task's own thread, or the worker a run-code tool hands its call to."""
+        event loop: the worker a run-code tool hands its call to."""
         started = self._clock()
         step = self._cfg.busy_retry_secs
         waiting = False
@@ -537,7 +521,7 @@ class E2BBackend:
     def _owner_lock(self, principal: str, tier: Tier):
         """Holds one account's count-then-start to one at a time on this machine, so two conversations opening at once
         can't both pass the count; two machines can still overshoot by one. No lock where there is no count."""
-        if self._cfg.account_max_live <= 0 or tier is not Tier.RUN_CODE:
+        if self._cfg.account_max_live <= 0:
             return contextlib.nullcontext()
         return self._owner_locks[hash(principal) % len(self._owner_locks)]
 
@@ -588,7 +572,7 @@ class E2BBackend:
             )
 
     def _earliest(self, key: str, tier: Tier, slot: int, sbx: Sandbox) -> Handle:
-        """Two agent machines can still race on one conversation, on one slot or two. Every racer keeps the
+        """Two service machines can still race on one conversation, on one slot or two. Every racer keeps the
         earliest-started sandbox for the key on any slot, so they agree without talking, and the others are killed
         before anything is written to them. The check is best effort: if it fails, keep ours, as before it existed."""
         from e2b.sandbox.sandbox_api import SandboxQuery
@@ -638,7 +622,7 @@ class E2BBackend:
         t0 = time.monotonic()
         ms = lambda: int((time.monotonic() - t0) * 1000)
         try:
-            r = _sbx(h).commands.run(f"bash -c {shlex.quote(cmd)}", cwd=WORK, envs={}, timeout=timeout)
+            r = _sbx(h).commands.run(guest_command(cmd), cwd=WORK, envs={}, timeout=timeout)
         except self._e2b.CommandExitException as e:  # a non-zero exit is an answer, not a failure here
             return ExecResult(e.stdout, e.stderr, e.exit_code, ms())
         except self._e2b.TimeoutException:
@@ -677,132 +661,3 @@ class E2BBackend:
             if rel and size.isdigit() and not rel.startswith(".stdin"):
                 out.append((rel, int(size)))
         return sorted(out)[:limit]
-
-    # -- long processes ----------------------------------------------------------------------------------------
-
-    def _proc(self, handle) -> Proc:
-        """A Proc over an E2B command handle. Its output arrives only while someone iterates the handle, so
-        `lines` is that iteration, and `wait` drains whatever nobody read."""
-
-        def lines() -> Iterator[str]:
-            for out, _err, _pty in handle:
-                if out:
-                    yield out
-
-        def wait(timeout: float | None) -> int | None:
-            try:
-                return handle.wait().exit_code
-            except self._e2b.CommandExitException as e:
-                return e.exit_code
-
-        return Proc(id=str(handle.pid), lines=lines(), write=lambda s: handle.send_stdin(s), wait=wait,
-                    kill=handle.kill)
-
-    def spawn(self, h: Handle, argv: list[str], env: dict[str, str]) -> Proc:
-        return self._proc(_sbx(h).commands.run(shlex.join(argv), background=True, stdin=True, cwd=WORK, envs=env,
-                                             timeout=0))
-
-    def attach(self, h: Handle, proc_id: str) -> Proc:
-        """The process lives in the sandbox, so a restarted service reconnects to it by pid."""
-        return self._proc(_sbx(h).commands.connect(int(proc_id), timeout=0))
-
-    @asynccontextmanager
-    async def open_stdio(self, h: Handle, argv: list[str], env: dict[str, str]) -> AsyncIterator[StdioStreams]:
-        """`argv` started in the guest with its stdio bridged to asyncio streams for an ACP session. Leaving the
-        block kills the process; the sandbox itself stays for the conversation's next task."""
-        loop = asyncio.get_running_loop()
-        # The timeout restarts the sandbox's pause clock: it otherwise counts from the conversation's last connect,
-        # and E2B paused the guest under a running attempt at exactly its idle window.
-        sbx = await self._e2b.AsyncSandbox.connect(_sbx(h).sandbox_id, timeout=self._cfg.idle_for(h.tier),
-                                                   **self._cfg.api(h.slot))
-        reader, errs = asyncio.StreamReader(), asyncio.StreamReader()
-
-        def out(s: str) -> None:
-            reader.feed_data(s.encode())
-
-        def err(s: str) -> None:
-            errs.feed_data(s.encode())
-
-        handle = await sbx.commands.run(shlex.join(argv), background=True, stdin=True, cwd=WORK, envs=env,
-                                        on_stdout=out, on_stderr=err, timeout=0)
-        proc = _AsyncProc(errs)
-
-        async def reap() -> None:
-            try:
-                proc.returncode = (await handle.wait()).exit_code
-            except self._e2b.CommandExitException as e:
-                proc.returncode = e.exit_code
-            finally:
-                reader.feed_eof()
-                errs.feed_eof()
-
-        reaper = loop.create_task(reap())
-        try:
-            yield reader, stdin_writer(handle.send_stdin, loop), proc
-        finally:
-            if proc.returncode is None:
-                # Bounded: a kill sent to a paused or unreachable guest otherwise never returns.
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(handle.kill(), _TEARDOWN_SECS)
-            await asyncio.wait({reaper}, timeout=_TEARDOWN_SECS)
-
-
-_TEARDOWN_SECS = 10.0  # how long leaving `open_stdio` waits for the kill, then for the exit code
-
-
-class _AsyncProc:
-    def __init__(self, stderr: asyncio.StreamReader):
-        self.stderr: asyncio.StreamReader | None = stderr
-        self.returncode: int | None = None
-
-
-def stdin_writer(send: Callable[[bytes], Awaitable[object]], loop: asyncio.AbstractEventLoop) -> asyncio.StreamWriter:
-    """A real `asyncio.StreamWriter` whose bytes go to the guest's stdin through `send`, in order.
-
-    acp 0.9.0, the version the service runs, refuses anything that is not an `asyncio.StreamWriter`. Writes queue on
-    the transport, and the protocol stays paused until the queue is sent, so `drain()` returns only once the guest
-    has the bytes: asyncio's own flow control, nothing of ours in between."""
-    protocol = asyncio.StreamReaderProtocol(asyncio.StreamReader(), loop=loop)
-    transport = _StdinTransport(send, protocol, loop)
-    protocol.connection_made(transport)
-    return asyncio.StreamWriter(transport, protocol, None, loop)
-
-
-class _StdinTransport(asyncio.WriteTransport):
-    def __init__(self, send: Callable[[bytes], Awaitable[object]], protocol: asyncio.BaseProtocol,
-                 loop: asyncio.AbstractEventLoop):
-        super().__init__()
-        self._send, self._protocol, self._loop = send, protocol, loop
-        self._queue: list[bytes] = []
-        self._sender: asyncio.Task | None = None
-        self._closing = False
-
-    def write(self, data) -> None:
-        if self._closing or not data:
-            return
-        self._queue.append(bytes(data))
-        if self._sender is None:
-            self._protocol.pause_writing()  # type: ignore[attr-defined]
-            self._sender = self._loop.create_task(self._flush())
-
-    async def _flush(self) -> None:
-        try:
-            while self._queue:
-                await self._send(self._queue.pop(0))
-        except Exception as e:  # noqa: BLE001 — the guest is gone; the reader's EOF tells the session
-            self._closing = True
-            self._queue.clear()
-            self._protocol.connection_lost(e)
-            return
-        finally:
-            self._sender = None
-        self._protocol.resume_writing()  # type: ignore[attr-defined]
-
-    def is_closing(self) -> bool:
-        return self._closing
-
-    def close(self) -> None:
-        self._closing = True
-
-    def get_write_buffer_size(self) -> int:
-        return sum(len(b) for b in self._queue)

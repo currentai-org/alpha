@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Release the agent service and its gateway to the AWS hosts this directory's Terraform built (README.md).
+# Release the sandbox service to the AWS host this directory's Terraform built (README.md). The service no longer
+# has a model gateway: the gateway host this Terraform still builds is no longer released or rendered an env.
 #
-#   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> ./deploy.sh                    # source, env, gateway, agent
+#   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> ./deploy.sh                    # source, env, agent
 #   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> STACK=production ./deploy.sh
 #   ./deploy.sh --check-source                                 # runs the source check and touches nothing else
 #   ./deploy.sh --check-archive [rev]                          # builds and checks the source archive of rev (default
 #                                                              # HEAD); needs no AWS, Doppler or Terraform
-#   AWS_PROFILE=<account profile> ./deploy.sh --rollback      # both hosts back to their previous release
+#   AWS_PROFILE=<account profile> ./deploy.sh --rollback      # the agent host back to its previous release
 #
 # Source: the agent-service/ tree at the stack's branch tip, or at AGENT_DEPLOY_REF when set (a branch, a tag or a commit),
-# uploaded as a tarball and built on each host. Env: the role's tracked [env] table (deploy/env/), its Doppler keys (agent.keys,
-# gateway.keys) and this stack's addresses, rendered by render_env.py into one SecureString parameter per role.
+# uploaded as a tarball and built on the host. Env: the role's tracked [env] table (deploy/env/), its Doppler keys (agent.keys)
+# and this stack's addresses, rendered by render_env.py into one SecureString parameter.
 # Rendered values touch disk only in a 0700 temporary directory, deleted as each parameter is written and again on
 # exit. agent-service-deploy.yml runs this from CI.
 set -euo pipefail
@@ -143,7 +144,6 @@ release() {
 
 if [ "${1:-}" = "--rollback" ]; then
   release agent --previous
-  release gateway --previous
   exit 0
 fi
 
@@ -187,7 +187,7 @@ json.dump(env, sys.stdout)' "$work/e2b.key"
 
 # Env first: each host reads it when the new release first starts and keeps it with that release, so a rollback to
 # the previous release runs with that release's own env. Advanced tier: the agent's env passes the standard 4 KB.
-for role in gateway agent; do
+for role in agent; do
   doppler secrets download --project agent-service --config "$DOPPLER_CONFIG" --no-file --format json | with_e2b_key |
     python3 render_env.py --role "$role" --deploy "$work/deploy.json" > "$work/$role.env"
   [ "$(wc -c < "$work/$role.env")" -lt 8192 ] || { echo "$role env is over 8 KB, the parameter limit" >&2; exit 1; }
@@ -202,8 +202,6 @@ rm -f "$work/e2b.key"
 # stopped before any host (Doppler, state, credentials) from one that released.
 [ -z "${GITHUB_OUTPUT:-}" ] || echo "released=true" >> "$GITHUB_OUTPUT"
 
-# The gateway first: the agent refuses to boot without its gateway (AGENT_MODEL_PROXY_REQUIRED).
-release gateway "$SHA"
 release agent "$SHA"
 
 # The same check the Fly workflow makes: the public name serves the build just released. Before DNS points here,

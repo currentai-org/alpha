@@ -2,8 +2,7 @@
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
 # signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
-# agent profile's socket proxy refuses host-root creates. `agent-owui-names`: the agent profile's model
-# gateway starts on Open WebUI's env names. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
+# sandbox profile's socket proxy refuses host-root creates. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
 # secret, and leaving the profile out needs no key. No job reads a secret: models download from
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
 # runner, reach a first answer in 15 minutes. `dead-provider`: with the model provider unreachable the
@@ -548,18 +547,16 @@ jobs:
           exit 0
 
   socket-proxy:
-    # The Docker socket proxy agent mode's sandbox goes through (sockguard, agent profile in
+    # The Docker socket proxy the code sandbox goes through (sockguard, sandbox profile in
     # selfhost/compose.yaml, policy in selfhost/sockguard.yaml). .github/selfhost-socket-proxy-smoke.sh
-    # starts only that service and requires a plain create and an internal network's lifecycle to pass,
-    # and each of these creates to be refused with sockguard's own message: a `-v /:/host` bind, a bind of
+    # starts only that service and requires a plain create to pass, and each of these creates to be refused with sockguard's own message: a `-v /:/host` bind, a bind of
     # the Docker socket, a `--mount` bind of /, a local-driver volume bound to /, `--privileged`,
     # `--cap-add SYS_ADMIN`, `--device /dev/null`, `--pid host`, `--ipc host`, `--network host` and
     # `--security-opt seccomp=unconfined`. So a sockguard upgrade or a policy edit that lets a caller of
     # the proxy reach host root fails here.
     # Then agent-service's docker sandbox backend runs its contract and live hardening tests through the
     # same proxy: a command runs as uid 1000 with no capability on a read-only root, run-code reaches no
-    # network, an agent sandbox reaches only the gateway, and a privileged create, a host-root bind and a
-    # root exec sent the backend's way come back 403. A skipped test fails the job too.
+    # network, and a privileged create, a host-root bind and a root exec sent the backend's way come back 403. A skipped test fails the job too.
     # No secret, no model, two small images pulled. Blocking: a FAIL line fails the job.
     name: socket proxy refuses host-root creates
     runs-on: ubuntu-latest
@@ -626,55 +623,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" -ne 0 ]; then
             echo "::error title=selfhost s3 secret::the s3-secret check exited $code. Read the FAIL lines in s3-secret.log in the job log."
-            exit 1
-          fi
-          exit 0
-
-  agent-owui-names:
-    # Agent mode for an operator moving from Open WebUI: the agent profile's model gateway started with only
-    # Open WebUI's OPENAI_API_BASE_URLS / OPENAI_API_KEYS in selfhost/.env (block C of .env.example, block A's
-    # OPENAI_BASE_URL removed). .github/selfhost-agent-owui-smoke.sh requires the gateway to refuse to start
-    # with neither name set, then to come up healthy on the Open WebUI names with the list's first URL as its
-    # one provider, and a /v1/models call on a grant to come back from the local llama.cpp through it.
-    # No secret: the local model downloads from Hugging Face without a token. Blocking: a FAIL line fails the job.
-    name: agent gateway starts on Open WebUI's env names
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    env:
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-v1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Model directory
-        run: |
-          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/selfhost-models"
-
-      # Restore only: the smoke job on main writes this cache.
-      - name: Restore the model cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ env.LOCAL_MODELS_DIR }}
-          key: ${{ env.MODEL_CACHE_KEY }}
-
-      - name: The agent gateway starts on Open WebUI's env names and forwards to the first URL
-        run: |
-          set +e
-          ./.github/selfhost-agent-owui-smoke.sh 2>&1 | tee agent-owui-names.log
-          code=${PIPESTATUS[0]}
-          set -e
-          {
-            echo "### agent gateway on Open WebUI's env names"
-            echo '```'
-            grep -E '^(PASS|FAIL|gateway log:|healthz providers:|models via gateway:|AGENT OWUI NAMES)' agent-owui-names.log | cut -c1-400 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$code" -ne 0 ]; then
-            echo "::error title=selfhost agent on Open WebUI names::the check exited $code. Read agent-owui-names.log in the job log: a FAIL line names the claim, and the gateway log follows it."
             exit 1
           fi
           exit 0
@@ -1354,10 +1302,11 @@ jobs:
         run: .github/deploy-rag-smoke.sh
 
   # The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker (.github/deploy-agent-smoke.sh):
-  # aimock stands in for the model, and a long task (run_in_background) must run code in a sandbox made through
-  # sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a second task is
-  # interrupted and resumed, and a third runs in a browser. Prints each service's memory for features.json's agent
-  # row. amd64 only: the sandbox runs on the runner's own Docker.
+  # the sandbox image builds from agent-service/, aimock stands in for the model, one run_code call through the
+  # sandbox service's /mcp must print its answer, and a long task (run_in_background) must run code in a sandbox
+  # made through sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a
+  # second task is interrupted and resumed, and a third runs in a browser. Prints each service's memory for
+  # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   tier1-agent:
     name: a long task runs code in the chat sandbox and returns its output
     if: github.event_name != 'merge_group'
@@ -1418,7 +1367,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
 
-      - name: setup.sh writes the agent profile, and a long task runs code in the sandbox
+      - name: setup.sh writes the sandbox profile, and code runs in the sandbox through /mcp and a long task
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-agent-smoke.sh
 

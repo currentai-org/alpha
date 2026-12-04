@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { extraEndpointEnv, filedExtraEndpoints, openWebUiExtraEndpoints, resolveOpenAiEnv } from "./openWebUiAliases";
 
-// The cases live in one JSON file that the self-host agent gateway's Python resolver is tested against too
-// (agent-service/api/test_openwebui_env.py), so the web app and the gateway read Open WebUI's names alike.
+// The cases live in openWebUiAliases.cases.json beside this spec.
 type AliasCase = {
 	name: string;
 	env: Record<string, string>;
@@ -11,7 +10,7 @@ type AliasCase = {
 	absent?: string[];
 	throws?: boolean;
 };
-const fixture = new URL("../../../../../../agent-service/api/testdata/openwebui-env-cases.json", import.meta.url);
+const fixture = new URL("./openWebUiAliases.cases.json", import.meta.url);
 const { cases } = JSON.parse(readFileSync(fixture, "utf8")) as { cases: AliasCase[] };
 
 describe("resolveOpenAiEnv", () => {

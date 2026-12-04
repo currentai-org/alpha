@@ -261,6 +261,11 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session, and
 `../selfhost/README.md` ("What to keep safe") lists what each piece protects.
 
+**If `COMPOSE_PROFILES` in `.env` names `agent`:** that profile is now `sandbox`. After the upgrade, run
+`./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
+and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
+unattended updater renames it on its next run, within the hour.
+
 ### Upgrade by itself
 
 `./update.sh` runs the steps above unattended. It reads the newest release tag, verifies that tag's
@@ -275,7 +280,7 @@ nothing is lost. The failed release is skipped until a newer one is tagged. If e
 not come up, the stack stays stopped and the restore commands are printed. A good update keeps the
 newest three backups (`ALPHA_UPDATE_KEEP_BACKUPS`) and two Alpha images, the new release's and the one
 before it, so going back a release needs no download; older `ghcr.io/currentai-org/alpha` images are
-removed, and no other image is touched. On a host that built the agent image, build cache unused for 72
+removed, and no other image is touched. On a host that built the sandbox image, build cache unused for 72
 hours goes too (`ALPHA_UPDATE_BUILD_CACHE_HOURS`, `0` keeps it). Before it changes anything it needs 3 GB
 free for the new image (`ALPHA_UPDATE_MIN_FREE_GB`): short of that it removes old Alpha images first, and
 if that is not enough it stops with the old release serving and says what to free. Each step is

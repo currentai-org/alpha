@@ -1,4 +1,4 @@
-# Tooling config for the agent-service. Runtime deps stay in requirements.txt (the Dockerfile
+# Tooling config for the sandbox service. Runtime deps stay in requirements.txt (the Dockerfile
 # installs from that file); this file configures the dev toolchain (ruff, pytest, coverage).
 # Not a packaged distribution — there's no [project]/build-system; the service runs from source.
 
@@ -77,26 +77,14 @@ ignore = [
 # as though something did: `from __future__ import annotations` everywhere, `str | None` signatures,
 # pydantic models on the wire, a State(str, Enum) persisted to SQLite and shipped over the API.
 #
-# pyright rather than ty or mypy, and the reason is a measurement, not a vendor preference. All three
-# were run against api/ at default settings: ty 0.0.80 found 191, pyright 1.1.414 found
-# 192, mypy 2.3.1 found 41 (it skips unannotated function bodies by default). Nearly the same set —
-# except for one finding pyright reported and the other two cannot see at ANY rule setting
-# (`ty --error all`, `mypy --enable-error-code possibly-undefined`): acp_client.py's confirmation
-# `finally` read two names that only the `try` body and the `except TimeoutError` handler bind, so any
-# other exception through that block raised UnboundLocalError INSTEAD of the real error. Reproduced by
-# cancelling the coroutine, then fixed. A checker that models "exception mid-try, before the
-# assignment" is worth 3s a run; one that doesn't would have shipped that bug again.
+# pyright rather than ty or mypy: it is the one of the three that models "an exception mid-try, before the
+# assignment", which the others miss at any rule setting.
 include = ["api"]
-# Tests are NOT checked yet, deliberately, and this is the whole gap between "checked" and "all green".
-# The suite is 10k lines of monkeypatching, and 151 of pyright's 192 findings were in it: assigning a
-# stub over a typed attribute is `reportAttributeAccessIssue` by construction, and a fixture's
-# `VerifySpec | None` is Optional at every use. Those are the cost of the test style, not defects.
-# Production code is 8,859 lines and carries the findings that can page someone. Widening to the suite
-# later is this one list getting shorter — not a rewrite.
+# Tests are NOT checked, deliberately: assigning a stub over a typed attribute is
+# `reportAttributeAccessIssue` by construction, which is the cost of the test style, not a defect.
 exclude = ["api/test_*.py", "api/conftest.py", "**/.venv", "**/__pycache__"]
-# Resolve fastapi/pydantic/acp from the dev venv `make venv` builds. Without this, 20 of the 192 were
-# `reportMissingImports` — a checker that cannot see a library reports its whole surface as unknown
-# and then has nothing to say about the code using it.
+# Resolve fastapi/pydantic/mcp from the dev venv `make venv` builds. A checker that cannot see a library
+# reports its whole surface as unknown and then has nothing to say about the code using it.
 venvPath = "."
 venv = ".venv"
 # The floor CI actually promises, not ruff's `target-version` above: numpy==2.5.2 ships no 3.11 wheel,
@@ -106,7 +94,7 @@ pythonVersion = "3.12"
 typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]
-testpaths = ["api", "scripts/tests"]  # scripts/tests: the probes' own scoring rules
+testpaths = ["api", "scripts/tests"]  # scripts/tests: the deploy tooling's own rules
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-q --strict-markers"
@@ -117,31 +105,14 @@ filterwarnings = [
   "ignore:Using .httpx. with .starlette.testclient.",
 ]
 
-[tool.mutmut]
-# candidate 3. Real keys confirmed against the installed mutmut==3.8.0's own
-# configuration.py — its README examples target an older config shape. `pyproject.toml`'s
-# [tool.pytest.ini_options] restricts bare `pytest` to testpaths=["api"], so mutmut's own
-# pytest invocation needs the test path spelled out explicitly via
-# pytest_add_cli_args_test_selection, and also_copy needs scripts/tests/ named directly —
-# mutmut's default also_copy only grabs a top-level tests/ or test/, not a nested one.
-source_paths = ["scripts/route_probe_scoring.py"]
-also_copy = ["scripts/tests/"]
-pytest_add_cli_args_test_selection = ["scripts/tests/test_route_probe_scoring.py"]
-
 [tool.coverage.run]
 source = ["api"]
 omit = ["api/test_*.py", "api/conftest.py"]
 
 [tool.coverage.report]
-# These two are interactive/entrypoint shims (asyncio.run + stdio JSON-RPC loop) that a unit
-# test can't drive without a live ACP client; we cover their pure helpers, not the main() loop.
+# Entrypoint shims a unit test does not drive; their pure helpers are covered.
 exclude_lines = ["pragma: no cover", "if __name__ == .__main__.:", "def main\\("]
 show_missing = true
 # Floor below the current offline number — catches a real coverage collapse without being brittle.
-# (The live I/O paths — subprocess agent runs, streaming upstream forward — are covered by the
-# bash integration tests, not this offline suite.)
-#
-# Raised 55 -> 75. Actual is 77.95%, so the old floor let 23 points of coverage drain
-# away before anything complained — a gate that far below the real number is closer to off than on.
-# 3 points of slack absorbs an honest refactor; a whole module going untested does not fit in it.
+# A few points of slack absorb an honest refactor; a whole module going untested does not fit in it.
 fail_under = 75

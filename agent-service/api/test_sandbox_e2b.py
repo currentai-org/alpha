@@ -22,19 +22,8 @@ def _backend(**cfg):
     return sandbox_e2b.E2BBackend(sandbox_e2b.E2BConfig(api_url="http://e2b.invalid", api_key="k", **cfg))
 
 
-def test_run_code_sandboxes_reach_nothing_even_with_a_gateway_configured():
-    net = _backend(gateway_host="gw.example")._network(Tier.RUN_CODE)
-    assert net == {"deny_out": ["0.0.0.0/0"], "allow_public_traffic": False}
-
-
-def test_agent_sandboxes_reach_only_the_gateway_and_carry_no_header_rules():
-    """Embed stores a header-rewrite rule and never applies it, so a rule here only looks like a boundary."""
-    net = _backend(gateway_host="gw.example")._network(Tier.AGENT)
-    assert net == {"deny_out": ["0.0.0.0/0"], "allow_out": ["gw.example"], "allow_public_traffic": False}
-
-
-def test_an_agent_sandbox_with_no_gateway_configured_reaches_nothing():
-    assert _backend()._network(Tier.AGENT) == {"deny_out": ["0.0.0.0/0"], "allow_public_traffic": False}
+def test_run_code_sandboxes_reach_nothing():
+    assert _backend()._network(Tier.RUN_CODE) == {"deny_out": ["0.0.0.0/0"], "allow_public_traffic": False}
 
 
 class _FakeE2B:
@@ -77,10 +66,10 @@ def _info(sid, key, end_offset_s):
 
 
 def test_one_sweep_kills_a_sandbox_unused_past_the_limit_and_keeps_a_recent_one():
-    """With a 600 s idle timeout and a four-hour limit: paused five hours ago goes, and so does one that
+    """With a 600 s pause window and a four-hour limit: paused five hours ago goes, and so does one that
     paused 3 h 55 m ago, since it was last used ten minutes before pausing. Paused ten minutes ago stays, running
     stays, and a sandbox we did not make (no key) is never touched."""
-    b = _backend(idle_secs=600)
+    b = _backend(run_code_idle_secs=600)
     b._e2b = _FakeE2B([_info("old", "k-old", -5 * 3600), _info("edge", "k-edge", -(4 * 3600 - 300)),
                        _info("recent", "k-recent", -600),
                        _info("running", "k-run", 300), _info("theirs", None, -9 * 3600)])
@@ -338,7 +327,8 @@ def test_a_cancelled_wait_stops_asking_and_raises_busy(monkeypatch):
     b, fake, now, _events = _waiting_backend(monkeypatch, busy_creates=None)
     stopped = []
     with pytest.raises(SandboxBusy):
-        b.connect("alice", "c1", Tier.AGENT, on_wait=lambda _t: stopped.append(True), cancelled=lambda: bool(stopped))
+        b.connect("alice", "c1", Tier.RUN_CODE, on_wait=lambda _t: stopped.append(True),
+                  cancelled=lambda: bool(stopped))
     assert fake.asked_at == [1000.0, 1005.0]
 
 
@@ -403,103 +393,6 @@ def test_a_sandbox_url_already_routed_by_header_is_left_alone(monkeypatch, url):
 def test_a_sandbox_host_that_does_not_resolve_is_passed_through_so_the_failure_names_it(monkeypatch):
     _resolves_to(monkeypatch, None)
     assert sandbox_e2b.by_address("http://gone.internal:3002") == "http://gone.internal:3002"
-
-
-def test_the_guest_stdin_is_a_real_stream_writer_that_sends_in_order_before_drain_returns():
-    import asyncio
-
-    async def go():
-        sent: list[bytes] = []
-        gate = asyncio.Event()
-
-        async def send(data: bytes):
-            await gate.wait()
-            sent.append(data)
-
-        writer = sandbox_e2b.stdin_writer(send, asyncio.get_running_loop())
-        # acp 0.9.0's ClientSideConnection refuses anything else.
-        assert isinstance(writer, asyncio.StreamWriter)
-        writer.write(b'{"a":1}\n')
-        writer.write(b'{"b":2}\n')
-        drained = asyncio.ensure_future(writer.drain())
-        await asyncio.sleep(0.01)
-        assert not drained.done() and sent == []
-        gate.set()
-        await asyncio.wait_for(drained, 1)
-        assert sent == [b'{"a":1}\n', b'{"b":2}\n']
-        writer.write(b"c")
-        await asyncio.wait_for(writer.drain(), 1)
-        assert sent[-1] == b"c"
-
-    asyncio.run(go())
-
-
-def test_a_guest_gone_mid_write_closes_the_writer_instead_of_hanging_drain():
-    import asyncio
-
-    async def go():
-        async def send(data: bytes):
-            raise RuntimeError("sandbox gone")
-
-        writer = sandbox_e2b.stdin_writer(send, asyncio.get_running_loop())
-        writer.write(b"x")
-        try:
-            await asyncio.wait_for(writer.drain(), 1)
-        except (ConnectionError, RuntimeError):
-            pass
-        assert writer.is_closing()
-
-    asyncio.run(go())
-
-
-def test_leaving_a_hermes_session_returns_even_when_the_guest_never_takes_the_kill(monkeypatch):
-    """A guest E2B has paused never answers the kill or the wait, so the kill is bounded and
-    cannot hold the agent task's slot indefinitely. The connect also restarts the sandbox's pause clock."""
-    import asyncio
-    import time
-    import types
-
-    from sandbox_backend import Handle
-
-    never = asyncio.Event()
-    connects = []
-
-    class _Handle:
-        async def wait(self):
-            await never.wait()
-
-        async def kill(self):
-            await never.wait()
-
-        async def send_stdin(self, data):
-            return None
-
-    class _Commands:
-        async def run(self, *_a, **_k):
-            return _Handle()
-
-    class AsyncSandbox:
-        @staticmethod
-        async def connect(sandbox_id, **kw):
-            connects.append(kw.get("timeout"))
-            return types.SimpleNamespace(commands=_Commands())
-
-    monkeypatch.setattr(sandbox_e2b, "_TEARDOWN_SECS", 0.2)
-    b = _backend(idle_secs=600)
-    b._e2b = types.SimpleNamespace(AsyncSandbox=AsyncSandbox, CommandExitException=type("CommandExitException", (Exception,), {}))
-    h = Handle(key="k", tier=Tier.AGENT, ref=types.SimpleNamespace(sandbox_id="sbx-1"))
-
-    async def session():
-        async with b.open_stdio(h, ["hermes", "acp"], {}):
-            pass
-
-    started = time.monotonic()
-    asyncio.run(asyncio.wait_for(session(), 5))
-    assert time.monotonic() - started < 2
-    assert connects == [600]
-
-
-# -- a pool of slots -----------------------------------------------------------------------------------
 
 
 _RUNNING = pytest.importorskip("e2b.api.client.models.sandbox_state").SandboxState.RUNNING
@@ -707,48 +600,13 @@ def test_a_racing_machines_earlier_sandbox_on_another_slot_wins_and_ours_is_kill
     assert [k for k in fake.killed if k[1] == 1] == [(fake.infos[1][0].sandbox_id, 1)]
 
 
-def test_kill_and_the_hermes_session_reach_the_handles_own_slot():
-    import asyncio
-    import types
-
+def test_kill_reaches_the_handles_own_slot():
     from sandbox_backend import key_for
     b, fake = _pool()
     fake.add(2, "theirs", key_for("alice", "c"))
     h = b.find("alice", "c", Tier.RUN_CODE)
     b.kill(h)
     assert fake.killed == [("theirs", 2)]
-
-    seen = []
-
-    class _Handle:
-        async def wait(self):
-            return types.SimpleNamespace(exit_code=0)
-
-        async def kill(self):
-            return None
-
-        async def send_stdin(self, data):
-            return None
-
-    class AsyncSandbox:
-        @staticmethod
-        async def connect(sid, **api):
-            seen.append((sid, fake.slot_of(api)))
-
-            class _Commands:
-                async def run(self, *_a, **_k):
-                    return _Handle()
-            return types.SimpleNamespace(commands=_Commands())
-
-    fake.AsyncSandbox = AsyncSandbox
-    fake.CommandExitException = type("CommandExitException", (Exception,), {})
-
-    async def session():
-        async with b.open_stdio(h, ["hermes", "acp"], {}):
-            pass
-
-    asyncio.run(session())
-    assert seen == [("theirs", 2)]
 
 
 def test_sweep_and_destroy_reach_every_slot():
@@ -868,14 +726,6 @@ def test_resuming_a_paused_conversation_at_the_cap_is_refused_instead_of_slippin
     with pytest.raises(SandboxAccountLimit):
         b.find("alice", "c3", Tier.RUN_CODE)
     assert fake.connected == []  # refused before the host was asked to resume it
-
-
-def test_agent_sandboxes_are_neither_counted_nor_refused_by_the_run_code_cap():
-    from sandbox_backend import owner_for
-    b, fake = _pool(account_max_live=1)
-    fake.add(1, "agent1", "ka", tier="agent", owner=owner_for("alice"))
-    b.connect("alice", "c1", Tier.RUN_CODE)  # the account's agent sandbox is not in its run-code count
-    assert b.connect("alice", "agent:c1", Tier.AGENT).ref.sandbox_id  # and a task is never held by the run-code cap
 
 
 def test_a_cap_of_zero_means_no_cap_and_no_listing_before_a_create():
@@ -1059,7 +909,7 @@ def test_a_pause_the_host_refuses_as_busy_is_asked_again_until_it_takes(monkeypa
     b._e2b = types.SimpleNamespace(ServiceBusyException=e2b.ServiceBusyException,
                                    RateLimitException=e2b.RateLimitException)
     sbx = _BusyPause(e2b, refusals)
-    b.pause(Handle(key="k", tier=Tier.AGENT, ref=sbx))
+    b.pause(Handle(key="k", tier=Tier.RUN_CODE, ref=sbx))
     assert sbx.asks == refusals + 1
     assert waits == list(sandbox_e2b._PAUSE_RETRY_WAITS[:refusals])
 
@@ -1077,7 +927,7 @@ def test_a_pause_still_refused_after_every_retry_raises_and_names_the_hosts_answ
                                    RateLimitException=e2b.RateLimitException)
     sbx = _BusyPause(e2b, refusals=99)
     with pytest.raises(e2b.ServiceBusyException):
-        b.pause(Handle(key="k", tier=Tier.AGENT, ref=sbx))
+        b.pause(Handle(key="k", tier=Tier.RUN_CODE, ref=sbx))
     assert sbx.asks == len(sandbox_e2b._PAUSE_RETRY_WAITS) + 1
     assert all("503" in f["detail"] for _e, f in events) and events[-1][1]["retry_in"] is None
 
@@ -1101,7 +951,7 @@ def test_a_pause_that_fails_for_another_reason_is_not_retried(monkeypatch):
 
     sbx = _Gone()
     with pytest.raises(RuntimeError):
-        b.pause(Handle(key="k", tier=Tier.AGENT, ref=sbx))
+        b.pause(Handle(key="k", tier=Tier.RUN_CODE, ref=sbx))
     assert sbx.asks == 1
 
 
@@ -1126,78 +976,54 @@ def _recording_timeouts(fake):
 
 def test_a_run_code_sandbox_pauses_after_the_short_window_so_its_memory_returns_to_the_host_sooner():
     """A running sandbox holds its guest memory on the host; a paused one holds none. Run-code turns are short, so
-    their sandbox pauses after `run_code_idle_secs`, while an agent task's keeps the longer `idle_secs`."""
-    b, fake = _pool(slots=1, idle_secs=600, run_code_idle_secs=120)
+    the sandbox pauses after `run_code_idle_secs`."""
+    b, fake = _pool(slots=1, run_code_idle_secs=120)
     asked = _recording_timeouts(fake)
     b.connect("alice", "c1", Tier.RUN_CODE)
-    b.connect("alice", "agent:c1", Tier.AGENT)
-    assert [a for a in asked if a[0] == "create"] == [("create", "run_code", 120), ("create", "agent", 600)]
+    assert [a for a in asked if a[0] == "create"] == [("create", "run_code", 120)]
 
 
-def test_every_call_into_a_run_code_sandbox_restarts_the_short_window_not_the_agent_one():
-    """The pause clock restarts on each connect; a run-code conversation's next call must not push it out to the
-    agent tier's ten minutes, or the short window never takes effect after the first call."""
+def test_every_call_into_a_run_code_sandbox_restarts_the_short_window():
+    """The pause clock restarts on each connect, with the same short window as the create."""
     from sandbox_backend import key_for
-    b, fake = _pool(slots=1, idle_secs=600, run_code_idle_secs=120)
+    b, fake = _pool(slots=1, run_code_idle_secs=120)
     fake.add(1, "mine", key_for("alice", "c1"))
     asked = _recording_timeouts(fake)
     b.find("alice", "c1", Tier.RUN_CODE)
     assert asked == [("connect", "mine", 120)]
 
 
-def test_the_sweep_reads_each_sandboxs_last_use_from_its_own_tiers_window():
-    """`end_at` is the last use plus the tier's window. With a four-hour limit, a run-code and an agent sandbox that
-    both paused 3 h 50 m ago differ: the run-code one was last used two minutes before that and stays, the agent one
-    ten minutes before that, past the limit, and goes."""
+def test_the_sweep_reads_each_sandboxs_last_use_from_the_run_code_window():
+    """`end_at` is the last use plus the window. With a four-hour limit and a 120 s window, a sandbox that paused
+    3 h 50 m ago was last used two minutes before that and stays; one that paused 4 h 10 m ago goes."""
     import datetime
     import types
-    b = _backend(idle_secs=600, run_code_idle_secs=120)
-    end = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=4 * 3600 - 600)
-    b._e2b = _FakeE2B([types.SimpleNamespace(sandbox_id="rc", metadata={"key": "k-rc", "tier": "run_code"}, end_at=end),
-                       types.SimpleNamespace(sandbox_id="ag", metadata={"key": "k-ag", "tier": "agent"}, end_at=end)])
-    assert b.sweep(4 * 3600) == ["k-ag"]
+    b = _backend(run_code_idle_secs=120)
+    now = datetime.datetime.now(datetime.UTC)
+    b._e2b = _FakeE2B([
+        types.SimpleNamespace(sandbox_id="kept", metadata={"key": "k-kept", "tier": "run_code"},
+                              end_at=now - datetime.timedelta(seconds=4 * 3600 - 600)),
+        types.SimpleNamespace(sandbox_id="gone", metadata={"key": "k-gone", "tier": "run_code"},
+                              end_at=now - datetime.timedelta(seconds=4 * 3600 + 600)),
+    ])
+    assert b.sweep(4 * 3600) == ["k-gone"]
 
 
 def test_the_account_cap_refusal_names_the_run_code_window_the_person_actually_waits():
     from sandbox_backend import SandboxAccountLimit, owner_for
-    b, fake = _pool(account_max_live=1, idle_secs=600, run_code_idle_secs=120)
+    b, fake = _pool(account_max_live=1, run_code_idle_secs=120)
     fake.add(1, "live1", "k1", owner=owner_for("alice"))
     with pytest.raises(SandboxAccountLimit, match="after 2 minutes"):
         b.connect("alice", "c2", Tier.RUN_CODE)
 
 
-def test_the_sweep_kills_a_running_agent_sandbox_no_task_can_still_hold_and_nothing_else_running():
-    """A running sandbox's last use is `end_at` minus its window. With a 25-minute limit for running ones:
-    an agent sandbox last used 30 minutes ago and still running goes (no task outlives the hard limit, so nothing holds
-    it). One last used 5 minutes ago stays, so does an old one a live task here holds (`keep`), a run-code one, and
-    one with no tier. The four-hour idle rule is unchanged."""
+def test_the_sweep_never_kills_a_running_sandbox():
     import datetime
     import types
 
     from e2b.api.client.models.sandbox_state import SandboxState
-    b = _backend(idle_secs=600, run_code_idle_secs=120)
-    now = datetime.datetime.now(datetime.UTC)
-
-    def running(sid, key, tier, last_use_ago, window):
-        meta = {"key": key, **({"tier": tier} if tier else {})}
-        return types.SimpleNamespace(sandbox_id=sid, metadata=meta, state=SandboxState.RUNNING,
-                                     end_at=now - datetime.timedelta(seconds=last_use_ago - window))
-    b._e2b = _FakeE2B([running("stuck", "k-stuck", "agent", 30 * 60, 600),
-                       running("busy", "k-busy", "agent", 5 * 60, 600),
-                       running("held", "k-held", "agent", 30 * 60, 600),
-                       running("rc", "k-rc", "run_code", 30 * 60, 120),
-                       running("untiered", "k-old", None, 30 * 60, 600)])
-    assert b.sweep(4 * 3600, running_older_than_secs=25 * 60, keep=frozenset({"k-held"})) == ["k-stuck"]
-    assert b._e2b.killed == ["stuck"]
-
-
-def test_without_a_running_limit_the_sweep_never_kills_a_running_sandbox():
-    import datetime
-    import types
-
-    from e2b.api.client.models.sandbox_state import SandboxState
-    b = _backend(idle_secs=600)
-    end = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=30 * 60)
-    b._e2b = _FakeE2B([types.SimpleNamespace(sandbox_id="s", metadata={"key": "k", "tier": "agent"},
+    b = _backend()
+    end = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=60)
+    b._e2b = _FakeE2B([types.SimpleNamespace(sandbox_id="s", metadata={"key": "k", "tier": "run_code"},
                                              state=SandboxState.RUNNING, end_at=end)])
     assert b.sweep(4 * 3600) == []

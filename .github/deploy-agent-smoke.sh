@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker. setup.sh runs with
-# agent=docker, the chat model is swapped for aimock (.github/deploy-aimock.compose.yaml, with
-# .github/deploy-agent.compose.yaml for the CI-only settings), and a long task (run_in_background) must then run
+# The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker, which adds the sandbox
+# profile. The chat model is swapped for aimock (.github/deploy-aimock.compose.yaml, with
+# .github/deploy-agent.compose.yaml for the CI-only settings). One piece of code must run through the sandbox
+# service's /mcp with the token web holds (run_code prints 6), and a long task (run_in_background) must then run
 # code in a sandbox container the docker backend made through sockguard: the code writes shapes/circle.py there,
 # imports it and prints a value only that run computes, and the stored conversation carries that value back. Each
 # service's memory is printed for features.json's agent row.
@@ -29,7 +30,7 @@ cleanup() {
 	code=$?
 	if [ "$code" != 0 ]; then
 		docker compose ps -a >&2 || true
-		for s in agent gateway sockguard web worker; do
+		for s in agent sockguard web worker; do
 			echo "--- $s log" >&2
 			docker compose logs --no-color --no-log-prefix --tail 60 "$s" 2>&1 | cut -c1-600 >&2 || true
 		done
@@ -53,40 +54,45 @@ trap cleanup EXIT
 
 export ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2610 ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=off
 
-# With a safety screen chosen too, each agent task is screened through web's screen route: compose's rendered
-# agent service carries the route and the token web gets, and moderation is on. Rendered only; nothing starts.
-ALPHA_PICK=agent=docker,safety=shieldstral ./setup.sh < /dev/null > "$work/screened.log" 2>&1
-grep -q 'Each agent task goes through the same safety screen as chat' "$work/screened.log" ||
-	fail "setup.sh with a screen did not say agent tasks are screened"
-docker compose config --format json > "$work/screened.json"
-jq -e '.services.agent.environment as $a | .services.web.environment as $w
-	| $a.SAFETY_SCREEN_URL == "http://web:3000/chat/api/safety/screen" and $a.AGENT_MODERATION_DISABLED == "0"
-	and ($a.SAFETY_SCREEN_TOKEN | length) == 64 and $a.SAFETY_SCREEN_TOKEN == $w.SAFETY_SCREEN_TOKEN' "$work/screened.json" > /dev/null ||
-	fail "with a screen chosen, the agent service is not wired to web's screen route with web's token"
-echo "with a screen chosen: agent tasks screen through web's /chat/api/safety/screen, moderation on" | tee -a "$summary"
-rm .env
-
 ALPHA_PICK=agent=docker,safety=off ./setup.sh < /dev/null 2>&1 | tee setup.log
-grep -q '^COMPOSE_PROFILES=.*\bagent\b' .env || fail "setup.sh with agent=docker did not add the agent profile"
+grep -q '^COMPOSE_PROFILES=.*\bsandbox\b' .env || fail "setup.sh with agent=docker did not add the sandbox profile"
 grep -qx "DOCKER_SOCK_GID=$(stat -c %g /var/run/docker.sock)" .env || fail "setup.sh did not write the Docker socket's group"
-grep -qx 'AGENT_MODEL=mistral-large-2610' .env || fail "setup.sh did not write chat's first model as AGENT_MODEL"
-grep -q 'Agent tasks go unscreened, like chat turns' setup.log || fail "setup.sh did not say agent tasks go unscreened"
-if grep -q '^SAFETY_SCREEN_TOKEN=' .env; then fail "setup.sh wrote a screen token with no screen chosen"; fi
-echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID|AGENT_MODEL)=' .env | tr '\n' ' ')" | tee -a "$summary"
+echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID)=' .env | tr '\n' ' ')" | tee -a "$summary"
 
-# The chat model becomes aimock, for chat and for the gateway; everything else is what setup.sh wrote.
+# The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-agent.compose.yaml"
 
 started=$(date +%s)
 docker compose up -d --build --wait --wait-timeout 1500
-echo "stack up in $(($(date +%s) - started)) s, agent image built from ../agent-service" | tee -a "$summary"
+echo "stack up in $(($(date +%s) - started)) s, sandbox image built from ../agent-service" | tee -a "$summary"
+# Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
+docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
+grep -q 'agent mode: token from /agent-token/token' "$work/web.log" ||
+	fail "web did not take agent-init's token from the agent-token volume"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at boot: /' | tee -a "$summary"
+
+# One piece of code through the sandbox service's /mcp, the way chat calls it: with the token agent-init left web in
+# the agent-token volume, as a signed-in account. The service is never published, so the call runs inside its
+# container, with agent-service/scripts/mcp_call.py read from this checkout on stdin.
+token=$(docker compose run --rm --no-deps -T --entrypoint cat agent-init /agent-token/token)
+[ -n "$token" ] || fail "no token in the agent-token volume"
+code_started=$(date +%s)
+got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
+	"deploy-smoke-$(openssl rand -hex 4)" run_code '{"code": "print(sum(range(4)))"}' < ../agent-service/scripts/mcp_call.py) ||
+	fail "run_code through /mcp failed: $got"
+echo "run_code through /mcp in $(($(date +%s) - code_started)) s: $(tr '\n' ' ' <<< "$got" | cut -c1-300)" | tee -a "$summary"
+grep -q 6 <<< "$got" || fail "run_code answered without the expected 6: $got"
+n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
+[ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the code did not run in a sandbox"
+echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
+mcp_sbx=$n_sbx
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the code ran: /' | tee -a "$summary"
 
 jar="$work/a.jar"
 code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
 	-H 'content-type: application/json' \
-	-d "{\"email\":\"agent-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
+	-d "{\"email\":\"longtask-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
 	"$BASE/chat/api/auth/sign-up/email")
 [ "$code" = 200 ] || fail "sign-up answered $code: $(head -c 300 "$work/signup")"
 
@@ -134,8 +140,9 @@ grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
 echo "long task: queued from a turn, ran on the worker as the next turn in $(($(date +%s) - lt_started)) s" | tee -a "$summary"
 # The task's turn ran sandbox__run_code (web/e2e/mock-model/fixtures.json, LONGTASK-SMOKE-RUN): a file in the
 # sandbox, and a value the code computed from it that only the sandbox's output can carry into the conversation.
+# The /mcp call above made its own sandbox, so the long task's must be a new one; docker ps lists the newest first.
 n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
-[ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the long task did not run code in a sandbox"
+[ "$n_sbx" -gt "$mcp_sbx" ] || fail "no sandbox container was made for the long task, so it did not run code in a sandbox"
 sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | head -n 1)
 docker exec "$sbx" sh -c 'cat "$(find / -path "*/shapes/circle.py" 2>/dev/null | head -n 1)"' > "$work/circle.py" 2>&1 || true
 grep -q 'def area' "$work/circle.py" || fail "the sandbox has no shapes/circle.py from the long task: $(head -c 300 "$work/circle.py")"

@@ -83,7 +83,7 @@ def test_closed_set_fields_are_not_redacted(sink):
     closed set costs the alerting the sink exists for and protects nothing."""
     sink.emit({"ts": 1.0, "event": "run.rejected", "reason": "task_rate_limit", "limit": 20})
     sink.emit({"ts": 1.0, "event": "run.attempt", "stop_reason": "wall_clock",
-               "structural": "hermes exit 1: Traceback ...", "structural_kind": "exit_nonzero"})
+               "structural": "exit 1: Traceback ...", "structural_kind": "exit_nonzero"})
     a, b = _drain(sink)
     assert a["reason"] == "task_rate_limit"
     assert b["stop_reason"] == "wall_clock"

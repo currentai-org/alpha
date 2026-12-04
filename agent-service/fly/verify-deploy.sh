@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Is the app that came back the one we just deployed, and can it still serve a task?
+# Is the app that came back the one we just deployed, and can it still run code?
 #
 # A deploy that only prints /healthz afterwards cannot fail: an app that never came back exits 0, and an
 # app that came back on the old image reads exactly like a good one, because nothing compares `build`
@@ -9,7 +9,7 @@
 #
 #   1. /healthz answers at all                  — the machine booted
 #   2. /healthz.build == the SHA we deployed    — it booted THIS code, not the last image
-#   3. the probes pass                          — this code actually serves a task
+#   3. one run_code call through /mcp answers   — this code actually runs code
 #
 # Step 2 is the one with no substitute. A rolling deploy answers from the outgoing machine for a while,
 # so this POLLS for the expected SHA rather than reading once and comparing: a single read that lands
@@ -21,7 +21,7 @@
 # "healthy" during a rolling deploy, which this check does not try to settle.
 #
 #   AGENT_APP=<fly app> fly/verify-deploy.sh               # after a deploy, from the same checkout
-#   AGENT_APP=<fly app> fly/verify-deploy.sh --no-probes   # steps 1-2 only, no model spend (local iteration)
+#   AGENT_APP=<fly app> fly/verify-deploy.sh --no-probes   # steps 1-2 only (local iteration)
 #   AGENT_BASE=https://<agent host> EXPECT_SHA=abc1234 fly/verify-deploy.sh
 #
 # AGENT_BASE is the service's address; AGENT_APP alone means https://<app>.fly.dev. One of them is required: the
@@ -97,7 +97,7 @@ fi
 echo "    build=$seen confirmed"
 
 if [ "$PROBES" = "0" ]; then
-    echo "==> --no-probes: the deployed code was never asked to serve a task."
+    echo "==> --no-probes: the deployed code was never asked to run code."
     exit 0
 fi
 
@@ -108,34 +108,13 @@ if [ -z "${AGENT_SMOKE_TOKEN:-}" ]; then
     exit 2
 fi
 
-echo "==> one spec'd task (prod_smoke.py)"
-if ! "$PY" scripts/prod_smoke.py --base "$BASE"; then
-    echo "==> first attempt failed — retrying once before failing the deploy." >&2
-    echo "    A fresh task against the same deployed code; two failures in a row is real signal," >&2
-    echo "    one is as likely to be transient model-side flakiness as a regression." >&2
-    "$PY" scripts/prod_smoke.py --base "$BASE"
-fi
-
-echo "==> wall-clock anchor + deadline fidelity (date_anchor_probe.py)"
-# Reported, never blocking. The probe exists to catch a Hermes bump that drops the date line, and
-# test_the_wall_clock_anchor_is_inherited_from_hermes_not_owned_here already forces a rerun on every
-# HERMES_SHA change. As a deploy gate it would fail unrelated changes over the model's own date
-# mistakes.
-date_rc=0
-"$PY" scripts/date_anchor_probe.py --base "$BASE" -k 3 --min-pass 2 || date_rc=$?
-if [ "$date_rc" -ne 0 ]; then
-    echo "::warning::date_anchor_probe.py exited $date_rc on build=$EXPECT; not blocking the deploy."
-fi
-
-echo "==> the chat surface's own shape: no spec, auto mode, a Word and an Excel file (chat_file_probe.py)"
-# prod_smoke.py passes a spec and answers every card, so it can stay green while chat's spec-less,
-# auto-mode file tasks answer "I was not able to complete this" over a delivered file. This probe drives
-# that shape. It is reported, not blocking, until CI runs show it fails for that reason and nothing else.
-chat_rc=0
-"$PY" scripts/chat_file_probe.py --base "$BASE" -k 1 --min-pass 1 || chat_rc=$?
-if [ "$chat_rc" -ne 0 ]; then
-    echo "::warning::chat_file_probe.py exited $chat_rc on build=$EXPECT; not blocking the deploy yet."
-fi
+echo "==> one run_code call through /mcp"
+got="$(BEARER="$AGENT_SMOKE_TOKEN" MCP_ACCOUNT=user "$PY" scripts/mcp_call.py "$BASE" "deploy-smoke-$EXPECT" run_code \
+    '{"code": "print(sum(range(4)))"}')" || { echo "FAIL: run_code: $got" >&2; exit 1; }
+case "$got" in
+    *6*) ;;
+    *) echo "FAIL: run_code answered without the expected 6: $got" >&2; exit 1 ;;
+esac
 
 echo
-echo "PASS: $BASE serves build=$EXPECT and completed the smoke task (date probe exit $date_rc, chat file probe exit $chat_rc)."
+echo "PASS: $BASE serves build=$EXPECT and ran code through /mcp."
