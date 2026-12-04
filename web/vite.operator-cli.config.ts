@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { paraglideOptions } from './paraglide.config.js';
+import { appDefines } from './vite.defines';
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -57,6 +58,8 @@ export default defineConfig({
 		]
 	},
 	ssr: { noExternal: true },
+	// The app's build constants (__APP_VERSION__ and the rest): the worker runs app code that reads them.
+	define: appDefines(),
 	// The app build compiles $lib/paraglide/ (gitignored); this build compiles it too, so it runs in any order.
 	plugins: [paraglideVitePlugin(paraglideOptions)],
 	build: {
