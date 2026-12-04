@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 export const AGENT_TOKEN_FILE = "/agent-token/token";
 
 /**
- * Sets AGENT_SERVICE_TOKEN and AGENT_SERVICE_URL in `env` from the agent-token volume, unless the token
+ * Sets AGENT_SERVICE_TOKEN and SANDBOX_URL in `env` from the agent-token volume, unless the token
  * is already set. `resolve` and `read` are for tests.
  * @param {Record<string, string | undefined>} env
  * @param {(msg: string) => void} log
@@ -36,7 +36,7 @@ export async function adoptAgentToken(env, log, io = {}) {
 		return;
 	}
 	env.AGENT_SERVICE_TOKEN = token;
-	env.AGENT_SERVICE_URL ||= "http://agent:8731";
+	env.SANDBOX_URL ||= "http://agent:8731";
 	const print = createHash("sha256").update(token).digest("hex").slice(0, 12);
-	log(`agent mode: token from ${AGENT_TOKEN_FILE} (sha256 ${print}), AGENT_SERVICE_URL=${env.AGENT_SERVICE_URL}`);
+	log(`agent mode: token from ${AGENT_TOKEN_FILE} (sha256 ${print}), SANDBOX_URL=${env.SANDBOX_URL}`);
 }

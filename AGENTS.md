@@ -45,8 +45,8 @@ read them for expected behaviour rather than running them on a fresh clone.
   Models, roles and tuning are committed in `web/config/`. On/off switches are PostHog feature flags,
   listed in `web/src/lib/chat/server/flagKeys.ts`.
 - **A flag decides whether a feature is on; an env var is only what it needs to run.** Never treat a
-  variable's presence as an on switch. `web/src/lib/chat/server/agentMode.ts` is the reference: the
-  `agent-mode` flag gates it and `AGENT_SERVICE_URL` is just the address.
+  variable's presence as an on switch. `web/src/lib/chat/server/mcp/sandboxServer.ts` is the reference:
+  the `one-chat-sandbox` flag gates it and `SANDBOX_URL` is just the address.
 - **Every flag has a code fallback.** Without PostHog each flag takes the value its call site passes to
   `flagEnabledOr`, so the app runs, with most optional features off. A per-account flag read through
   `flagEnabledForUser` counts as off. Check that fallback before deciding a feature is broken.

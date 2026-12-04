@@ -488,7 +488,7 @@ services:
       MCP_SERVERS: ${MCP_SERVERS:-}
       # The code sandbox: with the `sandbox` profile the image's start (web/scripts/serve.mjs) reads agent-init's
       # token from the agent-token volume and calls http://agent:8731. Set both to use a sandbox service of your own.
-      AGENT_SERVICE_URL: ${AGENT_SERVICE_URL:-}
+      SANDBOX_URL: ${SANDBOX_URL:-}
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}

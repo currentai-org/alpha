@@ -31,7 +31,7 @@ variable "vpc_cidr" {
 }
 
 variable "agent_hostname" {
-  description = "The public name the web app calls (AGENT_SERVICE_URL's host). Its DNS record is a CNAME to the load balancer (output alb_dns_name)."
+  description = "The public name the web app calls (SANDBOX_URL's host). Its DNS record is a CNAME to the load balancer (output alb_dns_name)."
   type        = string
 }
 

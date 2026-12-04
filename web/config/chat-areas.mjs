@@ -10,8 +10,8 @@
 //   imports (config/product-boundary.mjs), since that already runs both products.
 // - A module the turn path imports stays out of every area, whatever its name says: the conversation
 //   endpoint, textGeneration, ChatShell, ChatWindow and ChatMessage reach it on every turn, so nearly
-//   every spec exercises it. `server/mcp`, `currentWorkspace`, `workspacesGate`, the server's
-//   `agentMode`, `messageProvenance` and `stores/deleteAll` are left out for that reason, as are
+//   every spec exercises it. `server/mcp`, `currentWorkspace`, `workspacesGate`,
+//   `messageProvenance` and `stores/deleteAll` are left out for that reason, as are
 //   `server/auth.ts` and `betterAuth.ts`, which every request runs. Map a file only after checking
 //   nothing on that path imports it.
 // - Every develop push runs the whole suite (scenario-suite-check.yml's push trigger), so a

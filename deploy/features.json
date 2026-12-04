@@ -438,7 +438,7 @@
 					"money": "your cloud's bill",
 					"data": "code and its files go to your sandbox hosts",
 					"open": "open source (E2B, Apache-2.0)",
-					"setup": "AGENT_SERVICE_URL, AGENT_SERVICE_TOKEN (agent-service/)",
+					"setup": "SANDBOX_URL, AGENT_SERVICE_TOKEN (agent-service/)",
 					"measured_by": "unmeasured"
 				}
 			],

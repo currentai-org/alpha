@@ -18,7 +18,7 @@
 // that has to move.
 //
 // Read at CALL time, deliberately not frozen at module init. Every spec covering a gated feature
-// stubs `process.env` per test (`flags.spec.ts:123`, `agentMode.spec.ts:30`), so a module-level const
+// stubs `process.env` per test (`flags.spec.ts:123`), so a module-level const
 // would silently make all of them assert against whatever the environment happened to be when the
 // module first loaded.
 //

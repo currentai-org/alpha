@@ -22,7 +22,7 @@ describe("web and the worker take the agent profile's token the same way", () =>
 		const env: Record<string, string | undefined> = {};
 		const lines = await adopt(env, { file: `${TOKEN}\n`, agentResolves: true });
 		expect(env.AGENT_SERVICE_TOKEN).toBe(TOKEN);
-		expect(env.AGENT_SERVICE_URL).toBe("http://agent:8731");
+		expect(env.SANDBOX_URL).toBe("http://agent:8731");
 		expect(lines.join("\n")).not.toContain(TOKEN);
 	});
 
@@ -33,9 +33,9 @@ describe("web and the worker take the agent profile's token the same way", () =>
 	});
 
 	it("an operator's own token and address win over the volume", async () => {
-		const env: Record<string, string | undefined> = { AGENT_SERVICE_TOKEN: "theirs", AGENT_SERVICE_URL: "http://elsewhere" };
+		const env: Record<string, string | undefined> = { AGENT_SERVICE_TOKEN: "theirs", SANDBOX_URL: "http://elsewhere" };
 		await adopt(env, { file: TOKEN, agentResolves: true });
-		expect(env).toEqual({ AGENT_SERVICE_TOKEN: "theirs", AGENT_SERVICE_URL: "http://elsewhere" });
+		expect(env).toEqual({ AGENT_SERVICE_TOKEN: "theirs", SANDBOX_URL: "http://elsewhere" });
 	});
 
 	it("no file is no agent mode", async () => {
