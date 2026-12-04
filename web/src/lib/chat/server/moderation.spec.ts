@@ -605,10 +605,7 @@ describe("reportCsamMatchToCoop ( a hash match is a severe verdict too, not just
 	});
 });
 
-// coop-review-plane Step 4c: the ONE shared /report wire fixture. Web's reportHitToCoop → postReport and
-// the agent service's _report_hit_to_coop MUST produce the same body (modulo ids/timestamps), so the two
-// reporters cannot drift on the review-plane contract. This asserts the WEB half against the fixture;
-// agent-service/api/test_agent_service.py asserts the Python half against the same JSON file.
+// The /report wire fixture: web's reportHitToCoop → postReport must produce this body (modulo ids/timestamps).
 describe("shared Coop /report fixture — web parity (fixtures/coop-report.json)", () => {
 	beforeEach(() => {
 		__resetReportWarningsForTest();
