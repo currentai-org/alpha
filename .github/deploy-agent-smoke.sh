@@ -86,6 +86,7 @@ grep -q 6 <<< "$got" || fail "run_code answered without the expected 6: $got"
 n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
 [ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the code did not run in a sandbox"
 echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
+mcp_sbx=$n_sbx
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the code ran: /' | tee -a "$summary"
 
 jar="$work/a.jar"
@@ -139,8 +140,9 @@ grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
 echo "long task: queued from a turn, ran on the worker as the next turn in $(($(date +%s) - lt_started)) s" | tee -a "$summary"
 # The task's turn ran sandbox__run_code (web/e2e/mock-model/fixtures.json, LONGTASK-SMOKE-RUN): a file in the
 # sandbox, and a value the code computed from it that only the sandbox's output can carry into the conversation.
+# The /mcp call above made its own sandbox, so the long task's must be a new one; docker ps lists the newest first.
 n_sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | wc -l)
-[ "$n_sbx" -ge 1 ] || fail "no sandbox container was made, so the long task did not run code in a sandbox"
+[ "$n_sbx" -gt "$mcp_sbx" ] || fail "no sandbox container was made for the long task, so it did not run code in a sandbox"
 sbx=$(docker ps -aq --filter "label=$SBX_LABEL" | head -n 1)
 docker exec "$sbx" sh -c 'cat "$(find / -path "*/shapes/circle.py" 2>/dev/null | head -n 1)"' > "$work/circle.py" 2>&1 || true
 grep -q 'def area' "$work/circle.py" || fail "the sandbox has no shapes/circle.py from the long task: $(head -c 300 "$work/circle.py")"
