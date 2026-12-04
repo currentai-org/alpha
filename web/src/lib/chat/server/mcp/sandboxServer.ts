@@ -14,6 +14,7 @@
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { agentHttpHostIsLocal, agentServiceHeaders, agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentService";
 import { selfHostEdition } from "$lib/chat/server/edition";
+import { logger } from "$lib/chat/server/logger";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 import { originScopedFetch, type McpServerConfig } from "./servers";
 import type { ServerTool } from "./serverTools";
@@ -52,17 +53,24 @@ export function sandboxServerFor(
 	deps: { enabled?: () => boolean; url?: () => string; token?: () => string; selfHost?: () => boolean } = {}
 ): McpServerConfig | undefined {
 	if (!locals?.user?._id) return undefined;
+	// The flag off is the operator's choice. Past it, a signed-in turn that still gets no sandbox says
+	// which setting refused it, so an operator whose chat cannot run code sees why.
 	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return undefined;
+	const none = (reason: string) => {
+		logger.info({ leg: "sandbox", reason, backgroundTask: Boolean(locals.backgroundTask) }, "[sandbox] not offered this turn");
+		return undefined;
+	};
 	const base = (deps.url ?? agentServiceUrl)();
-	if (!base || !conversationId) return undefined;
+	if (!base) return none("AGENT_SERVICE_URL is unset");
+	if (!conversationId) return none("no conversation id");
 	let url: URL;
 	try {
 		url = new URL("/mcp/", base);
 	} catch {
-		return undefined;
+		return none("AGENT_SERVICE_URL is not a URL");
 	}
 	const localHttp = url.protocol === "http:" && (deps.selfHost ?? selfHostEdition)() && agentHttpHostIsLocal(url);
-	if (url.protocol !== "https:" && !localHttp) return undefined;
+	if (url.protocol !== "https:" && !localHttp) return none(`plain http to ${url.host} outside a self-host's own network`);
 	return {
 		name: SANDBOX_SERVER_NAME,
 		url: url.href,

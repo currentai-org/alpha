@@ -161,7 +161,26 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
-				"userMessage": "LONGTASK-SMOKE-RUN"
+				"userMessage": "LONGTASK-SMOKE-RUN",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "import os, sys\nos.makedirs(\"shapes\", exist_ok=True)\nopen(\"shapes/circle.py\", \"w\").write(\"def area(r):\\n    return 3.141592653589793 * r * r\\n\")\nsys.path.insert(0, \".\")\nfrom shapes.circle import area\nprint(f\"{area(2):.6f}\")\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-SMOKE-RUN",
+				"hasToolResult": true
 			},
 			"response": {
 				"content": "The long task finished on the worker."

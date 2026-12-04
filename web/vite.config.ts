@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
-import { readFileSync, promises } from 'node:fs';
+import { promises } from 'node:fs';
 import { dirname, resolve as resolvePath, sep } from 'node:path';
 import type { Plugin } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -13,46 +13,11 @@ import Icons from 'unplugin-icons/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import { config } from 'dotenv';
-import { deployEnvName, productionUrl } from './src/lib/server/runtimeEnv.js';
-import { readDeploymentFile } from './config/deployment.mjs';
-import { NEUTRAL_DEPLOYMENT } from './src/lib/deployment';
+import { appDefines, copyEditEnabled } from './vite.defines';
 
 config({ path: './.env.local', quiet: true });
 
-const { version } = JSON.parse(readFileSync('./package.json', 'utf-8'));
-
-// Canonical site origin, baked in at build for absolute URLs (e.g. og:image) on
-// prerendered pages. PRODUCTION_URL, else VERCEL_PROJECT_PRODUCTION_URL, which Vercel sets on every
-// deploy (src/lib/server/runtimeEnv.js).
-const productionHost = productionUrl();
-const siteOrigin = productionHost ? `https://${productionHost}` : '';
-
-// which app this build serves (src/lib/surface.ts). Deployment identity like INSTANCE, read
-// at build time so the server and client bundles agree on `base` and `reroute`. Unset is `site`; an
-// unknown value fails the build rather than guessing which app to ship.
-const appSurface = (() => {
-	const raw = process.env.APP_SURFACE?.trim() ?? '';
-	if (raw === '' || raw === 'site') return 'site';
-	if (raw === 'chat' || raw === 'site-only') return raw;
-	throw new Error(
-		`APP_SURFACE="${raw}" is not "site", "chat" or "site-only"; refusing to guess which app to build`
-	);
-})();
-
-// The installation's hosts and identity (src/lib/deployment.ts), from its deployment file. A key the
-// file misspells fails the build rather than silently taking the neutral default. Unit tests read
-// config/deployment.test.json, a split site/chat installation on reserved example.test hosts, so they
-// exercise the same paths wherever they run.
-const deployment = (() => {
-	const file = readDeploymentFile(
-		process.env.VITEST
-			? { DEPLOYMENT_CONFIG: process.env.DEPLOYMENT_CONFIG || 'config/deployment.test.json' }
-			: process.env
-	);
-	const unknown = Object.keys(file).filter((key) => !(key in NEUTRAL_DEPLOYMENT));
-	if (unknown.length) throw new Error(`deployment file has unknown keys: ${unknown.join(', ')}`);
-	return file;
-})();
+const defines = appDefines();
 
 // Specs that need a live DB + auth context — excluded from hermetic CI unless TEST_LIVE=true.
 const NON_HERMETIC_SERVER_SPECS = [
@@ -177,11 +142,6 @@ function loadTTFAsArrayBuffer() {
 	};
 }
 
-// Copy edit mode (src/lib/i18n/copyEdit): on every build except a production one (DEPLOY_ENV, else
-// VERCEL_ENV), imports of `$lib/paraglide/messages.js` get messagesProxy.ts, the same `m` routed through
-// the editor. Production keeps Paraglide's module, so none of the mode's code ships there.
-const copyEditEnabled = deployEnvName() !== 'production';
-
 function copyEditMessages(): Plugin {
 	const proxy = resolvePath('src/lib/i18n/copyEdit/messagesProxy.ts');
 	const target = `${sep}src${sep}lib${sep}paraglide${sep}messages.js`;
@@ -201,20 +161,14 @@ function copyEditMessages(): Plugin {
 export default defineConfig({
 	plugins: [
 		paraglideVitePlugin(paraglideOptions),
-		...(copyEditEnabled ? [copyEditMessages()] : []),
+		...(copyEditEnabled() ? [copyEditMessages()] : []),
 		tailwindcss(),
 		sveltekit(kitConfig),
 		Icons({ compiler: 'svelte' }),
 		loadTTFAsArrayBuffer()
 	],
-	// Inlined at build time as the single source of truth for the package version + origin.
-	define: {
-		__APP_VERSION__: JSON.stringify(version),
-		__SITE_ORIGIN__: JSON.stringify(siteOrigin),
-		__APP_SURFACE__: JSON.stringify(appSurface),
-		__DEPLOYMENT__: JSON.stringify(deployment),
-		__COPY_EDIT__: JSON.stringify(copyEditEnabled)
-	},
+	// Inlined at build time (vite.defines.ts), the same constants the operator CLIs and worker get.
+	define: defines,
 	build: {
 		// 'hidden' emits .map files without a `//# sourceMappingURL` comment in the shipped
 		// chunk, so a browser never fetches them and they're never publicly reachable even if the
