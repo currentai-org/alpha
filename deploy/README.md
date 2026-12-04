@@ -261,6 +261,11 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session, and
 `../selfhost/README.md` ("What to keep safe") lists what each piece protects.
 
+**If `COMPOSE_PROFILES` in `.env` names `agent`:** that profile is now `sandbox`. After the upgrade, run
+`./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
+and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
+unattended updater renames it on its next run, within the hour.
+
 ### Upgrade by itself
 
 `./update.sh` runs the steps above unattended. It reads the newest release tag, verifies that tag's
