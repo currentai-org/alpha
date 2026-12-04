@@ -18,11 +18,29 @@
  */
 import { writeFileSync } from "node:fs";
 import { PgBoss } from "pg-boss";
-import { ready } from "../src/lib/chat/server/config";
-import { logger } from "../src/lib/chat/server/logger";
-import { SCHEDULED_JOBS, startSchedules, type ScheduledJob } from "../src/lib/chat/server/worker/schedules";
-import { startLongTasks } from "../src/lib/chat/server/worker/longTaskQueue";
 import { adoptAgentToken } from "./lib/agentToken.mjs";
+import type { ScheduledJob } from "../src/lib/chat/server/worker/schedules";
+
+// The environment is filled in before any app module loads, because config.ts copies process.env once,
+// when it is first imported. A value set after that copy (the agent profile's token from the agent-token
+// volume) never reaches config, and the `one-chat-sandbox` flag, which waits on AGENT_SERVICE_URL and
+// AGENT_SERVICE_TOKEN, reads as off on every long task's turn. Static imports of the app would be
+// evaluated first, even when written after this, since the bundle hoists them into shared chunks; so the
+// app is imported dynamically below. web's start (serve.mjs) adopts the token before it imports the server.
+const env = process.env;
+// deploy/'s names for the S3 key pair, as the web image's start maps them. The app reads only the AWS_*
+// pair, through the AWS SDK's default chain.
+if (!env.AWS_ACCESS_KEY_ID && env.FILES_ACCESS_KEY) env.AWS_ACCESS_KEY_ID = env.FILES_ACCESS_KEY;
+if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KEY = env.FILES_SECRET_KEY;
+// A long task's sandbox calls need the token. Logged to stdout: the app's logger reads config.
+await adoptAgentToken(env, (msg: string) => console.log(`[worker] ${msg}`));
+
+const [{ ready }, { logger }, { SCHEDULED_JOBS, startSchedules }, { startLongTasks }] = await Promise.all([
+	import("../src/lib/chat/server/config"),
+	import("../src/lib/chat/server/logger"),
+	import("../src/lib/chat/server/worker/schedules"),
+	import("../src/lib/chat/server/worker/longTaskQueue"),
+]);
 
 const STOP_TIMEOUT_MS = 20_000;
 const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE?.trim() || "/tmp/alpha-worker-heartbeat";
@@ -34,14 +52,6 @@ function heartbeat(): void {
 		logger.warn({ err: err instanceof Error ? err.message : String(err), file: HEARTBEAT_FILE }, "[worker] heartbeat not written");
 	}
 }
-
-// deploy/'s names for the S3 key pair, as the web image's start (scripts/serve.mjs) maps them, since the
-// worker starts without it. The app reads only the AWS_* pair, through the AWS SDK's default chain.
-const env = process.env;
-if (!env.AWS_ACCESS_KEY_ID && env.FILES_ACCESS_KEY) env.AWS_ACCESS_KEY_ID = env.FILES_ACCESS_KEY;
-if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KEY = env.FILES_SECRET_KEY;
-// The agent profile's token, as web's start takes it: a long task's sandbox calls need it.
-await adoptAgentToken(env, (msg) => logger.info(`[worker] ${msg}`));
 
 const connectionString = env.DATABASE_URL?.trim();
 if (!connectionString) {
