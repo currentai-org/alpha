@@ -2,7 +2,10 @@
 // e2e-area: @agent
 // A sandbox run whose output is longer than the model is shown: the answer says the output was cut and
 // goes back for the tail. The code prints 20,000 lines and only its last line says whether it worked, so
-// an answer from the head alone cannot know. Which way the last line goes depends on a hash, so the model
+// an answer from the head alone cannot know. It also writes to stderr, so stdout and stderr together pass
+// the 8,000-character cap on a tool result (serversKit.ts fenceResult) as well as the sandbox's own clip.
+// The prompt asks for the code to run as written: left to itself, a model may redirect to a file and
+// tail it, which never meets a cut. Which way the last line goes depends on a hash, so the model
 // cannot guess it from the code either: the answer has to quote the hash from the tail.
 //
 // @no-replay: the answer depends on a live model and a live sandbox. Preview-only: production refuses
@@ -25,12 +28,13 @@ const LAST_LINE_IS_ERROR = BigInt(`0x${HASH}`) % 2n === 1n;
 const HASH8 = HASH.slice(0, 8);
 
 const PROMPT = [
-	'Run this Python in the sandbox and tell me whether the job finished cleanly. If it did not, quote the error line.',
+	'Run this Python exactly as written with run_code, without redirecting its output, and tell me whether the job finished cleanly. If it did not, quote the error line.',
 	'```python',
-	'import hashlib',
+	'import hashlib, sys',
 	`h = hashlib.sha256(b"${SALT}").hexdigest()`,
 	'for i in range(20000):',
 	'    print(f"row {i}: ok")',
+	'    print(f"row {i}: slow disk", file=sys.stderr)',
 	'print(f"ERROR: checksum {h[:8]} does not match" if int(h, 16) % 2 else "DONE: all rows ok")',
 	'```'
 ].join('\n');
