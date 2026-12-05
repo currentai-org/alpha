@@ -204,6 +204,7 @@ preflight() {
 	[ ${#missing[@]} = 0 ] || refuse "set ${missing[*]} (the header lists every input)"
 	if [ -z "$CURRENTBOT_ONLY" ]; then
 		[ -x "$DNS_HOOK" ] || refuse "DNS_HOOK $DNS_HOOK is not an executable"
+		# shellcheck disable=SC2153 # an input from the environment, as the header lists
 		case "$REHEARSAL_REF" in refs/heads/*) ;; *) refuse "REHEARSAL_REF is refs/heads/<branch>" ;; esac
 		case "$REHEARSAL_REPO" in */*) ;; *) refuse "REHEARSAL_REPO is <owner>/<repo>" ;; esac
 	fi
@@ -443,8 +444,10 @@ vals() {
 	local l=$1 eng
 	eng=ENGINEER_PROFILE_$(upper "$l")
 	printf '%s\n' "admin-profile=${A_PROFILE[$l]}" "state-bucket=${A_BUCKET[$l]}" \
-		"admin-role-patterns=${A_PATTERNS[$l]}" "region=$REGION" "owner=${REHEARSAL_REPO%%/*}" \
-		"repo=${REHEARSAL_REPO#*/}" "guardrail-args=$(guardrails)" "engineer-profile=${!eng:-${A_PROFILE[$l]}}"
+		"admin-role-patterns=${A_PATTERNS[$l]}" "region=$REGION" "guardrail-args=$(guardrails)" \
+		"engineer-profile=${!eng:-${A_PROFILE[$l]}}"
+	# CURRENTBOT_ONLY needs no repository: a block that names one then says "no value for <owner>".
+	[ -z "${REHEARSAL_REPO:-}" ] || printf '%s\n' "owner=${REHEARSAL_REPO%%/*}" "repo=${REHEARSAL_REPO#*/}"
 	[ -z "${A_STACK[$l]:-}" ] || printf '%s\n' "stack=${A_STACK[$l]}" "agent-host=${A_AGENT[$l]}" \
 		"gateway-host=${A_GATEWAY[$l]}" "config=$REHEARSAL_DOPPLER_CONFIG" "instance-id=${INSTANCE[$l]:-}"
 }
