@@ -42,7 +42,7 @@ async function chooseFromFolderMenu(page: Page, name: string, item: string) {
 
 test(
 	'a chat moved into a nested folder survives renaming both folders and deleting the outer one, back in the side rail list',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@mock-model'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await signInAsFreshUser(page);
