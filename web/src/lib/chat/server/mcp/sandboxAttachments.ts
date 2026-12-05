@@ -22,6 +22,8 @@ export const ATTACHMENT_TOTAL_MAX_BYTES = 40 * 1000 * 1000;
 /** The tool chat calls itself. Never in the model's tool list. */
 export const PUT_FILE_TOOL = "put_file";
 const CALL_TIMEOUT_MS = 30_000;
+/** A put's time grows with the file: the self-host docker backend writes it in 32 KiB exec calls. */
+const PUT_MS_PER_MB = 10_000;
 
 /** A file's place in the workspace: attachments/<name>. */
 export type Placement = { path: string; base64: string; bytes: number };
@@ -92,7 +94,7 @@ export function withSandboxAttachments<K extends NativeToolKit>(
 				const there = listed.ok === true ? parseListing(listed.result).files : new Map<string, number>();
 				for (const p of wanted) {
 					if (there.has(p.path)) continue;
-					const res = await runMcpTool(conn, PUT_FILE_TOOL, { path: p.path, content_base64: p.base64 }, { timeoutMs: CALL_TIMEOUT_MS });
+					const res = await runMcpTool(conn, PUT_FILE_TOOL, { path: p.path, content_base64: p.base64 }, { timeoutMs: CALL_TIMEOUT_MS + Math.ceil(p.bytes / 1e6) * PUT_MS_PER_MB });
 					if (res.ok !== true) {
 						logger.warn({ leg: "sandbox-attachments", outcome: String(res.ok), bytes: p.bytes }, "[sandbox-attachments] an attachment was not placed");
 						continue;
