@@ -208,21 +208,49 @@ for n in 1 2 3; do
 	echo "long task restart $n/3: done $(($(date +%s) - restarted)) s after the restart, with no Resume" | tee -a "$summary"
 done
 # Cancel on a running task: its turn (held 30 s by the same fixture) stops well before aimock would answer, and
-# the task stays canceled.
+# the task stays canceled. Cancel waits for the task's own turn to be in flight, so it stops a turn rather than a
+# task still waiting on the turn that started it.
 c4=$(long_turn LONGTASK-RESTART)
 wait_state "$c4" running 60
-sleep 5
 curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c4/background-tasks" > "$work/tasks4" || fail "could not list the task to cancel"
 tid=$(jq -r '.tasks | last | .id' "$work/tasks4")
+gen=""
+for _ in $(seq 1 60); do
+	gen=$(sql "select coalesce(generation_id, '') from background_tasks where id = '$tid'")
+	[ -n "$gen" ] && [ "$(sql "select status from generations where id = '$gen'")" = in_flight ] && break
+	sleep 1
+done
+[ -n "$gen" ] && [ "$(sql "select status from generations where id = '$gen'")" = in_flight ] ||
+	fail "the task to cancel had no turn in flight within 60 s (generation '$gen')"
 canceled=$(date +%s)
 code=$(curl -s -o "$work/cancel" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 	-d "{\"taskId\":\"$tid\",\"action\":\"cancel\"}" "$BASE/conversation/$c4/background-tasks")
 [ "$code" = 200 ] || fail "Cancel answered $code: $(head -c 300 "$work/cancel")"
-gen=$(sql "select generation_id from background_tasks where id = '$tid'")
 for _ in $(seq 1 20); do [ "$(sql "select status from generations where id = '$gen'")" != in_flight ] && break; sleep 1; done
 [ "$(sql "select status from generations where id = '$gen'")" != in_flight ] || fail "the canceled task's turn was still running 20 s after Cancel"
 [ "$(task_state "$c4")" = canceled ] || fail "the canceled task reads $(task_state "$c4")"
 echo "long task: Cancel stopped its turn in $(($(date +%s) - canceled)) s and it stays canceled" | tee -a "$summary"
+# A queued task no worker took within the sweep's window (QUEUED_EXPIRE_MS, an hour) fails as expired, and the
+# conversation's notice shows it failed with that reason until the person dismisses it. The row is the canceled
+# task's again under a new id, queued and untouched for two hours, with no job behind it: only the worker's
+# minute sweep can move it.
+stale=$(newid)
+sql "insert into background_tasks (id, conversation_id, task, web_search_mode, state, updated_at, created_at)
+	select '$stale', conversation_id, task, web_search_mode, 'queued', now() - interval '2 hours', now() - interval '2 hours'
+	from background_tasks where id = '$tid'" > /dev/null || fail "could not write the stale queued task"
+queued=$(date +%s)
+for _ in $(seq 1 90); do [ "$(sql "select state from background_tasks where id = '$stale'")" = failed ] && break; sleep 1; done
+curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c4/background-tasks" > "$work/tasks5" || fail "could not list the expired task"
+jq -e --arg id "$stale" '.tasks[] | select(.id == $id) | .state == "failed" and .reason == "expired" and (.dismissed | not)' \
+	"$work/tasks5" > /dev/null ||
+	fail "the queued task two hours old is not shown failed as expired after 90 s: $(jq -c --arg id "$stale" '.tasks[] | select(.id == $id)' "$work/tasks5")"
+echo "long task: a queued task no worker took for two hours showed failed (expired) after $(($(date +%s) - queued)) s" | tee -a "$summary"
+code=$(curl -s -o "$work/dismiss" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d "{\"taskId\":\"$stale\",\"action\":\"dismiss\"}" "$BASE/conversation/$c4/background-tasks")
+[ "$code" = 200 ] || fail "Dismiss answered $code: $(head -c 300 "$work/dismiss")"
+curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c4/background-tasks" > "$work/tasks6" || fail "could not list the dismissed task"
+jq -e --arg id "$stale" '.tasks[] | select(.id == $id) | .dismissed' "$work/tasks6" > /dev/null || fail "the expired task is not dismissed after Dismiss"
+echo "long task: Dismiss hid the expired task's notice" | tee -a "$summary"
 # A long task's sandbox command may run 120 s (web sandboxServer.ts asks for it on a worker turn), so a minute-long
 # build finishes and its last line reaches the conversation. A call that names no timeout still stops at 7 s.
 # A new account may hold one live sandbox, and a sandbox stays live for 2 minutes after its last call
