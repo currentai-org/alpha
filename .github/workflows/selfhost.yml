@@ -1313,12 +1313,19 @@ jobs:
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   # It also runs in the merge queue, on the merged tree, because the sandbox and worker paths it covers are
   # where two pull requests that each pass alone can break together.
+  # Three parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
+  # worker, cards or browser parts, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
+  # required check's name. Budget: 10 minutes wall per leg.
   tier1-agent:
-    name: a long task runs code in the chat sandbox and returns its output
+    name: a long task runs code in the chat sandbox (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [worker, cards, browser]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1369,13 +1376,34 @@ jobs:
       - name: Install web's dependencies and Playwright's Chromium
         if: steps.scope.outputs.run == 'true'
         working-directory: web
+        env:
+          PART: ${{ matrix.part }}
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          [ "$PART" != browser ] || pnpm exec playwright install --with-deps chromium
 
       - name: setup.sh writes the sandbox profile, and code runs in the sandbox through /mcp and a long task
         if: steps.scope.outputs.run == 'true'
+        env:
+          LONG_TASK_PART: ${{ matrix.part }}
         run: .github/deploy-agent-smoke.sh
+
+  # The required check: every leg of tier1-agent passed, or skipped its steps for a change that leaves the deploy
+  # setup and the agent service alone.
+  tier1-agent-verdict:
+    name: a long task runs code in the chat sandbox and returns its output
+    needs: tier1-agent
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Every leg passed
+        env:
+          RESULT: ${{ needs.tier1-agent.result }}
+        run: |
+          echo "tier1-agent legs: $RESULT"
+          [ "$RESULT" = success ] || { echo "::error::a leg of the long-task job did not pass ($RESULT)"; exit 1; }
 
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
   # directory on a fresh runner: no model cache, no image cache and no secret, as a stranger starts. It

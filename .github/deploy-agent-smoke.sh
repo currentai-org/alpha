@@ -9,10 +9,18 @@
 #
 #   .github/deploy-agent-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
+# Every run boots the stack, runs code through /mcp and runs the first long task. LONG_TASK_PART then picks what
+# follows: worker (interrupt, resume, restarts, cancel, expiry, error, refusal), cards (parked cards, their
+# deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs), or
+# all (the default), in that order. CI runs the three parts as parallel legs of one job.
+#
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host whose
 # deploy/ stack is real. Linux only. Needs docker compose, curl, jq, openssl, and web/'s dependencies with
 # Playwright's Chromium (pnpm install; pnpm exec playwright install chromium).
 set -euo pipefail
+part=${LONG_TASK_PART:-all}
+case "$part" in all | worker | cards | browser) ;; *) echo "LONG_TASK_PART is all, worker, cards or browser, not $part" >&2; exit 2 ;; esac
+in_part() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
@@ -173,14 +181,18 @@ echo "long task: its code read the conversation's attached CSV whole from the sa
 echo "long task: ran code in $n_sbx sandbox container(s) made through sockguard, wrote shapes/circle.py, and its output reached the conversation" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
+if in_part worker; then
 c2=$(long_turn LONGTASK-INTERRUPT)
 wait_state "$c2" running 60
 sleep 5
 docker compose kill worker > /dev/null
 killed=$(date +%s)
+# A running task nobody touches for three minutes (STALE_AFTER_MS in web worker/longTask.ts) lost its worker; the
+# worker's sweep marks it, at start and every minute. The killed worker can touch the row no more, so its three
+# minutes are moved back here, as the cards below move their deadlines, and the new worker's first sweep finds it.
+sql "update background_tasks set updated_at = now() - interval '181 seconds' where conversation_id = '$c2' and state = 'running'" > /dev/null
 docker compose up -d worker > /dev/null
-# A running task nobody touches for three minutes lost its worker; the worker's sweep marks it every minute.
-wait_state "$c2" interrupted 330
+wait_state "$c2" interrupted 90
 echo "long task: worker killed mid-turn, the task read interrupted after $(($(date +%s) - killed)) s" | tee -a "$summary"
 code=$(curl -s -o "$work/tasks" -w '%{http_code}' --max-time 20 -b "$jar" "$BASE/conversation/$c2/background-tasks")
 [ "$code" = 200 ] && [ "$(jq -r '.tasks | last | .state' "$work/tasks")" = interrupted ] ||
@@ -282,10 +294,12 @@ jq -e '.tasks | last | .state == "failed" and .reason == "refused" and (.dismiss
 	fail "the task the daily cap turned away is not shown failed as refused: $(jq -c '.tasks | last' "$work/tasks8")"
 ! grep -qF "The refused long task ran anyway." <<< "$(last_answer "$c7")" || fail "the refused task's turn reached the model"
 echo "long task: a task sent after the account's daily turns ran out showed failed (refused)" | tee -a "$summary"
+fi
 # Parked cards (web worker/longTask.ts): a long task whose own turn reaches a card gives up its worker slot until
 # the card is answered or its deadline passes. A second account, so its sandbox allowance is its own, sets run_code to
 # ask first; two tasks stop at their cards and park, and a third task (run_code allowed for it) runs to done on the
 # worker's two slots (WORKER_LONG_TASK_CONCURRENCY) while both cards stay open.
+if in_part cards; then
 park_started=$(date +%s)
 main_jar=$jar
 jar="$work/park.jar"
@@ -362,8 +376,10 @@ got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python
 	"deploy-smoke-$(openssl rand -hex 4)" run_command '{"command": "sleep 10; echo too-late"}' < ../sandbox/scripts/mcp_call.py) || true
 grep -qF "Stopped after 7 s" <<< "$got" || fail "a command with no timeout named was not stopped at 7 s: $(tr '\n' ' ' <<< "$got" | cut -c1-300)"
 echo "sandbox: a command with no timeout named stops at 7 s" | tee -a "$summary"
+fi
 
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
+if in_part browser; then
 # Long tasks in a browser (web/e2e/selfhost-longtask.spec.ts). The first: the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there. The second
 # parks at its own card on the worker: the reopened page shows the card and says the task waits on it, and a yes
@@ -381,4 +397,5 @@ echo "long task in a browser: finished with the tab closed and showed its answer
 	pnpm exec playwright test --config=e2e/selfhost-spine.config.ts) ||
 	fail "the spine broke: an attached CSV, its step, the long task with the tab closed, or the reopened answer's cleaned CSV and chart"
 echo "spine: an attached CSV was read in a visible step, a long task cleaned and charted it with the tab closed, and the reopened answer had the cleaned CSV as a download and the chart as a picture" | tee -a "$summary"
-echo "DEPLOY SANDBOX PASS"
+fi
+echo "DEPLOY SANDBOX PASS ($part)"
