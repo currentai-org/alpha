@@ -398,9 +398,9 @@ def _build_docker_backend():
                      tmpfs_mb=int(env.get("AGENT_SANDBOX_TMPFS_MB", "512") or 512)),
         log_event=_log_event)
     try:
-        backend.reap()
+        backend.adopt()
     except Exception as e:  # noqa: BLE001 — the proxy not up yet; the idle sweep removes what is left
-        _log_event("sandbox.reap_failed", detail=str(e)[:300])
+        _log_event("sandbox.adopt_failed", detail=str(e)[:300])
     return backend
 
 
@@ -557,6 +557,7 @@ _SANDBOX_MCP = build_sandbox_server(
     sandbox_on=_work_isolated,
     principal_for=require_user,
     log_event=_sandbox_log_event,
+    idle_secs=SESSION_IDLE_SECS,
 )
 
 
