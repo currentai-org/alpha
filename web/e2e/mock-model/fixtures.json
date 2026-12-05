@@ -189,7 +189,7 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
-				"userMessage": "LONGTASK-SLOW: run the slow build",
+				"userMessage": "LONGTASK-SLOW: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
 			},
@@ -207,7 +207,7 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
-				"userMessage": "LONGTASK-SLOW: run the slow build",
+				"userMessage": "LONGTASK-SLOW: build the shapes package",
 				"hasToolResult": true
 			},
 			"response": {
