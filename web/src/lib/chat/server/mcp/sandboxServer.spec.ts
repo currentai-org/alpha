@@ -167,6 +167,8 @@ describe("the turn kit with the sandbox", () => {
 		expect(res.mcpCall?.input).toBe("print(8)");
 		expect(res.mcpCall?.output).toContain("stdout:\n8");
 		expect(mcpToolsClause(kit!)).toContain(SANDBOX_CLAUSE);
+		// The turn runs on the sandbox row of TURN_BUDGETS, which its reasoning effort reads too.
+		expect(kit?.turnType).toBe("sandbox");
 	});
 
 	it("sandbox_stub swaps the sandbox for the in-process stand-in, only where the sandbox is offered", async () => {

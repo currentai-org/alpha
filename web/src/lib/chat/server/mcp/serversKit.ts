@@ -121,6 +121,8 @@ export function mcpServersKit(opts: {
 	 *  (loop/turnBudget.ts). */
 	maxCalls?: number;
 	maxRounds?: number;
+	/** The TURN_BUDGETS row these caps came from, which the turn's reasoning effort reads too. */
+	turnType?: import("$lib/chat/server/loop/turnBudget").TurnType;
 	/** Servers whose tools share state, so their calls run one at a time (the sandbox's workspace). */
 	sequentialServers?: readonly string[];
 	/** When the route's watchdog ends this turn (epoch ms). Each call is bounded by what is left
@@ -405,6 +407,7 @@ export function mcpServersKit(opts: {
 		beforeRun,
 		frames,
 		...(opts.maxRounds ? { maxRounds: opts.maxRounds } : {}),
+		...(opts.turnType ? { turnType: opts.turnType } : {}),
 		...(alone.length ? { sequentialTools: alone } : {}),
 		blocked: opts.tools.filter((t) => policyOf(t) === "block").map((t) => t.fnName),
 	};
@@ -423,6 +426,8 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 		run: (call) => (ownsExtra(call) ? extra.run(call) : base.run(call)),
 		...(base.firstRoundTool ? { firstRoundTool: base.firstRoundTool } : {}),
 		...(base.firstRoundCalls ? { firstRoundCalls: base.firstRoundCalls } : {}),
+		// The sandbox's turn type, whichever kit carries it.
+		...(extra.turnType || base.turnType ? { turnType: extra.turnType ?? base.turnType } : {}),
 		// The longer of the two, so the sandbox's rounds are not cut to the base kit's.
 		...(base.maxRounds || extra.maxRounds
 			? { maxRounds: Math.max(base.maxRounds ?? 0, extra.maxRounds ?? 0) }

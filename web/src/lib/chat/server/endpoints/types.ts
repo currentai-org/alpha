@@ -257,6 +257,8 @@ export interface NativeToolKit {
 	label: string;
 	/** Tool rounds this kit's answer may run. Absent: TURN_BUDGETS.ordinary.rounds (loop/turnBudget.ts). */
 	maxRounds?: number;
+	/** Which TURN_BUDGETS row this turn runs on, set by the kit that offers the sandbox. Absent: ordinary. */
+	turnType?: import("$lib/chat/server/loop/turnBudget").TurnType;
 	/** Tools whose calls run one after another, in the order the model gave them, because they share
 	 *  state (the sandbox's workspace). Every other tool's calls run at once, so a sandbox turn's web
 	 *  searches still overlap. A round holding any of these runs all its calls in order (Pi's agent loop

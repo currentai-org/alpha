@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { turnReasoningEffort } from '$lib/chat/server/loop/turnBudget';
 import { memoryForTurn, withMemory } from "../memory/forTurn";
 import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
@@ -1297,6 +1298,13 @@ export async function* textGenerationWithoutTitle(
 			// The chat prompts above already carry the language; this names it to the endpoint.
 			replyLanguage: fixedLanguage(answer),
 			modelDecoding: usesModelDecoding(ctx.harness),
+			// The turn type is known only once the kit is built: a turn that offered the sandbox runs on
+			// its row of TURN_BUDGETS, every other turn on the ordinary row.
+			reasoningEffort: turnReasoningEffort({
+				chosen: ctx.reasoningEffort,
+				defaultAllowed: ctx.reasoningDefaultAllowed,
+				turnType: (built.kind === 'tools' ? built.kit.turnType : undefined) ?? 'ordinary'
+			}),
 			...(built.kind === 'tools'
 				? { nativeTools: built.kit }
 				: mcpServersTools

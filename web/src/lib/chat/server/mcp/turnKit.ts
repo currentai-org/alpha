@@ -166,8 +166,16 @@ export async function mcpServersKitForTurn(
 			? {
 					shownServers: [sandbox.name],
 					...(ctx.locals?.backgroundTask
-						? { maxCalls: TURN_BUDGETS.longTask.calls, maxRounds: TURN_BUDGETS.longTask.rounds }
-						: { maxCalls: TURN_BUDGETS.sandbox.calls, maxRounds: TURN_BUDGETS.sandbox.rounds }),
+						? {
+								maxCalls: TURN_BUDGETS.longTask.calls,
+								maxRounds: TURN_BUDGETS.longTask.rounds,
+								turnType: "longTask" as const,
+							}
+						: {
+								maxCalls: TURN_BUDGETS.sandbox.calls,
+								maxRounds: TURN_BUDGETS.sandbox.rounds,
+								turnType: "sandbox" as const,
+							}),
 					// Only the sandbox's tools wait for each other: they share its workspace.
 					sequentialServers: [sandbox.name],
 				}
