@@ -146,7 +146,7 @@ lt_started=$(date +%s)
 # which the task's code reads whole from attachments/ in its sandbox (web mcp/sandboxAttachments.ts).
 { echo "order,amount,region"; for i in $(seq 0 5999); do echo "ord-$i,$((i * 37 % 1000)),north-east"; done; } > "$work/orders.csv"
 c1=$(long_turn LONGTASK-SMOKE "$work/orders.csv")
-wait_state "$c1" done 120
+wait_state "$c1" "done" 120
 c1_done=$(date +%s)
 grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
 	fail "the long task's turn is not the conversation's last answer: $(last_answer "$c1" | cut -c1-200)"
@@ -186,7 +186,7 @@ tid=$(jq -r '.tasks | last | .id' "$work/tasks")
 code=$(curl -s -o "$work/resume" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 	-d "{\"taskId\":\"$tid\",\"action\":\"resume\"}" "$BASE/conversation/$c2/background-tasks")
 [ "$code" = 200 ] || fail "Resume answered $code: $(head -c 300 "$work/resume")"
-wait_state "$c2" done 240
+wait_state "$c2" "done" 240
 grep -qF "The resumed long task finished on the worker." <<< "$(last_answer "$c2")" ||
 	fail "the resumed task's turn is not the conversation's last answer: $(last_answer "$c2" | cut -c1-200)"
 echo "long task: resumed after the interruption and ran to the end" | tee -a "$summary"
@@ -200,7 +200,7 @@ for n in 1 2 3; do
 	restarted=$(date +%s)
 	docker compose restart worker > /dev/null
 	echo "long task restart $n/3: worker restarted in $(($(date +%s) - restarted)) s" | tee -a "$summary"
-	wait_state "$c3" done 180
+	wait_state "$c3" "done" 180
 	grep -qF "The long task finished on the worker that took over." <<< "$(last_answer "$c3")" ||
 		fail "after restart $n, the task's turn is not the conversation's last answer: $(last_answer "$c3" | cut -c1-200)"
 	[ "$(sql "select count(*) from background_tasks where conversation_id = '$c3'")" = 1 ] ||
@@ -232,7 +232,7 @@ idle_left=$((c1_done + 125 - $(date +%s)))
 [ "$idle_left" -le 0 ] || sleep "$idle_left"
 slow_started=$(date +%s)
 c5=$(long_turn LONGTASK-SLOW)
-wait_state "$c5" done 240
+wait_state "$c5" "done" 240
 curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$c5" > "$work/c5.json" || fail "could not read the slow task's conversation"
 grep -qF "build-finished-after-60s" "$work/c5.json" ||
 	fail "the long task's 60 s command did not finish: its output is not in the conversation, whose last answer is: $(last_answer "$c5" | cut -c1-300)"
@@ -248,7 +248,7 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | s
 # stops at its own card on the worker: the reopened page shows the card and its running step, and a yes given
 # after 90 s still finishes the task. The third: a file the model writes in the Docker sandbox in an ordinary
 # chat turn shows on the answer and downloads with the bytes it wrote.
-(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE= SELFHOST_BASE_URL="$BASE" \
+(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
 	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
 	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its card and step, or a file the model wrote did not download"
 echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task at its own card showed the card and its running step on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
