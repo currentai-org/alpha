@@ -23,7 +23,7 @@ case " $* " in
 *" get-command-invocation "*"StandardErrorContent"*) echo ;;
 *" get-command-invocation "*"ResponseCode"*) echo 0 ;;
 *" ssm get-parameter "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254 ;;
-*" ssm put-parameter "*) a="$*"; f=${a##*file://}; python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["Name"])' "${f%% *}" >> "$WORK/put" ;;
+*" ssm put-parameter "*) a="$*"; f=${a##*file://}; python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["Name"]); d["Name"].endswith("/config") and open(sys.argv[2], "w").write(d["Value"])' "${f%% *}" "$WORK/config" >> "$WORK/put" ;;
 *) echo "stub aws: unexpected $*" >&2; exit 99 ;;
 esac
 S
@@ -84,6 +84,9 @@ out=$(env PATH="$work/bin:$PATH" WORK="$work" PLACEHOLDER=1 bash ./release.sh --
 check "secrets with PLACEHOLDER=1 succeeds" "$rc" 0
 check "it writes every secret that is not optional, and config" "$(sort "$work/put" | tr '\n' ' ')" \
 	"$( { grep -vxF -f modules/bot/optional-secrets.txt modules/bot/secrets.txt | grep . | sed 's#^#/currentbot-dev/#'; echo /currentbot-dev/config; } | sort | tr '\n' ' ')"
+# The bot's guard refuses to start without these, so the placeholder config carries placeholder ones.
+check "its config holds what the bot needs to start" \
+	"$(grep -cxE 'SLACK_WORKSPACE_URL=https://example\.slack\.com|CURRENTBOT_GUARD_TEAMS=TEST|CURRENTBOT_GUARD_ORG=example' "$work/config")" 3
 check "it leaves each optional one unset, and says so" \
 	"$(grep -c '^skip: /currentbot-dev/LINEAR_CLIENT_[A-Z]* is optional; PLACEHOLDER=1 leaves it unset$' <<<"$out")" 2
 exit $fail
