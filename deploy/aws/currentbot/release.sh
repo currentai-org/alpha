@@ -12,7 +12,7 @@
 #   secrets   the secrets in modules/bot/secrets.txt and the config parameter, created or overwritten. From DOPPLER_PROJECT
 #             and DOPPLER_CONFIG (several, comma-separated: the first holding a key wins), one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
 #             "placeholder" for every secret but the optional ones (modules/bot/optional-secrets.txt), which it
-#             leaves unset, and an empty config. An optional one the store lacks is skipped. Prints names only. Needs ssm:PutParameter on the
+#             leaves unset, and a config of placeholders the bot needs to start. An optional one the store lacks is skipped. Prints names only. Needs ssm:PutParameter on the
 #             secrets and config and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
 #   release   IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest>, once cosign verifies the bot's CI signed it on main, is
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
@@ -80,8 +80,10 @@ get() {
 new_config() {
 	local cfg k v
 	cfg="# written by release.sh"
-	# The bot refuses to start without a workspace URL; a placeholder one lets it start and fail Slack's auth.
-	[ "${PLACEHOLDER:-}" != 1 ] || cfg=$(printf '%s\nSLACK_WORKSPACE_URL=https://example.slack.com' "$cfg")
+	# The bot refuses to start without a workspace URL, or without its guard's Linear team keys and workspace;
+	# placeholder ones let it start and fail Slack's auth ("Slack is not connected").
+	[ "${PLACEHOLDER:-}" != 1 ] ||
+		cfg=$(printf '%s\nSLACK_WORKSPACE_URL=https://example.slack.com\nCURRENTBOT_GUARD_TEAMS=TEST\nCURRENTBOT_GUARD_ORG=example' "$cfg")
 	if [ "${PLACEHOLDER:-}" != 1 ]; then
 		for k in $CONFIG; do
 			if v=$(get "$k") && [ -n "$v" ]; then cfg=$(printf '%s\n%s=%s' "$cfg" "$k" "$v"); echo "config $k" >&2; fi
