@@ -42,3 +42,21 @@ variable "iam_path" {
   type        = string
   default     = "/"
 }
+
+variable "alert_email" {
+  description = "An address subscribed to the alerts topic, or null. Email asks the address to confirm before it delivers."
+  type        = string
+  default     = null
+}
+
+variable "slack_team_id" {
+  description = "The Slack workspace (T…) authorized for Amazon Q Developer in chat applications in this account, or null for no Slack delivery (README, Alerts)."
+  type        = string
+  default     = null
+}
+
+variable "slack_channel_id" {
+  description = "The channel (C…) the alerts go to; the workspace's @aws app must be a member of it."
+  type        = string
+  default     = null
+}

@@ -55,3 +55,8 @@ variable "permissions_boundary_arn" {
 variable "iam_path" {
   type = string
 }
+
+variable "alarm_topic_arn" {
+  description = "The SNS topic every alarm of this bot notifies (the root's alerting.tf)."
+  type        = string
+}

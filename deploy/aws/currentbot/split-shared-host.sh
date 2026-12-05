@@ -225,7 +225,8 @@ prd)
 	bucket=$(tofu output -json images_bucket | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
 	setup=$(python3 "$HERE/modules/bot/render.py" "$HERE/modules/bot/host-setup.sh.tftpl" region="$REGION" bucket="$bucket" \
-		prefix=/currentbot-prd bot=currentbot-prd data_vol="$vol" secrets="$(echo $SECRETS)")
+		prefix=/currentbot-prd bot=currentbot-prd data_vol="$vol" log_group=/currentbot/prd heartbeat_ns=Currentbot \
+		secrets="$(echo $SECRETS)")
 	on "$old" "set -e
 if mountpoint -q /var/lib/currentbot-prd/data; then echo 'skip: the prd files are on the volume already'; exit 0; fi
 $(save_script currentbot-prd)

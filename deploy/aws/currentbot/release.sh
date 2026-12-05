@@ -257,7 +257,7 @@ run-script)
 	# The run script's section of the first-boot template, rendered with this environment's values (render.py).
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
 	script=$(python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --run region="$REGION" prefix="$P" bot="$BOT" \
-		secrets="$(echo $SECRETS)")
+		log_group="/currentbot/$ENV" secrets="$(echo $SECRETS)")
 	b64=$(printf '%s\n' "$script" | base64 | tr -d '\n')
 	# Written beside the host's own, syntax-checked and compared with it. Only with INSTALL=1 is it moved over it and
 	# the unit restarted, on the image the host already has.

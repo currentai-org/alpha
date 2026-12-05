@@ -156,6 +156,64 @@ tags; DLM's `SnapshotsCreateFailed` metric (`AWS/EBS`, by `DLMPolicyId`) counts 
 In the rehearsal account, try adding `aws:SourceAccount` to the DLM trust (`modules/bot/snapshots.tf`); keep it if snapshots still
 run.
 
+## Alerts
+
+Every alarm goes to one SNS topic per account, `currentbot-alerts` (`alerting.tf`):
+
+| Alarm | Fires when | What AWS does |
+| --- | --- | --- |
+| `<name>-system-check` | the host's hardware fails its system status check for 2 minutes | recovers the instance onto new hardware |
+| `<name>-instance-check` | the instance fails its own status check for 3 minutes | reboots it |
+| `<name>-attached-ebs-check` | the host cannot reach a volume for 3 minutes | nothing: only a person can fix a volume |
+| `<name>-snapshot-failed` | the daily DLM snapshot of the data volume fails | nothing |
+| `<name>-heartbeat` | no healthy report from the bot for 5 minutes, including no report at all | nothing: the heal timer already restarts an unhealthy container |
+| GuardDuty rule | a finding of severity 4 or more in the account | nothing |
+
+The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it sends `Currentbot/Healthy` (1 only for a
+healthy container) to CloudWatch. A bot that was never released reads as down, so a new stack's heartbeat alarm stays
+in ALARM until its first release. The container's output goes to the log group `/currentbot/<env>` (30 days) through
+Docker's `awslogs` driver, non-blocking, so a CloudWatch outage never stalls the bot; `docker logs` on the host still
+works.
+
+A host made before these alarms carries neither the heartbeat timer nor the log driver, because its first-boot script
+is never rerun. After the apply, `release.sh --env <env> run-script` and then `INSTALL=1` gives it the log driver; the
+heartbeat comes with a host replacement (Replacing the host). Until then its heartbeat alarm reads down.
+
+The recover and reboot actions use CloudWatch's service-linked role `AWSServiceRoleForCloudWatchEvents`, which AWS
+creates at the first apply that needs it (the applying role needs `iam:CreateServiceLinkedRole`). A destroy leaves
+that role in the account, as AWS does for every service-linked role.
+
+### Slack
+
+The topic reaches Slack through Amazon Q Developer in chat applications. Authorizing a Slack workspace for an AWS
+account is a click only a Slack admin can make, once per account:
+
+1. In the account, open the console for Amazon Q Developer in chat applications (it runs in US East (Ohio)), choose
+   Slack and **Configure client**, and approve the AWS app for the workspace in Slack.
+2. Copy the workspace id (`T…`) the console shows, and the channel id (`C…`) from the channel's details in Slack.
+3. In Slack, add the `@aws` app to that channel.
+4. Apply with `-var slack_team_id=T… -var slack_channel_id=C…`.
+
+The channel configuration has no permissions of its own and a read-only guardrail, so the channel only receives
+notices. `alert_email` adds an email subscriber instead or as well; the address must confirm before mail arrives.
+
+### Checking the alerts
+
+After the apply, in the account (prd shown):
+
+```sh
+# Each alarm reaches the channel: force one into ALARM; it returns to its real state at the next evaluation.
+aws --region "$REGION" cloudwatch set-alarm-state --alarm-name currentbot-prd-instance-check \
+  --state-value ALARM --state-reason "alert path check"
+# The GuardDuty rule fires in this account: sample findings arrive as events within a few minutes.
+det=$(aws --region "$REGION" guardduty list-detectors --query 'DetectorIds[0]' --output text)
+aws --region "$REGION" guardduty create-sample-findings --detector-id "$det" --finding-types 'Backdoor:EC2/C&CActivity.B'
+# The heartbeat is arriving.
+aws --region "$REGION" cloudwatch get-metric-statistics --namespace Currentbot --metric-name Healthy \
+  --dimensions Name=Bot,Value=currentbot-prd --start-time "$(date -u -d '-10 min' +%FT%TZ)" \
+  --end-time "$(date -u +%FT%TZ)" --period 60 --statistics Maximum --query 'Datapoints[].Maximum'
+```
+
 ## Restoring the data volume
 
 A snapshot becomes a new volume that the environment adopts in place of the current one, which stays in the account

@@ -7,23 +7,25 @@ PWD_SRC=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/tf"
-(cd "$work/tf" && echo 'templatefile("'"$PWD_SRC"'/modules/bot/host-setup.sh.tftpl", { data_vol = "vol0", region = "r", prefix = "/p", secrets = "A B", bucket = "b", bot = "currentbot-dev" })' |
+(cd "$work/tf" && echo 'templatefile("'"$PWD_SRC"'/modules/bot/host-setup.sh.tftpl", { data_vol = "vol0", region = "r", prefix = "/p", secrets = "A B", bucket = "b", bot = "currentbot-dev", log_group = "/currentbot/dev", heartbeat_ns = "Currentbot" })' |
   tofu console -no-color) | sed -e '1{/^<<EOT$/d}' -e '/^EOT$/d' > "$work/rendered.sh"
 python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl data_vol=vol0 region=r prefix=/p secrets="A B" bucket=b \
-  bot=currentbot-dev > "$work/render-py.sh"
+  bot=currentbot-dev log_group=/currentbot/dev heartbeat_ns=Currentbot > "$work/render-py.sh"
 # Pull a heredoc body out by its terminator word.
 extract() { awk -v t="$1" '$0 ~ "<<.'"'"'?" t "'"'"'?$" {on=1; next} $0 == t {on=0} on' "$work/rendered.sh"; }
-extract RUN > "$work/run.sh"; extract RBT > "$work/reboot.sh"
+extract RUN > "$work/run.sh"; extract RBT > "$work/reboot.sh"; extract BEAT > "$work/beat.sh"
 mkdir "$work/bin"
 sed -i "s#/var/lib/currentbot-dev/current#$work/current#; s#/run/currentbot-dev#$work/run#g" "$work/run.sh"
 echo tag123 > "$work/current"
 cat > "$work/bin/docker" <<'S'
 #!/bin/bash
 echo "docker $*" >> "$STUBLOG"
+[ "$1" != inspect ] || { [ -n "${HEALTH:-}" ] && echo "$HEALTH" || exit 1; }
 S
 # get-parameter: a JSON string with --output json (how currentbot-run reads a secret), plain text otherwise.
 cat > "$work/bin/aws" <<'S'
 #!/bin/bash
+echo "aws $*" >> "$STUBLOG"
 case " $* " in *" --output json "*) echo '"v"' ;; *) echo v ;; esac
 S
 cat > "$work/bin/mountpoint" <<'S'
@@ -51,6 +53,16 @@ check "run: mount missing -> message" "$(grep -c 'not a mounted volume' "$work/e
 check "run: mount missing -> docker untouched" "$(wc -c < "$STUBLOG")" 0
 : > "$STUBLOG"; rc=0; MP_RC=0 bash "$work/run.sh" || rc=$?
 check "run: mounted -> proceeds to docker create and start" "$(grep -c -E '^docker (create|start)' "$STUBLOG")" 2
+# Logs leave the host: the container writes to its CloudWatch log group, never blocking on it.
+check "logs: the container uses the awslogs driver and its group" \
+  "$(grep -c -E '^docker create .*--log-driver awslogs .*awslogs-group=/currentbot/dev .*mode=non-blocking' "$STUBLOG")" 1
+# The heartbeat: 1 only for a healthy container; 0 for unhealthy, starting or none at all.
+for h in healthy:1 unhealthy:0 starting:0 :0; do
+  : > "$STUBLOG"; HEALTH=${h%%:*} bash "$work/beat.sh"
+  check "beat: health '${h%%:*}' -> Healthy ${h##*:}" \
+    "$(grep -c -E "^aws cloudwatch put-metric-data .*--namespace Currentbot --metric-name Healthy --dimensions Bot=currentbot-dev .*--value ${h##*:}$" "$STUBLOG")" 1
+done
+check "beat: its timer is enabled" "$(grep -cx 'systemctl enable --now currentbot-dev-beat.timer' "$work/rendered.sh")" 1
 : > "$STUBLOG"; NR_RC=1 bash "$work/reboot.sh" >/dev/null
 check "reboot: needs-restarting 1 -> reboots" "$(grep -c 'systemctl reboot' "$STUBLOG")" 1
 : > "$STUBLOG"; NR_RC=0 bash "$work/reboot.sh" >/dev/null
