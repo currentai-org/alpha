@@ -1,14 +1,52 @@
 # Grype's ignore list for the image scan (the public repository's .github/workflows/image.yml, and
 # .github/workflows/web-image.yml here). Grype reads this file from the working directory.
 #
-# Empty on purpose: a high or critical finding with a fix available fails the image build, and the fix
+# A high or critical finding with a fix available fails the image build, and the fix
 # is to take the fixed version. An entry belongs here only for a finding that does not apply to this
 # image (the vulnerable code is never loaded, or the CVE is disputed upstream), and each one carries a
 # comment saying which, with a link and the date it was added, so it can be re-checked and removed.
 #
-# ignore:
-#   - vulnerability: CVE-0000-00000
-#     package:
-#       name: example
-#     # Why it does not apply, with a link. Added YYYY-MM-DD.
-ignore: []
+# The libssl3t64 entries below: the distroless runtime base ships Debian's libssl3t64 3.5.9, whose fix
+# (3.5.10) no distroless digest carries yet. node links no system libssl: readelf on /nodejs/bin/node lists
+# no libssl or libcrypto among its NEEDED libraries, so this package is never loaded. node bundles its own
+# OpenSSL, which is 3.5.9 in every Node 24 release through v24.23.0 and carries these same CVEs; Grype does
+# not see a bundled copy, so this gate never reported that exposure, before these entries or after them.
+# deploy/check-openssl-ignores.sh fails the image build once the image's node reports OpenSSL at or above
+# the `node-openssl-below` version, so the entries cannot outlive the reason for them.
+ignore:
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-84786
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-88823
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-95691
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-95692
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-107493
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-107494
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-107496
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-121482
+    package:
+      name: libssl3t64
+  # node-openssl-below: 3.5.10 · node links no system libssl: readelf NEEDED on /nodejs/bin/node · added 2026-12-05 · remove when Node 24 ships OpenSSL >=3.5.10
+  - vulnerability: CVE-2026-124709
+    package:
+      name: libssl3t64
