@@ -17,7 +17,9 @@ import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
 
-// 6,000 rows of about 27 characters: past the 100,000 characters of attached text the prompt carries.
+// 6,000 rows of about 27 characters: past the 100,000 characters of attached text the prompt carries
+// (GUARD_CORPUS_CAP in src/lib/chat/server/guardScreenTypes.ts, spent on attachments after typed text in
+// prepareTurnMedia.ts).
 const ROWS = 6000;
 const amounts = Array.from({ length: ROWS }, (_, i) => (i * 37) % 1000);
 const CSV =
