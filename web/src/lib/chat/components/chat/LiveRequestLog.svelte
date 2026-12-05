@@ -22,6 +22,7 @@
 	import { MessageUpdateType } from "$lib/chat/types/MessageUpdate";
 	import { SvelteMap } from "svelte/reactivity";
 	import { provenanceFacts } from "$lib/chat/utils/trace/provenanceFacts";
+	import { hasAnswerToContinue } from "$lib/chat/utils/continueAnswer";
 	import { backendComputeNode, computePulseNodes, modelNodeFor } from "../stack/reveal";
 	import { servedModelId } from "$lib/chat/identity";
 	import {
@@ -58,6 +59,10 @@
 	// The log's lines follow the language the visitor's browser asks for (chromeCopy.ts).
 	const t = $derived(chromeCopy(page.data.uiLang));
 	let facts = $derived(provenanceFacts(message));
+	// Whether the answer itself has started. `facts.answered` is true as soon as the message has any text,
+	// and the text a model writes before a tool call goes into the reasoning panel; the search and tool
+	// rows stay through that and go once the answer's first visible word arrives.
+	const answering = $derived(hasAnswerToContinue(message.content ?? ""));
 
 	// Resolved per turn, most-measured source first — see liveRequestLabels.
 	// A failover names the backup first. The failover update and the backup's routerMetadata
@@ -112,12 +117,12 @@
 			});
 		}
 		if (facts.vault) out.push({ key: "vault", text: "Federated synthesis", done: true });
-		for (const row of searchRows({ updates: message.updates, answered: facts.answered, declined: facts.declined, copy: t })) {
+		for (const row of searchRows({ updates: message.updates, answered: answering, declined: facts.declined, copy: t })) {
 			out.push({ key: row.key, text: row.text, done: true, mark: row.mark });
 		}
 		// Each tool call by name, running and then how long it took. A running call counts its own
 		// seconds from when its row appeared, past the same few seconds as the active line.
-		for (const row of toolRows({ updates: message.updates, answered: facts.answered, declined: facts.declined, copy: t })) {
+		for (const row of toolRows({ updates: message.updates, answered: answering, declined: facts.declined, copy: t })) {
 			const held = row.running ? elapsedLabel(now - (toolSeen.get(row.key) ?? now)) : "";
 			out.push({ key: row.key, text: held ? `${row.text} ${held}` : row.text, done: true, mark: row.mark });
 		}
