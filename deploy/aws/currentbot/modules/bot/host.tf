@@ -197,6 +197,7 @@ resource "aws_instance" "host" {
     prefix       = local.prefix
     bot          = local.bot
     secrets      = join(" ", local.secrets)
+    optional     = join(" ", local.optional)
     data_vol     = replace(aws_ebs_volume.data.id, "-", "")
     log_group    = aws_cloudwatch_log_group.bot.name
     heartbeat_ns = local.heartbeat_ns

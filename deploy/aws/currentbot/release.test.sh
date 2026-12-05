@@ -2,6 +2,7 @@
 # Offline test of release.sh release against stub aws, cosign and docker: that only an image cosign verifies as
 # signed by the bot's CI on main is released, and whether a host already on the tag, healthy, is released again. The stub's get-command-invocation prints a command's output as the AWS CLI does with --output text: the
 # output, then a newline of its own (measured: "f690c2a989a1\nhealthy\n\n").
+# Also secrets with PLACEHOLDER=1: the word for every secret but the optional ones, which it leaves unset.
 # Run: ./release.test.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -21,6 +22,8 @@ case " $* " in
 *" get-command-invocation "*"StandardOutputContent"*) printf '%s\n' "$HOST_OUT" ;;
 *" get-command-invocation "*"StandardErrorContent"*) echo ;;
 *" get-command-invocation "*"ResponseCode"*) echo 0 ;;
+*" ssm get-parameter "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254 ;;
+*" ssm put-parameter "*) a="$*"; f=${a##*file://}; python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["Name"])' "${f%% *}" >> "$WORK/put" ;;
 *) echo "stub aws: unexpected $*" >&2; exit 99 ;;
 esac
 S
@@ -75,4 +78,12 @@ check "before cosign is asked" "$(if [ -f "$work/cosign" ]; then wc -l < "$work/
 run "0123456789ab${nl}healthy${nl}" "" ARCHIVE=s3://the-bucket/images/f690c2a989a1.tar.gz
 check "an archive already in the bucket is refused" "$rc" 2
 check "it reaches no host" "$sent" 0
+
+rm -f "$work/put"; rc=0
+out=$(env PATH="$work/bin:$PATH" WORK="$work" PLACEHOLDER=1 bash ./release.sh --env dev secrets 2>&1) || rc=$?
+check "secrets with PLACEHOLDER=1 succeeds" "$rc" 0
+check "it writes every secret that is not optional, and config" "$(sort "$work/put" | tr '\n' ' ')" \
+	"$( { grep -vxF -f modules/bot/optional-secrets.txt modules/bot/secrets.txt | grep . | sed 's#^#/currentbot-dev/#'; echo /currentbot-dev/config; } | sort | tr '\n' ' ')"
+check "it leaves each optional one unset, and says so" \
+	"$(grep -c '^skip: /currentbot-dev/LINEAR_CLIENT_[A-Z]* is optional; PLACEHOLDER=1 leaves it unset$' <<<"$out")" 2
 exit $fail

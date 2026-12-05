@@ -11,7 +11,8 @@
 #
 #   secrets   the secrets in modules/bot/secrets.txt and the config parameter, created or overwritten. From DOPPLER_PROJECT
 #             and DOPPLER_CONFIG (several, comma-separated: the first holding a key wins), one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
-#             "placeholder" for every secret and an empty config. Prints names only. Needs ssm:PutParameter on the
+#             "placeholder" for every secret but the optional ones (modules/bot/optional-secrets.txt), which it
+#             leaves unset, and an empty config. An optional one the store lacks is skipped. Prints names only. Needs ssm:PutParameter on the
 #             secrets and config and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
 #   release   IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest>, once cosign verifies the bot's CI signed it on main, is
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
@@ -42,6 +43,9 @@ BOT=currentbot-$ENV
 SIGNER=https://github.com/currentai-org/currentbot/.github/workflows/ci.yml@refs/heads/main
 SIGNER_ISSUER=https://token.actions.githubusercontent.com
 SECRETS=$(grep -v '^$' modules/bot/secrets.txt)
+# The ones the bot can start without (modules/bot/main.tf says why): secrets leaves out one the store lacks, and with
+# PLACEHOLDER=1 writes none of them, since a placeholder Linear client pair makes the bot refuse to start.
+OPTIONAL=$(grep -v '^$' modules/bot/optional-secrets.txt)
 # The bot's settings that are not secret (its repository's compose.yaml lists them), one per line. Each is optional.
 CONFIG=$(grep -v '^$' modules/bot/config.txt)
 P=/$BOT
@@ -138,8 +142,13 @@ secrets)
 	# without the store's trailing newline.
 	key=$(host_tag currentbot:secrets-key)
 	for k in $SECRETS; do
-		if [ "${PLACEHOLDER:-}" = 1 ]; then v=placeholder
-		else v=$(get "$k") && [ -n "$v" ] || { echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1; }
+		opt=""; case " ${OPTIONAL//$'\n'/ } " in *" $k "*) opt=1 ;; esac
+		if [ "${PLACEHOLDER:-}" = 1 ]; then
+			[ -z "$opt" ] || { echo "skip: $P/$k is optional; PLACEHOLDER=1 leaves it unset"; continue; }
+			v=placeholder
+		elif ! v=$(get "$k") || [ -z "$v" ]; then
+			[ -z "$opt" ] || { echo "skip: $P/$k is optional and not in $DOPPLER_PROJECT/$DOPPLER_CONFIG; an existing parameter is left as it is"; continue; }
+			echo "$k is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG" >&2; exit 1
 		fi
 		# Run again after a failure, it rewrites only what differs: a parameter that already holds this value, read here
 		# and compared by sha256, is skipped. One this identity cannot decrypt (the host-only key) is rewritten.
@@ -258,7 +267,7 @@ run-script)
 	# The run script's section of the first-boot template, rendered with this environment's values (render.py).
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
 	script=$(python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --run region="$REGION" prefix="$P" bot="$BOT" \
-		log_group="/currentbot/$ENV" secrets="$(echo $SECRETS)")
+		log_group="/currentbot/$ENV" secrets="$(echo $SECRETS)" optional="$(echo $OPTIONAL)")
 	b64=$(printf '%s\n' "$script" | base64 | tr -d '\n')
 	# Written beside the host's own, syntax-checked and compared with it. Only with INSTALL=1 is it moved over it and
 	# the unit restarted, on the image the host already has.

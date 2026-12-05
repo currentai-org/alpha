@@ -40,6 +40,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 STEP8=$HERE/../standup/step8-currentbot.sh
 export DOPPLER_PROJECT=${DOPPLER_PROJECT:-currentbot} DOPPLER_CONFIG=${DOPPLER_CONFIG:-dev}
 SECRETS=$(grep -v '^$' "$HERE/modules/bot/secrets.txt")
+OPTIONAL=$(grep -v '^$' "$HERE/modules/bot/optional-secrets.txt")
 # The only parameters this move may write that the bot does not have today: dev's Notion, Linear app and OSO keys
 # (shared with prd, or the workspace's Linear app), and prd's GitHub App keys. Any other missing one stops check.
 DEV_NEW="NOTION_API_TOKEN LINEAR_CLIENT_ID LINEAR_CLIENT_SECRET OSO_API_KEY"
@@ -226,7 +227,7 @@ prd)
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
 	setup=$(python3 "$HERE/modules/bot/render.py" "$HERE/modules/bot/host-setup.sh.tftpl" region="$REGION" bucket="$bucket" \
 		prefix=/currentbot-prd bot=currentbot-prd data_vol="$vol" log_group=/currentbot/prd heartbeat_ns=Currentbot \
-		secrets="$(echo $SECRETS)")
+		secrets="$(echo $SECRETS)" optional="$(echo $OPTIONAL)")
 	on "$old" "set -e
 if mountpoint -q /var/lib/currentbot-prd/data; then echo 'skip: the prd files are on the volume already'; exit 0; fi
 $(save_script currentbot-prd)

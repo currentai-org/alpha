@@ -7,9 +7,9 @@ PWD_SRC=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/tf"
-(cd "$work/tf" && echo 'templatefile("'"$PWD_SRC"'/modules/bot/host-setup.sh.tftpl", { data_vol = "vol0", region = "r", prefix = "/p", secrets = "A B", bucket = "b", bot = "currentbot-dev", log_group = "/currentbot/dev", heartbeat_ns = "Currentbot" })' |
+(cd "$work/tf" && echo 'templatefile("'"$PWD_SRC"'/modules/bot/host-setup.sh.tftpl", { data_vol = "vol0", region = "r", prefix = "/p", secrets = "A B", optional = "B", bucket = "b", bot = "currentbot-dev", log_group = "/currentbot/dev", heartbeat_ns = "Currentbot" })' |
   tofu console -no-color) | sed -e '1{/^<<EOT$/d}' -e '/^EOT$/d' > "$work/rendered.sh"
-python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl data_vol=vol0 region=r prefix=/p secrets="A B" bucket=b \
+python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl data_vol=vol0 region=r prefix=/p secrets="A B" optional="B" bucket=b \
   bot=currentbot-dev log_group=/currentbot/dev heartbeat_ns=Currentbot > "$work/render-py.sh"
 # Pull a heredoc body out by its terminator word.
 extract() { awk -v t="$1" '$0 ~ "<<.'"'"'?" t "'"'"'?$" {on=1; next} $0 == t {on=0} on' "$work/rendered.sh"; }
@@ -22,10 +22,13 @@ cat > "$work/bin/docker" <<'S'
 echo "docker $*" >> "$STUBLOG"
 [ "$1" != inspect ] || { [ -n "${HEALTH:-}" ] && echo "$HEALTH" || exit 1; }
 S
-# get-parameter: a JSON string with --output json (how currentbot-run reads a secret), plain text otherwise.
+# get-parameter: a JSON string with --output json (how currentbot-run reads a secret), plain text otherwise. A name in
+# NOTFOUND fails as a parameter that does not exist; one in DENIED, as a read this host may not make.
 cat > "$work/bin/aws" <<'S'
 #!/bin/bash
 echo "aws $*" >> "$STUBLOG"
+for n in ${NOTFOUND:-}; do case " $* " in *" /p/$n "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation: Parameter /p/$n not found." >&2; exit 254 ;; esac; done
+for n in ${DENIED:-}; do case " $* " in *" /p/$n "*) echo "An error occurred (AccessDeniedException) when calling the GetParameter operation" >&2; exit 254 ;; esac; done
 case " $* " in *" --output json "*) echo '"v"' ;; *) echo v ;; esac
 S
 cat > "$work/bin/mountpoint" <<'S'
@@ -56,6 +59,16 @@ check "run: mounted -> proceeds to docker create and start" "$(grep -c -E '^dock
 # Logs leave the host: the container writes to its CloudWatch log group, never blocking on it.
 check "logs: the container uses the awslogs driver and its group" \
   "$(grep -c -E '^docker create .*--log-driver awslogs .*awslogs-group=/currentbot/dev .*mode=non-blocking' "$STUBLOG")" 1
+# An optional secret (B) that does not exist is left out; a required one (A), or an optional one the host may not read,
+# stops the start by name.
+: > "$STUBLOG"; rc=0; NOTFOUND=B bash "$work/run.sh" 2>"$work/err" || rc=$?
+check "run: optional secret not set -> still starts" "$rc $(grep -c -E '^docker (create|start)' "$STUBLOG")" "0 2"
+check "run: optional secret not set -> says so" "$(grep -c '/p/B is not set; it is optional' "$work/err")" 1
+: > "$STUBLOG"; rc=0; NOTFOUND=A bash "$work/run.sh" 2>"$work/err" || rc=$?
+check "run: required secret not set -> exit 1, named, docker untouched" \
+  "$rc $(grep -c 'cannot read /p/A' "$work/err") $(grep -c '^docker' "$STUBLOG")" "1 1 0"
+: > "$STUBLOG"; rc=0; DENIED=B bash "$work/run.sh" 2>"$work/err" || rc=$?
+check "run: optional secret unreadable -> exit 1, named" "$rc $(grep -c 'cannot read /p/B' "$work/err")" "1 1"
 # The heartbeat: 1 only for a healthy container; 0 for unhealthy, starting or none at all.
 for h in healthy:1 unhealthy:0 starting:0 :0; do
   : > "$STUBLOG"; HEALTH=${h%%:*} bash "$work/beat.sh"

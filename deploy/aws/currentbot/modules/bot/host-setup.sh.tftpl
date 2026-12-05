@@ -75,9 +75,20 @@ printf '%s\n' "$cfg" | grep -E '^[A-Z_][A-Z0-9_]*=' >> "$env.tmp" || true
 # env file holds one line per variable: it goes into this script's own environment, which only root can read, and
 # reaches docker create by name alone (-e NAME), so it is never on a command line, in ps, or in a file.
 multi=()
+# An optional secret (optional-secrets.txt) whose parameter does not exist is left out, and the bot starts without it.
+# Any other failure to read it, such as a denied read, still stops the start.
+optional=" ${optional} "
 for k in ${secrets}; do
-  v=$(aws ssm get-parameter --region ${region} --with-decryption --name "${prefix}/$k" --query Parameter.Value --output json |
-    python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))') || missing "$k"
+  if ! j=$(aws ssm get-parameter --region ${region} --with-decryption --name "${prefix}/$k" --query Parameter.Value --output json 2>/run/${bot}/err); then
+    if [[ "$optional" == *" $k "* ]] && grep -q ParameterNotFound /run/${bot}/err; then
+      echo "${bot}-run: ${prefix}/$k is not set; it is optional, so the bot starts without it" >&2
+      continue
+    fi
+    cat /run/${bot}/err >&2
+    missing "$k"
+  fi
+  v=$(printf '%s' "$j" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin))') || missing "$k"
+  j=""
   if [[ "$v" == *$'\n'* ]]; then
     export "$k=$v"
     multi+=(-e "$k")
@@ -85,7 +96,8 @@ for k in ${secrets}; do
     printf '%s=%s\n' "$k" "$v" >> "$env.tmp"
   fi
 done
-unset v
+unset v j
+rm -f /run/${bot}/err
 mv "$env.tmp" "$env"
 docker rm -f ${bot} >/dev/null 2>&1 || true
 docker create --name ${bot} --env-file "$env" "$${multi[@]}" \
