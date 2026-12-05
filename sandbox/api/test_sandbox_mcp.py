@@ -147,6 +147,20 @@ def test_two_conversations_do_not_share_a_workspace(client):
     assert is_error and "not a file" in text
 
 
+def test_write_file_refuses_an_office_or_pdf_name_and_points_at_run_code(client):
+    for path, library in [("expenses.xlsx", "openpyxl"), ("letter.DOCX", "python-docx"), ("note.pdf", "reportlab"),
+                          ("deck.pptx", "python-pptx")]:
+        is_error, text = call(client, "write_file", {"path": path, "content": "Category,Amount\nRent,1299.53\n"})
+        assert is_error, f"{path} was written as text"
+        assert "run_code" in text and library in text, text
+
+
+@needs_bwrap
+def test_write_file_still_writes_a_csv(client):
+    is_error, text = call(client, "write_file", {"path": "expenses.csv", "content": "Category,Amount\nRent,1299.53\n"})
+    assert not is_error, text
+
+
 def test_paths_outside_the_workspace_are_refused(client):
     for path in ("../../etc/passwd", "/etc/passwd"):
         is_error, text = call(client, "read_file", {"path": path})

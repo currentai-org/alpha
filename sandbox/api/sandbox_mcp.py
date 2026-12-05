@@ -51,6 +51,14 @@ RUN_TIMEOUT_MAX_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS"
 OUTPUT_MAX_CHARS = 6000
 READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
+# Formats that are not text, so a write_file call naming one stores text no spreadsheet, word processor or PDF
+# reader opens. Each maps to the guest library that makes it (sandbox/deploy/e2b-template/guest-libraries.txt).
+BINARY_DOCUMENTS = {
+    ".xlsx": "openpyxl", ".xlsm": "openpyxl", ".xls": "openpyxl (as .xlsx)",
+    ".docx": "python-docx", ".doc": "python-docx (as .docx)",
+    ".pptx": "python-pptx", ".ppt": "python-pptx (as .pptx)",
+    ".pdf": "reportlab",
+}
 # One file chat places for the code: a person's attachment, at most the size chat seeds (web sandboxAttachments.ts).
 PUT_MAX_BYTES = int(os.environ.get("AGENT_ATTACHMENT_MAX_BYTES", str(10 * 1000 * 1000)))
 # One call's request body: a put's base64 (4/3 of its bytes) and the JSON-RPC around it. The SDK's own default, 4 MiB,
@@ -223,12 +231,20 @@ def build_sandbox_server(
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(
-        description="Write a text file into this conversation's workspace, replacing it if it exists.",
+        description="Write a text file into this conversation's workspace, replacing it if it exists. An Excel, "
+        "Word, PowerPoint or PDF file is not text and is refused here: make it with run_code (openpyxl, python-docx, "
+        "python-pptx, reportlab).",
         annotations=ToolAnnotations(title="Write file", read_only_hint=False, destructive_hint=True,
                                     open_world_hint=False),
     )
     async def write_file(path: str, content: str, ctx: Context) -> str:
         def go() -> str:
+            # Refused before a sandbox is made: the call can never produce a file that opens.
+            library = BINARY_DOCUMENTS.get(os.path.splitext(path)[1].lower())
+            if library:
+                raise SandboxRefused(
+                    f"{path} is not a text format, so write_file would store text that will not open as one. "
+                    f"Make it with run_code using {library}, save it to {path}, and link only a file that exists.")
             _, h = _handle(ctx, "write_file")
             data = content.encode("utf-8")
             if len(data) > WRITE_MAX_BYTES:
