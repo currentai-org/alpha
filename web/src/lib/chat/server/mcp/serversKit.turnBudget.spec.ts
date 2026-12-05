@@ -124,13 +124,32 @@ describe("a sandbox call is bounded by the turn's time left", () => {
 		expect((await running).mcpCall?.outcome).toBe("call_timeout");
 	});
 
-	it("a call the turn has no time left for is not started, and the model is told it timed out", async () => {
+	it("a call the turn has no time left for is not started, and says the answer ran out of time rather than that the sandbox did not answer", async () => {
 		const { connect, connects } = fakeConn(async () => ({ kind: "text", text: "ran" }));
 		const kit = kitFor(connect, { turnDeadlineAt: Date.now() + ANSWER_MARGIN_MS + 1_000 });
 		const res = await kit.run(RUN);
 		expect(connects()).toBe(0);
 		expect(res.mcpCall?.outcome).toBe("call_timeout");
-		expect(res.content).toMatch(/code run timed out/i);
+		for (const said of [res.content, res.mcpCall?.output ?? ""]) {
+			expect(said).toMatch(/code run was not started: this answer ran out of time/i);
+			expect(said).not.toMatch(/did not answer|within \d+ seconds?/i);
+		}
+		expect(res.content).toMatch(/Do not describe this as a limit of sandbox/);
+	});
+
+	it("a call whose connect used up the turn's last seconds is not started either, and says the same", async () => {
+		const start = Date.now();
+		const { connect: fastConnect } = fakeConn(async () => ({ kind: "text", text: "ran" }));
+		// The connect itself takes the turn from 3 s left to under 2 s left.
+		const slowConnect = async (...a: Parameters<typeof fastConnect>) => {
+			vi.setSystemTime(Date.now() + 1_500);
+			return fastConnect(...a);
+		};
+		const kit = kitFor(slowConnect, { turnDeadlineAt: start + ANSWER_MARGIN_MS + 3_000 });
+		const res = await kit.run(RUN);
+		expect(res.mcpCall?.outcome).toBe("call_timeout");
+		expect(res.mcpCall?.output).toMatch(/code run was not started: this answer ran out of time/i);
+		expect(res.mcpCall?.output).not.toMatch(/did not answer/i);
 	});
 
 	it("while the host-full wait is shown the turn's clock is held, so the call may run on to its own cap and answer", async () => {

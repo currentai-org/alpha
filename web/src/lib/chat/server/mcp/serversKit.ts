@@ -290,8 +290,20 @@ export function mcpServersKit(opts: {
 				extra
 			);
 		};
-		// A call the turn has no time left for is not started.
-		if (budgetFor(CALL_TIMEOUT_MS) < MIN_CALL_MS) return timedOut(0);
+		// A call the turn has no time left for is not started. The server was never asked, so the text
+		// names the turn's clock: "did not answer within 1 seconds" here reached people as a sandbox limit.
+		const outOfTime = (extra: Record<string, number> = {}) => {
+			if (opts.signal?.aborted) return timedOut(0, extra);
+			const what = server.progressIsSandboxWait ? "code run" : "tool call";
+			const text = `The ${what} was not started: this answer ran out of time before ${t.tool} could run, so it did not run and nothing came back.`;
+			shownOutput = text;
+			return done(
+				"call_timeout",
+				`error: ${text} Tell the person plainly that this answer ran out of time before the ${what} could start, so there is no result from it, then answer what you can without it. Do not describe this as a limit of ${t.server}. Do not call this tool again in this answer.`,
+				extra
+			);
+		};
+		if (budgetFor(CALL_TIMEOUT_MS) < MIN_CALL_MS) return outOfTime();
 		let connectMs = 0;
 		let callMs = 0;
 		let conn: Awaited<ReturnType<Connect>> | undefined;
@@ -323,7 +335,7 @@ export function mcpServersKit(opts: {
 			connectMs = now() - tc;
 			allowedMs = budgetFor(capMs);
 			// Only the turn's time can cut a call this short; a server's own small cap is its to choose.
-			if (allowedMs < Math.min(MIN_CALL_MS, capMs)) return timedOut(allowedMs, { connectMs });
+			if (allowedMs < Math.min(MIN_CALL_MS, capMs)) return outOfTime({ connectMs });
 			if (allowedMs < capMs) budgetTimer = setTimeout(() => budget.abort(), allowedMs);
 			const tCall = now();
 			const res = await runMcpTool(conn, t.tool, parseToolArgs(call.arguments), {
