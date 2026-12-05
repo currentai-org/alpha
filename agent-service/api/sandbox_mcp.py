@@ -88,12 +88,25 @@ def _listing(backend: SandboxBackend, h: Handle, limit: int = 50) -> list[str]:
     return out
 
 
+def files_lifetime(idle_secs: int, backend_name: str) -> str:
+    """What the model is told about how long its files last. Every backend's workspace goes once the conversation is
+    unused for `idle_secs` (the service's idle sweep). The docker backend's also goes when the Docker daemon or its
+    host restarts, since the workspace is the container's tmpfs; a restart of the service itself keeps it."""
+    hours = idle_secs / 3600
+    span = f"{hours:g} hour{'' if hours == 1 else 's'}" if idle_secs >= 3600 else f"{max(1, idle_secs // 60)} minutes"
+    note = f"Files you write stay until this conversation has gone {span} unused"
+    if backend_name == "docker":
+        note += ", or the machine running the sandbox restarts"
+    return note + "."
+
+
 def build_sandbox_server(
     *,
     backend: SandboxBackend,
     sandbox_on: Callable[[], bool],
     principal_for: Callable[[str | None, str | None], str],
     log_event: Callable[..., None],
+    idle_secs: int,
 ) -> MCPServer:
     """The MCP server. `principal_for(authorization, subject)` is `require_user` (raises on a bad token);
     `backend` is where the conversation's code runs and its files live (`sandbox_backend.py`)."""
@@ -102,8 +115,8 @@ def build_sandbox_server(
         name="sandbox",
         instructions=(
             "A private workspace for this conversation, with Python 3 (numpy, pandas, matplotlib) and a "
-            "shell. It has no internet: look things up with web search first, then compute here. Files "
-            "you write stay for the rest of the conversation."
+            "shell. It has no internet: look things up with web search first, then compute here. "
+            + files_lifetime(idle_secs, backend.name)
         ),
     )
 

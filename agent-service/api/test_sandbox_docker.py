@@ -2,7 +2,7 @@
 
 The fake records every call the backend makes and answers exec from a small table, so these tests pin the create
 body's hardening, the network each tier gets, the name a conversation's container is found by, and what cleanup
-removes. The real proxy and daemon are exercised by .github/selfhost-docker-sandbox-smoke.py in CI."""
+removes. No CI job runs this backend against the real proxy and daemon."""
 
 from __future__ import annotations
 
@@ -235,15 +235,41 @@ def test_destroy_removes_the_container():
     assert b.destroy("alice", "conv1") == 0
 
 
-def test_reap_removes_every_sandbox_and_network_left_by_an_earlier_process():
+def test_a_service_restart_keeps_every_running_sandbox_and_its_workspace():
+    """A restarted service finds the same container by name, so the conversation's files are still there."""
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    b.connect("bob", "conv2", Tier.RUN_CODE)
+    fresh, _ = backend(api)
+    assert fresh.adopt() == (2, 0)
+    assert len(api.containers_by_name) == 2 and not api.called("remove_container")
+    assert fresh.connect("alice", "conv1", Tier.RUN_CODE).ref == h.ref
+    assert api.called("containers")[0][2]["filters"] == {"label": ["org.aipotluck.sandbox=1"]}
+
+
+def test_after_a_restart_a_kept_sandbox_is_swept_once_unused_past_the_limit():
+    b, api = backend()
+    b.connect("alice", "conv1", Tier.RUN_CODE)  # created at 1000 in the fake: long past any limit by wall time
+    fresh, _ = backend(api)
+    clock = [50_000.0]
+    fresh._clock = lambda: clock[0]
+    fresh.adopt()
+    assert fresh.sweep(300) == []
+    clock[0] += 301
+    assert fresh.sweep(300) == [key_for("alice", "conv1")]
+
+
+def test_a_restart_removes_stopped_sandboxes_and_old_networks():
+    """A stopped sandbox (a daemon or host restart) has lost its tmpfs workspace, so nothing is worth keeping."""
     b, api = backend()
     b.connect("alice", "conv1", Tier.RUN_CODE)
     b.connect("bob", "conv2", Tier.RUN_CODE)
+    api.containers_by_name["alpha-sbx-" + key_for("bob", "conv2")]["State"] = {"Running": False}
     api.networks_by_name["alpha-sbx-orphan"] = {"Name": "alpha-sbx-orphan"}
     fresh, _ = backend(api)
-    assert fresh.reap() == 2
-    assert not api.containers_by_name and not api.networks_by_name
-    assert api.called("containers")[0][2]["filters"] == {"label": ["org.aipotluck.sandbox=1"]}
+    assert fresh.adopt() == (1, 1)
+    assert list(api.containers_by_name) == ["alpha-sbx-" + key_for("alice", "conv1")]
+    assert not api.networks_by_name
 
 
 def test_sweep_removes_only_sandboxes_unused_past_the_limit():

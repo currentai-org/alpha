@@ -12,8 +12,9 @@ create that binds a host path, runs privileged, shares a host namespace, adds a 
   environment with nothing from the image's own, and no host mount. The image is pinned by digest (`DockerConfig.image` must carry `@sha256:`).
 - No network at all (`NetworkMode: none`).
 - The workspace lives in tmpfs, so there is no pause: a stopped container would lose it. `pause` is a no-op, and
-  the idle sweep removes a container unused past the limit. `reap` removes every container and network this backend
-  made, and the service runs it at start, since a restarted service has lost their last-use times.
+  the idle sweep removes a container unused past the limit. A restart of the service leaves the sandboxes running,
+  workspaces intact: `adopt`, run at start, keeps each running one with a fresh idle window and removes stopped ones.
+  A restart of the Docker daemon or the host stops them, and with them their workspaces.
 - Files go through `exec` (base64 over argv out, base64 on stdout back), so the proxy needs no archive endpoint.
 
 Nothing imports this module unless `AGENT_SANDBOX_BACKEND=docker`, and the `docker` package is imported only here.
@@ -44,7 +45,7 @@ from sandbox_e2b import WORK, workspace_path
 
 HOME = "/home/user"
 _BOUNDARY = "\x1e"
-_LABEL = "org.aipotluck.sandbox"  # on every container and network this backend makes; `reap` and `sweep` read it
+_LABEL = "org.aipotluck.sandbox"  # on every container and network this backend makes; `adopt` and `sweep` read it
 _PREFIX = "alpha-sbx-"
 _CHUNK = 48 * 1024  # raw bytes per write call: 64 KiB of base64, half of Linux's 128 KiB cap on one argument
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
@@ -232,7 +233,7 @@ class DockerBackend:
     def _remove_network(self, net: str) -> None:
         try:
             self._api.remove_network(net)
-        except Exception as e:  # noqa: BLE001 — none for a run-code sandbox; reap takes any other leftover
+        except Exception as e:  # noqa: BLE001 — none for a run-code sandbox; adopt takes any other leftover
             if _status(e) != 404:
                 self._log("sandbox.network_remove_failed", detail=str(e)[:300])
 
@@ -266,18 +267,26 @@ class DockerBackend:
                         killed.append(key)
         return killed
 
-    def reap(self) -> int:
-        """Remove every container and network this backend made. Run at service start: a restarted service has lost
-        every sandbox's last-use time, so none could be swept on time."""
-        n = 0
+    def adopt(self) -> tuple[int, int]:
+        """Run at service start. A sandbox still running keeps its workspace, so it is kept, and its idle time counts
+        from now: the restarted service lost its last use, and the sweep removes it once it is unused past the limit.
+        A stopped one (a daemon or host restart) has lost its tmpfs and is removed, as is anything an earlier version
+        left beside a sandbox, and every network this backend made. Returns (kept, removed)."""
+        kept = removed = 0
+        now = self._clock()
         for info in self._ours():
             key = (info.get("Labels") or {}).get(f"{_LABEL}.key", "")
-            if self._remove_container(info) or (key and self._remove(key)):
-                n += 1
+            if self._remove_container(info):
+                removed += 1
+            elif key and info.get("State") == "running":
+                self._last_use[key] = now
+                kept += 1
+            elif key and self._remove(key):
+                removed += 1
         for net in self._api.networks(filters={"label": [f"{_LABEL}=1"]}):
             self._remove_network(net.get("Name", ""))
-        self._log("sandbox.reaped", count=n)
-        return n
+        self._log("sandbox.adopted", kept=kept, removed=removed)
+        return kept, removed
 
     def pool_load(self) -> dict[int, int]:
         return {1: sum(1 for i in self._ours() if i.get("State") == "running")}

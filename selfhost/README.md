@@ -197,8 +197,10 @@ names, so the token web holds still works.
   containers within that policy, so do not publish it or attach other services to that network. One token
   serves every account on the stack, and the sandbox service trusts web's word for which person a call is
   for, so it is only as safe as web is. Every signed-in account can use the sandbox. Files the code writes
-  live in the sandbox's memory and are gone when it is removed (after a while idle, or when the sandbox
-  service restarts). The sandbox service's container is not sandboxed: it holds the signing key.
+  live in the sandbox's memory. They survive a restart of the sandbox service (`docker compose restart
+  agent`, or the restart an upgrade's `pull` and `up` gives it), and are gone after 4 hours unused
+  (`AGENT_SESSION_IDLE_SECS`) or when Docker or the machine restarts. The sandbox service's container is
+  not sandboxed: it holds the signing key.
 
 Treat it as a demo: run it for yourself or people you trust, not for the public.
 

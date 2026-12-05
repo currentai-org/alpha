@@ -210,7 +210,8 @@ def test_a_run_waiting_on_a_full_host_sends_the_wait_as_progress_before_its_resu
             return ExecResult("42\n", "", 0, 3)
 
     server = sandbox_mcp.build_sandbox_server(backend=Waiting(), sandbox_on=lambda: True,
-                                              principal_for=lambda _a, _s: "alice", log_event=lambda *_a, **_k: None)
+                                              principal_for=lambda _a, _s: "alice", log_event=lambda *_a, **_k: None,
+                                              idle_secs=14400)
 
     @contextlib.asynccontextmanager
     async def lifespan(_):
@@ -262,7 +263,8 @@ def test_run_command_runs_with_the_timeout_its_caller_named(header, want, monkey
             return ExecResult("", "", 0, 1)
 
     server = sandbox_mcp.build_sandbox_server(backend=Recording(), sandbox_on=lambda: True,
-                                              principal_for=lambda _a, _s: "alice", log_event=lambda *_a, **_k: None)
+                                              principal_for=lambda _a, _s: "alice", log_event=lambda *_a, **_k: None,
+                                              idle_secs=14400)
 
     @contextlib.asynccontextmanager
     async def lifespan(_):
@@ -273,3 +275,12 @@ def test_run_command_runs_with_the_timeout_its_caller_named(header, want, monkey
         is_error, _text = call(tc, "run_command", {"command": "sleep 60"}, headers=headers)
     assert not is_error
     assert seen == [want]
+
+
+def test_the_model_is_told_how_long_its_files_really_last_on_each_backend():
+    """Every backend loses the workspace after the idle sweep's limit; only docker's also goes with its host."""
+    assert sandbox_mcp.files_lifetime(14400, "e2b") == "Files you write stay until this conversation has gone 4 hours unused."
+    assert sandbox_mcp.files_lifetime(3600, "bwrap") == "Files you write stay until this conversation has gone 1 hour unused."
+    assert sandbox_mcp.files_lifetime(14400, "docker") == (
+        "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts.")
+    assert "rest of the conversation" not in sandbox_mcp.files_lifetime(600, "docker")
