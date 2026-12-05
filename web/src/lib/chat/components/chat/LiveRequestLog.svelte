@@ -20,6 +20,7 @@
 	// nodes that are genuinely active pulse; on unmount (turn done / nav) the pulse clears.
 	import type { Message } from "$lib/chat/types/Message";
 	import { MessageUpdateType } from "$lib/chat/types/MessageUpdate";
+	import { SvelteMap } from "svelte/reactivity";
 	import { provenanceFacts } from "$lib/chat/utils/trace/provenanceFacts";
 	import { backendComputeNode, computePulseNodes, modelNodeFor } from "../stack/reveal";
 	import { servedModelId } from "$lib/chat/identity";
@@ -90,7 +91,7 @@
 	// `mark` overrides the ✓ on a done line whose step did not succeed as such (the failover line).
 	type LogLine = { key: string; text: string; done: boolean; mark?: string };
 	// When each tool row first showed, so a running call's row can count its seconds.
-	const toolSeen = new Map<string, number>();
+	const toolSeen = new SvelteMap<string, number>();
 	$effect(() => {
 		for (const u of message.updates ?? [])
 			if (u.type === MessageUpdateType.ToolProgress && !toolSeen.has(`tool-${u.n}`)) toolSeen.set(`tool-${u.n}`, Date.now());

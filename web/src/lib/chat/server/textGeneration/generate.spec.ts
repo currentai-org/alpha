@@ -1198,6 +1198,27 @@ describe("generate — a web search's progress becomes a live update", () => {
 	});
 });
 
+// Each tool call's start and end reach the client as their own update, for the live log's step rows.
+describe("generate — a tool call's progress becomes a live update", () => {
+	it("sends one ToolProgress update per frame, with the call's number, tool, time and failure", async () => {
+		const updates = await collect(
+			testCtx({
+				endpoint: endpointYielding([
+					{ token: specialToken(), generated_text: null, toolProgress: { n: 1, tool: "write_file" } },
+					{ token: specialToken(), generated_text: null, toolProgress: { n: 1, tool: "write_file", ms: 840 } },
+					{ token: specialToken(), generated_text: null, toolProgress: { n: 2, tool: "run_code", ms: 30, failed: true } },
+					{ token: specialToken(), generated_text: "done" },
+				]),
+			})
+		);
+		expect(updates.filter((u) => u.type === MessageUpdateType.ToolProgress)).toEqual([
+			{ type: MessageUpdateType.ToolProgress, n: 1, tool: "write_file" },
+			{ type: MessageUpdateType.ToolProgress, n: 1, tool: "write_file", ms: 840 },
+			{ type: MessageUpdateType.ToolProgress, n: 2, tool: "run_code", ms: 30, failed: true },
+		]);
+	});
+});
+
 describe("generate — the sustained tool-round 429 fault reaches the endpoint", () => {
 	async function paramsFor(faultInjection: string | undefined) {
 		let seen: Record<string, unknown> | undefined;
