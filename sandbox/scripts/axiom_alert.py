@@ -255,6 +255,17 @@ def post_slack(webhook: str, text: str, dry: bool) -> None:
         raise RuntimeError(f"Slack webhook HTTP {e.code}: {e.read().decode(errors='replace')[:200]}") from None
 
 
+def deliver(webhook: str, text: str, dry: bool) -> bool:
+    """Post one alert, reporting a failed post instead of raising: a webhook that rejects one alert must not
+    stop the checks after it from being read and posted. The run still ends red through the failure count."""
+    try:
+        post_slack(webhook, text, dry)
+        return True
+    except Exception as e:                                              # noqa: BLE001
+        print(f"::error::alert not delivered: {e}", file=sys.stderr)
+        return False
+
+
 def main() -> int:
     a = _args()
     token = os.environ.get("AXIOM_QUERY_TOKEN", "").strip()
@@ -309,8 +320,8 @@ def main() -> int:
         if tripped:
             alerts += 1
             test = "TEST, forced by hand, not a real reading. " if forced else ""
-            post_slack(webhook, f"🔴 agent-service — {test}{c['label']}: {n} in the last {w}. {c['runbook']}",
-                       a.dry_run)
+            failures += not deliver(webhook, f"🔴 agent-service — {test}{c['label']}: {n} in the last {w}. "
+                                             f"{c['runbook']}", a.dry_run)
 
     # Volume, as a line in the log rather than a message in a channel. On a quiet window, widen to 24h
     # once — a quiet half hour and a quiet day are different facts about the same zero, and the second
@@ -338,7 +349,7 @@ def main() -> int:
         print(f"sink: {len(problems)} problem(s) at {healthz}" if problems else f"sink: ok ({healthz})")
         for msg in problems:
             alerts += 1
-            post_slack(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run)
+            failures += not deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run)
 
     print(f"done — {alerts} alert(s), {failures} failure(s)")
     return 1 if failures else 0

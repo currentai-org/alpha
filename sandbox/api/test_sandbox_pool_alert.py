@@ -134,3 +134,24 @@ def test_forcing_a_check_that_does_not_exist_exits_2_before_any_query(monkeypatc
     monkeypatch.setattr("sys.argv", ["axiom_alert.py", "--dry-run", "--force", "sandbox-host-nearly-full"])
     assert mod.main() == 2
     assert "--force names no check: sandbox-host-nearly-full" in capsys.readouterr().err
+
+
+def test_a_rejected_post_still_reads_and_posts_the_checks_after_it_and_ends_red(monkeypatch, capsys):
+    mod = _alert_module()
+    posted: list = []
+
+    def post(_webhook, text, _dry):
+        posted.append(text)
+        if len(posted) == 1:
+            raise RuntimeError("Slack webhook HTTP 500: down")
+
+    monkeypatch.setattr(mod, "run_query", lambda _token, apl, _window: 9 if "'sandbox." in apl else 0)
+    monkeypatch.setattr(mod, "post_slack", post)
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.delenv("AGENT_HEALTHZ_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py"])
+    assert mod.main() == 1
+    assert [t.split(":")[0] for t in posted] == [
+        "🔴 agent-service — E2B sandbox host readings at 80% or more of its capacity",
+        "🔴 agent-service — code sandboxes refused because the E2B host is full"]
+    assert "alert not delivered: Slack webhook HTTP 500" in capsys.readouterr().err
