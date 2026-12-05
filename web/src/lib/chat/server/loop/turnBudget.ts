@@ -13,6 +13,7 @@ import {
 	MAX_SAFE_GENERATION_TIMEOUT_MS,
 	MAX_SEARCHED_GENERATION_TIMEOUT_MS,
 } from "$lib/chat/utils/deadlineLadder";
+import { CONFIRM_WINDOW_MS } from "$lib/chat/server/mcp/confirm";
 
 export interface TurnBudget {
 	/** Tool rounds before the model must answer without tools. */
@@ -25,6 +26,9 @@ export interface TurnBudget {
 	ceilingMs: number;
 	/** The most an extension reaches once the turn has searched. */
 	searchedCeilingMs: number;
+	/** How long a confirmation card waits for the person before the call is refused. The route holds the
+	 *  turn's clock while it waits. */
+	confirmWindowMs: number;
 }
 
 export type TurnType = "ordinary" | "sandbox" | "longTask";
@@ -44,6 +48,8 @@ export const TURN_BUDGETS = {
 		ceilingMs: MAX_SAFE_GENERATION_TIMEOUT_MS,
 		// Searched turns on hosted alpha, twenty per path: wall p50 21.5 s, p90 39.5 s, 2026-12-03.
 		searchedCeilingMs: MAX_SEARCHED_GENERATION_TIMEOUT_MS,
+		// The person is watching; 90 s fits inside the room an ordinary turn has under its ceiling (confirm.ts).
+		confirmWindowMs: CONFIRM_WINDOW_MS,
 	},
 	/** A browser's turn with the conversation's sandbox offered. */
 	sandbox: {
@@ -58,6 +64,7 @@ export const TURN_BUDGETS = {
 		wallMs: DEFAULT_GENERATION_TIMEOUT_MS,
 		ceilingMs: MAX_SAFE_GENERATION_TIMEOUT_MS,
 		searchedCeilingMs: MAX_SEARCHED_GENERATION_TIMEOUT_MS,
+		confirmWindowMs: CONFIRM_WINDOW_MS,
 	},
 	/** A long task's turn, which the worker runs with nobody watching (locals.backgroundTask). */
 	longTask: {
@@ -68,5 +75,10 @@ export const TURN_BUDGETS = {
 		wallMs: BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
 		ceilingMs: BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
 		searchedCeilingMs: BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
+		// Nobody may be watching: the person queued the task and may have closed the tab. Ten minutes gives
+		// them time to come back to the card, which the turn saves so a reopened page shows it. The wait
+		// holds one of the worker's task slots (WORKER_LONG_TASK_CONCURRENCY, 2 by default), so it stays short
+		// of the hour a person might take; a longer wait needs the task to give up its slot while it waits.
+		confirmWindowMs: 10 * 60_000,
 	},
 } as const satisfies Record<TurnType, TurnBudget>;

@@ -169,6 +169,8 @@ export async function mcpServersKitForTurn(
 				}
 			: {}),
 		confirm: dbConfirmStore(ctx.conv._id),
+		// A long task's card waits longer: the person who queued it may have closed the tab.
+		...(ctx.locals?.backgroundTask ? { confirmWindowMs: TURN_BUDGETS.longTask.confirmWindowMs } : {}),
 		...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
 		...(ctx.turnDeadlineAt !== undefined ? { turnDeadlineAt: ctx.turnDeadlineAt } : {}),
 		...(ctx.turnCeilingAt ? { turnCeilingAt: ctx.turnCeilingAt } : {}),

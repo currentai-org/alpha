@@ -332,4 +332,19 @@ describe("ScreenAwareDeadline.ceilingAt — the latest a still-working turn can 
 		// Taken: the deadline itself, which the screen's 2 s and the streaming room set.
 		expect(deadline.ceilingAt()).toBe(1_000 + 45_000 + 110_000);
 	});
+
+	it("counts a person's wait at a card on a turn capped to no streaming room, as a long task is", () => {
+		let t = 0;
+		// A long task: base 15 min, no screen allowance, the card's 10 min as its only room.
+		const deadline = new ScreenAwareDeadline(15 * 60_000, 0, () => t, 10 * 60_000);
+		deadline.screenSettled();
+		expect(deadline.ceilingAt(0)).toBe(15 * 60_000);
+		t = 60_000;
+		deadline.setHumanWaiting(true);
+		t = 60_000 + 7 * 60_000;
+		deadline.setHumanWaiting(false);
+		// The tool loop reads this to decide whether another round fits: the 7 minutes waited move it.
+		expect(deadline.ceilingAt(0)).toBe(15 * 60_000 + 7 * 60_000);
+		expect(deadline.remainingMs()).toBe(15 * 60_000 + 7 * 60_000 - t);
+	});
 });

@@ -225,6 +225,7 @@ import { restampSealedMacs, saveConversationMessages, snapshotConversation } fro
 import { hydrateSealedHistory, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
 import { recordTurnOutcome } from "$lib/chat/server/db/turnOutcomes";
 import { runInBackground, keepAlive } from "$lib/chat/server/vercelBackground";
+import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
 import {
 	GenerationDeadlineExceeded,
 	GenerationWatchdogAbort,
@@ -1606,13 +1607,21 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// answer beats a retry. The room is sized for that up front and the
 			// extension below caps it back to MAX_SAFE when the turn has not searched by then. A local
 			// turn keeps MAX_SAFE; its watchdog already sits there.
+			//
+			// A long task already runs at its own ceiling, so the ladder leaves it no room. Its room is the
+			// card's wait (turnBudget.ts), which only an open card takes: it never streams past its ceiling.
+			const longTask = Boolean(locals.backgroundTask);
 			const searchEligible = !isLocalModel && webSearchMode !== "off";
-			const ordinaryRoomMs = Math.max(0, MAX_SAFE_GENERATION_TIMEOUT_MS - genTimeoutMs);
+			const ordinaryRoomMs = longTask ? 0 : Math.max(0, MAX_SAFE_GENERATION_TIMEOUT_MS - genTimeoutMs);
 			const genDeadline = new ScreenAwareDeadline(
 				genTimeoutMs,
 				screenAllowanceMs(genTimeoutMs),
 				Date.now,
-				searchEligible ? Math.max(0, MAX_SEARCHED_GENERATION_TIMEOUT_MS - genTimeoutMs) : ordinaryRoomMs
+				longTask
+					? TURN_BUDGETS.longTask.confirmWindowMs
+					: searchEligible
+						? Math.max(0, MAX_SEARCHED_GENERATION_TIMEOUT_MS - genTimeoutMs)
+						: ordinaryRoomMs
 			);
 			/** Whether this turn searched the web: Always mode, the route's own search, or a native tool round. */
 			const turnSearched = () =>
@@ -1642,7 +1651,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						}))
 				) {
 					const searched = turnSearched();
-					const addedMs = genDeadline.extendWhileStreaming(searched ? undefined : ordinaryRoomMs);
+					const addedMs = genDeadline.extendWhileStreaming(searched && !longTask ? undefined : ordinaryRoomMs);
 					if (addedMs > 0) {
 						logger.info(
 							{ conversationId: conversationKey, genTimeoutMs, addedMs, searched },
@@ -1941,6 +1950,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 
 				// Detached: throttled, never on a keepalive. The terminal persist saves the rest.
 				if (clientDetached && shouldPersistDetached(outgoing)) {
+					await persistConversation();
+				} else if (
+					locals.backgroundTask &&
+					(outgoing.type === MessageUpdateType.AgentConfirm || outgoing.type === MessageUpdateType.AgentConfirmResult)
+				) {
+					// The worker drains a long task's stream, so the turn never reads as detached. A page opened while
+					// its card waits reads the saved conversation, so the card is saved when it opens and when it closes.
 					await persistConversation();
 				}
 			}
@@ -2819,7 +2835,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						turnDeadlineAt: genWatchdogArmedAt + genTimeoutMs,
 						// The ceiling the turn can still run to: the searched one once it has searched. The native tool
 						// loop stops offering tools when the answer round would no longer fit before it.
-						turnCeilingAt: () => genDeadline.ceilingAt(turnSearched() ? undefined : ordinaryRoomMs),
+						turnCeilingAt: () => genDeadline.ceilingAt(turnSearched() && !longTask ? undefined : ordinaryRoomMs),
 						...(continueFrom ? { continueFrom } : {}),
 						harness,
 						webSearchMode,
@@ -2932,6 +2948,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// reach the watchdog's "took too long" path, which is the one prd (screening off) serves.
 					if (faultInjection === "generation_timeout" && !ctrl.signal.aborted)
 						await new Promise<void>((resolve) =>
+							// eslint-disable-next-line svelte/no-add-event-listener -- a server AbortSignal, not a DOM node
 							ctrl.signal.addEventListener("abort", () => resolve(), { once: true })
 						);
 					// The ledger rows go on the raw generation so they pass through everything the answer does:
