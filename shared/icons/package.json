@@ -9,10 +9,5 @@
   },
   "devDependencies": {
     "fantasticon": "^4.1.0"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "ttf2woff2"
-    ]
   }
 }

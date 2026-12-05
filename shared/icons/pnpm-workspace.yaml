@@ -1,10 +1,12 @@
 # Overrides live here because pnpm 11 reads them from this file only, never from package.json.
 # Every one is a dev-only dependency of fantasticon, the icon font build, and each stays inside the
 # major its dependents already ask for. Dependabot cannot lift these transitive versions on its own.
-# ttf2woff2 compiles the woff2 encoder; es5-ext's script only prints a notice.
+# ttf2woff2's install would compile a native woff2 encoder with node-gyp; it is not allowed to, and
+# converts with the WebAssembly build it ships instead (dist/index.js falls back to jssrc/ when the addon
+# is missing). es5-ext's script only prints a notice.
 allowBuilds:
   es5-ext: false
-  ttf2woff2: true
+  ttf2woff2: false
 overrides:
   '@xmldom/xmldom': ^0.9.12
   brace-expansion@^2: ^2.1.7
@@ -17,3 +19,7 @@ overrides:
   glob: ^14.0.6
   minimatch@^9: ^11.0.1
   minimatch@^10: ^11.0.1
+  # node-gyp only served ttf2woff2's native build, which is off (allowBuilds above). Dropping it also
+  # drops its tar 7 (21 advisories, and no node-gyp release takes tar 8, whose API breaks node-gyp's
+  # header download) and cacache.
+  ttf2woff2>node-gyp: '-'
