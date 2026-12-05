@@ -6,10 +6,10 @@ import { PICKER } from '../../../config/picker';
 // fixture in test.ts records which models a test started chats on and, after a failed attempt, whether
 // the page shows our own timed-out notice. quarantineOutcomes.ts turns those annotations into an
 // `advisory` reason, and journey-gallery.yml's fail step passes a run whose every failure is
-// quarantined or advisory. Off unless GRADE_MODEL_ADVISORY=1, which the gallery and
-// scenario-suite-check.yml's develop push run set. On that push run, upstream-probe.mjs names
-// the models whose direct call failed in SCENARIO_UPSTREAM_DOWN, and a test that chatted only with
-// those is advisory even when the push changed the harness.
+// quarantined or advisory. Off unless GRADE_MODEL_ADVISORY=1, which no workflow in this repository
+// sets today. A run that sets it may also name, in SCENARIO_UPSTREAM_DOWN, the models whose direct
+// call failed before the suite, and a test that chatted only with those is advisory even when the run's
+// change touched the harness.
 
 export const CHAT_MODELS_ANNOTATION = 'chat-models';
 export const UPSTREAM_UNANSWERED_ANNOTATION = 'upstream-unanswered';
@@ -108,4 +108,50 @@ export function advisoryReason(
 	const blocking = opts.blocking ?? blockingModels();
 	if (models.some((m) => blocking.has(m))) return null;
 	return `non-default-model:${[...new Set(models)].join(',')}`;
+}
+
+export const GATEWAY_STATUS_ANNOTATION = 'gateway-status';
+
+/**
+ * The model host's refusals a turn's stream reported: `429` when the host rate-limited the call, `504`
+ * when no lane sent a first chunk in time (`modelSilent`). The turn route forwards the host's status on
+ * its error update (conversation/[id]/+server.ts). Two look-alikes stay ours and are never listed: a
+ * 429 with `retryAfterSeconds`, which is our own message limit, and a watchdog 504 without
+ * `modelSilent`, which means one of our own steps stalled.
+ */
+export function gatewayStatuses(stream: string): string[] {
+	const found = new Set<string>();
+	for (const line of stream.split('\n')) {
+		if (!line.includes('"statusCode"')) continue;
+		let update: {
+			status?: unknown;
+			statusCode?: unknown;
+			retryAfterSeconds?: unknown;
+			modelSilent?: unknown;
+		};
+		try {
+			update = JSON.parse(line);
+		} catch {
+			continue;
+		}
+		if (update.status !== 'error') continue;
+		if (update.statusCode === 429 && update.retryAfterSeconds === undefined) found.add('429');
+		if (update.statusCode === 504 && update.modelSilent === true) found.add('504');
+	}
+	return [...found].sort();
+}
+
+/**
+ * `gateway-429`, `gateway-504` or `gateway-429,504` when a failed test's turns met the model host's
+ * refusal, so a run's report can list it apart from a failure of ours. Null otherwise.
+ */
+export function gatewayFailure(annotations: readonly Annotation[]): string | null {
+	const statuses = new Set(
+		annotations
+			.filter((a) => a.type === GATEWAY_STATUS_ANNOTATION)
+			.flatMap((a) => (a.description ?? '').split(','))
+			.map((s) => s.trim())
+			.filter(Boolean)
+	);
+	return statuses.size ? `gateway-${[...statuses].sort().join(',')}` : null;
 }

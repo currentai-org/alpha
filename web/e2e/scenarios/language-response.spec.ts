@@ -47,6 +47,8 @@ function liveLineStems(lang: string): string[] {
 		c.screeningWeb,
 		c.screeningDocumentsWeb,
 		c.searching,
+		c.searchingDocuments,
+		c.searchingDocumentsWeb,
 		c.checking,
 		c.calculating,
 		c.declined

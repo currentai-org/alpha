@@ -6,8 +6,8 @@
 // that chat. The name is fresh per run, so no earlier run's chat and no model's training can supply it.
 //
 // @no-replay: the search result the model reads names the first chat's URL, which is new every run, so
-// no recorded answer can ever match and a replayed run would only ever see the mock. It runs live on
-// develop pushes and nightly, and on a PR through one-spec.yml.
+// no recorded answer can ever match and a replayed run would only ever see the mock. It runs live,
+// signed in, after each develop deploy and nightly in no-replay-develop.yml.
 import { randomBytes } from 'node:crypto';
 import { test, expect } from './helpers/test';
 import { answerShapeEntry, chatPath } from './helpers/chatEntry';

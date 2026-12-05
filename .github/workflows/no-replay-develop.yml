@@ -1,0 +1,131 @@
+# The @no-replay scenarios, signed in, against the develop host: after each develop deploy and nightly.
+# They need a live model answer every run, so the mock-model run in e2e.yml leaves them out, and a
+# signed-in test session, so live-suite.yml (a guest with no secret) cannot run them either.
+#
+# Signing in works the way the scenario helpers do everywhere: signInAsFreshUser (helpers/session.ts)
+# writes an @example.org user and its session straight into the target's database (e2e/testAuth.ts).
+# That needs two secrets in the `agent-develop` environment, which admits only main:
+#   ALPHA_DEVELOP_DATABASE_URL       develop's database
+#   ALPHA_DEVELOP_BETTER_AUTH_SECRET develop's auth secret, which signs the session cookie
+#   ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN develop's test token; seven of the specs switch a flag on for
+#                                    their own session, which develop honours only with it
+# Each is set on its own, never copied from a bundle. The environment's variable DEVELOP_HOST names the
+# host, as it does in web-develop. Until all four are set the job says so and passes.
+#
+# The report (e2e/noReplayReport.mjs) gives one row per spec and splits each failure two ways: the
+# model host refused a turn (a 429, or a 504 where no lane answered, read off the turn stream), or the
+# failure is ours. Only ours, or a run where nothing passed, turns the job red.
+# The job's budget is 20 minutes wall, held by its timeout; a run that needs longer is a defect to fix here.
+name: No-replay scenarios on develop
+
+on:
+  # zizmor: ignore[dangerous-triggers] Deploy runs only on a push to main, a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and runs only when that run deployed main
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: no-replay-develop
+  cancel-in-progress: false
+
+jobs:
+  no-replay:
+    name: "@no-replay scenarios, signed in, on develop"
+    # A deploy run counts only when it deployed main to develop; a tag deploys production.
+    if: >-
+      github.repository == 'currentai-org/alpha' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'))
+    environment: agent-develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SCENARIO_CHAT_SURFACE: "1"
+      SCENARIO_WORKERS: "1"
+      GREP: "@no-replay"
+      EXPECTED_SPECS: "9"
+      # Playwright resolves a relative name from the config's folder, so this one is absolute.
+      PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
+    steps:
+      - name: Check the sign-in secrets
+        id: secrets
+        env:
+          HAS_DB: ${{ secrets.ALPHA_DEVELOP_DATABASE_URL != '' }}
+          HAS_AUTH: ${{ secrets.ALPHA_DEVELOP_BETTER_AUTH_SECRET != '' }}
+          HAS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN != '' }}
+          DEVELOP_HOST: ${{ vars.DEVELOP_HOST }}
+        run: |
+          if [ "$HAS_DB" = true ] && [ "$HAS_AUTH" = true ] && [ "$HAS_TOKEN" = true ] && [ -n "$DEVELOP_HOST" ]; then
+            echo "base_url=https://$DEVELOP_HOST" >> "$GITHUB_OUTPUT"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::secrets not set: ALPHA_DEVELOP_DATABASE_URL, ALPHA_DEVELOP_BETTER_AUTH_SECRET, ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN and the variable DEVELOP_HOST are needed in the agent-develop environment to sign in on develop. Nothing ran."
+            echo "secrets not set: nothing ran" >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          cd web && pnpm exec playwright install --with-deps chromium
+
+      - name: Assert the suite collected every @no-replay spec
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: web
+        env:
+          SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
+        run: |
+          pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --list --reporter=list > "$RUNNER_TEMP/list.txt"
+          COUNT=$(grep -oE 'scenarios/[a-z0-9-]+\.spec\.ts' "$RUNNER_TEMP/list.txt" | sort -u | wc -l)
+          echo "collected $COUNT spec file(s), expected $EXPECTED_SPECS"
+          [ "$COUNT" = "$EXPECTED_SPECS" ] || { echo "::error::collected $COUNT @no-replay spec files, expected $EXPECTED_SPECS: a spec gained or lost the tag without updating EXPECTED_SPECS"; exit 1; }
+
+      - name: Run the scenarios
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: web
+        env:
+          SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
+          SCENARIO_DATABASE_URL: ${{ secrets.ALPHA_DEVELOP_DATABASE_URL }}
+          BETTER_AUTH_SECRET: ${{ secrets.ALPHA_DEVELOP_BETTER_AUTH_SECRET }}
+          E2E_OTP_BYPASS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN }}
+        # The report step below decides the job's colour, from the per-spec outcomes.
+        continue-on-error: true
+        run: |
+          pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --retries 0 \
+            --reporter=list,json,./e2e/reporters/quarantineOutcomes.ts
+
+      - name: Report per spec
+        if: steps.secrets.outputs.ready == 'true' && !cancelled()
+        working-directory: web
+        run: |
+          set +e
+          node e2e/noReplayReport.mjs test-results/report.json test-results/quarantine-outcomes.json > "$RUNNER_TEMP/report.md"
+          status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
+          exit $status
+
+      - name: Upload what the failures looked like
+        if: failure() && steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: no-replay-develop-${{ github.run_attempt }}
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -32,7 +32,7 @@ export interface RequestContext {
 	 *  endpointOai.ts, and the SDK clients openaiClient.ts builds. Undefined on any request without the
 	 *  fault-inject token. */
 	replayMode?: import("$lib/chat/server/endpoints/openai/modelReplay").ReplayMode;
-	/** A `@real-screen` spec on a develop push, nightly or promotion run asked for the live guard
+	/** A `@real-screen` spec on a run that calls live models asked for the live guard
 	 *  (faultInjection.ts's resolveGuardLive), so detectors/shieldstral.ts calls it live and records over
 	 *  a stored verdict that shieldstral.ts's guardRefreshDue marks due, off-peak. Undefined
 	 *  on any request without the fault-inject token. */

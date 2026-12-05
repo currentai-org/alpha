@@ -391,8 +391,8 @@ export async function adoptReplayMode(req: Request): Promise<ReplayMode | null> 
 }
 
 /** Whether this send asked for the live guard screen, from its own `x-e2e-guard: live` header
- *  behind the same gate as a fault. A `@real-screen` spec sends it on develop push, nightly and
- *  promotion runs, so those runs read what the live screen says rather than a recording of it. */
+ *  behind the same gate as a fault. A `@real-screen` spec sends it on any run that calls live models,
+ *  so such a run reads what the live screen says rather than a recording of it. */
 export async function resolveGuardLive(req: Request): Promise<boolean> {
 	if (req.headers.get("x-e2e-guard") !== "live") return false;
 	return carriesFaultInjectToken(req);
