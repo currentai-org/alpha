@@ -24,6 +24,7 @@ import { DEFAULT_ANSWER_RESERVE } from "../endpoints/openai/endpointOai";
 import { evalLayers, markEvalLayerApplied } from "../evalLayers";
 import { opensReasoningUntagged, reasoningTokensFor } from "../harnessProfiles";
 import { stripFenceTags, stripResponseTags } from "./grounding";
+import { correctWorkspaceLinks, type TurnFile } from "./workspaceLinks";
 import { visibleAnswerText } from "$lib/chat/utils/continueAnswer";
 import { logger } from "../logger";
 import { unreadFilesNotice } from "../chat/unreadFilesNotice";
@@ -314,6 +315,8 @@ async function* generateImpl(
 	// lane's socket closing mid-answer does under undici: a TypeError "terminated" out of the stream.
 	const truncateAfterTokens = faultInjection === "stream_truncates_midway" ? 12 : Infinity;
 	let streamedTokens = 0;
+	// The files this turn handed back, which the final answer's workspace links are checked against.
+	const turnFiles: TurnFile[] = [];
 	for await (const output of stream) {
 		if (historyLeftOut > 0 && !historyNoticeSent) {
 			historyNoticeSent = true;
@@ -376,6 +379,7 @@ async function* generateImpl(
 		// A file the agent wrote, now saved with the conversation. The reference rides the
 		// message's files, so the reply shows it as a file and a reload still finds it.
 		if ("agentFile" in output && output.agentFile) {
+			turnFiles.push({ sha: output.agentFile.sha, agentPath: output.agentFile.agentPath });
 			yield {
 				type: MessageUpdateType.File,
 				name: output.agentFile.name,
@@ -705,6 +709,16 @@ async function* generateImpl(
 			// Same for the <response>…</response> wrapper Apertus emits when grounding on an injected
 			// tool/MCP result — strip the wrapper so the answer renders as plain prose, not tagged XML.
 			finalAnswer = stripResponseTags(finalAnswer);
+			// A link to a workspace path opens nothing, and one to a file no call wrote offers a download
+			// that does not exist: point each at its saved file, or unlink it.
+			const links = correctWorkspaceLinks(finalAnswer, turnFiles, conv._id.toString());
+			finalAnswer = links.text;
+			if (links.unlinked.length) {
+				logger.warn(
+					{ model: model.id, unlinked: links.unlinked.length, files: turnFiles.length },
+					"[workspace-links] the answer linked files this turn did not write; unlinked them"
+				);
+			}
 
 			// `truncated` is set by the endpoint transform on a finish_reason of "length". It rides the
 			// update rather than the text because this branch is exactly where a capped answer's last

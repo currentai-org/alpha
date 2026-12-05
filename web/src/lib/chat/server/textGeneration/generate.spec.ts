@@ -54,6 +54,8 @@ vi.mock("$lib/chat/server/storage/attachmentsToCustodial", async (importOriginal
 	storeChatAttachments,
 }));
 import { generate } from "./generate";
+import { artifactHref } from "./workspaceLinks";
+import { logger } from "../logger";
 import { AbortedGenerations } from "../abortedGenerations";
 
 type TokenChunk = TextGenerationStreamOutputSimplified;
@@ -276,6 +278,40 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		expect(updates.filter((u) => u.type === MessageUpdateType.File)).toEqual([
 			{ type: MessageUpdateType.File, ...agentFile },
 		]);
+	});
+
+	it("stores a final answer whose link to a saved file opens it and whose link to an unwritten file is unlinked", async () => {
+		const warn = vi.spyOn(logger, "warn");
+		const agentFile = { name: "note.pdf", sha: "a".repeat(64), mime: "application/pdf", agentPath: "note.pdf" };
+		const ctx = testCtx({
+			endpoint: endpointYielding([
+				{ token: normalToken(""), generated_text: null, agentFile },
+				{ token: specialToken(), generated_text: "Here: [note](sandbox/note.pdf) and [deck](sandbox/deck.pdf)." },
+			]),
+		});
+		const updates = await collect(ctx);
+		const final = updates.find((u) => u.type === MessageUpdateType.FinalAnswer);
+		const href = artifactHref(ctx.conv._id.toString(), { sha: agentFile.sha, agentPath: agentFile.agentPath });
+		expect(final).toMatchObject({ text: `Here: [note](${href}) and deck.` });
+		expect(warn.mock.calls.filter(([, msg]) => String(msg).includes("[workspace-links]"))).toEqual([
+			[expect.objectContaining({ unlinked: 1, files: 1 }), expect.stringContaining("[workspace-links]")],
+		]);
+		warn.mockRestore();
+	});
+
+	it("logs no unlinked links when every link the answer names is a file the turn saved", async () => {
+		const warn = vi.spyOn(logger, "warn");
+		const agentFile = { name: "note.pdf", sha: "b".repeat(64), mime: "application/pdf", agentPath: "note.pdf" };
+		await collect(
+			testCtx({
+				endpoint: endpointYielding([
+					{ token: normalToken(""), generated_text: null, agentFile },
+					{ token: specialToken(), generated_text: "Here: [note](note.pdf)." },
+				]),
+			})
+		);
+		expect(warn.mock.calls.some(([, msg]) => String(msg).includes("[workspace-links]"))).toBe(false);
+		warn.mockRestore();
 	});
 
 	it("saves an agent turn's files with the conversation as attachments, never as pastes", async () => {
