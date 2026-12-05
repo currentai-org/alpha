@@ -43,7 +43,7 @@ def test_the_agent_env_names_the_e2b_host_and_no_model_gateway():
 def test_the_tracked_agent_table_renders_with_every_key_it_names():
     toml_env = render_env.tomllib.loads(render_env.TOML["agent"].read_text()).get("env", {})
     names, optional = render_env.stack_keys("agent", "production")
-    secrets = {n: "set-in-doppler" for n in names}
+    secrets = dict.fromkeys(names, "set-in-doppler")
     secrets["ACP_PERMISSION_POLICY"] = "staged"
     env = render_env.render("agent", toml_env, secrets, names, optional, dict(DEPLOY, stack="production"))
     assert env["AGENT_SANDBOX_BACKEND"] == "e2b"
