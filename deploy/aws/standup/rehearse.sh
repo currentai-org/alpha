@@ -45,8 +45,13 @@
 #                                          config of throwaway values, never a production one.
 #   CURRENTBOT_IMAGE                       step 8's <currentbot-image-digest>: the signed image of the bot,
 #                                          ghcr.io/currentai-org/currentbot@sha256:<digest>. Unset, step 8
-#                                          is skipped and the run is partial.
+#                                          applies the stack and checks its alerts but releases nothing, and the
+#                                          run is partial.
 #   LOG_DIR                                where the run folder goes; outside this checkout.
+#   CURRENTBOT_ONLY=1                      step 0 and step 8 in the production account only (the packet's step 8 needs
+#                                          nothing from steps 1 to 7). It needs PROD_PROFILE, STATE_BUCKET_PROD,
+#                                          ADMIN_ROLE_PATTERNS_PROD and LOG_DIR, and its verdict is
+#                                          always PARTIAL: it never counts toward two clean runs.
 #   Optional: IAM_PATH (an organization's required role path: <guardrail-args> becomes -var iam_path=IAM_PATH, and
 #     check scp reads it on every planned role), ALARM_EMAIL (step 6's <alarm-email>; default empty, no subscriber),
 #     ENGINEER_PROFILE_NONPROD/_PROD/_BACKUP (the engineer's <engineer-profile>; default the admin's), REGION (default
@@ -99,6 +104,8 @@ OPERATOR_PATH=${OPERATOR_PATH:-$PATH}
 export REGION=${REGION:-eu-central-1}
 MIN_AVAILABLE_MB=${MIN_AVAILABLE_MB:-2048}
 SKIP_STEPS=" $(printf '%s' "${SKIP_STEPS:-}" | tr ',' ' ') "
+CURRENTBOT_ONLY=${CURRENTBOT_ONLY:-}
+case "$CURRENTBOT_ONLY" in "" | 1) ;; *) echo "refused: CURRENTBOT_ONLY is 1 or unset" >&2; exit 2 ;; esac
 
 # shellcheck source=deploy/aws/standup/rehearse-lib.sh
 . "$STANDUP/rehearse-lib.sh"
@@ -187,13 +194,19 @@ preflight() {
 	skipped 5 || need+=(BACKUP_PROFILE)
 	skipped 6 || need+=(KEYS_PROFILE VERCEL_TEAM VERCEL_PROJECTS)
 	skipped 7 || need+=(REHEARSAL_WEB_DOPPLER_PROJECT REHEARSAL_WEB_DOPPLER_CONFIG)
+	if [ -n "$CURRENTBOT_ONLY" ]; then
+		need=(PROD_PROFILE STATE_BUCKET_PROD ADMIN_ROLE_PATTERNS_PROD LOG_DIR)
+		unset REHEARSAL_DOPPLER_CONFIG
+	fi
 	for v in "${need[@]}"; do
 		[ -n "${!v:-}" ] || missing+=("$v")
 	done
 	[ ${#missing[@]} = 0 ] || refuse "set ${missing[*]} (the header lists every input)"
-	[ -x "$DNS_HOOK" ] || refuse "DNS_HOOK $DNS_HOOK is not an executable"
-	case "$REHEARSAL_REF" in refs/heads/*) ;; *) refuse "REHEARSAL_REF is refs/heads/<branch>" ;; esac
-	case "$REHEARSAL_REPO" in */*) ;; *) refuse "REHEARSAL_REPO is <owner>/<repo>" ;; esac
+	if [ -z "$CURRENTBOT_ONLY" ]; then
+		[ -x "$DNS_HOOK" ] || refuse "DNS_HOOK $DNS_HOOK is not an executable"
+		case "$REHEARSAL_REF" in refs/heads/*) ;; *) refuse "REHEARSAL_REF is refs/heads/<branch>" ;; esac
+		case "$REHEARSAL_REPO" in */*) ;; *) refuse "REHEARSAL_REPO is <owner>/<repo>" ;; esac
+	fi
 	case "${REHEARSAL_WEB_DOPPLER_CONFIG:-}" in prd*) refuse "REHEARSAL_WEB_DOPPLER_CONFIG names a production config" ;; esac
 	mkdir -p "$LOG_DIR"
 	logdir=$(cd "$LOG_DIR" && pwd -P)
@@ -243,6 +256,13 @@ preflight() {
 
 	check_tools
 
+	if [ -n "$CURRENTBOT_ONLY" ]; then
+		# The production account alone, with no agent stack: step 8 is all that runs after its step 0.
+		add_account prod "$PROD_PROFILE" "$STATE_BUCKET_PROD" "$ADMIN_ROLE_PATTERNS_PROD"
+		check_main
+		echo "account prod: ${A_ACCT[prod]}"
+		return 0
+	fi
 	add_account nonprod "$NONPROD_PROFILE" "$STATE_BUCKET_NONPROD" "$ADMIN_ROLE_PATTERNS_NONPROD" develop \
 		"$AGENT_HOST_NONPROD" "$GATEWAY_HOST_NONPROD"
 	add_account prod "$PROD_PROFILE" "$STATE_BUCKET_PROD" "$ADMIN_ROLE_PATTERNS_PROD" production \
@@ -384,7 +404,7 @@ operator_env() {
 	local -a e=(HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}" PATH="$OPERATOR_PATH" TERM=xterm-256color
 		LANG="${LANG:-C.UTF-8}" TMPDIR="$TMPDIR/op" TF_PLUGIN_CACHE_DIR="$TF_PLUGIN_CACHE_DIR"
 		PLUGIN_UNIX_SOCKET_DIR="$PLUGIN_UNIX_SOCKET_DIR")
-	for v in AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE GH_TOKEN DOPPLER_TOKEN XDG_CONFIG_HOME OPERATOR_BASH; do
+	for v in AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE DOCKER_CONFIG GH_TOKEN DOPPLER_TOKEN XDG_CONFIG_HOME OPERATOR_BASH; do
 		[ -z "${!v:-}" ] || e+=("$v=${!v}")
 	done
 	[ -z "${OPERATOR_OFF_MAIN:-}" ] || e+=(AGENT_AWS_DEPLOY_UNMERGED="$OPERATOR_OFF_MAIN"
@@ -1335,14 +1355,14 @@ BOT_BACK='back_after() {
   t0=$1
   for _ in $(seq 1 72); do
     sleep 5
-    started=$(docker inspect -f "{{.State.StartedAt}}" currentbot 2>/dev/null) || continue
-    [ "$(docker inspect -f "{{.State.Running}}" currentbot)" = true ] || continue
+    started=$(docker inspect -f "{{.State.StartedAt}}" currentbot-prd 2>/dev/null) || continue
+    [ "$(docker inspect -f "{{.State.Running}}" currentbot-prd)" = true ] || continue
     s=$(date -d "$started" +%s)
-    set -- $(docker inspect -f "{{json .State.Health.Log}}" currentbot | python3 -c "import json, sys; l = json.load(sys.stdin) or []; print(l[-1][\"Start\"] if l else \"none\")")
+    set -- $(docker inspect -f "{{json .State.Health.Log}}" currentbot-prd | python3 -c "import json, sys; l = json.load(sys.stdin) or []; print(l[-1][\"Start\"] if l else \"none\")")
     [ "$1" != none ] || continue
     c=$(date -d "$1" +%s)
     [ "$c" -ge "$t0" ] && [ "$c" -ge "$s" ] || continue
-    why=$(docker inspect -f "{{json .State.Health.Log}}" currentbot | python3 -c "import json, sys; print(json.load(sys.stdin)[-1][\"Output\"].strip().splitlines()[0])")
+    why=$(docker inspect -f "{{json .State.Health.Log}}" currentbot-prd | python3 -c "import json, sys; print(json.load(sys.stdin)[-1][\"Output\"].strip().splitlines()[0])")
     case "$why" in healthy* | "unhealthy: Slack is not connected") ;; *) continue ;; esac
     echo "back after $(( $(date +%s) - t0 ))s: $why"
     return 0
@@ -1354,21 +1374,95 @@ BOT_BACK='back_after() {
 # bot_verdict_ok TEXT: the verdict a release or recovery may end on. Placeholder tokens give "Slack is not connected".
 bot_verdict_ok() { [[ "$1" == *": healthy"* || "$1" == *"Slack is not connected"* ]]; }
 
+# wait_for SECONDS COMMAND...: run COMMAND every 15 s until it succeeds, for at most SECONDS.
+wait_for() {
+	local end=$((SECONDS + $1))
+	shift
+	until "$@"; do
+		[ "$SECONDS" -lt "$end" ] || return 1
+		sleep 15
+	done
+}
+
+# Check 17, the README's Alerts checks on the bot just released: its output reaches the log group, its heartbeat
+# reaches CloudWatch, an alarm and a GuardDuty finding each reach the alerts topic, and no failed turn's raw detail
+# is in the log group. The service-linked roles are listed first: the recover and reboot actions make CloudWatch
+# Events' one, which the teardown leaves (README, Alerts).
+# shellcheck disable=SC2329 # the _checks are run by wait_for
+bot_alerts() {
+	local l=$1 released=${2:-released} bot=currentbot-prd since topic det lines
+	local group=/currentbot/prd
+	since=$(($(date +%s) - 900))000
+	record 17 "$l" NOTE "service-linked roles before the alert checks: $(aws iam list-roles --path-prefix /aws-service-role/ \
+		--query 'Roles[].RoleName' --output text | tr '\t' ' ')"
+	topic=$(aws --region "$REGION" sns list-topics --query "Topics[?ends_with(TopicArn, ':currentbot-alerts')].TopicArn | [0]" --output text)
+
+	_logged() { [ "$(aws --region "$REGION" logs filter-log-events --log-group-name "$group" --start-time "$since" \
+		--max-items 1 --query 'length(events)' --output text 2>/dev/null)" != 0 ]; }
+	if [ "$released" != released ]; then record 17 "$l" SKIP "nothing released, so no container writes to $group"
+	elif wait_for 300 _logged; then record 17 "$l" PASS "the container's output reaches $group"
+	else record 17 "$l" FAIL "nothing in $group five minutes after the release"; fi
+
+	_beat() { [ "$(aws --region "$REGION" cloudwatch get-metric-statistics --namespace Currentbot --metric-name Healthy \
+		--dimensions Name=Bot,Value="$bot" --start-time "$(date -u -d '-10 min' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+		--period 60 --statistics Maximum --query 'length(Datapoints)' --output text)" -gt 0 ]; }
+	if wait_for 300 _beat; then record 17 "$l" PASS "the heartbeat reaches CloudWatch (Currentbot/Healthy, Bot=$bot)"
+	else record 17 "$l" FAIL "no Currentbot/Healthy datapoint for $bot in five minutes"; fi
+
+	# The attached-EBS alarm only notifies; forcing the instance or system check would reboot or recover the host.
+	aws --region "$REGION" cloudwatch set-alarm-state --alarm-name "$bot-attached-ebs-check" --state-value ALARM \
+		--state-reason "rehearsal: alert path check"
+	_alarmed() { aws --region "$REGION" cloudwatch describe-alarm-history --alarm-name "$bot-attached-ebs-check" \
+		--history-item-type Action --query 'AlarmHistoryItems[].HistorySummary' --output text |
+		grep -q "Successfully executed action $topic"; }
+	if wait_for 180 _alarmed; then record 17 "$l" PASS "a forced alarm published to $topic"
+	else record 17 "$l" FAIL "the forced $bot-attached-ebs-check alarm did not publish to the alerts topic in three minutes"; fi
+
+	det=$(aws --region "$REGION" guardduty list-detectors --query 'DetectorIds[0]' --output text)
+	if [ -z "$det" ] || [ "$det" = None ]; then
+		record 17 "$l" SKIP "no GuardDuty detector in $REGION, so the findings rule cannot fire"
+	else
+		aws --region "$REGION" guardduty create-sample-findings --detector-id "$det" --finding-types 'Backdoor:EC2/C&CActivity.B'
+		_found() { [ "$(aws --region "$REGION" cloudwatch get-metric-statistics --namespace AWS/Events --metric-name Invocations \
+			--dimensions Name=RuleName,Value=currentbot-guardduty-findings --start-time "$(date -u -d '-20 min' +%FT%TZ)" \
+			--end-time "$(date -u +%FT%TZ)" --period 300 --statistics Sum --query 'sum(Datapoints[].Sum)' --output text | awk '{print ($1 > 0)}')" = 1 ]; }
+		if wait_for 600 _found; then record 17 "$l" PASS "a sample GuardDuty finding reached the rule that publishes to $topic"
+		else record 17 "$l" FAIL "the GuardDuty rule recorded no invocation ten minutes after a sample finding"; fi
+	fi
+
+	# A failed turn's detail is summarized before Docker ships it ("<Class>, HTTP <code> (N chars withheld)"). With
+	# placeholder tokens no turn runs, so this finds no such line; any it finds must be a summary.
+	lines=$(aws --region "$REGION" logs filter-log-events --log-group-name "$group" --start-time "$since" \
+		--filter-pattern '"reply sanitized for chat. Detail:"' --query 'events[].message' --output json |
+		python3 -c 'import json, sys; m = json.load(sys.stdin) or []; print(len(m), sum("chars withheld)" not in x for x in m))')
+	if [ "${lines% *}" = 0 ]; then record 17 "$l" SKIP "no turn ran, so the check is vacuous"
+	elif [ "${lines#* }" = 0 ]; then record 17 "$l" PASS "failed-turn lines in $group: ${lines% *}, every one summarized"
+	else record 17 "$l" FAIL "failed-turn lines in $group: ${lines% *}, ${lines#* } with the raw detail"; fi
+}
+
 # step8: Currentbot in the production account. The apply between check passes, the engineer's release with placeholder
 # tokens, then check 16: a killed container and a two-minute egress cut each come back on their own (the time is
 # recorded), and a file on the data volume survives a forced replacement of the host.
 step8() {
 	if skipped 8; then record 16 - SKIP "SKIP_STEPS names 8"; return 0; fi
-	if [ -z "${CURRENTBOT_IMAGE:-}" ]; then record 16 - SKIP "CURRENTBOT_IMAGE is unset"; return 0; fi
-	PATH=$OPERATOR_PATH command -v docker >/dev/null || { record 16 - FAIL "docker is not on OPERATOR_PATH, and release.sh needs it"; return 0; }
-	PATH=$OPERATOR_PATH command -v cosign >/dev/null || { record 16 - FAIL "cosign is not on OPERATOR_PATH, and release.sh verifies the image with it"; return 0; }
+	if [ -n "${CURRENTBOT_IMAGE:-}" ]; then
+		PATH=$OPERATOR_PATH command -v docker >/dev/null || { record 16 - FAIL "docker is not on OPERATOR_PATH, and release.sh needs it"; return 0; }
+		PATH=$OPERATOR_PATH command -v cosign >/dev/null || { record 16 - FAIL "cosign is not on OPERATOR_PATH, and release.sh verifies the image with it"; return 0; }
+	fi
 	local l=prod out token line
 	local -a vv=() gr=()
 	use_account "$l"
 	mapfile -t vv < <(vals "$l")
-	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image-digest=$CURRENTBOT_IMAGE")
+	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image-digest=${CURRENTBOT_IMAGE:-}")
 	tofu_step "$l" step8 currentbot "$CURRENTBOT_ROOT" default quota currentbot "$l-step8" step8-apply "${vv[@]}"
 	tf_init "$l" currentbot "$CURRENTBOT_ROOT"
+	# Without an image the stack and its alerts are still checked; the release and check 16's recoveries are not.
+	if [ -z "${CURRENTBOT_IMAGE:-}" ]; then
+		record 16 "$l" SKIP "CURRENTBOT_IMAGE is unset: the stack is applied and its alerts checked, nothing is released"
+		bot_alerts "$l" unreleased
+		check_clean "$l" "step 8"
+		return 0
+	fi
 
 	doc_block run "$l-step8-release" "$l-step8-engineer" step8-release "${vv[@]}"
 	# release.sh writes the bot's parameters outside any state, so the teardown deletes them by name.
@@ -1377,10 +1471,11 @@ step8() {
 	if [ "$RC" = 0 ] || { [ "$RC" = 4 ] && bot_verdict_ok "$line"; }; then record 16 "$l" PASS "release: ${line:-no verdict}"
 	else show_tail; record 16 "$l" FAIL "step8-release exit $RC: ${line:-no health verdict}"; fi
 	check_clean "$l" "step 8 release"
+	bot_alerts "$l"
 
 	# A killed container: systemd's Restart=always.
 	if out=$(on_bot "$l" "$l-step8-kill" "$BOT_BACK
-t0=\$(date +%s); docker kill currentbot >/dev/null; back_after \$t0") && bot_verdict_ok "$out"; then
+t0=\$(date +%s); docker kill currentbot-prd >/dev/null; back_after \$t0") && bot_verdict_ok "$out"; then
 		record 16 "$l" PASS "killed container: $(grep -m 1 '^back after' "$RUN/steps/$l-step8-kill.log")"
 	else record 16 "$l" FAIL "killed container: $(tail -n 1 "$RUN/steps/$l-step8-kill.log")"; fi
 
@@ -1389,15 +1484,15 @@ t0=\$(date +%s); docker kill currentbot >/dev/null; back_after \$t0") && bot_ver
 	if out=$(on_bot "$l" "$l-step8-egress" "$BOT_BACK
 iptables -I DOCKER-USER 1 -i docker0 -j DROP
 t1=\$(date +%s); sleep 120; iptables -D DOCKER-USER -i docker0 -j DROP; t0=\$(date +%s)
-echo \"egress cut \$((t0 - t1))s; heal restarts during it: \$(journalctl -q -u currentbot-heal --since @\$t1 --until @\$t0 | grep -c restarting)\"
-journalctl -q -u currentbot-heal --since @\$t1 --until @\$t0 | grep restarting | sed 's/^/  /'
+echo \"egress cut \$((t0 - t1))s; heal restarts during it: \$(journalctl -q -u currentbot-prd-heal --since @\$t1 --until @\$t0 | grep -c restarting)\"
+journalctl -q -u currentbot-prd-heal --since @\$t1 --until @\$t0 | grep restarting | sed 's/^/  /'
 back_after \$t0") && bot_verdict_ok "$out"; then
 		record 16 "$l" PASS "egress cut: $(grep -m 1 '^egress cut' "$RUN/steps/$l-step8-egress.log"); after it, $(grep -m 1 '^back after' "$RUN/steps/$l-step8-egress.log")"
 	else record 16 "$l" FAIL "egress cut: $(tail -n 1 "$RUN/steps/$l-step8-egress.log")"; fi
 
 	# The volume across a forced redeploy: the README's -replace, then the engineer's release again.
 	token=rehearsal-$RANDOM$RANDOM
-	on_bot "$l" "$l-step8-mark" "echo $token > /var/lib/currentbot/data/rehearsal-marker && echo marked" >/dev/null ||
+	on_bot "$l" "$l-step8-mark" "echo $token > /var/lib/currentbot-prd/data/rehearsal-marker && echo marked" >/dev/null ||
 		record 16 "$l" FAIL "could not write the marker on the data volume"
 	read -r -a gr <<< "$(guardrails)"
 	BLOCK_ENV=(APPLY=1 AWS_PROFILE="${A_PROFILE[$l]}" STATE_BUCKET="${A_BUCKET[$l]}")
@@ -1407,7 +1502,7 @@ back_after \$t0") && bot_verdict_ok "$out"; then
 	doc_block run "$l-step8-release-2" "$l-step8-engineer" step8-release "${vv[@]}"
 	line=$(out_text | grep -m 1 'health check:' || true)
 	[ "$RC" = 0 ] || { [ "$RC" = 4 ] && bot_verdict_ok "$line"; } || { show_tail; record 16 "$l" FAIL "release after -replace exit $RC: $line"; }
-	if out=$(on_bot "$l" "$l-step8-marker" "cat /var/lib/currentbot/data/rehearsal-marker") && [[ "$out" == *"$token"* ]]; then
+	if out=$(on_bot "$l" "$l-step8-marker" "cat /var/lib/currentbot-prd/data/rehearsal-marker") && [[ "$out" == *"$token"* ]]; then
 		record 16 "$l" PASS "the data volume kept its file across a forced host replacement; release after it: $line"
 	else record 16 "$l" FAIL "the marker did not survive the host replacement: $out"; fi
 	check_clean "$l" "step 8"
@@ -1935,6 +2030,13 @@ main() {
 		for l in "${ACCOUNTS[@]}"; do check_empty "$l" before; done
 	fi
 	STARTED=1
+	if [ -n "$CURRENTBOT_ONLY" ]; then
+		record only - SKIP "CURRENTBOT_ONLY: step 0 and step 8 in the production account; steps 1 to 7 and the non-production account not run"
+		phase prod-step0 step0 prod
+		phase step8 step8
+		say "step 0 and step 8 ran; tearing down"
+		return 0
+	fi
 	in_parallel workload nonprod prod
 	identity_checks nonprod
 	identity_checks prod
