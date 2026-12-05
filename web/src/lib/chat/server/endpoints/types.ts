@@ -93,10 +93,11 @@ export interface EndpointParameters {
 	unhardenedUserText?: string;
 	/**
 	 * Stores files an agent turn produced with this conversation (My files, or the files table
-	 * when the bucket is off for this person) and returns one reference per file, in order. Only the
-	 * answer path sets it; the agent endpoint calls it while the agent's workdir still holds the files.
+	 * when the bucket is off for this person) and returns one entry per file, in order: its reference,
+	 * or undefined for a file the upload screen refused (storage/agentFiles.ts). Only the answer path
+	 * sets it; the turn loop calls it while the sandbox still holds the files.
 	 */
-	saveAgentFiles?: (files: File[], opts?: { turn?: string }) => Promise<MessageFile[]>;
+	saveAgentFiles?: (files: File[], opts?: { turn?: string }) => Promise<(MessageFile | undefined)[]>;
 	/**
 	 * The system text the visitor wrote for this turn: Personalization when on, else the conversation's
 	 * own preprompt unless it is the model's (`clientAuthoredInstructions`). The agent endpoint puts it in

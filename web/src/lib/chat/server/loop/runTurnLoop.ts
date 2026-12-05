@@ -52,7 +52,7 @@ export interface TurnLoopInput {
 	resumeRound?: number;
 	/** Stores the files the kit hands back (`kit.handBack`) with the conversation, one reference per file
 	 *  in order. Unset, a turn's files stay in the workspace. */
-	saveFiles?: (files: File[]) => Promise<MessageFile[]>;
+	saveFiles?: (files: File[]) => Promise<(MessageFile | undefined)[]>;
 }
 
 const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
@@ -556,8 +556,9 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				logger.warn({ leg: `${kit.label}-tool`, files: files.length, refs: refs.length }, "[sandbox-files] the save returned a different number of files; none shown");
 				return;
 			}
+			// An undefined reference is a file the upload screen refused: it is left off the answer.
 			refs.forEach((ref, i) =>
-				emit(
+				ref && emit(
 					frame({
 						agentFile: {
 							name: ref.name,
@@ -569,7 +570,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					})
 				)
 			);
-			logger.info({ leg: `${kit.label}-tool`, files: refs.length, ms: now() - started }, "[sandbox-files] files handed back with the answer");
+			logger.info({ leg: `${kit.label}-tool`, files: refs.filter(Boolean).length, ms: now() - started }, "[sandbox-files] files handed back with the answer");
 		} catch (error) {
 			logger.warn(
 				{ leg: `${kit.label}-tool`, err: error instanceof Error ? error.name : String(error), ms: now() - started },
