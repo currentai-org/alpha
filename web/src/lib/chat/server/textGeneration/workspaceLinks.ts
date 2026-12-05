@@ -2,8 +2,9 @@
 // That path is not a URL the browser can open, and the model sometimes names a file no call wrote at all.
 // Before the final answer is stored, each such link is pointed at the file saved with the conversation
 // (the agent-artifact route the file chip uses), or, when no file of that name was handed back this turn,
-// unlinked, so the answer never offers a download that does not exist.
-import { base } from "$app/paths";
+// unlinked, so the answer never offers a download that does not exist. The link is the root form
+// `/conversation/<id>/agent-artifact/...`, which marked.ts treats as the conversation's own file (a
+// `/chat/...` form 308s to it).
 
 /** A file this turn's calls wrote and the turn saved with the conversation. */
 export type TurnFile = { sha: string; agentPath: string };
@@ -32,7 +33,7 @@ function fileFor(path: string, files: readonly TurnFile[]): TurnFile | undefined
 
 export function artifactHref(conversationId: string, file: TurnFile): string {
 	const encoded = file.agentPath.split("/").map(encodeURIComponent).join("/");
-	return `${base}/conversation/${conversationId}/agent-artifact/${encoded}?saved=${file.sha}`;
+	return `/conversation/${conversationId}/agent-artifact/${encoded}?saved=${file.sha}`;
 }
 
 /** The answer with every workspace link pointed at its saved file or unlinked, and how many were unlinked. */
