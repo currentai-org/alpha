@@ -7,6 +7,17 @@ vi.mock("$lib/chat/server/config", () => {
 	const config = new Proxy(cfg, { get: (t, prop) => (prop in t ? Reflect.get(t, prop) : "") });
 	return { config, ready: Promise.resolve() };
 });
+// Verified wire rows for this file's fixtures: one model that took an effort, one that took none.
+vi.mock("./modelProfiles.verified.json", () => ({
+	default: {
+		"acme/reasoner-2": {
+			"gateway:gateway.example.org": { reasoningOff: null, efforts: ["low", "medium", "high"], effortNoneRejected: true, systemRoleSupported: true, reasoningFormat: "field", tools: true, verifiedAt: "2026-11-12", n: 24 },
+		},
+		"acme/plain": {
+			"gateway:gateway.example.org": { reasoningOff: null, efforts: [], effortNoneRejected: true, systemRoleSupported: true, reasoningFormat: "none", tools: true, verifiedAt: "2026-09-29", n: 24 },
+		},
+	},
+}));
 import {
 	applyOverrides,
 	parseDirectEndpoint,
@@ -17,6 +28,7 @@ import {
 	withOnlyPickedModelLanes,
 	withDirectModels,
 	withExtraEndpoints,
+	withMeasuredReasoning,
 } from "./modelsCatalog";
 import { extraEndpointEnv, openWebUiExtraEndpoints } from "./env/openWebUiAliases";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "./models";
@@ -262,8 +274,8 @@ describe("toModelConfigs", () => {
 		const [m] = toModelConfigs([entry("swiss-ai/apertus-v1.5-70b")], {
 			...opts,
 			isHFRouter: false,
-			baseURL: "https://api-internal.publicai.co/v1",
-			fallbackBaseURL: "https://api-internal.publicai.co/v1",
+			baseURL: "https://gateway.example.org/v1",
+			fallbackBaseURL: "https://gateway.example.org/v1",
 			fallbackApiKeyEnv: "",
 			fallbackModelId: "swiss-ai/apertus-v1.5-70b-thinking",
 			fallbackBillTo: "",
@@ -271,7 +283,7 @@ describe("toModelConfigs", () => {
 		expect(m.endpoints).toHaveLength(2);
 		const backup = m.endpoints?.[1] as Record<string, unknown>;
 		expect(backup).toMatchObject({
-			baseURL: "https://api-internal.publicai.co/v1",
+			baseURL: "https://gateway.example.org/v1",
 			modelId: "swiss-ai/apertus-v1.5-70b-thinking",
 		});
 		expect(backup).not.toHaveProperty("apiKey");
@@ -283,7 +295,7 @@ describe("toModelConfigs", () => {
 		const [m] = toModelConfigs([entry("swiss-ai/apertus-70b-instruct")], {
 			...opts,
 			isHFRouter: false,
-			baseURL: "https://api-internal.publicai.co/v1",
+			baseURL: "https://gateway.example.org/v1",
 			fallbackBaseURL: "https://router.huggingface.co/v1",
 			fallbackApiKeyEnv: "HF_TOKEN",
 		});
@@ -294,7 +306,7 @@ describe("toModelConfigs", () => {
 		const [m] = toModelConfigs([entry("swiss-ai/apertus-70b-instruct")], {
 			...opts,
 			isHFRouter: false,
-			baseURL: "https://api-internal.publicai.co/v1",
+			baseURL: "https://gateway.example.org/v1",
 			fallbackBaseURL: "https://router.huggingface.co/v1",
 			fallbackApiKeyEnv: "HF_TOKEN",
 			fallbackModelId: "zai-org/GLM-5.2",
@@ -309,7 +321,7 @@ describe("toModelConfigs", () => {
 		const [m] = toModelConfigs([entry("mistral-large-2512")], {
 			...opts,
 			isHFRouter: false,
-			baseURL: "https://api-internal.publicai.co/v1",
+			baseURL: "https://gateway.example.org/v1",
 			fallbackBaseURL: "https://api.sea-lion.example/v1",
 			fallbackModelId: "aisingapore/Gemma-SEA-LION-v4-27B-IT, aisingapore/Qwen-SEA-LION-v4-32B-IT",
 		});
@@ -338,7 +350,7 @@ describe("toModelConfigs", () => {
 		const [m] = toModelConfigs([entry("zai-org/GLM-5.2")], {
 			...opts,
 			isHFRouter: false,
-			baseURL: "https://api-internal.publicai.co/v1",
+			baseURL: "https://gateway.example.org/v1",
 			fallbackBaseURL: "https://router.huggingface.co/v1",
 			fallbackModelId: "zai-org/GLM-5.2",
 		});
@@ -375,6 +387,33 @@ describe("applyOverrides", () => {
 		const result = applyOverrides(base, overrides);
 		expect(result[0]).toBe(base[0]);
 		expect(result[1]).toBe(base[1]);
+	});
+});
+
+describe("a catalog model reasons when its host and wire id were measured taking reasoning_effort", () => {
+	const lane = (baseURL: string, modelId?: string) =>
+		({ type: "openai", baseURL, ...(modelId ? { modelId } : {}) }) as NonNullable<ModelConfig["endpoints"]>[number];
+	const reasoner = {
+		id: "reasoner-2",
+		name: "reasoner-2",
+		endpoints: [lane("https://gateway.example.org/v1", "acme/reasoner-2")],
+	} as ModelConfig;
+
+	it("marks a model whose gateway answered low, medium and high as reasoning", () => {
+		expect(withMeasuredReasoning([reasoner])[0].supportsReasoning).toBe(true);
+	});
+
+	it("leaves a measured pair that took no effort, and an unmeasured one, as they were", () => {
+		const plain = { id: "acme/plain", name: "acme/plain", endpoints: [lane("https://gateway.example.org/v1")] } as ModelConfig;
+		const unmeasured = { id: "x/never-probed", name: "x/never-probed", endpoints: [lane("https://gateway.example.org/v1")] } as ModelConfig;
+		const [a, b] = withMeasuredReasoning([plain, unmeasured]);
+		expect(a.supportsReasoning).toBeFalsy();
+		expect(b.supportsReasoning).toBeFalsy();
+	});
+
+	it("an operator's supportsReasoning: false still wins", () => {
+		const overrides = [{ id: "reasoner-2", supportsReasoning: false } as ModelOverride];
+		expect(applyOverrides(withMeasuredReasoning([reasoner]), overrides)[0].supportsReasoning).toBe(false);
 	});
 });
 

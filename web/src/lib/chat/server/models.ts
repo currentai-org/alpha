@@ -53,6 +53,7 @@ import {
 	mistralChatEndpoint,
 	directWire,
 	routeDirectModels,
+	withMeasuredReasoning,
 	withOnlyPickedModelLanes,
 	hfPinnedLane,
 	type DirectEndpoint,
@@ -926,7 +927,10 @@ const buildModelsFromCatalog = async (
 	// the primary's checkpoints.
 	const onExtras = extra.endpoints.reduce((acc, e) => routeDirectModels(acc, e), shaped);
 	const configs = withOnlyPickedModelLanes(
-		applyOverrides(routeDirectModels(routeDirectModels(onExtras, direct), hfPinned), getModelOverrides())
+		applyOverrides(
+			withMeasuredReasoning(routeDirectModels(routeDirectModels(onExtras, direct), hfPinned)),
+			getModelOverrides()
+		)
 	);
 
 	let decorated = await processConfigs(configs);

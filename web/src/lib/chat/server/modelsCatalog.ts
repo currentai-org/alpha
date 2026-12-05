@@ -11,7 +11,7 @@ import { resolveModelIdentity } from "$lib/chat/identity";
 import { catalogByGatewayId } from "$lib/chat/routing/catalog";
 import { isHfRouter } from "$lib/chat/server/endpoints/openai/providerPin";
 import { logger } from "$lib/chat/server/logger";
-import { HF_PROVIDER_PIN } from "$lib/chat/server/modelProfiles";
+import { HF_PROVIDER_PIN, measuredEffortSupport } from "$lib/chat/server/modelProfiles";
 import { declaresToolCalls, documentsNativeTools } from "$lib/chat/server/harnessProfiles";
 import { operatorMarksTools } from "$lib/chat/server/env/operatorModels";
 import { failsToolProbe, probedToolCalls } from "$lib/chat/server/toolCallProbe";
@@ -393,6 +393,21 @@ export function routeDirectModels(configs: ModelConfig[], direct: DirectEndpoint
 				}
 			: m
 	) as ModelConfig[];
+}
+
+/**
+ * Mark a model as reasoning when the host and wire id its first lane sends to were measured accepting a
+ * `reasoning_effort` (modelProfiles.verified.json). Runs before MODELS overrides, so an operator's
+ * `supportsReasoning: false` still wins. Turning it on sends nothing by itself: a turn with no effort
+ * chosen and no turn-type default omits the field, as before.
+ */
+export function withMeasuredReasoning(configs: ModelConfig[]): ModelConfig[] {
+	return configs.map((m) => {
+		const lane = m.endpoints?.[0] as { baseURL?: string; modelId?: string } | undefined;
+		if (m.supportsReasoning || !lane) return m;
+		const wire = lane.modelId ?? m.id ?? m.name;
+		return measuredEffortSupport(wire, lane.baseURL) ? { ...m, supportsReasoning: true } : m;
+	});
 }
 
 /** An extra OpenAI-compatible endpoint and the /models list it answered with. */
