@@ -225,7 +225,6 @@ import { restampSealedMacs, saveConversationMessages, snapshotConversation } fro
 import { hydrateSealedHistory, SealedHistoryError, sealedHistoryHttpError, titleUpdate } from "$lib/chat/server/chat/sealedTurn";
 import { recordTurnOutcome } from "$lib/chat/server/db/turnOutcomes";
 import { runInBackground, keepAlive } from "$lib/chat/server/vercelBackground";
-import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
 import {
 	GenerationDeadlineExceeded,
 	GenerationWatchdogAbort,
@@ -1608,8 +1607,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// extension below caps it back to MAX_SAFE when the turn has not searched by then. A local
 			// turn keeps MAX_SAFE; its watchdog already sits there.
 			//
-			// A long task already runs at its own ceiling, so the ladder leaves it no room. Its room is the
-			// card's wait (turnBudget.ts), which only an open card takes: it never streams past its ceiling.
+			// A long task already runs at its own ceiling, so the ladder leaves it no room, and its card parks
+			// the task instead of holding the turn (mcp/serversKit.ts `park`): it never streams past its ceiling.
 			const longTask = Boolean(locals.backgroundTask);
 			const searchEligible = !isLocalModel && webSearchMode !== "off";
 			const ordinaryRoomMs = longTask ? 0 : Math.max(0, MAX_SAFE_GENERATION_TIMEOUT_MS - genTimeoutMs);
@@ -1618,7 +1617,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				screenAllowanceMs(genTimeoutMs),
 				Date.now,
 				longTask
-					? TURN_BUDGETS.longTask.confirmWindowMs
+					? 0
 					: searchEligible
 						? Math.max(0, MAX_SEARCHED_GENERATION_TIMEOUT_MS - genTimeoutMs)
 						: ordinaryRoomMs

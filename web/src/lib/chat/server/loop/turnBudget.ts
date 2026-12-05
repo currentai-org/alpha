@@ -27,7 +27,7 @@ export interface TurnBudget {
 	/** The most an extension reaches once the turn has searched. */
 	searchedCeilingMs: number;
 	/** How long a confirmation card waits for the person before the call is refused. The route holds the
-	 *  turn's clock while it waits. */
+	 *  turn's clock while it waits, except on a long task, whose card parks the task instead. */
 	confirmWindowMs: number;
 	/** The `reasoning_effort` a turn of this type asks for when the person chose none and left reasoning
 	 *  on. Unset sends none, which leaves the model at its own default: what every turn did before this
@@ -82,11 +82,11 @@ export const TURN_BUDGETS = {
 		wallMs: BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
 		ceilingMs: BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
 		searchedCeilingMs: BACKGROUND_TASK_GENERATION_TIMEOUT_MS,
-		// Nobody may be watching: the person queued the task and may have closed the tab. Ten minutes gives
-		// them time to come back to the card, which the turn saves so a reopened page shows it. The wait
-		// holds one of the worker's task slots (WORKER_LONG_TASK_CONCURRENCY, 2 by default), so it stays short
-		// of the hour a person might take; a longer wait needs the task to give up its slot while it waits.
-		confirmWindowMs: 10 * 60_000,
+		// Nobody may be watching: the person queued the task and may have closed the tab. The card parks the
+		// task instead of holding its turn (mcp/serversKit.ts `park`), so the wait costs no worker slot and can
+		// be an afternoon. Under the elicitation row's 24 h cleanup (db/cleanup.ts), so the row is still there
+		// when the deadline closes it.
+		confirmWindowMs: 6 * 60 * 60_000,
 	},
 } as const satisfies Record<TurnType, TurnBudget>;
 

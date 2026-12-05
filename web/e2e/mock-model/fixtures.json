@@ -571,6 +571,16 @@
 			"match": {
 				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-ASK-RUN",
+				"toolResultContains": "did not confirm in time"
+			},
+			"response": {
+				"content": "Nothing ran: the card was not answered in time."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ASK-RUN",
 				"hasToolResult": true
 			},
 			"response": {

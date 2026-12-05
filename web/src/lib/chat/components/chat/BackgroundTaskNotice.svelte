@@ -16,7 +16,7 @@
 	// conversation reloads so the answer shows, and Cancel stops it. A task whose worker died is interrupted
 	// and offers Resume. One that failed says why until the person dismisses it.
 
-	type TaskState = 'queued' | 'running' | 'interrupted' | 'done' | 'failed' | 'canceled';
+	type TaskState = 'queued' | 'running' | 'parked' | 'interrupted' | 'done' | 'failed' | 'canceled';
 	type Task = { id: string; state: TaskState; reason?: 'refused' | 'error' | 'gone' | 'expired' | null; dismissed?: boolean };
 
 	let { conversationId }: { conversationId: string } = $props();
@@ -33,7 +33,7 @@
 	const shown = $derived.by(() => {
 		const t = tasks.at(-1);
 		if (!t) return undefined;
-		if (t.state === 'queued' || t.state === 'running' || t.state === 'interrupted') return t;
+		if (t.state === 'queued' || t.state === 'running' || t.state === 'parked' || t.state === 'interrupted') return t;
 		if (t.state === 'failed' && !t.dismissed) return t;
 		return undefined;
 	});
@@ -56,7 +56,8 @@
 		// A task that was on its way and has now ended wrote its turn (a canceled one, its answer so far): reload
 		// to show it.
 		const ended = (s: TaskState) => s === 'done' || s === 'failed' || s === 'canceled';
-		const finished = tasks.some((t) => (t.state === 'queued' || t.state === 'running') && next.find((n) => n.id === t.id && ended(n.state)));
+		const onItsWay = (s: TaskState) => s === 'queued' || s === 'running' || s === 'parked';
+		const finished = tasks.some((t) => onItsWay(t.state) && next.find((n) => n.id === t.id && ended(n.state)));
 		tasks = next;
 		if (finished) void invalidate(UrlDependency.Conversation);
 	}
@@ -86,6 +87,15 @@
 			clearInterval(timer);
 			untrack(() => removeBackgroundGeneration(id));
 		};
+	});
+
+	// A parked task waits on the card above for as long as the person takes. Only its state is read meanwhile,
+	// so the notice moves on once they answer, without reloading the conversation on every poll.
+	$effect(() => {
+		if (shown?.state !== 'parked') return;
+		const id = conversationId;
+		const timer = setInterval(() => void refresh(id), POLL_MS);
+		return () => clearInterval(timer);
 	});
 
 	async function act(taskId: string, action: 'resume' | 'cancel' | 'dismiss', failed: () => string) {
@@ -137,7 +147,7 @@
 		</ComposerAccessory.Notice>
 	{:else}
 		<ComposerAccessory.Notice icon={RiLoader} data-testid="background-task-notice" data-state={task.state}>
-			{m.chat_backgroundTaskRunning()}
+			{task.state === 'parked' ? m.chat_backgroundTaskParked() : m.chat_backgroundTaskRunning()}
 			{#if errorText}<span class="block text-fg-2" role="alert">{errorText}</span>{/if}
 			{#snippet action()}
 				<Button variant="secondary" size="sm" casing="sentence" disabled={busy} onclick={() => act(task.id, 'cancel', m.chat_backgroundTaskCancelFailed)}

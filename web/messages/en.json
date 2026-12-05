@@ -301,6 +301,7 @@
 	"chat_expiryContinue": "Continue in a new chat",
 	"chat_expiryContinueBusy": "Summarising…",
 	"chat_backgroundTaskRunning": "A task is running in the background. Its answer appears here when it is done, and you can close this page meanwhile.",
+	"chat_backgroundTaskParked": "The task is waiting for your answer to the question above. It carries on once you answer, and you can close this page meanwhile.",
 	"chat_backgroundTaskInterrupted": "A background task stopped before it finished.",
 	"chat_backgroundTaskResume": "Resume",
 	"chat_backgroundTaskResuming": "Resuming…",

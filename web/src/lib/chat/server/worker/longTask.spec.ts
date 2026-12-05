@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
 	expireCutoffs: [] as Date[],
-	rows: new Map<string, { id: string; conversationId: string; originGenerationId: string | null; generationId: string | null; task: string; webSearchMode: string; state: string; reason?: string | null }>(),
+	rows: new Map<string, { id: string; conversationId: string; originGenerationId: string | null; generationId: string | null; task: string; webSearchMode: string; state: string; reason?: string | null; confirmId?: string | null; confirmCall?: string | null }>(),
 	touched: [] as Array<{ id: string; generationId?: string }>,
 }));
 vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
@@ -30,6 +30,13 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 		if (r?.state === "running") r.state = "interrupted";
 	},
 	interruptStaleBackgroundTasks: async () => [],
+	takeParkedCard: async (id: string, confirmId: string) => {
+		const r = db.rows.get(id);
+		if (r?.confirmId !== confirmId) return false;
+		r.confirmId = null;
+		r.confirmCall = null;
+		return true;
+	},
 }));
 
 import { interruptStaleTasks, QUEUED_EXPIRE_MS, runLongTask, stopLongTasksForRestart, type LongTaskDeps } from "./longTask";
@@ -52,6 +59,8 @@ function deps(over: Partial<LongTaskDeps> = {}) {
 		generationStatus: async (id) => statuses.get(id) ?? null,
 		asOwner: (_locals, fn) => fn(),
 		cutTurn: async () => null,
+		cardAnswer: async () => null,
+		expireCard: async () => true,
 		stopTurn: () => {},
 		keepAlive: async () => {},
 		newId: () => "g-task",
@@ -74,8 +83,52 @@ describe("a long task runs as the conversation's next turn", () => {
 		expect(posted).toHaveLength(1);
 		expect(posted[0].id).toBe("c1");
 		expect(posted[0].data).toMatchObject({ inputs: "build the package", id: "m-assistant", generationId: "g-task", webSearchMode: "auto" });
-		expect(posted[0].locals.backgroundTask).toEqual({ id: "t1" });
+		expect(posted[0].locals.backgroundTask).toMatchObject({ id: "t1" });
+		expect(posted[0].locals.backgroundTask?.resume).toBeUndefined();
 		expect(db.rows.get("t1")).toMatchObject({ state: "done", generationId: "g-task" });
+	});
+
+	it("a turn that parks on a card ends the run without finishing the task, even when the answer already queued it", async () => {
+		queued();
+		const { d } = deps({
+			post: async (event) => {
+				// What turnKit's park hook does: the row moves to parked, and the person answers at once.
+				db.rows.get("t1")!.state = "queued";
+				event.locals.backgroundTask?.onPark?.();
+				return new Response("{}\n", { status: 200 });
+			},
+		});
+		expect(await runLongTask("t1", d)).toBe("parked");
+		expect(db.rows.get("t1")?.state).toBe("queued");
+	});
+
+	it("a parked task's next run retries the parked answer with the card's call, arguments and answer, and takes the card once", async () => {
+		queued({ generationId: "g-parked" });
+		Object.assign(db.rows.get("t1")!, { confirmId: "card-1", confirmCall: "gated__delete_file" });
+		const { d, posted } = deps({
+			cutTurn: async () => "m-parked",
+			cardAnswer: async (conversationId, confirmId) =>
+				conversationId === "c1" && confirmId === "card-1" ? { args: { path: "notes.txt" }, decision: "allow" } : null,
+		});
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(posted).toHaveLength(1);
+		expect(posted[0].data).toMatchObject({ id: "m-parked", is_retry: true });
+		expect(posted[0].locals.backgroundTask?.resume).toEqual({ call: "gated__delete_file", args: { path: "notes.txt" }, decision: "allow" });
+		expect(db.rows.get("t1")?.confirmId).toBeNull();
+	});
+
+	it("a run whose card another run already took posts no resumed call", async () => {
+		queued({ generationId: "g-parked" });
+		Object.assign(db.rows.get("t1")!, { confirmId: "card-1", confirmCall: "gated__delete_file" });
+		const { d, posted } = deps({
+			cutTurn: async () => "m-parked",
+			cardAnswer: async () => {
+				db.rows.get("t1")!.confirmId = null;
+				return { args: { path: "notes.txt" }, decision: "allow" };
+			},
+		});
+		await runLongTask("t1", d);
+		expect(posted.every((p) => p.locals.backgroundTask?.resume === undefined)).toBe(true);
 	});
 
 	it("waits for the turn that started it to end before posting", async () => {

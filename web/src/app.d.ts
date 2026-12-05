@@ -43,7 +43,18 @@ declare global {
 			servedStandIn?: boolean;
 			/** Set only by the worker (worker/longTask.ts) when it posts a long task as a chat turn; a
 			 *  browser request never carries it. The turn runs with a background task's longer bounds. */
-			backgroundTask?: { id: string };
+			/** A long task's turn, posted by the worker. `resume`: the call a parked card asked about, with the
+			 *  card's stored arguments and the person's answer, which the turn makes first (mcp/serversKit.ts). */
+			backgroundTask?: {
+				id: string;
+				/** Called once the turn parked the task on a card, so the worker's run ends without finishing it. */
+				onPark?: () => void;
+				resume?: {
+					call: string;
+					args: Record<string, unknown>;
+					decision: 'allow' | 'deny' | 'timeout';
+				};
+			};
 		}
 
 		interface Error {

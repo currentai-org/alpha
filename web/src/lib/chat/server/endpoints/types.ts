@@ -271,6 +271,9 @@ export interface NativeToolKit {
 	beforeRun?(
 		calls: StreamedToolCall[]
 	): AsyncGenerator<Pick<TextGenerationStreamOutputSimplified, "agentConfirm" | "agentConfirmResult">, void, void>;
+	/** True for a call whose card parked the turn (a long task's, mcp/serversKit.ts `park`): the turn ends
+	 *  after `beforeRun`, with no further model round, and the task's next run makes the call. */
+	endsTurn?(callId: string): boolean;
 	/** The files this turn's calls wrote, read once the loop has run its last round (the sandbox's,
 	 *  mcp/sandboxFiles.ts). The loop saves them with the conversation and shows each on the answer. */
 	handBack?: () => Promise<HandedBackFile[]>;

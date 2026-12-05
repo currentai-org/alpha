@@ -5,8 +5,11 @@ import { logger } from "$lib/chat/server/logger";
 import {
 	createBackgroundTask,
 	finishBackgroundTask,
+	parkedPastDeadline,
 	reinterruptBackgroundTask,
+	reparkBackgroundTask,
 	requeueBackgroundTask,
+	unparkBackgroundTask,
 } from "$lib/chat/server/db/backgroundTasks";
 import { defaultLongTaskDeps, interruptStaleTasks, LONG_TASK_QUEUE, runLongTask, type LongTaskDeps, type LongTaskJob } from "./longTask";
 
@@ -71,6 +74,7 @@ export async function startLongTasks(
 	);
 	const sweep = setInterval(() => {
 		interruptStaleTasks().catch((err) => logger.warn({ err }, "[long-task] stale sweep failed"));
+		wakeExpiredCards(boss, deps).catch((err) => logger.warn({ err }, "[long-task] parked-card sweep failed"));
 	}, opts.sweepEveryMs ?? STALE_SWEEP_MS);
 	(sweep as { unref?: () => void }).unref?.();
 	return () => clearInterval(sweep);
@@ -105,6 +109,36 @@ export async function resumeLongTask(boss: Pick<PgBoss, "send">, taskId: string,
 		throw err;
 	}
 	return true;
+}
+
+/**
+ * Queues the task parked on card `confirmId` again, once the card is answered or expired. False when no task
+ * is parked on it. A job that cannot be sent parks the task again, so the deadline sweep sends it later.
+ */
+export async function unparkLongTask(boss: Pick<PgBoss, "send"> | (() => Promise<Pick<PgBoss, "send">>), confirmId: string): Promise<boolean> {
+	const taskId = await unparkBackgroundTask(confirmId);
+	if (!taskId) return false;
+	try {
+		// A getter, so an answer to an ordinary turn's card never starts the web's pg-boss.
+		await (typeof boss === "function" ? await boss() : boss).send(LONG_TASK_QUEUE, { taskId } satisfies LongTaskJob);
+	} catch (err) {
+		await reparkBackgroundTask(taskId).catch(() => {});
+		throw err;
+	}
+	logger.info({ taskId }, "[long-task] card answered or expired; task queued again");
+	return true;
+}
+
+/** Closes each parked card past its deadline as unanswered and queues its task, whose turn then tells the
+ *  person nothing ran. Run every minute with the stale sweep. */
+export async function wakeExpiredCards(boss: Pick<PgBoss, "send">, deps: Pick<LongTaskDeps, "expireCard">, now: () => number = Date.now): Promise<number> {
+	let woken = 0;
+	for (const p of await parkedPastDeadline(new Date(now()))) {
+		// False when the person answered just now: their answer stands, and the task is queued either way.
+		await deps.expireCard(p.conversationId, p.confirmId);
+		if (await unparkLongTask(boss, p.confirmId)) woken++;
+	}
+	return woken;
 }
 
 let webBoss: Promise<Pick<PgBoss, "send">> | undefined;
@@ -145,4 +179,9 @@ export async function enqueueLongTaskFromWeb(task: Parameters<typeof createBackg
 /** Resumes an interrupted task from the conversation page (conversation/[id]/background-tasks). */
 export async function resumeLongTaskFromWeb(taskId: string, conversationId: string): Promise<boolean> {
 	return resumeLongTask(await sendOnlyBoss(), taskId, conversationId);
+}
+
+/** Queues a parked task again after the person answered its card (conversation/[id]/elicitation). */
+export async function unparkLongTaskFromWeb(confirmId: string): Promise<boolean> {
+	return unparkLongTask(sendOnlyBoss, confirmId);
 }

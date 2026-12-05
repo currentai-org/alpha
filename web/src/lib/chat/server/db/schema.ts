@@ -982,9 +982,16 @@ export const backgroundTasks = pgTable(
 		task: text("task").notNull(),
 		/** The search setting of the turn that started the task, which the task's own turn keeps. */
 		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
-		state: text("state", { enum: ["queued", "running", "done", "failed", "interrupted", "canceled"] }).notNull(),
+		/** `parked`: its turn stopped at a confirmation card and gave up its worker slot; the person's answer,
+		 *  or the card's deadline, puts it back in the queue (worker/longTask.ts). */
+		state: text("state", { enum: ["queued", "running", "parked", "done", "failed", "interrupted", "canceled"] }).notNull(),
 		/** Why a failed task failed, which the notice tells the person. */
 		reason: text("reason", { enum: ["refused", "error", "gone", "expired"] }),
+		/** The card a parked task waits on: its mcpElicitations id, the tool call it asks about, and when an
+		 *  unanswered card counts as a no. Kept after the task resumes, so the resumed turn reads the answer. */
+		confirmId: text("confirm_id"),
+		confirmCall: text("confirm_call"),
+		confirmDeadlineAt: timestamp("confirm_deadline_at", { withTimezone: true }),
 		/** Set when the person dismissed a failed task's notice. */
 		dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
 		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */

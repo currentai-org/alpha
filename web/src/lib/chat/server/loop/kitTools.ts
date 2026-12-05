@@ -8,6 +8,9 @@
 import type { AgentTool, AgentToolResult, BeforeToolCallContext, BeforeToolCallResult } from "@earendil-works/pi-agent-core";
 import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
 
+/** The tool result a parked call leaves on the turn it ended. Nothing reads it back to the model. */
+const PARKED_REASON = "not run yet: waiting for the person's answer to the confirmation card.";
+
 /** What a kit's `beforeRun` shows while it waits on the person. */
 export type BeforeRunFrame = Pick<TextGenerationStreamOutputSimplified, "agentConfirm" | "agentConfirmResult">;
 
@@ -60,6 +63,8 @@ export function kitBeforeToolCall(
 	if (!beforeRun) return undefined;
 	return async ({ toolCall, args }) => {
 		for await (const frame of beforeRun([asStreamedCall(toolCall.id, toolCall.name, args)])) emit(frame);
+		// A parked card: the turn ends here, its card saved open, and the task's next run makes the call.
+		if (kit.endsTurn?.(toolCall.id)) return { block: true, terminate: true, reason: PARKED_REASON };
 		return undefined;
 	};
 }

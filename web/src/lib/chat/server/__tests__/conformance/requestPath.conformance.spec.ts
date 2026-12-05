@@ -223,7 +223,17 @@ vi.mock("$lib/chat/server/mcp/confirm", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/chat/server/mcp/confirm")>()),
 	CONFIRM_WINDOW_MS: 2_000,
 }));
-// A long task's card waits longer than a browser turn's; three seconds here, so the two can be told apart.
+// The jobs an answered card sends to queue its parked task again, read by runWorkerTurn in place of pg-boss.
+const queued = vi.hoisted(() => ({ jobs: [] as string[] }));
+vi.mock("$lib/chat/server/worker/longTaskQueue", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("$lib/chat/server/worker/longTaskQueue")>();
+	return {
+		...actual,
+		unparkLongTaskFromWeb: (confirmId: string) =>
+			actual.unparkLongTask({ send: async (_q: string, data: object) => (queued.jobs.push((data as { taskId: string }).taskId), "job") } as never, confirmId),
+	};
+});
+// A long task's card stays open longer than a browser turn's; three seconds here, so the two can be told apart.
 vi.mock("$lib/chat/server/loop/turnBudget", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/chat/server/loop/turnBudget")>();
 	return { ...actual, TURN_BUDGETS: { ...actual.TURN_BUDGETS, longTask: { ...actual.TURN_BUDGETS.longTask, confirmWindowMs: 3_000 } } };
@@ -242,7 +252,11 @@ import { collections } from "$lib/chat/server/database";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import { cleanupTestData, createTestConversation, createTestUser } from "$lib/chat/server/api/__tests__/testHelpers";
 import { defaultLongTaskDeps, runLongTask } from "$lib/chat/server/worker/longTask";
-import { createBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
+import { createBackgroundTask, readBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
+import { unparkLongTask, wakeExpiredCards } from "$lib/chat/server/worker/longTaskQueue";
+import { getDb } from "$lib/chat/server/db/client";
+import * as schema from "$lib/chat/server/db/schema";
+import { eq } from "drizzle-orm";
 import { resetServerToolsCache } from "$lib/chat/server/mcp/serverTools";
 
 let model: FakeModelServer;
@@ -479,10 +493,10 @@ async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult
 	});
 	const deps = await defaultLongTaskDeps();
 	let status = 0;
-	let read: Promise<MessageUpdate[]> = Promise.resolve([]);
-	await runLongTask(taskId, {
+	const reads: Promise<MessageUpdate[]>[] = [];
+	const worker = {
 		...deps,
-		post: async (event) => {
+		post: async (event: Parameters<typeof deps.post>[0]) => {
 			let res: Response;
 			try {
 				res = await deps.post(event);
@@ -492,12 +506,24 @@ async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult
 			}
 			status = res.status;
 			if (!res.body) return res;
-			const [worker, seen] = res.body.tee();
-			read = readUpdates(new Response(seen), cardAnswerer(owner, input, confirmCards));
-			return new Response(worker, { status: res.status, headers: res.headers });
+			const [drained, seen] = res.body.tee();
+			reads.push(readUpdates(new Response(seen), cardAnswerer(owner, input, confirmCards)));
+			return new Response(drained, { status: res.status, headers: res.headers });
 		},
-	});
-	const updates = status === 200 ? await read : [];
+	};
+	// A card parks the task: the run ends, the answer queues the task again (the elicitation route), and the next
+	// run makes the call. A card nobody answers is closed by the deadline sweep, which queues the task too.
+	const sendJob = { send: async () => "job" } as never;
+	for (let run = 0; run < 6; run++) {
+		queued.jobs.length = 0;
+		if ((await runLongTask(taskId, worker)) !== "parked") break;
+		await Promise.all(reads);
+		if (queued.jobs.includes(taskId)) continue;
+		const confirmId = (await readBackgroundTask(taskId))?.confirmId;
+		await getDb().update(schema.backgroundTasks).set({ confirmDeadlineAt: new Date(0) }).where(eq(schema.backgroundTasks.id, taskId));
+		if ((await wakeExpiredCards(sendJob, deps)) === 0 && confirmId) await unparkLongTask(sendJob, confirmId);
+	}
+	const updates = status === 200 ? (await Promise.all(reads)).flat() : [];
 	const modelRequests: ModelRequest[] = model.requests.slice(firstRequest);
 	const events = clientEvents(updates);
 	const persisted = await persistedOf(handle.convId);
@@ -538,23 +564,42 @@ describe("a long task's approval card", () => {
 	const callThenAnswer: ModelScript = (req) =>
 		req.messages.some((m) => m.role === "tool") ? { text: "Done." } : { toolCalls: [{ name: "delete_file", args: { path: "notes.txt" } }] };
 
-	it("waits the long-task window, not a browser turn's, and a page opened meanwhile reads the open card", async () => {
+	it("parks the task on its card for the long-task window, and the answer runs the call with the card's arguments", async () => {
 		const ran: Array<Record<string, unknown>> = [];
-		const seen: Array<{ waitMs: number; saved: unknown }> = [];
+		const seen: Array<{ waitMs: number; saved: unknown; state: unknown }> = [];
+		let taskOf: string | undefined;
 		onCardOpen = async (handle, u) => {
 			const conv = await collections.conversations.findOne({ _id: new ObjectId(handle.convId) });
 			const saved = conv?.messages.at(-1)?.agentConfirmations?.find((c) => c.confirmId === u.confirmId);
-			seen.push({ waitMs: (u.deadlineAt ?? 0) - Date.now(), saved: saved && { decision: saved.decision, title: saved.title } });
+			const [task] = await getDb().select().from(schema.backgroundTasks).where(eq(schema.backgroundTasks.conversationId, handle.convId));
+			taskOf = task?.id;
+			seen.push({
+				waitMs: (u.deadlineAt ?? 0) - Date.now(),
+				saved: saved && { decision: saved.decision, title: saved.title },
+				state: task && { state: task.state, confirmId: task.confirmId },
+			});
 		};
 		const r = await runWorkerTurn({ text: "Delete notes.txt", answerConfirm: () => "allow" }, { model: callThenAnswer, gatedTools: deleteFile(ran) });
 		expect(seen).toHaveLength(1);
 		// TURN_BUDGETS.longTask.confirmWindowMs, mocked to 3 s above; a browser turn's card gets 2 s.
 		expect(seen[0].waitMs).toBeGreaterThan(2_200);
 		expect(seen[0].waitMs).toBeLessThanOrEqual(3_000);
+		// Parked before the card shows: the task holds no slot while it is open.
+		expect(seen[0].state).toEqual({ state: "parked", confirmId: expect.any(String) });
 		expect(seen[0].saved).toEqual({ decision: undefined, title: "run delete_file on gated" });
 		expect(ran).toEqual([{ path: "notes.txt" }]);
-		const conv = await collections.conversations.findOne({ _id: new ObjectId((r.conversation as Handle).convId) });
-		expect(conv?.messages.at(-1)?.agentConfirmations?.map((c) => c.decision)).toEqual(["allow"]);
+		expect(r.finalText).toContain("Done.");
+		expect((await readBackgroundTask(taskOf ?? ""))?.state).toBe("done");
+	});
+
+	it("an unanswered card expires, the call is refused, and the task's answer is told so", async () => {
+		const ran: Array<Record<string, unknown>> = [];
+		const r = await runWorkerTurn({ text: "Delete notes.txt" }, { model: callThenAnswer, gatedTools: deleteFile(ran) });
+		expect(r.confirmCards).toHaveLength(1);
+		expect(ran).toEqual([]);
+		const told = r.modelRequests.flatMap((q) => q.messages).filter((m) => m.role === "tool").map((m) => String(m.content));
+		expect(told.some((t) => t.includes("did not confirm in time"))).toBe(true);
+		expect(r.finalText).toContain("Done.");
 	});
 
 	// A page opened while a long task runs reads the saved conversation, so each step is saved as it starts

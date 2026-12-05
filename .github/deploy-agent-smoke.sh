@@ -282,6 +282,66 @@ jq -e '.tasks | last | .state == "failed" and .reason == "refused" and (.dismiss
 	fail "the task the daily cap turned away is not shown failed as refused: $(jq -c '.tasks | last' "$work/tasks8")"
 ! grep -qF "The refused long task ran anyway." <<< "$(last_answer "$c7")" || fail "the refused task's turn reached the model"
 echo "long task: a task sent after the account's daily turns ran out showed failed (refused)" | tee -a "$summary"
+# Parked cards (web worker/longTask.ts): a long task whose own turn reaches a card gives up its worker slot until
+# the card is answered or its deadline passes. A second account, so its sandbox allowance is its own, sets run_code to
+# ask first; two tasks stop at their cards and park, and a third task (run_code allowed for it) runs to done on the
+# worker's two slots (WORKER_LONG_TASK_CONCURRENCY) while both cards stay open.
+park_started=$(date +%s)
+main_jar=$jar
+jar="$work/park.jar"
+code=$(curl -s -o "$work/signup2" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
+	-H 'content-type: application/json' \
+	-d "{\"email\":\"longtask-park-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
+	"$BASE/chat/api/auth/sign-up/email")
+[ "$code" = 200 ] || fail "the second sign-up answered $code: $(head -c 300 "$work/signup2")"
+run_code_policy() {
+	code=$(curl -s -o "$work/policy" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+		-d "{\"mcpToolPolicies\":{\"sandbox__run_code\":\"$1\"}}" "$BASE/settings")
+	[ "$code" = 200 ] || fail "saving run_code as $1 answered $code: $(head -c 300 "$work/policy")"
+}
+run_code_policy ask
+p1=$(long_turn LONGTASK-ASK)
+p2=$(long_turn LONGTASK-ASK)
+wait_state "$p1" parked 120
+wait_state "$p2" parked 120
+run_code_policy allow
+p3=$(long_turn LONGTASK-ASK)
+wait_state "$p3" "done" 180
+p3_done=$(date +%s)
+run_code_policy ask
+[ "$(task_state "$p1")/$(task_state "$p2")" = "parked/parked" ] ||
+	fail "a parked task moved while the third ran: $(task_state "$p1")/$(task_state "$p2")"
+grep -qF "asked-step-ran" <<< "$(curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$p3")" ||
+	fail "the third task's step did not run: $(last_answer "$p3" | cut -c1-300)"
+echo "long task: two tasks parked on their cards, and a third ran to done on the worker meanwhile" | tee -a "$summary"
+# An unanswered card: its deadline passes (moved to now here; it is six hours), the minute sweep closes it, and the
+# task's turn makes no call and says so.
+sql "update background_tasks set confirm_deadline_at = now() - interval '1 second' where conversation_id = '$p2'" > /dev/null
+wait_state "$p2" "done" 150
+grep -qF "Nothing ran: the card was not answered in time." <<< "$(last_answer "$p2")" ||
+	fail "the expired card's task did not say nothing ran: $(last_answer "$p2" | cut -c1-300)"
+! grep -qF "asked-step-ran" <<< "$(curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$p2")" ||
+	fail "the expired card's call ran"
+echo "long task: a card left unanswered past its deadline refused its call, and the task said so" | tee -a "$summary"
+# A card answered an hour later: the task's and the card's times move back 61 minutes, so every sweep that reads an
+# age (stale running tasks, queued expiry, the card's cleanup) sees an hour-old card, and one sweep passes before the
+# yes. The yes queues the task and its turn runs the call with the card's arguments. It waits out the third task's
+# sandbox window first: a new account holds one live sandbox (web/config/sandboxTiers.ts).
+sql "update background_tasks set updated_at = updated_at - interval '61 minutes' where conversation_id = '$p1'" > /dev/null
+sql "update mcp_elicitations set created_at = created_at - interval '61 minutes', updated_at = updated_at - interval '61 minutes' where conversation_id = '$p1'" > /dev/null
+idle_left=$((p3_done + 125 - $(date +%s)))
+[ "$idle_left" -ge 65 ] || idle_left=65
+sleep "$idle_left"
+[ "$(task_state "$p1")" = parked ] || fail "the hour-old card's task is no longer parked: $(task_state "$p1")"
+card=$(sql "select confirm_id from background_tasks where conversation_id = '$p1'")
+code=$(curl -s -o "$work/late" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d "{\"elicitationId\":\"$card\",\"action\":\"accept\"}" "$BASE/conversation/$p1/elicitation")
+[ "$code" = 200 ] || fail "answering the hour-old card answered $code: $(head -c 300 "$work/late")"
+wait_state "$p1" "done" 180
+grep -qF "asked-step-ran" <<< "$(curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$p1")" ||
+	fail "the hour-old card's yes did not run its call: $(last_answer "$p1" | cut -c1-300)"
+echo "long task: a card answered an hour after it opened ran its call with the card's arguments, task done; parked steps took $(($(date +%s) - park_started)) s" | tee -a "$summary"
+jar=$main_jar
 # A long task's sandbox command may run 120 s (web sandboxServer.ts asks for it on a worker turn), so a minute-long
 # build finishes and its last line reaches the conversation. A call that names no timeout still stops at 7 s.
 # A new account may hold one live sandbox, and a sandbox stays live for 2 minutes after its last call
@@ -304,13 +364,13 @@ echo "sandbox: a command with no timeout named stops at 7 s" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 # Long tasks in a browser (web/e2e/selfhost-longtask.spec.ts). The first: the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there. The second
-# stops at its own card on the worker: the reopened page shows the card and its running step, and a yes given
-# after 90 s still finishes the task. The third: a file the model writes in the Docker sandbox in an ordinary
+# parks at its own card on the worker: the reopened page shows the card and says the task waits on it, and a yes
+# given after 90 s still finishes the task. The third: a file the model writes in the Docker sandbox in an ordinary
 # chat turn shows on the answer and downloads with the bytes it wrote.
 (cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
 	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
-	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its card and step, or a file the model wrote did not download"
-echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task at its own card showed the card and its running step on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
+	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its parked card, or a file the model wrote did not download"
+echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task parked at its own card showed the card on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
 
 # The spine, as one path (web/e2e/selfhost-spine.spec.ts): attach a CSV, see the step that reads it, allow the
 # long task that cleans and charts it, close the tab, and find the answer from `/` with the cleaned CSV as a
