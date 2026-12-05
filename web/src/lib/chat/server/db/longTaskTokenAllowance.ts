@@ -110,6 +110,10 @@ export interface LongTaskTurnBudget {
 	exhausted(): boolean;
 	/** What the closing round tells the model to pass on, once exhausted. */
 	closingNote(): string;
+	/** Count a model round whose stream ran to its end. */
+	roundEnded(): void;
+	/** This turn's model rounds and tokens so far, for the task's finished event (worker/longTask.ts). */
+	totals(): { rounds: number; tokens: number };
 }
 
 /** The meter for a long task's turn, or undefined for any other turn. */
@@ -125,12 +129,19 @@ export async function longTaskTurnBudget(
 	const record = deps.record ?? recordLongTaskTokens;
 	let used = before?.used ?? 0;
 	let logged = false;
+	let rounds = 0;
+	let turnTokens = 0;
 	return {
 		spend(tokens) {
 			if (!(tokens > 0)) return;
 			used += tokens;
+			turnTokens += tokens;
 			void record(userId, tokens, now());
 		},
+		roundEnded() {
+			rounds++;
+		},
+		totals: () => ({ rounds, tokens: turnTokens }),
 		exhausted() {
 			const over = used >= limit;
 			if (over && !logged) {
@@ -149,7 +160,8 @@ export async function longTaskTurnBudget(
 type RoundUsage = { promptTokens?: number; completionTokens?: number; totalTokens?: number };
 
 /** Pass a round's stream through unchanged, and when its usage arrives count its tokens against `budget`
- *  (total when the provider sends one, else prompt plus completion). No budget: the stream as it is. */
+ *  (total when the provider sends one, else prompt plus completion). A stream that runs to its end counts
+ *  as one round; one that throws (a retried request) does not. No budget: the stream as it is. */
 export function meterRoundTokens<T extends object>(
 	stream: AsyncGenerator<T, void, void>,
 	budget: LongTaskTurnBudget | undefined
@@ -161,6 +173,7 @@ export function meterRoundTokens<T extends object>(
 			if (u) budget.spend(u.totalTokens ?? (u.promptTokens ?? 0) + (u.completionTokens ?? 0));
 			yield out;
 		}
+		budget.roundEnded();
 	})();
 }
 

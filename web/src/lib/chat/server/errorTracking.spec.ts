@@ -6,9 +6,11 @@ vi.mock("$lib/chat/server/config", () => ({ config: {} as Record<string, string>
 vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 const captureException = vi.fn();
+const capture = vi.fn();
 vi.mock("posthog-node", () => ({
 	PostHog: class {
 		captureException = captureException;
+		capture = capture;
 		async shutdown() {}
 	},
 }));
@@ -27,6 +29,7 @@ const fresh = async () => {
 
 beforeEach(() => {
 	captureException.mockClear();
+	capture.mockClear();
 	for (const k of Object.keys(configMock)) delete configMock[k];
 });
 
@@ -96,6 +99,32 @@ describe("PostHog delivery", () => {
 			"method",
 			"route_id",
 			"status",
+			"task_id",
 		]);
+	});
+});
+
+describe("server-side events, for work no browser reports", () => {
+	it("sends the event as the deployment, with no person profile and only the properties given", async () => {
+		configMock.PUBLIC_POSTHOG_KEY = "phc_test";
+		const { captureServerEvent } = await fresh();
+		await captureServerEvent("long_task_finished", { task_id: "t1", outcome: "done", ms: 4000, rounds: 3, tokens: 1200 });
+		expect(capture).toHaveBeenCalledWith({
+			distinctId: "aipotluck-server",
+			event: "long_task_finished",
+			properties: { task_id: "t1", outcome: "done", ms: 4000, rounds: 3, tokens: 1200, $process_person_profile: false },
+		});
+	});
+
+	it("sends nothing, and does not throw, with PostHog unconfigured or failing", async () => {
+		const { captureServerEvent } = await fresh();
+		await captureServerEvent("long_task_finished", { task_id: "t1" });
+		expect(capture).not.toHaveBeenCalled();
+		configMock.PUBLIC_POSTHOG_KEY = "phc_test";
+		capture.mockImplementationOnce(() => {
+			throw new Error("network");
+		});
+		const again = await fresh();
+		await expect(again.captureServerEvent("long_task_finished", { task_id: "t1" })).resolves.toBeUndefined();
 	});
 });

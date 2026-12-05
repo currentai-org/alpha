@@ -108,12 +108,31 @@ describe("a long task's turn meters its rounds", () => {
 
 	it("counts the usage a round's stream carries, passing every chunk on", async () => {
 		const seen: number[] = [];
-		const budget = { spend: (n: number) => void seen.push(n), exhausted: () => false, closingNote: () => "" };
+		const budget = { spend: (n: number) => void seen.push(n), exhausted: () => false, closingNote: () => "", roundEnded: () => {}, totals: () => ({ rounds: 0, tokens: 0 }) };
 		const chunks = [{ token: { text: "a" } }, { usage: { totalTokens: 900 } }, { usage: { promptTokens: 70, completionTokens: 30 } }];
 		const out: unknown[] = [];
 		for await (const c of meterRoundTokens((async function* () { yield* chunks; })(), budget)) out.push(c);
 		expect(out).toEqual(chunks);
 		expect(seen).toEqual([900, 100]);
+	});
+
+	it("totals the turn's own rounds and tokens, counting a round only when its stream ran to its end", async () => {
+		const budget = (await longTaskTurnBudget({ user: visitor, ...task }, { now: () => NOW, spent: async () => ({ used: 5_000 }), record: async () => {} }))!;
+		const round = (usage: number, fail = false) =>
+			meterRoundTokens(
+				(async function* () {
+					yield { usage: { totalTokens: usage } };
+					if (fail) throw new Error("429");
+				})(),
+				budget
+			);
+		for await (const _ of round(300)) void _;
+		await expect(async () => {
+			for await (const _ of round(0, true)) void _;
+		}).rejects.toThrow("429");
+		for await (const _ of round(200)) void _;
+		// The 5,000 spent before the turn are the account's, not this turn's.
+		expect(budget.totals()).toEqual({ rounds: 2, tokens: 500 });
 	});
 });
 
