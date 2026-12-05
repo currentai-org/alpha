@@ -618,7 +618,10 @@ the keys account for the rewrap), each assigned to its own account only. It does
 `release` there the engineer also needs `s3:ListBucket` on that account's state bucket and `s3:GetObject` on the
 web state (`web/terraform.tfstate`),
 `secretsmanager:PutSecretValue` on `alpha-web/env`, and `ssm:SendCommand` and `ssm:GetCommandInvocation` on the
-instance tagged `project=alpha-web`; add them to that account's set, or run those two commands yourself.
+instance tagged `project=alpha-web`; add them to that account's set, or run those two commands yourself. For step 8's
+`release.sh` (Currentbot, production account), give the script `CURRENTBOT_ENVS=prd` and
+`CURRENTBOT_IMAGES_BUCKETS=<images_bucket>` from the Currentbot root's outputs: it adds the bot's parameters, its images
+bucket and its host to the same set. The rehearsal runs step 8's release on exactly that grant.
 
 ## Appendix B. Checking it without applying
 
