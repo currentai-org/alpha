@@ -111,13 +111,18 @@ jobs:
         env:
           SCENARIO_ENV: ${{ secrets.SCENARIO_ENV }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        # Missing configuration fails the job: a green check here must mean the scenarios ran against real
+        # models. The job is not a required check, so a red one marks the batch unchecked without stopping it.
         run: |
-          if [ -z "$SCENARIO_ENV" ] || [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_SCOPE" ] || [ -z "$VERCEL_PROJECT" ]; then
-            echo "::notice title=e2e skipped::SCENARIO_ENV or VERCEL_TOKEN (merge-queue-e2e environment), VERCEL_SCOPE or VERCEL_PROJECT is not set, so the provider-contract scenarios did not run."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
+          missing=""
+          for name in SCENARIO_ENV VERCEL_TOKEN VERCEL_SCOPE VERCEL_PROJECT; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=provider-contract did not run::not set:$missing (SCENARIO_ENV and VERCEL_TOKEN are merge-queue-e2e environment secrets, VERCEL_SCOPE and VERCEL_PROJECT repository variables), so no scenario ran against a real model."
+            exit 1
           fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.gate.outputs.run == 'true'
