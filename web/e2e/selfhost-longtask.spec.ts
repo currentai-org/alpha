@@ -10,6 +10,7 @@
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000) and selfhost-stack.ts's.
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { dismissWelcome, psql } from './selfhost-stack';
 
 const base = (process.env.SELFHOST_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
@@ -194,6 +195,69 @@ test('a long task waiting at its own card shows the card and its running step on
 			timeout: 90_000
 		});
 		expect(taskState(conversationId)).toBe('done');
+	} finally {
+		await context.close();
+	}
+});
+
+// A file the model writes in the conversation's sandbox comes back to the person on the self-host's own
+// Docker sandbox, as it does on hosted E2B (scenarios/sandbox-file-handback.spec.ts). aimock's
+// HANDBACK-BROWSER fixtures call write_file with a fixed CSV in an ordinary chat turn; the answer shows a
+// card for it, the card downloads exactly those bytes, and the card is still there after a reload.
+const HANDBACK_CSV = 'day,height\nmon,1.2\ntue,1.4\n';
+
+test('a file the model writes in the Docker sandbox shows on the answer and downloads with the bytes it wrote', async ({
+	browser
+}) => {
+	const context = await browser.newContext({
+		baseURL: base,
+		viewport: { width: 1280, height: 900 },
+		acceptDownloads: true
+	});
+	try {
+		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: {
+				email: `handback-${randomUUID()}@example.org`,
+				password: 'deploy-longtask-password',
+				name: ''
+			}
+		});
+		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+
+		const page = await context.newPage();
+		await dismissWelcome(page);
+		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+		await composer.click({ timeout: 60_000 });
+		await composer.fill('HANDBACK-BROWSER: save the tides table as tides.csv');
+		await composer.press('Enter');
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+
+		const reply = page.locator('[data-message-role="assistant"]').last();
+		await expect(reply.getByText('tides.csv is saved in the workspace.')).toBeVisible({
+			timeout: 90_000
+		});
+		const card = reply.getByRole('button', { name: 'Download tides.csv' });
+		await expect(card, 'the answer shows no card for the file the model wrote').toBeVisible({
+			timeout: 30_000
+		});
+		const [download] = await Promise.all([page.waitForEvent('download'), card.click()]);
+		expect(download.suggestedFilename()).toBe('tides.csv');
+		expect(
+			await readFile(await download.path(), 'utf8'),
+			'the download is not what the model wrote'
+		).toBe(HANDBACK_CSV);
+
+		// A reload reads the file from the stored conversation, not from the live turn.
+		await page.reload();
+		await expect(
+			page
+				.locator('[data-message-role="assistant"]')
+				.last()
+				.getByRole('button', { name: 'Download tides.csv' }),
+			'the card did not survive a reload'
+		).toBeVisible({ timeout: 30_000 });
 	} finally {
 		await context.close();
 	}
