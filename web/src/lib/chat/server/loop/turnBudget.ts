@@ -72,6 +72,10 @@ export const TURN_BUDGETS = {
 		ceilingMs: MAX_SAFE_GENERATION_TIMEOUT_MS,
 		searchedCeilingMs: MAX_SEARCHED_GENERATION_TIMEOUT_MS,
 		confirmWindowMs: CONFIRM_WINDOW_MS,
+		// Mistral Large 3 on a preview, twenty code and twenty write turns per arm, interleaved, 2026-12-05:
+		// unset passed 39/40 and low 40/40; first round p50 3.6 s to 3.3 s (code) and 3.8 s to 3.4 s (write),
+		// wall p50 12.7 s to 11.1 s and 14.4 s to 11.2 s, output tokens about halved.
+		reasoningEffort: "low",
 	},
 	/** A long task's turn, which the worker runs with nobody watching (locals.backgroundTask). */
 	longTask: {
@@ -104,7 +108,7 @@ export function turnReasoningEffort(opts: {
 	if (opts.chosen) return opts.chosen;
 	if (!opts.defaultAllowed) return undefined;
 	if (opts.budgets) return opts.budgets[opts.turnType].reasoningEffort;
-	// Read through the TurnBudget shape: the `as const` rows leave out a key none of them sets yet.
+	// Read through the TurnBudget shape: the `as const` rows leave out a key only some of them set.
 	const row: TurnBudget = TURN_BUDGETS[opts.turnType];
 	return row.reasoningEffort;
 }
