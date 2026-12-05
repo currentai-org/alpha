@@ -311,6 +311,8 @@ p3_done=$(date +%s)
 run_code_policy ask
 [ "$(task_state "$p1")/$(task_state "$p2")" = "parked/parked" ] ||
 	fail "a parked task moved while the third ran: $(task_state "$p1")/$(task_state "$p2")"
+# The step prints "asked-step-" + "ran", so the joined text is in the conversation only when the code ran, never
+# from the call's own arguments, which the card and the step row carry.
 grep -qF "asked-step-ran" <<< "$(curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$p3")" ||
 	fail "the third task's step did not run: $(last_answer "$p3" | cut -c1-300)"
 echo "long task: two tasks parked on their cards, and a third ran to done on the worker meanwhile" | tee -a "$summary"

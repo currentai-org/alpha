@@ -561,7 +561,7 @@
 					{
 						"name": "sandbox__run_code",
 						"arguments": {
-							"code": "print(\"asked-step-ran\")\n"
+							"code": "print(\"asked-step-\" + \"ran\")\n"
 						}
 					}
 				]
