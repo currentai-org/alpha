@@ -113,7 +113,9 @@ Modified by Current AI from huggingface/chat-ui.
 						? RiFileTextLine
 						: RiFileLine
 	);
-	// A file whose type couldn't be worked out can't be previewed, so opening it downloads it.
+	// A file the model wrote is something to take away (a CSV, a report), so opening it downloads it; a
+	// chart still opens as a picture. A file whose type couldn't be worked out can't be previewed either.
+	const downloads = $derived(isUnknown || (!!file.agentPath && !isImage(file.mime)));
 	function download() {
 		const link = document.createElement("a");
 		link.href = fileHref;
@@ -200,8 +202,8 @@ Modified by Current AI from huggingface/chat-ui.
 		kind={kindLabel}
 		icon={kindIcon}
 		imageSrc={isImage(file.mime) ? imageSrc : undefined}
-		onopen={isClickable ? () => (showModal = true) : isUnknown ? download : undefined}
-		openLabel={isClickable ? `Open ${file.name}` : isUnknown ? `Download ${file.name}` : undefined}
+		onopen={downloads ? download : isClickable ? () => (showModal = true) : undefined}
+		openLabel={downloads ? `Download ${file.name}` : isClickable ? `Open ${file.name}` : undefined}
 		onremove={canClose ? () => onclose?.() : undefined}
 	/>
 {/if}
