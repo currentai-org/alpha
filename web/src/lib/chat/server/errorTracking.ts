@@ -22,9 +22,10 @@ import { config } from "$lib/chat/server/config";
 import { logger } from "$lib/chat/server/logger";
 import { serverPosthogHost } from "$lib/chat/server/posthogHost";
 
-/** Only the surface used here — posthog-node's own types are not worth importing for two methods. */
+/** Only the surface used here — posthog-node's own types are not worth importing for three methods. */
 type MinimalPostHog = {
 	captureException: (error: unknown, distinctId?: string, properties?: Record<string, unknown>) => void;
+	capture: (message: { distinctId: string; event: string; properties?: Record<string, unknown> }) => void;
 	shutdown: () => Promise<void>;
 };
 
@@ -102,6 +103,8 @@ export async function captureServerException(
 		routeId?: string | null;
 		status?: number;
 		method?: string;
+		/** A long task's id, for an exception the worker caught outside any request (worker/longTask.ts). */
+		taskId?: string;
 	} = {}
 ): Promise<void> {
 	// Counted BEFORE the client check, so the rate alert still works with PostHog unconfigured or down.
@@ -118,11 +121,25 @@ export async function captureServerException(
 			route_id: context.routeId ?? undefined,
 			status: context.status,
 			method: context.method,
+			task_id: context.taskId,
 		});
 	} catch (e) {
 		logger.warn(
 			{ err: e instanceof Error ? e.message : String(e) },
 			"[errors] captureException failed (swallowed — error reporting is best-effort)"
 		);
+	}
+}
+
+/** Send one server-side analytics event, for work no browser sees, such as a long task the worker runs
+ *  with the tab closed. Same client and the same rules as captureServerException: attributed to the
+ *  deployment with no person profile, never user text, and it never throws. */
+export async function captureServerEvent(event: string, properties: Record<string, string | number | boolean | undefined>): Promise<void> {
+	try {
+		const ph = await getClient();
+		if (!ph) return;
+		ph.capture({ distinctId: DEPLOYMENT_DISTINCT_ID, event, properties: { ...properties, $process_person_profile: false } });
+	} catch (e) {
+		logger.warn({ err: e instanceof Error ? e.message : String(e), event }, "[errors] capture failed (swallowed — analytics is best-effort)");
 	}
 }

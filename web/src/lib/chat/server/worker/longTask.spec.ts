@@ -270,6 +270,77 @@ describe("a worker that is told to stop hands its running tasks to the next work
 	});
 });
 
+describe("each long task run reports what became of it, with no browser attached", () => {
+	it("a finished task sends one long_task_finished event with its outcome, time, rounds and tokens", async () => {
+		queued();
+		const reports: unknown[] = [];
+		let t = 1_000;
+		const { d } = deps({ now: () => t, turnTotals: () => ((t += 4_000), { rounds: 3, tokens: 1_200 }), report: (p) => reports.push(p) });
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(reports).toEqual([{ task_id: "t1", outcome: "done", reason: undefined, ms: 4_000, rounds: 3, tokens: 1_200 }]);
+	});
+
+	it("a picked-up turn that posts twice reports the rounds and tokens of both posts", async () => {
+		queued({ generationId: "g-cut", state: "interrupted" });
+		const reports: Array<{ rounds: number; tokens: number }> = [];
+		const { d, posted, statuses } = deps({ cutTurn: async () => "m-cut", turnTotals: () => ({ rounds: 1, tokens: 100 }), report: (p) => reports.push(p) });
+		d.post = async (event) => {
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			posted.push({ data, locals: event.locals, id: event.params.id });
+			if (data.is_continue) return new Response("", { status: 409 });
+			statuses.set(data.generationId, "complete");
+			return new Response("{}\n", { status: 200 });
+		};
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(reports).toMatchObject([{ outcome: "done", rounds: 2, tokens: 200 }]);
+	});
+
+	it("a turn the handler refuses reports failed with the reason the task is marked with", async () => {
+		queued();
+		const reports: unknown[] = [];
+		const { d } = deps({ post: async () => new Response(null, { status: 429 }), report: (p) => reports.push(p) });
+		expect(await runLongTask("t1", d)).toBe("failed");
+		expect(reports).toMatchObject([{ task_id: "t1", outcome: "failed", reason: "refused" }]);
+	});
+
+	it("an exception in the run goes to error tracking with the task's id, and the run reports failed", async () => {
+		queued();
+		const reports: unknown[] = [];
+		const errors: Array<{ err: unknown; taskId: string }> = [];
+		const boom = new Error("the conversation store is down");
+		const { d } = deps({
+			target: async () => {
+				throw boom;
+			},
+			report: (p) => reports.push(p),
+			reportError: (err, taskId) => errors.push({ err, taskId }),
+		});
+		expect(await runLongTask("t1", d)).toBe("failed");
+		expect(errors).toEqual([{ err: boom, taskId: "t1" }]);
+		expect(reports).toMatchObject([{ outcome: "failed", reason: "error" }]);
+		expect(db.rows.get("t1")?.state).toBe("failed");
+	});
+
+	it("a broken reporter never fails the task", async () => {
+		queued();
+		const { d } = deps({
+			report: () => {
+				throw new Error("analytics down");
+			},
+		});
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(db.rows.get("t1")?.state).toBe("done");
+	});
+
+	it("a run that finds the task already taken reports nothing", async () => {
+		queued({ state: "running" });
+		const reports: unknown[] = [];
+		const { d } = deps({ report: (p) => reports.push(p) });
+		expect(await runLongTask("t1", d)).toBe("skipped");
+		expect(reports).toEqual([]);
+	});
+});
+
 describe("the minute sweep", () => {
 	it("fails queued tasks no worker took within the hour as expired", async () => {
 		db.expireCutoffs.length = 0;

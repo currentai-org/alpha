@@ -62,6 +62,12 @@ export interface LongTaskDeps {
 	keepAlive(conversationId: string): Promise<void>;
 	/** Runs `fn` as the owner's request, so account-scoped flags read as they do for that person. */
 	asOwner<T>(locals: App.Locals, fn: () => Promise<T>): Promise<T>;
+	/** The model rounds and tokens of the turn just drained, read inside asOwner (the turn's long-task meter). */
+	turnTotals?: () => { rounds: number; tokens: number } | undefined;
+	/** Sends the run's long_task_finished event. PostHog in production (errorTracking.ts). */
+	report?: (properties: LongTaskFinished) => void;
+	/** Reports an exception the run caught, which no SvelteKit error hook sees on the worker. */
+	reportError?: (err: unknown, taskId: string) => void;
 	now?: () => number;
 	sleep?: (ms: number) => Promise<void>;
 	newId?: () => string;
@@ -71,6 +77,17 @@ export interface LongTaskDeps {
 /** What became of a run. `skipped`: another run had taken the task, or it was not queued. `restart`: the
  *  worker is stopping; the task is interrupted again, its turn's answer so far saved, for the next worker. */
 export type LongTaskOutcome = "done" | "failed" | "skipped" | "restart";
+
+/** What one run sends as `long_task_finished`: counts and outcomes only, never the task's text. `rounds`
+ *  and `tokens` sum every turn the run posted (a picked-up turn can post twice). */
+export type LongTaskFinished = {
+	task_id: string;
+	outcome: Exclude<LongTaskOutcome, "skipped">;
+	reason?: string;
+	ms: number;
+	rounds: number;
+	tokens: number;
+};
 
 /** The tasks this process is running, so a stopping worker can end their turns. */
 type Running = { conversationId: string; turn: { posted: boolean; ended: boolean }; stopped: boolean; deps: LongTaskDeps };
@@ -106,6 +123,14 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	// Set once the task's own turn is posted. Before that the origin turn keeps the conversation fresh.
 	const turn = { posted: false, ended: false };
 	const self: Running = { conversationId: task.conversationId, turn, stopped: false, deps };
+	const spent = { rounds: 0, tokens: 0 };
+	const finished = (outcome: LongTaskFinished["outcome"], reason?: string) => {
+		try {
+			deps.report?.({ task_id: task.id, outcome, reason, ms: now() - started, rounds: spent.rounds, tokens: spent.tokens });
+		} catch (err) {
+			logger.warn({ err: err instanceof Error ? err.message : String(err), taskId }, "[long-task] could not send the finished event");
+		}
+	};
 	running.set(task.id, self);
 	const toucher = setInterval(() => {
 		touchBackgroundTask(task.id).catch((err) => logger.warn({ err, taskId }, "[long-task] could not mark the task alive"));
@@ -114,24 +139,33 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	}, deps.touchEveryMs ?? TOUCH_EVERY_MS);
 	(toucher as { unref?: () => void }).unref?.();
 	try {
-		const result = await runTurn(task, deps, now, sleep, turn, () => self.stopped);
+		const result = await runTurn(task, deps, now, sleep, turn, () => self.stopped, spent);
 		if (self.stopped) {
 			await interruptBackgroundTask(task.id);
 			logger.info({ taskId, ms: now() - started, generationId: task.generationId }, "[long-task] stopped for a worker restart");
+			finished("restart");
 			return "restart";
 		}
 		// A task the person canceled stays canceled: finishBackgroundTask moves only a running one.
 		const outcome = result === "done" ? "done" : "failed";
 		await finishBackgroundTask(task.id, outcome, result === "done" ? undefined : result);
 		logger.info({ taskId, outcome, reason: outcome === "failed" ? result : undefined, ms: now() - started, generationId: task.generationId }, "[long-task] finished");
+		finished(outcome, outcome === "failed" ? result : undefined);
 		return outcome;
 	} catch (err) {
 		if (self.stopped) {
 			await interruptBackgroundTask(task.id).catch(() => {});
+			finished("restart");
 			return "restart";
 		}
 		logger.error({ err: err instanceof Error ? err.message : String(err), taskId }, "[long-task] failed");
+		try {
+			deps.reportError?.(err, task.id);
+		} catch {
+			// Reporting is best-effort; the log line above already has the error.
+		}
 		await finishBackgroundTask(task.id, "failed", "error").catch(() => {});
+		finished("failed", "error");
 		return "failed";
 	} finally {
 		clearInterval(toucher);
@@ -145,7 +179,8 @@ async function runTurn(
 	now: () => number,
 	sleep: (ms: number) => Promise<void>,
 	turn: { posted: boolean; ended: boolean },
-	stopped: () => boolean
+	stopped: () => boolean,
+	spent: { rounds: number; tokens: number }
 ): Promise<"done" | BackgroundTaskFailure> {
 	// The turn that called the tool is still finishing its answer, and the next turn hangs under it.
 	if (task.originGenerationId) {
@@ -191,6 +226,11 @@ async function runTurn(
 				if (res.body) for await (const _ of res.body as unknown as AsyncIterable<Uint8Array>) void _;
 			} finally {
 				turn.ended = true;
+				const t = deps.turnTotals?.();
+				if (t) {
+					spent.rounds += t.rounds;
+					spent.tokens += t.tokens;
+				}
 			}
 			return res.status;
 		});
@@ -227,8 +267,16 @@ export async function interruptStaleTasks(now: () => number = Date.now): Promise
 
 /** The production deps: the real handler, the conversation's real owner, the real request context. */
 export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
-	const [{ POST }, { collections }, { readGeneration }, { runWithRequestContext, updateRequestContext }, { accountFlagValues }, { flagEmail }, { AbortRegistry }] =
-		await Promise.all([
+	const [
+		{ POST },
+		{ collections },
+		{ readGeneration },
+		{ runWithRequestContext, updateRequestContext, getRequestContext },
+		{ accountFlagValues },
+		{ flagEmail },
+		{ AbortRegistry },
+		{ captureServerEvent, captureServerException },
+	] = await Promise.all([
 			import("../../../../routes/chat/conversation/[id]/+server"),
 			import("$lib/chat/server/database"),
 			import("$lib/chat/server/generations"),
@@ -236,8 +284,12 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 			import("$lib/chat/server/flags"),
 			import("$lib/chat/server/flagEmail"),
 			import("$lib/chat/server/abortRegistry"),
+			import("$lib/chat/server/errorTracking"),
 		]);
 	return {
+		turnTotals: () => getRequestContext()?.longTaskBudget?.totals(),
+		report: (properties) => void captureServerEvent("long_task_finished", properties),
+		reportError: (err, taskId) => void captureServerException(err, { routeId: "worker/long-task", taskId }),
 		post: (event) => POST(event as never) as Promise<Response>,
 		stopTurn: (conversationId) => AbortRegistry.getInstance().abort(conversationId),
 		async cutTurn(conversationId, generationId) {
