@@ -344,26 +344,43 @@ export async function prepareTurnMedia(
 	// The "\n\n" joins are corpus bytes too: one after each segment at most, and one between messages.
 	const segmentCount = work.reduce((sum, w) => sum + w.clipboardSegments.length + w.fileSegments.length, 0);
 	const joins = 2 * (segmentCount + Math.max(0, work.length - 1));
-	let budget = Math.max(0, GUARD_CORPUS_CAP - typedTotal - joins);
+	const room = Math.max(0, GUARD_CORPUS_CAP - typedTotal - joins);
+	// A cut segment ends with a note saying so, so the model never takes the part it reads for the whole:
+	// with code refused it would count the part and give that as the answer. A file's note names its whole
+	// copy in the sandbox; a paste has none. Every segment's longest note is set aside before any text is
+	// placed, so a segment cut to nothing still says where it is. Only when typed text leaves no room for
+	// the notes does a segment that does not fit go without one: the screen reads the corpus's last
+	// GUARD_CORPUS_CAP characters, so going past the cap would leave typed text unscreened.
+	const noteFor = (name: string, file: boolean) => (kept: number, total: number) =>
+		cutNote(file ? name : null, kept, total);
+	const reserveOf = (name: string, segment: string, file: boolean) =>
+		noteFor(name, file)(segment.length, segment.length).length;
+	const reserved = work.reduce(
+		(sum, w) =>
+			sum +
+			w.clipboardSegments.reduce((s, seg) => s + reserveOf("clipboard", seg, false), 0) +
+			w.fileSegments.reduce((s, seg) => s + reserveOf(seg.name, seg.rendered, true), 0),
+		0
+	);
+	const notesFit = reserved <= room;
+	let budget = notesFit ? room - reserved : room;
 	const truncatedFiles: { name: string; droppedBytes: number }[] = [];
 	const keptClipboard = new Map<MessageWork, string[]>();
 	const keptFileSegments = new Map<MessageWork, string[]>();
 
-	// A cut segment ends with a note saying so, its length paid out of the same budget, so the model
-	// never takes the part it reads for the whole: with code refused it would count the part and give that
-	// as the answer. A file names its whole copy in the sandbox; a paste has none. With too little budget
-	// left for the note, the segment goes whole or not at all.
 	const takeFromBudget = (name: string, segment: string, file: boolean): string => {
-		if (segment.length <= budget) {
-			budget -= segment.length;
+		const own = notesFit ? reserveOf(name, segment, file) : 0;
+		if (segment.length <= budget + own) {
+			budget -= segment.length - own;
 			return segment;
 		}
-		const room = cutNote(file ? name : null, segment.length, segment.length).length;
-		const keep = Math.max(0, budget - room);
-		const note = budget >= room ? cutNote(file ? name : null, keep, segment.length) : "";
-		budget -= note ? keep + note.length : 0;
-		truncatedFiles.push({ name, droppedBytes: segment.length - (note ? keep : 0) });
-		return note ? segment.slice(0, keep) + note : "";
+		const note = noteFor(name, file);
+		// Without a reserve, the note comes out of what is left, if it fits at all.
+		const keep = notesFit ? budget : Math.max(0, budget - note(segment.length, segment.length).length);
+		const kept = notesFit || budget >= note(segment.length, segment.length).length ? segment.slice(0, keep) + note(keep, segment.length) : "";
+		budget = notesFit ? 0 : budget - kept.length;
+		truncatedFiles.push({ name, droppedBytes: segment.length - (kept ? keep : 0) });
+		return kept;
 	};
 
 	let olderMessagesCut = 0;
