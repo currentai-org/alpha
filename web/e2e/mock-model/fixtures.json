@@ -444,6 +444,86 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "SPINE-CHAT:",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "import csv\nrows = list(csv.DictReader(open(\"attachments/orders.csv\")))\nblank = sum(1 for r in rows if not r[\"amount\"].strip())\nprint(f\"SPINE-ROWS={len(rows)} BLANK={blank}\")\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SPINE-CHAT:",
+				"hasToolResult": true,
+				"toolResultContains": "SPINE-ROWS=6 BLANK=2"
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "SPINE-TASK: drop the orders with no amount from attachments/orders.csv, save the rest as orders-clean.csv, and draw the total amount by region as chart.png."
+						}
+					}
+				]
+			},
+			"chaos": {
+				"latencyMs": 5000
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SPINE-CHAT:",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "orders.csv has 6 orders, 2 with no amount. Cleaning it and drawing the chart is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SPINE-TASK:",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "import csv\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\nrows = [r for r in csv.DictReader(open(\"attachments/orders.csv\")) if r[\"amount\"].strip()]\nwith open(\"orders-clean.csv\", \"w\", newline=\"\") as f:\n    w = csv.DictWriter(f, fieldnames=[\"order\", \"amount\", \"region\"])\n    w.writeheader()\n    w.writerows(rows)\ntotals = {}\nfor r in rows:\n    totals[r[\"region\"]] = totals.get(r[\"region\"], 0) + float(r[\"amount\"])\nplt.bar(list(totals), list(totals.values()))\nplt.title(\"Amount by region\")\nplt.savefig(\"chart.png\")\nprint(f\"SPINE-CLEAN={len(rows)}\")\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SPINE-TASK:",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "orders-clean.csv has the 4 orders with an amount, and chart.png shows the total amount by region."
+			},
+			"chaos": {
+				"latencyMs": 20000
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-ASK: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false

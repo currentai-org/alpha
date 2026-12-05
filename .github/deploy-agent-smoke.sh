@@ -311,4 +311,12 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | s
 	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
 	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its card and step, or a file the model wrote did not download"
 echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task at its own card showed the card and its running step on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
+
+# The spine, as one path (web/e2e/selfhost-spine.spec.ts): attach a CSV, see the step that reads it, allow the
+# long task that cleans and charts it, close the tab, and find the answer from `/` with the cleaned CSV as a
+# download that passed the upload screen and the chart as a picture.
+(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
+	pnpm exec playwright test --config=e2e/selfhost-spine.config.ts) ||
+	fail "the spine broke: an attached CSV, its step, the long task with the tab closed, or the reopened answer's cleaned CSV and chart"
+echo "spine: an attached CSV was read in a visible step, a long task cleaned and charted it with the tab closed, and the reopened answer had the cleaned CSV as a download and the chart as a picture" | tee -a "$summary"
 echo "DEPLOY SANDBOX PASS"

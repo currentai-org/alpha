@@ -1306,7 +1306,8 @@ jobs:
   # sandbox service's /mcp must print its answer, and a long task (run_in_background) must run code in a sandbox
   # made through sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a
   # second task is interrupted and resumed, three more finish through a worker restart with no Resume, Cancel
-  # stops another's turn, a stale queued one expires, and one runs in a browser. Prints each service's memory for
+  # stops another's turn, a stale queued one expires, and one runs in a browser, as does the spine (an attached CSV,
+  # its step, a long task with the tab closed, the reopened answer's file and chart). Prints each service's memory for
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   tier1-agent:
     name: a long task runs code in the chat sandbox and returns its output
@@ -1333,7 +1334,8 @@ jobs:
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ agent-service/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/scripts/worker.ts web/vite.operator-cli.config.ts web/vite.defines.ts web/e2e/mock-model/ \
-            web/e2e/selfhost-longtask.spec.ts web/e2e/selfhost-longtask.config.ts web/e2e/selfhost-stack.ts)
+            web/e2e/selfhost-longtask.spec.ts web/e2e/selfhost-longtask.config.ts web/e2e/selfhost-stack.ts \
+            web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, agent-service/ or long-task change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
