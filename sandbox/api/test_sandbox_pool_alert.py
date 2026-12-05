@@ -112,3 +112,25 @@ def test_the_thread_pool_holds_more_calls_in_flight_than_anyios_default_forty():
 
 def test_healthz_names_the_run_code_pause_window_chat_must_match():
     assert app.healthz()["sandbox_run_code_idle_s"] == app.E2B_RUN_CODE_IDLE_SECS
+
+
+def test_a_forced_near_full_alert_posts_marked_as_a_test_on_a_quiet_reading(monkeypatch, capsys):
+    mod = _alert_module()
+    monkeypatch.setattr(mod, "run_query", lambda _token, _apl, _window: 0)
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.delenv("AGENT_HEALTHZ_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py", "--dry-run", "--force", "sandbox-host-near-full"])
+    mod.main()
+    out = capsys.readouterr().out
+    assert "sandbox-host-near-full: 0 in 30m (alerts >3) FORCED" in out
+    assert "would post: 🔴 agent-service — TEST, forced by hand, not a real reading. E2B sandbox host readings" in out
+    assert out.count("would post") == 1
+
+
+def test_forcing_a_check_that_does_not_exist_exits_2_before_any_query(monkeypatch, capsys):
+    mod = _alert_module()
+    monkeypatch.setattr(mod, "run_query", lambda *_: (_ for _ in ()).throw(AssertionError("queried")))
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py", "--dry-run", "--force", "sandbox-host-nearly-full"])
+    assert mod.main() == 2
+    assert "--force names no check: sandbox-host-nearly-full" in capsys.readouterr().err

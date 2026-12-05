@@ -135,7 +135,7 @@ restored this way.
 ## What watches the hosted install
 
 The deploy smoke, the app's own scheduled job and the scheduled watchers (`synthetic-turn.yml`,
-`release-drift.yml` and `prod-config.yml`, in the `watchers` environment) run from this repository. The URL monitor runs from
+`release-drift.yml` and `prod-config.yml`, in the `watchers` environment, and `sandbox-alert.yml`, in its own) run from this repository. The URL monitor runs from
 the maintainers' monitoring, outside it. A watcher posts when its check starts failing and again when it
 recovers (`.github/scripts/alert-on-change.sh`).
 
@@ -148,6 +148,7 @@ recovers (`.github/scripts/alert-on-change.sh`).
 | `/chat/healthcheck` URL monitor | every 3 minutes | email |
 | Release drift (`release-drift.yml`): production's `/api/version` commit is the newest release tag's | scheduled every 30 minutes | the alerts channel and a red run, once it has drifted for over an hour |
 | Production config (`prod-config.yml`): production serves the search-trigger strategy `web/config/prod-config-expectations.json` names | scheduled hourly | the alerts channel, on the first failed run |
+| The sandbox service's Axiom dataset (`sandbox-alert.yml`): the E2B host near full or refusing sandboxes, the judge unreachable, turns rejected or capped, orphaned tasks, a log sink dropping records | scheduled every 30 minutes | the alerts channel, on every run a check trips |
 
 `/chat/healthcheck` answers 503 only when the model registry can't serve a turn. It answers 200 while a
 safety screen or the judge fails closed.
