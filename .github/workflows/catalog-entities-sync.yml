@@ -1,0 +1,100 @@
+# Chat citations link catalog products and organizations to their pages through
+# web/src/lib/chat/server/rag/data/catalog-entities.json, which `build-rag-index.mjs --entities` builds
+# from the gap-map database. A product published after the last build has no chunk and so no citation,
+# so this rebuilds the file daily and opens a pull request when the catalog changed. The build reuses
+# the committed vector for every chunk whose text is unchanged and writes nothing when no chunk moved,
+# so a quiet day opens nothing and costs a few database reads.
+#
+# The `catalog-sync` environment admits only main and holds:
+#   - DOPPLER_TOKEN_CATALOG_SYNC (secret): a read token for the config holding the gap-map database
+#     address and the embedding endpoint and token the chat embeds queries with, so the vectors match
+#     the ones compared against at runtime. The run reads only the names listed below.
+#   - RELEASE_APP_CLIENT_ID (variable) and RELEASE_APP_PRIVATE_KEY (secret): the release app, which opens
+#     the pull request. One opened with GITHUB_TOKEN runs no checks, so it could never pass the merge queue.
+# A fork or a copy without them gets a notice and opens nothing.
+name: Sync catalog entity chunks
+
+on:
+  schedule:
+    - cron: "29 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: catalog-entities-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Rebuild catalog entity chunks and open PR
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: catalog-sync
+    steps:
+      - name: Is the sync configured
+        id: configured
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_CATALOG_SYNC }}
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$DOPPLER_TOKEN" ] || [ -z "$CLIENT_ID" ] || [ -z "$KEY" ]; then
+            echo "::notice title=catalog sync skipped::DOPPLER_TOKEN_CATALOG_SYNC, RELEASE_APP_CLIENT_ID or RELEASE_APP_PRIVATE_KEY (catalog-sync environment) is not set, so nothing was rebuilt."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.configured.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.configured.outputs.run == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.configured.outputs.run == 'true'
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - if: steps.configured.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile --filter "./web..."
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        if: steps.configured.outputs.run == 'true'
+      - name: Rebuild catalog-entities.json
+        id: sync
+        if: steps.configured.outputs.run == 'true'
+        working-directory: web
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_CATALOG_SYNC }}
+        run: >-
+          doppler run
+          --only-secrets GAP_MAP_DATABASE_URL,RAG_EMBEDDING_MODEL,RAG_EMBEDDING_ENDPOINT_URL,RAG_EMBEDDING_BASE_URL,HF_RAG_EMBEDDINGS_TOKEN
+          -- node scripts/build-rag-index.mjs --entities
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app
+        if: steps.sync.outputs.changed == 'true'
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or update the sync pull request
+        if: steps.sync.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app.outputs.token }}
+          branch: automation/catalog-entities-sync
+          delete-branch: true
+          base: main
+          commit-message: "chore(rag): sync catalog entity chunks"
+          title: "chore(rag): sync catalog entity chunks"
+          body: |
+            Automated rebuild of the catalog entity chunks that chat citations link from,
+            against the catalog published at `${{ steps.sync.outputs.publishedAt }}`.
+
+            - Chunks added: `${{ steps.sync.outputs.added }}`
+            - Chunks removed: `${{ steps.sync.outputs.removed }}`
+            - Chunks re-embedded (new or changed text): `${{ steps.sync.outputs.reembedded }}`
+          add-paths: |
+            web/src/lib/chat/server/rag/data/catalog-entities.json
