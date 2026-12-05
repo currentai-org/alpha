@@ -12,13 +12,15 @@ vi.mock("$lib/chat/server/logger", () => ({
 vi.mock("$lib/chat/server/flags", () => ({ flagEnabledOr: () => true, ensureFlagsPolled: async () => {} }));
 vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
 
-const { mcpServersKit, ANSWER_MARGIN_MS } = await import("./serversKit");
+const { mcpServersKit, ANSWER_MARGIN_MS, ANSWER_ROUND_RESERVE_MS } = await import("./serversKit");
 type ServerTool = import("./serverTools").ServerTool;
 type McpServerConfig = import("./servers").McpServerConfig;
 type McpCallOptions = import("./client").McpCallOptions;
 type McpCallResult = import("./client").McpCallResult;
 
 const TURN_CAP_MS = 45_000;
+/** The ceiling the route extends a still-working ordinary turn to (MAX_SAFE_GENERATION_TIMEOUT_MS). */
+const TURN_CEILING_MS = 155_000;
 const SANDBOX_CAP_MS = 90_000;
 
 const TOOL: ServerTool = {
@@ -60,7 +62,7 @@ function fakeConn(answer?: (opts: McpCallOptions | undefined) => Promise<McpCall
 	return { connect, seen, connects: () => connects };
 }
 
-function kitFor(connect: ReturnType<typeof fakeConn>["connect"], extra: { signal?: AbortSignal; turnDeadlineAt?: number } = {}) {
+function kitFor(connect: ReturnType<typeof fakeConn>["connect"], extra: { signal?: AbortSignal; turnDeadlineAt?: number; turnCeilingAt?: () => number } = {}) {
 	return mcpServersKit({
 		tools: [TOOL],
 		servers: [SERVER],
@@ -175,5 +177,61 @@ describe("a sandbox call is bounded by the turn's time left", () => {
 		const res = await kit.run(RUN);
 		expect(res.mcpCall?.outcome).toBe("ok");
 		expect(res.content).toContain("7");
+	});
+});
+
+describe("a call may run toward the turn's ceiling, which the route extends a working turn to", () => {
+	it("a call the model makes after its first round streamed past the watchdog's own end still runs and answers", async () => {
+		const start = Date.now();
+		const { connect, connects } = fakeConn(async () => ({ kind: "text", text: "ran" }));
+		const kit = kitFor(connect, { turnDeadlineAt: start + TURN_CAP_MS, turnCeilingAt: () => start + TURN_CEILING_MS });
+		// Round 1 streamed for 46 s before it ended in the call, as the out-of-time turns did.
+		vi.setSystemTime(start + 46_000);
+		const res = await kit.run(RUN);
+		expect(connects()).toBe(1);
+		expect(res.mcpCall?.outcome).toBe("ok");
+		expect(res.content).toContain("ran");
+	});
+
+	it("a hung call is ended in time for the whole answer round to fit before the ceiling", async () => {
+		const start = Date.now();
+		const { connect, seen } = fakeConn();
+		const kit = kitFor(connect, {
+			turnDeadlineAt: start + TURN_CAP_MS,
+			turnCeilingAt: () => start + TURN_CEILING_MS,
+			signal: new AbortController().signal,
+		});
+		vi.setSystemTime(start + 46_000);
+		const running = kit.run(RUN);
+		const at = await settledAt(running, SANDBOX_CAP_MS + 5_000);
+		expect(at, "the hung call held the turn past its ceiling").toBeDefined();
+		expect(46_000 + at!).toBeLessThanOrEqual(TURN_CEILING_MS - ANSWER_ROUND_RESERVE_MS + 500);
+		expect((await running).mcpCall?.outcome).toBe("call_timeout");
+		expect(seen.opts?.signal?.aborted).toBe(true);
+	});
+
+	it("a call with less than the answer round's reserve left before the ceiling is not started", async () => {
+		const start = Date.now();
+		const { connect, connects } = fakeConn(async () => ({ kind: "text", text: "ran" }));
+		const kit = kitFor(connect, { turnDeadlineAt: start + TURN_CAP_MS, turnCeilingAt: () => start + TURN_CEILING_MS });
+		vi.setSystemTime(start + TURN_CEILING_MS - ANSWER_ROUND_RESERVE_MS - 1_000);
+		const res = await kit.run(RUN);
+		expect(connects()).toBe(0);
+		expect(res.mcpCall?.output).toMatch(/code run was not started: this answer ran out of time/i);
+	});
+
+	it("a ceiling closer than the watchdog's own end never gives a call less time than the watchdog does", async () => {
+		const start = Date.now();
+		const { connect } = fakeConn();
+		const kit = kitFor(connect, {
+			turnDeadlineAt: start + TURN_CAP_MS,
+			turnCeilingAt: () => start + TURN_CAP_MS,
+			signal: new AbortController().signal,
+		});
+		const running = kit.run(RUN);
+		const at = await settledAt(running, SANDBOX_CAP_MS + 5_000);
+		expect(at).toBeDefined();
+		expect(at!).toBeGreaterThanOrEqual(TURN_CAP_MS - ANSWER_MARGIN_MS - 500);
+		expect(at!).toBeLessThanOrEqual(TURN_CAP_MS - ANSWER_MARGIN_MS + 500);
 	});
 });

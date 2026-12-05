@@ -42,6 +42,11 @@ const CALL_TIMEOUT_MS = 10_000;
  *  answer is streaming the route extends the turn, so this covers only getting it started.
  *  @internal exported for serversKit.turnBudget.spec */
 export const ANSWER_MARGIN_MS = 10_000;
+/** The turn time a call leaves before the turn's ceiling, where nothing extends the turn further, so
+ *  the whole answer round fits after it. Sandbox turns on Large 4 on a preview wrote their answer round in
+ *  3.7-18.7 s (ten turns, 2026-12-04 logs); 30 s covers the slowest with room for a slower first chunk.
+ *  @internal exported for serversKit.turnBudget.spec */
+export const ANSWER_ROUND_RESERVE_MS = 30_000;
 /** A call with less turn time than this left is not started: it could not finish, and the answer needs the time. */
 const MIN_CALL_MS = 2_000;
 /** What the model reads back of one result. A setting is a few bytes; this stops a runaway page.
@@ -127,6 +132,10 @@ export function mcpServersKit(opts: {
 	 *  of it, less ANSWER_MARGIN_MS, so the model hears of a hung call in time to answer. Absent: only the
 	 *  call's own timeout bounds it. */
 	turnDeadlineAt?: number;
+	/** The ceiling the route's watchdog extends a turn to while it is still streaming or running a tool
+	 *  (epoch ms, read at each call). A call may run until ANSWER_ROUND_RESERVE_MS before it, so a turn
+	 *  whose first round streamed past the watchdog's own end still runs the call it ended on. */
+	turnCeilingAt?: () => number;
 }): McpServersKit {
 	const now = opts.now ?? Date.now;
 	const maxCalls = opts.maxCalls ?? MAX_MCP_CALLS_PER_TURN;
@@ -146,11 +155,19 @@ export function mcpServersKit(opts: {
 	// Time a sandbox wait or an open confirmation card held the turn's clock (the route holds it
 	// while either is shown), so the turn's end has moved by this much.
 	let heldMs = 0;
-	/** What a call may take now: its own cap, cut to the turn's time left less the answer's margin. */
-	const budgetFor = (capMs: number): number =>
-		opts.turnDeadlineAt === undefined
-			? capMs
-			: Math.min(capMs, opts.turnDeadlineAt + heldMs - now() - ANSWER_MARGIN_MS);
+	/** The latest a call may end: the later of the watchdog's own end less the answer's margin, and the
+	 *  ceiling the route extends a working turn to, less the whole answer round. Undefined: no turn clock. */
+	const callsEndAt = (): number | undefined => {
+		const byDeadline = opts.turnDeadlineAt === undefined ? undefined : opts.turnDeadlineAt + heldMs - ANSWER_MARGIN_MS;
+		const byCeiling = opts.turnCeilingAt ? opts.turnCeilingAt() - ANSWER_ROUND_RESERVE_MS : undefined;
+		if (byCeiling === undefined) return byDeadline;
+		return byDeadline === undefined ? byCeiling : Math.max(byDeadline, byCeiling);
+	};
+	/** What a call may take now: its own cap, cut to the time left before calls must end. */
+	const budgetFor = (capMs: number): number => {
+		const endAt = callsEndAt();
+		return endAt === undefined ? capMs : Math.min(capMs, endAt - now());
+	};
 
 	/** Counts a call against the per-turn cap once, whichever of beforeRun and run sees it first. */
 	function admit(call: StreamedToolCall): boolean {

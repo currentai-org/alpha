@@ -111,6 +111,8 @@ export async function mcpServersKitForTurn(
 		locals?: App.Locals;
 		/** When the route's watchdog ends this turn, so each call leaves the answer time to say it failed. */
 		turnDeadlineAt?: number;
+		/** The ceiling the watchdog extends a still-working turn to, which a call may run close to. */
+		turnCeilingAt?: () => number;
 		/** This turn's generation, which a task it queues waits on. */
 		generationId?: string;
 		webSearchMode?: "off" | "auto" | "always";
@@ -170,6 +172,7 @@ export async function mcpServersKitForTurn(
 		confirm: dbConfirmStore(ctx.conv._id),
 		...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
 		...(ctx.turnDeadlineAt !== undefined ? { turnDeadlineAt: ctx.turnDeadlineAt } : {}),
+		...(ctx.turnCeilingAt ? { turnCeilingAt: ctx.turnCeilingAt } : {}),
 	});
 	// Every tool turned off: nothing to offer, and an empty tool list is refused by some hosts.
 	if (built.definitions.length === 0) return undefined;
