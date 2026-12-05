@@ -25,21 +25,6 @@
   # Static fallback for the "what's running" badge, shown only until the app's first poll of the proxy.
   # After that the badge carries the provider the response named (proxy._record_backend).
   AGENT_COMPUTE_PROVIDER = "Mistral"
-  AGENT_TOOLSETS = "coding"            # read_file/write_file/patch/search_files + terminal — NOT terminal-only.
-                                      # An agentic-trained model reaches for write_file on its own prior; a
-                                      # terminal-only toolset makes it repeat a dead "tool does not exist" call
-                                      # instead of falling back to a heredoc, and finishes fewer multi-file
-                                      # tasks than `coding` does.
-  # THE TOOLSET THAT ACTUALLY SHIPS. AGENT_TOOLSETS above is inert under ACP (`hermes acp` takes no
-  # -t); this is the knob that moves the wire, via the build-time patch in deploy/hermes/. Against the
-  # stock 25-tool `hermes-acp` it roughly halves the tokens per model call, because the prompt carries
-  # four toolsets' schemas instead of all of them, without raising the number of model calls a task takes.
-  #
-  # The call count is what limits trimming further. `file,terminal` alone cuts the prompt more but doubles
-  # the calls: `code_execution` is the one tool that batches actions into a single round-trip, and `todo`
-  # is the multi-step scratchpad. Do not drop either without re-measuring.
-  # Unset this to fall back to stock `hermes-acp`.
-  HERMES_ACP_TOOLSETS = "file,terminal,todo,code_execution"
   # Best-of-N: up to this many attempts per task, with a selector choosing among them. The selector is
   # only worth trusting where it can tell a good attempt from a bad one. On a file or shell spec it can:
   # `_verify` reads disk and is deterministic. On a chat turn the selector is an LLM judge, which can
@@ -52,9 +37,6 @@
   #
   # Coupling: `may_judge` requires BEST_OF > 1 (`_best_of_gates`), so N=1 also switches the judge off and
   # chat turns return verify_method=null. "No judge" and "no retries" are one switch here.
-  #
-  # The gateway grants this PER ATTEMPT, and it is the only step cap, since `hermes -z` ignores config
-  # max_turns, so the gateway must be on.
   AGENT_BEST_OF = "3"
   AGENT_AUTODERIVE_VERIFY = "1"       # chat turns (synthesize) arrive WITHOUT a spec → derive a declarative one
                                       # so best-of-N re-engages on a checkable task. "0" = off.
@@ -113,7 +95,7 @@
   # Bearer token for /metrics. The counters are aggregate, so an open endpoint would leak traffic volume
   # rather than content, but there is no reason to leave it open.
   AGENT_METRICS_TOKEN = "REPLACE-with-a-random-token"
-  # SANDBOX: AGENT_SANDBOX_BACKEND=e2b (the code default). Hermes and the run-code tools run in the
+  # SANDBOX: AGENT_SANDBOX_BACKEND=e2b (the code default). The run-code tools run in the
   # conversation's own E2B microVM, never on this host, so the bwrap profile's knobs (AGENT_SANDBOX,
   # AGENT_SANDBOX_REQUIRED, AGENT_RLIMIT*, AGENT_TMPFS_BYTES) configure nothing here and are not set.
   # /healthz `sandbox` names the backend. The E2B key is a Doppler secret and the E2B host comes from the deploy.
@@ -199,7 +181,7 @@
   # runs. They skip the count above and nothing else: AGENT_MAX_TOKENS, AGENT_MAX_CONCURRENCY and
   # AGENT_WALL_CLOCK_SECS still bound every task an exempt sub starts. Empty means nobody is exempt.
   AGENT_OPERATOR_SUBS = "agent-service-smoke"
-  # 32 slots on a 4-CPU, 8GB host. Hermes runs in each task's E2B guest, so this host only orchestrates
+  # 32 slots on a 4-CPU, 8GB host. Code runs in each conversation's E2B guest, so this host only orchestrates
   # and the in-process cap, not CPU or memory, is what binds. The scratch cap above makes 32 a 4GB
   # aggregate worst case. Raising it needs the gateway to keep accepting at least one model stream per
   # slot.

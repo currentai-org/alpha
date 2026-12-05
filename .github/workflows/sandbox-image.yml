@@ -1,8 +1,8 @@
 name: sandbox image
 
-# Builds the image E2B's sandbox template is made from (agent-service/deploy/e2b-template/Dockerfile, with
-# agent-service/deploy/hermes as hermes/) and pushes it to ghcr.io/currentai-org/alpha-sandbox as
-# tree-<hash> (image-tag.sh: the two directories' git trees), then attests and signs it with cosign, keyless.
+# Builds the image E2B's sandbox template is made from (agent-service/deploy/e2b-template/Dockerfile) and pushes
+# it to ghcr.io/currentai-org/alpha-sandbox as tree-<hash> (image-tag.sh: that directory's git tree), then
+# attests and signs it with cosign, keyless.
 # An E2B host's host-config verifies that signature against this workflow on main, resolves the digest, and builds
 # its template from the digest with Embed's fromImage: no host image is baked and no template is built from a
 # Dockerfile on a host. A tag that already exists is not rebuilt, so the same tree always names the same digest.
@@ -11,7 +11,6 @@ on:
     branches: [main]
     paths:
       - "agent-service/deploy/e2b-template/**"
-      - "agent-service/deploy/hermes/**"
       - ".github/workflows/sandbox-image.yml"
   workflow_dispatch:
 
@@ -54,7 +53,6 @@ jobs:
           ctx=$RUNNER_TEMP/sandbox-context
           mkdir -p "$ctx"
           cp -r agent-service/deploy/e2b-template/. "$ctx/"
-          cp -r agent-service/deploy/hermes "$ctx/hermes"
           echo "context=$ctx" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
