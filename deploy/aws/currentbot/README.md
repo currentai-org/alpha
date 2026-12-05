@@ -178,7 +178,8 @@ The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it send
 healthy container) to CloudWatch. A bot that was never released reads as down, so a new stack's heartbeat alarm stays
 in ALARM until its first release. The container's output goes to the log group `/currentbot/<env>` (30 days) through
 Docker's `awslogs` driver, non-blocking, so a CloudWatch outage never stalls the bot; `docker logs` on the host still
-works.
+works. The console carries warnings and errors only, never message text, and the log group masks any email address
+at ingest (`logs:Unmask` reads one back).
 
 A host made before these alarms carries neither the heartbeat timer nor the log driver, because its first-boot script
 is never rerun. After the apply, `release.sh --env <env> run-script` and then `INSTALL=1` gives it the log driver; the
