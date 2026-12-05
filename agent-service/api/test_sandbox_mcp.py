@@ -228,3 +228,48 @@ def test_a_run_waiting_on_a_full_host_sends_the_wait_as_progress_before_its_resu
     result = rpc(r)
     assert msgs.index(progress[0]) < msgs.index(result)
     assert result["result"]["isError"] is False and "42" in result["result"]["content"][0]["text"]
+
+
+@pytest.mark.parametrize(("asked", "got"), [
+    (None, 7.0), ("", 7.0), ("3", 3.0), ("120", 120.0), ("900", 120.0), ("inf", 120.0),
+    ("0", 7.0), ("-5", 7.0), ("nan", 7.0), ("soon", 7.0),
+])
+def test_a_caller_names_the_command_timeout_and_asking_above_the_maximum_gets_the_maximum(asked, got, monkeypatch):
+    monkeypatch.setattr(sandbox_mcp, "RUN_TIMEOUT_SECS", 7.0)
+    monkeypatch.setattr(sandbox_mcp, "RUN_TIMEOUT_MAX_SECS", 120.0)
+    assert sandbox_mcp.run_timeout(asked) == got
+
+
+@pytest.mark.parametrize(("header", "want"), [(None, 7.0), ("120", 120.0), ("600", 120.0)])
+def test_run_command_runs_with_the_timeout_its_caller_named(header, want, monkeypatch):
+    from sandbox_backend import ExecResult, Handle
+
+    monkeypatch.setattr(sandbox_mcp, "RUN_TIMEOUT_SECS", 7.0)
+    monkeypatch.setattr(sandbox_mcp, "RUN_TIMEOUT_MAX_SECS", 120.0)
+    seen: list[float] = []
+
+    class Recording:
+        name = "fake"
+
+        def connect(self, principal, conversation, tier, *, on_wait=None, cancelled=None, tool=None):
+            return Handle(key="k", tier=tier)
+
+        def list(self, h, limit):
+            return []
+
+        def exec(self, h, argv, timeout, *, stdin=None):
+            seen.append(timeout)
+            return ExecResult("", "", 0, 1)
+
+    server = sandbox_mcp.build_sandbox_server(backend=Recording(), sandbox_on=lambda: True,
+                                              principal_for=lambda _a, _s: "alice", log_event=lambda *_a, **_k: None)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_):
+        async with server.session_manager.run():
+            yield
+    headers = HEADERS if header is None else {**HEADERS, "x-agent-sandbox-timeout": header}
+    with TestClient(Starlette(routes=[Mount("/mcp", sandbox_mcp.sandbox_http_app(server))], lifespan=lifespan)) as tc:
+        is_error, _text = call(tc, "run_command", {"command": "sleep 60"}, headers=headers)
+    assert not is_error
+    assert seen == [want]

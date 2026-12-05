@@ -1027,3 +1027,26 @@ def test_the_sweep_never_kills_a_running_sandbox():
     b._e2b = _FakeE2B([types.SimpleNamespace(sandbox_id="s", metadata={"key": "k", "tier": "run_code"},
                                              state=SandboxState.RUNNING, end_at=end)])
     assert b.sweep(4 * 3600) == []
+
+
+@pytest.mark.parametrize(("timeout", "extended"), [(7, []), (60, []), (100, [220]), (120, [240])])
+def test_a_command_that_could_outlive_the_idle_window_moves_the_pause_past_its_end(timeout, extended):
+    """Connect sets the pause one idle window (120 s) out. A long task's 100 s or 120 s command would be frozen
+    mid-run by it, so exec moves the pause to one window past the command's end; a chat turn's 7 s or a 60 s one needs no call."""
+    from sandbox_backend import Handle
+
+    calls: list[int] = []
+
+    class _Commands:
+        def run(self, *_a, **_k):
+            return type("R", (), {"stdout": "", "stderr": "", "exit_code": 0})()
+
+    class _Sbx:
+        commands = _Commands()
+
+        def set_timeout(self, secs):
+            calls.append(secs)
+
+    b = _backend()
+    b.exec(Handle(key="k", tier=Tier.RUN_CODE, ref=_Sbx()), ["true"], timeout)
+    assert calls == extended

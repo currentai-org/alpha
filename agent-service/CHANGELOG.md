@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
   `api/sandbox_egress.py`. The template keeps its `hermes` alias until the host Terraform is reworked.
 
 ### Added
+- A per-call command timeout: the caller sends `X-Agent-Sandbox-Timeout` in seconds, capped by
+  `AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS` (120 by default). A call that names none keeps the 7 s default. Chat asks
+  7 s on a chat turn and 120 s on a long task's turn, where every command used to stop at 7 s. On E2B a command
+  that could outlive the sandbox's idle window moves the pause past its own end.
 - Open-source scaffolding: Apache-2.0 `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, this changelog,
   and `pyproject.toml` (ruff + pytest + coverage config).
 - `requirements-dev.txt` for the test/lint toolchain (kept out of the runtime image).
