@@ -14,7 +14,7 @@
 //
 // @no-replay: the answer depends on a live model, a live sandbox and the hosted worker. Preview-only:
 // production refuses the flag override.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { APIRequestContext, BrowserContext } from '@playwright/test';
 import { test, expect, type Page } from './helpers/test';
 import { LARGE4_MODEL } from './helpers/chatEntry';
@@ -127,9 +127,9 @@ test(
 
 // 6,000 rows whose amounts hang on a per-run seed: an exact row count and total can only come from code that
 // read the whole file, not from a model reading it by eye.
-const SEED = randomBytes(2).readUInt16BE(0);
+const SEED = randomInt(1000);
 const ROWS = 6000;
-const amounts = Array.from({ length: ROWS }, (_, i) => (i * 37 + SEED) % 1000);
+const amounts = Array.from({ length: ROWS }, (_, i) => ((i * 37) % 1000) + SEED);
 const CSV =
 	[
 		'order,amount,region',
