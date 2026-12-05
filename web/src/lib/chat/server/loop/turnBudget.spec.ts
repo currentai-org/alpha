@@ -10,8 +10,9 @@ const lowerSandbox = {
 };
 
 describe("the reasoning effort a turn sends", () => {
-	it("sends none for any turn type today, so every model stays at its own default", () => {
-		for (const turnType of ["ordinary", "sandbox", "longTask"] as const) {
+	it("asks for low effort on a sandbox turn and none on the turn types no A/B has measured", () => {
+		expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType: "sandbox" })).toBe("low");
+		for (const turnType of ["ordinary", "longTask"] as const) {
 			const budget: TurnBudget = TURN_BUDGETS[turnType];
 			expect(budget.reasoningEffort).toBeUndefined();
 			expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType })).toBeUndefined();
