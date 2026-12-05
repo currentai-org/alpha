@@ -266,7 +266,13 @@ export interface NativeToolKit {
 	beforeRun?(
 		calls: StreamedToolCall[]
 	): AsyncGenerator<Pick<TextGenerationStreamOutputSimplified, "agentConfirm" | "agentConfirmResult">, void, void>;
+	/** The files this turn's calls wrote, read once the loop has run its last round (the sandbox's,
+	 *  mcp/sandboxFiles.ts). The loop saves them with the conversation and shows each on the answer. */
+	handBack?: () => Promise<HandedBackFile[]>;
 }
+
+/** One file a turn's tool calls wrote: its path in the workspace and its bytes. */
+export type HandedBackFile = { agentPath: string; bytes: Uint8Array };
 
 /** What a running tool call may show before it returns. */
 export type ToolRunFrame = Pick<TextGenerationStreamOutputSimplified, "sandboxWait" | "searchProgress">;

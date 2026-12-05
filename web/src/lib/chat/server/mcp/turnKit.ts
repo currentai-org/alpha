@@ -39,6 +39,7 @@ import { backgroundTaskKit, longTasksAvailable, RUN_IN_BACKGROUND_CLAUSE, RUN_IN
 import { enqueueLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
 import { longTaskBudgetRoom } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { withSandboxAllowance } from "./sandboxAllowance";
+import { withSandboxFiles } from "./sandboxFiles";
 import { isTeamAccount, isTestAccountEmail } from "$lib/chat/server/teamAccount";
 
 /** How long the `sandbox_host_full` stand-in waits for a slot: long enough for a spec to read the line. */
@@ -179,9 +180,12 @@ export async function mcpServersKitForTurn(
 	// The account's usage tier stands in front of every call that could start a sandbox.
 	// sandboxServerFor offers the sandbox to signed-in accounts only, so the account id is always here.
 	const userId = ctx.locals?.user?._id?.toString();
+	// The files the sandbox's calls write come back to the person with the answer (sandboxFiles.ts).
+	// Inside the allowance, so a refused call never lists the workspace.
+	const handingBack = sandbox ? withSandboxFiles(built, sandbox, ctx.conv._id.toString()) : built;
 	const kit =
 		sandbox && userId
-			? withSandboxAllowance(built, {
+			? withSandboxAllowance(handingBack, {
 					userId,
 					conversationId: ctx.conv._id.toString(),
 					serverName: sandbox.name,
@@ -189,7 +193,7 @@ export async function mcpServersKitForTurn(
 					testPool: sandbox === offered && isTestAccountEmail(ctx.locals?.user?.email),
 					staff: isTeamAccount(ctx.locals?.user),
 				})
-			: built;
+			: handingBack;
 	// With the sandbox offered and a worker beside this web, a long task can run as the next turn. Never
 	// from a task's own turn, which would queue one task behind another without the person seeing either.
 	if (!sandbox || ctx.locals?.backgroundTask || !(opts.longTasks?.available ?? longTasksAvailable)()) return kit;

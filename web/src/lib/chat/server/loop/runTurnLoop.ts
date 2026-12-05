@@ -14,6 +14,8 @@
 import { agentLoop, type AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import type OpenAI from "openai";
+import mimeTypes from "mime-types";
+import type { MessageFile } from "$lib/chat/types/Message";
 import { logger } from "$lib/chat/server/logger";
 import {
 	answerFromCalculations,
@@ -48,6 +50,9 @@ export interface TurnLoopInput {
 	retry?: ToolRoundRetry;
 	/** The round `messages` already reached, when this lane continues another lane's loop. */
 	resumeRound?: number;
+	/** Stores the files the kit hands back (`kit.handBack`) with the conversation, one reference per file
+	 *  in order. Unset, a turn's files stay in the workspace. */
+	saveFiles?: (files: File[]) => Promise<MessageFile[]>;
 }
 
 const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
@@ -492,6 +497,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			return;
 		}
 		const recovered = fallback ? "" : await answerLostInReasoning(messagesOut, last);
+		await handBackFiles();
 		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + shown + fallback + recovered, details: lastDetails, ...(truncated ? { truncated: true } : {}) } as Output);
 		queue.push({ end: true });
 	};
@@ -529,6 +535,47 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			"[native] final round's answer was lost in reasoning; asked once more without tools"
 		);
 		return written;
+	};
+	// The files the turn's calls wrote, saved with the conversation and shown on the answer as files,
+	// ahead of the answer's last chunk so the turn's record carries them. A failure here costs the files,
+	// never the answer.
+	const handBackFiles = async (): Promise<void> => {
+		if (!kit.handBack || !input.saveFiles) return;
+		const started = now();
+		try {
+			const files = await kit.handBack();
+			if (!files.length) return;
+			const refs = await input.saveFiles(
+				files.map(({ agentPath, bytes }) => {
+					const name = agentPath.split("/").pop() || agentPath;
+					return new File([new Uint8Array(bytes)], name, { type: mimeTypes.lookup(name) || "application/octet-stream" });
+				})
+			);
+			// Paths pair with references by position, so a save that answered with another count pairs none.
+			if (refs.length !== files.length) {
+				logger.warn({ leg: `${kit.label}-tool`, files: files.length, refs: refs.length }, "[sandbox-files] the save returned a different number of files; none shown");
+				return;
+			}
+			refs.forEach((ref, i) =>
+				emit(
+					frame({
+						agentFile: {
+							name: ref.name,
+							sha: ref.value,
+							mime: ref.mime,
+							agentPath: files[i].agentPath,
+							...(ref.agentTurn ? { agentTurn: ref.agentTurn } : {}),
+						},
+					})
+				)
+			);
+			logger.info({ leg: `${kit.label}-tool`, files: refs.length, ms: now() - started }, "[sandbox-files] files handed back with the answer");
+		} catch (error) {
+			logger.warn(
+				{ leg: `${kit.label}-tool`, err: error instanceof Error ? error.name : String(error), ms: now() - started },
+				"[sandbox-files] handing the turn's files back failed; the answer goes out without them"
+			);
+		}
 	};
 	void pump().catch((error: unknown) => queue.push({ error }));
 

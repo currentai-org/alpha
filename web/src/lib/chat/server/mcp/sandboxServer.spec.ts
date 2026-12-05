@@ -139,7 +139,8 @@ describe("the turn kit with the sandbox", () => {
 		expect(kit?.definitions.map((d) => d.function.name).sort()).toEqual(["sandbox__list_files", "sandbox__run_code"]);
 		await drain(kit!.beforeRun([runCode]));
 		const res = await kit!.run(runCode);
-		expect(fx.calls).toEqual(["run_code"]);
+		// The listing ahead of the first writing call is how the turn later finds the files it wrote (sandboxFiles.ts).
+		expect(fx.calls).toEqual(["list_files", "run_code"]);
 		expect(res.mcpCall?.outcome).toBe("ok");
 		// In place of a card, the trace carries the code and what it printed.
 		expect(res.mcpCall?.input).toBe("print(8)");
@@ -174,7 +175,8 @@ describe("the turn kit with the sandbox", () => {
 		// The mocked database cannot open a card, which the kit treats as a no.
 		await drain(kit!.beforeRun([runCode]));
 		expect((await kit!.run(runCode)).mcpCall?.outcome).toBe("declined");
-		expect(fx.calls).toEqual([]);
+		// Only the read that precedes a writing call reached the sandbox; run_code itself did not.
+		expect(fx.calls).toEqual(["list_files"]);
 	});
 
 	it("offers run_in_background beside the sandbox only where a worker runs, never on a task's own turn", async () => {

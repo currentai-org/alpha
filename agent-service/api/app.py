@@ -783,12 +783,15 @@ def get_artifact(session_id: str, filename: str, user: str = Depends(require_use
     if ARTIFACT_MAX_FILES <= 0:          # 0 means "feature off": the whole download surface goes
         raise HTTPException(404, "no such artifact")
     info = store.get_session_workdir_info(user, session_id)
+    if SANDBOX_BACKEND.name != "bwrap":
+        # A remote backend keeps no workdir row (only bwrap's _sandbox_workdir writes one), so the conversation's
+        # sandbox is found through the backend, keyed on the same (principal, session_id).
+        last_used_at = info[1] if info else time.time()
+        return _guest_artifact(user, session_id, filename, int(last_used_at + SESSION_IDLE_SECS))
     if not info:
         raise HTTPException(404, "no such session")
     work, last_used_at = info
     expires_at = int(last_used_at + SESSION_IDLE_SECS)
-    if SANDBOX_BACKEND.name != "bwrap":
-        return _guest_artifact(user, session_id, filename, expires_at)
     if not os.path.isdir(work):                # the store row outlived the directory
         raise HTTPException(404, "no such session")
     resolved = _resolve_artifact_path(work, filename)

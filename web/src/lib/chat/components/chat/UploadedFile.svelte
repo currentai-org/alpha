@@ -47,6 +47,14 @@ Modified by Current AI from huggingface/chat-ui.
 		return `${start}…${end}`;
 	}
 
+	// A file a sandbox call wrote is served by the agent-artifact route, which reads the copy saved with
+	// the conversation (`?saved=`) and answers on a text-only deployment, where /output refuses every file.
+	const storedUrl = $derived(
+		file.agentPath
+			? `${urlNotTrailing}/agent-artifact/${file.agentPath.split("/").map(encodeURIComponent).join("/")}?saved=${file.value}`
+			: urlNotTrailing + "/output/" + file.value
+	);
+
 	const isImage = (mime: string) =>
 		mime.startsWith("image/") || mime === "webp" || mime === "jpeg" || mime === "png";
 
@@ -55,7 +63,7 @@ Modified by Current AI from huggingface/chat-ui.
 	const imageSrc = $derived(
 		file.type === "base64"
 			? `data:${file.mime};base64,${file.value}`
-			: (sentFilePreview(file.value) ?? urlNotTrailing + "/output/" + file.value)
+			: (sentFilePreview(file.value) ?? storedUrl)
 	);
 	$effect(() => {
 		if (file.type === "base64" && isImage(file.mime)) void rememberSentFile(file.mime, file.value);
@@ -87,7 +95,7 @@ Modified by Current AI from huggingface/chat-ui.
 	const fileHref = $derived(
 		file.type === "base64"
 			? `data:${file.mime};base64,${file.value}`
-			: urlNotTrailing + "/output/" + file.value
+			: storedUrl
 	);
 	const isClipboard = $derived(file.mime === "application/vnd.chatui.clipboard");
 	const isUnknown = $derived(file.mime === "application/octet-stream");
@@ -105,7 +113,9 @@ Modified by Current AI from huggingface/chat-ui.
 						? RiFileTextLine
 						: RiFileLine
 	);
-	// A file whose type couldn't be worked out can't be previewed, so opening it downloads it.
+	// A file the model wrote is something to take away (a CSV, a report), so opening it downloads it; a
+	// chart still opens as a picture. A file whose type couldn't be worked out can't be previewed either.
+	const downloads = $derived(isUnknown || (!!file.agentPath && !isImage(file.mime)));
 	function download() {
 		const link = document.createElement("a");
 		link.href = fileHref;
@@ -120,7 +130,7 @@ Modified by Current AI from huggingface/chat-ui.
 		{#if isImage(file.mime)}
 			{#if file.type === "hash"}
 				<img
-					src={urlNotTrailing + "/output/" + file.value}
+					src={storedUrl}
 					alt="input from user"
 					class="aspect-auto"
 				/>
@@ -154,7 +164,7 @@ Modified by Current AI from huggingface/chat-ui.
 					<CarbonClose class="text-xl" />
 				</button>
 				{#if file.type === "hash"}
-					{#await fetch(urlNotTrailing + "/output/" + file.value).then((res) => res.text())}
+					{#await fetch(storedUrl).then((res) => res.text())}
 						<div class="flex h-full w-full items-center justify-center">
 							<EosIconsLoading class="text-xl" />
 						</div>
@@ -192,8 +202,8 @@ Modified by Current AI from huggingface/chat-ui.
 		kind={kindLabel}
 		icon={kindIcon}
 		imageSrc={isImage(file.mime) ? imageSrc : undefined}
-		onopen={isClickable ? () => (showModal = true) : isUnknown ? download : undefined}
-		openLabel={isClickable ? `Open ${file.name}` : isUnknown ? `Download ${file.name}` : undefined}
+		onopen={downloads ? download : isClickable ? () => (showModal = true) : undefined}
+		openLabel={downloads ? `Download ${file.name}` : isClickable ? `Open ${file.name}` : undefined}
 		onremove={canClose ? () => onclose?.() : undefined}
 	/>
 {/if}

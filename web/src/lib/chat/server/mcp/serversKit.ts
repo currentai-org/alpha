@@ -435,6 +435,8 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 			? { retrievalOf: (calls: StreamedToolCall[]) => base.retrievalOf?.(calls.filter((c) => !ownsExtra(c))) }
 			: {}),
 		...(before ? { beforeRun: (calls: StreamedToolCall[]) => before(calls.filter(ownsExtra)) } : {}),
+		// The sandbox's files, whichever kit carries it.
+		...(extra.handBack || base.handBack ? { handBack: extra.handBack ?? base.handBack } : {}),
 		// The sandbox's waits and the native kit's searches both show while they run.
 		...(extra.frames && base.frames
 			? { frames: mergedFrames(base.frames, extra.frames) }
