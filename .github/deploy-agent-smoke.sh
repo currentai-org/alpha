@@ -52,12 +52,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-export ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2610 ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=off
+export ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2610 ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=unscanned
 
+# Uploads are on with no scan (ALPHA_UPLOADS=unscanned above), the answer a self-hoster can give setup.sh's fourth
+# question, so the first long task can carry an attached CSV. The smoke's own account makes every file the stack stores.
 ALPHA_PICK=agent=docker,safety=off ./setup.sh < /dev/null 2>&1 | tee setup.log
 grep -q '^COMPOSE_PROFILES=.*\bsandbox\b' .env || fail "setup.sh with agent=docker did not add the sandbox profile"
 grep -qx "DOCKER_SOCK_GID=$(stat -c %g /var/run/docker.sock)" .env || fail "setup.sh did not write the Docker socket's group"
-echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID)=' .env | tr '\n' ' ')" | tee -a "$summary"
+grep -qx "CSAM_SCAN=off" .env || fail "setup.sh with uploads=unscanned did not write CSAM_SCAN=off"
+echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID|CSAM_SCAN)=' .env | tr '\n' ' ')" | tee -a "$summary"
 
 # The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
@@ -108,14 +111,20 @@ wait_state() { # <conversation> <state> <seconds>
 	for _ in $(seq 1 "$3"); do [ "$(task_state "$1")" = "$2" ] && return 0; sleep 1; done
 	fail "the long task in $1 did not reach $2 within $3 s (now: $(task_state "$1"))"
 }
-long_turn() { # <tag>: one native turn that queues a long task once the card is answered yes; prints the conversation
-	local c d
+long_turn() { # <tag> [file to attach]: one native turn that queues a long task once the card is answered yes; prints
+	# the conversation
+	local c d attach=()
 	c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 		-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
 	[ -n "$c" ] || fail "no conversation for the $1 turn"
 	d=$(jq -cn --arg p "$1: build the shapes package" --arg id "$(newid)" --arg a "$(newid)" \
 		'{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
-	curl -sN --max-time 200 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$d" "$BASE/conversation/$c" > "$work/$1.turn" &
+	# An attachment goes as the composer sends one: its bytes in base64, named "base64;<name>".
+	if [ -n "${2:-}" ]; then
+		base64 -w0 "$2" > "$work/$1.attach"
+		attach=(-F "files=@$work/$1.attach;type=text/csv;filename=\"base64;$(basename "$2")\"")
+	fi
+	curl -sN --max-time 200 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$d" "${attach[@]}" "$BASE/conversation/$c" > "$work/$1.turn" &
 	local pid=$! confirm=""
 	for _ in $(seq 1 60); do
 		confirm=$(jq -rR 'fromjson? | select(.type=="agentConfirm" and .channel=="mcp") | .confirmId' < "$work/$1.turn" | head -n 1)
@@ -133,7 +142,10 @@ long_turn() { # <tag>: one native turn that queues a long task once the card is 
 last_answer() { curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$1" | jq -r '[.json.messages[] | select(.from=="assistant") | .content] | last // empty'; }
 
 lt_started=$(date +%s)
-c1=$(long_turn LONGTASK-SMOKE)
+# The first task's conversation carries a CSV longer than the prompt holds (100,000 characters of attached text),
+# which the task's code reads whole from attachments/ in its sandbox (web mcp/sandboxAttachments.ts).
+{ echo "order,amount,region"; for i in $(seq 0 5999); do echo "ord-$i,$((i * 37 % 1000)),north-east"; done; } > "$work/orders.csv"
+c1=$(long_turn LONGTASK-SMOKE "$work/orders.csv")
 wait_state "$c1" done 120
 c1_done=$(date +%s)
 grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
@@ -149,6 +161,12 @@ docker exec "$sbx" sh -c 'cat "$(find / -path "*/shapes/circle.py" 2>/dev/null |
 grep -q 'def area' "$work/circle.py" || fail "the sandbox has no shapes/circle.py from the long task: $(head -c 300 "$work/circle.py")"
 curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$c1" > "$work/c1.json" || fail "could not read the long task's conversation"
 grep -qF "12.566371" "$work/c1.json" || fail "the conversation does not carry the value the sandbox computed (12.566371)"
+# The same code read the attached CSV with pandas. One task row, so this was the worker's turn, not a foreground one.
+[ "$(sql "select count(*) from background_tasks where conversation_id = '$c1'")" = 1 ] ||
+	fail "the attached-CSV conversation has no single long-task row, so its code did not run as a long task"
+grep -qF "ROWS=6000 SUM=2997000" "$work/c1.json" ||
+	fail "the long task's code did not read the whole attached CSV from attachments/ (want ROWS=6000 SUM=2997000)"
+echo "long task: its code read the conversation's attached CSV whole from the sandbox's attachments/" | tee -a "$summary"
 echo "long task: ran code in $n_sbx sandbox container(s) made through sockguard, wrote shapes/circle.py, and its output reached the conversation" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 

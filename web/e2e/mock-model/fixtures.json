@@ -170,7 +170,7 @@
 					{
 						"name": "sandbox__run_code",
 						"arguments": {
-							"code": "import os, sys\nos.makedirs(\"shapes\", exist_ok=True)\nopen(\"shapes/circle.py\", \"w\").write(\"def area(r):\\n    return 3.141592653589793 * r * r\\n\")\nsys.path.insert(0, \".\")\nfrom shapes.circle import area\nprint(f\"{area(2):.6f}\")\n"
+							"code": "import os, sys\nos.makedirs(\"shapes\", exist_ok=True)\nopen(\"shapes/circle.py\", \"w\").write(\"def area(r):\\n    return 3.141592653589793 * r * r\\n\")\nsys.path.insert(0, \".\")\nfrom shapes.circle import area\nprint(f\"{area(2):.6f}\")\nimport pandas as pd\nd = pd.read_csv(\"attachments/orders.csv\")\nprint(f\"ROWS={len(d)} SUM={d.amount.sum()}\")\n"
 						}
 					}
 				]
