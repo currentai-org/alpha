@@ -2913,14 +2913,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							turnModel !== model
 								? "none"
 								: resolveReasoningEffort({
-										supportsReasoning: model.supportsReasoning,
+										supportsReasoning: model.supportsReasoning === true || model.acceptsReasoningEffort === true,
 										override: userSettings?.reasoningOverrides?.[model.id],
 										effort: userSettings?.reasoningEffortOverrides?.[model.id],
 									}),
 						// With no effort chosen above, the turn type's budget may set one, but never on a routed math
 						// turn, a model that does not reason, or a person who turned reasoning off.
 						reasoningDefaultAllowed: reasoningDefaultAllowed({
-							supportsReasoning: model.supportsReasoning === true,
+							supportsReasoning: model.supportsReasoning === true || model.acceptsReasoningEffort === true,
 							override: userSettings?.reasoningOverrides?.[model.id],
 							effort: userSettings?.reasoningEffortOverrides?.[model.id],
 							routed: turnModel !== model,

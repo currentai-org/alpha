@@ -53,6 +53,7 @@ import {
 	mistralChatEndpoint,
 	directWire,
 	routeDirectModels,
+	withMeasuredReasoningEffort,
 	withOnlyPickedModelLanes,
 	hfPinnedLane,
 	type DirectEndpoint,
@@ -141,6 +142,10 @@ const modelConfig = z.object({
 	supportsTools: z.boolean().default(false),
 	// Reasoning-capable model (accepts `reasoning_effort` parameter)
 	supportsReasoning: z.boolean().default(false),
+	// The model's lane takes `reasoning_effort`, so a turn-type default or a stored effort reaches the wire,
+	// without the effort selector that `supportsReasoning` shows. Set from the verified wire profile
+	// (modelsCatalog.ts `withMeasuredReasoningEffort`); a MODELS override of false turns it off.
+	acceptsReasoningEffort: z.boolean().default(false),
 	// Opt-in artifacts: when true, the model is instructed to emit <artifact>
 	// blocks rendered in the side panel. Set per model via MODELS overrides.
 	supportsArtifacts: z.boolean().default(false),
@@ -926,7 +931,10 @@ const buildModelsFromCatalog = async (
 	// the primary's checkpoints.
 	const onExtras = extra.endpoints.reduce((acc, e) => routeDirectModels(acc, e), shaped);
 	const configs = withOnlyPickedModelLanes(
-		applyOverrides(routeDirectModels(routeDirectModels(onExtras, direct), hfPinned), getModelOverrides())
+		applyOverrides(
+			withMeasuredReasoningEffort(routeDirectModels(routeDirectModels(onExtras, direct), hfPinned)),
+			getModelOverrides()
+		)
 	);
 
 	let decorated = await processConfigs(configs);

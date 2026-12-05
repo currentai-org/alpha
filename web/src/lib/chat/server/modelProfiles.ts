@@ -126,6 +126,21 @@ export function rolesNeedFlattening(modelId: string): boolean {
 	return rows.some((r) => r.systemRoleSupported !== true);
 }
 
+/**
+ * Whether this wire id on this host answered 200 to some `reasoning_effort` when it was measured, or
+ * undefined when the pair was never measured. A catalog model reads its reasoning support from here:
+ * the gateway's /models list carries no such field, so without a verified row every model it serves
+ * reads as one that cannot reason, and a person's effort setting never reaches the wire.
+ */
+export function measuredEffortSupport(
+	wireModelId: string,
+	baseURL: string | undefined
+): boolean | undefined {
+	const { model, provider } = splitWireId(wireModelId);
+	const profile = profileFor(model, provider) ?? profileFor(model, gatewayProvider(baseURL));
+	return profile ? profile.efforts.length > 0 : undefined;
+}
+
 const EFFORT_ORDER: readonly Effort[] = ["none", "minimal", "low", "medium", "high"];
 
 /**
