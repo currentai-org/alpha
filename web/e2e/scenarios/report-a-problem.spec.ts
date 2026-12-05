@@ -1,6 +1,6 @@
 // e2e-product: @chat
 // e2e-area: @provenance @turn
-import { test, expect, type Page, type Response } from './helpers/test';
+import { test, expect, type Locator, type Page, type Response } from './helpers/test';
 import { chatEntry } from './helpers/chatEntry';
 import { composerHydrated } from './helpers/composer';
 import {
@@ -46,6 +46,28 @@ import { startChattingPastWelcome } from './helpers/welcome';
 // controls distinct names — "Report this answer" here, "Report a problem with the chat" on the rail —
 // so `getByRole` is unambiguous again.
 const REPORT_BUTTON_NAME = 'Report this answer';
+
+/**
+ * Whether the acknowledgement's menu overlaps the attribution line in the answer's footer
+ * (`AnswerFooter.svelte`'s `data-provenance` element): a description of both boxes when they
+ * intersect, null when they do not or when the footer names no attribution.
+ */
+async function coveredAttribution(page: Page, ack: Locator): Promise<string | null> {
+	const popup = ack.locator('xpath=ancestor-or-self::*[@role="menu"][1]');
+	const attribution = page.locator('[data-answer-footer] [data-provenance]').last();
+	const [a, b] = await Promise.all([
+		popup.boundingBox({ timeout: 1_000 }),
+		attribution.boundingBox({ timeout: 1_000 }).catch(() => null)
+	]);
+	if (!a)
+		throw new Error(
+			'the acknowledgement rendered outside a role=menu element, so its box could not be read'
+		);
+	if (!b) return null;
+	const overlaps =
+		a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+	return overlaps ? `menu ${JSON.stringify(a)} over attribution ${JSON.stringify(b)}` : null;
+}
 
 /**
  * Waits for the post-turn sync to land, by watching the answer's own message id.
@@ -233,13 +255,18 @@ test(
 		// read raced a detach — into one indistinguishable null, which is precisely the diagnostic
 		// that cannot separate the states its reader is choosing between.
 		let ackFailure: string | null = null;
+		let ackOverAttribution: string | null = null;
 		const ackCopy: Promise<string | null> = ack
 			.waitFor({ state: 'visible', timeout: 20_000 })
 			// Read the copy at the moment it appears, not afterwards. The same 1800ms timeout that
 			// hides the acknowledgement also sets `open = false`, so the whole menu leaves the DOM —
 			// a read taken later would race that too, and would fail in a way indistinguishable from
 			// the acknowledgement never having rendered.
-			.then(() => ack.textContent())
+			.then(async () => {
+				// Measured as it appears, for the same reason as the copy: the menu leaves soon after.
+				ackOverAttribution = await coveredAttribution(page, ack);
+				return ack.textContent();
+			})
 			.catch((err: unknown) => {
 				ackFailure = String(err).split('\n').slice(0, 4).join(' | ');
 				return null;
@@ -269,6 +296,13 @@ test(
 				copy,
 				`the report POST answered 200 but nothing on screen said so within 20s, so a user who filed a report cannot tell it worked (CUR-1583 is the known cause when this goes red). The wait ended with: ${ackFailure ?? 'no error — the locator resolved but read empty'}`
 			).not.toBeNull();
+
+			// The acknowledgement lands while the person is likely checking which model wrote the
+			// answer, so it may not sit on the footer's attribution line.
+			expect(
+				ackOverAttribution,
+				"the report acknowledgement covers the answer's attribution line"
+			).toBeNull();
 
 			const ackText = (copy ?? '').toLowerCase();
 			expect(
