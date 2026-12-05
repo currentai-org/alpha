@@ -53,6 +53,9 @@ READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
 # One file chat places for the code: a person's attachment, at most the size chat seeds (web sandboxAttachments.ts).
 PUT_MAX_BYTES = int(os.environ.get("AGENT_ATTACHMENT_MAX_BYTES", str(10 * 1000 * 1000)))
+# One call's request body: a put's base64 (4/3 of its bytes) and the JSON-RPC around it. The SDK's own default, 4 MiB,
+# would refuse any file over about 3 MB with a bare 413.
+REQUEST_MAX_BYTES = 4 * ((PUT_MAX_BYTES + 2) // 3) + 64 * 1024
 SESSION_MAX_CHARS = 200
 
 
@@ -280,5 +283,6 @@ def sandbox_http_app(server: MCPServer):
         streamable_http_path="/",
         json_response=False,
         stateless_http=True,
+        max_request_body_size=REQUEST_MAX_BYTES,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )

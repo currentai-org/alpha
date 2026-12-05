@@ -317,3 +317,16 @@ def test_put_file_refuses_content_that_is_not_base64(client):
 def test_put_file_refuses_a_path_outside_the_workspace(client):
     is_error, text = call(client, "put_file", {"path": "../../etc/evil", "content_base64": "eA=="})
     assert is_error and "outside the workspace" in text
+
+
+@needs_bwrap
+def test_put_file_takes_a_file_past_the_sdks_default_4_mib_request_body(client):
+    """An attachment up to the put cap fits one call: 5 MB is 6.7 MB of base64, over the SDK's 4 MiB default."""
+    import base64
+    import hashlib
+    data = bytes(range(256)) * (5_000_000 // 256)
+    is_error, text = call(client, "put_file", {"path": "attachments/big.bin",
+                                               "content_base64": base64.b64encode(data).decode()})
+    assert not is_error, text
+    _, out = call(client, "run_code", {"code": "import hashlib\nprint(hashlib.sha256(open('attachments/big.bin','rb').read()).hexdigest())"})
+    assert hashlib.sha256(data).hexdigest() in out
