@@ -228,7 +228,7 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 		async cutTurn(conversationId, generationId) {
 			const answerId = (await readGeneration(generationId))?.messageId;
 			if (!answerId || !ObjectId.isValid(conversationId)) return null;
-			const conv = await collections.conversations.findOne({ _id: new ObjectId(conversationId) }, { projection: { messages: 1 } });
+			const conv = await collections.conversations.findOne({ _id: new ObjectId(conversationId) });
 			return conv?.messages.some((m) => m.id === answerId && m.from === "assistant") ? answerId : null;
 		},
 		generationStatus: async (id) => (await readGeneration(id))?.status ?? null,
