@@ -34,9 +34,16 @@ export const SANDBOX_MAX_CALLS = 16;
  *  fix it several times over, inside BACKGROUND_TASK_GENERATION_TIMEOUT_MS. */
 export const SANDBOX_BACKGROUND_MAX_ROUNDS = 30;
 export const SANDBOX_BACKGROUND_MAX_CALLS = 80;
-/** One sandbox call. agent-service waits up to 60 s (E2B_BUSY_WAIT_SECS) for a slot on a full host,
- *  and the code then gets its 7 s, so the SDK's 60 s default would cut off a call that was about to run. */
-const SANDBOX_CALL_TIMEOUT_MS = 90_000;
+/** How long one command may run, sent as `x-agent-sandbox-timeout`. agent-service caps what it is asked
+ *  (RUN_TIMEOUT_MAX_SECS, 120 s by default). A chat turn keeps a person waiting, so its command gets 7 s; a long
+ *  task's turn runs on the worker with nobody watching, so a test run or a build gets the full 120 s.
+ *  @internal exported for sandboxServer.spec */
+export const SANDBOX_COMMAND_SECS = 7;
+export const SANDBOX_BACKGROUND_COMMAND_SECS = 120;
+/** One sandbox call: up to 60 s waiting for a slot on a full host (E2B_BUSY_WAIT_SECS), then the command's own
+ *  time, then a margin for the reply. The SDK's 60 s default would cut off a call that was about to run. */
+const SANDBOX_CALL_MARGIN_MS = 23_000;
+const callTimeoutMs = (commandSecs: number) => 60_000 + commandSecs * 1000 + SANDBOX_CALL_MARGIN_MS;
 
 function oneChatSandboxEnabled(): boolean {
 	return flagEnabledOr(ONE_CHAT_SANDBOX_FLAG, () => false);
@@ -71,16 +78,21 @@ export function sandboxServerFor(
 	}
 	const localHttp = url.protocol === "http:" && (deps.selfHost ?? selfHostEdition)() && agentHttpHostIsLocal(url);
 	if (url.protocol !== "https:" && !localHttp) return none(`plain http to ${url.host} outside a self-host's own network`);
+	const commandSecs = locals.backgroundTask ? SANDBOX_BACKGROUND_COMMAND_SECS : SANDBOX_COMMAND_SECS;
 	return {
 		name: SANDBOX_SERVER_NAME,
 		url: url.href,
-		headers: { ...agentServiceHeaders((deps.token ?? agentServiceToken)(), locals), "x-agent-session": conversationId },
+		headers: {
+			...agentServiceHeaders((deps.token ?? agentServiceToken)(), locals),
+			"x-agent-session": conversationId,
+			"x-agent-sandbox-timeout": String(commandSecs),
+		},
 		origin: url.origin,
 		// The operator's own agent service on this host's network sits at a private address, which
 		// ssrfSafeFetch refuses. Its address comes from config, never from a person, so only that path skips it.
 		fetch: originScopedFetch(url.origin, localHttp ? (u, init) => fetch(u, init) : undefined),
 		progressIsSandboxWait: true,
-		callTimeoutMs: SANDBOX_CALL_TIMEOUT_MS,
+		callTimeoutMs: callTimeoutMs(commandSecs),
 	};
 }
 

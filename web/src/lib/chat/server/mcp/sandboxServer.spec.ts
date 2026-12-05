@@ -40,7 +40,17 @@ describe("sandboxServerFor", () => {
 			// agent-service refuses a call that names no account kind.
 			"x-agent-account": "user",
 			"x-agent-session": "conv-9",
+			"x-agent-sandbox-timeout": "7",
 		});
+		expect(s?.callTimeoutMs).toBe(90_000);
+	});
+
+	it("gives a long task's command 120 s and its call room to wait for a slot and then run it, where a chat turn's command gets 7 s", () => {
+		const background = { ...locals, backgroundTask: { id: "task-1" } } as unknown as App.Locals;
+		const s = sandboxServerFor("conv-9", background, deps);
+		expect(s?.headers?.["x-agent-sandbox-timeout"]).toBe("120");
+		expect(s?.callTimeoutMs).toBe(203_000);
+		expect(sandboxServerFor("conv-9", locals, deps)?.headers?.["x-agent-sandbox-timeout"]).toBe("7");
 	});
 
 	it("offers nothing to a guest even with the flag on, since running code is for signed-in accounts", () => {

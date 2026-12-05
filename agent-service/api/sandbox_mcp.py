@@ -14,6 +14,7 @@ session workdir, so the artifact route serves anything the code writes.
 Auth is the service's own: `Authorization: Bearer <token>` checked by `require_user`, `X-Agent-Subject`
 for the visitor inside the caller. `X-Agent-Session` names the conversation; without it a call is refused,
 since an unkeyed workspace would be a fresh one per call and nothing would carry between calls.
+`X-Agent-Sandbox-Timeout` is the seconds a command may run, capped by `RUN_TIMEOUT_MAX_SECS`.
 """
 
 from __future__ import annotations
@@ -36,8 +37,11 @@ from sandbox_backend import (  # noqa: F401  (sandbox_env re-exported)
     sandbox_env,
 )
 
-# Chat gives a call 10 s to connect and answer (`CALL_TIMEOUT_MS`, web serversKit.ts), so the code gets less.
+# How long one command may run. The caller names it per turn in `X-Agent-Sandbox-Timeout` (web sandboxServer.ts: a
+# chat turn asks 7 s, a long task's turn on the worker 120 s); a call that names none gets the default, and one that
+# asks more than the maximum gets the maximum, so the caller chooses within a bound only the operator sets.
 RUN_TIMEOUT_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_SECS", "7"))
+RUN_TIMEOUT_MAX_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS", "120"))
 # Chat caps a tool result at 8,000 characters; the rest of the reply is the exit line and the file list.
 OUTPUT_MAX_CHARS = 6000
 READ_MAX_BYTES = 200_000
@@ -62,6 +66,18 @@ def _clip(text: str, limit: int = OUTPUT_MAX_CHARS) -> str:
     if len(text) <= limit:
         return text
     return text[:limit] + f"\n… [{len(text) - limit} more characters cut]"
+
+
+def run_timeout(asked: str | None) -> float:
+    """The seconds a command gets: what the caller asked, at most `RUN_TIMEOUT_MAX_SECS`, or the default when it
+    asked nothing or nothing usable."""
+    try:
+        secs = float(asked) if asked is not None and asked.strip() else RUN_TIMEOUT_SECS
+    except ValueError:
+        secs = RUN_TIMEOUT_SECS
+    if not secs > 0:  # also NaN
+        secs = RUN_TIMEOUT_SECS
+    return min(secs, RUN_TIMEOUT_MAX_SECS)
 
 
 def _listing(backend: SandboxBackend, h: Handle, limit: int = 50) -> list[str]:
@@ -101,6 +117,9 @@ def build_sandbox_server(
             raise SandboxRefused("the sandbox is off on this deployment")
         return principal, session
 
+    def _timeout(ctx: Context) -> float:
+        return run_timeout((ctx.headers or {}).get("x-agent-sandbox-timeout"))
+
     def _handle(ctx: Context, tool: str) -> tuple[str, Handle]:
         """The conversation's sandbox, made if it has none. Called on a worker thread: on a full host connect waits
         there for a slot, and tells chat so through the call's MCP progress."""
@@ -127,12 +146,12 @@ def build_sandbox_server(
         except SandboxError as e:
             raise SandboxRefused(str(e)) from None
 
-    def _run(h: Handle, argv: list[str], tool: str, principal: str, stdin: str | None = None) -> str:
+    def _run(h: Handle, argv: list[str], tool: str, principal: str, timeout: float, stdin: str | None = None) -> str:
         before = set(_listing(backend, h, limit=500))
-        res = backend.exec(h, argv, RUN_TIMEOUT_SECS, stdin=stdin)
+        res = backend.exec(h, argv, timeout, stdin=stdin)
         if res.timed_out:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="timeout", ms=res.ms)
-            return f"Stopped after {RUN_TIMEOUT_SECS:g} s without finishing.\n{_clip(res.stdout)}"
+            return f"Stopped after {timeout:g} s without finishing.\n{_clip(res.stdout)}"
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
         new = [f for f in _listing(backend, h, limit=500) if f not in before]
         parts = [f"exit code {res.code} ({res.ms} ms)"]
@@ -154,7 +173,7 @@ def build_sandbox_server(
         def go() -> str:
             principal, h = _handle(ctx, "run_code")
             # The code arrives on stdin, so nothing is written into the workspace on its behalf.
-            return _run(h, ["python3", "-"], "run_code", principal, stdin=code)
+            return _run(h, ["python3", "-"], "run_code", principal, _timeout(ctx), stdin=code)
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(
@@ -165,7 +184,7 @@ def build_sandbox_server(
     async def run_command(command: str, ctx: Context) -> str:
         def go() -> str:
             principal, h = _handle(ctx, "run_command")
-            return _run(h, ["bash", "-c", command], "run_command", principal)
+            return _run(h, ["bash", "-c", command], "run_command", principal, _timeout(ctx))
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(

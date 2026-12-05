@@ -162,6 +162,11 @@ def guest_command(cmd: str) -> str:
     return shlex.join(["env", "-i", *env, "bash", "-c", cmd])
 
 
+# A command within this many seconds of the idle window extends it (`exec`): the window counts from connect, and a
+# call spends some of it listing the workspace before the command starts.
+_IDLE_MARGIN_SECS = 30
+
+
 def _sbx(h: Handle) -> Sandbox:
     return cast("Sandbox", h.ref)
 
@@ -619,6 +624,12 @@ class E2BBackend:
         if stdin is not None:
             _sbx(h).files.write(f"{WORK}/.stdin", stdin)
             cmd = f"{cmd} < .stdin; s=$?; rm -f .stdin; exit $s"
+        # Connect set the sandbox to pause one idle window from then. A command that could outlive that window
+        # moves the pause to one window past the command's own end, so it is not frozen mid-run, and `sweep` still
+        # reads its last use as `end_at` minus the window.
+        idle = self._cfg.idle_for(h.tier)
+        if timeout + _IDLE_MARGIN_SECS > idle:
+            _sbx(h).set_timeout(int(timeout) + idle)
         t0 = time.monotonic()
         ms = lambda: int((time.monotonic() - t0) * 1000)
         try:
