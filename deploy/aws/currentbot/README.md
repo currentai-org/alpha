@@ -207,8 +207,9 @@ notices. `alert_email` adds an email subscriber instead or as well; the address 
 After the apply, in the account (prd shown):
 
 ```sh
-# Each alarm reaches the channel: force one into ALARM; it returns to its real state at the next evaluation.
-aws --region "$REGION" cloudwatch set-alarm-state --alarm-name currentbot-prd-instance-check \
+# The alarms reach the channel: force one into ALARM; it returns to its real state at the next evaluation. Use the
+# attached-EBS alarm, which only notifies: forcing the instance or system check reboots or recovers the host.
+aws --region "$REGION" cloudwatch set-alarm-state --alarm-name currentbot-prd-attached-ebs-check \
   --state-value ALARM --state-reason "alert path check"
 # The GuardDuty rule fires in this account: sample findings arrive as events within a few minutes.
 det=$(aws --region "$REGION" guardduty list-detectors --query 'DetectorIds[0]' --output text)
