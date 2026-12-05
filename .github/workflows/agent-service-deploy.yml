@@ -9,16 +9,24 @@ name: agent-service deploy
 # only at this path, and only from a job that names the role's GitHub environment:
 #
 #   target    environment     admits            deploys
-#   preview   agent-develop   branch main       main's tip to the develop stack
+#   preview   agent-develop   branch main       main's tip to the develop stack, on each push that changes agent-service/
 #   production production     v* tags           the tag the run is on, to the production stack
 #
 # Each environment holds its own variables and secrets, so a develop run cannot read production's. A pull_request
 # run names no environment and can never assume a role.
 #
-# Run by hand for now (workflow_dispatch). While the private repository's copy of this workflow still deploys on its
-# own pushes, a push trigger here would give each stack two deploy sources. The push trigger comes when that copy is
-# deleted.
+# A push to main that changes agent-service/ deploys the develop stack, so a web change that calls a new sandbox tool
+# never meets a develop agent-service without it. This workflow is the stack's one deploy source: the private
+# repository's copy runs by hand only and is being deleted. production still deploys only by hand, on a v* tag.
 on:
+  push:
+    branches: [main]
+    # An ignore list on purpose: a directory nobody listed still redeploys, so the worst a new one costs is an
+    # unneeded deploy, never a skipped one. GitHub refuses `paths` and `paths-ignore` on one event, hence the `!`.
+    paths:
+      - "agent-service/**"
+      - "!agent-service/**/*.md"
+      - ".github/workflows/agent-service-deploy.yml"
   # Nightly, the contract job alone runs on the develop host. It lives in this workflow because the develop
   # E2B role trusts this file's job_workflow_ref only; the schedule deploys nothing.
   schedule:
@@ -39,11 +47,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-service-deploy-${{ github.event_name == 'schedule' && 'nightly-contract' || inputs.target }}
+  group: agent-service-deploy-${{ github.event_name == 'schedule' && 'nightly-contract' || inputs.target || 'preview' }}
   cancel-in-progress: false # never cancel a live deploy mid-flight
 
 env:
-  TARGET: ${{ inputs.target }}
+  # A push names no input: it deploys the develop stack.
+  TARGET: ${{ inputs.target || 'preview' }}
 
 jobs:
   # build-on-host.sh reaches the host over `aws ssm send-command`, so the E2B team key never leaves the host. Each
@@ -124,7 +133,7 @@ jobs:
   # the release succeeded and verification failed: a second switch then would go one release too far.
   deploy:
     needs: template
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.template.result != 'failure' }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && needs.template.result != 'failure' }}
     environment: ${{ inputs.target == 'production' && 'production' || 'agent-develop' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90 # two potluck-release builds of up to 30 minutes each, then the probes
@@ -308,7 +317,7 @@ jobs:
   contract:
     needs: deploy
     # After a develop deploy that succeeded, or on the nightly schedule against main.
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (inputs.target == 'preview' && needs.deploy.result == 'success')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || ((inputs.target || 'preview') == 'preview' && needs.deploy.result == 'success')) }}
     environment: agent-develop
     runs-on: ubuntu-latest
     timeout-minutes: 45 # run-contract-on-host.sh's SSM command has a 30-minute executionTimeout
