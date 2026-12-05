@@ -131,6 +131,9 @@ export interface ApplyUpdateContext {
 	metrics?: MetricsContext;
 	/** Persist a freshly-sanitized conversation title (the reducer stays free of the DB handle and `conv`). */
 	saveTitle: (sanitizedTitle: string) => Promise<void>;
+	/** Keep ToolProgress in the stored updates. A long task's turn sets it: nobody may be watching its stream,
+	 *  so a page opened while it runs reads its steps from the saved message. */
+	keepToolProgress?: boolean;
 }
 
 export async function applyMessageUpdate(
@@ -399,12 +402,12 @@ export async function applyMessageUpdate(
 	// transient live-stack animation beat (the step history persists in the <think> block and
 	// the verified answer), so it streams to the client but is NOT written to the audit log.
 	// SearchProgress and ToolProgress are the same: the live log's rows, which the webSearch stamp and the
-	// stored mcpCalls outlive.
+	// stored mcpCalls outlive. A long task keeps its ToolProgress (keepToolProgress).
 	if (
 		!(event.type === MessageUpdateType.Status && event.status === MessageUpdateStatus.KeepAlive) &&
 		event.type !== MessageUpdateType.AgentStep &&
 		event.type !== MessageUpdateType.SearchProgress &&
-		event.type !== MessageUpdateType.ToolProgress
+		(event.type !== MessageUpdateType.ToolProgress || ctx.keepToolProgress)
 	) {
 		message.updates?.push(event.type === MessageUpdateType.Stream ? { ...event } : event);
 	}

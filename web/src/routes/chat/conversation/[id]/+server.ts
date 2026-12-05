@@ -1884,6 +1884,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					model: activeModel,
 					state,
 					metrics: metricsCtx,
+					keepToolProgress: Boolean(locals.backgroundTask),
 					saveTitle: async (sanitizedTitle) => {
 						conversation.title = sanitizedTitle;
 						// Through the write chain (invariant 3); awaited so a title-write failure still errors
@@ -1953,10 +1954,13 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					await persistConversation();
 				} else if (
 					locals.backgroundTask &&
-					(outgoing.type === MessageUpdateType.AgentConfirm || outgoing.type === MessageUpdateType.AgentConfirmResult)
+					(outgoing.type === MessageUpdateType.AgentConfirm ||
+						outgoing.type === MessageUpdateType.AgentConfirmResult ||
+						outgoing.type === MessageUpdateType.ToolProgress)
 				) {
 					// The worker drains a long task's stream, so the turn never reads as detached. A page opened while
-					// its card waits reads the saved conversation, so the card is saved when it opens and when it closes.
+					// the task runs reads the saved conversation, so a card is saved when it opens and when it closes,
+					// and each tool call when it starts and when it ends.
 					await persistConversation();
 				}
 			}

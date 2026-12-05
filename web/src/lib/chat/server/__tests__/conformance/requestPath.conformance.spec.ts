@@ -557,6 +557,34 @@ describe("a long task's approval card", () => {
 		expect(conv?.messages.at(-1)?.agentConfirmations?.map((c) => c.decision)).toEqual(["allow"]);
 	});
 
+	// A page opened while a long task runs reads the saved conversation, so each step is saved as it starts
+	// and as it ends. Pi starts a call before its card opens, so the running step is saved by then.
+	it("saves each step of a long task while it runs, and a browser turn's steps stay live-only", async () => {
+		const ran: Array<Record<string, unknown>> = [];
+		type Step = { tool: string; ms?: number };
+		const steps = (updates: MessageUpdate[] | undefined): Step[] =>
+			(updates ?? []).flatMap((u) => (u.type === MessageUpdateType.ToolProgress ? [{ tool: u.tool, ...(u.ms !== undefined ? { ms: u.ms } : {}) }] : []));
+		const atCard: Step[][] = [];
+		onCardOpen = async (handle) => {
+			const conv = await collections.conversations.findOne({ _id: new ObjectId(handle.convId) });
+			atCard.push(steps(conv?.messages.at(-1)?.updates));
+		};
+		const r = await runWorkerTurn({ text: "Delete notes.txt", answerConfirm: () => "allow" }, { model: callThenAnswer, gatedTools: deleteFile(ran) });
+		expect(atCard).toHaveLength(1);
+		expect(atCard[0]).toHaveLength(1);
+		expect(atCard[0][0].tool).toMatch(/delete_file$/);
+		expect(atCard[0][0].ms).toBeUndefined();
+		const saved = await collections.conversations.findOne({ _id: new ObjectId((r.conversation as Handle).convId) });
+		const after = steps(saved?.messages.at(-1)?.updates);
+		expect(after.map((s) => s.ms === undefined)).toEqual([true, false]);
+
+		onCardOpen = undefined;
+		const b = await runTurn({ text: "Delete notes.txt", answerConfirm: () => "allow" }, { model: callThenAnswer, gatedTools: deleteFile([]) });
+		expect(b.events.some((e) => e.kind === "other" && e.type === MessageUpdateType.ToolProgress)).toBe(true);
+		const browser = await collections.conversations.findOne({ _id: new ObjectId((b.conversation as Handle).convId) });
+		expect(steps(browser?.messages.at(-1)?.updates)).toEqual([]);
+	});
+
 	it("a browser turn's card keeps the browser window", async () => {
 		const ran: Array<Record<string, unknown>> = [];
 		const waits: number[] = [];
