@@ -100,6 +100,30 @@ resource "aws_cloudwatch_log_group" "bot" {
   retention_in_days = 30
 }
 
+# A backstop, not the control: the container's console carries warnings and errors only, and the bot's own lines name
+# an exception's class, not its text. Upstream Hermes logs up to 500 characters of a failed turn's error detail
+# (gateway/run.py) and a few exception strings, which could in principle quote an address. CloudWatch masks any email
+# address at ingest; reading one unmasked takes logs:Unmask, an administrator's permission, not the host's.
+resource "aws_cloudwatch_log_data_protection_policy" "bot" {
+  log_group_name = aws_cloudwatch_log_group.bot.name
+  policy_document = jsonencode({
+    Name    = "${local.name}-mask-emails"
+    Version = "2021-06-01"
+    Statement = [
+      {
+        Sid            = "Audit"
+        DataIdentifier = ["arn:${data.aws_partition.this.partition}:dataprotection::aws:data-identifier/EmailAddress"]
+        Operation      = { Audit = { FindingsDestination = {} } }
+      },
+      {
+        Sid            = "Mask"
+        DataIdentifier = ["arn:${data.aws_partition.this.partition}:dataprotection::aws:data-identifier/EmailAddress"]
+        Operation      = { Deidentify = { MaskConfig = {} } }
+      },
+    ]
+  })
+}
+
 # What the host's role adds for the two: write its own log group's streams, and put metrics in the heartbeat's
 # namespace only.
 resource "aws_iam_role_policy" "observe" {
