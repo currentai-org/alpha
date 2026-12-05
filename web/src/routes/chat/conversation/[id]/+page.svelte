@@ -1320,17 +1320,6 @@ Modified by Current AI from huggingface/chat-ui.
 						update
 					);
 					modelServed = messageToWriteTo.routerMetadata?.model || modelServed;
-				} else if (update.type === MessageUpdateType.AgentStep) {
-					// Agent step (Story B): the agent service advanced one execution step. Beat BOTH the
-					// Apertus model node and the Hermes agent node — each step IS the sovereign model
-					// working, driven by the agent loop, so pulsing both keeps the animation coherent with
-					// the provenance badge (which centers on the Apertus node). The step text itself streams
-					// in the <think> block; this is the ambient map animation.
-					if (browser) {
-						window.dispatchEvent(
-							new CustomEvent("ap:flash", { detail: { ids: ["apertus", "hermes"] } })
-						);
-					}
 				} else if (update.type === MessageUpdateType.Safety) {
 					// A safety decline is a real terminal response (just not a token), so stand
 					// the watchdog down — it must not later clobber the decline with a fallback.

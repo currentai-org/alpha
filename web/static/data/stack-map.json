@@ -171,14 +171,6 @@
 			"ghost": false,
 			"nodes": [
 				{
-					"id": "hermes",
-					"nm": "Nous Hermes",
-					"org": "Nous Research",
-					"st": "building",
-					"d": "Hosted agent service — developer API only for the alpha.",
-					"prov": "open agent models · API-only for alpha"
-				},
-				{
 					"id": "computeruse",
 					"nm": "Computer use",
 					"org": "open invitation",
