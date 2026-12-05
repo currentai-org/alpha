@@ -93,7 +93,6 @@ def test_the_same_bump_passes_once_the_lock_is_moved_with_it(deploy: Path):
         "a requirements.txt bump of a library the guest image does not carry",
         "a comment-only edit to guest-libraries.txt and the Dockerfile",
         "an edit to smoke.mjs, which drives the build and is not built into the image",
-        "an edit to hermes/UPSTREAM.md, which the Dockerfile copies in and deletes unapplied",
         "a change to the service's own code",
     ],
 )
@@ -106,8 +105,6 @@ def test_a_change_the_template_is_not_built_from_leaves_the_lock_green(deploy: P
         _edit(deploy / "e2b-template" / "Dockerfile", "FROM python", "# reworded\n\nFROM python")
     elif "smoke.mjs" in change:
         (deploy / "e2b-template" / "smoke.mjs").write_text("// changed\n")
-    elif "UPSTREAM.md" in change:
-        (deploy / "hermes" / "UPSTREAM.md").write_text("changed\n")
     else:
         (agent / "api").mkdir(exist_ok=True)
         (agent / "api" / "app.py").write_text("changed = True\n")
@@ -116,13 +113,11 @@ def test_a_change_the_template_is_not_built_from_leaves_the_lock_green(deploy: P
 
 @pytest.mark.parametrize(
     "change",
-    ["a new Hermes patch", "a Dockerfile step", "build.mjs's template memory", "a guest library pin"],
+    ["a Dockerfile step", "build.mjs's template memory", "a guest library pin"],
 )
 def test_every_kind_of_template_input_moves_the_digest(deploy: Path, change: str):
     before = inputs_digest(deploy)
-    if change == "a new Hermes patch":
-        (deploy / "hermes" / "0003-new.patch").write_text("diff --git a/x b/x\n")
-    elif change == "a Dockerfile step":
+    if change == "a Dockerfile step":
         _edit(deploy / "e2b-template" / "Dockerfile", "FROM python:3.14-slim", "FROM python:3.14-slim\nRUN true")
     elif change == "build.mjs's template memory":
         _edit(deploy / "e2b-template" / "build.mjs", "memoryMB: 1024", "memoryMB: 2048")

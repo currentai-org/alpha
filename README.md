@@ -531,8 +531,7 @@ the hosted install.
 ## Licence
 
 The code Current AI wrote is MIT (`LICENSE`). `web/` descends from Hugging Face's chat-ui, and the derived
-files stay under Apache-2.0 (`web/LICENSE.chat-ui`). The Hermes patches in `agent-service/deploy/hermes/`
-stay under Hermes's MIT licence.
+files stay under Apache-2.0 (`web/LICENSE.chat-ui`).
 
 The human-evaluation rubric is adapted from the
 [Multilingual AI Safety Evaluation Lab by Roya Pakzad](https://github.com/royapakzad/ai-safety-evaluation-lab)

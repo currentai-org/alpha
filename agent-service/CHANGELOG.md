@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
   harness that drove them are gone. The service is now only chat's code sandbox: `/mcp`, the artifact
   download route, the conversation and account delete and migrate routes, `/healthz` and `/metrics`. Task
   rows an earlier version wrote are kept only for retention, sign-in migration and account deletion.
+- What was left of Hermes and Kilo: the Hermes patch directory, both CLIs in the E2B guest image (now the
+  run-code libraries only), the `HERMES_ACP_TOOLSETS` and `AGENT_TOOLSETS` settings, and the unused
+  `api/sandbox_egress.py`. The template keeps its `hermes` alias until the host Terraform is reworked.
 
 ### Added
 - Open-source scaffolding: Apache-2.0 `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, this changelog,

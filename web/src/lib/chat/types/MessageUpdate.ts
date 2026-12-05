@@ -621,9 +621,9 @@ export interface MessageUnrunCodeUpdate {
 // Emitted mid-run when agent-service pauses a tool call on ACP_PERMISSION_POLICY=confirm and needs a
 // human answer ("the confirmation IS the security boundary, so it must be legible").
 // `taskId` names which agent-service task the call belonged to; `confirmId` names which of that task's paused calls. `kind`/
-// `title`/`summary` are agent-service's own redacted description of the call (acp_client.py's
-// _describe_tool_call) — never raw tool input/output. Accumulates onto message.agentConfirmations
-// rather than replacing a single field, since one turn can pause more than once.
+// `title`/`summary` are the server's own redacted description of the call — never raw tool input/output.
+// Accumulates onto message.agentConfirmations rather than replacing a single field, since one turn can
+// pause more than once.
 export interface MessageAgentConfirmUpdate {
 	type: MessageUpdateType.AgentConfirm;
 	taskId: string;

@@ -1,4 +1,4 @@
-"""The E2B template lock: which build inputs the `hermes` sandbox template was last rebuilt from.
+"""The E2B template lock: which build inputs the E2B sandbox template was last rebuilt from.
 
 A PR that bumps a library in requirements.txt and guest-libraries.txt together passes every PR gate,
 test_e2b_template.py included, because the two files agree with each other. Nothing else compares them
@@ -29,29 +29,24 @@ from pathlib import Path
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
 LOCK = "e2b-template.lock"
 
-# What the image is built from, relative to deploy/. build-on-host.sh ships deploy/e2b-template/ and
-# deploy/hermes/ as the build context, but only these change the image: the Dockerfile, the files it COPYs
-# (guest-libraries.txt, and hermes/, of which it applies only the *.patch files and then deletes the rest),
-# and build.mjs's template settings (alias, CPU, memory). smoke.mjs and the host scripts drive the build and
-# change nothing in it. `uncovered_copies` fails a COPY source added to the Dockerfile but not listed here.
+# What the image is built from, relative to deploy/. build-on-host.sh ships deploy/e2b-template/ as the build
+# context, but only these change the image: the Dockerfile, the file it COPYs (guest-libraries.txt), and
+# build.mjs's template settings (alias, CPU, memory). smoke.mjs and the host scripts drive the build and change
+# nothing in it. `uncovered_copies` fails a COPY source added to the Dockerfile but not listed here.
 INPUT_FILES = ("e2b-template/Dockerfile", "e2b-template/guest-libraries.txt", "e2b-template/build.mjs")
-INPUT_GLOBS = ("hermes/*.patch",)
 # A full-line `#` comment or a blank line changes nothing these files build, so it doesn't move the digest.
 HASH_COMMENTS = ("e2b-template/Dockerfile", "e2b-template/guest-libraries.txt")
 
 _LOCK_LINE = re.compile(r"^inputs\s*=\s*([0-9a-f]{64})\s*$", re.M)
 _HEADER = """\
 # Digest of the E2B template's build inputs, as last rebuilt on the hosts (scripts/e2b_template_lock.py).
-# Move it only after the `hermes` template has been rebuilt from these inputs: build-on-host.sh on the develop
+# Move it only after the E2B template has been rebuilt from these inputs: build-on-host.sh on the develop
 # host, and on production's before the change is promoted. Then `python scripts/e2b_template_lock.py --write`.
 """
 
 
 def input_files(deploy: Path = DEPLOY) -> list[str]:
-    files = set(INPUT_FILES)
-    for pattern in INPUT_GLOBS:
-        files.update(p.relative_to(deploy).as_posix() for p in deploy.glob(pattern) if p.is_file())
-    return sorted(files)
+    return sorted(INPUT_FILES)
 
 
 # BuildKit parser directives (`# syntax=...`, `# check=...`, `# escape=...`) are comments only in form:
@@ -120,12 +115,11 @@ def unreadable_copy_forms(dockerfile: str) -> list[str]:
 
 
 def uncovered_copies(deploy: Path = DEPLOY) -> list[str]:
-    """COPY sources whose files the digest does not cover. build-on-host.sh puts deploy/hermes/ at hermes/."""
+    """COPY sources whose files the digest does not cover."""
     covered = input_files(deploy)
     missing = []
     for src in copy_sources((deploy / "e2b-template" / "Dockerfile").read_text()):
-        rel = src if src.startswith("hermes") else f"e2b-template/{src}"
-        rel = rel.rstrip("/")
+        rel = f"e2b-template/{src}".rstrip("/")
         if not any(f == rel or f.startswith(f"{rel}/") for f in covered):
             missing.append(src)
     return missing
@@ -144,7 +138,7 @@ def drift(deploy: Path = DEPLOY) -> str | None:
     if missing:
         return (
             f"The E2B template Dockerfile COPYs {', '.join(missing)}, which the template lock's digest does not cover. "
-            "Add it to INPUT_FILES or INPUT_GLOBS in scripts/e2b_template_lock.py."
+            "Add it to INPUT_FILES in scripts/e2b_template_lock.py."
         )
     now, locked = inputs_digest(deploy), locked_digest(deploy)
     if now == locked:

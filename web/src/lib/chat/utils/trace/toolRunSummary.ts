@@ -3,11 +3,10 @@
 // RunCategory/CATEGORY_ORDER/CATEGORY_COPY table shape (fixed clause order + noun singular/plural +
 // past-tense verb) that makes the line deterministic. Dropped: toolTarget()/summarizeShellCommand()
 // and live/pending present-tense narration — both need per-call args (a file path, a command line) or
-// which call is still outstanding; agent-service's wire never carries either by design
-// (api/acp_client.py:344 redacts title/raw_input/raw_output/locations — kind + step index ONLY,
-// tested at api/test_acp_client.py:175). This module only ever sees a COUNT per kind, so it can only
-// ever answer "how many", never "which" or "what" — its only parameter type is ToolKindCounts, which
-// cannot structurally carry the model's own prose, so nothing here can ever be overridden by it.
+// which call is still outstanding, and the wire never carries either by design. This module only ever
+// sees a COUNT per kind, so it can only ever answer "how many", never "which" or "what" — its only
+// parameter type is ToolKindCounts, which cannot structurally carry the model's own prose, so nothing here
+// can ever be overridden by it.
 
 export type ToolKindCounts = Readonly<Record<string, number>>;
 

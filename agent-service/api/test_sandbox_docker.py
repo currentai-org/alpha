@@ -342,17 +342,3 @@ def test_list_parses_find_output():
     h = b.connect("alice", "conv1", Tier.RUN_CODE)
     api.exec_answer = lambda argv: (b"b.txt\t3\x1ea.csv\t10\x1e.stdin\t1\x1e", b"", 0)
     assert b.list(h, 10) == [("a.csv", 10), ("b.txt", 3)]
-
-
-# -- sandbox_egress.py's policy -----------------------------------------------------------------------------------
-
-PROXY_IMAGE = "docker.io/ironsh/iron-proxy:0.61.0@sha256:" + "b" * 64
-CA_PEM = "-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n"
-
-
-def test_a_credential_needs_its_host_on_the_allowlist():
-    from sandbox_egress import Credential, EgressPolicy
-
-    with pytest.raises(ValueError, match="allowlist"):
-        EgressPolicy(hosts=("a.example.org",), credentials=(Credential(host="b.example.org", value="x"),))
-    EgressPolicy(hosts=("*.example.org",), credentials=(Credential(host="b.example.org", value="x"),))

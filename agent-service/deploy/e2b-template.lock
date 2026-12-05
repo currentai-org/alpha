@@ -1,4 +1,4 @@
 # Digest of the E2B template's build inputs, as last rebuilt on the hosts (scripts/e2b_template_lock.py).
-# Move it only after the `hermes` template has been rebuilt from these inputs: build-on-host.sh on the develop
+# Move it only after the E2B template has been rebuilt from these inputs: build-on-host.sh on the develop
 # host, and on production's before the change is promoted. Then `python scripts/e2b_template_lock.py --write`.
-inputs = 6509f8bf40c86db950225ace7ef0c29b6c5396190d3a8fc30882b420553fe628
+inputs = 9b133e2f5f3f42e83ae92325fa7908685d6a3763b1ed98c6823430ac809fde99
