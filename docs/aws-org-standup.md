@@ -525,12 +525,13 @@ creates no parameter, so no secret is ever in its state; it refuses a plan that 
 `No changes.`
 
 Then the engineer writes the bot's secrets, one named key at a time from the secrets store (never a whole config),
-and releases an image of the bot built from its own repository:
+and releases the image the bot's own CI built and signed on main, by digest. `release.sh` refuses it unless `cosign verify`
+finds that workflow's signature (`deploy/aws/currentbot/README.md`, Releasing):
 
 ```sh step8-release
 export AWS_PROFILE=<engineer-profile>
 <currentbot-source> deploy/aws/currentbot/release.sh --env prd secrets
-IMAGE=<currentbot-image> deploy/aws/currentbot/release.sh --env prd release
+IMAGE=<currentbot-image-digest> deploy/aws/currentbot/release.sh --env prd release
 ```
 
 `<currentbot-source>` is `DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config>`. `release` ends with

@@ -13,8 +13,8 @@
 #             and DOPPLER_CONFIG (several, comma-separated: the first holding a key wins), one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
 #             "placeholder" for every secret and an empty config. Prints names only. Needs ssm:PutParameter on the
 #             secrets and config and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
-#   release   IMAGE=<local image> is saved (or ARCHIVE=s3://.../images/<tag>.tar.gz, already uploaded, is copied), uploaded to the bot's bucket and loaded on the host, which checks the file's
-#             sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
+#   release   IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest>, once cosign verifies the bot's CI signed it on main, is
+#             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict.
 #   compare   reads nothing into the output but names and verdicts: for each secret, whether the parameter's sha256
@@ -38,6 +38,9 @@ CMD=${1:?say secrets, release, status or run-script}
 cd "$(dirname "$0")"
 
 BOT=currentbot-$ENV
+# The one identity whose signature release accepts: the bot repository's CI workflow, run on main (its publish job).
+SIGNER=https://github.com/currentai-org/currentbot/.github/workflows/ci.yml@refs/heads/main
+SIGNER_ISSUER=https://token.actions.githubusercontent.com
 SECRETS=$(grep -v '^$' modules/bot/secrets.txt)
 # The bot's settings that are not secret (its repository's compose.yaml lists them), one per line. Each is optional.
 CONFIG=$(grep -v '^$' modules/bot/config.txt)
@@ -161,33 +164,31 @@ secrets)
 	;;
 release)
 	bucket=$(host_tag currentbot:images-bucket)
-	if [ -n "${ARCHIVE:-}" ]; then
-		# ARCHIVE=s3://<bucket>/images/<tag>.tar.gz: an archive an earlier release uploaded (another environment's, or
-		# a host from before environments), released as it is, with no Docker here. Its sha256 is taken from the bytes
-		# read now, and the host checks its own download against it.
-		case "$ARCHIVE" in s3://*/images/*.tar.gz) ;; *) echo "ARCHIVE must be s3://<bucket>/images/<tag>.tar.gz" >&2; exit 2 ;; esac
-		tag=${ARCHIVE##*/}
-		tag=${tag%.tar.gz}
-		sha=$(aws_ s3 cp --quiet "$ARCHIVE" - | sha256sum)
-		sha=${sha%% *}
-		[ "$ARCHIVE" = "s3://$bucket/images/$tag.tar.gz" ] || aws_ s3 cp --quiet "$ARCHIVE" "s3://$bucket/images/$tag.tar.gz"
-		echo "copied image $tag (sha256 $sha) from $ARCHIVE"
-	else
-		: "${IMAGE:?set IMAGE to an image of the bot, built from its own repository, or ARCHIVE to one already uploaded}"
-		[ "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = amd64 ] || { echo "$IMAGE is not amd64; the host is x86_64" >&2; exit 2; }
-		tag=$(docker image inspect -f '{{.Id}}' "$IMAGE" | sed 's/^sha256://' | cut -c1-12)
-		# Every release uploads the archive afresh and sends the host its sha256, so the host checks the exact file it
-		# downloads against this machine's copy rather than trusting the bucket. The file, not the image ID, so the
-		# check is the same whichever image store Docker uses here or there.
-		private_dir
-		f=$_PLAN_DIR/image.tar.gz
-		docker tag "$IMAGE" "currentbot:$tag"
-		docker save "currentbot:$tag" | gzip -1 > "$f"
-		if command -v sha256sum >/dev/null; then sha=$(sha256sum "$f"); else sha=$(shasum -a 256 "$f"); fi
-		sha=${sha%% *}
-		aws_ s3 cp --quiet "$f" "s3://$bucket/images/$tag.tar.gz"
-		echo "uploaded image $tag (sha256 $sha)"
-	fi
+	# Only an image the bot's own CI built and signed on main reaches a host: IMAGE names it by digest in the
+	# registry, and cosign checks its keyless signature against exactly that workflow on refs/heads/main before
+	# anything is pulled. A local image or an archive already in the bucket carries no signature, so neither is
+	# released. Going back to an earlier release is IMAGE=<its digest> again.
+	[ -z "${ARCHIVE:-}" ] || { echo "ARCHIVE is not released: an archive in the bucket carries no signature. Set IMAGE to the signed image's digest (README.md, Releasing)." >&2; exit 2; }
+	: "${IMAGE:?set IMAGE to the signed image of the bot by digest: ghcr.io/currentai-org/currentbot@sha256:<digest> (README.md, Releasing)}"
+	[[ "$IMAGE" =~ ^ghcr\.io/currentai-org/currentbot@sha256:[0-9a-f]{64}$ ]] ||
+		{ echo "IMAGE must be ghcr.io/currentai-org/currentbot@sha256:<digest>, the image the bot's CI signed; a tag or a local image cannot be verified" >&2; exit 2; }
+	cosign verify --certificate-oidc-issuer "$SIGNER_ISSUER" --certificate-identity "$SIGNER" "$IMAGE" >/dev/null ||
+		{ echo "$IMAGE is not signed by $SIGNER; nothing was released" >&2; exit 2; }
+	echo "verified $IMAGE: signed by $SIGNER"
+	docker pull --quiet --platform linux/amd64 "$IMAGE" >/dev/null
+	[ "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = amd64 ] || { echo "$IMAGE is not amd64; the host is x86_64" >&2; exit 2; }
+	tag=$(docker image inspect -f '{{.Id}}' "$IMAGE" | sed 's/^sha256://' | cut -c1-12)
+	# Every release uploads the archive afresh and sends the host its sha256, so the host checks the exact file it
+	# downloads against this machine's copy rather than trusting the bucket. The file, not the image ID, so the
+	# check is the same whichever image store Docker uses here or there.
+	private_dir
+	f=$_PLAN_DIR/image.tar.gz
+	docker tag "$IMAGE" "currentbot:$tag"
+	docker save "currentbot:$tag" | gzip -1 > "$f"
+	if command -v sha256sum >/dev/null; then sha=$(sha256sum "$f"); else sha=$(shasum -a 256 "$f"); fi
+	sha=${sha%% *}
+	aws_ s3 cp --quiet "$f" "s3://$bucket/images/$tag.tar.gz"
+	echo "uploaded image $tag (sha256 $sha)"
 	rc=0
 	# Run again after a failure, a release the host already runs, healthy, is not repeated. The host's answer is two
 	# words, compared as words: the AWS CLI adds a newline of its own after a command's output.

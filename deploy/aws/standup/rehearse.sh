@@ -43,7 +43,8 @@
 #   REHEARSAL_BACKUP_DOPPLER_CONFIG        step 5's <backup-config> (default rehearsal): throwaway values, never prd.
 #   REHEARSAL_WEB_DOPPLER_PROJECT, REHEARSAL_WEB_DOPPLER_CONFIG       step 7's <web-project> and <web-config>: a
 #                                          config of throwaway values, never a production one.
-#   CURRENTBOT_IMAGE                       step 8's <currentbot-image>: a local amd64 image of the bot. Unset, step 8
+#   CURRENTBOT_IMAGE                       step 8's <currentbot-image-digest>: the signed image of the bot,
+#                                          ghcr.io/currentai-org/currentbot@sha256:<digest>. Unset, step 8
 #                                          is skipped and the run is partial.
 #   LOG_DIR                                where the run folder goes; outside this checkout.
 #   Optional: IAM_PATH (an organization's required role path: <guardrail-args> becomes -var iam_path=IAM_PATH, and
@@ -1360,11 +1361,12 @@ step8() {
 	if skipped 8; then record 16 - SKIP "SKIP_STEPS names 8"; return 0; fi
 	if [ -z "${CURRENTBOT_IMAGE:-}" ]; then record 16 - SKIP "CURRENTBOT_IMAGE is unset"; return 0; fi
 	PATH=$OPERATOR_PATH command -v docker >/dev/null || { record 16 - FAIL "docker is not on OPERATOR_PATH, and release.sh needs it"; return 0; }
+	PATH=$OPERATOR_PATH command -v cosign >/dev/null || { record 16 - FAIL "cosign is not on OPERATOR_PATH, and release.sh verifies the image with it"; return 0; }
 	local l=prod out token line
 	local -a vv=() gr=()
 	use_account "$l"
 	mapfile -t vv < <(vals "$l")
-	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image=$CURRENTBOT_IMAGE")
+	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image-digest=$CURRENTBOT_IMAGE")
 	tofu_step "$l" step8 currentbot "$CURRENTBOT_ROOT" default quota currentbot "$l-step8" step8-apply "${vv[@]}"
 	tf_init "$l" currentbot "$CURRENTBOT_ROOT"
 
