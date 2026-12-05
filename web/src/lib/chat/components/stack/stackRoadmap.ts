@@ -86,7 +86,6 @@ export const QUERY_PATH: string[] = ROADMAP_PRODUCTS.filter((p) => p.path > 0)
 // ap:flash / ap:pulse-* provenance events from a turn light the matching matrix dot.
 export const PROVENANCE_ID_MAP: Record<string, string> = {
 	apertus: "foundation-model",
-	hermes: "agent-service",
 	websearch: "web-search",
 	"potluck-rag": "rag",
 	"syft-rag": "federated-rag",

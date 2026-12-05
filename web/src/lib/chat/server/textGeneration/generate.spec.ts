@@ -5,11 +5,11 @@
  * Direct unit spec for `generate()`. The route-level integration specs
  * (`server.turn.spec.ts`, `server.prestream.spec.ts`) assert against the persisted `[turn]` outcome log
  * and the DB row, never against individual streamed `MessageUpdate`s, and none of them sends a stream
- * chunk carrying `agentStep`/`writePolicy`/`agentTools`/`agentConfirm`/`agentConfirmResult`/
+ * chunk carrying `writePolicy`/`agentTools`/`agentConfirm`/`agentConfirmResult`/
  * `routerMetadata`/`usage`. The branches that forward those run on every chunk (statement-covered)
  * without being checked for correctness.
  *
- * Covers those 7 forwarding branches, plus `unrunCode` (same shape), the abort-tracker bracket, and the
+ * Covers those 6 forwarding branches, plus `unrunCode` (same shape), the abort-tracker bracket, and the
  * final-chunk abort/interrupted/stop-token logic. Not covered here: the reasoning-mode branches
  * (regex/summarize/tokens, REASONING_SUMMARY ticks), which need a differently-shaped model fixture.
  */
@@ -58,12 +58,11 @@ import { AbortedGenerations } from "../abortedGenerations";
 
 type TokenChunk = TextGenerationStreamOutputSimplified;
 
-// `agentStep` and `usage` ride the wire (generate.ts reads both via a TS 4.9 `in`-narrowed access,
-// which permits the read without the property being declared) but aren't on the declared type the
-// way routerMetadata/writePolicy/agentTools/agentConfirm* are — so a fixture chunk needs them named
+// `usage` rides the wire (generate.ts reads it via a TS 4.9 `in`-narrowed access, which permits the
+// read without the property being declared) but isn't on the declared type the way
+// routerMetadata/writePolicy/agentTools/agentConfirm* are — so a fixture chunk needs it named
 // explicitly here to survive object-literal excess-property checking.
 type TestChunk = Partial<TokenChunk> & {
-	agentStep?: { index: number; tool: string; total?: number };
 	unrunCode?: { reason: string };
 	reasoningHeld?: boolean;
 	usage?: {
@@ -136,27 +135,6 @@ describe("generate — abort-tracker bracket", () => {
 });
 
 describe("generate — provenance/agent forwarding branches (all silently blind before this file)", () => {
-	it("forwards an agentStep chunk as an AgentStep update, not a FinalAnswer", async () => {
-		const updates = await collect(
-			testCtx({
-				endpoint: endpointYielding([
-					{
-						token: normalToken(""),
-						generated_text: null,
-						agentStep: { index: 2, tool: "search", total: 5 },
-					},
-					{ token: specialToken(), generated_text: "done" },
-				]),
-			})
-		);
-		expect(updates).toContainEqual({
-			type: MessageUpdateType.AgentStep,
-			index: 2,
-			tool: "search",
-			total: 5,
-		});
-	});
-
 	// The adapter flags the first chunk it holds back as ALIA's untagged reasoning.
 	it("turns a reasoningHeld chunk into the held-reasoning status, carrying no text", async () => {
 		const updates = await collect(
@@ -188,18 +166,6 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 			})
 		);
 		expect(updates.some((u) => u.type === MessageUpdateType.Reasoning)).toBe(false);
-	});
-
-	it("does NOT forward agentStep when the key is present but falsy (kills the || mutant)", async () => {
-		const updates = await collect(
-			testCtx({
-				endpoint: endpointYielding([
-					{ token: normalToken(""), generated_text: null, agentStep: undefined },
-					{ token: specialToken(), generated_text: "done" },
-				]),
-			})
-		);
-		expect(updates.some((u) => u.type === MessageUpdateType.AgentStep)).toBe(false);
 	});
 
 	it("forwards a writePolicy chunk as a WritePolicy update", async () => {

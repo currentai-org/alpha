@@ -259,10 +259,8 @@ export interface MessageRouterMetadataUpdate {
 	answerLanguage?: string;
 }
 
-// Emitted mid-stream by the agent endpoint once per execution step, so the live-stack map can
-// beat the Hermes agent node as the agent works. Animation-only: the per-step text already streams in the
-// <think> block and the verified answer persists, so this is NOT stamped onto a message field or persisted —
-// the client turns it into an `ap:flash` beat on the `hermes` node and the server drops it from the audit log.
+// One per execution step of an agent turn. Nothing emits it now that chat no longer runs agent turns; the
+// type stays because answers stored before then carry it in their updates, and those conversations still open.
 export interface MessageAgentStepUpdate {
 	type: MessageUpdateType.AgentStep;
 	index: number; // 0-based step index

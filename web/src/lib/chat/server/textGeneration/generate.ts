@@ -333,19 +333,6 @@ async function* generateImpl(
 				status: HELD_REASONING_STATUS,
 			};
 		}
-		// Agent step: the agent endpoint emits one of these per execution step. Forward it as an
-		// AgentStep update so the client beats the Hermes node on the live-stack map — then continue (the
-		// step's text already streamed inside the <think> block, so this carries no answer tokens).
-		if ("agentStep" in output && output.agentStep) {
-			const as = output.agentStep as { index: number; tool: string; total?: number };
-			yield {
-				type: MessageUpdateType.AgentStep,
-				index: as.index,
-				tool: as.tool,
-				total: as.total,
-			};
-			continue;
-		}
 		// Write-permission provenance: the agent endpoint resolved this caller's
 		// write access for the task. Forward as a WritePolicy update so the client can explain a
 		// silently-missing terminal/code_execution capability — see messageProvenance.writePolicyProvenance
