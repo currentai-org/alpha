@@ -1,6 +1,6 @@
-# shared/icons builds the icon font web/ and payload/ ship (build.mjs). Its install runs ttf2woff2's native
-# build, which can reach node-gyp and through it tar, so a change to its dependencies or overrides is proven
-# here: a clean install from the lockfile, then the build, then one codepoint per SVG and a non-empty font.
+# shared/icons builds the icon font web/ ships (build.mjs). No other job installs or runs it, so a change to
+# its dependencies or overrides is proven here: a clean install from the lockfile, then the build, then one
+# codepoint per SVG and a non-empty font.
 # Budget: 5 minutes wall, held by the timeout.
 name: Icon font builds
 

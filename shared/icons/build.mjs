@@ -9,19 +9,8 @@ const common = {
   assetTypes: ['css', 'json'],
 }
 
+// The monorepo's build also wrote payload/'s copy; this repo has no payload/.
 const targets = [
-  {
-    outputDir: '../../payload/public/fonts/icons',
-    fontsUrl: '/fonts/icons',
-    pathOptions: {
-      json: '../../payload/src/fields/components/IconSelect/icons.json',
-      // Written under src/ (not public/) so custom.scss can @import it as a real relative
-      // dependency — a root-relative `@import url('/fonts/...')` gets resolved as a module path
-      // by the bundler and fails; the font's own `url()` inside @font-face is just a literal
-      // string, unaffected either way.
-      css: '../../payload/src/app/(payload)/icons.generated.css',
-    },
-  },
   {
     outputDir: '../../web/static/fonts/icons',
     fontsUrl: '/fonts/icons',
