@@ -186,6 +186,18 @@ describe("withSandboxAllowance", () => {
 		expect(visitor.ran).toEqual([]);
 	});
 
+	it("a call the person did not allow is answered by the kit's refusal, not the allowance, even with no live sandbox free", async () => {
+		const store = memoryStore([run(MIN, "conv-a")]);
+		const { kit } = fakeKit();
+		const refusing = {
+			...kit,
+			refusedByPerson: () => true,
+			run: async () => ({ content: "not run: the person did not confirm in time, so nothing was changed. Say so." }),
+		} as McpServersKit;
+		const gated = withSandboxAllowance(refusing, { userId: "u1", conversationId: "conv-b", serverName: "sandbox", store, now: () => NOW });
+		expect((await gated.run(call("run_code"))).content).toContain("did not confirm in time");
+	});
+
 	it("a team account is still stopped at the highest tier's daily runs, so a runaway loop ends", async () => {
 		const today = Array.from({ length: ESTABLISHED.runsPerDay }, (_, i) => run(HOUR + i * 1000, "conv-a"));
 		const store = memoryStore(today);

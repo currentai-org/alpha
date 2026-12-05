@@ -65,6 +65,9 @@ type ConfirmFrame = Pick<Output, "agentConfirm" | "agentConfirmResult">;
 
 export interface McpServersKit extends NativeToolKit {
 	beforeRun(calls: StreamedToolCall[]): AsyncGenerator<ConfirmFrame, void, void>;
+	/** True for a call the person's card did not allow (declined, unanswered, or arguments changed since the
+	 *  yes): `run` refuses it without reaching the server, so a wrapper counting runs lets it through to say so. */
+	refusedByPerson?(call: StreamedToolCall): boolean;
 	/** `server__tool` names the person turned off, left out of `definitions`. */
 	blocked: string[];
 }
@@ -444,6 +447,10 @@ export function mcpServersKit(opts: {
 		run,
 		beforeRun,
 		endsTurn: (callId: string) => parkedCalls.has(callId),
+		refusedByPerson: (call: StreamedToolCall) => {
+			const answered = decisions.get(call.id);
+			return answered !== undefined && (answered.decision !== "allow" || answered.args !== call.arguments);
+		},
 		frames,
 		...(resumed ? { firstRoundCalls: [resumed] } : {}),
 		...(opts.maxRounds ? { maxRounds: opts.maxRounds } : {}),
