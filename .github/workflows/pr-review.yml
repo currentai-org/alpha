@@ -4,10 +4,9 @@ name: Code review
 # review runs here, where the author cannot skip it, and records which commit it read. Findings go in one
 # comment, edited in place, that always describes the newest head.
 #
-# It runs once when a pull request opens, reopens or leaves draft, so findings arrive while the author
-# still has the change in mind. After that it runs when the `review` label is added, and on every push
-# while that label is on. A push to a pull request without the label starts no review, and the check
-# stays as the last review left it. Add the label to ask for a fresh read of the newest head.
+# It runs when a pull request opens, reopens or leaves draft, and on every push to one that is not a draft,
+# so the check always describes the newest head. On a draft it runs when the `review` label is added, and
+# on every push while that label is on.
 #
 # It is report only for now: a blocking or unfinished review is a warning on the run, and the check ends
 # green. Set the repository variable PR_REVIEW_ENFORCE to `true` and the same verdicts fail the check, which
@@ -25,8 +24,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-  # A required check must also report in the merge queue. There the head was already reviewed on the pull
-  # request, so the queue's run passes without reading it again.
+  # A required check must also report in the merge queue. The queue's run reads nothing again: it checks
+  # that Code review finished green on the current head of every pull request in the batch.
   merge_group:
 
 permissions: {}
@@ -42,7 +41,8 @@ jobs:
       (github.event.action == 'labeled' && github.event.label.name == 'review') ||
       (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'review')) ||
       (!github.event.pull_request.draft &&
-        (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review'))
+        (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' ||
+          github.event.action == 'synchronize'))
     concurrency:
       group: pr-review-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,10 +51,24 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      checks: read # the queue step reads each batch pull request's Code review check run
     steps:
-      - name: In the merge queue
+      # Each pull request in the batch is found from the batch's commits, as e2e.yml's provider-contract job
+      # does, and its current head must carry a Code review check run that completed green. A head pushed
+      # after the last review, or one whose review was skipped, fails here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'merge_group'
-        run: echo "This head was reviewed on its pull request; the queue does not read it again."
+        with:
+          persist-credentials: false
+      - name: Every pull request in the batch was reviewed at its head
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          ENFORCE: ${{ vars.PR_REVIEW_ENFORCE }}
+        run: .github/pr-review-queue-check.sh
       - name: Is a review key available
         id: key
         if: github.event_name == 'pull_request'
