@@ -2948,6 +2948,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// reach the watchdog's "took too long" path, which is the one prd (screening off) serves.
 					if (faultInjection === "generation_timeout" && !ctrl.signal.aborted)
 						await new Promise<void>((resolve) =>
+							// eslint-disable-next-line svelte/no-add-event-listener -- a server AbortSignal, not a DOM node
 							ctrl.signal.addEventListener("abort", () => resolve(), { once: true })
 						);
 					// The ledger rows go on the raw generation so they pass through everything the answer does:
