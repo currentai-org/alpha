@@ -16,7 +16,7 @@ fail() {
 
 # The queue writes each pull request as a new squash commit, which GitHub may not yet map back to its pull
 # request, so the batch's pull requests are read three ways and joined: the commit's pull requests, the
-# "(#N)" a squash commit's subject ends with, and the pr-N in the queue branch's name (HEAD_REF). Only those
+# "(#N)" a squash commit's subject ends with, and the pr-N in the queue branch's name (HEAD_REF, which arrives as refs/heads/…). Only those
 # still open, as every pull request in a batch is, count.
 candidates=$(
 	gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --paginate --jq '.commits[] | "\(.sha) \(.commit.message | split("\n")[0])"' |
@@ -25,7 +25,7 @@ candidates=$(
 			sed -nE 's/.*\(#([0-9]+)\)$/\1/p' <<< "$subject"
 			sleep 1
 		done
-	sed -nE 's#^gh-readonly-queue/[^/]+/pr-([0-9]+)-.*#\1#p' <<< "${HEAD_REF:-}"
+	sed -nE 's#^(refs/heads/)?gh-readonly-queue/[^/]+/pr-([0-9]+)-.*#\2#p' <<< "${HEAD_REF:-}"
 )
 prs=""
 while read -r pr; do
