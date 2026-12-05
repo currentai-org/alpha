@@ -31,3 +31,18 @@ export function resolveReasoningEffort(opts: {
 	const wantsReasoning = opts.override ?? true;
 	return wantsReasoning ? opts.effort : undefined;
 }
+
+/**
+ * Whether the turn type's budget may set this turn's effort (turnReasoningEffort, loop/turnBudget.ts):
+ * only when the model reasons, the person left reasoning on and chose no effort, and the turn is not
+ * routed to another model (a routed math turn sends "none"). Each of those is a choice a default must
+ * not undo.
+ */
+export function reasoningDefaultAllowed(opts: {
+	supportsReasoning: boolean;
+	override: boolean | undefined;
+	effort: ReasoningEffort | undefined;
+	routed: boolean;
+}): boolean {
+	return !opts.routed && opts.supportsReasoning && (opts.override ?? true) && opts.effort === undefined;
+}

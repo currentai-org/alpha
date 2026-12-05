@@ -29,7 +29,14 @@ export interface TurnBudget {
 	/** How long a confirmation card waits for the person before the call is refused. The route holds the
 	 *  turn's clock while it waits. */
 	confirmWindowMs: number;
+	/** The `reasoning_effort` a turn of this type asks for when the person chose none and left reasoning
+	 *  on. Unset sends none, which leaves the model at its own default: what every turn did before this
+	 *  field. A lower value trades answer quality for a shorter first round, so it is set only from a
+	 *  measured A/B on the turn type. */
+	reasoningEffort?: TurnEffort;
 }
+
+export type TurnEffort = "none" | "low" | "medium" | "high";
 
 export type TurnType = "ordinary" | "sandbox" | "longTask";
 
@@ -82,3 +89,22 @@ export const TURN_BUDGETS = {
 		confirmWindowMs: 10 * 60_000,
 	},
 } as const satisfies Record<TurnType, TurnBudget>;
+
+/**
+ * The effort this turn sends. The person's own choice wins, and so does "reasoning off": the route
+ * allows a default only when the model reasons, the person left reasoning on and chose no effort
+ * (`defaultAllowed`). Otherwise the turn type's budget says, and unset sends none.
+ */
+export function turnReasoningEffort(opts: {
+	chosen: TurnEffort | undefined;
+	defaultAllowed: boolean | undefined;
+	turnType: TurnType;
+	budgets?: Readonly<Record<TurnType, Pick<TurnBudget, "reasoningEffort">>>;
+}): TurnEffort | undefined {
+	if (opts.chosen) return opts.chosen;
+	if (!opts.defaultAllowed) return undefined;
+	if (opts.budgets) return opts.budgets[opts.turnType].reasoningEffort;
+	// Read through the TurnBudget shape: the `as const` rows leave out a key none of them sets yet.
+	const row: TurnBudget = TURN_BUDGETS[opts.turnType];
+	return row.reasoningEffort;
+}

@@ -91,7 +91,7 @@ import { preferredLanguage } from "$lib/chat/constants/starterShelf";
 import { lowResourceLanguageFallbackEnabled } from "$lib/chat/server/languageFallbackGate";
 import { withTruncationNotice } from "$lib/chat/server/endpoints/openai/openAIChatToTextGenerationStream";
 import { resolveForceMultimodal } from "$lib/chat/server/multimodalMode";
-import { resolveReasoningEffort } from "$lib/chat/server/reasoningEffortMode";
+import { reasoningDefaultAllowed, resolveReasoningEffort } from "$lib/chat/server/reasoningEffortMode";
 import { appendTurnMessages } from "$lib/chat/server/chat/messageTree";
 import { createDetachedPersistGate } from "$lib/chat/server/chat/detachedPersist";
 import { applyMessageUpdate, createStreamState } from "$lib/chat/server/chat/streamUpdate";
@@ -2887,6 +2887,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 										override: userSettings?.reasoningOverrides?.[model.id],
 										effort: userSettings?.reasoningEffortOverrides?.[model.id],
 									}),
+						// With no effort chosen above, the turn type's budget may set one, but never on a routed math
+						// turn, a model that does not reason, or a person who turned reasoning off.
+						reasoningDefaultAllowed: reasoningDefaultAllowed({
+							supportsReasoning: model.supportsReasoning === true,
+							override: userSettings?.reasoningOverrides?.[model.id],
+							effort: userSettings?.reasoningEffortOverrides?.[model.id],
+							routed: turnModel !== model,
+						}),
 						// Artifacts aren't provider-determined, so the per-model user
 						// override applies on HuggingChat too
 						artifactsOverride: userSettings?.artifactsOverrides?.[model.id],

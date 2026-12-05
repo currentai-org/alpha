@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { TURN_BUDGETS, turnReasoningEffort, type TurnBudget } from "./turnBudget";
+import { composeKits } from "$lib/chat/server/mcp/serversKit";
+import type { NativeToolKit } from "$lib/chat/server/endpoints/types";
+
+const lowerSandbox = {
+	ordinary: {},
+	sandbox: { reasoningEffort: "low" as const },
+	longTask: {},
+};
+
+describe("the reasoning effort a turn sends", () => {
+	it("sends none for any turn type today, so every model stays at its own default", () => {
+		for (const turnType of ["ordinary", "sandbox", "longTask"] as const) {
+			const budget: TurnBudget = TURN_BUDGETS[turnType];
+			expect(budget.reasoningEffort).toBeUndefined();
+			expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType })).toBeUndefined();
+		}
+	});
+
+	it("takes the turn type's effort when the person chose none and left reasoning on", () => {
+		expect(
+			turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType: "sandbox", budgets: lowerSandbox })
+		).toBe("low");
+		expect(
+			turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType: "ordinary", budgets: lowerSandbox })
+		).toBeUndefined();
+	});
+
+	it("keeps the effort the person chose over the turn type's", () => {
+		expect(
+			turnReasoningEffort({ chosen: "high", defaultAllowed: false, turnType: "sandbox", budgets: lowerSandbox })
+		).toBe("high");
+	});
+
+	it("sends nothing where the route allows no default: reasoning off, a math turn, a model that does not reason", () => {
+		expect(
+			turnReasoningEffort({ chosen: undefined, defaultAllowed: false, turnType: "sandbox", budgets: lowerSandbox })
+		).toBeUndefined();
+	});
+
+	it("keeps the sandbox kit's turn type when it joins the native kit", () => {
+		const kit = (extra: Partial<NativeToolKit>): NativeToolKit => ({
+			label: "k",
+			definitions: [],
+			run: async () => ({ content: "" }) as never,
+			...extra,
+		});
+		expect(composeKits(kit({}), kit({ turnType: "sandbox" })).turnType).toBe("sandbox");
+		expect(composeKits(kit({}), kit({})).turnType).toBeUndefined();
+	});
+});

@@ -33,6 +33,9 @@ export interface TextGenerationContext {
 	provider?: string;
 	/** Optional thinking-effort override forwarded as `reasoning_effort` to OpenAI-compatible endpoints */
 	reasoningEffort?: "none" | "low" | "medium" | "high";
+	/** The model reasons, and the person left reasoning on and chose no effort, so the turn type's
+	 *  budget may set one (turnReasoningEffort, loop/turnBudget.ts). */
+	reasoningDefaultAllowed?: boolean;
 	/** Per-model user override for artifacts; wins over the model's supportsArtifacts flag in both directions */
 	artifactsOverride?: boolean;
 	/** Open-web search grounding for this turn: the numbered evidence block to
