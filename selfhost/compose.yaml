@@ -498,11 +498,11 @@ services:
       # Plain http on localhost: a Secure cookie would never come back.
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
       # Feature switches the README explains. Each is read by the app only when set (flags.ts, multimodalMode.ts,
-      # agentMode.ts, custodialCrypto.ts, moderation.ts, csamScan.ts, rerank.ts); each reader treats an empty
+      # agentService.ts, custodialCrypto.ts, moderation.ts, csamScan.ts, rerank.ts); each reader treats an empty
       # string as unset.
       ALPHA_FLAGS: ${ALPHA_FLAGS:-}
       MULTIMODAL_ENABLED: ${MULTIMODAL_ENABLED:-}
-      AGENT_SERVICE_URL: ${AGENT_SERVICE_URL:-}
+      SANDBOX_URL: ${SANDBOX_URL:-}
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-}
       CUSTODIAL_SEAL_WRITES: ${CUSTODIAL_SEAL_WRITES:-}
       CUSTODIAL_MASTER_IDENTITIES: ${CUSTODIAL_MASTER_IDENTITIES:-}
@@ -558,7 +558,7 @@ services:
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
     # With --profile sandbox, agent-init leaves the sandbox service's token in agent-token, and the image's
     # start (web/scripts/serve.mjs) takes it while the sandbox runs. Set AGENT_SERVICE_TOKEN and
-    # AGENT_SERVICE_URL in .env instead to point web at a sandbox service of your own. serve.mjs also
+    # SANDBOX_URL in .env instead to point web at a sandbox service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.
     volumes: &web-volumes [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
     restart: unless-stopped

@@ -249,10 +249,10 @@ describe("parseChatRequest", () => {
 	});
 
 	describe("requests from a page that still offered agent mode", () => {
-		it("ignores an agentMode field rather than rejecting the turn", async () => {
-			const parsed = await parseChatRequest({ request: makeRequest({ inputs: "hi", agentMode: "on" }), conv, locals: makeLocals() });
+		it("drops a field the schema no longer knows, such as the old agent-mode setting, rather than rejecting the turn", async () => {
+			const parsed = await parseChatRequest({ request: makeRequest({ inputs: "hi", retiredSetting: "on" }), conv, locals: makeLocals() });
 			expect(parsed.newPrompt).toBe("hi");
-			expect(parsed).not.toHaveProperty("agentMode");
+			expect(parsed).not.toHaveProperty("retiredSetting");
 		});
 
 		it("refuses a re-attach to an agent task with 410, so the stored answer is not regenerated", async () => {

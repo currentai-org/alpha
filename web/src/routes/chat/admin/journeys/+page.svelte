@@ -466,7 +466,7 @@
 			{/if}
 			<p class="font-medium">
 				{manifest.run.ref} @ <code class="font-mono">{short(manifest.run.sha)}</code>,
-				{stamp(manifest.run.ranAt)}, signed out, agent {manifest.run.agentMode ? "on" : "off"},
+				{stamp(manifest.run.ranAt)}, signed out,
 				web search {typeof manifest.run.webSearch === "string" ? manifest.run.webSearch : manifest.run.webSearch ? "on" : "off"}{#if runViewportNote}, {runViewportNote}{/if}{#if manifest.run.profile === "prod"}, prod profile: every chat on <code class="font-mono">{manifest.run.model}</code>{/if}
 			</p>
 			<p class="mt-1 text-fg-2">

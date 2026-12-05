@@ -116,7 +116,7 @@ A second stack (production beside a test stack) is the same steps in its own wor
    - The build stamp and then a real task: `cd agent-service && AGENT_BASE=https://<agent name>
      AGENT_SMOKE_TOKEN=<from Doppler> fly/verify-deploy.sh`. The task runs code, so it proves the agent reached
      E2B over the peering and the sandbox reached the gateway's public name.
-3. **Point the web app at it**: the web app finds the agent by `AGENT_SERVICE_URL` and sends `AGENT_SERVICE_TOKEN`
+3. **Point the web app at it**: the web app finds the agent by `SANDBOX_URL` and sends `AGENT_SERVICE_TOKEN`
    as its bearer, an HS256 token signed with the agent's `WEBUI_SECRET_KEY`. Set the URL to
    `https://<agent name>`, keeping the old value to go back to.
 4. **Watch** agent-mode turns succeed in the agent's logs.
@@ -136,7 +136,7 @@ develop deploy then runs the sandbox contract suite on the develop E2B host. A r
 An instance ignores later changes to its image and boot script, so an apply never replaces a serving host as a side
 effect. To change one on purpose: `tofu apply -replace='aws_instance.host["gateway"]'` (or `["agent"]`, whose
 data volume re-attaches), then `./deploy.sh` to release onto it. The agent is down for the replacement, a few
-minutes; on a test stack that is acceptable, and production should point `AGENT_SERVICE_URL` at a second stack instead.
+minutes; on a test stack that is acceptable, and production should point `SANDBOX_URL` at a second stack instead.
 
 ## A second account
 

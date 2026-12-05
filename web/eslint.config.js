@@ -135,7 +135,7 @@ export default defineConfig(
 			// onDestroy(disposeRoot)). No eslint-plugin-svelte rule catches THAT shape (none
 			// references $effect.root or dispose), but the identical footgun for a store's own
 			// unsubscribe function has one, off by default. Its legitimate hits are a module-level store
-			// synced to localStorage for the whole session (agentMode.ts/speakMode.ts/webSearchMode.ts),
+			// synced to localStorage for the whole session (speakMode.ts/webSearchMode.ts),
 			// and each carries an inline disable explaining why.
 			'svelte/no-ignored-unsubscribe': 'error',
 

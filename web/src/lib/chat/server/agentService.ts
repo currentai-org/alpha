@@ -13,7 +13,7 @@ import { isPrivateHostname } from "$lib/chat/server/urlSafety";
 
 /** The configured agent service address, or "" when none is configured. */
 export function agentServiceUrl(): string {
-	return ((Reflect.get(config, "AGENT_SERVICE_URL") as string | undefined) ?? "").trim();
+	return ((Reflect.get(config, "SANDBOX_URL") as string | undefined) ?? "").trim();
 }
 
 /** The configured agent service bearer token, or "" when the service's own auth is disabled. */
@@ -33,7 +33,7 @@ export function agentHttpHostIsLocal(url: URL): boolean {
 }
 
 /**
- * Refuses to start a self-host edition whose AGENT_SERVICE_URL is plain http to a host off its own
+ * Refuses to start a self-host edition whose SANDBOX_URL is plain http to a host off its own
  * network (agentHttpHostIsLocal): its token would go in cleartext on every sandbox call.
  * Called once from server init.
  */
@@ -49,7 +49,7 @@ export function assertAgentServiceAddressAtBoot(): void {
 	}
 	if (url.protocol === "http:" && !agentHttpHostIsLocal(url)) {
 		throw new Error(
-			`AGENT_SERVICE_URL is plain http to ${url.hostname}, a host off this stack's network, so the agent token would be sent in cleartext. Use https, or the stack's own agent service (http://agent:8731).`
+			`SANDBOX_URL is plain http to ${url.hostname}, a host off this stack's network, so the agent token would be sent in cleartext. Use https, or the stack's own agent service (http://agent:8731).`
 		);
 	}
 }
@@ -95,7 +95,7 @@ export function agentServiceHeaders(
 }
 
 /** A self-host with no agent service: setup.sh's agent choice was not taken and the operator set no
- *  AGENT_SERVICE_URL of their own. Chat then has no sandbox, so it can't run code, read or write files,
+ *  SANDBOX_URL of their own. Chat then has no sandbox, so it can't run code, read or write files,
  *  or queue a long task, however much a person asks. */
 export function selfHostWithoutAgent(): boolean {
 	return selfHostEdition() && !agentServiceUrl();

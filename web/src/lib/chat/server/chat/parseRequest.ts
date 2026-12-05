@@ -172,7 +172,8 @@ export async function parseChatRequest(opts: {
 
 	// A page loaded before agent runs were removed may still ask to re-attach an answer to its
 	// agent task. There is no task to follow, and read as an ordinary request it would regenerate the
-	// stored answer, so it is refused. A stray `agentMode` from such a page is dropped by the schema.
+	// stored answer, so it is refused. Any other field such a page still sends, like its old agent-mode
+	// setting, is not in the schema, and the schema drops unknown fields rather than refusing them.
 	if (agent_attach) error(410, "This agent answer can no longer be resumed.");
 
 	// Attach MCP selection to locals so the text generation pipeline can consume it.

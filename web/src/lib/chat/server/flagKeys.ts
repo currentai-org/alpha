@@ -897,7 +897,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		class: "feature",
 		codeDefault: "off",
-		selfHost: { onWhenEnv: ["AGENT_SERVICE_URL", "AGENT_SERVICE_TOKEN"] },
+		selfHost: { onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"] },
 		owner: "chat",
 		gates:
 			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, list_files; mcp/sandboxServer.ts), served by agent-service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",

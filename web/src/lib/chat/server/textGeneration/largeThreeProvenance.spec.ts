@@ -40,12 +40,12 @@ describe("Large 3 identity", () => {
 describe("Large 3 serving label comes from the endpoint the model is sent to", () => {
 	const large3 = { endpoints: [{ type: "openai", baseURL: MISTRAL_BASE }] };
 	const catalogModel = { endpoints: [{ type: "openai", baseURL: GATEWAY_BASE }] };
-	const agentModel = { endpoints: [{ type: "agent", baseURL: "https://agent.example" }] };
+	const agentEndpointModel = { endpoints: [{ type: "agent", baseURL: "https://agent.example" }] };
 
 	it("takes the model's own endpoint, and keeps the deployment fallback for catalog and agent models", () => {
 		expect(baseURLForModel(large3, GATEWAY_BASE)).toBe(MISTRAL_BASE);
 		expect(baseURLForModel(catalogModel, "https://other.example/v1")).toBe(GATEWAY_BASE);
-		expect(baseURLForModel(agentModel, GATEWAY_BASE)).toBe(GATEWAY_BASE);
+		expect(baseURLForModel(agentEndpointModel, GATEWAY_BASE)).toBe(GATEWAY_BASE);
 		expect(baseURLForModel(undefined, GATEWAY_BASE)).toBe(GATEWAY_BASE);
 	});
 

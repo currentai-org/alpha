@@ -245,7 +245,6 @@ class ConversationAPI(ModelAPI):
         flags: str = "",
         chat_model: str = "",
         web_search: str = "auto",
-        agent_mode: str = "",
         timezone: str = "",
         cookies: dict[str, str] | None = None,
         eval_layers: str = "",
@@ -288,11 +287,6 @@ class ConversationAPI(ModelAPI):
         if web_search not in ("", "off", "auto", "always"):
             raise ValueError(f"web_search must be off, auto or always, not {web_search!r}")
         self.web_search = web_search
-        # `-M agent_mode=on` sends every turn with agent mode on; empty sends the
-        # field as the page does when the person never touched it.
-        if agent_mode not in ("", "off", "auto", "on"):
-            raise ValueError(f"agent_mode must be off, auto or on, not {agent_mode!r}")
-        self.agent_mode = agent_mode
         # `-M timezone=` sends an IANA zone with every turn, as the page sends the browser's own; empty
         # sends none, which the server reads as UTC.
         self.timezone = timezone
@@ -342,8 +336,6 @@ class ConversationAPI(ModelAPI):
         turn: dict[str, Any] = {"inputs": text, "id": str(uuid.uuid4()), "is_retry": False}
         if self.web_search:
             turn["webSearchMode"] = self.web_search
-        if self.agent_mode:
-            turn["agentMode"] = self.agent_mode
         if self.timezone:
             turn["timezone"] = self.timezone
         data = json.dumps(turn)

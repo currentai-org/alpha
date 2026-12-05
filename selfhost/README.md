@@ -179,7 +179,7 @@ names, so the token web holds still works.
   the `agent-secrets` volume. Web gets a token signed with that key, from the `agent-token` volume. The
   sandbox service is not published on the host and refuses any call without that token.
   `docker volume rm alpha_agent-secrets alpha_agent-token` makes new ones on the next start. To use a
-  sandbox service of your own instead, set `AGENT_SERVICE_URL` and `AGENT_SERVICE_TOKEN` in `.env`.
+  sandbox service of your own instead, set `SANDBOX_URL` and `AGENT_SERVICE_TOKEN` in `.env`.
 - **What the sandbox isolates.** Each conversation's code runs in a container of its own: a non-root user,
   every Linux capability dropped, `no-new-privileges`, a read-only root filesystem, a 512 MB in-memory
   home that holds its files, 1 CPU, 1 GB of memory and 256 processes, and no host path mounted. It has no
@@ -572,7 +572,7 @@ one on, `-` turns it off, a bare key counts as `+`, and the last mention wins (`
 `web/src/lib/chat/server/flags.ts`). Compose passes it through to the app. An `on when its env is set` flag stays off
 until every variable in its last column is set; a flag turned on with `ALPHA_FLAGS` but missing its
 config logs a configuration error and stays withheld (`multimodalEnabled` in
-`web/src/lib/chat/server/multimodalMode.ts`, `agentModeEnabled` in `web/src/lib/chat/server/agentMode.ts`).
+`web/src/lib/chat/server/multimodalMode.ts`).
 
 This table is generated from `flagKeys.ts` (`pnpm selfhost:flag-table:write` in `web/`), and CI fails when
 it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
@@ -618,7 +618,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `mila-sp-output-guard` | off | none |
 | `multimodal` | on when all of its env is set | `MULTIMODAL_ENABLED`, `CSAM_SCAN_BASE_URL`, `CSAM_SCAN_TOKEN`; `ALPHA_EDITION=selfhost` stands in for `MULTIMODAL_ENABLED` when it is unset; `CSAM_SCAN=off` (with `ALPHA_EDITION` set to something other than `hosted`) stands in for `CSAM_SCAN_BASE_URL` and `CSAM_SCAN_TOKEN` |
 | `new-device-notice` | on when all of its env is set | `RESEND_API_KEY` |
-| `one-chat-sandbox` | on when all of its env is set | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` |
+| `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` |
 | `past-chat-search` | on | none |
 | `provenance-assisted-by` | on | none |
 | `provenance-facts-per-turn` | on | none |
@@ -839,7 +839,7 @@ Every service the stack bundles or calls can be one you already run, set in `.en
 | Safety screen | `GUARD_SHADOW_URL` | none, or `shieldstral` with the `safety` profile |
 | Picture scanner | `CSAM_SCAN_PROVIDER`, `CSAM_SCAN_BASE_URL`, `CSAM_SCAN_TOKEN` | none |
 | Moderation (Coop) | `COOP_URL`, `COOP_API_KEY` | none |
-| Code sandbox | `AGENT_SERVICE_URL`, `AGENT_SERVICE_TOKEN` | none, or `agent` with the `sandbox` profile |
+| Code sandbox | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` | none, or `agent` with the `sandbox` profile |
 | Google connector | `GOOGLE_CONNECTOR_URL` | none, or `google` with the `google` profile |
 
 With your own Postgres, the app creates its tables there on first start, as it does in the bundled one.
@@ -1019,14 +1019,12 @@ throwaway container in its namespaces:
   turns it off). They are offered only while `multimodal` is also on
   (`documentAttachmentsGate.ts`), and their text is screened with the turn by whichever classifier
   Moderation (above) names; with none, it reaches the model unscreened like the rest of the turn.
-- **Agent mode** needs `AGENT_SERVICE_URL` and `AGENT_SERVICE_TOKEN` (the agent service in
-  `agent-service/`, read by `agentServiceUrl` and `agentServiceToken` in `web/src/lib/chat/server/agentMode.ts`).
+- **The code sandbox** needs `SANDBOX_URL` and `AGENT_SERVICE_TOKEN` (the sandbox service in
+  `agent-service/`, read by `agentServiceUrl` and `agentServiceToken` in `web/src/lib/chat/server/agentService.ts`).
   `--profile sandbox` starts one and sets both (Code sandbox (demo), above); together they turn the
-  `agent-mode` flag on in self-host (its entry in `FLAG_KEYS` in `web/src/lib/chat/server/flagKeys.ts`). A self-host
-  edition (`ALPHA_EDITION=selfhost`, which compose sets) may offer agent mode whatever `DEPLOY_ENV` says
-  (`agentModeDeployment` in `web/src/lib/chat/server/agentMode.ts`), and `agent-mode-access` is on in self-host (the
-  same registry), so no `ALPHA_FLAGS` entry is needed. A URL with no token logs a warning and stays off
-  (`agentModeEnabled` in `web/src/lib/chat/server/agentMode.ts`).
+  `one-chat-sandbox` flag on in self-host (its entry in `FLAG_KEYS` in `web/src/lib/chat/server/flagKeys.ts`), so
+  no `ALPHA_FLAGS` entry is needed. With either one unset the flag stays off, and boot logs which is missing
+  (`logSelfHostFlagPostureAtBoot` in `web/src/lib/chat/server/flags.ts`).
 - **Document RAG and the full web search engine** need `RAG_ENABLED` with an embeddings endpoint, and
   `FIRECRAWL_API_KEY`. `FIRECRAWL_BASE_URL` points search and scrape at your own Firecrawl (AGPL, same v2
   API) instead of api.firecrawl.dev. With `--profile rerank`, RAG scores its top five passages

@@ -223,7 +223,6 @@ type JourneyRun = {
 	ranAt: string;
 	baseUrl: string;
 	signedOut: boolean;
-	agentMode: boolean;
 	/** The search mode the suite's browser starts in. A boolean on runs published, when
 	 *  search defaulted to off and the field could only say on or off. */
 	webSearch: boolean | "off" | "auto" | "always";

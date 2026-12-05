@@ -31,7 +31,7 @@ export const DICTATION_FLAG = "dictation";
 /**
  * Has the deployment configured a transcription model? A statement of readiness, NOT the gate.
  * Read via Reflect.get because the key isn't in the committed .env (same pattern as
- * MULTIMODAL_ENABLED / AGENT_SERVICE_URL).
+ * MULTIMODAL_ENABLED / SANDBOX_URL).
  */
 export function transcriptionModelConfigured(): boolean {
 	return !!String(Reflect.get(config, "TRANSCRIPTION_MODEL") ?? "").trim();

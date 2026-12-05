@@ -38,7 +38,7 @@ export function logLongTaskPostureAtBoot(
 		agent && worker
 			? "[long-task] self-host: long tasks are on: chat has the agent service's sandbox, and the worker runs a long task after the person confirms it"
 			: !agent
-				? `[long-task] self-host: long tasks are off, and chat can't run code or read or write files: there is no agent service (AGENT_SERVICE_URL is unset). Re-run deploy/setup.sh with ALPHA_PICK=agent=docker, or start the stack with --profile agent (selfhost/README.md, "Agent mode")`
+				? `[long-task] self-host: long tasks are off, and chat can't run code or read or write files: there is no agent service (SANDBOX_URL is unset). Re-run deploy/setup.sh with ALPHA_PICK=agent=docker, or start the stack with --profile agent (selfhost/README.md, "Agent mode")`
 				: "[long-task] self-host: long tasks are off: chat has the sandbox, but WORKER_LONG_TASKS is not on, so nothing would run a queued task. Compose sets it on beside its worker service";
 	log.info({ longTasks: agent && worker, agentService: agent, worker }, msg);
 }

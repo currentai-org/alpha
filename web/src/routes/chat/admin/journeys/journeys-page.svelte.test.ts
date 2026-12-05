@@ -53,7 +53,6 @@ function manifest(journeys: JourneyCard[]): JourneyManifest {
 			ranAt: "2026-11-14T00:00:00.000Z",
 			baseUrl: "https://develop.example.org",
 			signedOut: true,
-			agentMode: false,
 			webSearch: "auto",
 			suiteExitCode: "1",
 			runUrl: null,

@@ -53,7 +53,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	if (!baseURL) {
 		// Log it, but don't leak internal config state to the response; from the caller's side this is
 		// indistinguishable from "not available".
-		logger.warn("[agent-artifact] AGENT_SERVICE_URL is unset; no workdir to serve the file from");
+		logger.warn("[agent-artifact] SANDBOX_URL is unset; no workdir to serve the file from");
 		error(404, GONE);
 	}
 

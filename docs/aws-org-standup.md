@@ -20,7 +20,7 @@ the custodial file keys and, optionally, the web app. It covers AWS only.
 - **Every step plans first.** Each script shows its plan and applies only that saved plan, after you type `yes` at a
   terminal (or with `APPLY=1`). The plan file lives in a private temporary directory deleted when the script exits.
 - **Nothing serves until a cutover says so.** Each environment moves on its own change of the web app's
-  `AGENT_SERVICE_URL`, and rolls back by changing it back.
+  `SANDBOX_URL`, and rolls back by changing it back.
 - **Two traps.** (1) The E2B host's sandbox firewall is applied by an SSM association; until it shows
   **Success**, the host has no firewall and must not serve. (2) The custodial keys decrypt every person's files and there is no escrow: never
   delete an old key until a listing counts zero objects on it, and a rewrap cannot move a key between regions.
@@ -47,7 +47,7 @@ Each has a default; the packet assumes it unless you say otherwise.
    per-person keys. If you cannot give the backups their own account, put them in the keys account, never in a
    workload account.
 2. **Hostnames for the agent service and its gateway**, per environment. Default: new names, so the cutover and its
-   rollback are one `AGENT_SERVICE_URL` change each. Reusing live names turns the cutover into a DNS change under TTL.
+   rollback are one `SANDBOX_URL` change each. Reusing live names turns the cutover into a DNS change under TTL.
 3. **The engineer's operating role** (Appendix A). Default: the scoped policy there, which is root on the agent and
    backup hosts but cannot read the E2B state or touch IAM.
 4. **Custodial keys:** which deployments need a key (a stack each in `custodial-kms/deploy/aws`), the new key-id
@@ -503,7 +503,7 @@ deploy/aws/standup/step7-web-app.sh smoke
 
 With `KEYS=all`, `env` moves a deployment's whole config; never point that at a production config from a rehearsal
 or from CI. The host has no inbound rule, and serving the public needs a TLS endpoint the root does not build yet.
-The agent service stays where step 3 put it, reached through `AGENT_SERVICE_URL`.
+The agent service stays where step 3 put it, reached through `SANDBOX_URL`.
 
 **Send back:** the `instance_id` and `host_role_arn` outputs.
 
@@ -547,10 +547,10 @@ Per environment, develop first. Each environment's E2B host and agent pair move 
 1. Steps 2 and 3 are applied in the environment's account and the engineer has deployed the agent pair.
 2. Smoke: `/healthz` on both new names, then `agent-service/fly/verify-deploy.sh` (agent README, "First deploy
    checklist"), which runs a real task through the sandbox.
-3. Change, in one sitting: the web app's `AGENT_SERVICE_URL` in the deployment's secrets store to
+3. Change, in one sitting: the web app's `SANDBOX_URL` in the deployment's secrets store to
    `https://<agent-host>`, and the environment's GitHub variables (step 1's table).
 4. Watch a day: agent tasks complete, the contract suite stays green.
-5. **Rollback:** set `AGENT_SERVICE_URL` and the variables back. The previous agent service is untouched and keeps
+5. **Rollback:** set `SANDBOX_URL` and the variables back. The previous agent service is untouched and keeps
    its own team key.
 
 The new agent's `/data` volume starts empty: task history on a previous host does not move.

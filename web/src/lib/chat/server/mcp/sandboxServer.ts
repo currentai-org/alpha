@@ -61,13 +61,13 @@ export function sandboxServerFor(
 		return undefined;
 	};
 	const base = (deps.url ?? agentServiceUrl)();
-	if (!base) return none("AGENT_SERVICE_URL is unset");
+	if (!base) return none("SANDBOX_URL is unset");
 	if (!conversationId) return none("no conversation id");
 	let url: URL;
 	try {
 		url = new URL("/mcp/", base);
 	} catch {
-		return none("AGENT_SERVICE_URL is not a URL");
+		return none("SANDBOX_URL is not a URL");
 	}
 	const localHttp = url.protocol === "http:" && (deps.selfHost ?? selfHostEdition)() && agentHttpHostIsLocal(url);
 	if (url.protocol !== "https:" && !localHttp) return none(`plain http to ${url.host} outside a self-host's own network`);
