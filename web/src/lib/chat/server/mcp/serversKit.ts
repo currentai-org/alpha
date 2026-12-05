@@ -13,6 +13,7 @@ import { logger } from "$lib/chat/server/logger";
 import type {
 	NativeToolKit,
 	NativeToolResult,
+	PausedRounds,
 	StreamedToolCall,
 	TextGenerationStreamOutputSimplified,
 } from "$lib/chat/server/endpoints/types";
@@ -64,7 +65,10 @@ type Output = TextGenerationStreamOutputSimplified;
 type ConfirmFrame = Pick<Output, "agentConfirm" | "agentConfirmResult">;
 
 export interface McpServersKit extends NativeToolKit {
-	beforeRun(calls: StreamedToolCall[]): AsyncGenerator<ConfirmFrame, void, void>;
+	beforeRun(calls: StreamedToolCall[], paused?: () => PausedRounds): AsyncGenerator<ConfirmFrame, void, void>;
+	/** True for a call the person's card did not allow (declined, unanswered, or arguments changed since the
+	 *  yes): `run` refuses it without reaching the server, so a wrapper counting runs lets it through to say so. */
+	refusedByPerson?(call: StreamedToolCall): boolean;
 	/** `server__tool` names the person turned off, left out of `definitions`. */
 	blocked: string[];
 }
@@ -133,6 +137,14 @@ export function mcpServersKit(opts: {
 	 *  (epoch ms, read at each call). A call may run until ANSWER_ROUND_RESERVE_MS before it, so a turn
 	 *  whose first round streamed past the watchdog's own end still runs the call it ended on. */
 	turnCeilingAt?: () => number;
+	/** A long task's turn (worker/longTask.ts): instead of waiting on a card, the task records it and the turn
+	 *  ends (`endsTurn`), so the task gives up its worker slot while the person decides. True once parked; false
+	 *  when the task could not be parked (canceled meanwhile), and the call is refused without a card.
+	 *  Absent: the turn waits. */
+	park?: (card: { confirmId: string; call: string; deadlineAt: number; rounds?: PausedRounds }) => Promise<boolean>;
+	/** A parked task's resumed turn: the call its card asked about, with the card's stored arguments and the
+	 *  person's answer. The server makes it as the turn's first round, so the model never picks it again. */
+	resume?: { call: string; args: Record<string, unknown>; decision: ConfirmDecision; rounds?: PausedRounds };
 }): McpServersKit {
 	const now = opts.now ?? Date.now;
 	const maxCalls = opts.maxCalls ?? TURN_BUDGETS.ordinary.calls;
@@ -147,6 +159,13 @@ export function mcpServersKit(opts: {
 	// Each answer is bound to the argument text the card showed: a call run under the same id with
 	// different arguments is refused, never run on the earlier yes.
 	const decisions = new Map<string, { decision: ConfirmDecision; args: string }>();
+	// The resumed call carries the card's answer, bound to the arguments the card showed.
+	const resumed: StreamedToolCall | undefined = opts.resume
+		? { id: `resume-${randomUUID()}`, name: opts.resume.call, arguments: JSON.stringify(opts.resume.args) }
+		: undefined;
+	if (resumed && opts.resume) decisions.set(resumed.id, { decision: opts.resume.decision, args: resumed.arguments });
+	// Calls whose card parked the turn (opts.park): the turn ends after their card.
+	const parkedCalls = new Set<string>();
 	// Calls whose arguments are longer than a card can show in full: refused without a card.
 	const tooLongToShow = new Set<string>();
 	// Time a sandbox wait or an open confirmation card held the turn's clock (the route holds it
@@ -186,11 +205,12 @@ export function mcpServersKit(opts: {
 		};
 	}
 
-	async function* beforeRun(calls: StreamedToolCall[]): AsyncGenerator<ConfirmFrame, void, void> {
+	async function* beforeRun(calls: StreamedToolCall[], paused?: () => PausedRounds): AsyncGenerator<ConfirmFrame, void, void> {
 		for (const call of calls) {
 			const t = byName.get(call.name);
-			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run().
-			if (!t || isReadOnly(t) || policyOf(t) !== "ask" || !admit(call)) continue;
+			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run(). A resumed
+			// call was answered on its parked card. Any other call is asked about, even one reusing an earlier id.
+			if (!t || isReadOnly(t) || policyOf(t) !== "ask" || call.id === resumed?.id || !admit(call)) continue;
 			if (!opts.confirm) {
 				decisions.set(call.id, { decision: "deny", args: call.arguments });
 				continue;
@@ -214,9 +234,32 @@ export function mcpServersKit(opts: {
 				decisions.set(call.id, { decision: "deny", args: call.arguments });
 				continue;
 			}
+			if (opts.park) {
+				// Parked before the card is shown, so an answer that lands at once finds the task waiting on it.
+				// The card stays open on the saved answer and the turn ends after it (endsTurn); the task's next
+				// run makes this call with the answer (opts.resume).
+				let parked = false;
+				try {
+					const rounds = paused?.();
+					parked = await opts.park({ confirmId, call: call.name, deadlineAt, ...(rounds ? { rounds } : {}) });
+				} catch (e) {
+					logger.warn(
+						{ leg: "mcp-servers", server: t.server, tool: t.tool, err: e instanceof Error ? e.message : String(e) },
+						"[mcp-servers] could not park the task on its confirmation; the call does not run"
+					);
+				}
+				decisions.set(call.id, { decision: "deny", args: call.arguments });
+				logger.info({ leg: "mcp-servers", server: t.server, tool: t.tool, parked }, "[mcp-servers] confirmation parked");
+				if (!parked) {
+					await opts.confirm.expire(confirmId).catch(() => false);
+					continue;
+				}
+				parkedCalls.add(call.id);
+			}
 			yield {
 				agentConfirm: { taskId: "", confirmId, kind: "mcp", title, summary, deadlineAt, channel: "mcp" },
 			};
+			if (parkedCalls.has(call.id)) continue;
 			const started = now();
 			const decision = await awaitConfirmation(opts.confirm, confirmId, deadlineAt, {
 				now,
@@ -405,7 +448,14 @@ export function mcpServersKit(opts: {
 		definitions: offered.map((t) => t.definition),
 		run,
 		beforeRun,
+		endsTurn: (callId: string) => parkedCalls.has(callId),
+		refusedByPerson: (call: StreamedToolCall) => {
+			const answered = decisions.get(call.id);
+			return answered !== undefined && (answered.decision !== "allow" || answered.args !== call.arguments);
+		},
 		frames,
+		...(resumed ? { firstRoundCalls: [resumed] } : {}),
+		...(resumed && opts.resume?.rounds ? { pausedRounds: opts.resume.rounds } : {}),
 		...(opts.maxRounds ? { maxRounds: opts.maxRounds } : {}),
 		...(opts.turnType ? { turnType: opts.turnType } : {}),
 		...(alone.length ? { sequentialTools: alone } : {}),
@@ -424,8 +474,14 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 		label: base.label,
 		definitions: [...base.definitions, ...extra.definitions],
 		run: (call) => (ownsExtra(call) ? extra.run(call) : base.run(call)),
-		...(base.firstRoundTool ? { firstRoundTool: base.firstRoundTool } : {}),
-		...(base.firstRoundCalls ? { firstRoundCalls: base.firstRoundCalls } : {}),
+		// A resumed confirmation's call (extra's firstRoundCalls) is the turn's first round, ahead of any
+		// search or forced tool the base kit would start with.
+		...(extra.firstRoundCalls
+			? { firstRoundCalls: extra.firstRoundCalls }
+			: {
+					...(base.firstRoundTool ? { firstRoundTool: base.firstRoundTool } : {}),
+					...(base.firstRoundCalls ? { firstRoundCalls: base.firstRoundCalls } : {}),
+				}),
 		// The sandbox's turn type, whichever kit carries it.
 		...(extra.turnType || base.turnType ? { turnType: extra.turnType ?? base.turnType } : {}),
 		// The longer of the two, so the sandbox's rounds are not cut to the base kit's.
@@ -438,7 +494,13 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 		...(base.retrievalOf
 			? { retrievalOf: (calls: StreamedToolCall[]) => base.retrievalOf?.(calls.filter((c) => !ownsExtra(c))) }
 			: {}),
-		...(before ? { beforeRun: (calls: StreamedToolCall[]) => before(calls.filter(ownsExtra)) } : {}),
+		...(before
+			? { beforeRun: (calls: StreamedToolCall[], paused?: () => PausedRounds) => before(calls.filter(ownsExtra), paused) }
+			: {}),
+		...(extra.pausedRounds ? { pausedRounds: extra.pausedRounds } : {}),
+		...(base.endsTurn || extra.endsTurn
+			? { endsTurn: (callId: string) => Boolean(base.endsTurn?.(callId) || extra.endsTurn?.(callId)) }
+			: {}),
 		// The sandbox's files, whichever kit carries it.
 		...(extra.handBack || base.handBack ? { handBack: extra.handBack ?? base.handBack } : {}),
 		// The sandbox's waits and the native kit's searches both show while they run.

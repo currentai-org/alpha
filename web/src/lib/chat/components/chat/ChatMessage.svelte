@@ -570,7 +570,12 @@ Modified by Current AI from huggingface/chat-ui.
 	// Reads `blocks`, NOT contentWithoutThink: that derived also strips artifacts, so a message whose
 	// entire answer IS an artifact would false-positive as empty. Reasoning does not count as an
 	// answer — that is the whole point — so think blocks are not consulted.
-	const hasNothingToShow = $derived(producedNoAnswer(blocks, message.files?.length ?? 0));
+	// A long task's turn that parked on a card ends with the card as its whole content: the card is
+	// what the person is shown, so it is not an empty answer.
+	const hasNothingToShow = $derived(
+		producedNoAnswer(blocks, message.files?.length ?? 0) &&
+			!message.agentConfirmations?.some((c) => c.decision === undefined)
+	);
 
 	// The gate lives in generationState.ts (shouldShowEmptyAnswerNotice) and checks `running`. `loading`
 	// alone does not establish that a turn has FINISHED — it goes false when the fetch settles, a beat

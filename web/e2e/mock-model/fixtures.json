@@ -561,10 +561,20 @@
 					{
 						"name": "sandbox__run_code",
 						"arguments": {
-							"code": "print(\"asked-step-ran\")\n"
+							"code": "print(\"asked-step-\" + \"ran\")\n"
 						}
 					}
 				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ASK-RUN",
+				"toolResultContains": "did not confirm in time"
+			},
+			"response": {
+				"content": "Nothing ran: the card was not answered in time."
 			}
 		},
 		{

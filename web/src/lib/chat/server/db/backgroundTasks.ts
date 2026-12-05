@@ -1,8 +1,9 @@
 // background_tasks' table access (schema.ts `backgroundTasks`). Raw drizzle, like generationEvents.ts.
 // The worker that runs a task is worker/longTask.ts; this file is only the SQL.
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import * as schema from "./schema";
+import type { PausedRounds } from "../endpoints/types";
 
 export type BackgroundTask = schema.BackgroundTaskRow;
 export type BackgroundTaskState = BackgroundTask["state"];
@@ -55,7 +56,7 @@ export async function finishBackgroundTask(id: string, state: "done" | "failed",
 }
 
 /**
- * Cancels a task the person no longer wants, from queued, running or interrupted. Returns the turn a running
+ * Cancels a task the person no longer wants, from queued, running, parked or interrupted. Returns the turn a running
  * task had started, for the caller to stop, or null when the task was not one of those (already ended).
  */
 export async function cancelBackgroundTask(id: string, conversationId: string): Promise<{ generationId: string | null } | null> {
@@ -66,7 +67,7 @@ export async function cancelBackgroundTask(id: string, conversationId: string): 
 			and(
 				eq(schema.backgroundTasks.id, id),
 				eq(schema.backgroundTasks.conversationId, conversationId),
-				inArray(schema.backgroundTasks.state, ["queued", "running", "interrupted"])
+				inArray(schema.backgroundTasks.state, ["queued", "running", "parked", "interrupted"])
 			)
 		)
 		.returning({ generationId: schema.backgroundTasks.generationId });
@@ -151,4 +152,63 @@ export async function reinterruptBackgroundTask(id: string): Promise<void> {
 		.update(schema.backgroundTasks)
 		.set({ state: "interrupted", updatedAt: new Date() })
 		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.state, "queued")));
+}
+
+/** The card a running task stopped at. */
+export type ParkedCard = { confirmId: string; confirmCall: string; confirmDeadlineAt: Date; pausedRounds: PausedRounds | null };
+
+/** A running task whose turn stopped at a card: parked, holding no worker slot. False when it was not running
+ *  (the person canceled it meanwhile). */
+export async function parkBackgroundTask(id: string, card: ParkedCard): Promise<boolean> {
+	const rows = await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "parked", ...card, updatedAt: new Date() })
+		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.state, "running")))
+		.returning({ id: schema.backgroundTasks.id });
+	return rows.length > 0;
+}
+
+/** Puts the task parked on card `confirmId` back in the queue, once the card is answered or expired. Returns
+ *  the task's id, or null when no task is parked on it (an ordinary turn's card, or already re-queued). */
+export async function unparkBackgroundTask(confirmId: string): Promise<string | null> {
+	const rows = await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "queued", updatedAt: sql`now()` })
+		.where(and(eq(schema.backgroundTasks.confirmId, confirmId), eq(schema.backgroundTasks.state, "parked")))
+		.returning({ id: schema.backgroundTasks.id });
+	return rows[0]?.id ?? null;
+}
+
+/** Parked tasks whose card's deadline has passed, for the sweep to close the card and re-queue them. */
+export async function parkedPastDeadline(now: Date): Promise<{ id: string; conversationId: string; confirmId: string }[]> {
+	const rows = await getDb()
+		.select({ id: schema.backgroundTasks.id, conversationId: schema.backgroundTasks.conversationId, confirmId: schema.backgroundTasks.confirmId })
+		.from(schema.backgroundTasks)
+		.where(
+			and(
+				eq(schema.backgroundTasks.state, "parked"),
+				isNotNull(schema.backgroundTasks.confirmId),
+				lt(schema.backgroundTasks.confirmDeadlineAt, now)
+			)
+		);
+	return rows.flatMap((r) => (r.confirmId ? [{ id: r.id, conversationId: r.conversationId, confirmId: r.confirmId }] : []));
+}
+
+/** A task whose job could not be sent after its card was answered: parked again, so the deadline sweep sends it. */
+export async function reparkBackgroundTask(id: string): Promise<void> {
+	await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "parked", updatedAt: new Date() })
+		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.state, "queued"), isNotNull(schema.backgroundTasks.confirmId)));
+}
+
+/** Takes the card a resumed run answers, once: clears it from the task so a later run (a restart mid-turn) never
+ *  makes the call a second time. False when another run took it first. */
+export async function takeParkedCard(id: string, confirmId: string): Promise<boolean> {
+	const rows = await getDb()
+		.update(schema.backgroundTasks)
+		.set({ confirmId: null, confirmCall: null, confirmDeadlineAt: null, pausedRounds: null })
+		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.confirmId, confirmId)))
+		.returning({ id: schema.backgroundTasks.id });
+	return rows.length > 0;
 }

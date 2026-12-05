@@ -101,6 +101,59 @@ describe("a confirmed write runs only with the arguments the person saw", () => 
 	});
 });
 
+describe("a later call under an id already answered", () => {
+	it("is asked about again on its own card: the earlier yes never covers it", async () => {
+		const { kit } = kitWithClock(1_000, ANSWER_MARGIN_MS + 60_000);
+		for await (const _ of kit.beforeRun([CALL])) void _;
+		const changed = { ...CALL, arguments: JSON.stringify({ key: "accent_color", value: "red" }) };
+		const frames: Array<{ agentConfirm?: unknown }> = [];
+		for await (const f of kit.beforeRun([changed])) frames.push(f);
+		expect(frames.filter((f) => f.agentConfirm), "the changed call showed no card of its own").toHaveLength(1);
+	});
+});
+
+describe("a parked long task's resumed call", () => {
+	it("is the turn's first round with the card's arguments, shows no second card, and runs on the card's yes", async () => {
+		let calls = 0;
+		const kit = mcpServersKit({
+			tools: [WRITE],
+			servers: [SERVER],
+			policies: { [WRITE.fnName]: "ask" },
+			confirm: { open: async () => "c2", read: async () => undefined, expire: async () => true },
+			resume: { call: WRITE.fnName, args: { key: "accent_color", value: "orange" }, decision: "allow" },
+			connect: async () => ({
+				tools: [],
+				openaiTools: [],
+				call: async () => (calls++, { kind: "text" as const, text: "accent_color is now orange" }),
+				close: async () => {},
+			}),
+		});
+		const [first] = kit.firstRoundCalls ?? [];
+		expect(first?.name).toBe(WRITE.fnName);
+		expect(JSON.parse(first?.arguments ?? "{}")).toEqual({ key: "accent_color", value: "orange" });
+		const frames: unknown[] = [];
+		for await (const f of kit.beforeRun([first])) frames.push(f);
+		expect(frames).toEqual([]);
+		expect(JSON.stringify(await kit.run(first))).toContain("accent_color is now orange");
+		expect(calls).toBe(1);
+	});
+
+	it("does not run on a card that expired unanswered, and tells the model so", async () => {
+		let calls = 0;
+		const kit = mcpServersKit({
+			tools: [WRITE],
+			servers: [SERVER],
+			policies: { [WRITE.fnName]: "ask" },
+			confirm: { open: async () => "c3", read: async () => undefined, expire: async () => true },
+			resume: { call: WRITE.fnName, args: { key: "accent_color", value: "orange" }, decision: "timeout" },
+			connect: async () => ({ tools: [], openaiTools: [], call: async () => (calls++, { kind: "text" as const, text: "ran" }), close: async () => {} }),
+		});
+		const [first] = kit.firstRoundCalls ?? [];
+		expect(JSON.stringify(await kit.run(first))).toContain("did not confirm in time");
+		expect(calls).toBe(0);
+	});
+});
+
 describe("a confirmation card shows the whole call", () => {
 	it("arguments past the old 400-character cut appear on the card in full", async () => {
 		const { kit } = kitWithClock(1_000, ANSWER_MARGIN_MS + 60_000);

@@ -372,6 +372,13 @@
       "when": 1796449787798,
       "tag": "0052_background_task_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796487637742,
+      "tag": "0053_background_task_parked",
+      "breakpoints": true
     }
   ]
 }

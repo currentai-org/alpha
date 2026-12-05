@@ -93,6 +93,8 @@ describe("a long task's turn runs as the conversation's owner", () => {
 			target,
 			asOwner: (_locals, fn) => fn(),
 			cutTurn: async () => null,
+			cardAnswer: async () => null,
+			expireCard: async () => true,
 			stopTurn: () => {},
 			keepAlive: async () => {},
 			sleep: async () => {},

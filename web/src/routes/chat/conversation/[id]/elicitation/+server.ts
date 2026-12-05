@@ -7,6 +7,8 @@ import { z } from "zod";
 import type { RequestHandler } from "./$types";
 import { loadOwnedConversation } from "$lib/chat/server/loadOwnedConversation";
 import { submitElicitationAnswer } from "$lib/chat/server/mcp/elicitation";
+import { unparkLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
+import { logger } from "$lib/chat/server/logger";
 
 // Separate from the generation stream: the run that parked this may be on another
 // instance entirely by the time this answer arrives — see db/schema.ts's mcpElicitations comment.
@@ -34,6 +36,11 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 	});
 
 	if (!result.ok) error(result.status, result.error);
+	// A long task parked on this card (worker/longTask.ts) goes back in the queue to make the call. A job that
+	// cannot be sent leaves it parked, and the card's deadline sweep sends it; the answer is already saved.
+	await unparkLongTaskFromWeb(parsed.data.elicitationId).catch((err) =>
+		logger.warn({ err: err instanceof Error ? err.message : String(err) }, "[long-task] could not queue the parked task; the deadline sweep will")
+	);
 
 	// A resumed 2026-era call re-issues on a fresh turn against `result.pending`; there is no
 	// blocking call left anywhere to unblock.

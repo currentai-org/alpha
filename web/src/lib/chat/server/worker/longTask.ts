@@ -23,6 +23,7 @@ import {
 	interruptStaleBackgroundTasks,
 	readBackgroundTask,
 	startBackgroundTask,
+	takeParkedCard,
 	touchBackgroundTask,
 	type BackgroundTask,
 	type BackgroundTaskFailure,
@@ -53,6 +54,11 @@ export interface LongTaskDeps {
 	/** The id of the answer an earlier run's turn wrote, for picking that turn up. Null when the generation
 	 *  never reached a saved answer. */
 	cutTurn(conversationId: string, generationId: string): Promise<string | null>;
+	/** The answer to a parked task's card and the arguments it showed. Null when the card is gone. A card
+	 *  still open reads as a timeout: only an explicit yes runs the call. */
+	cardAnswer(conversationId: string, confirmId: string): Promise<{ args: Record<string, unknown>; decision: "allow" | "deny" | "timeout" } | null>;
+	/** Closes a parked task's card as unanswered, at its deadline. False when the person answered first. */
+	expireCard(conversationId: string, confirmId: string): Promise<boolean>;
 	/** Stops the conversation's turn running in this process, as the stop button does. */
 	stopTurn(conversationId: string): void;
 	/** A generation's status, to wait on the origin turn and to read the task turn's outcome. */
@@ -75,8 +81,9 @@ export interface LongTaskDeps {
 }
 
 /** What became of a run. `skipped`: another run had taken the task, or it was not queued. `restart`: the
- *  worker is stopping; the task is interrupted again, its turn's answer so far saved, for the next worker. */
-export type LongTaskOutcome = "done" | "failed" | "skipped" | "restart";
+ *  worker is stopping; the task is interrupted again, its turn's answer so far saved, for the next worker.
+ *  `parked`: the turn stopped at a confirmation card; the answer or the card's deadline queues the task again. */
+export type LongTaskOutcome = "done" | "failed" | "skipped" | "restart" | "parked";
 
 /** What one run sends as `long_task_finished`: counts and outcomes only, never the task's text. `rounds`
  *  and `tokens` sum every turn the run posted (a picked-up turn can post twice). */
@@ -140,6 +147,13 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	(toucher as { unref?: () => void }).unref?.();
 	try {
 		const result = await runTurn(task, deps, now, sleep, turn, () => self.stopped, spent);
+		// The turn ended at a card (mcp/serversKit.ts `park`) and gave up this run's slot. Read from the turn, not
+		// the row: an answer may already have queued the task again, and another run may have taken it.
+		if (result === "parked") {
+			logger.info({ taskId, ms: now() - started, generationId: task.generationId }, "[long-task] parked on a confirmation");
+			finished("parked");
+			return "parked";
+		}
 		if (self.stopped) {
 			await interruptBackgroundTask(task.id);
 			logger.info({ taskId, ms: now() - started, generationId: task.generationId }, "[long-task] stopped for a worker restart");
@@ -181,7 +195,7 @@ async function runTurn(
 	turn: { posted: boolean; ended: boolean },
 	stopped: () => boolean,
 	spent: { rounds: number; tokens: number }
-): Promise<"done" | BackgroundTaskFailure> {
+): Promise<"done" | "parked" | BackgroundTaskFailure> {
 	// The turn that called the tool is still finishing its answer, and the next turn hangs under it.
 	if (task.originGenerationId) {
 		const until = now() + ORIGIN_WAIT_MS;
@@ -201,7 +215,14 @@ async function runTurn(
 	// An earlier run of this task posted a turn and was stopped (a worker restart, or a worker that died and the
 	// person resumed): pick that turn up rather than asking the task again.
 	const cut = task.generationId ? await deps.cutTurn(task.conversationId, task.generationId) : null;
-	const locals: App.Locals = { ...target.locals, backgroundTask: { id: task.id } };
+	// A parked task whose card was answered or expired: its turn makes the card's call first, with the
+	// card's arguments. The card is taken off the task before the turn, so it is never made twice.
+	const resume = await resumedCard(task, deps);
+	let parked = false;
+	const locals: App.Locals = {
+		...target.locals,
+		backgroundTask: { id: task.id, onPark: () => (parked = true), ...(resume ? { resume } : {}) },
+	};
 	const send = async (fields: Record<string, unknown>): Promise<{ status: number; generationId: string }> => {
 		const generationId = (deps.newId ?? (() => crypto.randomUUID()))();
 		task.generationId = generationId;
@@ -238,7 +259,11 @@ async function runTurn(
 		return { status, generationId };
 	};
 	let sent: { status: number; generationId: string };
-	if (cut) {
+	if (resume && cut) {
+		// A new answer beside the parked one, whose first round is the card's call.
+		sent = await send({ id: cut, is_retry: true });
+		logger.info({ taskId: task.id, status: sent.status, decision: resume.decision }, "[long-task] resumed the turn a card parked");
+	} else if (cut) {
 		// Continue answers 409 for an answer with no text to continue, which is where a turn stopped mid-tools
 		// is; a Retry of that answer then makes a fresh one beside it, under the same question.
 		sent = await send({ id: cut, is_continue: true });
@@ -248,11 +273,29 @@ async function runTurn(
 		sent = await send({ inputs: task.task, id: target.parentId });
 	}
 	const { status, generationId } = sent;
+	if (parked) return "parked";
 	if (status !== 200) {
 		logger.warn({ taskId: task.id, status }, "[long-task] the conversation handler refused the turn");
 		return "refused";
 	}
 	return (await deps.generationStatus(generationId)) === "complete" ? "done" : "error";
+}
+
+/** The parked card this run answers, taken off the task. Undefined when the task was not parked, or another run
+ *  took the card. */
+async function resumedCard(
+	task: BackgroundTask,
+	deps: LongTaskDeps
+): Promise<NonNullable<App.Locals["backgroundTask"]>["resume"]> {
+	if (!task.confirmId || !task.confirmCall) return undefined;
+	const answer = await deps.cardAnswer(task.conversationId, task.confirmId);
+	if (!(await takeParkedCard(task.id, task.confirmId)) || !answer) return undefined;
+	return {
+		call: task.confirmCall,
+		args: answer.args,
+		decision: answer.decision,
+		...(task.pausedRounds ? { rounds: task.pausedRounds } : {}),
+	};
 }
 
 /** Marks the tasks whose worker died, and fails the queued ones no worker took. Run when a worker starts and
@@ -276,6 +319,7 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 		{ flagEmail },
 		{ AbortRegistry },
 		{ captureServerEvent, captureServerException },
+		{ dbConfirmStore },
 	] = await Promise.all([
 			import("../../../../routes/chat/conversation/[id]/+server"),
 			import("$lib/chat/server/database"),
@@ -285,6 +329,7 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 			import("$lib/chat/server/flagEmail"),
 			import("$lib/chat/server/abortRegistry"),
 			import("$lib/chat/server/errorTracking"),
+			import("$lib/chat/server/mcp/confirm"),
 		]);
 	return {
 		turnTotals: () => getRequestContext()?.longTaskBudget?.totals(),
@@ -292,6 +337,17 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 		reportError: (err, taskId) => void captureServerException(err, { routeId: "worker/long-task", taskId }),
 		post: (event) => POST(event as never) as Promise<Response>,
 		stopTurn: (conversationId) => AbortRegistry.getInstance().abort(conversationId),
+		async cardAnswer(conversationId, confirmId) {
+			if (!ObjectId.isValid(conversationId) || !ObjectId.isValid(confirmId)) return null;
+			const doc = await collections.mcpElicitations.findOne({ _id: new ObjectId(confirmId), conversationId: new ObjectId(conversationId) });
+			if (!doc?.pending) return null;
+			const decision = doc.status === "pending" ? "timeout" : doc.action === "accept" ? "allow" : doc.action === "decline" ? "deny" : "timeout";
+			return { args: doc.pending.args, decision };
+		},
+		async expireCard(conversationId, confirmId) {
+			if (!ObjectId.isValid(conversationId) || !ObjectId.isValid(confirmId)) return false;
+			return dbConfirmStore(new ObjectId(conversationId)).expire(confirmId);
+		},
 		async cutTurn(conversationId, generationId) {
 			const answerId = (await readGeneration(generationId))?.messageId;
 			if (!answerId || !ObjectId.isValid(conversationId)) return null;

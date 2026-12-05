@@ -215,7 +215,8 @@ export function withSandboxAllowance(
 
 	async function run(call: StreamedToolCall): Promise<NativeToolResult> {
 		const tool = call.name.startsWith(prefix) ? call.name.slice(prefix.length) : "";
-		if (!COUNTED_TOOLS.has(tool)) return kit.run(call);
+		// A call the person did not allow never reaches the sandbox: the kit says why, not the allowance.
+		if (!COUNTED_TOOLS.has(tool) || kit.refusedByPerson?.(call)) return kit.run(call);
 		const s = await readStanding();
 		let recent: RecentRun[] | null = null;
 		try {

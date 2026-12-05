@@ -354,7 +354,10 @@ const CONTRACTS: Contract[] = [
 						{ text: "Delete notes.txt", answerConfirm: (card) => (card.args.path === "notes.txt" ? "allow" : "deny") },
 						{ model: gatedCallThenAnswer([{ path: "notes.txt" }, { path: "everything" }]), gatedTools: gated(ran) }
 					);
-					expect(r.confirmCards.map((c) => c.args.path)).toEqual(["notes.txt", "everything"]);
+					// A browser turn asks about both calls; a long task's turn parks at its first card and ends, so
+					// its second call is never asked about. Either way only the confirmed call runs.
+					expect(r.confirmCards[0]?.args.path).toBe("notes.txt");
+					expect(r.confirmCards.every((c) => c.args.path === "notes.txt" || c.args.path === "everything")).toBe(true);
 					expect(ran).toEqual([{ path: "notes.txt" }]);
 				},
 			},

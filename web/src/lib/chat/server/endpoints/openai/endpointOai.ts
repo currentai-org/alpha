@@ -1089,6 +1089,7 @@ export async function endpointOai(
 						// A backup lane continues the loop the lane before it could not finish.
 						messages: toolTranscript?.messages ?? messagesOpenAI,
 						resumeRound: toolTranscript?.round,
+						promptLength: messagesOpenAI.length,
 						attempt: (msgs, toolChoice, signal) => {
 							if (sends++ > 0 && (faultArmed || rateLimitToolRoundSustained === true)) {
 								faultArmed = false;

@@ -102,10 +102,11 @@ test('a long task started in chat finishes after the tab is closed, and reopenin
 });
 
 // The person has set the sandbox's run_code to ask first (Settings → Connectors), so the task's own turn
-// stops at a card on the worker. They close the tab before it opens and come back to it later: the reopened
-// conversation shows the card and the step it holds, running. They answer after a browser turn's 90 s
-// window has passed, because a long task's card waits ten minutes, and the task finishes.
-test('a long task waiting at its own card shows the card and its running step on a reopened page, and a yes after 90 s finishes it', async ({
+// stops at a card on the worker, and the task parks there, holding no worker slot. They close the tab before it
+// opens and come back to it later: the reopened conversation shows the card and says the task waits on it. They
+// answer after a browser turn's 90 s window has passed, because a parked card stays open for hours, and the task
+// finishes.
+test('a long task parked at its own card shows the card on a reopened page, and a yes after 90 s finishes it', async ({
 	browser
 }) => {
 	test.setTimeout(300_000);
@@ -164,7 +165,7 @@ test('a long task waiting at its own card shows the card and its running step on
 			})
 			.toBe(true);
 		const cardOpenedAt = Date.now();
-		expect(taskState(conversationId), 'the task is running while its card waits').toBe('running');
+		await expect.poll(() => taskState(conversationId), { timeout: 30_000 }).toBe('parked');
 
 		// Coming back: from `/`, through the rail.
 		const again = await context.newPage();
@@ -179,8 +180,8 @@ test('a long task waiting at its own card shows the card and its running step on
 			timeout: 30_000
 		});
 		await expect(
-			again.getByTestId('live-tool-row').filter({ hasText: 'sandbox__run_code' }),
-			'the reopened conversation shows the step the card holds'
+			again.locator('[data-testid="background-task-notice"][data-state="parked"]'),
+			'the reopened conversation says the task waits on the card'
 		).toBeVisible({ timeout: 30_000 });
 
 		// Past a browser turn's 90 s window, the card is still open and a yes still runs the step.
