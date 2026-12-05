@@ -111,6 +111,7 @@ wait_state() { # <conversation> <state> <seconds>
 	for _ in $(seq 1 "$3"); do [ "$(task_state "$1")" = "$2" ] && return 0; sleep 1; done
 	fail "the long task in $1 did not reach $2 within $3 s (now: $(task_state "$1"))"
 }
+before_accept=""
 long_turn() { # <tag> [file to attach]: one native turn that queues a long task once the card is answered yes; prints
 	# the conversation
 	local c d attach=()
@@ -132,6 +133,8 @@ long_turn() { # <tag> [file to attach]: one native turn that queues a long task 
 		sleep 1
 	done
 	[ -n "$confirm" ] || { kill "$pid" 2>/dev/null; fail "the $1 turn showed no run-in-background card: $(head -c 400 "$work/$1.turn")"; }
+	# A step that must happen after this turn passed its own checks and before the task exists (the refused task).
+	[ -z "$before_accept" ] || "$before_accept"
 	code=$(curl -s -o "$work/$1.confirm" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 		-d "{\"elicitationId\":\"$confirm\",\"action\":\"accept\"}" "$BASE/conversation/$c/elicitation")
 	[ "$code" = 200 ] || fail "answering the card yes answered $code: $(head -c 300 "$work/$1.confirm")"
@@ -251,6 +254,34 @@ code=$(curl -s -o "$work/dismiss" -w '%{http_code}' --max-time 20 -b "$jar" -H "
 curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c4/background-tasks" > "$work/tasks6" || fail "could not list the dismissed task"
 jq -e --arg id "$stale" '.tasks[] | select(.id == $id) | .dismissed' "$work/tasks6" > /dev/null || fail "the expired task is not dismissed after Dismiss"
 echo "long task: Dismiss hid the expired task's notice" | tee -a "$summary"
+# The worker's other two reasons, each shown on the conversation's notice. An erroring task: its turn reaches the
+# model and the model host answers 500 (LONGTASK-ERROR-RUN), so the turn ends in error and the task fails as error.
+c6=$(long_turn LONGTASK-ERROR)
+wait_state "$c6" failed 120
+curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c6/background-tasks" > "$work/tasks7" || fail "could not list the erroring task"
+jq -e '.tasks | last | .state == "failed" and .reason == "error" and (.dismissed | not)' "$work/tasks7" > /dev/null ||
+	fail "the task whose model call failed is not shown failed as error: $(jq -c '.tasks | last' "$work/tasks7")"
+echo "long task: a task whose model call failed showed failed (error)" | tee -a "$summary"
+# A refused task: the account has used its day's chat turns (CHAT_TURNS_PER_DAY, 200, web/config/chatTurns.ts) by
+# the time the worker sends the task's turn, so the conversation handler answers 429 and the task fails as refused.
+# The cap fills after the turn that asks for the task passed its own check and before the card's yes queues it.
+# The rows copy this account's newest counted turn and are deleted after, so the steps below still have turns.
+fill_turn_cap() {
+	sql "insert into message_events (id, user_id, ip_hash, type, expires_at, created_at, doc)
+		select 'smoke-cap-' || n, user_id, ip_hash, type, now() + interval '1 day', now(), doc
+		from (select * from message_events where type = 'chatTurn' order by created_at desc limit 1) e, generate_series(1, 200) n" > /dev/null ||
+		fail "could not fill the account's daily turns"
+}
+before_accept=fill_turn_cap
+c7=$(long_turn LONGTASK-REFUSED)
+before_accept=""
+wait_state "$c7" failed 120
+sql "delete from message_events where id like 'smoke-cap-%'" > /dev/null
+curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c7/background-tasks" > "$work/tasks8" || fail "could not list the refused task"
+jq -e '.tasks | last | .state == "failed" and .reason == "refused" and (.dismissed | not)' "$work/tasks8" > /dev/null ||
+	fail "the task the daily cap turned away is not shown failed as refused: $(jq -c '.tasks | last' "$work/tasks8")"
+! grep -qF "The refused long task ran anyway." <<< "$(last_answer "$c7")" || fail "the refused task's turn reached the model"
+echo "long task: a task sent after the account's daily turns ran out showed failed (refused)" | tee -a "$summary"
 # A long task's sandbox command may run 120 s (web sandboxServer.ts asks for it on a worker turn), so a minute-long
 # build finishes and its last line reaches the conversation. A call that names no timeout still stops at 7 s.
 # A new account may hold one live sandbox, and a sandbox stays live for 2 minutes after its last call
