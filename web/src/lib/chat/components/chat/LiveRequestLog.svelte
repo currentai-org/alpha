@@ -19,6 +19,7 @@
 	// It also owns the live STACK-MAP pulse (moved here from ProvenanceTrace): while the turn runs, the map
 	// nodes that are genuinely active pulse; on unmount (turn done / nav) the pulse clears.
 	import type { Message } from "$lib/chat/types/Message";
+	import { MessageUpdateType } from "$lib/chat/types/MessageUpdate";
 	import { provenanceFacts } from "$lib/chat/utils/trace/provenanceFacts";
 	import { backendComputeNode, computePulseNodes, modelNodeFor } from "../stack/reveal";
 	import { servedModelId } from "$lib/chat/identity";
@@ -28,6 +29,7 @@
 		latchModelLabel,
 		liveActiveLine,
 		searchRows,
+		toolRows,
 		liveModelLabel,
 		UNKNOWN_MODEL_LABEL,
 	} from "./liveRequestLabels";
@@ -87,6 +89,12 @@
 	// Completed phases we can honestly show live, in order, then the single ACTIVE line.
 	// `mark` overrides the ✓ on a done line whose step did not succeed as such (the failover line).
 	type LogLine = { key: string; text: string; done: boolean; mark?: string };
+	// When each tool row first showed, so a running call's row can count its seconds.
+	const toolSeen = new Map<string, number>();
+	$effect(() => {
+		for (const u of message.updates ?? [])
+			if (u.type === MessageUpdateType.ToolProgress && !toolSeen.has(`tool-${u.n}`)) toolSeen.set(`tool-${u.n}`, Date.now());
+	});
 	let lines = $derived.by<LogLine[]>(() => {
 		if (facts.declined) {
 			return [{ key: "declined", text: t.declined, done: true }];
@@ -105,6 +113,12 @@
 		if (facts.vault) out.push({ key: "vault", text: "Federated synthesis", done: true });
 		for (const row of searchRows({ updates: message.updates, answered: facts.answered, declined: facts.declined, copy: t })) {
 			out.push({ key: row.key, text: row.text, done: true, mark: row.mark });
+		}
+		// Each tool call by name, running and then how long it took. A running call counts its own
+		// seconds from when its row appeared, past the same few seconds as the active line.
+		for (const row of toolRows({ updates: message.updates, answered: facts.answered, declined: facts.declined, copy: t })) {
+			const held = row.running ? elapsedLabel(now - (toolSeen.get(row.key) ?? now)) : "";
+			out.push({ key: row.key, text: held ? `${row.text} ${held}` : row.text, done: true, mark: row.mark });
 		}
 		// The primary didn't answer and a backup model took over. Named with both models, so the
 		// "<primary> is computing…" the line showed a moment ago reads as the first half of the switch.
@@ -198,7 +212,7 @@
 				<span class="text-[var(--ap-live)]" aria-hidden="true">{line.mark ?? "✓"}</span>
 				<span
 					class="text-[var(--ap-ink-3)]"
-					data-testid={line.key.startsWith("search-") ? "live-search-row" : undefined}>{line.text}</span
+					data-testid={line.key.startsWith("search-") ? "live-search-row" : line.key.startsWith("tool-") ? "live-tool-row" : undefined}>{line.text}</span
 				>
 			{:else}
 				<!-- Nudge the dot up ~1px: items-center box-centers it, but next to the mono text its optical

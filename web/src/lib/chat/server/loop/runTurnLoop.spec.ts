@@ -266,3 +266,40 @@ describe("the files a turn's calls wrote reach the answer as files", () => {
 		expect(chunks.at(-1)?.generated_text).toContain("Here is your file.");
 	});
 });
+
+describe("each tool call reaches the live log as it starts and as it ends, before the answer", () => {
+	const roundThenAnswer = (calls: Chunk) => {
+		let n = 0;
+		return async () => (n++ ? (async function* () { yield text("Saved it."); })() : (async function* () { yield calls; })());
+	};
+
+	it("a call's start, then its end with how long it ran, both before the answer's first word", async () => {
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "note this" }],
+			attempt: roundThenAnswer(call("c1")) as never,
+			kit: writeKit([]),
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		const steps = chunks.flatMap((c, i) => (c.toolProgress ? [{ i, ...c.toolProgress }] : []));
+		expect(steps.map(({ i: _i, ms, ...rest }) => ({ ...rest, ended: ms !== undefined }))).toEqual([
+			{ n: 1, tool: "set_note", ended: false },
+			{ n: 1, tool: "set_note", ended: true },
+		]);
+		const answerAt = chunks.findIndex((c) => c.token.text.includes("Saved"));
+		expect(steps.at(-1)!.i, "the step's end came after the answer started").toBeLessThan(answerAt);
+	});
+
+	it("a web search is left to its own numbered rows and sends no tool step", async () => {
+		const search: Chunk = { ...call("s1"), toolCalls: [{ id: "s1", name: "web_search", arguments: '{"query":"tides"}' }] };
+		const kit = writeKit([], {
+			definitions: [{ type: "function", function: { name: "web_search", description: "Searches.", parameters: { type: "object", properties: { query: { type: "string" } } } } }],
+			run: async () => ({ content: "no results" }),
+		});
+		const out = await runTurnLoop({ messages: [{ role: "user", content: "look it up" }], attempt: roundThenAnswer(search) as never, kit });
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		expect(chunks.some((c) => c.token.text.includes("Saved")), "the turn never answered").toBe(true);
+		expect(chunks.filter((c) => c.toolProgress)).toEqual([]);
+	});
+});

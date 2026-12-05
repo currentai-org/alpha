@@ -3,7 +3,7 @@
 // A file the model writes in the conversation's sandbox comes back to the person. The turn lists the
 // workspace around its writing calls, saves each new file with the conversation and shows it on the
 // answer as a card (mcp/sandboxFiles.ts): a CSV downloads with the bytes the model wrote, and a chart
-// drawn with matplotlib shows as a picture.
+// drawn with matplotlib shows as a picture. While the turn runs, the live log names each call.
 //
 // @no-replay: the file is written by a live model in a live sandbox, so a PR's run leaves this out and a
 // develop push run walks it against the shared agent service. Preview-only: production refuses the
@@ -23,7 +23,7 @@ const CSV_PROMPT = `Use your write_file tool to save a file named tides.csv in t
 const CHART_PROMPT =
 	'Use run_code to draw a line chart of y = x squared for x from 0 to 10 with matplotlib and save it as chart.png in the workspace. Then tell me it is saved.';
 
-async function askInNewChat(page: Page, prompt: string) {
+async function askInNewChat(page: Page, prompt: string, whileRunning?: () => Promise<void>) {
 	const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 	await page.addLocatorHandler(welcomeDialog, async () => {
 		await startChattingPastWelcome(welcomeDialog);
@@ -36,6 +36,7 @@ async function askInNewChat(page: Page, prompt: string) {
 	await composer.click({ timeout: 30_000 });
 	await composer.fill(prompt);
 	await composer.press('Enter');
+	await whileRunning?.();
 	const reply = page.locator('[data-message-role="assistant"]').last();
 	await expect(turnDone(reply), 'the turn never finished').toBeVisible({ timeout: 150_000 });
 	return reply;
@@ -47,7 +48,14 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, { 'one-chat-sandbox': true });
-		const reply = await askInNewChat(page, CSV_PROMPT);
+		const reply = await askInNewChat(page, CSV_PROMPT, async () => {
+			// The live log shows the call by name while the turn runs. Its rows go once the answer starts,
+			// so seeing one at all means it came before the answer's first word.
+			await expect(
+				page.getByTestId('live-tool-row').filter({ hasText: 'write_file' }),
+				'no step row for the write_file call showed while the turn ran'
+			).toBeVisible({ timeout: 120_000 });
+		});
 
 		const card = reply.getByRole('button', { name: 'Download tides.csv' });
 		await expect(card, 'the answer shows no card for the file the model wrote').toBeVisible({

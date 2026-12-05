@@ -32,6 +32,7 @@ import {
 import { isRateLimited, statusOf, TOOL_ROUND_RETRY, upstreamErrorText, withRetry } from "$lib/chat/server/endpoints/retryPolicy";
 import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
 import { argumentText, kitBeforeToolCall, kitTools } from "./kitTools";
+import { WEB_SEARCH_TOOL } from "$lib/chat/server/search/toolSearch";
 import { chunksToPiStream } from "./piStreamFn";
 
 type Output = TextGenerationStreamOutputSimplified;
@@ -365,6 +366,9 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	const confirm = kitBeforeToolCall(kit, (f) => emit(frame(f)));
 	let roundStarted = 0;
 	let results: NativeToolResult[] = [];
+	// Each call's number in the turn, by Pi's call id, so the live log's row for its end replaces the one for
+	// its start. Web searches have their own numbered rows (searchProgress) and are left out here.
+	const stepOf = new Map<string, number>();
 	const pump = async () => {
 		const events = agentLoop(
 			[{ role: "user", content: "", timestamp: now() } as AgentMessage],
@@ -462,7 +466,16 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 						}
 					})();
 				}
+			} else if (ev.type === "tool_execution_start") {
+				if (ev.toolName !== WEB_SEARCH_TOOL.function.name) {
+					const n = stepOf.size + 1;
+					stepOf.set(ev.toolCallId, n);
+					emit(frame({ toolProgress: { n, tool: ev.toolName } }));
+				}
 			} else if (ev.type === "tool_execution_end") {
+				const n = stepOf.get(ev.toolCallId);
+				// A call that never ran (blocked, or declined at its confirmation) has no duration.
+				if (n !== undefined) emit(frame({ toolProgress: { n, tool: ev.toolName, ms: Math.round(ev.durationMs ?? 0), ...(ev.isError ? { failed: true } : {}) } }));
 				const r = (ev.result as { details?: NativeToolResult }).details;
 				if (r) results.push(r);
 			} else if (ev.type === "turn_end" && ev.toolResults.length && results.length) {

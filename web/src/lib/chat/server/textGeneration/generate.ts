@@ -475,6 +475,11 @@ async function* generateImpl(
 			yield { type: MessageUpdateType.SearchProgress, ...output.searchProgress };
 			continue;
 		}
+		// One tool call started or ended, so the live log shows the step while it runs.
+		if (output.toolProgress) {
+			yield { type: MessageUpdateType.ToolProgress, ...output.toolProgress };
+			continue;
+		}
 		// The configured MCP servers' calls in this round, one update each, for the trace.
 		if (output.mcpCalls) {
 			for (const c of output.mcpCalls) {
