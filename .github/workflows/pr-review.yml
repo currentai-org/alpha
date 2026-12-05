@@ -67,6 +67,7 @@ jobs:
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
           ENFORCE: ${{ vars.PR_REVIEW_ENFORCE }}
         run: .github/pr-review-queue-check.sh
       - name: Is a review key available
