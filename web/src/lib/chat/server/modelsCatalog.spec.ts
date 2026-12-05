@@ -28,7 +28,7 @@ import {
 	withOnlyPickedModelLanes,
 	withDirectModels,
 	withExtraEndpoints,
-	withMeasuredReasoning,
+	withMeasuredReasoningEffort,
 } from "./modelsCatalog";
 import { extraEndpointEnv, openWebUiExtraEndpoints } from "./env/openWebUiAliases";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "./models";
@@ -390,7 +390,7 @@ describe("applyOverrides", () => {
 	});
 });
 
-describe("a catalog model reasons when its host and wire id were measured taking reasoning_effort", () => {
+describe("a catalog model's lane takes reasoning_effort when its host and wire id were measured taking one", () => {
 	const lane = (baseURL: string, modelId?: string) =>
 		({ type: "openai", baseURL, ...(modelId ? { modelId } : {}) }) as NonNullable<ModelConfig["endpoints"]>[number];
 	const reasoner = {
@@ -399,21 +399,23 @@ describe("a catalog model reasons when its host and wire id were measured taking
 		endpoints: [lane("https://gateway.example.org/v1", "acme/reasoner-2")],
 	} as ModelConfig;
 
-	it("marks a model whose gateway answered low, medium and high as reasoning", () => {
-		expect(withMeasuredReasoning([reasoner])[0].supportsReasoning).toBe(true);
+	it("marks a model whose gateway answered low, medium and high, and shows it no effort selector", () => {
+		const [m] = withMeasuredReasoningEffort([reasoner]);
+		expect(m.acceptsReasoningEffort).toBe(true);
+		expect(m.supportsReasoning).toBeFalsy();
 	});
 
 	it("leaves a measured pair that took no effort, and an unmeasured one, as they were", () => {
 		const plain = { id: "acme/plain", name: "acme/plain", endpoints: [lane("https://gateway.example.org/v1")] } as ModelConfig;
 		const unmeasured = { id: "x/never-probed", name: "x/never-probed", endpoints: [lane("https://gateway.example.org/v1")] } as ModelConfig;
-		const [a, b] = withMeasuredReasoning([plain, unmeasured]);
-		expect(a.supportsReasoning).toBeFalsy();
-		expect(b.supportsReasoning).toBeFalsy();
+		const [a, b] = withMeasuredReasoningEffort([plain, unmeasured]);
+		expect(a.acceptsReasoningEffort).toBeFalsy();
+		expect(b.acceptsReasoningEffort).toBeFalsy();
 	});
 
-	it("an operator's supportsReasoning: false still wins", () => {
-		const overrides = [{ id: "reasoner-2", supportsReasoning: false } as ModelOverride];
-		expect(applyOverrides(withMeasuredReasoning([reasoner]), overrides)[0].supportsReasoning).toBe(false);
+	it("an operator's acceptsReasoningEffort: false still wins", () => {
+		const overrides = [{ id: "reasoner-2", acceptsReasoningEffort: false } as ModelOverride];
+		expect(applyOverrides(withMeasuredReasoningEffort([reasoner]), overrides)[0].acceptsReasoningEffort).toBe(false);
 	});
 });
 

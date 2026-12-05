@@ -396,17 +396,18 @@ export function routeDirectModels(configs: ModelConfig[], direct: DirectEndpoint
 }
 
 /**
- * Mark a model as reasoning when the host and wire id its first lane sends to were measured accepting a
- * `reasoning_effort` (modelProfiles.verified.json). Runs before MODELS overrides, so an operator's
- * `supportsReasoning: false` still wins. Turning it on sends nothing by itself: a turn with no effort
- * chosen and no turn-type default omits the field, as before.
+ * Mark a model's lane as taking `reasoning_effort` when the host and wire id its first lane sends to were
+ * measured accepting one (modelProfiles.verified.json). It sets `acceptsReasoningEffort`, never
+ * `supportsReasoning`, so no effort selector appears: what a person sees and its default are a separate
+ * product choice. Runs before MODELS overrides, so an operator's `false` still wins. A turn with no
+ * effort chosen and no turn-type default still omits the field.
  */
-export function withMeasuredReasoning(configs: ModelConfig[]): ModelConfig[] {
+export function withMeasuredReasoningEffort(configs: ModelConfig[]): ModelConfig[] {
 	return configs.map((m) => {
 		const lane = m.endpoints?.[0] as { baseURL?: string; modelId?: string } | undefined;
-		if (m.supportsReasoning || !lane) return m;
+		if (m.acceptsReasoningEffort || !lane) return m;
 		const wire = lane.modelId ?? m.id ?? m.name;
-		return measuredEffortSupport(wire, lane.baseURL) ? { ...m, supportsReasoning: true } : m;
+		return measuredEffortSupport(wire, lane.baseURL) ? { ...m, acceptsReasoningEffort: true } : m;
 	});
 }
 
