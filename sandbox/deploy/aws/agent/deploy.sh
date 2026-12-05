@@ -8,7 +8,7 @@
 #                                                              # HEAD); needs no AWS, Doppler or Terraform
 #   AWS_PROFILE=<account profile> ./deploy.sh --rollback      # the agent host back to its previous release
 #
-# Source: the agent-service/ tree at the stack's branch tip, or at AGENT_DEPLOY_REF when set (a branch, a tag or a commit),
+# Source: the sandbox/ tree at the stack's branch tip, or at AGENT_DEPLOY_REF when set (a branch, a tag or a commit),
 # uploaded as a tarball and built on the host. Env: the role's tracked [env] table (deploy/env/), its Doppler keys (agent.keys)
 # and this stack's addresses, rendered by render_env.py into one SecureString parameter.
 # Rendered values touch disk only in a 0700 temporary directory, deleted as each parameter is written and again on
@@ -49,13 +49,13 @@ check_source() {
   git fetch -q origin "$BRANCH" ||
     { echo "could not fetch $BRANCH to check the source" >&2; return 1; }
   if [ -n "$(git status --porcelain -- ../../..)" ]; then
-    echo "refusing to deploy: agent-service/ has uncommitted or untracked changes" >&2
+    echo "refusing to deploy: sandbox/ has uncommitted or untracked changes" >&2
     return 1
   elif ! git diff --quiet "$SRC" -- ../../..; then
-    echo "refusing to deploy: agent-service/ here differs from $REF ($SRC); check out that commit and deploy from it" >&2
+    echo "refusing to deploy: sandbox/ here differs from $REF ($SRC); check out that commit and deploy from it" >&2
     return 1
   elif git merge-base --is-ancestor "$SRC" "origin/$BRANCH"; then
-    echo "source ok: agent-service/ is $REF ($SRC), on $BRANCH's history"
+    echo "source ok: sandbox/ is $REF ($SRC), on $BRANCH's history"
     return 0
   fi
   problem="$REF ($SRC) is not on $BRANCH's history"
@@ -66,12 +66,12 @@ check_source() {
   echo "refusing to deploy: $problem. Merge it into $BRANCH, then deploy the merged commit." >&2
   return 1
 }
-# Builds the tarball of rev's agent-service/ tree at dest and checks that it holds the Dockerfile the hosts build
+# Builds the tarball of rev's sandbox/ tree at dest and checks that it holds the Dockerfile the hosts build
 # from. The deploy and --check-archive both run this.
 build_source_archive() {  # build_source_archive REV DEST
   local rev=$1 dest=$2
   # git archive keeps only the current directory's part of a tree, so it runs from the repository root.
-  git -C "$(git rev-parse --show-toplevel)" archive --format=tar.gz "$rev:agent-service" > "$dest"
+  git -C "$(git rev-parse --show-toplevel)" archive --format=tar.gz "$rev:sandbox" > "$dest"
   # The listing goes to a file first: grep -q exits at its first match, and under pipefail tar's SIGPIPE would
   # fail the check on an archive that does hold the file.
   tar -tzf "$dest" > "$dest.list"
@@ -84,7 +84,7 @@ if [ "${1:-}" = "--check-archive" ]; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   build_source_archive "$rev" "$work/src.tar.gz"
-  echo "archive ok: $rev:agent-service is $(wc -c < "$work/src.tar.gz") bytes, $(wc -l < "$work/src.tar.gz.list") entries, with deploy/Dockerfile"
+  echo "archive ok: $rev:sandbox is $(wc -c < "$work/src.tar.gz") bytes, $(wc -l < "$work/src.tar.gz.list") entries, with deploy/Dockerfile"
   exit 0
 fi
 
@@ -148,7 +148,7 @@ fi
 
 SHA=$SRC
 [ -n "$DOPPLER_CONFIG" ] || { echo "set DOPPLER_CONFIG to the Doppler config holding this stack's keys" >&2; exit 2; }
-echo "deploying $SHA to stack $STACK in $REGION (account $(aws sts get-caller-identity --query Account --output text)), env from Doppler agent-service/$DOPPLER_CONFIG"
+echo "deploying $SHA to stack $STACK in $REGION (account $(aws sts get-caller-identity --query Account --output text)), env from Doppler sandbox/$DOPPLER_CONFIG"
 
 build_source_archive "$SHA" "$work/src.tar.gz" || exit 1
 aws s3 cp --region "$REGION" --quiet "$work/src.tar.gz" "s3://$(out bucket)/src/$SHA.tar.gz"

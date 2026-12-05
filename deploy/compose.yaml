@@ -255,7 +255,7 @@ services:
 
   # Only with the `sandbox` profile (setup.sh writes it when you choose agent=docker): the code sandbox, which
   # lets chat run code and read and write files for the people signed in to this stack, each conversation in a
-  # hardened container of its own with no network (agent-service/api/sandbox_docker.py) on this machine's
+  # hardened container of its own with no network (sandbox/api/sandbox_docker.py) on this machine's
   # Docker. It is the same three services as ../selfhost/compose.yaml's sandbox profile, and
   # ../selfhost/README.md, "Code sandbox", says what the sandbox does and does not isolate: read it before anyone
   # else uses the stack.
@@ -287,15 +287,15 @@ services:
     restart: unless-stopped
 
   # One image runs agent-init and agent, and each sandbox starts from it too. No release publishes it yet, so it
-  # is built here from ../agent-service (several minutes, once). agent-init makes the key that signs web's token
+  # is built here from ../sandbox (several minutes, once). agent-init makes the key that signs web's token
   # on the first start and never overwrites it. Delete the agent-secrets and agent-token volumes to rotate it.
   agent-init:
     profiles: [sandbox]
     build:
-      context: ../agent-service
+      context: ../sandbox
       dockerfile: deploy/Dockerfile
       labels:
-        # update.sh rebuilds the image when the checkout's agent-service tree differs from this.
+        # update.sh rebuilds the image when the checkout's sandbox/ tree differs from this.
         org.currentai.agent-service-tree: ${AGENT_SERVICE_TREE:-}
     image: alpha-deploy-agent
     pull_policy: never # built here, never published

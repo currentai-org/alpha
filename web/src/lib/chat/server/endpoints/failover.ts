@@ -155,7 +155,7 @@ export function withFailover(lanes: Endpoint[], opts: FailoverOptions = {}): End
 // so falling over on the first transient error means a routine timeout on the primary silently swaps
 // the model family for the whole turn, with none of the primary's safety/arithmetic/grounding tuning
 // validated against whatever answered. Retrying the SAME lane a couple of times first (the
-// same shape as the agent-service and litellm-backend retries) gives a transient failure a real
+// same shape as the sandbox service and litellm-backend retries) gives a transient failure a real
 // chance to clear before the model identity changes. A lane that is actually down still fails over
 // once the retry budget is spent.
 //

@@ -361,7 +361,7 @@ async function* generateImpl(
 			};
 			continue;
 		}
-		// The agent-service task this turn submitted. Stored on the message so the run can be
+		// The sandbox service task this turn submitted. Stored on the message so the run can be
 		// found again after the tab that started it is gone.
 		if ("agentRun" in output && output.agentRun) {
 			yield {
@@ -398,7 +398,7 @@ async function* generateImpl(
 			};
 			continue;
 		}
-		// Agent confirmation gate opened: agent-service paused a tool call and needs a
+		// Agent confirmation gate opened: the sandbox service paused a tool call and needs a
 		// human answer. Forwarded so the client can render a live Allow/Deny prompt WHILE the turn is still
 		// streaming — the one update type in this file that a UI acts on mid-turn rather than after.
 		if ("agentConfirm" in output && output.agentConfirm) {

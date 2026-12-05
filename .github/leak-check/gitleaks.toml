@@ -11,8 +11,8 @@ useDefault = true
 description = "hash-like strings, not secrets"
 paths = [
   '''web/messages/translated-from\.json''',
-  '''agent-service/api/test_agent_service\.py''',
-  '''agent-service/hardening-test\.sh''',
+  '''sandbox/api/test_agent_service\.py''',
+  '''sandbox/hardening-test\.sh''',
   '''web/project\.inlang/cache/''',
   '''storage-backup/fixtures/aws-cli-putobject(-session)?\.json''',
 ]

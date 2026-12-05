@@ -1,7 +1,7 @@
 // e2e-product: @chat
 // e2e-area: @agent
 // A sandbox that stops answering ends the turn with an answer, not "took too long". The
-// sandbox is the in-process stand-in that `sandbox_call_hangs` puts in place of agent-service's /mcp/
+// sandbox is the in-process stand-in that `sandbox_call_hangs` puts in place of the sandbox service's /mcp/
 // (web/src/lib/chat/server/mcp/sandboxWaitStub.ts): it lists run_code and never answers a call. The
 // turn's own budget (45 s cap, minus the answer's margin) must end the call; the code step then shows the
 // timed-out copy and the model answers around it. A preview cannot make develop's E2B host go silent on

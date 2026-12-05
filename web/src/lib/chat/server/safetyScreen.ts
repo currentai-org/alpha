@@ -1,5 +1,5 @@
 // safetyScreen — config readers for the INTERNAL screening endpoint (POST /chat/api/safety/screen).
-// The agent service (agent-service/api/app.py) calls that endpoint as the
+// The agent service (sandbox/api/app.py) calls that endpoint as the
 // ONE detector; this module is the leaf both the route and the warm probe read, so neither
 // duplicates the env name. Call-time reads, so tests can stub.
 //

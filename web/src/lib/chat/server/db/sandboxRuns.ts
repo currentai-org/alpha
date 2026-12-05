@@ -8,7 +8,7 @@
  * account has behind it (every row still alive). `cleanup.ts` deletes a row once it expires, and
  * account deletion takes them with every other `message_events` row (`wipeUserData.ts`).
  *
- * agent-service holds no credential for this database, and keeps its own ceiling of two live
+ * the sandbox service holds no credential for this database, and keeps its own ceiling of two live
  * sandboxes per account (`E2B_ACCOUNT_MAX_LIVE`), so a read that fails here costs a few extra runs and
  * nothing more. Every function throws on a database error; `sandboxAllowance.ts` decides what that means.
  */

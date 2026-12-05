@@ -1,4 +1,4 @@
-"""pytest bootstrap for the agent-service unit tests.
+"""pytest bootstrap for the sandbox service unit tests.
 
 Runs before any test module is imported, so it must set up two things that the modules under test
 bind at import time:

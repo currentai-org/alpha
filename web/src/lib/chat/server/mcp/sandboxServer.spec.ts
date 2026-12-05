@@ -1,5 +1,5 @@
 // The conversation's sandbox on a native chat turn. The server config is checked for the
-// headers agent-service keys the workdir on; the turn kit is run against a fixture speaking the real
+// headers the sandbox service keys the workdir on; the turn kit is run against a fixture speaking the real
 // Streamable HTTP shape (answerMcpRequest). "Ran without a card" is read off whether the fixture was
 // called, since our own outcome label is the thing under test.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +39,7 @@ describe("sandboxServerFor", () => {
 		expect(s?.headers).toEqual({
 			authorization: "Bearer tok",
 			"x-agent-subject": deriveAgentSubject("tok", "account-1"),
-			// agent-service refuses a call that names no account kind.
+			// the sandbox service refuses a call that names no account kind.
 			"x-agent-account": "user",
 			"x-agent-session": "conv-9",
 			"x-agent-sandbox-timeout": "7",

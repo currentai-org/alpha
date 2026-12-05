@@ -280,13 +280,13 @@ export const DATA_HOME = {
  * `service` names the org's product on that host, when the host is one service among the org's.
  * Hosts are measured backends, not plans: `MODEL_HOSTS` says who is meant to run a model, this
  * says who a host is. Routers and gateways (router.stg, api-internal) are not here: they name no
- * compute. `pnpm gen:served-backends` writes the copy the scripts, the evals and agent-service read
+ * compute. `pnpm gen:served-backends` writes the copy the scripts, the evals and the sandbox service read
  * (config/served-backends.generated.json); `servedBackends.spec.ts` fails when it drifts.
  */
 export const BACKEND_HOSTS: Record<string, { org: OrgId; service?: string }> = {
 	'api.inference.cscs.ch': { org: 'cscs' },
-	// CSCS's own inference API, which agent-service dials directly (PROVIDER_CSCS_BASE,
-	// agent-service/deploy/env/gateway.toml). The chat's direct CSCS lane is retired.
+	// CSCS's own inference API, which the sandbox service dials directly (PROVIDER_CSCS_BASE,
+	// sandbox/deploy/env/gateway.toml). The chat's direct CSCS lane is retired.
 	'api.swissai.svc.cscs.ch': { org: 'cscs' },
 	'api.infomaniak.com': { org: 'infomaniak' },
 	// Apertus 1.5 70B's host, as its turns record it on www and alpha.

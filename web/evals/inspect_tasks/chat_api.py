@@ -439,7 +439,7 @@ class ConversationAPI(ModelAPI):
             "grounded_hedge_notice": stored.get("groundedHedgeNotice"),
             # What groundcheck did, a detector that never finished included; None when it stood down.
             "groundcheck_notice": stored.get("groundcheckNotice"),
-            # An Agent-mode turn's agent-service task (taskId, machineId) as stored; None on other turns.
+            # An Agent-mode turn's sandbox service task (taskId, machineId) as stored; None on other turns.
             "agent_run": stored.get("agentRun"),
             "conversation_id": conversation_id,
         }

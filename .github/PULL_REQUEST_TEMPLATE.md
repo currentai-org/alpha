@@ -20,7 +20,7 @@
 
 ## Checklist
 
-- [ ] `pnpm lint` and `pnpm test:ci:fast` pass in `web/` (or `make test` in `agent-service/`)
+- [ ] `pnpm lint` and `pnpm test:ci:fast` pass in `web/` (or `make test` in `sandbox/`)
 - [ ] The pull request targets `main`; this repository has no `develop` or `release` branch
 - [ ] If it adds a database migration or changes configuration in a way that breaks an existing install,
       the description says so, so the release pull request can carry it into the changelog

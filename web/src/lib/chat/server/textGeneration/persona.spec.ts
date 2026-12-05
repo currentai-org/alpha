@@ -356,7 +356,7 @@ describe("buildPersonaPrompt", () => {
 });
 
 describe("injectSourceFidelityPrompt", () => {
-	// The chat path with agent mode off needs the same fidelity instruction agent-service carries
+	// The chat path with agent mode off needs the same fidelity instruction the sandbox service carries
 	// (see the clause's comment in persona.ts: an abstract "be accurate" rule doesn't hold, and
 	// one named wrong word doesn't either). Appended, not baked into DEFAULT_PERSONA_TEMPLATE: that
 	// position is less effective for a sibling fidelity clause.

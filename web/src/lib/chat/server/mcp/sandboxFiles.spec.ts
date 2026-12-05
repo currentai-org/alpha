@@ -113,7 +113,7 @@ describe("withSandboxFiles", () => {
 		expect((await kit.handBack?.())?.map((f) => f.agentPath)).toEqual(["ok.txt"]);
 	});
 
-	it("reads a file from agent-service's artifact route for this conversation, with the sandbox's headers", async () => {
+	it("reads a file from the sandbox service's artifact route for this conversation, with the sandbox's headers", async () => {
 		const ws = workspace({});
 		const seen: { url: string; headers?: HeadersInit }[] = [];
 		const kit = withSandboxFiles(

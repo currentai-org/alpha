@@ -1,9 +1,9 @@
 <script lang="ts">
-	// Agent confirmation gate: agent-service paused a tool call under
+	// Agent confirmation gate: the sandbox service paused a tool call under
 	// ACP_PERMISSION_POLICY=confirm and is waiting on a real answer — "the confirmation IS the security
 	// boundary, so it must be legible" (constraint 4). Renders WHILE the turn is still loading
 	// (ChatMessage does not gate this on `!loading` the way every other notice is) — the whole point is
-	// acting on it inside agent-service's own timeout window, not after the turn already finished.
+	// acting on it inside the sandbox service's own timeout window, not after the turn already finished.
 	//
 	// Deliberately NEITHER button carries an accent color. design-system.md's rule picks Accent 1 for
 	// "the one thing this screen most wants the user to do" — but a security decision that visually
@@ -31,7 +31,7 @@
 		decision?: 'allow' | 'deny' | 'canceled';
 		reason?: string;
 		/** Epoch ms this confirmation auto-denies at. Absent on an older/coarse frame that
-		 *  predates agent-service reporting its own timeout — the static fallback copy covers that case. */
+		 *  predates the sandbox service reporting its own timeout — the static fallback copy covers that case. */
 		deadlineAt?: number;
 		/** "mcp" when this asks before an MCP tool runs. Its answer goes to the elicitation
 		 *  route, which the confirming turn polls. Any other card is from a stored agent answer. */
@@ -51,7 +51,7 @@
 	}: Props = $props();
 
 	// Only an MCP confirmation can still be answered, through the elicitation route. A gate
-	// agent-service opened on a stored answer belongs to a task chat no longer runs, so it reads as canceled.
+	// the sandbox service opened on a stored answer belongs to a task chat no longer runs, so it reads as canceled.
 	const decision = $derived(givenDecision ?? (channel === 'mcp' ? undefined : 'canceled'));
 
 	let sending: 'allow' | 'deny' | null = $state(null);

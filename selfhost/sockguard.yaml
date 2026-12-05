@@ -1,5 +1,5 @@
 # Policy for the `sockguard` service in compose.yaml (sandbox profile): the Docker socket proxy the code
-# sandbox's backend (agent-service/api/sandbox_docker.py) creates its per-conversation containers through.
+# sandbox's backend (sandbox/api/sandbox_docker.py) creates its per-conversation containers through.
 # sockguard (MIT, github.com/CodesWhat/sockguard) reads each create body, which a proxy that filters by method
 # and path alone does not: with create, start, exec and remove allowed by path, `docker run -v /:/host` and
 # `docker run --privileged` both pass, and either one is root on the host.

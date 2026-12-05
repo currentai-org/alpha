@@ -77,7 +77,7 @@ export interface StreamState {
 	awaitingConfirmation: boolean;
 	/** A code sandbox is waiting for a slot on a full host. True from the `waiting-sandbox` phase
 	 *  marker to the next phase marker. The route holds the turn's deadline for it, as for an open card:
-	 *  agent-service bounds the wait itself, and the deadline's room under MAX_SAFE still caps it. */
+	 *  the sandbox service bounds the wait itself, and the deadline's room under MAX_SAFE still caps it. */
 	waitingForSandbox: boolean;
 	/** A native tool round is retrieving. True from a `searching*` phase marker to the next phase
 	 *  marker or the next streamed text. The total cap reads it as progress: a round's searches send the
@@ -317,7 +317,7 @@ export async function applyMessageUpdate(
 		message.agentTools = agentToolsProvenance(event) ?? message.agentTools;
 	}
 
-	// The agent-service task this turn submitted, kept so a later visit can re-attach to it.
+	// The sandbox service task this turn submitted, kept so a later visit can re-attach to it.
 	else if (event.type === MessageUpdateType.AgentRun) {
 		message.agentRun = {
 			taskId: event.taskId,

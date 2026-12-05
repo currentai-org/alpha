@@ -1,7 +1,7 @@
 // e2e-product: @chat
 // e2e-area: @agent
 // One chat turn that needs the web and then code gets both. With `one-chat-sandbox` on, a native
-// turn on Large 3 has the conversation's sandbox (agent-service's /mcp/, no network) beside web search,
+// turn on Large 3 has the conversation's sandbox (the sandbox service's /mcp/, no network) beside web search,
 // so a question about an event's place and date plus the days until it starts searches, then counts in run_code,
 // with no confirmation card. With the flag off the same turn offers no sandbox tool.
 //

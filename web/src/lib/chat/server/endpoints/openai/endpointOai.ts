@@ -252,7 +252,7 @@ export async function endpointOai(
 	// provider's own checkpoint answering under another model's id), and a fresh routing decision on
 	// retry can land back on the requested model, since the gateway's lane weights decide this, not
 	// anything this request controls. Bounded at 2 total attempts: this sits on live TTFT,
-	// so it is one retry, not a failover chain; the same shape as agent-service/api/proxy.py, narrower.
+	// so it is one retry, not a failover chain; the same shape as sandbox/api/proxy.py, narrower.
 	//
 	// The retry keys on model substitution, never on which backend served: a correct answer from any
 	// accepted lane must not pay a retry, and the substitution worth catching is a different model

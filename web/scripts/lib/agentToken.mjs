@@ -1,4 +1,4 @@
-// The compose files' agent profile: agent-init leaves agent-service's token in the agent-token volume.
+// The compose files' agent profile: agent-init leaves the sandbox service's token in the agent-token volume.
 // Web's start (scripts/serve.mjs) and the worker (scripts/worker.ts) both take it from there, so a long
 // task's turn on the worker reaches the same agent service as a browser's. The volume outlives the profile,
 // so the token is taken only while an `agent` host resolves on the network. The log names the token by a

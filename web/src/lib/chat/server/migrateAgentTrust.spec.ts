@@ -17,7 +17,7 @@ vi.mock("$lib/chat/server/logger", () => ({
 
 // Signing in must RAISE a caller's agent-trust ceiling, never zero it. deriveAgentSubject
 // switches subject from the anonymous sessionId to the signed-in user's _id, which otherwise resets
-// agent-service's caller_history to a fresh "new" tier — migrateAgentTrust is the fix, mirroring
+// the sandbox service's caller_history to a fresh "new" tier — migrateAgentTrust is the fix, mirroring
 // migrateAnonymousConversations' call sites and best-effort posture.
 import { migrateAgentTrust } from "./migrateAgentTrust";
 
@@ -36,7 +36,7 @@ describe.sequential("migrateAgentTrust", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("no-ops when agent-service isn't configured (URL unset)", async () => {
+	it("no-ops when the sandbox service isn't configured (URL unset)", async () => {
 		agentServiceUrl.mockReturnValue("");
 		const fetchMock = vi.fn();
 		vi.stubGlobal("fetch", fetchMock);
@@ -44,7 +44,7 @@ describe.sequential("migrateAgentTrust", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("no-ops when agent-service auth is disabled (token unset)", async () => {
+	it("no-ops when the sandbox service auth is disabled (token unset)", async () => {
 		agentServiceToken.mockReturnValue("");
 		const fetchMock = vi.fn();
 		vi.stubGlobal("fetch", fetchMock);
@@ -65,7 +65,7 @@ describe.sequential("migrateAgentTrust", () => {
 		expect(init?.headers).toMatchObject({ authorization: "Bearer tok" });
 		const body = JSON.parse(init?.body as string);
 		// SAME derivation the sandbox uses (agentService.ts) — a different one here would migrate
-		// rows agent-service's own subject derivation would never look for.
+		// rows the sandbox service's own subject derivation would never look for.
 		expect(body).toEqual({
 			old_subject: deriveAgentSubject("tok", "anon-session-1"),
 			new_subject: deriveAgentSubject("tok", userId.toString()),
@@ -78,7 +78,7 @@ describe.sequential("migrateAgentTrust", () => {
 		expect(warn).toHaveBeenCalled();
 	});
 
-	it("logs a warning, does not throw, when agent-service is unreachable", async () => {
+	it("logs a warning, does not throw, when the sandbox service is unreachable", async () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => {

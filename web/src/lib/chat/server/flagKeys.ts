@@ -897,8 +897,8 @@ export const FLAG_KEYS = defineFlagKeys([
 		// with no user). Hosted reads PostHog's release conditions first, so the code default applies where
 		// PostHog does not define the key. The guards the default rests on, and what enforces each:
 		// - No egress: the Docker backend creates every container with NetworkMode none
-		//   (agent-service/api/sandbox_docker.py, host_config); the E2B backend creates every sandbox with
-		//   deny_out 0.0.0.0/0 (agent-service/api/sandbox_e2b.py, _network), and the E2B host's own firewall is
+		//   (sandbox/api/sandbox_docker.py, host_config); the E2B backend creates every sandbox with
+		//   deny_out 0.0.0.0/0 (sandbox/api/sandbox_e2b.py, _network), and the E2B host's own firewall is
 		//   checked by .github/workflows/e2b-host-firewall.yml.
 		// - Files screened: a file the model wrote passes the attachment screen, the known-CSAM scan included,
 		//   before it is stored (server/storage/agentFiles.ts, storeAgentFiles).
@@ -907,7 +907,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		//   token budget on each account's long tasks (config/longTasks.ts, server/db/longTaskTokenAllowance.ts).
 		// - Telemetry: each call logs `[mcp-servers] call` with its server, tool, outcome and ms
 		//   (server/mcp/serversKit.ts), each refusal `[sandbox-allowance] refused` (sandboxAllowance.ts), and
-		//   agent-service logs `sandbox_mcp.call`. Long tasks send no PostHog event yet; the production release
+		//   the sandbox service logs `sandbox_mcp.call`. Long tasks send no PostHog event yet; the production release
 		//   condition waits on that.
 		key: "one-chat-sandbox",
 		scope: "account",
@@ -916,7 +916,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		selfHost: { onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"] },
 		owner: "chat",
 		gates:
-			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, list_files; mcp/sandboxServer.ts), served by agent-service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",
+			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, list_files; mcp/sandboxServer.ts), served by the sandbox service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",
 		whenAbsent:
 			"a signed-in account's native turn gets the sandbox tools when the deployment has an agent service; a guest never does",
 		ticket: "CUR-4232",

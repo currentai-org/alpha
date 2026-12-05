@@ -1,6 +1,6 @@
 name: sandbox image
 
-# Builds the image E2B's sandbox template is made from (agent-service/deploy/e2b-template/Dockerfile) and pushes
+# Builds the image E2B's sandbox template is made from (sandbox/deploy/e2b-template/Dockerfile) and pushes
 # it to ghcr.io/currentai-org/alpha-sandbox as tree-<hash> (image-tag.sh: that directory's git tree), then
 # attests and signs it with cosign, keyless.
 # An E2B host's host-config verifies that signature against this workflow on main, resolves the digest, and builds
@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "agent-service/deploy/e2b-template/**"
+      - "sandbox/deploy/e2b-template/**"
       - ".github/workflows/sandbox-image.yml"
   workflow_dispatch:
 
@@ -48,11 +48,11 @@ jobs:
       - name: Tag and build context
         id: tag
         run: |
-          tag=$(agent-service/deploy/e2b-template/image-tag.sh)
+          tag=$(sandbox/deploy/e2b-template/image-tag.sh)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           ctx=$RUNNER_TEMP/sandbox-context
           mkdir -p "$ctx"
-          cp -r agent-service/deploy/e2b-template/. "$ctx/"
+          cp -r sandbox/deploy/e2b-template/. "$ctx/"
           echo "context=$ctx" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

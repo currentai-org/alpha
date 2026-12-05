@@ -106,7 +106,7 @@ export const PRESTREAM_EVENTS_HEADER = "x-prestream-events";
 export const PRESTREAM_STARTING_PHASE = phaseMarker("starting");
 export const PRESTREAM_ACCEPTED_PHASE = phaseMarker("accepted");
 
-// A new code sandbox is waiting for a free slot on a full host (agent-service waits up to about a
+// A new code sandbox is waiting for a free slot on a full host (the sandbox service waits up to about a
 // minute), and the wait is over. The server holds the turn's deadline while the first is the live phase.
 export const SANDBOX_WAIT_PHASE = "waiting-sandbox";
 export const SANDBOX_READY_PHASE = "sandbox-ready";
@@ -251,7 +251,7 @@ export interface MessageRouterMetadataUpdate {
 	lane?: string;
 	// The Vercel region of the app server that ran the turn (`VERCEL_REGION`).
 	appRegion?: string;
-	// agent-service's verify tier — "" (unverified) | "execution" | "judge" | "execution+judge".
+	// the sandbox service's verify tier — "" (unverified) | "execution" | "judge" | "execution+judge".
 	// Absent (key not present) means this update carries no opinion on it; present-and-"" is a real,
 	// meaningful "checked, unverified" signal. Consumers must branch on presence, not truthiness.
 	verifyMethod?: string;
@@ -278,7 +278,7 @@ export interface MessageAgentStepUpdate {
 // for a denied terminal/code_execution request: The gating removes those tools from the toolset
 // before the session starts rather than denying the call, so there is no tool_result frame to narrate a
 // refusal from — unlike write_file/patch denials, which DO get a real tool_result{ok:false}. Carried as
-// a structured chunk rather than <think> narration on purpose: agent-service separately injects a
+// a structured chunk rather than <think> narration on purpose: the sandbox service separately injects a
 // model-facing prompt note explaining the restriction, and this is meant to stay authoritative
 // independent of whatever the model chooses to say.
 export interface MessageWritePolicyUpdate {
@@ -596,7 +596,7 @@ export interface MessageAgentToolsUpdate {
 	counts?: Record<string, number>;
 }
 
-// The agent-service task id an earlier agent turn submitted, and the machine that held its state.
+// The sandbox service task id an earlier agent turn submitted, and the machine that held its state.
 // Stored answers still carry it; nothing emits it now.
 interface MessageAgentRunUpdate {
 	type: MessageUpdateType.AgentRun;
@@ -608,7 +608,7 @@ interface MessageAgentRunUpdate {
 }
 
 // Why a turn's output is predicted rather than measured. The first three are this endpoint's own read of
-// the ACP tool-call stream; the last two are agent-service's own `unrun_detail` verdict on a turn whose
+// the ACP tool-call stream; the last two are the sandbox service's own `unrun_detail` verdict on a turn whose
 // answer it never got to re-check. `service-verdict-structural` is separated from the rest because it is
 // a different claim — the run tried and did not finish, rather than the agent overclaiming what it did —
 // and the two already get different answer-prefix copy (STRUCTURAL_FAILURE_NOTICE vs UNRUN_CODE_NOTICE).
@@ -635,9 +635,9 @@ export interface MessageUnrunCodeUpdate {
 	reason: UnrunCodeReason;
 }
 
-// Emitted mid-run when agent-service pauses a tool call on ACP_PERMISSION_POLICY=confirm and needs a
+// Emitted mid-run when the sandbox service pauses a tool call on ACP_PERMISSION_POLICY=confirm and needs a
 // human answer ("the confirmation IS the security boundary, so it must be legible").
-// `taskId` names which agent-service task the call belonged to; `confirmId` names which of that task's paused calls. `kind`/
+// `taskId` names which sandbox service task the call belonged to; `confirmId` names which of that task's paused calls. `kind`/
 // `title`/`summary` are the server's own redacted description of the call — never raw tool input/output.
 // Accumulates onto message.agentConfirmations rather than replacing a single field, since one turn can
 // pause more than once.
@@ -651,18 +651,18 @@ export interface MessageAgentConfirmUpdate {
 	/** Auto mode's one plain sentence for what the call does. When present the card leads
 	 *  with it and keeps the raw title/summary behind "Details". */
 	plain?: string;
-	/** Epoch ms this confirmation auto-denies at (agent-service's own confirm_timeout_secs,
+	/** Epoch ms this confirmation auto-denies at (the sandbox service's own confirm_timeout_secs,
 	 *  stamped into an absolute deadline at the point this server received the ACP frame — the two
-	 *  processes don't share a clock, so agent-service never sends an epoch itself). Absent on an
+	 *  processes don't share a clock, so the sandbox service never sends an epoch itself). Absent on an
 	 *  older/coarse build that predates this field; the UI falls back to its old static copy. */
 	deadlineAt?: number;
 	/** "mcp" when this asks before an MCP tool runs; the answer goes to the elicitation route.
-	 *  Absent on a gate agent-service opened in a stored agent answer, which can no longer be answered. */
+	 *  Absent on a gate the sandbox service opened in a stored agent answer, which can no longer be answered. */
 	channel?: "agent" | "mcp";
 }
 
 // Emitted when a pause opened by MessageAgentConfirmUpdate resolves — a real human answer, a timeout
-// (agent-service fails CLOSED: reason "timeout" always pairs with decision "deny"), or the task being
+// (the sandbox service fails CLOSED: reason "timeout" always pairs with decision "deny"), or the task being
 // canceled out from under it. Matched to the open entry by `confirmId`.
 export interface MessageAgentConfirmResultUpdate {
 	type: MessageUpdateType.AgentConfirmResult;

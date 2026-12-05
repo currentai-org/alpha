@@ -125,17 +125,17 @@ if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox
 	docker compose up -d --remove-orphans || true
 fi
 
-# No release publishes the sandbox image: it is built here from ../agent-service, labelled with the
-# agent-service tree it came from. When the checkout's tree differs, as after an update that changed
-# agent-service, it is built again and the sandbox restarted on it. Only a host running the sandbox
+# No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
+# sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
+# sandbox/, it is built again and the sandbox restarted on it. Only a host running the sandbox
 # profile builds anything.
 sandbox_current() {
 	grep -qx agent-init <<< "$(docker compose config --services 2> /dev/null || true)" || return 0
 	local tree built
-	tree=$(git rev-parse HEAD:agent-service 2> /dev/null) || return 0
+	tree=$(git rev-parse HEAD:sandbox 2> /dev/null) || return 0
 	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' alpha-deploy-agent 2> /dev/null || true)
 	[ "$tree" != "$built" ] || return 0
-	log "building the sandbox image for agent-service ${tree:0:12}"
+	log "building the sandbox image for sandbox/ ${tree:0:12}"
 	if AGENT_SERVICE_TREE=$tree docker compose build agent-init; then
 		docker compose up -d --remove-orphans || true
 	else
@@ -375,7 +375,7 @@ if came_up "$newest"; then
 	find backups -maxdepth 1 -name 'pre-*' -type d -printf '%T@ %p\n' | sort -rn | sed -n "$((keep + 1)),\$p" | cut -d' ' -f2- | xargs -r rm -rf --
 	# Releases pile up as images: keep this one and the one before it.
 	prune_images "$image_repo@$digest" "$prev_image" "$old_image"
-	# The sandbox image is rebuilt only when agent-service changes, so its build cache mostly
+	# The sandbox image is rebuilt only when sandbox/ changes, so its build cache mostly
 	# fills the disk. The filter takes entries unused for days, so a build in progress or a recent
 	# one, Alpha's or anyone's, keeps its cache.
 	if [ "$cache_hours" != 0 ] && docker image inspect alpha-deploy-agent > /dev/null 2>&1; then

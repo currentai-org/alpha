@@ -6,10 +6,10 @@ with the template actually running on the E2B hosts (agent-service-deploy.yml's 
 while its variables are unset), so the service would run one set of libraries and the guest another.
 
 deploy/e2b-template.lock records a digest of what the template image is built from. A PR that changes those
-inputs without moving the lock fails `scripts/tests/test_e2b_template_lock.py` in agent-service CI. The lock
+inputs without moving the lock fails `scripts/tests/test_e2b_template_lock.py` in the sandbox CI. The lock
 moves after the template has been rebuilt from the new inputs: build-on-host.sh on each host, then
 
-    python scripts/e2b_template_lock.py --write     # in agent-service/
+    python scripts/e2b_template_lock.py --write     # in sandbox/
 
 The lock sits outside deploy/e2b-template/, so editing it neither enters the build context nor sets off the
 deploy's rebuild by itself. A dependency change reaches this lock only through the pins the guest image
@@ -149,7 +149,7 @@ def drift(deploy: Path = DEPLOY) -> str | None:
         "rebuilt. Nothing rebuilds it on merge yet: agent-service-deploy.yml's template job only warns while "
         "the CUR-4573 variables are unset, which is how #4555 shipped drift and #4556 reverted it. Rebuild "
         "the template with deploy/e2b-template/build-on-host.sh on the develop host (and production's before "
-        "promoting), then run `python scripts/e2b_template_lock.py --write` in agent-service/ and commit the "
+        "promoting), then run `python scripts/e2b_template_lock.py --write` in sandbox/ and commit the "
         "lock, citing the build's log in the PR. The digest covers: " + ", ".join(input_files(deploy))
     )
 

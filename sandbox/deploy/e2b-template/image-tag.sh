@@ -6,4 +6,4 @@
 set -euo pipefail
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 ref=${1:-HEAD}
-printf '%s\n' "$(git -C "$root" rev-parse "$ref:agent-service/deploy/e2b-template")" | git hash-object --stdin | cut -c1-16 | sed 's/^/tree-/'
+printf '%s\n' "$(git -C "$root" rev-parse "$ref:sandbox/deploy/e2b-template")" | git hash-object --stdin | cut -c1-16 | sed 's/^/tree-/'

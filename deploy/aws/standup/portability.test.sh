@@ -166,7 +166,7 @@ for stack in develop production; do
 		! grep -q -- -var-file <<< "$args" && grep -qx stack=develop <<< "$args" && ok "step 2 (develop) plans with no var file" ||
 			bad "step 2 (develop) plan args: $(tr '\n' ' ' <<< "$args")"
 	fi
-	tag=$("$repo/agent-service/deploy/e2b-template/image-tag.sh")
+	tag=$("$repo/sandbox/deploy/e2b-template/image-tag.sh")
 	grep -qx "sandbox_image=ghcr.io/currentai-org/alpha-sandbox:$tag@sha256:$(printf %064d 7)" <<< "$args" && ok "step 2 ($stack) hands the host this tree's image pinned to its digest, $tag" ||
 		bad "step 2 ($stack) plan args name no sandbox_image for $tag: $(tr '\n' ' ' <<< "$args")"
 	n=$(calls sleep)
@@ -202,13 +202,13 @@ else
 fi
 for s in build-on-host run-contract-on-host; do
 	reset
-	if run "$repo/agent-service/deploy/e2b-template/$s.sh" i-0000000000000000 "" &&
+	if run "$repo/sandbox/deploy/e2b-template/$s.sh" i-0000000000000000 "" &&
 		names=$(payload_of json 2> "$work/err"); then
 		want=$([ $s = build-on-host ] && echo host-template.sh || echo pins.txt)
 		grep -qx "$want" <<< "$names" && ok "$s.sh sends a bundle that unpacks to $want and the rest" ||
 			bad "$s.sh bundle holds: $(tr '\n' ' ' <<< "$names")"
 		if [ $s = build-on-host ]; then
-			tag=$("$repo/agent-service/deploy/e2b-template/image-tag.sh")
+			tag=$("$repo/sandbox/deploy/e2b-template/image-tag.sh")
 			grep -q "alpha-sandbox:$tag@sha256:$(printf %064d 7)'" "$STUB_LOG" && ok "build-on-host.sh hands the host this tree's image, $tag" ||
 				bad "build-on-host.sh's command does not name alpha-sandbox:$tag"
 		fi

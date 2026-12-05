@@ -10,7 +10,7 @@
 // DrizzleQueryError keeps the bound values on `params` AND interpolates them into `message` (and so
 // into `stack`). Field names like `q` and `reasoning` can carry question text and model output too.
 //
-// Same convention as agent-service/api/logsink.py: content becomes `<redacted:N>`, so a line still
+// Same convention as sandbox/api/logsink.py: content becomes `<redacted:N>`, so a line still
 // says that something was there and how big it was, and `user` becomes `u_` plus a short hash, which
 // keeps "how many lines for this user" answerable without the name.
 import { createHash } from "node:crypto";

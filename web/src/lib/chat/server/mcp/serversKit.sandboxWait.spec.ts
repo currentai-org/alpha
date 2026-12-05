@@ -1,6 +1,6 @@
 // A run-code call that waits on a full sandbox host shows "Waiting for a free sandbox…" while it is
 // still pending. Run through the real SDK client against the full-host stand-in (sandboxWaitStub.ts), whose
-// reply is the SSE stream agent-service sends: one progress notification, then the result.
+// reply is the SSE stream the sandbox service sends: one progress notification, then the result.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/chat/server/logger", () => ({

@@ -67,7 +67,7 @@ stack's SSM parameter (`tofu output team_key_parameter` in `../e2b`), which `dep
 With an admin profile for the account that holds the E2B stack. Nothing here touches the E2B stack's own state; it
 adds one route and two security-group rules to the E2B side.
 
-    cd agent-service/deploy/aws/agent
+    cd sandbox/deploy/aws/agent
     export AWS_PROFILE=<account admin profile>
     # once per account: the versioned, KMS-encrypted, public-blocked state bucket ../e2b uses works here too
     tofu init -backend-config=bucket=<state bucket> -backend-config=region=<region>
@@ -86,9 +86,9 @@ adds one route and two security-group rules to the E2B side.
     ./deploy.sh --check-source
     ./deploy.sh
 
-`deploy.sh` refuses unless `agent-service/` is clean and matches the commit it deploys: `AGENT_DEPLOY_REF` (a
+`deploy.sh` refuses unless `sandbox/` is clean and matches the commit it deploys: `AGENT_DEPLOY_REF` (a
 tag or a sha) when set, otherwise the checkout's own commit. That commit must be on `main`'s history; `main` moving
-on after it doesn't matter. It uploads that commit's `agent-service/` tree, writes the env
+on after it doesn't matter. It uploads that commit's `sandbox/` tree, writes the env
 parameter, then runs `potluck-release` on the host over SSM. The host builds the image, restarts the container
 and waits for its own `/healthz` (the agent's must name the new commit); when that fails it switches back to the
 previous release and the deploy stops. Last, the script checks that the public agent name, through the ALB, serves
@@ -103,7 +103,7 @@ A second stack (production beside a test stack) is the same steps in its own wor
 1. **Stand up** as above.
 2. **Health-check the stack** before anything points at it:
    - `curl https://<agent name>/healthz`: status ok, and the build is the commit you deployed.
-   - The build stamp and then a real task: `cd agent-service && AGENT_BASE=https://<agent name>
+   - The build stamp and then a real task: `cd sandbox && AGENT_BASE=https://<agent name>
      AGENT_SMOKE_TOKEN=<from Doppler> fly/verify-deploy.sh`. The task runs code, so it proves the agent reached
      E2B over the peering.
 3. **Point the web app at it**: the web app finds the agent by `SANDBOX_URL` and sends `AGENT_SERVICE_TOKEN`
@@ -113,7 +113,7 @@ A second stack (production beside a test stack) is the same steps in its own wor
 5. **Roll back** a bad release with `./deploy.sh --rollback`, which returns the host to its previous release.
 
 `.github/workflows/agent-service-deploy.yml` runs `deploy.sh` from CI. Target `preview` deploys `main` to the develop
-pair from the `agent-develop` environment, which admits only `main`; a push to `main` that changes `agent-service/` runs
+pair from the `agent-develop` environment, which admits only `main`; a push to `main` that changes `sandbox/` runs
 it, and it can also be run by hand (`workflow_dispatch`). Target
 `production` deploys the `v*` tag the run is on from the `production` environment, which admits only `v*` tags. Each
 environment holds its stack's deploy role and E2B role (`AGENT_AWS_DEPLOY_ROLE_ARN_*`, `E2B_CI_ROLE_ARN_*`), its host

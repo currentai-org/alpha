@@ -68,7 +68,7 @@ async function countWhere(table: PgTable, where: SQL | undefined): Promise<numbe
 /**
  * Read-only counts for the buckets the receipt lists. Database rows are counted by the conditions the
  * wipe deletes by. Uploaded files are counted from the storage listing the wipe deletes from. Agent
- * tasks live in agent-service's own store with no count to read, so only whether this deployment keeps
+ * tasks live in the sandbox service's own store with no count to read, so only whether this deployment keeps
  * any is reported. Counts only the caller's own rows.
  */
 export async function previewWipe(keys: WipeScopeKeys & { deleteAccount?: boolean }): Promise<WipePreview> {

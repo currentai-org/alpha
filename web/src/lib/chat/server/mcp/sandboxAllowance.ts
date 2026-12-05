@@ -5,7 +5,7 @@
 //           with no call, so a conversation with a call inside that window counts as live.
 //   daily   sandbox calls (run_code, run_command, write_file) in any 24 hours.
 //
-// A call past either is refused here, before it reaches agent-service, with a plain message saying when
+// A call past either is refused here, before it reaches the sandbox service, with a plain message saying when
 // it frees up and how the allowance grows. The model is told to pass that on, and step by step shows
 // the same text. Reads (read_file, list_files) never start a sandbox, so they are never counted or
 // refused.
@@ -16,11 +16,11 @@
 //
 // FAILS OPEN on a database error, like the agent-task and attachment allowances: a failed history read
 // leaves the account on the first tier, and a failed read of recent runs lets the call through.
-// agent-service still refuses a third live sandbox for any account (`E2B_ACCOUNT_MAX_LIVE`).
+// the sandbox service still refuses a third live sandbox for any account (`E2B_ACCOUNT_MAX_LIVE`).
 //
 // A team account (teamAccount.ts) starts on the highest tier and is never held on the first:
 // staff test the safety screen on purpose, so a decline on their account says nothing about abuse.
-// The highest tier is still a daily cap, and agent-service's live ceiling applies as to anyone.
+// The highest tier is still a daily cap, and the sandbox service's live ceiling applies as to anyone.
 //
 // The e2e suites' disposable test accounts (`e2e-…@example.org`, `e2e-…@currentai.org`) also share one
 // pool of live sandboxes, `testAccountsMaxLive` across all of them, so a burst of CI runs cannot take
@@ -153,9 +153,9 @@ function dailyText(s: TierStanding, secs: number, cfg: SandboxTierConfig): strin
 const UNAVAILABLE_TEXT =
 	"The code sandbox could not start or wake up just now, because the sandbox host is busy or did not answer. Nothing ran, and this does not count against the account's allowance. Try again in a minute; if it keeps happening, start a new conversation.";
 
-// The shapes agent-service and the MCP SDK give a sandbox that did not start or resume: SandboxBusy,
+// The shapes the sandbox service and the MCP SDK give a sandbox that did not start or resume: SandboxBusy,
 // SandboxError's host and start texts (sandbox_e2b.py), the 503 `sandbox unavailable`, Embed's
-// "cannot map" capacity text, and the SDK's bare "Error executing tool" for an exception agent-service
+// "cannot map" capacity text, and the SDK's bare "Error executing tool" for an exception the sandbox service
 // did not wrap, which is what a failed resume of a paused sandbox gives.
 // A refusal about the person's own input (a path outside the workspace) matches none of them.
 const UNAVAILABLE_SHAPES =

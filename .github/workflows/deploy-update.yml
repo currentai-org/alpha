@@ -8,7 +8,7 @@
 # This build is the release under test: on a release pull request it is the version being cut, and on any
 # other change the next version after the newest tag, built here, served from the job's own registry and
 # tagged only in a repository on the runner (the walk's header says what stands in for the signature).
-# Every leg runs on a release pull request, on a push to main and when deploy/, agent-service/ or the walk
+# Every leg runs on a release pull request, on a push to main and when deploy/, sandbox/ or the walk
 # changes; any other pull request runs the newest release's default stack only. The merge queue runs none.
 #
 # `update.sh moves supported releases to this build` is the one check to require: it fails when any leg
@@ -59,7 +59,7 @@ jobs:
           if [ "$EVENT" = push ] || [ "$EVENT" = workflow_dispatch ] || [ "$release" = true ]; then
             full=true
           elif [ "$EVENT" = pull_request ]; then
-            changed=$(git diff --name-only "$BASE" HEAD -- deploy/ agent-service/ selfhost/backup.sh selfhost/restore.sh \
+            changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/backup.sh selfhost/restore.sh \
               .github/workflows/deploy-update.yml .github/deploy-update-walk.sh .github/deploy-update-docker-shim.sh \
               .github/deploy-aimock.compose.yaml .github/deploy-agent.compose.yaml .github/selfhost-walk-lib.sh)
             [ -z "$changed" ] || full=true

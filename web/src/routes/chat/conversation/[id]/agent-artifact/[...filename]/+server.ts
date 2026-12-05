@@ -11,11 +11,11 @@ import mimeTypes from "mime-types";
 import { downloadFile } from "$lib/chat/server/files/downloadFile";
 
 // Serves a file a past agent turn produced: the copy saved with the conversation when there is one,
-// otherwise agent-service's still-alive session workdir. Past agent answers link here.
+// otherwise the sandbox service's still-alive session workdir. Past agent answers link here.
 // Same threat model as the sibling `output/[sha256]` route (arbitrary agent-authored bytes served
-// same-origin), same CSP, but an entirely different data path: a proxied agent-service fetch, not
+// same-origin), same CSP, but an entirely different data path: a proxied the sandbox service fetch, not
 // a Postgres blob read. There is no separate retention mechanism here — the file's survival is
-// already governed by agent-service's session-idle reaper; this route just exposes it.
+// already governed by the sandbox service's session-idle reaper; this route just exposes it.
 const CSP = "default-src 'none'; script-src 'none'; style-src 'none'; sandbox;";
 
 function contentDisposition(filename: string): string {
@@ -59,7 +59,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 
 	const token = agentServiceToken();
 	// Same subject derivation the turn that created this session used — a different one means
-	// agent-service's get_session_workdir, keyed on this exact principal, finds nothing.
+	// the sandbox service's get_session_workdir, keyed on this exact principal, finds nothing.
 	const headers = agentServiceHeaders(token, locals);
 
 	const encodedPath = filename
@@ -73,7 +73,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	);
 
 	if (!upstream.ok || !upstream.body) {
-		// Don't forward agent-service's raw error body — this is a stated policy ("available while
+		// Don't forward the sandbox service's raw error body — this is a stated policy ("available while
 		// this conversation stays active"), not a diagnostic surface.
 		error(404, GONE);
 	}
@@ -120,7 +120,7 @@ async function savedArtifactBytes(
 
 function artifactResponse(upstream: Response, filename: string): Response {
 	// Content-Type/Content-Disposition are reconstructed from the known, locally-sanitized filename
-	// (the route param), not trusted from agent-service's response headers verbatim.
+	// (the route param), not trusted from the sandbox service's response headers verbatim.
 	const basename = filename.split("/").pop() ?? filename;
 	const contentType = mimeTypes.lookup(basename) || "application/octet-stream";
 	const contentLength = upstream.headers.get("content-length");

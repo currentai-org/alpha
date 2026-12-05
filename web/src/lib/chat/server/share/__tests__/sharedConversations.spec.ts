@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 
-// The bucket and agent-service are outside this database; the wipe reaches them through these.
+// The bucket and the sandbox service are outside this database; the wipe reaches them through these.
 vi.mock("$lib/chat/server/storage/custodialStorage", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/chat/server/storage/custodialStorage")>()),
 	deleteCustodialFolders: vi.fn(async () => 0),

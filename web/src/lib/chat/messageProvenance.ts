@@ -134,7 +134,7 @@ export function mcpProvenance(
 // Write-permission provenance: stamped only when this caller's writes were actually
 // restricted for the task ("deny_writes") — a plain "allow" turn, the overwhelming common case, has
 // nothing to explain, so returns undefined then. Same shape-authority pattern as mcpProvenance above:
-// the DECISION (was this caller resolved to deny_writes?) is made upstream by agent-service; only the
+// the DECISION (was this caller resolved to deny_writes?) is made upstream by the sandbox service; only the
 // marker's shape is shared here. `tier`/task counts ride through unchanged — only `staged` populates
 // the counts (uniform allow/deny_writes always report tier:"uniform" with null counts).
 export function writePolicyProvenance(

@@ -5,7 +5,7 @@ that fills it, and a small EC2 host whose systemd timer runs the job's container
 account: the account is whatever `AWS_PROFILE` names, the region is `var.region`, and the state bucket is passed at
 init, so standing it up in a second account is the same steps with a different profile and bucket.
 
-It follows `agent-service/deploy/aws/agent/`: Terraform with one workspace per stack, env rendered from Doppler into
+It follows `sandbox/deploy/aws/agent/`: Terraform with one workspace per stack, env rendered from Doppler into
 one SecureString parameter, source uploaded from git and built on the host, and a `deploy.sh` that refuses anything
 but `main`'s tip or a release tag.
 

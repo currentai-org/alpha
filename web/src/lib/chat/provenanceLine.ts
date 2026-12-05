@@ -19,7 +19,7 @@ export function ranOn(backend?: string, provider?: string): { label: string; org
 	return via ? { label: via } : undefined;
 }
 
-/** "" | "execution" | "judge" | "execution+judge" from agent-service. these name
+/** "" | "execution" | "judge" | "execution+judge" from the sandbox service. these name
  *  the checks the pipeline RAN, not a verdict that the answer is right. An auto-derived check only ever
  *  confirms the file exists and has the asked-for shape — it cannot read whether the content is what the
  *  task wanted — so the word "verified" overclaimed. The footer now describes the process and leaves the

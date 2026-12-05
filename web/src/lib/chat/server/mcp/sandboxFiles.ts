@@ -1,11 +1,11 @@
 // Files a turn's sandbox calls wrote, handed back to the person. The model can write a CSV or draw a
-// chart in the conversation's workspace, but the workspace is agent-service's, and nothing the
+// chart in the conversation's workspace, but the workspace is the sandbox service's, and nothing the
 // model says in its answer gets the bytes out of it. So the turn does it in code: before the first call
 // that can write, it lists the workspace; when the loop ends, it lists it again, reads each new or
-// changed file through agent-service's artifact route, and gives the bytes to the tool loop, which saves
+// changed file through the sandbox service's artifact route, and gives the bytes to the tool loop, which saves
 // them with the conversation and shows each as a file on the answer.
 //
-// Reads go to the same agent-service, with the same headers, as the sandbox's own MCP calls, so a file
+// Reads go to the same the sandbox service, with the same headers, as the sandbox's own MCP calls, so a file
 // is fetched under the identity that wrote it and from the conversation's own workspace.
 import { logger } from "$lib/chat/server/logger";
 import type { HandedBackFile, NativeToolKit, StreamedToolCall } from "$lib/chat/server/endpoints/types";
@@ -15,9 +15,9 @@ import type { McpServerConfig } from "./servers";
 
 /** The sandbox tools that can leave a file behind. Reads never do. */
 const WRITING_TOOLS = new Set(["write_file", "run_code", "run_command"]);
-/** The most files one turn hands back: agent-service's own artifact cap (AGENT_ARTIFACT_MAX_FILES). */
+/** The most files one turn hands back: the sandbox service's own artifact cap (AGENT_ARTIFACT_MAX_FILES). */
 export const HAND_BACK_MAX_FILES = 20;
-/** The largest file handed back: agent-service's download cap (AGENT_ARTIFACT_DOWNLOAD_MAX_BYTES). */
+/** The largest file handed back: the sandbox service's download cap (AGENT_ARTIFACT_DOWNLOAD_MAX_BYTES). */
 export const HAND_BACK_MAX_BYTES = 4 * 1024 * 1024;
 /** The most one turn hands back in total, so a runaway loop cannot fill a person's My files at once. */
 export const HAND_BACK_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
@@ -73,7 +73,7 @@ function writtenPath(call: StreamedToolCall): string | undefined {
 
 type Deps = {
 	connect?: Connect;
-	/** Reads one file's bytes, or undefined when agent-service has none to give. */
+	/** Reads one file's bytes, or undefined when the sandbox service has none to give. */
 	read?: (agentPath: string) => Promise<Uint8Array | undefined>;
 };
 
@@ -158,13 +158,13 @@ export function withSandboxFiles<K extends NativeToolKit>(
 	};
 }
 
-/** One file from agent-service's artifact route for this conversation, under the sandbox's own headers. */
+/** One file from the sandbox service's artifact route for this conversation, under the sandbox's own headers. */
 async function readArtifact(server: McpServerConfig, conversationId: string, agentPath: string): Promise<Uint8Array | undefined> {
 	const encoded = agentPath.split("/").map(encodeURIComponent).join("/");
 	const url = new URL(`/sessions/${encodeURIComponent(conversationId)}/artifacts/${encoded}`, server.url);
 	const res = await server.fetch(url.href, { headers: server.headers, signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
 	if (!res.ok) {
-		logger.warn({ leg: "sandbox-files", status: res.status }, "[sandbox-files] agent-service did not return a file the turn wrote");
+		logger.warn({ leg: "sandbox-files", status: res.status }, "[sandbox-files] the sandbox service did not return a file the turn wrote");
 		return undefined;
 	}
 	return new Uint8Array(await res.arrayBuffer());

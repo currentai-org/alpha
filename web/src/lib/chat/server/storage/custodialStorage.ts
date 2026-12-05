@@ -304,7 +304,7 @@ async function listOwnerFiles(owner: Owner, opts: { includePastes?: boolean } = 
 		// Defense in depth, per assertOwnership's own contract: don't trust that the `path` query
 		// filter above actually scoped correctly — re-derive ownership from each entry's own path.
 		assertOwnerOwnership(owner.root, owner.id, entry.path);
-		// A quarantined file is never a listing result — mirrors agent-service's own
+		// A quarantined file is never a listing result — mirrors the sandbox service's own
 		// ARTIFACT_QUARANTINE_DIRNAME exclusion from its artifact listing.
 		if (entry.path.startsWith(`${prefix}${CUSTODIAL_QUARANTINE_DIRNAME}/`)) continue;
 		if (!opts.includePastes && isPastePath(entry.path.slice(prefix.length))) continue;

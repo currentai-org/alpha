@@ -1483,10 +1483,10 @@ Modified by Current AI from huggingface/chat-ui.
 						...(update.handoff || messageToWriteTo.agentRun?.handoff ? { handoff: true } : {}),
 					};
 				} else if (update.type === MessageUpdateType.AgentConfirm) {
-					// Agent-service opened a confirmation gate mid-run. Stamp it LIVE — unlike every
+					// The sandbox service opened a confirmation gate mid-run. Stamp it LIVE — unlike every
 					// other provenance stamp here, ChatMessage renders this while the turn is still loading,
 					// since the whole point is a human acting on it before the 45s window (or whatever
-					// agent-service is configured for) closes.
+					// the sandbox service is configured for) closes.
 					messageToWriteTo.agentConfirmations = agentConfirmOpened(
 						messageToWriteTo.agentConfirmations,
 						update

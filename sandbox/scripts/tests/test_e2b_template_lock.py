@@ -34,8 +34,8 @@ def _pins(text: str) -> dict[str, str]:
 
 @pytest.fixture
 def deploy(tmp_path: Path) -> Path:
-    """A copy of deploy/ with requirements.txt beside it, as in agent-service/, its lock matching its inputs."""
-    root = tmp_path / "agent-service"
+    """A copy of deploy/ with requirements.txt beside it, as in sandbox/, its lock matching its inputs."""
+    root = tmp_path / "sandbox"
     shutil.copytree(DEPLOY, root / "deploy")
     shutil.copy(SERVICE_REQUIREMENTS, root / "requirements.txt")
     write_lock(root / "deploy")

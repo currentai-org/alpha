@@ -69,7 +69,7 @@ export type Message = Partial<Timestamps> & {
 		// The Vercel region of the app server that ran the turn (`VERCEL_REGION`, e.g. "fra1").
 		// Absent off Vercel and on messages persisted before it shipped.
 		appRegion?: string;
-		// agent-service's verify tier — "" (unverified) | "execution" | "judge" |
+		// the sandbox service's verify tier — "" (unverified) | "execution" | "judge" |
 		// "execution+judge". Absent on non-agent routes and on messages persisted before this shipped.
 		verifyMethod?: string;
 		// The other models that worked on this turn without writing it, one entry per role.
@@ -166,7 +166,7 @@ export type Message = Partial<Timestamps> & {
 	// least one real tool run this turn (write_file, terminal, code_execution, etc.). Its presence is
 	// what lets a tool-running agent turn read "ran tools · <kinds>" instead of falling through to
 	// "from training" — the grounding classifier (provenanceFacts.agentToolsRan) had no other signal for
-	// agent-service tool execution before this field existed. Persisted via JSONB so the label survives
+	// the sandbox service tool execution before this field existed. Persisted via JSONB so the label survives
 	// reload, mirroring mcp/writePolicy above. Absent whenever toolKinds was empty — see
 	// agentToolsProvenance for the "only stamp when it's real" contract (mirrors mcp/writePolicy).
 	// counts: per-kind call counts, optional so a message persisted before this field existed
@@ -176,19 +176,19 @@ export type Message = Partial<Timestamps> & {
 		counts?: Record<string, number>;
 	};
 
-	// The agent-service task an earlier agent turn ran as, and the machine that held it. Kept on
+	// The sandbox service task an earlier agent turn ran as, and the machine that held it. Kept on
 	// stored answers as their record; chat no longer re-attaches to it.
 	agentRun?: {
 		taskId: string;
 		machineId?: string;
-		/** The task ended: the person pressed Stop, or agent-service no longer held it. */
+		/** The task ended: the person pressed Stop, or the sandbox service no longer held it. */
 		closed?: boolean;
 		/** The run was submitted to outlive its request. */
 		handoff?: boolean;
 	};
 
 	// The negative of agentTools above: this turn's output is PREDICTED rather than measured —
-	// the agent wrote code it never executed, claimed steps no tool frame backs, or agent-service's own
+	// the agent wrote code it never executed, claimed steps no tool frame backs, or the sandbox service's own
 	// repair loop flagged the answer. Set from the same check that prepends UNRUN_CODE_NOTICE to the
 	// answer text, so the reasoning panel's header and that sentence are driven by one value and cannot
 	// contradict each other. Absent is the ordinary case and means nothing was flagged — NOT "nothing
@@ -198,13 +198,13 @@ export type Message = Partial<Timestamps> & {
 		reason: UnrunCodeReason;
 	};
 
-	// Agent confirmation gate: agent-service paused a tool call on ACP_PERMISSION_POLICY=confirm
+	// Agent confirmation gate: the sandbox service paused a tool call on ACP_PERMISSION_POLICY=confirm
 	// and needs a human answer before it continues. An ARRAY, not a single stamp like writePolicy/mcp
 	// above — one turn can pause more than once (each tool call under a live confirmation gate opens its
 	// own), so entries accumulate as they open and get filled in in place as they resolve. `decision`/
 	// `reason` are absent while a confirmation is still open — that absence IS the "show the Allow/Deny
 	// UI" signal (ChatMessage renders live, not gated on `!loading`, since the whole point is to act on it
-	// before the turn finishes). `taskId` lets the client's Allow/Deny click reach the right agent-service
+	// before the turn finishes). `taskId` lets the client's Allow/Deny click reach the right the sandbox service
 	// task; `confirmId` names which of that task's paused calls. Persisted via JSONB so a reload shows the
 	// full history of what this turn asked and how it was answered, mirroring agentTools/writePolicy above.
 	agentConfirmations?: {
@@ -216,7 +216,7 @@ export type Message = Partial<Timestamps> & {
 		plain?: string;
 		decision?: "allow" | "deny" | "canceled";
 		reason?: string;
-		// Epoch ms this confirmation auto-denies at, when agent-service's own confirm_timeout_secs
+		// Epoch ms this confirmation auto-denies at, when the sandbox service's own confirm_timeout_secs
 		// crossed the ACP boundary (see MessageAgentConfirmUpdate). Absent on an older/coarse build — the
 		// prompt falls back to its old static "times out eventually" copy rather than a fabricated countdown.
 		deadlineAt?: number;

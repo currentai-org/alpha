@@ -266,14 +266,14 @@ describe("GDPR wipe coverage", () => {
 
 // ── Stores outside Postgres ───────────────────────────────────────────────────────────────────────
 // The table check above only sees our own schema. The account's data also lives in two stores it
-// cannot see: uploaded files in the custodial HF bucket, and agent-mode history in agent-service. The
+// cannot see: uploaded files in the custodial HF bucket, and agent-mode history in the sandbox service. The
 // bucket is easy to miss: an uploaded file would survive account deletion. So each
 // external store is declared here with the WipeSummary field that reports it, and the wipe is RUN
 // against stubs to prove it reaches each one.
 
 const EXTERNAL_STORES: Record<string, { summaryField: string; stub: ReturnType<typeof vi.fn> }> = {
 	"custodial bucket (users/<id>/ on HF)": { summaryField: "custodialFiles", stub: wipeCustodialFiles },
-	"agent-service task store": { summaryField: "agentServiceTasksDeleted", stub: deleteAgentServiceData },
+	"the sandbox service task store": { summaryField: "agentServiceTasksDeleted", stub: deleteAgentServiceData },
 };
 
 /** Modules under src/ that import a storage SDK: the HF hub SDK, or the S3 SDK behind a self-hosted

@@ -1,5 +1,5 @@
 {
-  "about": "How Open WebUI's env names resolve to the one model endpoint. Read by web/src/lib/chat/server/env/openWebUiAliases.spec.ts (resolveOpenAiEnv, the web app) and agent-service/api/test_openwebui_env.py (resolve_openai_env, the self-host agent gateway), so the two copies cannot drift. Each case: env in; `expect` lists the fields the result must have with these values; `absent` lists fields it must not have; `throws` means the resolver refuses this env.",
+  "about": "How Open WebUI's env names resolve to the one model endpoint. Read by web/src/lib/chat/server/env/openWebUiAliases.spec.ts (resolveOpenAiEnv, the web app) and sandbox/api/test_openwebui_env.py (resolve_openai_env, the self-host agent gateway), so the two copies cannot drift. Each case: env in; `expect` lists the fields the result must have with these values; `absent` lists fields it must not have; `throws` means the resolver refuses this env.",
   "cases": [
     {
       "name": "uses Open WebUI's first URL and key when OPENAI_BASE_URL is unset",

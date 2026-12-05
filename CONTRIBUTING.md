@@ -110,7 +110,7 @@ act pull_request -W .github/workflows/ci.yml -e /tmp/act-event.json --privileged
 ```
 
 The event file gives the two leak checks the commit to diff against; without it they fail at once.
-`--privileged` lets the agent-service sandbox tests create namespaces. It gives the job containers
+`--privileged` lets the sandbox service sandbox tests create namespaces. It gives the job containers
 full access to your Docker host, so drop it if you'd rather not, and expect those tests to fail.
 
 What a local pass leaves unchecked:
@@ -124,7 +124,7 @@ What a local pass leaves unchecked:
 image changes. The end-to-end suite runs against a preview deployment and needs maintainer approval, so
 it runs only for branches in this repository.
 
-For `agent-service/`, run `make venv` and `make test` in that directory (`agent-service/README.md` has
+For `sandbox/`, run `make venv` and `make test` in that directory (`sandbox/README.md` has
 the details).
 
 ## Fork the project

@@ -1,5 +1,5 @@
-// The conversation's sandbox as an MCP server on a native chat turn. agent-service serves the
-// box the agent runs in at `/mcp/` (agent-service/api/sandbox_mcp.py): Python and a shell, the
+// The conversation's sandbox as an MCP server on a native chat turn. the sandbox service serves the
+// box the agent runs in at `/mcp/` (sandbox/api/sandbox_mcp.py): Python and a shell, the
 // conversation's own workdir, no network and an environment built from nothing. Chat already has web
 // search, so with these tools beside it one turn can look something up and then compute on it.
 //
@@ -25,7 +25,7 @@ export const ONE_CHAT_SANDBOX_FLAG = "one-chat-sandbox";
 export const SANDBOX_SERVER_NAME = "sandbox";
 
 // A sandbox turn's rounds and calls, and a long task's, are in loop/turnBudget.ts.
-/** How long one command may run, sent as `x-agent-sandbox-timeout`. agent-service caps what it is asked
+/** How long one command may run, sent as `x-agent-sandbox-timeout`. the sandbox service caps what it is asked
  *  (RUN_TIMEOUT_MAX_SECS, 120 s by default). A chat turn keeps a person waiting, so its command gets 7 s; a long
  *  task's turn runs on the worker with nobody watching, so a test run or a build gets the full 120 s.
  *  @internal exported for sandboxServer.spec */

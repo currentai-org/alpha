@@ -30,7 +30,7 @@ apply) ;;
 *) echo "say cert or apply" >&2; exit 2 ;;
 esac
 
-init_root "$REPO_ROOT/agent-service/deploy/aws/agent" "$WS"
+init_root "$REPO_ROOT/sandbox/deploy/aws/agent" "$WS"
 plan_apply "step3-$PASS" "${VARS[@]}" "$@"
 
 if [ "$PASS" = cert ]; then

@@ -1,6 +1,6 @@
-name: agent-service image
+name: sandbox service image
 
-# On a release tag, builds the sandbox service's image (agent-service/deploy/Dockerfile) for amd64 and arm64 and
+# On a release tag, builds the sandbox service's image (sandbox/deploy/Dockerfile) for amd64 and arm64 and
 # pushes it to ghcr.io/currentai-org/alpha-workspace, the sandbox image a self-hoster pulls by tag.
 # The metadata step's labels carry org.opencontainers.image.source, which links the package to this repository.
 # Nothing pulled the earlier name, ghcr.io/currentai-org/agent-service, from this workflow: the hosted deployment
@@ -18,7 +18,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: agent-service-image-${{ github.ref_name }}
+  group: sandbox-service-image-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -46,7 +46,7 @@ jobs:
         run: |
           case "$REF" in
             refs/tags/v[0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "::error::agent-service images are pushed from v*.*.* tags only; this run is on $REF."; exit 1 ;;
+            *) echo "::error::sandbox service images are pushed from v*.*.* tags only; this run is on $REF."; exit 1 ;;
           esac
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -55,7 +55,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # A denied push here means the agent-service package has not granted this repository write access
+      # A denied push here means the sandbox service package has not granted this repository write access
       # (the package's settings, Manage Actions access).
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
@@ -73,8 +73,8 @@ jobs:
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: agent-service
-          file: agent-service/deploy/Dockerfile
+          context: sandbox
+          file: sandbox/deploy/Dockerfile
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
@@ -175,4 +175,4 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
           DIGEST: ${{ steps.index.outputs.digest }}
         run: |
-          { echo "### agent-service image"; echo '```'; echo "$TAGS"; echo "index $DIGEST (amd64, arm64)"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### sandbox service image"; echo '```'; echo "$TAGS"; echo "index $DIGEST (amd64, arm64)"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

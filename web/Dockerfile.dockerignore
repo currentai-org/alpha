@@ -12,7 +12,7 @@ web/coverage
 # payload/ stays out but for its manifest, which the workspace install reads.
 payload/**
 !payload/package.json
-agent-service
+sandbox
 pangolin
 notebooks
 # Database dumps and volume copies backup.sh writes beside the compose file: people's data, never in an image.

@@ -7,7 +7,7 @@
 #     a local-driver volume bound to / (`--mount type=volume,...,volume-opt=o=bind,volume-opt=device=/`),
 #     `--privileged`, `--cap-add SYS_ADMIN`, `--device /dev/null`, `--pid host`, `--ipc host`,
 #     `--network host` or `--security-opt seccomp=unconfined`;
-#   - agent-service's docker sandbox backend (agent-service/api/sandbox_docker.py), pointed at the proxy, passes
+#   - the sandbox service's docker sandbox backend (sandbox/api/sandbox_docker.py), pointed at the proxy, passes
 #     the sandbox contract tests (test_sandbox_backend_contract.py: a command runs, files persist between calls,
 #     run-code reaches no network, a timeout stops a command) and the live hardening tests
 #     (test_sandbox_docker_live.py: uid 1000, no capability, no-new-privileges, read-only root, and a privileged
@@ -100,7 +100,7 @@ echo "sandbox backend: $sandbox_image through $proxy"
 set +e
 DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$sandbox_image \
 	"$venv/bin/python" -m pytest -p no:cacheprovider -v -s -rs \
-	../agent-service/api/test_sandbox_backend_contract.py ../agent-service/api/test_sandbox_docker_live.py \
+	../sandbox/api/test_sandbox_backend_contract.py ../sandbox/api/test_sandbox_docker_live.py \
 	>"$venv/sandbox-backend.log" 2>&1
 code=$?
 set -e

@@ -56,7 +56,7 @@ export async function deleteConversationsCascade(
 		AbortRegistry.getInstance().abort(id);
 	}
 	// The conversations' code sandboxes and agent workdirs go with them. Started here and
-	// awaited after the rows, so a slow agent-service adds no time to the delete transaction. Imported
+	// awaited after the rows, so a slow the sandbox service adds no time to the delete transaction. Imported
 	// on demand: the helper pulls in the agent endpoint, which nothing else here needs.
 	const visitor = ownerId ?? guestSessionId;
 	const agentCleanup = visitor

@@ -6,12 +6,12 @@
 //
 // The numbers, and where each comes from:
 // - `liveIdleMinutes` 2: E2B pauses a conversation's run-code sandbox after 120 s without a call
-//   (`E2B_RUN_CODE_IDLE_SECS`, agent-service/api/app.py; agent-service's /healthz reports it as
+//   (`E2B_RUN_CODE_IDLE_SECS`, sandbox/api/app.py; the sandbox service's /healthz reports it as
 //   `sandbox_run_code_idle_s`), so a conversation with a call in the last 2 minutes is one holding a live
 //   sandbox. Change both together. A paused sandbox resumes on the next call with its files and memory, so
 //   the short window costs a resume, and it is what lets one 56-slot host serve a room: a 10-minute window
 //   would hold 56 people per ten minutes and refuse a new account a second conversation for ten.
-// - `maxLive` never above 2: agent-service refuses a third live sandbox for any account
+// - `maxLive` never above 2: the sandbox service refuses a third live sandbox for any account
 //   (`E2B_ACCOUNT_MAX_LIVE`). Raising a tier past it needs that raised first.
 // - `runsPerDay` 40 on the first tier: one sandbox turn may make 16 calls (`TURN_BUDGETS.sandbox.calls`) and the
 //   agent eval's multi-step tasks took about 12, so 40 is three heavy turns or ten light ones a day.
@@ -22,7 +22,7 @@
 
 import { z } from "zod";
 
-/** agent-service's per-account ceiling on live run-code sandboxes (`E2B_ACCOUNT_MAX_LIVE`). */
+/** the sandbox service's per-account ceiling on live run-code sandboxes (`E2B_ACCOUNT_MAX_LIVE`). */
 const SERVICE_MAX_LIVE = 2;
 
 const tierSchema = z.object({

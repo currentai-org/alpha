@@ -1,5 +1,5 @@
 # One pnpm workspace for the JavaScript apps and the packages they share. One install from
-# any member installs the lot, against the one pnpm-lock.yaml beside this file. agent-service/ is
+# any member installs the lot, against the one pnpm-lock.yaml beside this file. sandbox/ is
 # Python and stays outside; shared/icons, mock-oidc, storage-backup and tools/ keep their own lockfiles.
 packages:
   - web

@@ -153,7 +153,7 @@ export function stubMcpServerSwapped(): McpServerConfig {
 
 // A stand-in for the conversation's sandbox, for the `sandbox_stub` fault. It carries the real
 // sandbox's server name, so the usage tier in sandboxAllowance.ts stands in front of it exactly as it
-// does in front of agent-service's /mcp/. A spec can then drive a run and the limit message on a preview
+// does in front of the sandbox service's /mcp/. A spec can then drive a run and the limit message on a preview
 // without a live E2B host. It answers every run with the same printed line.
 const SANDBOX_STUB_URL = "https://sandbox-stub.e2e.invalid/mcp/";
 /** What the stub's run_code prints, which the spec looks for in the trace. */

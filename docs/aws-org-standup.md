@@ -42,7 +42,7 @@ Each has a default; the packet assumes it unless you say otherwise.
 1. **Account layout.** Default: two workload accounts (non-production, production), a keys account and a backup
    account, all members of your organization. Within one environment the E2B host, the agent host, the CI roles and
    the state bucket must share one account and region: the agent peers to the E2B VPC with `auto_accept`, which works
-   within one account only (`agent-service/deploy/aws/agent/network.tf`). The keys must not share an account with the
+   within one account only (`sandbox/deploy/aws/agent/network.tf`). The keys must not share an account with the
    workloads or the backups: an admin there can rewrite a key's policy to decrypt, and the backups hold the wrapped
    per-person keys. If you cannot give the backups their own account, put them in the keys account, never in a
    workload account.
@@ -168,7 +168,7 @@ own state bucket. `ADMIN_ROLE_PATTERNS` there names your admin role in that acco
 
 ## Step 1. CI roles
 
-`agent-service/deploy/aws/e2b/ci-role`, its own root and state, so destroying an E2B host's workspace never takes the
+`sandbox/deploy/aws/e2b/ci-role`, its own root and state, so destroying an E2B host's workspace never takes the
 roles with it. Get the repository's immutable OIDC subject prefix first; it prints one line, `<subject>`:
 
 ```sh step1-subject
@@ -222,7 +222,7 @@ cutover, not before.
 
 ## Step 2. The E2B sandbox host
 
-`agent-service/deploy/aws/e2b`: one VM running the whole E2B runtime (the pinned `e2b-dev/infra` `embed/` module,
+`sandbox/deploy/aws/e2b`: one VM running the whole E2B runtime (the pinned `e2b-dev/infra` `embed/` module,
 Firecracker microVMs, one per conversation), plus a DNS firewall, egress logs and a snapshot clean-up timer. No port
 faces the internet; the agent reaches it over VPC peering from step 3. Its README has the detail.
 
@@ -251,7 +251,7 @@ After the apply, in order:
 2. **Check the sandbox template:**
 
    ```sh step2-template
-   agent-service/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
+   sandbox/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
    ```
 
    It must print `template hermes is already` and the printed image's digest. On a host whose association has not
@@ -260,14 +260,14 @@ After the apply, in order:
 3. **Run the contract suite:**
 
    ```sh step2-contract
-   agent-service/deploy/e2b-template/run-contract-on-host.sh <instance-id> <admin-profile>
+   sandbox/deploy/e2b-template/run-contract-on-host.sh <instance-id> <admin-profile>
    ```
 
 **Send back:** the instance id and the sandbox image line.
 
 ## Step 3. The agent service
 
-`agent-service/deploy/aws/agent`: the agent service on one EC2 instance in its own VPC peered to step 2's, behind a
+`sandbox/deploy/aws/agent`: the agent service on one EC2 instance in its own VPC peered to step 2's, behind a
 load balancer with one ACM certificate for its name. Its README has the diagram,
 sizing and cost. It plans only after step 2 exists: it looks up the E2B VPC and host by their `Name` tag.
 
@@ -291,7 +291,7 @@ Then the engineer deploys: the deploy workflow on the environment (`target` `pre
 with `<engineer-profile>` their operating role in this account and `<config>` the stack's secrets-store config:
 
 ```sh step3-deploy
-AWS_PROFILE=<engineer-profile> STACK=<stack> DOPPLER_CONFIG=<config> agent-service/deploy/aws/agent/deploy.sh
+AWS_PROFILE=<engineer-profile> STACK=<stack> DOPPLER_CONFIG=<config> sandbox/deploy/aws/agent/deploy.sh
 ```
 
 It deploys the checkout's own commit, which must be on `main`'s history, unless `AGENT_DEPLOY_REF` names a
@@ -564,7 +564,7 @@ deploy/aws/standup/step8-currentbot.sh delete-volume --volume <volume-id>
 Per environment, develop first. Each environment's E2B host and agent host move together.
 
 1. Steps 2 and 3 are applied in the environment's account and the engineer has deployed the agent host.
-2. Smoke: `/healthz` on both new names, then `agent-service/fly/verify-deploy.sh` (agent README, "First deploy
+2. Smoke: `/healthz` on the new agent name, then `sandbox/fly/verify-deploy.sh` (agent README, "First deploy
    checklist"), which runs a real task through the sandbox.
 3. Change, in one sitting: the web app's `SANDBOX_URL` in the deployment's secrets store to
    `https://<agent-host>`, and the environment's GitHub variables (step 1's table).
@@ -578,7 +578,7 @@ The new agent's `/data` volume starts empty: task history on a previous host doe
 
 The packet's names default to `alpha-e2b` (hosts, CI roles) and `alpha-agent-deploy` (deploy roles). An
 installation whose stacks were built under other names keeps them: set `E2B_NAME_PREFIX` and `DEPLOY_ROLE_PREFIX`
-for the step scripts, or pass `name_prefix` to `agent-service/deploy/aws/e2b` and `e2b_name_prefix` and
+for the step scripts, or pass `name_prefix` to `sandbox/deploy/aws/e2b` and `e2b_name_prefix` and
 `deploy_role_prefix` to `ci-role/`. Before the first apply against live state, read the plan: it must replace and
 destroy nothing. A replaced host mints a new team key, and a replaced role changes the ARN the GitHub variables name.
 

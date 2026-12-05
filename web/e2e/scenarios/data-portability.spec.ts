@@ -141,7 +141,7 @@ test(
 			).toBeVisible({
 				timeout: 15_000
 			});
-			// "any agent task history" is the one line the confirm may add: agent-service keeps its own store
+			// "any agent task history" is the one line the confirm may add: the sandbox service keeps its own store
 			// with no count to read, so the confirm names it wherever agent mode exists, and the receipt only
 			// when there were tasks. This guest sent no agent task, so the receipt leaves it out.
 			confirmedLines = (await promised.allTextContents()).filter(

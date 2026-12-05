@@ -1,7 +1,7 @@
 import { agentServiceUrl, agentServiceToken, deriveAgentSubject } from "$lib/chat/server/agentService";
 import { logger } from "$lib/chat/server/logger";
 
-// agent-service keeps a fully separate SQLite store (agent-service/api/store.py) for
+// the sandbox service keeps a fully separate SQLite store (sandbox/api/store.py) for
 // agent-mode task history and session workdirs, keyed by the same HMAC-derived subject
 // migrateAgentTrust.ts already computes for trust migration — wipeUserData.ts calls into it, since
 // otherwise a deleted account's agent-mode history would survive the wipe. Same reference pattern as
@@ -9,7 +9,7 @@ import { logger } from "$lib/chat/server/logger";
 // must always succeed; this is additive to it), same bearer auth, same subject derivation.
 
 /**
- * Delete this visitor's agent-service task history and session workdirs. `visitor` is whichever of
+ * Delete this visitor's sandbox service task history and session workdirs. `visitor` is whichever of
  * sessionId/userId wipeUserData.ts has for this wipe — the same value agentSubjectFor derives an
  * X-Agent-Subject from when the turn that created the history ran.
  *
@@ -23,12 +23,12 @@ export async function deleteAgentServiceData(visitor: string | undefined): Promi
 }
 
 /**
- * Delete what agent-service holds for these conversations: each one's session workdir and its
+ * Delete what the sandbox service holds for these conversations: each one's session workdir and its
  * sandboxes, the run-code one and the agent one. `visitor` is the same value
  * `deleteAgentServiceData` takes, so the subject matches the one the conversation's turns ran under.
  *
  * Returns how many sandboxes went, or undefined when agent mode is off here or the call failed.
- * Best-effort, as above: the conversation is deleted in chat either way, and agent-service's idle
+ * Best-effort, as above: the conversation is deleted in chat either way, and the sandbox service's idle
  * sweep removes a sandbox this missed.
  */
 export async function deleteAgentSessions(
@@ -45,7 +45,7 @@ export async function deleteAgentSessions(
 	);
 }
 
-/** One best-effort delete call to agent-service under the visitor's subject; the count field, or undefined. */
+/** One best-effort delete call to the sandbox service under the visitor's subject; the count field, or undefined. */
 async function postDelete(
 	tag: string,
 	path: string,
@@ -67,13 +67,13 @@ async function postDelete(
 			signal: AbortSignal.timeout(5_000),
 		});
 		if (!res.ok) {
-			logger.warn({ status: res.status }, `[${tag}] agent-service rejected the delete`);
+			logger.warn({ status: res.status }, `[${tag}] the sandbox service rejected the delete`);
 			return undefined;
 		}
 		const body = (await res.json()) as Record<string, number | undefined>;
 		return body[countField];
 	} catch (err) {
-		logger.warn({ err }, `[${tag}] agent-service call did not complete`);
+		logger.warn({ err }, `[${tag}] the sandbox service call did not complete`);
 		return undefined;
 	}
 }

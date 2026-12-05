@@ -117,7 +117,7 @@ fi
 # value the export rewrites never ships and is not a finding. A listed key it cannot rewrite still fails.
 # The public repo's tree is already scrubbed and has no allowlist.txt, so this runs only in the monorepo.
 scrub=0
-if [ -f "$cfg/allowlist.txt" ] && [ -d "$mirror/agent-service/deploy/env" ]; then
+if [ -f "$cfg/allowlist.txt" ] && [ -d "$mirror/sandbox/deploy/env" ]; then
 	command -v node > /dev/null || { echo "check-new-lines: node not found (needed for scrub-hosted-env.mjs)" >&2; exit 2; }
 	node "$here/scrub-hosted-env.mjs" "$mirror" > /dev/null || scrub=$?
 	[ "$scrub" -le 1 ] || exit 2

@@ -11,7 +11,7 @@ from scratch by Current AI: where it came from, its licence, and where it sits.
 | --- | --- | --- |
 | `LICENSE` (root) | MIT | Current AI's own code |
 | The files in `web/src/lib/chat/`, `web/src/routes/chat/` and the shared app files named in "Hugging Face chat-ui" below that descend from it, marked by an SPDX header or listed at the end of this file | Apache-2.0 | Derived from Hugging Face chat-ui. Its licence is `web/LICENSE.chat-ui` |
-| `agent-service/` | MIT (`agent-service/LICENSE`) | Current AI's own code, same terms as the root |
+| `sandbox/` | MIT (`sandbox/LICENSE`) | Current AI's own code, same terms as the root |
 
 `web/package.json` therefore declares `MIT AND Apache-2.0`: part of the chat subtree is a chat-ui derivative, the rest
 is Current AI's.
@@ -23,7 +23,7 @@ is Current AI's.
 | Chat application | [huggingface/chat-ui](https://github.com/huggingface/chat-ui), forked at commit `caaf90712ce966f45c0ad171f17f0b619861b0c3`, Copyright 2018- The Hugging Face team. The upstream repository carries no NOTICE file. | Apache-2.0 | those files of `web/src/lib/chat/`, `web/src/routes/chat/`, and the shared `web/src/app.html`, `web/src/app.d.ts`, `web/src/ambient.d.ts`, `web/src/styles/main.css`, `web/package.json`, `web/vite.config.ts`, `web/tsconfig.json`, `web/scripts/setups/*`. Files were changed from upstream (storage, auth, model routing, provenance and many other changes); `web/UPSTREAM.md` records the fork point and the path map. Each of these files that can hold a comment starts with an SPDX header (`Apache-2.0`, `Modified by Current AI from huggingface/chat-ui`) as Apache-2.0 section 4(b) asks; the files that cannot (JSON, images and the like) are listed at the end of this file. Licence text: `web/LICENSE.chat-ui` |
 | Markdown block splitter | [vercel/streamdown](https://github.com/vercel/streamdown) `parse-blocks.tsx`, Copyright 2023 Vercel, Inc. | Apache-2.0 | `web/src/lib/chat/utils/parseBlocks.ts` (upstream header kept) |
 | Tool-run summary table | [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) `summarizeToolRun`, Copyright (c) 2025 Nous Research | MIT (text below) | `web/src/lib/chat/utils/trace/toolRunSummary.ts` |
-| Guest-library list for the code sandbox | e2b-dev/code-interpreter `template/requirements.txt` | Apache-2.0 | `agent-service/deploy/e2b-template/guest-libraries.txt` (a list of package names) |
+| Guest-library list for the code sandbox | e2b-dev/code-interpreter `template/requirements.txt` | Apache-2.0 | `sandbox/deploy/e2b-template/guest-libraries.txt` (a list of package names) |
 
 ## Prompt and evaluation text taken from elsewhere
 
@@ -76,7 +76,7 @@ below is fetched from its registry at install time. None is copied into this tre
 container image or a modified copy should check these terms for themselves:
 
 - LGPL-3.0: `@img/sharp-libvips-linux-x64` 1.3.4, a prebuilt library that `sharp` loads at run time, and
-  `psycopg`, `psycopg-binary` and `psycopg-pool`, used by `agent-service/`. Distributing a build or image
+  `psycopg`, `psycopg-binary` and `psycopg-pool`, used by `sandbox/`. Distributing a build or image
   that bundles them carries the LGPL's conditions.
 - `jszip` (MIT OR GPL-3.0-or-later): used under MIT.
 - MPL-2.0, whose conditions attach to modified MPL files: `satori`, `@resvg/resvg-js`, `lightningcss`,

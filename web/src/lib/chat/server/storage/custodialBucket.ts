@@ -77,7 +77,7 @@ export const CUSTODIAL_SUBFOLDERS = ["conversations", "documents"] as const;
 export type CustodialSubfolder = (typeof CUSTODIAL_SUBFOLDERS)[number];
 
 // A CSAM-matched upload is quarantined here instead of its normal subfolder — excluded from
-// listCustodialFiles's walk the same way agent-service's ARTIFACT_QUARANTINE_DIRNAME is
+// listCustodialFiles's walk the same way the sandbox service's ARTIFACT_QUARANTINE_DIRNAME is
 // excluded from that codebase's own artifact listing. Not one of CUSTODIAL_SUBFOLDERS: nothing should
 // ever resolve a user-facing upload path into this folder by name collision.
 export const CUSTODIAL_QUARANTINE_DIRNAME = "quarantine";

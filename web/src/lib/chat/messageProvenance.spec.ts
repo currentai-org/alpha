@@ -321,7 +321,7 @@ describe("agentConfirmResolved", () => {
 		expect(result?.[0]).toMatchObject({ confirmId: "c1", decision: "allow", reason: "human" });
 	});
 
-	it("marks a timed-out confirmation denied with reason timeout (agent-service's own fail-closed default)", () => {
+	it("marks a timed-out confirmation denied with reason timeout (the sandbox service's own fail-closed default)", () => {
 		const result = agentConfirmResolved(opened(), {
 			type: "agentConfirmResult" as never,
 			confirmId: "c1",

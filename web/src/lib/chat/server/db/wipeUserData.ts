@@ -284,7 +284,7 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		summary.accountDeleted = await withTransaction(() => deleteAccountRows(uid));
 	}
 
-	// 7. agent-service's own store — a separate SQLite database, keyed by the same HMAC subject
+	// 7. the sandbox service's own store — a separate SQLite database, keyed by the same HMAC subject
 	//    agentSubjectFor derives for a live turn. Same precedence: signed-in uid over guest sid,
 	//    matching what a turn from this visitor would have been recorded under.
 	const dbDone = Date.now();

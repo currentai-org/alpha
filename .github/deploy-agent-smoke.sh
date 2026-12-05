@@ -18,7 +18,7 @@ cd deploy
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 BASE="http://localhost:${PORT:-3000}"
 # The label the docker sandbox backend puts on each container it makes, read from the backend itself.
-SBX_LABEL=$(sed -n 's/^_LABEL = "\([^"]*\)".*/\1/p' ../agent-service/api/sandbox_docker.py)
+SBX_LABEL=$(sed -n 's/^_LABEL = "\([^"]*\)".*/\1/p' ../sandbox/api/sandbox_docker.py)
 [ -n "$SBX_LABEL" ] || { echo "could not read the sandbox label from sandbox_docker.py" >&2; exit 2; }
 work=$(mktemp -d)
 
@@ -68,7 +68,7 @@ export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PW
 
 started=$(date +%s)
 docker compose up -d --build --wait --wait-timeout 1500
-echo "stack up in $(($(date +%s) - started)) s, sandbox image built from ../agent-service" | tee -a "$summary"
+echo "stack up in $(($(date +%s) - started)) s, sandbox image built from ../sandbox" | tee -a "$summary"
 # Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
 docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
 grep -q 'agent mode: token from /agent-token/token' "$work/web.log" ||
@@ -77,12 +77,12 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at
 
 # One piece of code through the sandbox service's /mcp, the way chat calls it: with the token agent-init left web in
 # the agent-token volume, as a signed-in account. The service is never published, so the call runs inside its
-# container, with agent-service/scripts/mcp_call.py read from this checkout on stdin.
+# container, with sandbox/scripts/mcp_call.py read from this checkout on stdin.
 token=$(docker compose run --rm --no-deps -T --entrypoint cat agent-init /agent-token/token)
 [ -n "$token" ] || fail "no token in the agent-token volume"
 code_started=$(date +%s)
 got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
-	"deploy-smoke-$(openssl rand -hex 4)" run_code '{"code": "print(sum(range(4)))"}' < ../agent-service/scripts/mcp_call.py) ||
+	"deploy-smoke-$(openssl rand -hex 4)" run_code '{"code": "print(sum(range(4)))"}' < ../sandbox/scripts/mcp_call.py) ||
 	fail "run_code through /mcp failed: $got"
 echo "run_code through /mcp in $(($(date +%s) - code_started)) s: $(tr '\n' ' ' <<< "$got" | cut -c1-300)" | tee -a "$summary"
 grep -q 6 <<< "$got" || fail "run_code answered without the expected 6: $got"
@@ -359,7 +359,7 @@ grep -qF "build-finished-after-60s" "$work/c5.json" ||
 	fail "the long task's 60 s command did not finish: its output is not in the conversation, whose last answer is: $(last_answer "$c5" | cut -c1-300)"
 echo "long task: a 60 s sandbox command ran to the end, task done in $(($(date +%s) - slow_started)) s" | tee -a "$summary"
 got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
-	"deploy-smoke-$(openssl rand -hex 4)" run_command '{"command": "sleep 10; echo too-late"}' < ../agent-service/scripts/mcp_call.py) || true
+	"deploy-smoke-$(openssl rand -hex 4)" run_command '{"command": "sleep 10; echo too-late"}' < ../sandbox/scripts/mcp_call.py) || true
 grep -qF "Stopped after 7 s" <<< "$got" || fail "a command with no timeout named was not stopped at 7 s: $(tr '\n' ' ' <<< "$got" | cut -c1-300)"
 echo "sandbox: a command with no timeout named stops at 7 s" | tee -a "$summary"
 
