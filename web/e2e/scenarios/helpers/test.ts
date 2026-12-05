@@ -483,7 +483,7 @@ export const test = base.extend<
 		{ auto: true }
 	],
 
-	// With E2E_FOOTPRINTS=1 (scenario-suite-check.yml sets it), every same-origin request this
+	// With E2E_FOOTPRINTS=1 (no workflow in this repository sets it today), every same-origin request this
 	// test's pages make is kept as a `METHOD /path` line and attached, and reporters/footprints.ts writes
 	// them per test to e2e-footprints/footprints.json. Selection does not read it yet.
 	footprint: [

@@ -4,9 +4,9 @@
 // (mcp/sandboxAttachments.ts). The CSV is longer than the part of an attachment the prompt carries, so
 // the row count and total in the answer can only come from code that read the whole file in the workspace.
 //
-// @no-replay: a live model runs pandas in a live sandbox. No CI job runs it:
-// e2e.yml's mock-model run leaves @no-replay out, and no job walks a deployment signed
-// in. Run it by hand: SCENARIO_BASE_URL=<a preview> pnpm test:e2e:scenarios <this file>.
+// @no-replay: a live model runs pandas in a live sandbox. e2e.yml's mock-model run leaves it
+// out; no-replay-develop.yml runs it signed in against develop after each deploy and nightly.
+// By hand: SCENARIO_BASE_URL=<a preview> pnpm test:e2e:scenarios <this file>.
 // Preview-only: production refuses the override.
 import { test, expect } from './helpers/test';
 import { LARGE4_MODEL } from './helpers/chatEntry';

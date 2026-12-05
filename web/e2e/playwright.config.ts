@@ -1,5 +1,5 @@
 // The scenario suite that runs against a live deployed preview + a real Postgres
-// database (.github/workflows/scenario-suite-check.yml). NOT vitest's `client` project — that's a
+// database (live-suite.yml, no-replay-develop.yml, one-spec.yml and the *-local.yml legs). NOT vitest's `client` project — that's a
 // browser sandbox with no real backend. `@playwright/test` is the test runner; `playwright` itself is
 // the automation library web/scripts/fuzz/agent-loop.mjs drives directly via Stagehand.
 //
@@ -83,8 +83,7 @@ const MOBILE_PROJECT = {
 // Desktop Firefox, opt-in through SCENARIO_FIREFOX so no existing run changes. Many visitors use
 // Firefox, and every other project here is Chromium. It runs the two journeys a Firefox-
 // only defect would hurt most, signing in and sending a message, rather than the whole suite: a full
-// second pass would double the suite's runner minutes. scenario-suite-check.yml runs it on develop
-// pushes as one warn-only matrix entry.
+// second pass would double the suite's runner minutes. No workflow in this repository sets it today.
 const FIREFOX_PROJECT = {
 	name: 'firefox',
 	...AFTER_AUTH_SETUP,
@@ -123,11 +122,11 @@ const EXCLUDED_TAGS = [
 	// has OUTPUT_MODERATION on, so these run again when it does.
 	process.env.SCENARIO_OUTPUT_SCREEN === '1' ? null : 'output-screen',
 	// @apex-rp needs a build whose passkey RP ID matches the host under test. Develop's build sets it
-	// to the apex, so a develop push run against the commit's *.vercel.app URL leaves it out; the
-	// journey gallery's alias leg runs it there instead.
+	// to the apex, so a run against a commit's *.vercel.app URL sets SCENARIO_SKIP_APEX_RP=1 to leave
+	// it out. No workflow in this repository sets it today.
 	process.env.SCENARIO_SKIP_APEX_RP === '1' ? 'apex-rp' : null,
 	// @no-replay specs need a live model answer every run, so a PR's run leaves them out and
-	// replays the rest. No CI job runs them live yet; they run by hand against a preview.
+	// replays the rest. no-replay-develop.yml runs them live, signed in, against develop.
 	// Not `@live-…`: every www filter matches `@live` unanchored, so such a tag would join the www set.
 	process.env.SCENARIO_SKIP_LIVE_MODEL === '1' ? 'no-replay' : null,
 	// @real-agent specs need agent-service itself, where every other spec gets the in-process
@@ -148,9 +147,8 @@ const EXCLUDED_TAGS = [
 ].filter((tag): tag is string => tag !== null);
 
 // e2e/quarantine.json lists flaky scenarios that stop blocking merges while their owner
-// ticket is open. Only a run that sets SCENARIO_QUARANTINE=1 leaves them out, and only
-// scenario-suite-check.yml sets it, on pull_request runs. Every other run, that workflow's develop
-// push above all, still runs them, so a quarantined spec keeps reporting.
+// ticket is open. Only a run that sets SCENARIO_QUARANTINE=1 leaves them out, and no workflow in this
+// repository sets it today, so every run still runs them and a quarantined spec keeps reporting.
 const QUARANTINED =
 	process.env.SCENARIO_QUARANTINE === '1' ? readQuarantine().map(entryPattern) : [];
 const GREP_INVERT = [
@@ -257,7 +255,7 @@ export default defineConfig({
 		// Left at the default frame size deliberately: a scenario weighs ~300 KB either way (302 KB at
 		// 1280x720, 301 KB at 800x450). VP8 on a mostly-static page is bitrate-bound by motion, not by
 		// resolution, so shrinking the frame buys nothing and only makes the recording harder to read. The
-		// lever that does work is retention and upload scope, both set in scenario-suite-check.yml.
+		// lever that does work is retention and upload scope, both set in each workflow's upload step.
 		//
 		// The 800x450 above is what `video: 'on'` (no `size:`) scales a recording down to, never a real
 		// viewport option: this file sets no `viewport`, so Playwright's own default, 1280x720, is the real
