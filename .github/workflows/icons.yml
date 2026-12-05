@@ -1,0 +1,42 @@
+# shared/icons builds the icon font web/ and payload/ ship (build.mjs). Its install runs ttf2woff2's native
+# build, which can reach node-gyp and through it tar, so a change to its dependencies or overrides is proven
+# here: a clean install from the lockfile, then the build, then one codepoint per SVG and a non-empty font.
+# Budget: 5 minutes wall, held by the timeout.
+name: Icon font builds
+
+on:
+  pull_request:
+    paths:
+      - "shared/icons/**"
+      - ".github/workflows/icons.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: shared/icons installs and builds the icon font
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install from the lockfile
+        working-directory: shared/icons
+        run: pnpm install --frozen-lockfile
+      - name: Build the font
+        working-directory: shared/icons
+        run: pnpm build
+      - name: One codepoint per SVG and a non-empty font
+        run: |
+          svgs=$(find shared/icons/svg -name '*.svg' | wc -l)
+          codepoints=$(node -p "Object.keys(require('./web/src/lib/icons/icons.json')).length")
+          echo "svg files: $svgs, codepoints: $codepoints"
+          [ "$svgs" -gt 0 ] && [ "$svgs" = "$codepoints" ] || { echo "::error::the build wrote $codepoints codepoints for $svgs SVG files"; exit 1; }
+          [ -n "$(find web/static/fonts/icons -name '*.woff2' -size +0)" ] || { echo "::error::the build wrote no font"; exit 1; }

@@ -65,6 +65,12 @@ overrides:
   devalue: ^5.9.4
   # payload's minimatch 3 needs brace-expansion 1; only web's 5.x line is lifted.
   brace-expansion@^5: ^5.0.12
+  # minimatch 11 below 11.0.10 carries GHSA-cf2h-pxjq-68xw and its siblings (eslint, glob, stryker).
+  minimatch@^11: ^11.0.10
+  # tar below 8.0.2 carries 21 advisories, and no node-pre-gyp release takes tar 8. Only
+  # @vercel/nft (adapter-vercel's file tracer) reaches node-pre-gyp here, and it never runs the install
+  # path (lib/install.js) that calls tar's version 7 API. Drop this once node-pre-gyp takes tar 8.
+  '@mapbox/node-pre-gyp>tar': ^8.0.2
   fast-uri: ^3.1.9
   qs: ^6.16.1
   source-map-js: ^1.2.2
@@ -111,7 +117,7 @@ overrides:
   # fixed release and stays.
   '@hono/node-server@<2.1.6': ^2.1.6
   glob@^13: ^14.0.6
-  minimatch@^10: ^11.0.1
+  minimatch@^10: ^11.0.10
   # GHSA-ghv9-86vm-4v8m (cross-spawn, critical; first patched 7.1.0), under execa and the MCP client.
   # GHSA-qxr8-q827-836c (glob; first patched 14.0.6) raised the glob line above.
   cross-spawn@^7: ^7.1.0
