@@ -47,11 +47,17 @@ for pr in $prs; do
 	sleep 1
 	read -r verdict run_id notes <<< "$run"
 	# A run with no review key (a fork's pull request, or Dependabot's, which get no Actions secrets) ends
-	# green with a "Code review did not run" notice. That head was never read, so it passes only as a
-	# Dependabot pull request or with an approval on this head from someone with write access.
-	if [ "$verdict" = success ] && [ "$notes" -gt 0 ] &&
-		gh api "repos/$REPO/check-runs/$run_id/annotations" --jq '.[].title' | grep -qx 'Code review did not run'; then
+	# green with the notice titled "Code review did not run" (written by the no-key step in
+	# workflows/pr-review.yml; the two titles must match). That head was never read, so it passes only as
+	# a Dependabot pull request or with an approval on this head from someone with write access. The
+	# titles are read into a variable first: piping gh into grep -q under pipefail can end in SIGPIPE,
+	# which would turn a match into a miss and let the head through.
+	titles=""
+	if [ "$verdict" = success ] && [ "$notes" -gt 0 ]; then
+		titles=$(gh api "repos/$REPO/check-runs/$run_id/annotations" --jq '.[].title')
 		sleep 1
+	fi
+	if grep -qx 'Code review did not run' <<< "$titles"; then
 		verdict="not run, no review key"
 		if [ "$author" = "dependabot[bot]" ]; then
 			verdict=success
