@@ -24,8 +24,11 @@ on:
 
 permissions: {}
 
+# A push to main gets a group of its own commit, so the next merge never cancels it: each merged commit's
+# update walk must finish, since that is the only run that checks what actually landed. A pull request's
+# newer push still cancels its older run.
 concurrency:
-  group: deploy-update-${{ github.ref }}
+  group: deploy-update-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
