@@ -204,8 +204,9 @@ export function mcpServersKit(opts: {
 	async function* beforeRun(calls: StreamedToolCall[]): AsyncGenerator<ConfirmFrame, void, void> {
 		for (const call of calls) {
 			const t = byName.get(call.name);
-			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run().
-			if (!t || isReadOnly(t) || policyOf(t) !== "ask" || decisions.has(call.id) || !admit(call)) continue;
+			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run(). A resumed
+			// call was answered on its parked card. Any other call is asked about, even one reusing an earlier id.
+			if (!t || isReadOnly(t) || policyOf(t) !== "ask" || call.id === resumed?.id || !admit(call)) continue;
 			if (!opts.confirm) {
 				decisions.set(call.id, { decision: "deny", args: call.arguments });
 				continue;
