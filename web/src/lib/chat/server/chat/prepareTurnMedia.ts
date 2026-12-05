@@ -37,6 +37,7 @@ import { extractReadableHtml } from "$lib/chat/server/rag/readableExtract";
 import type { UploadKind } from "$lib/chat/constants/ragUpload";
 import { logger as defaultLogger } from "$lib/chat/server/logger";
 import { flagEnabledOr } from "$lib/chat/server/flags";
+import { ATTACHMENTS_DIR, safeName } from "$lib/chat/server/mcp/sandboxAttachments";
 import {
 	capScreenHistory,
 	GUARD_CORPUS_CAP,
@@ -340,18 +341,29 @@ export async function prepareTurnMedia(
 	// message first, clipboard before file segments within a message. The budgeted quantity is the
 	// RENDERED segment, wrappers included. ─────────────────────────────────────────────────────────
 	const typedTotal = work.reduce((sum, w) => sum + w.typed.length, 0);
-	let budget = Math.max(0, GUARD_CORPUS_CAP - typedTotal);
+	// The "\n\n" joins are corpus bytes too: one after each segment at most, and one between messages.
+	const segmentCount = work.reduce((sum, w) => sum + w.clipboardSegments.length + w.fileSegments.length, 0);
+	const joins = 2 * (segmentCount + Math.max(0, work.length - 1));
+	let budget = Math.max(0, GUARD_CORPUS_CAP - typedTotal - joins);
 	const truncatedFiles: { name: string; droppedBytes: number }[] = [];
 	const keptClipboard = new Map<MessageWork, string[]>();
 	const keptFileSegments = new Map<MessageWork, string[]>();
 
-	const takeFromBudget = (name: string, segment: string): string => {
-		const keep = Math.min(segment.length, budget);
-		budget -= keep;
-		if (keep < segment.length) {
-			truncatedFiles.push({ name, droppedBytes: segment.length - keep });
+	// A cut segment ends with a note saying so, its length paid out of the same budget, so the model
+	// never takes the part it reads for the whole: with code refused it would count the part and give that
+	// as the answer. A file names its whole copy in the sandbox; a paste has none. With too little budget
+	// left for the note, the segment goes whole or not at all.
+	const takeFromBudget = (name: string, segment: string, file: boolean): string => {
+		if (segment.length <= budget) {
+			budget -= segment.length;
+			return segment;
 		}
-		return segment.slice(0, keep);
+		const room = cutNote(file ? name : null, segment.length, segment.length).length;
+		const keep = Math.max(0, budget - room);
+		const note = budget >= room ? cutNote(file ? name : null, keep, segment.length) : "";
+		budget -= note ? keep + note.length : 0;
+		truncatedFiles.push({ name, droppedBytes: segment.length - (note ? keep : 0) });
+		return note ? segment.slice(0, keep) + note : "";
 	};
 
 	let olderMessagesCut = 0;
@@ -360,11 +372,11 @@ export async function prepareTurnMedia(
 		// Allocation order is newest-first; clipboard before file segments; each keeps in-message order.
 		keptClipboard.set(
 			w,
-			w.clipboardSegments.map((seg) => takeFromBudget("clipboard", seg))
+			w.clipboardSegments.map((seg) => takeFromBudget("clipboard", seg, false))
 		);
 		keptFileSegments.set(
 			w,
-			w.fileSegments.map((seg) => takeFromBudget(seg.name, seg.rendered))
+			w.fileSegments.map((seg) => takeFromBudget(seg.name, seg.rendered, true))
 		);
 		if (w !== work.at(-1) && truncatedFiles.length > cutBefore) olderMessagesCut++;
 	}
@@ -495,4 +507,17 @@ export function outputAskerText(messages: Message[], prepared: PreparedTurnMedia
 function uniqueBySha(files: TurnAttachment[]): TurnAttachment[] {
 	const seen = new Set<string>();
 	return files.filter((f) => !seen.has(f.sha) && seen.add(f.sha));
+}
+
+/** The note that ends a segment cut to the corpus budget. `file` is the person's file name, or null for a
+ *  paste, which has no copy in the sandbox. */
+export function cutNote(file: string | null, kept: number, total: number): string {
+	const where =
+		file === null
+			? ""
+			: ` The whole file is ${ATTACHMENTS_DIR}/${safeName(file)} in the code sandbox; read it there with code.`;
+	return (
+		`\n[Cut short to fit the prompt: ${kept} of ${total} characters shown.${where}` +
+		" Never give a count, total or other result worked out from this part as if it were the whole.]"
+	);
 }

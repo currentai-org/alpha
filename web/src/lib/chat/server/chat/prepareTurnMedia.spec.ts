@@ -286,6 +286,37 @@ describe("prepareTurnMedia", () => {
 		expect(out.olderMessagesCut).toBe(1);
 	});
 
+	// With code refused, a model handed an unmarked part of a long CSV counted the part and gave that as
+	// the answer. The cut copy says it is a part, how much of it, and where the whole file is.
+	it("a file cut to the corpus budget ends with a note giving kept and total characters and its sandbox path", async () => {
+		const rows = "order,amount\n" + Array.from({ length: 12_000 }, (_, i) => `ord-${String(i).padStart(5, "0")},${i}`).join("\n");
+		const download = fakeDownload({ csv: { mime: "text/csv", value: b64(rows) } });
+		const out = await prepareTurnMedia(
+			[userMsg("m1", "How many rows?", [{ type: "hash", value: "csv", mime: "x", name: "orders/q3.csv" }])],
+			CONV,
+			{ downloadFile: download }
+		);
+		const finalText = out.messages.get("m1")!.finalText;
+		const note = finalText.match(/\[Cut short to fit the prompt: (\d+) of (\d+) characters shown\. The whole file is attachments\/q3\.csv in the code sandbox[^\]]*\]/);
+		expect(note).not.toBeNull();
+		const [kept, total] = [Number(note![1]), Number(note![2])];
+		expect(total).toBe(out.truncatedFiles[0].droppedBytes + kept);
+		expect(kept).toBeGreaterThan(0);
+		expect(out.screen.corpus.length).toBeLessThanOrEqual(GUARD_CORPUS_CAP);
+		expect(out.screen.corpus).toContain(note![0]);
+	});
+
+	it("a paste cut to the corpus budget says so but names no sandbox file, which a paste never has", async () => {
+		const download = fakeDownload({
+			big: { mime: CLIPBOARD_MIME, value: b64("x".repeat(GUARD_CORPUS_CAP + 10)) },
+		});
+		const out = await prepareTurnMedia([userMsg("m1", "q", [ref("big")])], CONV, { downloadFile: download });
+		const finalText = out.messages.get("m1")!.finalText;
+		expect(finalText).toMatch(/\[Cut short to fit the prompt: \d+ of 100010 characters shown\. Never give/);
+		expect(finalText).not.toContain("attachments/");
+		expect(out.screen.corpus.length).toBeLessThanOrEqual(GUARD_CORPUS_CAP);
+	});
+
 	it("does not count the newest message's own oversized paste as an older message left out", async () => {
 		const download = fakeDownload({
 			big: { mime: "application/vnd.chatui.clipboard", value: b64("x".repeat(GUARD_CORPUS_CAP + 10)) },

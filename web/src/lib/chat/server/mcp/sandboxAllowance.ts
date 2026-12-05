@@ -208,7 +208,7 @@ export function withSandboxAllowance(
 			"[sandbox-allowance] refused"
 		);
 		return {
-			content: `not run: ${verdict.text} Tell the person this in plain words, including when it frees up and how the allowance grows, and do not call this tool again in this answer.`,
+			content: `not run: ${verdict.text} Tell the person this in plain words, including when it frees up and how the allowance grows, and do not call this tool again in this answer. If the question needed an attached file read in code, say the whole file could not be read this time, and give no count, total or other result from the part of it shown in the message.`,
 			mcpCall: { server: opts.serverName, tool, outcome: "allowance", ms: 0, output: verdict.text },
 		};
 	}
@@ -238,7 +238,7 @@ export function withSandboxAllowance(
 		if (unavailable) {
 			logger.info({ leg: "sandbox-allowance", tool, outcome: res.mcpCall?.outcome }, "[sandbox-allowance] sandbox could not start or resume");
 			return {
-				content: `not run: ${UNAVAILABLE_TEXT} Tell the person this in plain words, and do not call this tool again in this answer.`,
+				content: `not run: ${UNAVAILABLE_TEXT} Tell the person this in plain words, and do not call this tool again in this answer. If the question needed an attached file read in code, say the whole file could not be read this time, and give no count, total or other result from the part of it shown in the message.`,
 				mcpCall: { ...res.mcpCall!, output: UNAVAILABLE_TEXT },
 			};
 		}
