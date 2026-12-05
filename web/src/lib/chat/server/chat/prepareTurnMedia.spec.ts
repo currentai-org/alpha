@@ -282,8 +282,62 @@ describe("prepareTurnMedia", () => {
 			{ downloadFile: download }
 		);
 
-		expect(out.messages.get("m1")!.finalText).toBe("which report?");
+		// Cut to nothing, the paste still says so, and holds none of its text.
+		const older = out.messages.get("m1")!.finalText;
+		expect(older).toMatch(/^\n\[Cut short to fit the prompt: 0 of \d+ characters shown\. Never give[^\]]*\]\n\nwhich report\?$/);
+		expect(older).not.toContain("o".repeat(10));
 		expect(out.olderMessagesCut).toBe(1);
+	});
+
+	// With code refused, a model handed an unmarked part of a long CSV counted the part and gave that as
+	// the answer. The cut copy says it is a part, how much of it, and where the whole file is.
+	it("a file cut to the corpus budget ends with a note giving kept and total characters and its sandbox path", async () => {
+		const rows = "order,amount\n" + Array.from({ length: 12_000 }, (_, i) => `ord-${String(i).padStart(5, "0")},${i}`).join("\n");
+		const download = fakeDownload({ csv: { mime: "text/csv", value: b64(rows) } });
+		const out = await prepareTurnMedia(
+			[userMsg("m1", "How many rows?", [{ type: "hash", value: "csv", mime: "x", name: "orders/q3.csv" }])],
+			CONV,
+			{ downloadFile: download }
+		);
+		const finalText = out.messages.get("m1")!.finalText;
+		const note = finalText.match(/\[Cut short to fit the prompt: (\d+) of (\d+) characters shown\. The whole file is attachments\/q3\.csv in the code sandbox[^\]]*\]/);
+		expect(note).not.toBeNull();
+		const [kept, total] = [Number(note![1]), Number(note![2])];
+		expect(total).toBe(out.truncatedFiles[0].droppedBytes + kept);
+		expect(kept).toBeGreaterThan(0);
+		expect(out.screen.corpus.length).toBeLessThanOrEqual(GUARD_CORPUS_CAP);
+		expect(out.screen.corpus).toContain(note![0]);
+	});
+
+	// Over a small budget, the files placed last get nothing of the budget; each must still say where it is.
+	it("every file the budget cuts, to nothing included, still names its sandbox path, and the corpus stays within the cap", async () => {
+		const files = Array.from({ length: 40 }, (_, i) => ({ sha: `f${i}`, name: `part-${i}.txt`, body: `${i}`.padEnd(5000, "z") }));
+		const download = fakeDownload(Object.fromEntries(files.map((f) => [f.sha, { mime: "text/plain", value: b64(f.body) }])));
+		const out = await prepareTurnMedia(
+			[userMsg("m1", "Sum them.", files.map((f): MessageFile => ({ type: "hash", value: f.sha, mime: "x", name: f.name })))],
+			CONV,
+			{ downloadFile: download }
+		);
+		const finalText = out.messages.get("m1")!.finalText;
+		const cut = new Set(out.truncatedFiles.map((t) => t.name));
+		expect(cut.size).toBeGreaterThan(1);
+		expect(finalText).toMatch(/\[Cut short to fit the prompt: 0 of \d+ characters shown\. The whole file is attachments\/part-\d+\.txt/);
+		for (const f of files) {
+			if (cut.has(f.name)) expect(finalText, f.name).toContain(`The whole file is attachments/${f.name} in the code sandbox`);
+			else expect(finalText, f.name).toContain(f.body);
+		}
+		expect(out.screen.corpus.length).toBeLessThanOrEqual(GUARD_CORPUS_CAP);
+	});
+
+	it("a paste cut to the corpus budget says so but names no sandbox file, which a paste never has", async () => {
+		const download = fakeDownload({
+			big: { mime: CLIPBOARD_MIME, value: b64("x".repeat(GUARD_CORPUS_CAP + 10)) },
+		});
+		const out = await prepareTurnMedia([userMsg("m1", "q", [ref("big")])], CONV, { downloadFile: download });
+		const finalText = out.messages.get("m1")!.finalText;
+		expect(finalText).toMatch(/\[Cut short to fit the prompt: \d+ of 100010 characters shown\. Never give/);
+		expect(finalText).not.toContain("attachments/");
+		expect(out.screen.corpus.length).toBeLessThanOrEqual(GUARD_CORPUS_CAP);
 	});
 
 	it("does not count the newest message's own oversized paste as an older message left out", async () => {
