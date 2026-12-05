@@ -36,8 +36,9 @@ export const SANDBOX_BACKGROUND_COMMAND_SECS = 120;
 const SANDBOX_CALL_MARGIN_MS = 23_000;
 const callTimeoutMs = (commandSecs: number) => 60_000 + commandSecs * 1000 + SANDBOX_CALL_MARGIN_MS;
 
+/** On by default; the guards it rests on are listed at the flag's entry in flagKeys.ts. */
 function oneChatSandboxEnabled(): boolean {
-	return flagEnabledOr(ONE_CHAT_SANDBOX_FLAG, () => false);
+	return flagEnabledOr(ONE_CHAT_SANDBOX_FLAG, () => true);
 }
 
 /** The sandbox server for this conversation, or undefined for a guest, when the flag is off, the

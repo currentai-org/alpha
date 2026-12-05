@@ -7,9 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("$lib/chat/server/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-const flags = vi.hoisted(() => ({ on: new Set<string>() }));
+// A flag PostHog defines reads as its set; one it does not define reads as the code's own fallback.
+const flags = vi.hoisted(() => ({ on: new Set<string>(), off: new Set<string>() }));
 vi.mock("$lib/chat/server/flags", () => ({
-	flagEnabledOr: (key: string) => flags.on.has(key),
+	flagEnabledOr: (key: string, fallback: () => boolean) => (flags.on.has(key) ? true : flags.off.has(key) ? false : fallback()),
 	ensureFlagsPolled: async () => {},
 }));
 vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
@@ -25,6 +26,7 @@ type McpServerConfig = import("./servers").McpServerConfig;
 afterEach(() => {
 	resetServerToolsCache();
 	flags.on.clear();
+	flags.off.clear();
 });
 
 const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false };
@@ -99,9 +101,18 @@ describe("sandboxServerFor", () => {
 
 	it("reads the one-chat-sandbox flag when no gate is injected", () => {
 		const { enabled: _, ...rest } = deps;
+		flags.off.add("one-chat-sandbox");
 		expect(sandboxServerFor("conv-9", locals, rest)).toBeUndefined();
+		flags.off.clear();
 		flags.on.add("one-chat-sandbox");
 		expect(sandboxServerFor("conv-9", locals, rest)).toBeDefined();
+	});
+
+	it("offers the sandbox to a signed-in account by default, and never to a guest", () => {
+		const { enabled: _, ...rest } = deps;
+		expect(sandboxServerFor("conv-9", locals, rest)).toBeDefined();
+		const guest = { sessionId: "visitor-2" } as unknown as App.Locals;
+		expect(sandboxServerFor("conv-9", guest, rest)).toBeUndefined();
 	});
 });
 
