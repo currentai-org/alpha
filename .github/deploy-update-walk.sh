@@ -162,6 +162,15 @@ seed | check)
 		done
 		[ "$health" = healthy ] || fail "the agent service is $health after the update"
 		echo "ok   the agent service is healthy after the update"
+		# One piece of code through the upgraded sandbox service's /mcp, as deploy-agent-smoke.sh runs it on a
+		# fresh stack: with the token agent-init left in the agent-token volume, inside the service's container.
+		token=$(docker compose run --rm --no-deps -T --entrypoint cat agent-init /agent-token/token)
+		[ -n "$token" ] || fail "no token in the agent-token volume after the update"
+		got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
+			"update-walk-$(openssl rand -hex 4)" run_code '{"code": "print(sum(range(4)))"}' < ../sandbox/scripts/mcp_call.py) ||
+			fail "run_code through /mcp failed after the update: $got"
+		grep -q 6 <<< "$got" || fail "run_code answered without the expected 6 after the update: $got"
+		echo "code ran in the sandbox after the update" | tee -a "$summary"
 	fi
 	SMOKE_CHAT_PATH="" SMOKE_EXPECT="$EXPECT" ./smoke.sh
 	echo "data intact and a first answer after the update" | tee -a "$summary"
