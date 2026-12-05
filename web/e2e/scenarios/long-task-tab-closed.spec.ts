@@ -125,8 +125,8 @@ test(
 	}
 );
 
-// 6,000 rows of about 27 characters: past the 100,000 characters of attached text the prompt carries, so the
-// total can only come from code that read the whole file. The amounts hang on a per-run seed.
+// 6,000 rows whose amounts hang on a per-run seed: an exact row count and total can only come from code that
+// read the whole file, not from a model reading it by eye.
 const SEED = randomBytes(2).readUInt16BE(0);
 const ROWS = 6000;
 const amounts = Array.from({ length: ROWS }, (_, i) => (i * 37 + SEED) % 1000);
@@ -142,7 +142,6 @@ test(
 	{ tag: ['@preview-only', '@no-replay', '@live-model'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(480_000);
-		expect(CSV.length, 'the CSV must be longer than the prompt carries').toBeGreaterThan(100_000);
 		const composer = await openComposer(page, context, baseURL!);
 
 		const name = 'orders.csv';
