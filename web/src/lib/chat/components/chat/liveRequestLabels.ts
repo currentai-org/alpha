@@ -29,6 +29,7 @@ import {
 	SANDBOX_WAIT_PHASE,
 	type FailoverReason,
 	type MessageSearchProgressUpdate,
+	type MessageToolProgressUpdate,
 	type MessageUpdate,
 } from "$lib/chat/types/MessageUpdate";
 import { chromeCopy, type ChromeCopy } from "$lib/chat/chromeCopy";
@@ -224,5 +225,40 @@ export function searchRows(opts: {
 					? t.searchUnfinished(s.n)
 					: t.searchFound(s.n, s.sources),
 		mark: s.sources === undefined ? "○" : s.failed ? "✕" : "✓",
+	}));
+}
+
+/** One tool call of the turn as the live log shows it. */
+export type ToolRow = { key: string; text: string; mark: string; running: boolean };
+
+/** How long a finished call took, to a tenth of a second while under ten. */
+export function stepSeconds(ms: number): string {
+	return ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`;
+}
+
+/**
+ * Each tool call a native turn has made, in the order they started, by number: running, then how long it
+ * took or that it failed. The tool's name and nothing the model passed it, which the server never sends.
+ * A sandbox task can spend a minute across several calls before it writes a word, and a bare
+ * "computing…" reads the same whether those calls are moving or hung. Web searches have their own rows
+ * (searchRows). Like them, the rows go once the answer starts and never show on a declined turn; the
+ * trace keeps the calls after (Step by step reads the stored mcpCalls).
+ */
+export function toolRows(opts: {
+	updates?: readonly MessageUpdate[];
+	answered: boolean;
+	declined: boolean;
+	copy?: ChromeCopy;
+}): ToolRow[] {
+	if (opts.answered || opts.declined) return [];
+	const t = opts.copy ?? chromeCopy("en");
+	// Keyed by n, so a call's end replaces its start and keeps the start's place in the order.
+	const byN = new Map<number, MessageToolProgressUpdate>();
+	for (const u of opts.updates ?? []) if (u.type === MessageUpdateType.ToolProgress) byN.set(u.n, u);
+	return [...byN.values()].map((c) => ({
+		key: `tool-${c.n}`,
+		text: c.ms === undefined ? t.toolRunning(c.tool) : c.failed ? t.toolFailed(c.tool) : t.toolDone(c.tool, stepSeconds(c.ms)),
+		mark: c.ms === undefined ? "○" : c.failed ? "✕" : "✓",
+		running: c.ms === undefined,
 	}));
 }

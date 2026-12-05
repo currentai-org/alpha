@@ -62,6 +62,10 @@ interface ChromeCopy {
 	searchRunning: (n: number) => string;
 	searchFound: (n: number, count: number) => string;
 	searchUnfinished: (n: number) => string;
+	/** One tool call of the turn, by the tool's own name: running, then how long it took or that it failed. */
+	toolRunning: (tool: string) => string;
+	toolDone: (tool: string, secs: string) => string;
+	toolFailed: (tool: string) => string;
 	declined: string;
 	failover: (from: string, to: string, skipped: boolean) => string;
 }
@@ -100,6 +104,9 @@ const EN: ChromeCopy = {
 	searchRunning: (n) => `Web search ${n}…`,
 	searchFound: (n, count) => `Web search ${n} · ${count} source${count === 1 ? "" : "s"}`,
 	searchUnfinished: (n) => `Web search ${n} · didn't finish`,
+	toolRunning: (tool) => `${tool}…`,
+	toolDone: (tool, secs) => `${tool} · ${secs}`,
+	toolFailed: (tool) => `${tool} · failed`,
 	declined: "Declined by the safety screen",
 	failover: (from, to, skipped) => `${from} ${skipped ? "was skipped" : "didn't answer"} · switched to ${to} (backup)`,
 };
@@ -140,6 +147,9 @@ const COPY: Record<ChromeLanguage, ChromeCopy> = {
 		searchRunning: (n) => `Recherche web ${n}…`,
 		searchFound: (n, count) => `Recherche web ${n} · ${count} source${count === 1 ? "" : "s"}`,
 		searchUnfinished: (n) => `Recherche web ${n} · inachevée`,
+		toolRunning: (tool) => `${tool}…`,
+		toolDone: (tool, secs) => `${tool} · ${secs}`,
+		toolFailed: (tool) => `${tool} · échec`,
 		declined: "Refusé par le filtre de sécurité",
 		failover: (from, to, skipped) =>
 			`${from} ${skipped ? "a été ignoré" : "n'a pas répondu"} · relais par ${to} (secours)`,
@@ -178,6 +188,9 @@ const COPY: Record<ChromeLanguage, ChromeCopy> = {
 		searchRunning: (n) => `Búsqueda web ${n}…`,
 		searchFound: (n, count) => `Búsqueda web ${n} · ${count} fuente${count === 1 ? "" : "s"}`,
 		searchUnfinished: (n) => `Búsqueda web ${n} · no terminó`,
+		toolRunning: (tool) => `${tool}…`,
+		toolDone: (tool, secs) => `${tool} · ${secs}`,
+		toolFailed: (tool) => `${tool} · falló`,
 		declined: "Rechazado por el filtro de seguridad",
 		failover: (from, to, skipped) =>
 			`${from} ${skipped ? "se omitió" : "no respondió"} · cambio a ${to} (respaldo)`,
@@ -216,6 +229,9 @@ const COPY: Record<ChromeLanguage, ChromeCopy> = {
 		searchRunning: (n) => `Websuche ${n}…`,
 		searchFound: (n, count) => `Websuche ${n} · ${count} Quelle${count === 1 ? "" : "n"}`,
 		searchUnfinished: (n) => `Websuche ${n} · nicht abgeschlossen`,
+		toolRunning: (tool) => `${tool}…`,
+		toolDone: (tool, secs) => `${tool} · ${secs}`,
+		toolFailed: (tool) => `${tool} · fehlgeschlagen`,
 		declined: "Von der Sicherheitsprüfung abgelehnt",
 		failover: (from, to, skipped) =>
 			`${from} ${skipped ? "wurde übersprungen" : "hat nicht geantwortet"} · gewechselt zu ${to} (Ersatz)`,
@@ -254,6 +270,9 @@ const COPY: Record<ChromeLanguage, ChromeCopy> = {
 		searchRunning: (n) => `Ricerca web ${n}…`,
 		searchFound: (n, count) => `Ricerca web ${n} · ${count} font${count === 1 ? "e" : "i"}`,
 		searchUnfinished: (n) => `Ricerca web ${n} · non completata`,
+		toolRunning: (tool) => `${tool}…`,
+		toolDone: (tool, secs) => `${tool} · ${secs}`,
+		toolFailed: (tool) => `${tool} · non riuscita`,
 		declined: "Rifiutato dal filtro di sicurezza",
 		failover: (from, to, skipped) =>
 			`${from} ${skipped ? "è stato saltato" : "non ha risposto"} · passato a ${to} (riserva)`,
@@ -292,6 +311,9 @@ const COPY: Record<ChromeLanguage, ChromeCopy> = {
 		searchRunning: (n) => `Pesquisa web ${n}…`,
 		searchFound: (n, count) => `Pesquisa web ${n} · ${count} fonte${count === 1 ? "" : "s"}`,
 		searchUnfinished: (n) => `Pesquisa web ${n} · não terminou`,
+		toolRunning: (tool) => `${tool}…`,
+		toolDone: (tool, secs) => `${tool} · ${secs}`,
+		toolFailed: (tool) => `${tool} · falhou`,
 		declined: "Recusado pelo filtro de segurança",
 		failover: (from, to, skipped) =>
 			`${from} ${skipped ? "foi ignorado" : "não respondeu"} · trocado para ${to} (reserva)`,
@@ -330,6 +352,9 @@ const COPY: Record<ChromeLanguage, ChromeCopy> = {
 		searchRunning: (n) => `Webzoekopdracht ${n}…`,
 		searchFound: (n, count) => `Webzoekopdracht ${n} · ${count} bron${count === 1 ? "" : "nen"}`,
 		searchUnfinished: (n) => `Webzoekopdracht ${n} · niet afgerond`,
+		toolRunning: (tool) => `${tool}…`,
+		toolDone: (tool, secs) => `${tool} · ${secs}`,
+		toolFailed: (tool) => `${tool} · mislukt`,
 		declined: "Geweigerd door de veiligheidscontrole",
 		failover: (from, to, skipped) =>
 			`${from} ${skipped ? "is overgeslagen" : "gaf geen antwoord"} · overgeschakeld naar ${to} (reserve)`,

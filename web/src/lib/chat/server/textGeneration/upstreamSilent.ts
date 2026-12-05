@@ -28,6 +28,7 @@ const TOOL_STEP_TYPES: ReadonlySet<MessageUpdateType> = new Set([
 	MessageUpdateType.WebSearch,
 	MessageUpdateType.SearchAttempt,
 	MessageUpdateType.SearchProgress,
+	MessageUpdateType.ToolProgress,
 	MessageUpdateType.Mcp,
 	MessageUpdateType.McpCall,
 	MessageUpdateType.Rag,

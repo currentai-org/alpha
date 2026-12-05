@@ -41,6 +41,7 @@ export type MessageUpdate =
 	| MessageCalculationUpdate
 	| MessageMcpCallUpdate
 	| MessageSearchProgressUpdate
+	| MessageToolProgressUpdate
 	| MessageFootprintUpdate;
 
 export enum MessageUpdateType {
@@ -77,6 +78,7 @@ export enum MessageUpdateType {
 	Calculation = "calculation",
 	McpCall = "mcpCall",
 	SearchProgress = "searchProgress",
+	ToolProgress = "toolProgress",
 	Footprint = "footprint",
 }
 
@@ -530,6 +532,23 @@ export interface MessageSearchProgressUpdate {
 	/** Absent while the search runs; once it returns, the sources it added (0 for none). */
 	sources?: number;
 	/** It ran out of time or failed. */
+	failed?: boolean;
+}
+
+// One tool call of a native turn started or ended, so the live log can show each step while it runs
+// (a sandbox's run_code, write_file) rather than only once the round is over. The tool's name and
+// how long it took, never its arguments: code or a path the model chose is not on screen before the
+// model has decided whether to answer. Web searches have their own rows (SearchProgress) and are not
+// sent here. Live only, like SearchProgress: the stored mcpCalls record is what the trace reads after.
+export interface MessageToolProgressUpdate {
+	type: MessageUpdateType.ToolProgress;
+	/** Which call of the turn, from 1, so the update for its end replaces the one for its start. */
+	n: number;
+	/** The tool's name as the model called it. */
+	tool: string;
+	/** Absent while the call runs; once it ends, how long it took. */
+	ms?: number;
+	/** The call ended in an error. */
 	failed?: boolean;
 }
 

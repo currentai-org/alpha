@@ -12,6 +12,7 @@ import {
 	liveActiveLine,
 	liveModelLabel,
 	searchRows,
+	toolRows,
 	UNKNOWN_MODEL_LABEL
 } from './liveRequestLabels';
 import { chromeCopy } from '$lib/chat/chromeCopy';
@@ -389,6 +390,40 @@ describe('searchRows — each web search shows by number while it runs, then its
 	it("follows the visitor's chrome language", () => {
 		expect(searchRows({ updates: [came(1, 3)], answered: false, declined: false, copy: chromeCopy('es') })[0].text).toBe(
 			'Búsqueda web 1 · 3 fuentes'
+		);
+	});
+});
+
+describe('toolRows — each tool call shows by name while it runs, then how long it took, never its arguments', () => {
+	const started = (n: number, tool: string) => ({ type: MessageUpdateType.ToolProgress, n, tool }) as MessageUpdate;
+	const ended = (n: number, tool: string, ms: number, failed?: boolean) =>
+		({ type: MessageUpdateType.ToolProgress, n, tool, ms, ...(failed ? { failed } : {}) }) as MessageUpdate;
+
+	it('shows a running call, and replaces it in place with its time once it ends', () => {
+		const updates = [started(1, 'write_file'), started(2, 'run_code'), ended(1, 'write_file', 840)];
+		expect(toolRows({ updates, answered: false, declined: false })).toEqual([
+			{ key: 'tool-1', text: 'write_file · 0.8s', mark: '✓', running: false },
+			{ key: 'tool-2', text: 'run_code…', mark: '○', running: true }
+		]);
+	});
+
+	it('rounds a long call to whole seconds, and says a call that failed', () => {
+		const updates = [ended(1, 'run_code', 23_400), ended(2, 'read_file', 30, true)];
+		expect(toolRows({ updates, answered: false, declined: false }).map((r) => r.text)).toEqual([
+			'run_code · 23s',
+			'read_file · failed'
+		]);
+	});
+
+	it('shows nothing once the answer is streaming, and nothing on a declined turn', () => {
+		const updates = [ended(1, 'run_code', 900)];
+		expect(toolRows({ updates, answered: true, declined: false })).toEqual([]);
+		expect(toolRows({ updates, answered: false, declined: true })).toEqual([]);
+	});
+
+	it("follows the visitor's chrome language", () => {
+		expect(toolRows({ updates: [ended(1, 'run_code', 50, true)], answered: false, declined: false, copy: chromeCopy('fr') })[0].text).toBe(
+			'run_code · échec'
 		);
 	});
 });

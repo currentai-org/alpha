@@ -303,6 +303,8 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 	sandboxWait?: "waiting" | "ready";
 	/** One web search started or came back (MessageSearchProgressUpdate's fields). */
 	searchProgress?: { n: number; sources?: number; failed?: boolean };
+	/** One tool call started or ended (MessageToolProgressUpdate's fields). */
+	toolProgress?: { n: number; tool: string; ms?: number; failed?: boolean };
 	/** The calculate calls code just evaluated, one per call, for the UI. */
 	calculations?: { expression: string; result?: string; error?: string; counts?: string }[];
 	/** One tool round's cost, evaluation through the next request's headers. */
