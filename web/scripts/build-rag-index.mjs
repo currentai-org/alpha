@@ -20,8 +20,8 @@
 // where the catalog lives now. The June exemplars.json list they replace named 303 repos, of which
 // 81 matched a catalog product. Being a database read, they can be stale between rebuilds, and
 // --check cannot see that drift; it checks only the file's shape and embedding model. The daily
-// .github/workflows/catalog-entities-sync.yml rebuilds it and opens a PR when it changed (inert until
-// that workflow reaches main).
+// .github/workflows/catalog-entities-sync.yml rebuilds it and opens a PR when it changed (a notice and
+// nothing more until its catalog-sync environment holds the token it reads).
 //
 // --check is offline. That works because chunk TEXT is a pure function of the committed source JSON —
 // only the VECTORS need the embedding endpoint. So the check re-derives every chunk from source and
