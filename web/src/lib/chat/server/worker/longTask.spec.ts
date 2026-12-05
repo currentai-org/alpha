@@ -39,7 +39,7 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 	},
 }));
 
-import { interruptStaleTasks, QUEUED_EXPIRE_MS, runLongTask, stopLongTasksForRestart, type LongTaskDeps } from "./longTask";
+import { interruptStaleTasks, LongTaskTurnFailed, QUEUED_EXPIRE_MS, runLongTask, stopLongTasksForRestart, type LongTaskDeps } from "./longTask";
 
 function queued(over: Partial<{ originGenerationId: string; generationId: string; state: string }> = {}) {
 	db.rows.set("t1", { id: "t1", conversationId: "c1", originGenerationId: over.originGenerationId ?? null, generationId: over.generationId ?? null, task: "build the package", webSearchMode: "auto", state: over.state ?? "queued" });
@@ -372,6 +372,42 @@ describe("each long task run reports what became of it, with no browser attached
 		expect(errors).toEqual([{ err: boom, taskId: "t1" }]);
 		expect(reports).toMatchObject([{ outcome: "failed", reason: "error" }]);
 		expect(db.rows.get("t1")?.state).toBe("failed");
+	});
+
+	it("a turn the handler refuses, or one that ends without an answer, goes to error tracking with the task's id", async () => {
+		queued();
+		const errors: Array<{ err: unknown; taskId: string }> = [];
+		const refused = deps({ post: async () => new Response(null, { status: 500 }), reportError: (err, taskId) => errors.push({ err, taskId }) });
+		expect(await runLongTask("t1", refused.d)).toBe("failed");
+
+		queued();
+		const errored = deps({ reportError: (err, taskId) => errors.push({ err, taskId }) });
+		errored.d.post = async (event) => {
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			errored.statuses.set(data.generationId, "error");
+			return new Response("{}\n", { status: 200 });
+		};
+		expect(await runLongTask("t1", errored.d)).toBe("failed");
+
+		expect(errors.map((e) => e.taskId)).toEqual(["t1", "t1"]);
+		expect(errors.map((e) => (e.err as LongTaskTurnFailed).reason)).toEqual(["refused", "error"]);
+		expect(errors[0].err).toBeInstanceOf(LongTaskTurnFailed);
+		expect(String((errors[0].err as Error).message)).toContain("500");
+	});
+
+	it("a task the person canceled while its turn ran sends nothing to error tracking", async () => {
+		queued();
+		const errors: unknown[] = [];
+		const { d, statuses } = deps({ reportError: (err) => errors.push(err) });
+		d.post = async (event) => {
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			db.rows.get("t1")!.state = "canceled";
+			statuses.set(data.generationId, "error");
+			return new Response("{}\n", { status: 200 });
+		};
+		await runLongTask("t1", d);
+		expect(errors).toEqual([]);
+		expect(db.rows.get("t1")?.state).toBe("canceled");
 	});
 
 	it("a broken reporter never fails the task", async () => {
