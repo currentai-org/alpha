@@ -99,3 +99,102 @@ test('a long task started in chat finishes after the tab is closed, and reopenin
 		await context.close();
 	}
 });
+
+// The person has set the sandbox's run_code to ask first (Settings → Connectors), so the task's own turn
+// stops at a card on the worker. They close the tab before it opens and come back to it later: the reopened
+// conversation shows the card and the step it holds, running. They answer after a browser turn's 90 s
+// window has passed, because a long task's card waits ten minutes, and the task finishes.
+test('a long task waiting at its own card shows the card and its running step on a reopened page, and a yes after 90 s finishes it', async ({
+	browser
+}) => {
+	test.setTimeout(300_000);
+	const context = await browser.newContext({
+		baseURL: base,
+		viewport: { width: 1280, height: 900 }
+	});
+	try {
+		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: {
+				email: `longtask-ask-${randomUUID()}@example.org`,
+				password: 'deploy-longtask-password',
+				name: ''
+			}
+		});
+		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+		const asked = await context.request.post('/settings', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
+		});
+		expect(asked.status(), 'saving run_code as ask-first answers 200').toBe(200);
+
+		const page = await context.newPage();
+		await dismissWelcome(page);
+		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+		await composer.click({ timeout: 60_000 });
+		await composer.fill('LONGTASK-ASK: build the shapes package');
+		await composer.press('Enter');
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+		await page.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 90_000 });
+		await expect(
+			page.getByText('It is queued and runs as the next turn of this conversation')
+		).toBeVisible({ timeout: 60_000 });
+		await page.close();
+
+		// The task's turn reaches its card on the worker. Read from the saved conversation, as a page would.
+		const openCard = async () => {
+			const r = await context.request.get(`/api/v2/conversations/${conversationId}`);
+			if (!r.ok()) return false;
+			const conv = (await r.json()) as {
+				json?: {
+					messages?: Array<{ from: string; agentConfirmations?: Array<{ decision?: string }> }>;
+				};
+			};
+			const last = conv.json?.messages?.filter((m) => m.from === 'assistant').at(-1);
+			return Boolean(last?.agentConfirmations?.some((c) => !c.decision));
+		};
+		await expect
+			.poll(openCard, {
+				timeout: 120_000,
+				intervals: [1_000],
+				message: "the task's turn opens its card on the worker"
+			})
+			.toBe(true);
+		const cardOpenedAt = Date.now();
+		expect(taskState(conversationId), 'the task is running while its card waits').toBe('running');
+
+		// Coming back: from `/`, through the rail.
+		const again = await context.newPage();
+		await dismissWelcome(again);
+		await again.goto('/', { waitUntil: 'load' });
+		const row = again.locator(`a[href$="/conversation/${conversationId}"]:visible`).first();
+		await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
+		await row.click();
+		await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
+		const allow = again.getByRole('button', { name: 'Allow', exact: true });
+		await expect(allow, "the reopened conversation shows the task's card").toBeVisible({
+			timeout: 30_000
+		});
+		await expect(
+			again.getByTestId('live-tool-row').filter({ hasText: 'sandbox__run_code' }),
+			'the reopened conversation shows the step the card holds'
+		).toBeVisible({ timeout: 30_000 });
+
+		// Past a browser turn's 90 s window, the card is still open and a yes still runs the step.
+		const left = cardOpenedAt + 95_000 - Date.now();
+		if (left > 0) await again.waitForTimeout(left);
+		await expect(allow, 'the card is still open after 90 s').toBeVisible();
+		await allow.click();
+		await expect(
+			again.getByText('The asked-for step ran after the card.'),
+			'the task finishes after the late yes'
+		).toBeVisible({
+			timeout: 90_000
+		});
+		expect(taskState(conversationId)).toBe('done');
+	} finally {
+		await context.close();
+	}
+});
