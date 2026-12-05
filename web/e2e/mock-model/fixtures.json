@@ -297,6 +297,84 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ERROR: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-ERROR-RUN: write shapes/circle.py and run its test."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ERROR: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ERROR-RUN"
+			},
+			"response": {
+				"error": {
+					"message": "The model host failed while answering the long task.",
+					"type": "server_error"
+				},
+				"status": 500
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-REFUSED: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-REFUSED-RUN: write shapes/circle.py and run its test."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-REFUSED: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-REFUSED-RUN"
+			},
+			"response": {
+				"content": "The refused long task ran anyway."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-BROWSER: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
