@@ -173,11 +173,13 @@ export class ScreenAwareDeadline {
 	/**
 	 * The latest this deadline can reach (epoch ms) for a turn that keeps working: once the streaming
 	 * extension is taken, the deadline itself; before, the base plus all the room, or `capRoomMs` of it
-	 * for a turn that will be held to less (see extendWhileStreaming).
+	 * for a turn that will be held to less (see extendWhileStreaming). Never earlier than the deadline
+	 * itself, so a person's wait at a card a capped turn sat through still counts.
 	 */
 	ceilingAt(capRoomMs: number = this.roomMs): number {
-		if (this.streamMs > 0) return this.now() + this.remainingMs();
-		return this.armedAt + this.baseMs + Math.min(this.roomMs, capRoomMs);
+		const deadlineAt = this.now() + this.remainingMs();
+		if (this.streamMs > 0) return deadlineAt;
+		return Math.max(deadlineAt, this.armedAt + this.baseMs + Math.min(this.roomMs, capRoomMs));
 	}
 
 	/** Run `onFire` once the deadline plus `extraMs` passes, re-armed when the screen settles. Returns

@@ -8,7 +8,7 @@
  * and the title model. Every guard's own decision logic, the route's wiring of it, the tool loop and
  * persistence run as they do in production.
  */
-import { afterAll, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "bson";
 import type { ConfirmCard, CsamVerdict, Fakes, LoopAdapter, ModelScript, ScreenVerdict, TurnInput, TurnResult } from "./loopAdapter";
 import { startFakeModel, type FakeModelServer, type ModelRequest, type ModelRound } from "./fakeModel";
@@ -223,6 +223,11 @@ vi.mock("$lib/chat/server/mcp/confirm", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/chat/server/mcp/confirm")>()),
 	CONFIRM_WINDOW_MS: 2_000,
 }));
+// A long task's card waits longer than a browser turn's; three seconds here, so the two can be told apart.
+vi.mock("$lib/chat/server/loop/turnBudget", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("$lib/chat/server/loop/turnBudget")>();
+	return { ...actual, TURN_BUDGETS: { ...actual.TURN_BUDGETS, longTask: { ...actual.TURN_BUDGETS.longTask, confirmWindowMs: 3_000 } } };
+});
 
 // Pictures are a deployment switch; this suite runs with them on.
 vi.mock("$lib/chat/server/multimodalMode", async (importOriginal) => ({
@@ -238,6 +243,7 @@ import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUp
 import { cleanupTestData, createTestConversation, createTestUser } from "$lib/chat/server/api/__tests__/testHelpers";
 import { defaultLongTaskDeps, runLongTask } from "$lib/chat/server/worker/longTask";
 import { createBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
+import { resetServerToolsCache } from "$lib/chat/server/mcp/serverTools";
 
 let model: FakeModelServer;
 
@@ -249,12 +255,15 @@ afterAll(async () => {
 	await model.close();
 });
 beforeEach(async () => {
+	// A server's tool listing is cached for minutes (serverTools.ts); each test offers its own gated tools.
+	resetServerToolsCache();
 	await cleanupTestData();
 	model.reset();
 	h.csamSeen.length = 0;
 });
 afterEach(async () => {
 	h.fakes = undefined;
+	onCardOpen = undefined;
 	await cleanupTestData();
 });
 
@@ -299,12 +308,16 @@ function cardOf(u: MessageUpdate): ConfirmCard | undefined {
 	return { name, args: JSON.parse(json) as Record<string, unknown> };
 }
 
+/** Called as each card opens, before it is answered, with the turn still waiting on it. */
+let onCardOpen: ((handle: Handle, u: Extract<MessageUpdate, { type: MessageUpdateType.AgentConfirm }>) => Promise<void>) | undefined;
+
 /** Answers each card the way the page does: a POST to the elicitation route, as the conversation's owner. */
 function cardAnswerer(handle: Handle, input: TurnInput, cards: ConfirmCard[]) {
 	return async (u: MessageUpdate) => {
 		const card = cardOf(u);
 		if (!card || u.type !== MessageUpdateType.AgentConfirm) return;
 		cards.push(card);
+		await onCardOpen?.(handle, u);
 		const answer = input.answerConfirm?.(card);
 		if (!answer) return;
 		const request = new Request(`http://localhost/chat/conversation/${handle.convId}/elicitation`, {
@@ -513,4 +526,46 @@ defineGuardConformance({
 		"csam-scan": "a long task carries only the text the person confirmed; any image was scanned on the turn that attached it",
 	},
 	runTurn: runWorkerTurn,
+});
+
+describe("a long task's approval card", () => {
+	const deleteFile = (ran: Array<Record<string, unknown>>) => ({
+		delete_file: (args: Record<string, unknown>) => {
+			ran.push(args);
+			return "deleted";
+		},
+	});
+	const callThenAnswer: ModelScript = (req) =>
+		req.messages.some((m) => m.role === "tool") ? { text: "Done." } : { toolCalls: [{ name: "delete_file", args: { path: "notes.txt" } }] };
+
+	it("waits the long-task window, not a browser turn's, and a page opened meanwhile reads the open card", async () => {
+		const ran: Array<Record<string, unknown>> = [];
+		const seen: Array<{ waitMs: number; saved: unknown }> = [];
+		onCardOpen = async (handle, u) => {
+			const conv = await collections.conversations.findOne({ _id: new ObjectId(handle.convId) });
+			const saved = conv?.messages.at(-1)?.agentConfirmations?.find((c) => c.confirmId === u.confirmId);
+			seen.push({ waitMs: (u.deadlineAt ?? 0) - Date.now(), saved: saved && { decision: saved.decision, title: saved.title } });
+		};
+		const r = await runWorkerTurn({ text: "Delete notes.txt", answerConfirm: () => "allow" }, { model: callThenAnswer, gatedTools: deleteFile(ran) });
+		expect(seen).toHaveLength(1);
+		// TURN_BUDGETS.longTask.confirmWindowMs, mocked to 3 s above; a browser turn's card gets 2 s.
+		expect(seen[0].waitMs).toBeGreaterThan(2_200);
+		expect(seen[0].waitMs).toBeLessThanOrEqual(3_000);
+		expect(seen[0].saved).toEqual({ decision: undefined, title: "run delete_file on gated" });
+		expect(ran).toEqual([{ path: "notes.txt" }]);
+		const conv = await collections.conversations.findOne({ _id: new ObjectId((r.conversation as Handle).convId) });
+		expect(conv?.messages.at(-1)?.agentConfirmations?.map((c) => c.decision)).toEqual(["allow"]);
+	});
+
+	it("a browser turn's card keeps the browser window", async () => {
+		const ran: Array<Record<string, unknown>> = [];
+		const waits: number[] = [];
+		onCardOpen = async (_handle, u) => {
+			waits.push((u.deadlineAt ?? 0) - Date.now());
+		};
+		await runTurn({ text: "Delete notes.txt", answerConfirm: () => "allow" }, { model: callThenAnswer, gatedTools: deleteFile(ran) });
+		expect(waits).toHaveLength(1);
+		expect(waits[0]).toBeLessThanOrEqual(2_000);
+		expect(waits[0]).toBeGreaterThan(1_200);
+	});
 });
