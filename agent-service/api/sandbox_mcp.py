@@ -7,6 +7,9 @@ serves a sandbox of the conversation's own as five MCP tools, so chat's model ca
 - The code's environment is a fixed set of names built from nothing (`sandbox_env`), so no secret of this service
   can reach it.
 
+A sixth tool, `put_file`, is chat's own: it places the person's attachments, as bytes, before the code runs, and
+chat never offers it to the model (web mcp/sandboxAttachments.ts).
+
 The tools reach the code and its files only through a `SandboxBackend` (`sandbox_backend.py`): E2B hosted, Docker
 for self-host, bubblewrap for local stacks and the tests. With `BwrapBackend` the workspace is the conversation's
 session workdir, so the artifact route serves anything the code writes.
@@ -19,6 +22,8 @@ since an unkeyed workspace would be a fresh one per call and nothing would carry
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 from collections.abc import Callable
 
@@ -46,6 +51,8 @@ RUN_TIMEOUT_MAX_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS"
 OUTPUT_MAX_CHARS = 6000
 READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
+# One file chat places for the code: a person's attachment, at most the size chat seeds (web sandboxAttachments.ts).
+PUT_MAX_BYTES = int(os.environ.get("AGENT_ATTACHMENT_MAX_BYTES", str(10 * 1000 * 1000)))
 SESSION_MAX_CHARS = 200
 
 
@@ -225,6 +232,29 @@ def build_sandbox_server(
                 raise SandboxRefused(f"content is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
             backend.write(h, path, data)
             return f"wrote {path} ({len(data)} bytes)"
+        return await to_thread.run_sync(lambda: _refusing(go))
+
+    @server.tool(
+        description="Place a file, given as base64, in this conversation's workspace, replacing it if it exists. "
+        "Chat calls this itself to put the person's attachments under attachments/ before the code runs; it is "
+        "not offered to the model, which writes text with write_file.",
+        annotations=ToolAnnotations(title="Put file", read_only_hint=False, destructive_hint=True,
+                                    open_world_hint=False),
+    )
+    async def put_file(path: str, content_base64: str, ctx: Context) -> str:
+        def go() -> str:
+            # Checked before decoding, so an oversized call costs no decode and no sandbox.
+            if len(content_base64) > 4 * ((PUT_MAX_BYTES + 2) // 3):
+                raise SandboxRefused(f"content is over the {PUT_MAX_BYTES}-byte limit")
+            try:
+                data = base64.b64decode(content_base64, validate=True)
+            except (binascii.Error, ValueError):
+                raise SandboxRefused("content_base64 is not valid base64") from None
+            if len(data) > PUT_MAX_BYTES:
+                raise SandboxRefused(f"content is over the {PUT_MAX_BYTES}-byte limit")
+            _, h = _handle(ctx, "put_file")
+            backend.write(h, path, data)
+            return f"put {path} ({len(data)} bytes)"
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(

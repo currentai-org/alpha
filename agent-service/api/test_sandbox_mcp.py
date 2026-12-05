@@ -67,10 +67,10 @@ def call(tc, name, arguments, headers=HEADERS):
     return result["isError"], result["content"][0]["text"]
 
 
-def test_lists_five_tools_and_marks_only_reads_read_only(client):
+def test_lists_six_tools_and_marks_only_reads_read_only(client):
     r = client.post("/mcp/", headers=HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     tools = {t["name"]: t for t in rpc(r)["result"]["tools"]}
-    assert set(tools) == {"run_code", "run_command", "read_file", "write_file", "list_files"}
+    assert set(tools) == {"run_code", "run_command", "read_file", "write_file", "list_files", "put_file"}
     read_only = {n for n, t in tools.items() if t.get("annotations", {}).get("readOnlyHint")}
     # chat asks before any tool without readOnlyHint (web mcp/serverTools.ts isReadOnly)
     assert read_only == {"read_file", "list_files"}
@@ -284,3 +284,36 @@ def test_the_model_is_told_how_long_its_files_really_last_on_each_backend():
     assert sandbox_mcp.files_lifetime(14400, "docker") == (
         "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts.")
     assert "rest of the conversation" not in sandbox_mcp.files_lifetime(600, "docker")
+
+
+@needs_bwrap
+def test_put_file_places_binary_bytes_the_code_reads_back_unchanged(client):
+    """An attachment is bytes, not text: a spreadsheet's zip header and a NUL survive the trip."""
+    import base64
+    data = b"PK\x03\x04\x00\xff\xfe" + bytes(range(256))
+    is_error, text = call(client, "put_file", {"path": "attachments/sheet.xlsx",
+                                               "content_base64": base64.b64encode(data).decode()})
+    assert not is_error and f"({len(data)} bytes)" in text
+    _, out = call(client, "run_code", {"code": "import hashlib\nprint(hashlib.sha256(open('attachments/sheet.xlsx','rb').read()).hexdigest())"})
+    import hashlib
+    assert hashlib.sha256(data).hexdigest() in out
+
+
+def test_put_file_refuses_content_over_the_attachment_cap(client, monkeypatch):
+    import base64
+    monkeypatch.setattr(sandbox_mcp, "PUT_MAX_BYTES", 10)
+    made = []
+    monkeypatch.setattr(app.SANDBOX_BACKEND, "connect", lambda *a, **k: made.append(a))
+    is_error, text = call(client, "put_file", {"path": "big.bin", "content_base64": base64.b64encode(b"x" * 11).decode()})
+    assert is_error and "10-byte limit" in text
+    assert made == [], "an oversized put started a sandbox"
+
+
+def test_put_file_refuses_content_that_is_not_base64(client):
+    is_error, text = call(client, "put_file", {"path": "a.bin", "content_base64": "not base64!"})
+    assert is_error and "not valid base64" in text
+
+
+def test_put_file_refuses_a_path_outside_the_workspace(client):
+    is_error, text = call(client, "put_file", {"path": "../../etc/evil", "content_base64": "eA=="})
+    assert is_error and "outside the workspace" in text

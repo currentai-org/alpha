@@ -37,6 +37,8 @@ import { enqueueLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
 import { longTaskBudgetRoom } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { withSandboxAllowance } from "./sandboxAllowance";
 import { withSandboxFiles } from "./sandboxFiles";
+import { withSandboxAttachments } from "./sandboxAttachments";
+import type { TurnAttachment } from "$lib/chat/server/chat/prepareTurnMedia";
 import { isTeamAccount, isTestAccountEmail } from "$lib/chat/server/teamAccount";
 
 /** How long the `sandbox_host_full` stand-in waits for a slot: long enough for a spec to read the line. */
@@ -114,6 +116,8 @@ export async function mcpServersKitForTurn(
 		/** This turn's generation, which a task it queues waits on. */
 		generationId?: string;
 		webSearchMode?: "off" | "auto" | "always";
+		/** The turn's read-back attachments, which the sandbox gets under attachments/ before its first call. */
+		preparedMedia?: { attachments?: readonly TurnAttachment[] };
 	},
 	readPolicies: PolicyReader = readMcpToolPolicies,
 	readOwn: typeof userMcpServersFor = userMcpServersFor,
@@ -183,9 +187,13 @@ export async function mcpServersKitForTurn(
 	// The files the sandbox's calls write come back to the person with the answer (sandboxFiles.ts).
 	// Inside the allowance, so a refused call never lists the workspace.
 	const handingBack = sandbox ? withSandboxFiles(built, sandbox, ctx.conv._id.toString()) : built;
+	// The person's attachments go in first, so the listing the hand-back takes never counts them as written.
+	const attached = sandbox
+		? withSandboxAttachments(handingBack, sandbox, () => ctx.preparedMedia?.attachments ?? [])
+		: handingBack;
 	const kit =
 		sandbox && userId
-			? withSandboxAllowance(handingBack, {
+			? withSandboxAllowance(attached, {
 					userId,
 					conversationId: ctx.conv._id.toString(),
 					serverName: sandbox.name,
@@ -193,7 +201,7 @@ export async function mcpServersKitForTurn(
 					testPool: sandbox === offered && isTestAccountEmail(ctx.locals?.user?.email),
 					staff: isTeamAccount(ctx.locals?.user),
 				})
-			: handingBack;
+			: attached;
 	// With the sandbox offered and a worker beside this web, a long task can run as the next turn. Never
 	// from a task's own turn, which would queue one task behind another without the person seeing either.
 	if (!sandbox || ctx.locals?.backgroundTask || !(opts.longTasks?.available ?? longTasksAvailable)()) return kit;
