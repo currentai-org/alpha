@@ -5,9 +5,10 @@
 // answer as a card (mcp/sandboxFiles.ts): a CSV downloads with the bytes the model wrote, and a chart
 // drawn with matplotlib shows as a picture. While the turn runs, the live log names each call.
 //
-// @no-replay: the file is written by a live model in a live sandbox, so a PR's run leaves this out and a
-// develop push run walks it against the shared agent service. Preview-only: production refuses the
-// override.
+// @no-replay: the file is written by a live model in a live sandbox. No CI job runs
+// it: e2e.yml's mock-model run leaves @no-replay out, and no job walks a deployment signed
+// in. Run it by hand: SCENARIO_BASE_URL=<a preview> pnpm test:e2e:scenarios <this file>.
+// Preview-only: production refuses the override.
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from './helpers/test';
 import { LARGE4_MODEL } from './helpers/chatEntry';

@@ -5,9 +5,10 @@
 // so a question about an event's place and date plus the days until it starts searches, then counts in run_code,
 // with no confirmation card. With the flag off the same turn offers no sandbox tool.
 //
-// @no-replay: the answer depends on a live search and a live sandbox, so a PR's run leaves this out and
-// a develop push run walks it live against the shared agent service. Preview-only: production refuses the
-// override.
+// @no-replay: the answer depends on a live search and a live sandbox. No CI job
+// runs it: e2e.yml's mock-model run leaves @no-replay out, and no job walks a deployment signed
+// in. Run it by hand: SCENARIO_BASE_URL=<a preview> pnpm test:e2e:scenarios <this file>.
+// Preview-only: production refuses the override.
 import { test, expect, type Page } from './helpers/test';
 import { LARGE4_MODEL } from './helpers/chatEntry';
 import { setFlagOverrides } from './helpers/flagOverride';

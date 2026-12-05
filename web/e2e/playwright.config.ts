@@ -127,7 +127,7 @@ const EXCLUDED_TAGS = [
 	// journey gallery's alias leg runs it there instead.
 	process.env.SCENARIO_SKIP_APEX_RP === '1' ? 'apex-rp' : null,
 	// @no-replay specs need a live model answer every run, so a PR's run leaves them out and
-	// replays the rest; develop's push run runs them live (helpers/test.ts's modelReplay fixture).
+	// replays the rest. No CI job runs them live yet; they run by hand against a preview.
 	// Not `@live-…`: every www filter matches `@live` unanchored, so such a tag would join the www set.
 	process.env.SCENARIO_SKIP_LIVE_MODEL === '1' ? 'no-replay' : null,
 	// @real-agent specs need agent-service itself, where every other spec gets the in-process
