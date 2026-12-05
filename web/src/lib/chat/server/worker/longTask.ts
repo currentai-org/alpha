@@ -260,7 +260,8 @@ async function runTurn(
 	};
 	let sent: { status: number; generationId: string };
 	if (resume && cut) {
-		// A new answer beside the parked one, whose first round is the card's call.
+		// The parked answer itself, written on under its card; the turn's first round is the card's call. The
+		// handler reads `backgroundTask.resume` to write in place rather than beside it, as a Retry would.
 		sent = await send({ id: cut, is_retry: true });
 		logger.info({ taskId: task.id, status: sent.status, decision: resume.decision }, "[long-task] resumed the turn a card parked");
 	} else if (cut) {
@@ -294,6 +295,7 @@ async function resumedCard(
 		call: task.confirmCall,
 		args: answer.args,
 		decision: answer.decision,
+		confirmId: task.confirmId,
 		...(task.pausedRounds ? { rounds: task.pausedRounds } : {}),
 	};
 }

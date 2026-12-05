@@ -102,7 +102,7 @@ describe("a long task runs as the conversation's next turn", () => {
 		expect(db.rows.get("t1")?.state).toBe("queued");
 	});
 
-	it("a parked task's next run retries the parked answer with the card's call, arguments and answer, and takes the card once", async () => {
+	it("a parked task's next run writes on in the parked answer with the card's call, arguments, answer and id, and takes the card once", async () => {
 		queued({ generationId: "g-parked" });
 		Object.assign(db.rows.get("t1")!, { confirmId: "card-1", confirmCall: "gated__delete_file" });
 		const { d, posted } = deps({
@@ -113,7 +113,7 @@ describe("a long task runs as the conversation's next turn", () => {
 		expect(await runLongTask("t1", d)).toBe("done");
 		expect(posted).toHaveLength(1);
 		expect(posted[0].data).toMatchObject({ id: "m-parked", is_retry: true });
-		expect(posted[0].locals.backgroundTask?.resume).toEqual({ call: "gated__delete_file", args: { path: "notes.txt" }, decision: "allow" });
+		expect(posted[0].locals.backgroundTask?.resume).toEqual({ call: "gated__delete_file", args: { path: "notes.txt" }, decision: "allow", confirmId: "card-1" });
 		expect(db.rows.get("t1")?.confirmId).toBeNull();
 	});
 

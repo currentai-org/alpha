@@ -590,6 +590,14 @@ describe("a long task's approval card", () => {
 		expect(ran).toEqual([{ path: "notes.txt" }]);
 		expect(r.finalText).toContain("Done.");
 		expect((await readBackgroundTask(taskOf ?? ""))?.state).toBe("done");
+		// The answer carries on under its card: one answer to the task's turn, holding the decided card and the
+		// rest of the answer, with no second answer beside it to page to.
+		const conv = await collections.conversations.findOne({ _id: new ObjectId((r.conversation as Handle).convId) });
+		const answer = conv?.messages.at(-1);
+		const question = conv?.messages.find((m) => m.id === answer?.ancestors?.at(-1));
+		expect(question?.children).toEqual([answer?.id]);
+		expect(answer?.agentConfirmations?.map((c) => c.decision)).toEqual(["allow"]);
+		expect(answer?.content).toContain("Done.");
 	});
 
 	it("an unanswered card expires, the call is refused, and the task's answer is told so", async () => {
@@ -620,6 +628,17 @@ describe("a long task's approval card", () => {
 		expect(results).toHaveLength(2);
 		expect(results.every((t) => t.includes("\ndeleted\n"))).toBe(true);
 		expect(r.finalText).toContain("Both are gone.");
+		// One answer, two steps: each run step keeps its own number, and neither parked attempt leaves a row.
+		const conv = await collections.conversations.findOne({ _id: new ObjectId((r.conversation as Handle).convId) });
+		const answer = conv?.messages.at(-1);
+		const rows = (answer?.updates ?? []).flatMap((u) => (u.type === MessageUpdateType.ToolProgress ? [u] : []));
+		expect(rows.map((u) => [u.n, u.ms === undefined])).toEqual([
+			[1, true],
+			[1, false],
+			[2, true],
+			[2, false],
+		]);
+		expect(answer?.agentConfirmations?.map((c) => c.decision)).toEqual(["allow", "allow"]);
 	});
 
 	// A page opened while a long task runs reads the saved conversation, so each step is saved as it starts
