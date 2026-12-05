@@ -1,0 +1,54 @@
+// An answer names the files its sandbox calls wrote by their workspace path ("[note.pdf](sandbox/note.pdf)").
+// That path is not a URL the browser can open, and the model sometimes names a file no call wrote at all.
+// Before the final answer is stored, each such link is pointed at the file saved with the conversation
+// (the agent-artifact route the file chip uses), or, when no file of that name was handed back this turn,
+// unlinked, so the answer never offers a download that does not exist.
+import { base } from "$app/paths";
+
+/** A file this turn's calls wrote and the turn saved with the conversation. */
+export type TurnFile = { sha: string; agentPath: string };
+
+// `[label](target)` or `![label](target)`, target without spaces or a title. Code spans are not excluded:
+// a workspace path inside backticks is not a markdown link and does not match.
+const LINK = /(!?)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+
+/** A relative path with a file extension: what a model writes for a workspace file. URLs, absolute
+ *  paths and anchors are left alone. */
+function workspacePath(target: string): string | undefined {
+	if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || target.startsWith("#")) return undefined;
+	const path = target.replace(/^\.\//, "");
+	return /\.[A-Za-z0-9]{1,8}$/.test(path) ? path : undefined;
+}
+
+const basename = (p: string) => p.split("/").pop() ?? p;
+
+/** The file a workspace link means: the same path, else the only handed-back file with that name. */
+function fileFor(path: string, files: readonly TurnFile[]): TurnFile | undefined {
+	const exact = files.find((f) => f.agentPath === path);
+	if (exact) return exact;
+	const named = files.filter((f) => basename(f.agentPath) === basename(path));
+	return named.length === 1 ? named[0] : undefined;
+}
+
+export function artifactHref(conversationId: string, file: TurnFile): string {
+	const encoded = file.agentPath.split("/").map(encodeURIComponent).join("/");
+	return `${base}/conversation/${conversationId}/agent-artifact/${encoded}?saved=${file.sha}`;
+}
+
+/** The answer with every workspace link pointed at its saved file or unlinked, and how many were unlinked. */
+export function correctWorkspaceLinks(
+	text: string,
+	files: readonly TurnFile[],
+	conversationId: string
+): { text: string; unlinked: string[] } {
+	const unlinked: string[] = [];
+	const out = text.replace(LINK, (whole, bang: string, label: string, target: string) => {
+		const path = workspacePath(target);
+		if (!path) return whole;
+		const file = fileFor(path, files);
+		if (file) return `${bang}[${label}](${artifactHref(conversationId, file)})`;
+		unlinked.push(path);
+		return label.trim() ? label : `\`${path}\``;
+	});
+	return { text: out, unlinked };
+}
