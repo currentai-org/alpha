@@ -19,6 +19,8 @@ import { test as base, type Page, type Route, type TestInfo } from '@playwright/
 import { mockAnswerShown, replayMissLine } from './replayMiss';
 import {
 	CHAT_MODELS_ANNOTATION,
+	GATEWAY_STATUS_ANNOTATION,
+	gatewayStatuses,
 	UPSTREAM_UNANSWERED_ANNOTATION,
 	upstreamNoticeShown
 } from './upstreamAdvisory';
@@ -234,7 +236,7 @@ export const test = base.extend<
 	// recorded when none does, so a second run of the same head buys no model calls. Recordings are
 	// keyed on the whole request body, so a change to our prompt, history or harness misses and goes
 	// live; replay hides only upstream drift on identical input. A test tagged `@no-replay` needs that
-	// drift and goes live; `@no-replay` runs on develop push and nightly, never in the gallery's grade. A miss is
+	// drift and goes live; `@no-replay` runs in no-replay-develop.yml (after a develop deploy, and nightly). A miss is
 	// answered with a mock (MOCK_ANSWER in modelReplay.ts) and calls no model, on every attempt, so an
 	// upstream outage cannot redden a run; a spec that reads the answer's content needs a recording, made by
 	// a run with E2E_REPLAY_MODE=record (the `scenarios:record` PR label). E2E_REPLAY_MODE=none
@@ -251,7 +253,7 @@ export const test = base.extend<
 			const token = process.env.E2E_FAULT_INJECT_TOKEN;
 			const { mode, replay } = replayModeFor(testInfo);
 			// The guard's verdicts replay too. A `@real-screen` spec exists to read the live screen,
-			// so on a run that may call live models (develop push, nightly, promotion) it asks for the live
+			// so on a run that may call live models (SCENARIO_SKIP_LIVE_MODEL unset) it asks for the live
 			// guard, which refreshes a stored verdict off-peak every few days and replays it otherwise
 			// (`guardRefreshDue`); a PR run replays what it said most recently.
 			const guardLive =
@@ -323,9 +325,36 @@ export const test = base.extend<
 					// A body that is not JSON names no model.
 				}
 			};
+			// The turn streams, kept so a failed test can say whether the model host refused it.
+			const turns: import('@playwright/test').Response[] = [];
+			const onResponse = (res: import('@playwright/test').Response) => {
+				const req = res.request();
+				if (req.method() === 'POST' && /\/conversation\/[^/]+$/.test(new URL(req.url()).pathname))
+					turns.push(res);
+			};
 			context.on('request', onRequest);
+			context.on('response', onResponse);
 			await use();
 			context.off('request', onRequest);
+			context.off('response', onResponse);
+			if (testInfo.status !== testInfo.expectedStatus && turns.length > 0) {
+				// A stream still open when the test ended never resolves, so each read gets the same 2 s
+				// bound as upstreamNoticeShown and an unread stream says nothing.
+				const bodies = await Promise.all(
+					turns.map((res) =>
+						Promise.race([
+							res.text().catch(() => ''),
+							new Promise<string>((done) => setTimeout(() => done(''), 2_000))
+						])
+					)
+				);
+				const statuses = [...new Set(bodies.flatMap(gatewayStatuses))].sort();
+				if (statuses.length)
+					testInfo.annotations.push({
+						type: GATEWAY_STATUS_ANNOTATION,
+						description: statuses.join(',')
+					});
+			}
 			if (models.size > 0)
 				testInfo.annotations.push({
 					type: CHAT_MODELS_ANNOTATION,
@@ -348,7 +377,7 @@ export const test = base.extend<
 	// every shard and preview shares, which runs four tasks at a time. The stand-in paces a run past the
 	// 20s turn deadline, ends with the prompt's `receipt <nonce>` line and writes the file a prompt asks
 	// for. A test tagged `@real-agent` needs a real agent's answer and sends no header; a PR's run leaves
-	// those out and a develop push run keeps them (playwright.config.ts). The gallery uses the
+	// those out (playwright.config.ts) and no workflow runs them yet; they run by hand. The gallery uses the
 	// stand-in too; twelve gallery browsers on a four-slot machine graded its capacity, not our code.
 	agentServiceFake: [
 		async ({ context }, use, testInfo) => {

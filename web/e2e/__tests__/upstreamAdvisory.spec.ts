@@ -3,6 +3,9 @@ import {
 	advisoryReason,
 	blockingModels,
 	CHAT_MODELS_ANNOTATION,
+	GATEWAY_STATUS_ANNOTATION,
+	gatewayFailure,
+	gatewayStatuses,
 	measuredDefault,
 	UPSTREAM_UNANSWERED_ANNOTATION
 } from '../scenarios/helpers/upstreamAdvisory';
@@ -116,5 +119,49 @@ describe('measuredDefault', () => {
 	it('does not count a test pinned to a non-default model or one that started no chat', () => {
 		expect(measuredDefault([chatted('swiss-ai/apertus-v1.5-70b')])).toBe(false);
 		expect(measuredDefault([])).toBe(false);
+	});
+});
+
+describe('gatewayStatuses', () => {
+	const line = (u: object) => JSON.stringify({ type: 'status', ...u });
+
+	it("lists the host's 429 and a silent model's 504 from the turn stream", () => {
+		const stream = [
+			line({ status: 'started' }),
+			JSON.stringify({ type: 'stream', token: 'statusCode 429 in prose' }),
+			line({ status: 'error', statusCode: 504, modelSilent: true }),
+			line({ status: 'error', statusCode: 429 })
+		].join('\n');
+		expect(gatewayStatuses(stream)).toEqual(['429', '504']);
+	});
+
+	it('leaves out our own message limit, which carries retryAfterSeconds', () => {
+		expect(
+			gatewayStatuses(line({ status: 'error', statusCode: 429, retryAfterSeconds: 30 }))
+		).toEqual([]);
+	});
+
+	it('leaves out a watchdog 504 where one of our own steps stalled', () => {
+		expect(gatewayStatuses(line({ status: 'error', statusCode: 504, reason: 'watchdog' }))).toEqual(
+			[]
+		);
+	});
+
+	it('leaves out other failures and lines that are not JSON', () => {
+		expect(
+			gatewayStatuses([line({ status: 'error', statusCode: 500 }), '{"statusCode": 429'].join('\n'))
+		).toEqual([]);
+	});
+});
+
+describe('gatewayFailure', () => {
+	const status = (d: string) => ({ type: GATEWAY_STATUS_ANNOTATION, description: d });
+
+	it('names every gateway status a failed test met', () => {
+		expect(gatewayFailure([status('504'), status('429'), chatted('m')])).toBe('gateway-429,504');
+	});
+
+	it('is null for a failure that met no gateway refusal', () => {
+		expect(gatewayFailure([unanswered, chatted('m')])).toBeNull();
 	});
 });

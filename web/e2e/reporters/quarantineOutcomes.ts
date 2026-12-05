@@ -12,7 +12,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import type { FullResult, Reporter, Suite, TestCase } from '@playwright/test/reporter';
 import { matchingEntry, readQuarantine } from '../quarantine.mjs';
-import { advisoryReason, measuredDefault } from '../scenarios/helpers/upstreamAdvisory';
+import {
+	advisoryReason,
+	gatewayFailure,
+	measuredDefault
+} from '../scenarios/helpers/upstreamAdvisory';
 
 export const QUARANTINE_OUTCOMES = join(process.cwd(), 'test-results', 'quarantine-outcomes.json');
 
@@ -34,10 +38,10 @@ export default class QuarantineOutcomesReporter implements Reporter {
 			// An unreadable file quarantines nothing, which keeps every failure red. The static check
 			// is where a broken file gets reported.
 		}
-		// The gallery and the develop push run set GRADE_MODEL_ADVISORY=1, and
+		// A run that sets GRADE_MODEL_ADVISORY=1 (none in this repository today) gets advisory reasons, and
 		// GRADE_ALL_MODELS_BLOCK=1 when the diff changes model config or the harness. Every other run
-		// leaves `advisory` null. SCENARIO_UPSTREAM_DOWN lists the models whose direct call
-		// failed before the suite (upstream-probe.mjs).
+		// leaves `advisory` null. SCENARIO_UPSTREAM_DOWN, when a run sets it, lists the models whose
+		// direct call failed before the suite.
 		const advisoryOpts = {
 			enabled: process.env.GRADE_MODEL_ADVISORY === '1',
 			allModelsBlock: process.env.GRADE_ALL_MODELS_BLOCK === '1',
@@ -61,7 +65,10 @@ export default class QuarantineOutcomesReporter implements Reporter {
 					line: t.location.line,
 					quarantinedBy: entry?.ticket ?? null,
 					expires: entry?.expires ?? null,
-					advisory: advisoryReason(last?.annotations ?? t.annotations, advisoryOpts)
+					advisory: advisoryReason(last?.annotations ?? t.annotations, advisoryOpts),
+					// Whether the model host refused one of the test's turns (429, or a silent 504), so a
+					// run's report lists it apart from a failure of ours. A label only: it waves nothing through.
+					gateway: gatewayFailure(last?.annotations ?? t.annotations)
 				};
 			});
 		// How many tests passed on a default model. The fail step waves advisory failures through only

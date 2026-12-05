@@ -32,7 +32,7 @@ import { guardRefreshDue } from "./guardRefresh";
  * goes live and records instead, because a mock answer parses as UNKNOWN and would fail the child tier
  * closed. A none-mode miss answers 599, which the judge reads as UNKNOWN.
  *
- * A `@real-screen` spec on a develop push, nightly or promotion run asks for the live guard
+ * A `@real-screen` spec on a run that calls live models asks for the live guard
  * (`guardLive`): a stored verdict is refreshed live when `guardRefreshDue` says so, and replays
  * otherwise, so the live screen drifting on identical input is caught within a few days
  * without every develop run sending ~300 screens to the GPU www shares. PR runs replay what it said last.
