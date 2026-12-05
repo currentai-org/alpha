@@ -200,8 +200,13 @@ account is a click only a Slack admin can make, once per account:
 3. In Slack, add the `@aws` app to that channel.
 4. Apply with `-var slack_team_id=T… -var slack_channel_id=C…`.
 
-The channel configuration has no permissions of its own and a read-only guardrail, so the channel only receives
-notices. `alert_email` adds an email subscriber instead or as well; the address must confirm before mail arrives.
+The channel configuration has no permissions of its own, and its guardrail lets a command from the channel do no more
+than read this stack's alarms, so the channel only receives notices. `alert_email` adds an email subscriber instead or
+as well; the address must confirm before mail arrives.
+
+GuardDuty findings name IP addresses, access keys' principals and resource ids. Use a private channel whose members
+may see those, and for `alert_email` a mailbox the organization owns, never a person's own address. The GuardDuty rule
+only fires where a detector is enabled in the stack's region; without one the rule exists and stays silent.
 
 ### Checking the alerts
 
