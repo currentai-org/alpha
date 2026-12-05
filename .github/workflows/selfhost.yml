@@ -72,8 +72,10 @@ on:
 
 permissions: {}
 
+# A pull request's newer push replaces its older run. A push to main never cancels the one before it: that
+# run is the only check on what merged, and the next merge would otherwise cut it off mid-job.
 concurrency:
-  group: selfhost-${{ github.ref }}
+  group: selfhost-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 # `shell: bash` runs steps as `bash -eo pipefail`; the default shell has no pipefail, so a smoke piped
@@ -1309,9 +1311,10 @@ jobs:
   # stops another's turn, a stale queued one expires, and one runs in a browser, as does the spine (an attached CSV,
   # its step, a long task with the tab closed, the reopened answer's file and chart). Prints each service's memory for
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
+  # It also runs in the merge queue, on the merged tree, because the sandbox and worker paths it covers are
+  # where two pull requests that each pass alone can break together.
   tier1-agent:
     name: a long task runs code in the chat sandbox and returns its output
-    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -1323,10 +1326,10 @@ jobs:
 
       - uses: ./.github/actions/docker-hub-mirror
 
-      - name: Skip a pull request that leaves the deploy setup and the agent service alone
+      - name: Skip a pull request or queued batch that leaves the deploy setup and the agent service alone
         id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
@@ -1338,7 +1341,7 @@ jobs:
             web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No deploy/, sandbox/ or long-task change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+            echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
