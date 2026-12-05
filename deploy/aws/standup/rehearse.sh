@@ -1481,7 +1481,9 @@ cb_engineer() {
 	# IAM: a new role's trust takes a few seconds to reach STS.
 	# shellcheck disable=SC2329 # run by wait_for
 	_assumed() { who=$(AWS_PROFILE=$name aws sts get-caller-identity --query Arn --output text 2>/dev/null) && [[ "$who" == *":assumed-role/$name/"* ]]; }
-	wait_for 120 _assumed || { CB_ERR="$name could not be assumed from ${A_PROFILE[$l]} in two minutes"; return 1; }
+	# IAM is eventually consistent: a role made a few minutes after one of the same name was deleted has taken over
+	# two minutes to become assumable.
+	wait_for 300 _assumed || { CB_ERR="$name could not be assumed from ${A_PROFILE[$l]} in five minutes"; return 1; }
 	printf -v "$eng" '%s' "$name"
 	export "${eng?}"
 	record 16 "$l" NOTE "the release runs as $name, a stand-in for the engineer's permission set: engineer-policy.sh's Currentbot policy and nothing else"
