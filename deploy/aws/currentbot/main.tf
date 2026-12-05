@@ -60,4 +60,5 @@ module "bot" {
   tags                     = local.tags
   permissions_boundary_arn = var.permissions_boundary_arn
   iam_path                 = var.iam_path
+  alarm_topic_arn          = aws_sns_topic.alerts.arn
 }

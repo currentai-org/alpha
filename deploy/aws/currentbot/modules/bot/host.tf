@@ -170,7 +170,7 @@ resource "aws_instance" "host" {
   vpc_security_group_ids = [aws_security_group.host.id]
   iam_instance_profile   = aws_iam_instance_profile.host.name
   # The SSM agent starts seconds after boot; with its role's policies not yet written it registers nowhere.
-  depends_on = [aws_iam_role_policy.ssm_agent, aws_iam_role_policy.host]
+  depends_on = [aws_iam_role_policy.ssm_agent, aws_iam_role_policy.host, aws_iam_role_policy.observe]
 
   metadata_options {
     http_tokens                 = "required"
@@ -192,12 +192,14 @@ resource "aws_instance" "host" {
   }
 
   user_data = templatefile("${path.module}/host-setup.sh.tftpl", {
-    region   = var.region
-    bucket   = aws_s3_bucket.images.id
-    prefix   = local.prefix
-    bot      = local.bot
-    secrets  = join(" ", local.secrets)
-    data_vol = replace(aws_ebs_volume.data.id, "-", "")
+    region       = var.region
+    bucket       = aws_s3_bucket.images.id
+    prefix       = local.prefix
+    bot          = local.bot
+    secrets      = join(" ", local.secrets)
+    data_vol     = replace(aws_ebs_volume.data.id, "-", "")
+    log_group    = aws_cloudwatch_log_group.bot.name
+    heartbeat_ns = local.heartbeat_ns
   })
 
   # release.sh finds the host by project and Name, and reads the bucket and key it needs from these tags, so a
