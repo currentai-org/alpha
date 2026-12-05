@@ -1443,6 +1443,48 @@ bot_alerts() {
 	else record 17 "$l" FAIL "failed-turn lines in $group: ${lines% *}, ${lines#* } with the raw detail"; fi
 }
 
+# cb_engineer LABEL: the profile step 8's release blocks run as. ENGINEER_PROFILE_<LABEL> when given; otherwise a
+# stand-in for the engineer's permission set: a role under IAM_PATH holding engineer-policy.sh's Currentbot policy and
+# nothing else, which only the admin's role may assume, with a profile for it in a copy of the AWS config. So the
+# release runs on the grant the packet asks the account's administrator for, never on the admin's. Sets CB_ERR.
+cb_engineer() {
+	local l=$1 eng name=alpha-rehearsal-cb-engineer caller role part acct images d arn who
+	eng=ENGINEER_PROFILE_$(upper "$l")
+	if [ -n "${!eng:-}" ]; then record 16 "$l" NOTE "the release runs as $eng=${!eng}"; return 0; fi
+	part=${A_PART[$l]} acct=${A_ACCT[$l]}
+	caller=$(aws sts get-caller-identity --query Arn --output text)
+	role=${caller#*:assumed-role/} role=${role%%/*}
+	images=$(tf_output "$l" currentbot "$CURRENTBOT_ROOT" default images_bucket | py jget - prd)
+	d=$TMPDIR/cb-engineer
+	mkdir -p "$d"
+	ACCOUNT=$acct PARTITION=$part REGION=$REGION CURRENTBOT_ENVS=prd CURRENTBOT_IMAGES_BUCKETS=$images \
+		bash "$STANDUP/engineer-policy.sh" > "$d/policy.json" || { CB_ERR="engineer-policy.sh"; return 1; }
+	python3 - "$part" "$acct" "$role" > "$d/trust.json" <<-'PY'
+		import json, sys
+		part, acct, role = sys.argv[1:]
+		print(json.dumps({"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "sts:AssumeRole",
+		    "Principal": {"AWS": f"arn:{part}:iam::{acct}:root"},
+		    "Condition": {"ArnLike": {"aws:PrincipalArn": f"arn:{part}:iam::{acct}:role*/{role}"}}}]}))
+	PY
+	arn=$(aws iam create-role --role-name "$name" --path "${IAM_PATH:-/}" --assume-role-policy-document "file://$d/trust.json" \
+		--max-session-duration 3600 --tags Key=purpose,Value=rehearsal-cb-engineer --query Role.Arn --output text) ||
+		{ CB_ERR="create-role $name"; return 1; }
+	ledger created-cb-engineer "$l" "$name"
+	aws iam put-role-policy --role-name "$name" --policy-name engineer --policy-document "file://$d/policy.json" ||
+		{ CB_ERR="put-role-policy on $name"; return 1; }
+	CB_AWS_CONFIG=$TMPDIR/aws-config-cb
+	cat "${AWS_CONFIG_FILE:-$HOME/.aws/config}" > "$CB_AWS_CONFIG"
+	printf '\n[profile %s]\nrole_arn = %s\nsource_profile = %s\nregion = %s\n' "$name" "$arn" "${A_PROFILE[$l]}" "$REGION" >> "$CB_AWS_CONFIG"
+	export AWS_CONFIG_FILE=$CB_AWS_CONFIG
+	# IAM: a new role's trust takes a few seconds to reach STS.
+	# shellcheck disable=SC2329 # run by wait_for
+	_assumed() { who=$(AWS_PROFILE=$name aws sts get-caller-identity --query Arn --output text 2>/dev/null) && [[ "$who" == *":assumed-role/$name/"* ]]; }
+	wait_for 120 _assumed || { CB_ERR="$name could not be assumed from ${A_PROFILE[$l]} in two minutes"; return 1; }
+	printf -v "$eng" '%s' "$name"
+	export "${eng?}"
+	record 16 "$l" NOTE "the release runs as $name, a stand-in for the engineer's permission set: engineer-policy.sh's Currentbot policy and nothing else"
+}
+
 # step8: Currentbot in the production account. The apply between check passes, the engineer's release with placeholder
 # tokens, then check 16: a killed container and a two-minute egress cut each come back on their own (the time is
 # recorded), and a file on the data volume survives a forced replacement of the host.
@@ -1467,6 +1509,9 @@ step8() {
 		return 0
 	fi
 
+	cb_engineer "$l" || { record 16 "$l" FAIL "the stand-in engineer role: $CB_ERR"; check_clean "$l" "step 8"; return 0; }
+	mapfile -t vv < <(vals "$l")
+	vv+=("currentbot-source=PLACEHOLDER=1" "currentbot-image-digest=${CURRENTBOT_IMAGE:-}")
 	doc_block run "$l-step8-release" "$l-step8-engineer" step8-release "${vv[@]}"
 	# release.sh writes the bot's parameters outside any state, so the teardown deletes them by name.
 	for n in $(grep -v '^$' "$CURRENTBOT_ROOT/modules/bot/secrets.txt") config; do ledger param "$l" "/currentbot-prd/$n"; done
@@ -1903,6 +1948,10 @@ teardown_account() {
 	fi
 	for id in $(rows created-oidc "$l"); do td "$l" "delete the hand-made OIDC provider" aws iam delete-open-id-connect-provider --open-id-connect-provider-arn "$id"; done
 	for id in $(rows created-nt-role "$l"); do td "$l" "delete the negative-trust control role $id" aws iam delete-role --role-name "$id"; done
+	for id in $(rows created-cb-engineer "$l"); do
+		td "$l" "delete the stand-in engineer role $id's policy" aws iam delete-role-policy --role-name "$id" --policy-name engineer
+		td "$l" "delete the stand-in engineer role $id" aws iam delete-role --role-name "$id"
+	done
 	for id in $(rows created-old-key "$l"); do td "$l" "schedule the stand-in old key's deletion" aws --region "$REGION" kms schedule-key-deletion --key-id "$id" --pending-window-in-days 7; done
 
 	# 8. Step 0's baseline, only what this run created.
