@@ -1517,20 +1517,38 @@ back_after \$t0") && bot_verdict_ok "$out"; then
 }
 
 # The host-side half of check 16's restore. bot_rows ROOT [TOKEN]: with TOKEN, first files a thread under it in the
-# guard's ledger (taking the guard's own lock) and adds a row to the session database. Then prints one JSON line: the
-# ledger file's sha256, whether the marked thread is in it, and the row count of every table in the session database.
+# guard's ledger (taking the guard's own lock) and adds a session and one message to the session database, each built
+# from its table's own columns. Then prints one JSON line: the ledger file's sha256, whether the thread is in it, the
+# sha256 of that session's rows (the session and its messages, every column), and the row count of every table.
 # ROOT is the volume's mount point. A volume without the session database prints {"error": ...}.
 # shellcheck disable=SC2016 # expanded on the host
 BOT_ROWS='bot_rows() {
   python3 - "$@" <<"PY"
-import fcntl, hashlib, json, os, sqlite3, sys
+import base64, fcntl, hashlib, json, os, sqlite3, sys, time
 from pathlib import Path
 root, token = Path(sys.argv[1]) / "hermes", (sys.argv[2:] or [None])[0]
 ledger, db = root / "currentbot-guard" / "ledger.json", root / "state.db"
 thread = "https://rehearsal.example/thread/"
+CHOWN = os.environ.get("BOT_ROWS_NO_CHOWN") != "1"
 if not db.exists():
     print(json.dumps({"error": f"no session database at {db}"}))
     sys.exit(0)
+
+def row(c, table, given):
+    # One row of TABLE: GIVEN, and for every other NOT NULL column without a default a value of its declared type.
+    cols = {}
+    for _, name, typ, notnull, default, pk in c.execute(f"PRAGMA table_info(\"{table}\")"):
+        if name in given:
+            cols[name] = given[name]
+        elif notnull and default is None and not (pk and "INT" in typ.upper()):
+            t = typ.upper()
+            cols[name] = time.time() if "REAL" in t else 0 if "INT" in t else f"rehearsal-{name}"
+    c.execute("INSERT INTO \"" + table + "\" (" + ", ".join(chr(34) + k + chr(34) for k in cols) + ") VALUES (" + ", ".join("?" * len(cols)) + ")",
+              list(cols.values()))
+
+def plain(v):
+    return {"blob": base64.b64encode(v).decode()} if isinstance(v, bytes) else v
+
 if token:
     ledger.parent.mkdir(parents=True, exist_ok=True)
     with open(ledger.with_suffix(".lock"), "w") as lock:
@@ -1540,22 +1558,28 @@ if token:
         tmp = ledger.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
         os.replace(tmp, ledger)
-    for p in (ledger.parent, ledger, ledger.with_suffix(".lock")):
-        os.chown(p, 10001, 10001)
+    if CHOWN:
+        for p in (ledger.parent, ledger, ledger.with_suffix(".lock")):
+            os.chown(p, 10001, 10001)
     with sqlite3.connect(db) as c:
-        c.execute("CREATE TABLE IF NOT EXISTS rehearsal_restore (token TEXT)")
-        c.execute("INSERT INTO rehearsal_restore VALUES (?)", (token,))
+        row(c, "sessions", {"id": token, "source": "rehearsal", "title": f"rehearsal restore {token}"})
+        row(c, "messages", {"session_id": token, "role": "user", "content": f"rehearsal restore {token}"})
     with sqlite3.connect(db) as c:
         c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     os.sync()
 with sqlite3.connect(db) as c:
+    c.row_factory = sqlite3.Row
     tables = {t: c.execute(f"SELECT count(*) FROM \"{t}\"").fetchone()[0]
               for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type = ? ORDER BY name", ("table",))}
-    marker = [r[0] for r in c.execute("SELECT token FROM rehearsal_restore")] if "rehearsal_restore" in tables else []
+    mark = c.execute("SELECT id FROM sessions WHERE source = ? ORDER BY started_at DESC LIMIT 1", ("rehearsal",)).fetchone()
+    sid = mark["id"] if mark else None
+    session = [{k: plain(r[k]) for k in r.keys()} for r in c.execute("SELECT * FROM sessions WHERE id = ?", (sid,))]
+    messages = [{k: plain(r[k]) for k in r.keys()} for r in c.execute("SELECT * FROM messages WHERE session_id = ? ORDER BY id", (sid,))]
 text = ledger.read_bytes() if ledger.exists() else b""
 filed = json.loads(text or b"{}").get("filed", {})
-print(json.dumps({"ledger_sha256": hashlib.sha256(text).hexdigest(), "ledger_has_thread": bool(marker) and thread + marker[-1] in filed,
-                  "session_marker": marker, "tables": tables}, sort_keys=True))
+print(json.dumps({"ledger_sha256": hashlib.sha256(text).hexdigest(), "ledger_has_thread": bool(sid) and thread + sid in filed,
+                  "session": sid, "session_rows_sha256": hashlib.sha256(json.dumps([session, messages], sort_keys=True).encode()).hexdigest(),
+                  "session_rows": [len(session), len(messages)], "tables": tables}, sort_keys=True))
 PY
 }'
 
@@ -1577,7 +1601,7 @@ bot_snapshot() {
 	else record 16 "$l" FAIL "the daily snapshot policy $pol is ${st:-unreadable}, target ${tags:-none}, and $vol does not carry it"; fi
 
 	if ! out=$(on_bot "$l" "$l-step8-rows" "$BOT_ROWS
-bot_rows /var/lib/currentbot-prd/data rehearsal-$RANDOM$RANDOM") || [[ "$out" != *'"session_marker"'* ]]; then
+bot_rows /var/lib/currentbot-prd/data rehearsal-$RANDOM$RANDOM") || [[ "$out" != *'"session_rows": [1, 1]'* ]]; then
 		record 16 "$l" FAIL "could not write rows to restore: $(tail -n 1 "$RUN/steps/$l-step8-rows.log")"
 		return 0
 	fi
@@ -1615,8 +1639,9 @@ for _ in \$(seq 1 24); do [ -e \$dev ] && break; sleep 5; done
 mkdir -p /mnt/rehearsal-restore && mount \$dev /mnt/rehearsal-restore && bot_rows /mnt/rehearsal-restore
 rc=\$?; umount /mnt/rehearsal-restore; rmdir /mnt/rehearsal-restore; exit \$rc") || true
 	after=$(grep -m 1 '^ *{' <<< "$out" | sed 's/^ *//')
-	if [ -n "$after" ] && [ "$after" = "$BOT_ROWS_BEFORE" ] && [[ "$after" == *'"ledger_has_thread": true'* ]]; then
-		record 16 "$l" PASS "a volume made from snapshot $BOT_SNAP, on the replaced host, holds the same ledger and session rows: $after"
+	if [ -n "$after" ] && [ "$after" = "$BOT_ROWS_BEFORE" ] && [[ "$after" == *'"ledger_has_thread": true'* ]] &&
+		[[ "$after" == *'"session_rows": [1, 1]'* ]]; then
+		record 16 "$l" PASS "a volume made from snapshot $BOT_SNAP, on the replaced host, holds the same ledger, the same session and message rows, column for column, and the same row counts: $after"
 	else record 16 "$l" FAIL "the restored volume's rows differ: before $BOT_ROWS_BEFORE, after ${after:-nothing}"; fi
 	if ! { aws --region "$REGION" ec2 detach-volume --volume-id "$rvol" >/dev/null &&
 		aws --region "$REGION" ec2 wait volume-available --volume-ids "$rvol" &&
