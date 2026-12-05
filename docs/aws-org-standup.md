@@ -541,6 +541,24 @@ tokens.
 
 **Send back:** the instance and host role lines.
 
+**Taking it down.** One destroy removes everything the stack made except each environment's data volume, which holds
+the bot's sessions and ledger and has `prevent_destroy`. The destroy takes it out of state first and leaves it in the
+account, detached, with its snapshots; declined at the prompt, it goes back into state and nothing changed:
+
+```sh step8-destroy
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
+deploy/aws/standup/step8-currentbot.sh destroy <guardrail-args>
+```
+
+It ends with a `kept:` line per volume and `state lists 0 resources`. Deleting a kept volume is its own step, after any
+snapshot you want, and names the volume. It refuses one that a state still holds, one not tagged `project=currentbot`
+and one still attached:
+
+```sh step8-delete-volume
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
+deploy/aws/standup/step8-currentbot.sh delete-volume --volume <volume-id>
+```
+
 ## Cutover and rollback
 
 Per environment, develop first. Each environment's E2B host and agent pair move together.

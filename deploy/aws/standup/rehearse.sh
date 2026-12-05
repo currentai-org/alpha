@@ -1992,6 +1992,38 @@ delete_protected() {
 	done < <(rows protected "$l")
 }
 
+# cb_teardown LABEL: Currentbot's root comes down the packet's way: its step8-destroy block, typed yes, then its
+# step8-delete-volume block for each data volume the destroy kept, so the rehearsal runs what the engineer would. When
+# the blocks leave anything in state, destroy_root takes the rest down and the 4-destroy check fails; a volume the
+# delete block could not delete goes to the ledger for delete_protected.
+cb_teardown() {
+	local l=$1 vol n
+	local -a vv=() vols=()
+	mapfile -t vv < <(vals "$l")
+	doc_block run "$l-step8-destroy" "$l-teardown" step8-destroy "${vv[@]}"
+	if [ "$RC" = 0 ]; then
+		record teardown "$l" PASS "step8: block step8-destroy$(grep -q 'typed yes' "$LOG" && echo ', yes typed at its prompt')"
+	else TEARDOWN_FAILED=1; show_tail; record teardown "$l" FAIL "step8: block step8-destroy exit $RC"; fi
+	mapfile -t vols < <(out_text | sed -nE 's/^kept: [^ ]+ (vol-[0-9a-f]+),.*/\1/p')
+	for vol in ${vols[@]+"${vols[@]}"}; do
+		doc_block run "$l-step8-delete-volume-$vol" "$l-teardown" step8-delete-volume "${vv[@]}" "volume-id=$vol"
+		if [ "$RC" = 0 ]; then record teardown "$l" PASS "step8: block step8-delete-volume deleted $vol"
+		else
+			TEARDOWN_FAILED=1; show_tail; record teardown "$l" FAIL "step8: block step8-delete-volume exit $RC for $vol"
+			ledger protected "$l" "module.bot.aws_ebs_volume.data" "$vol"
+		fi
+	done
+	tf_init "$l" currentbot "$CURRENTBOT_ROOT" || { TEARDOWN_FAILED=1; record teardown "$l" FAIL "init deploy/aws/currentbot"; return 0; }
+	n=$(tf "$l" currentbot "$CURRENTBOT_ROOT" state list 2>/dev/null | wc -l)
+	if [ "$n" = 0 ]; then
+		record 4-destroy "$l" PASS "deploy/aws/currentbot default: state lists 0 resources after the packet's step8-destroy (${#vols[@]} volume(s) kept and deleted)"
+	else
+		TEARDOWN_FAILED=1
+		record 4-destroy "$l" FAIL "deploy/aws/currentbot default: the packet's blocks left $n in state and kept ${#vols[@]} volume(s)"
+		destroy_root "$l" currentbot "$CURRENTBOT_ROOT" default -var region="$REGION" ${gr[@]+"${gr[@]}"}
+	fi
+}
+
 has_root() { rows root "$1" | awk -F'\t' -v k="$2" '$1 == k' | grep -q .; }
 root_ws() { rows root "$1" | awk -F'\t' -v k="$2" '$1 == k {print $2}' | sort -u; }
 
@@ -2028,9 +2060,7 @@ teardown_account() {
 		done
 	fi
 
-	if has_root "$l" currentbot; then
-		destroy_root "$l" currentbot "$CURRENTBOT_ROOT" default -var region="$REGION" ${gr[@]+"${gr[@]}"}
-	fi
+	if has_root "$l" currentbot; then cb_teardown "$l"; fi
 
 	# 3. The agent roots.
 	if has_root "$l" agent; then
