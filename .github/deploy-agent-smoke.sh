@@ -228,9 +228,10 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | s
 # Long tasks in a browser (web/e2e/selfhost-longtask.spec.ts). The first: the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there. The second
 # stops at its own card on the worker: the reopened page shows the card and its running step, and a yes given
-# after 90 s still finishes the task.
+# after 90 s still finishes the task. The third: a file the model writes in the Docker sandbox in an ordinary
+# chat turn shows on the answer and downloads with the bytes it wrote.
 (cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE= SELFHOST_BASE_URL="$BASE" \
 	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
-	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its card and step"
-echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task at its own card showed the card and its running step on reopening and finished on a yes after 90 s" | tee -a "$summary"
+	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its card and step, or a file the model wrote did not download"
+echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task at its own card showed the card and its running step on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
 echo "DEPLOY SANDBOX PASS"

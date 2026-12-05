@@ -337,6 +337,35 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "HANDBACK-BROWSER",
+				"toolName": "sandbox__write_file",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__write_file",
+						"arguments": {
+							"path": "tides.csv",
+							"content": "day,height\nmon,1.2\ntue,1.4\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "HANDBACK-BROWSER",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "tides.csv is saved in the workspace."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-ASK: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
