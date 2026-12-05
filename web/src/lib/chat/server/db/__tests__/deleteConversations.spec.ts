@@ -166,7 +166,7 @@ describe.sequential("deleteConversationsCascade", () => {
 	});
 
 	it("still deletes the conversation when the sandbox service cleanup fails", async () => {
-		deleteAgentSessions.mockRejectedValueOnce(new Error("the sandbox service down"));
+		deleteAgentSessions.mockRejectedValueOnce(new Error("sandbox service down"));
 		const { locals } = await createTestUser();
 		const id = (await createTestConversation(locals, { title: "x" }))._id.toString();
 		expect(await deleteConversationsCascade([id], "owner-1")).toBe(1);
