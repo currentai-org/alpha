@@ -72,9 +72,11 @@ export const TURN_BUDGETS = {
 		ceilingMs: MAX_SAFE_GENERATION_TIMEOUT_MS,
 		searchedCeilingMs: MAX_SEARCHED_GENERATION_TIMEOUT_MS,
 		confirmWindowMs: CONFIRM_WINDOW_MS,
-		// Mistral Large 3 on a preview, twenty code and twenty write turns per arm, interleaved, 2026-12-05:
-		// unset passed 39/40 and low 40/40; first round p50 3.6 s to 3.3 s (code) and 3.8 s to 3.4 s (write),
-		// wall p50 12.7 s to 11.1 s and 14.4 s to 11.2 s, output tokens about halved.
+		// Mistral Large 4 (`mistral-large-2610`) on alpha develop, twenty code and twenty write turns per arm,
+		// interleaved, 2026-12-05: unset passed 39/40 and low 40/40; time to the first tool call or visible
+		// token p50 3.6 s to 3.3 s (code) and 3.8 s to 3.4 s (write), wall p50 12.7 s to 11.1 s and 14.4 s to
+		// 11.2 s, output tokens about halved. Only a model whose verified profile lists efforts sends it
+		// (`acceptsReasoningEffort`); the picker's default, Mistral Medium 3.5, has none and sends nothing.
 		reasoningEffort: "low",
 	},
 	/** A long task's turn, which the worker runs with nobody watching (locals.backgroundTask). */
