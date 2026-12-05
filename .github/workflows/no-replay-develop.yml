@@ -10,7 +10,8 @@
 #   ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN develop's test token; seven of the specs switch a flag on for
 #                                    their own session, which develop honours only with it
 # Each is set on its own, never copied from a bundle. The environment's variable DEVELOP_HOST names the
-# host, as it does in web-develop. Until all four are set the job says so and passes.
+# host, as it does in web-develop. Until all four are set the job fails naming the missing ones
+# (.github/no-replay-secrets.sh): a run that signs nobody in has run no scenario.
 #
 # The report (e2e/noReplayReport.mjs) gives one row per spec and splits each failure two ways: the
 # model host refused a turn (a 429, or a 504 where no lane answered, read off the turn stream), or the
@@ -53,6 +54,9 @@ jobs:
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
       PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Check the sign-in secrets
         id: secrets
         env:
@@ -61,19 +65,9 @@ jobs:
           HAS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN != '' }}
           DEVELOP_HOST: ${{ vars.DEVELOP_HOST }}
         run: |
-          if [ "$HAS_DB" = true ] && [ "$HAS_AUTH" = true ] && [ "$HAS_TOKEN" = true ] && [ -n "$DEVELOP_HOST" ]; then
-            echo "base_url=https://$DEVELOP_HOST" >> "$GITHUB_OUTPUT"
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::secrets not set: ALPHA_DEVELOP_DATABASE_URL, ALPHA_DEVELOP_BETTER_AUTH_SECRET, ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN and the variable DEVELOP_HOST are needed in the agent-develop environment to sign in on develop. Nothing ran."
-            echo "secrets not set: nothing ran" >> "$GITHUB_STEP_SUMMARY"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          fi
+          out=$(.github/no-replay-secrets.sh) || { echo "$out"; echo "sign-in secrets missing: nothing ran" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          echo "$out" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: steps.secrets.outputs.ready == 'true'
-        with:
-          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.secrets.outputs.ready == 'true'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7

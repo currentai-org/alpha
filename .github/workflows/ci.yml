@@ -259,6 +259,8 @@ jobs:
         run: .github/scripts/release-drift.test.sh
       - name: the deploy smoke's image while a release is cut
         run: .github/deploy-compose-image.test.sh
+      - name: the no-replay job fails naming each sign-in secret it is missing
+        run: .github/no-replay-secrets.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data
