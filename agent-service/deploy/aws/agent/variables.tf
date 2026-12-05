@@ -35,21 +35,10 @@ variable "agent_hostname" {
   type        = string
 }
 
-variable "gateway_hostname" {
-  description = "The gateway's public name, which E2B sandboxes call for model nonces (AGENT_GATEWAY_PUBLIC_URL's host). A CNAME to the same load balancer."
-  type        = string
-}
-
 variable "agent_instance_type" {
-  description = "The agent's EC2 type. c7i.xlarge (4 vCPU, 8 GiB) matches the Fly machine it replaces. Keep a type with EncryptionInTransitSupported, so traffic to the E2B host and the gateway is encrypted by the Nitro card."
+  description = "The agent's EC2 type. c7i.xlarge (4 vCPU, 8 GiB) matches the Fly machine it replaces. Keep a type with EncryptionInTransitSupported, so traffic to the E2B host is encrypted by the Nitro card."
   type        = string
   default     = "c7i.xlarge"
-}
-
-variable "gateway_instance_type" {
-  description = "The gateway's EC2 type. c7i.large (2 vCPU, 4 GiB) is the smallest type with in-transit encryption that builds the image comfortably."
-  type        = string
-  default     = "c7i.large"
 }
 
 variable "agent_data_gb" {

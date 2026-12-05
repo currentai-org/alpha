@@ -1,13 +1,13 @@
 # Standing up the organization's AWS accounts
 
 This is the packet for the administrator who owns the organization's AWS accounts. It stands up the hosted stack's
-AWS pieces: the E2B sandbox hosts, the agent service and its gateway, the CI roles that deploy them, the file backup,
+AWS pieces: the E2B sandbox hosts, the agent service, the CI roles that deploy them, the file backup,
 the custodial file keys and, optionally, the web app. It covers AWS only.
 
 ## In 15 minutes
 
 - **What you build.** One AWS account per environment: a non-production account runs the `develop` stack and a
-  production account runs the `production` stack. Each holds its own state bucket, CI roles, E2B host and agent pair,
+  production account runs the `production` stack. Each holds its own state bucket, CI roles, E2B host and agent host,
   and you run steps 0 to 3 once in each. The custodial keys go in a keys account of their own (step 6), and the
   backups in a backup account (step 5). The region is a variable in every root, default `eu-central-1`. The step
   scripts read it from `REGION` and pass it to the root, its state backend and every AWS CLI call, so change it with
@@ -40,13 +40,13 @@ the custodial file keys and, optionally, the web app. It covers AWS only.
 Each has a default; the packet assumes it unless you say otherwise.
 
 1. **Account layout.** Default: two workload accounts (non-production, production), a keys account and a backup
-   account, all members of your organization. Within one environment the E2B host, the agent pair, the CI roles and
+   account, all members of your organization. Within one environment the E2B host, the agent host, the CI roles and
    the state bucket must share one account and region: the agent peers to the E2B VPC with `auto_accept`, which works
    within one account only (`agent-service/deploy/aws/agent/network.tf`). The keys must not share an account with the
    workloads or the backups: an admin there can rewrite a key's policy to decrypt, and the backups hold the wrapped
    per-person keys. If you cannot give the backups their own account, put them in the keys account, never in a
    workload account.
-2. **Hostnames for the agent service and its gateway**, per environment. Default: new names, so the cutover and its
+2. **A hostname for the agent service**, per environment. Default: new names, so the cutover and its
    rollback are one `SANDBOX_URL` change each. Reusing live names turns the cutover into a DNS change under TTL.
 3. **The engineer's operating role** (Appendix A). Default: the scoped policy there, which is root on the agent and
    backup hosts but cannot read the E2B state or touch IAM.
@@ -88,7 +88,7 @@ Each has a default; the packet assumes it unless you say otherwise.
   later block of the same step relies on what an earlier one exported. Other people's commands (the engineer's
   deploys) run in their own terminal, also from the root.
 - **Placeholders:** `<admin-profile>` (your admin profile for the target account), `<region>` (default
-  `eu-central-1`), `<state-bucket>`, `<agent-host>` and `<gateway-host>` (the agent's and gateway's public names),
+  `eu-central-1`), `<state-bucket>`, `<agent-host>` (the agent's public name),
   `<owner>/<repo>` (this repository), `<guardrail-args>` (your organization's `-var permissions_boundary_arn=<arn>`
   and `-var iam_path=<path>` if it requires them, Decide these first item 6, or nothing). Others are named where they
   are used.
@@ -104,8 +104,8 @@ then again in the production account with `STACK=production` (row 8).
 | 2 | admin | Step 0: identity, state, baseline | both scripts print `ok` or `skip` for every item | state bucket name |
 | 3 | admin | Step 1: CI roles | `No changes.` on a re-run | two role ARNs |
 | 4 | admin | Step 2: E2B host, template, image | association **Success**, contract suite green, image id recorded | instance id, image id |
-| 5 | admin, wait: DNS admin | Step 3: agent pair | certificate issued, apply complete | validation records, load balancer name |
-| 6 | engineer | Develop cutover | `/healthz` on both names, URL changed | — |
+| 5 | admin, wait: DNS admin | Step 3: agent host | certificate issued, apply complete | validation record, load balancer name |
+| 6 | engineer | Develop cutover | `/healthz` on the agent's name, URL changed | — |
 | 7 | engineer | A day's watch | agent tasks complete | — |
 | 8 | admin, engineer | Step 4: rows 2 to 7 in the production account | as rows 2 to 7 | as rows 2 to 5 |
 | 9 | admin | Step 5: backups | one run verified | — |
@@ -265,26 +265,26 @@ After the apply, in order:
 
 **Send back:** the instance id and the sandbox image line.
 
-## Step 3. The agent service and gateway
+## Step 3. The agent service
 
-`agent-service/deploy/aws/agent`: the agent service and its model gateway on one EC2 instance each, in their own VPC
-peered to step 2's, behind one load balancer with one ACM certificate for both names. Its README has the diagram,
+`agent-service/deploy/aws/agent`: the agent service on one EC2 instance in its own VPC peered to step 2's, behind a
+load balancer with one ACM certificate for its name. Its README has the diagram,
 sizing and cost. It plans only after step 2 exists: it looks up the E2B VPC and host by their `Name` tag.
 
 ```sh step3-cert
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> \
-  AGENT_HOST=<agent-host> GATEWAY_HOST=<gateway-host>
+  AGENT_HOST=<agent-host>
 deploy/aws/standup/step3-agent-pair.sh cert <guardrail-args>
 ```
 
-It prints the validation CNAMEs. Wait: the DNS admin adds them. Then:
+It prints the validation CNAME. Wait: the DNS admin adds it. Then:
 
 ```sh step3-apply
 deploy/aws/standup/step3-agent-pair.sh apply <guardrail-args>
 ```
 
-It waits up to 30 minutes for the certificate, then prints the load balancer name; the DNS admin CNAMEs both names to
-it. If it times out, add the records and run it again. The root adds one route and two security-group rules on the E2B side, admitting the agent
+It waits up to 30 minutes for the certificate, then prints the load balancer name; the DNS admin CNAMEs the agent's
+name to it. If it times out, add the record and run it again. The root adds one route and two security-group rules on the E2B side, admitting the agent
 on 3000 and 3002; if the E2B host is replaced, re-apply this root.
 
 Then the engineer deploys: the deploy workflow on the environment (`target` `preview` or `production`), or by hand,
@@ -297,7 +297,7 @@ AWS_PROFILE=<engineer-profile> STACK=<stack> DOPPLER_CONFIG=<config> agent-servi
 It deploys the checkout's own commit, which must be on `main`'s history, unless `AGENT_DEPLOY_REF` names a
 release tag, and reads the E2B team key from step 2's parameter.
 
-**Send back:** the validation records (after `cert`) and the load balancer name (after `apply`).
+**Send back:** the validation record (after `cert`) and the load balancer name (after `apply`).
 
 ## Step 4. The production account
 
@@ -561,9 +561,9 @@ deploy/aws/standup/step8-currentbot.sh delete-volume --volume <volume-id>
 
 ## Cutover and rollback
 
-Per environment, develop first. Each environment's E2B host and agent pair move together.
+Per environment, develop first. Each environment's E2B host and agent host move together.
 
-1. Steps 2 and 3 are applied in the environment's account and the engineer has deployed the agent pair.
+1. Steps 2 and 3 are applied in the environment's account and the engineer has deployed the agent host.
 2. Smoke: `/healthz` on both new names, then `agent-service/fly/verify-deploy.sh` (agent README, "First deploy
    checklist"), which runs a real task through the sandbox.
 3. Change, in one sitting: the web app's `SANDBOX_URL` in the deployment's secrets store to
@@ -586,8 +586,8 @@ destroy nothing. A replaced host mints a new team key, and a replaced role chang
 
 Security Hub will report these. Each is a decision in the code:
 
-- **Public IPv4 on the hosts, no NAT gateway** (EC2.9, EC2.15). The agent, gateway, backup and web subnets assign
-  public addresses and the E2B host has an Elastic IP. The address carries outbound traffic only: the agent pair's
+- **Public IPv4 on the hosts, no NAT gateway** (EC2.9, EC2.15). The agent, backup and web subnets assign
+  public addresses and the E2B host has an Elastic IP. The address carries outbound traffic only: the agent host's
   security groups admit the internet only through the load balancer, the backup and web hosts have no inbound rule,
   and the E2B host's API and sandbox ports admit only the agent instance.
 - **No VPC flow logs on the agent and backup VPCs** (EC2.6). The E2B VPC has them, with Resolver query logs, as the
@@ -606,20 +606,19 @@ Read from the `.tf` files and `.github/workflows/agent-service-deploy.yml`. `<su
 | # | Kind | Name | Root | Trusted by | Grants | Used by |
 |---|---|---|---|---|---|---|
 | 1 | OIDC provider | `token.actions.githubusercontent.com`, audience `sts.amazonaws.com` | `e2b/ci-role` (or existing) | — | — | rows 3, 4 |
-| 2 | OIDC provider | `oidc.vercel.com/<vercel-team>`, team issuer mode | `custodial-kms` (`create_oidc_provider`) | — | — | row 10 |
+| 2 | OIDC provider | `oidc.vercel.com/<vercel-team>`, team issuer mode | `custodial-kms` (`create_oidc_provider`) | — | — | row 9 |
 | 3 | Role | `alpha-e2b-ci-<stack>` (2 h sessions) | `e2b/ci-role` | row 1; `sub` `<subject>:environment:<env>`; `job_workflow_ref` `<workflow>@refs/heads/main` (production also `@refs/tags/v*`) | `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-sandbox`, `backend=e2b`, `Name` the stack's hosts; `ssm:GetCommandInvocation`; `autoscaling:DescribeAutoScalingGroups` | template build and contract suite |
-| 4 | Role | `alpha-agent-deploy-<stack>` (1 h) | `e2b/ci-role` | as row 3 | `s3:ListBucket` on the state bucket; `s3:GetObject` on the stack's agent state; `s3:PutObject` on `potluck-agent-<stack>-source-<account>/src/*`; `ssm:PutParameter` on `/potluck-agent-<stack>/{agent,gateway}/env`; `ssm:GetParameter` on the stack's E2B team-key parameters; `kms:Encrypt`, `Decrypt`, `GenerateDataKey` via S3 and SSM only; `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-service`, `stack=<stack>`; `ssm:GetCommandInvocation` | the deploy job |
+| 4 | Role | `alpha-agent-deploy-<stack>` (1 h) | `e2b/ci-role` | as row 3 | `s3:ListBucket` on the state bucket; `s3:GetObject` on the stack's agent state; `s3:PutObject` on `potluck-agent-<stack>-source-<account>/src/*`; `ssm:PutParameter` on `/potluck-agent-<stack>/agent/env`; `ssm:GetParameter` on the stack's E2B team-key parameters; `kms:Encrypt`, `Decrypt`, `GenerateDataKey` via S3 and SSM only; `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=agent-service`, `stack=<stack>`; `ssm:GetCommandInvocation` | the deploy job |
 | 5 | Role and instance profile | `alpha-e2b`, `alpha-e2b-production` | `e2b` (the embed module) | `ec2.amazonaws.com` | its own config objects, its own Elastic IP, the SSM agent, health reports to its group | the E2B host |
 | 6 | Role and instance profile | `potluck-agent-<stack>-agent` | `agent` | `ec2.amazonaws.com` | the SSM agent; `ssm:GetParameter` on its env parameter; `kms:Decrypt` via SSM; `s3:GetObject` on its source bucket's `src/*` | the agent host |
-| 7 | Role and instance profile | `potluck-agent-<stack>-gateway` | `agent` | `ec2.amazonaws.com` | as row 6, for the gateway's env | the gateway host |
-| 8 | Role and instance profile | `potluck-storage-backup-production` | `storage-backup` | `ec2.amazonaws.com` | the SSM agent; its env parameter; `s3:GetObject` on its source; `s3:PutObject` on `snapshots/*`, no list, read or delete | the backup host |
-| 9 | Bucket policy statement | `SnapshotsAreWriteOnce` | `storage-backup` | every principal | denies `s3:PutObject` on `snapshots/*` without `If-None-Match` | the backup bucket |
-| 10 | Role | `<name_prefix>-custodial-kms-<stack>` (1 h) | `custodial-kms` | row 2, the deployment's projects and environment | `kms:Encrypt`, `Decrypt`, `ReEncryptFrom`, `ReEncryptTo` on its own key, under the app's encryption context | the web app's KMS client |
-| 11 | Grants (temporary) | `previous_key_arns`, `rewrap_principal_arns`, statements on the old key, the caller's identity policy | `custodial-kms`, and by hand | — | `kms:Decrypt` and `ReEncryptFrom` on the old key, `ReEncryptTo` on the new | the overlap and the rewrap (step 6) |
-| 12 | Permission set | the engineer's operating role | Identity Center, by hand | — | below | deploys, rollbacks, cutovers |
-| 13 | Role and instance profile | `alpha-web-host` | `deploy/aws` | `ec2.amazonaws.com` | the SSM agent; `secretsmanager:GetSecretValue` on its env secret; in its own-RDS and own-S3 modes, the database secret and its files bucket; with `custodial_key_arns`, row 10's KMS calls on those keys, which name it in `app_principal_arns` | the web host and its KMS client |
+| 7 | Role and instance profile | `potluck-storage-backup-production` | `storage-backup` | `ec2.amazonaws.com` | the SSM agent; its env parameter; `s3:GetObject` on its source; `s3:PutObject` on `snapshots/*`, no list, read or delete | the backup host |
+| 8 | Bucket policy statement | `SnapshotsAreWriteOnce` | `storage-backup` | every principal | denies `s3:PutObject` on `snapshots/*` without `If-None-Match` | the backup bucket |
+| 9 | Role | `<name_prefix>-custodial-kms-<stack>` (1 h) | `custodial-kms` | row 2, the deployment's projects and environment | `kms:Encrypt`, `Decrypt`, `ReEncryptFrom`, `ReEncryptTo` on its own key, under the app's encryption context | the web app's KMS client |
+| 10 | Grants (temporary) | `previous_key_arns`, `rewrap_principal_arns`, statements on the old key, the caller's identity policy | `custodial-kms`, and by hand | — | `kms:Decrypt` and `ReEncryptFrom` on the old key, `ReEncryptTo` on the new | the overlap and the rewrap (step 6) |
+| 11 | Permission set | the engineer's operating role | Identity Center, by hand | — | below | deploys, rollbacks, cutovers |
+| 12 | Role and instance profile | `alpha-web-host` | `deploy/aws` | `ec2.amazonaws.com` | the SSM agent; `secretsmanager:GetSecretValue` on its env secret; in its own-RDS and own-S3 modes, the database secret and its files bucket; with `custodial_key_arns`, row 9's KMS calls on those keys, which name it in `app_principal_arns` | the web host and its KMS client |
 
-**Row 12, the engineer's operating role**, in each workload account: `s3:ListBucket` on the state bucket and
+**Row 11, the engineer's operating role**, in each workload account: `s3:ListBucket` on the state bucket and
 `s3:GetObject` on the agent state (`agent/terraform.tfstate` or `env:/production/agent/terraform.tfstate`), and on
 the backup state where the backups are, never the E2B state; `s3:PutObject` on the source buckets' `src/*`;
 `ssm:PutParameter` on the agent and backup env parameters; `ssm:GetParameter` on `/<e2b stack name>/team-api-key`,

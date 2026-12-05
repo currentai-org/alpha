@@ -73,7 +73,7 @@ data "aws_iam_policy_document" "agent_deploy" {
   statement {
     sid       = "WriteEnv"
     actions   = ["ssm:PutParameter"]
-    resources = [for role in ["agent", "gateway"] : "arn:${local.part}:ssm:${var.region}:${local.account}:parameter/potluck-agent-${each.key}/${role}/env"]
+    resources = [for role in ["agent"] : "arn:${local.part}:ssm:${var.region}:${local.account}:parameter/potluck-agent-${each.key}/${role}/env"]
   }
   statement {
     # The E2B team key ../../e2b/ writes for the stack's own hosts only, matched by the same Name patterns the

@@ -142,7 +142,7 @@ else bad "step 2 refused STACK=staging for another reason:"; cat "$work/out"; fi
 if STACK= run "$here/step2-e2b-host.sh"; then bad "step 2 ran with no STACK:"; cat "$work/out"
 elif grep -q "set STACK" "$work/out"; then ok "step 2 asks for STACK"
 else bad "step 2 without STACK failed for another reason:"; cat "$work/out"; fi
-if STACK=develop AGENT_HOST=a GATEWAY_HOST=g run "$here/step3-agent-pair.sh" both; then bad "step 3 took pass 'both'"
+if STACK=develop AGENT_HOST=a run "$here/step3-agent-pair.sh" both; then bad "step 3 took pass 'both'"
 elif grep -q "say cert or apply" "$work/out"; then ok "step 3 refuses a pass it does not know"
 else bad "step 3 refused pass 'both' for another reason:"; cat "$work/out"; fi
 if run "$repo/deploy/aws/stack.sh" launch; then bad "stack.sh took command 'launch'"

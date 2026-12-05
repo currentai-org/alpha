@@ -1,11 +1,11 @@
 output "certificate_validation_records" {
-  description = "The DNS records that validate the certificate. Add each as a CNAME in the zone that holds the two names."
+  description = "The DNS record that validates the certificate. Add it as a CNAME in the zone that holds the agent's name."
   value = [for o in aws_acm_certificate.this.domain_validation_options :
   { name = o.resource_record_name, type = o.resource_record_type, value = o.resource_record_value }]
 }
 
 output "alb_dns_name" {
-  description = "Point agent_hostname and gateway_hostname at this with a CNAME each."
+  description = "Point agent_hostname at this with a CNAME."
   value       = aws_lb.this.dns_name
 }
 
@@ -20,8 +20,6 @@ output "deploy" {
     env_param       = local.env_param
     instance_id     = { for k, v in aws_instance.host : k => v.id }
     agent_url       = "https://${var.agent_hostname}"
-    gateway_url     = "https://${var.gateway_hostname}"
-    gateway_private = "http://${local.gateway_ip}:8732"
     e2b_api_url     = "http://${data.aws_eip.e2b.public_dns}:3000"
     e2b_sandbox_url = "http://${data.aws_eip.e2b.public_dns}:3002"
     # Where ../e2b/ keeps the stack's team key; deploy.sh reads it from there.

@@ -5,62 +5,45 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "aws" / "agent"))
 import render_env
 
+DEPLOY = {"stack": "develop", "e2b_api_url": "http://e2b.example.internal:3000",
+          "e2b_sandbox_url": "http://e2b.example.internal:3002"}
+
 
 def test_a_bare_placeholder_is_one():
     assert render_env.is_placeholder("REPLACE-with-your-hf-org")
 
 
 def test_a_url_whose_host_is_a_placeholder_is_one():
-    assert render_env.is_placeholder("https://REPLACE-with-your-mistral-gateway/v1")
+    assert render_env.is_placeholder("https://REPLACE-with-your-base/v1")
     assert render_env.is_placeholder("http://REPLACE-agent-proxy.internal:8732")
 
 
 def test_a_real_address_is_not_one_even_when_its_path_says_replace():
-    assert not render_env.is_placeholder("https://gateway.example.org/v1")
-    assert not render_env.is_placeholder("https://gateway.example.org/REPLACE")
+    assert not render_env.is_placeholder("https://sandbox.example.org/v1")
+    assert not render_env.is_placeholder("https://sandbox.example.org/REPLACE")
     assert not render_env.is_placeholder("")
 
 
-def test_the_render_refuses_a_gateway_env_left_on_a_placeholder_url():
+def test_the_render_refuses_an_agent_env_left_on_a_placeholder_url():
     try:
-        render_env.render("gateway", {"PROVIDER_MISTRAL_BASE": "https://REPLACE-with-your-mistral-gateway/v1"},
-                          {}, [], set(), {"stack": "develop", "gateway_private": "http://gateway.example.internal:8732"})
+        render_env.render("agent", {"AGENT_EGRESS_ALLOW_HOSTS": "https://REPLACE-with-your-host/v1"},
+                          {}, [], set(), DEPLOY)
     except SystemExit as stop:
-        assert "PROVIDER_MISTRAL_BASE" in str(stop)
+        assert "AGENT_EGRESS_ALLOW_HOSTS" in str(stop)
     else:
         raise AssertionError("the render accepted a placeholder URL")
 
 
-DEPLOY = {"stack": "production", "gateway_private": "http://gateway.example.internal:8732"}
+def test_the_agent_env_names_the_e2b_host_and_no_model_gateway():
+    env = render_env.render("agent", {}, {}, [], set(), DEPLOY)
+    assert env["E2B_API_URL"] == DEPLOY["e2b_api_url"] and env["E2B_SANDBOX_URL"] == DEPLOY["e2b_sandbox_url"]
+    assert not [k for k in env if "GATEWAY" in k or k == "AGENT_MODEL_PROXY_URL"]
 
 
-def test_an_unrouted_rollback_providers_placeholders_are_left_out():
-    env = render_env.render("gateway", {
-        "MODEL_PROVIDERS": "mistral",
-        "PROVIDER_MISTRAL_BASE": "https://gateway.example.org/v1",
-        "PROVIDER_HF_BILL_TO": "REPLACE-with-your-hf-org",
-        "PROVIDER_HF_BASE": "https://router.example.org/v1",
-        "PROVIDER_GATEWAY_BASE": "https://REPLACE-with-your-gateway/v1",
-    }, {}, [], set(), DEPLOY)
-    assert "PROVIDER_HF_BILL_TO" not in env and "PROVIDER_GATEWAY_BASE" not in env
-    assert env["PROVIDER_HF_BASE"] == "https://router.example.org/v1"
-
-
-def test_routing_to_a_provider_brings_back_the_refusal_of_its_placeholder():
-    try:
-        render_env.render("gateway", {"MODEL_PROVIDERS": "mistral,hf", "PROVIDER_HF_BILL_TO": "REPLACE-with-your-hf-org"},
-                          {}, [], set(), DEPLOY)
-    except SystemExit as stop:
-        assert "PROVIDER_HF_BILL_TO" in str(stop)
-    else:
-        raise AssertionError("the render dropped a placeholder of a provider it routes to")
-
-
-def test_a_placeholder_outside_any_provider_still_stops_the_render():
-    try:
-        render_env.render("gateway", {"MODEL_PROVIDERS": "mistral", "MODEL_UPSTREAM_BASE": "https://REPLACE-with-your-base/v1"},
-                          {}, [], set(), DEPLOY)
-    except SystemExit as stop:
-        assert "MODEL_UPSTREAM_BASE" in str(stop)
-    else:
-        raise AssertionError("the render accepted a non-provider placeholder")
+def test_the_tracked_agent_table_renders_with_every_key_it_names():
+    toml_env = render_env.tomllib.loads(render_env.TOML["agent"].read_text()).get("env", {})
+    names, optional = render_env.stack_keys("agent", "production")
+    secrets = {n: "set-in-doppler" for n in names}
+    secrets["ACP_PERMISSION_POLICY"] = "staged"
+    env = render_env.render("agent", toml_env, secrets, names, optional, dict(DEPLOY, stack="production"))
+    assert env["AGENT_SANDBOX_BACKEND"] == "e2b"

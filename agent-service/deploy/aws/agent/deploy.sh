@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Release the sandbox service to the AWS host this directory's Terraform built (README.md). The service no longer
-# has a model gateway: the gateway host this Terraform still builds is no longer released or rendered an env.
+# Release the sandbox service to the AWS host this directory's Terraform built (README.md).
 #
 #   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> ./deploy.sh                    # source, env, agent
 #   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> STACK=production ./deploy.sh

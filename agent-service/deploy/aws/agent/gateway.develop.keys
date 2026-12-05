@@ -1,6 +1,0 @@
-# Providers the develop gateway holds tokens for, beside gateway.keys (render_env.py): the HF and gateway
-# rollbacks deploy/env/gateway.toml names. Production has never held them.
-PROVIDER_HF_TOKEN
-PROVIDER_HF_BILL_TO
-PROVIDER_GATEWAY_TOKEN
-PROVIDER_GATEWAY_BASE

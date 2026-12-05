@@ -1,6 +1,6 @@
-# One instance per role, as on Fly: the gateway holds the model tokens and the agent never sees them, so they do not
-# share a machine. Each runs one container from the same image, built on the instance from source deploy.sh uploads
-# (host-setup.sh.tftpl). Shell access is SSM only; no SSH port, no key pair.
+# One instance, the agent, running one container built on the instance from source deploy.sh uploads
+# (host-setup.sh.tftpl). Shell access is SSM only; no SSH port, no key pair. local.roles stays a map so the instance
+# keeps its state address, aws_instance.host["agent"].
 
 data "aws_ssm_parameter" "al2023" {
   count = var.ami == "" ? 1 : 0
@@ -9,13 +9,10 @@ data "aws_ssm_parameter" "al2023" {
 
 locals {
   ami = var.ami != "" ? var.ami : one(data.aws_ssm_parameter.al2023[*].insecure_value)
-  # Fixed private addresses: the agent pins the gateway by address in its egress filter (deploy/entrypoint.sh), and
-  # a fixed one survives an instance replacement.
-  agent_ip   = cidrhost(aws_subnet.a.cidr_block, 10)
-  gateway_ip = cidrhost(aws_subnet.a.cidr_block, 11)
+  # A fixed private address survives an instance replacement.
+  agent_ip = cidrhost(aws_subnet.a.cidr_block, 10)
   roles = {
-    agent   = { type = var.agent_instance_type, ip = local.agent_ip, sg = aws_security_group.agent.id, root_gb = 40 }
-    gateway = { type = var.gateway_instance_type, ip = local.gateway_ip, sg = aws_security_group.gateway.id, root_gb = 30 }
+    agent = { type = var.agent_instance_type, ip = local.agent_ip, sg = aws_security_group.agent.id, root_gb = 40 }
   }
 }
 
@@ -58,34 +55,6 @@ resource "aws_vpc_security_group_ingress_rule" "agent_from_alb" {
 # has to let the allowlisted destinations through.
 resource "aws_vpc_security_group_egress_rule" "agent" {
   security_group_id = aws_security_group.agent.id
-  ip_protocol       = "-1"
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
-resource "aws_security_group" "gateway" {
-  name        = "${local.name}-gateway"
-  description = "The gateway: 8732 (admin, grants) from the agent only, 8733 (nonce routes) from the load balancer only"
-  vpc_id      = aws_vpc.this.id
-}
-
-resource "aws_vpc_security_group_ingress_rule" "gateway_private" {
-  security_group_id            = aws_security_group.gateway.id
-  ip_protocol                  = "tcp"
-  from_port                    = 8732
-  to_port                      = 8732
-  referenced_security_group_id = aws_security_group.agent.id
-}
-
-resource "aws_vpc_security_group_ingress_rule" "gateway_public" {
-  security_group_id            = aws_security_group.gateway.id
-  ip_protocol                  = "tcp"
-  from_port                    = 8733
-  to_port                      = 8733
-  referenced_security_group_id = aws_security_group.alb.id
-}
-
-resource "aws_vpc_security_group_egress_rule" "gateway" {
-  security_group_id = aws_security_group.gateway.id
   ip_protocol       = "-1"
   cidr_ipv4         = "0.0.0.0/0"
 }

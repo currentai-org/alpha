@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Prints the engineer's operating role (Appendix A, row 12) for one workload account as an IAM policy: paste it into
+# Prints the engineer's operating role (Appendix A, row 11) for one workload account as an IAM policy: paste it into
 # the permission set's inline policy in Identity Center. Every resource is named, so the output is per account.
 #
 #   ACCOUNT=<id> STATE_BUCKET=<step 0's bucket> \
 #   STATE_KEYS='agent/terraform.tfstate storage-backup/terraform.tfstate' \
 #   SOURCE_BUCKETS='<agent source bucket> <backup source bucket>' \
-#   ENV_PARAMS='/<agent name>/agent/env /<agent name>/gateway/env <backup env param>' \
+#   ENV_PARAMS='/<agent name>/agent/env <backup env param>' \
 #   TEAM_KEY_PARAMS='/<e2b stack name>/team-api-key' deploy/aws/standup/engineer-policy.sh
 #
 # The values come from the roots' outputs: the agent root's `deploy` (bucket, env_param, e2b_team_key_param), the
