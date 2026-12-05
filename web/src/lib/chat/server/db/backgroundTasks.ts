@@ -52,6 +52,14 @@ export async function finishBackgroundTask(id: string, state: "done" | "failed")
 		.where(eq(schema.backgroundTasks.id, id));
 }
 
+/** A running task this worker stopped for a restart: interrupted, so the next worker's run can take it. */
+export async function interruptBackgroundTask(id: string): Promise<void> {
+	await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "interrupted", updatedAt: new Date() })
+		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.state, "running")));
+}
+
 /**
  * A running task nobody has touched since `cutoff` lost its worker: it becomes interrupted, which is what
  * the conversation shows "resume?" for. Returns the ids it moved.

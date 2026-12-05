@@ -7,10 +7,18 @@
 // The pg-boss job carries only the task's id. The task's state lives in background_tasks
 // (db/backgroundTasks.ts), which is what the conversation reads to show "resume?" once a worker dies
 // mid-task: a running task nobody has touched for STALE_AFTER_MS becomes interrupted.
+//
+// A worker that is told to stop (a redeploy, self-host's update timer) does not wait out a turn that may run for
+// minutes: stopLongTasksForRestart stops each turn the way the stop button does, so its answer so far is saved,
+// and the task goes back to interrupted for the next worker (longTaskQueue.ts sends its job again). A run of a
+// task that already posted a turn picks that turn up, by continuing its answer or, when there is no answer
+// text yet, by a Retry of that answer, so the conversation never carries the task's text twice and
+// the sandbox workspace still holds every file the earlier run wrote.
 import { ObjectId } from "bson";
 import { logger } from "$lib/chat/server/logger";
 import {
 	finishBackgroundTask,
+	interruptBackgroundTask,
 	interruptStaleBackgroundTasks,
 	startBackgroundTask,
 	touchBackgroundTask,
@@ -18,7 +26,8 @@ import {
 } from "$lib/chat/server/db/backgroundTasks";
 
 export const LONG_TASK_QUEUE = "long-task";
-export type LongTaskJob = { taskId: string };
+/** `restarts`: how many times a worker stopping has sent this task on again (longTaskQueue.ts). */
+export type LongTaskJob = { taskId: string; restarts?: number };
 
 /** How often a running task is marked alive. */
 export const TOUCH_EVERY_MS = 30_000;
@@ -36,6 +45,11 @@ export interface LongTaskDeps {
 	target(conversationId: string): Promise<TaskTarget | null>;
 	/** The handler, called as SvelteKit calls it. */
 	post(event: { request: Request; locals: App.Locals; params: { id: string }; getClientAddress: () => string }): Promise<Response>;
+	/** The id of the answer an earlier run's turn wrote, for picking that turn up. Null when the generation
+	 *  never reached a saved answer. */
+	cutTurn(conversationId: string, generationId: string): Promise<string | null>;
+	/** Stops the conversation's turn running in this process, as the stop button does. */
+	stopTurn(conversationId: string): void;
 	/** A generation's status, to wait on the origin turn and to read the task turn's outcome. */
 	generationStatus(id: string): Promise<"in_flight" | "complete" | "error" | null>;
 	/** Marks the conversation written, so a page does not declare the task's long turn dead
@@ -49,8 +63,26 @@ export interface LongTaskDeps {
 	touchEveryMs?: number;
 }
 
-/** What became of a run. `skipped`: another run had taken the task, or it was not queued. */
-export type LongTaskOutcome = "done" | "failed" | "skipped";
+/** What became of a run. `skipped`: another run had taken the task, or it was not queued. `restart`: the
+ *  worker is stopping; the task is interrupted again, its turn's answer so far saved, for the next worker. */
+export type LongTaskOutcome = "done" | "failed" | "skipped" | "restart";
+
+/** The tasks this process is running, so a stopping worker can end their turns. */
+type Running = { conversationId: string; turn: { posted: boolean; ended: boolean }; stopped: boolean; deps: LongTaskDeps };
+const running = new Map<string, Running>();
+
+/**
+ * Called when the worker is told to stop: ends every running task's turn as the stop button would, so each
+ * run returns `restart` within the stop's grace period instead of being killed with its turn half done. A task
+ * still waiting on the turn that started it stops waiting.
+ */
+export function stopLongTasksForRestart(): number {
+	for (const r of running.values()) {
+		r.stopped = true;
+		if (r.turn.posted && !r.turn.ended) r.deps.stopTurn(r.conversationId);
+	}
+	return running.size;
+}
 
 /**
  * Runs one task. Never throws for the task's own failure: pg-boss would retry a throw, and a task's
@@ -67,7 +99,9 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	}
 	const started = now();
 	// Set once the task's own turn is posted. Before that the origin turn keeps the conversation fresh.
-	const turn = { posted: false };
+	const turn = { posted: false, ended: false };
+	const self: Running = { conversationId: task.conversationId, turn, stopped: false, deps };
+	running.set(task.id, self);
 	const toucher = setInterval(() => {
 		touchBackgroundTask(task.id).catch((err) => logger.warn({ err, taskId }, "[long-task] could not mark the task alive"));
 		if (turn.posted)
@@ -75,16 +109,26 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	}, deps.touchEveryMs ?? TOUCH_EVERY_MS);
 	(toucher as { unref?: () => void }).unref?.();
 	try {
-		const outcome = await runTurn(task, deps, now, sleep, turn);
+		const outcome = await runTurn(task, deps, now, sleep, turn, () => self.stopped);
+		if (self.stopped) {
+			await interruptBackgroundTask(task.id);
+			logger.info({ taskId, ms: now() - started, generationId: task.generationId }, "[long-task] stopped for a worker restart");
+			return "restart";
+		}
 		await finishBackgroundTask(task.id, outcome);
 		logger.info({ taskId, outcome, ms: now() - started, generationId: task.generationId }, "[long-task] finished");
 		return outcome;
 	} catch (err) {
+		if (self.stopped) {
+			await interruptBackgroundTask(task.id).catch(() => {});
+			return "restart";
+		}
 		logger.error({ err: err instanceof Error ? err.message : String(err), taskId }, "[long-task] failed");
 		await finishBackgroundTask(task.id, "failed").catch(() => {});
 		return "failed";
 	} finally {
 		clearInterval(toucher);
+		running.delete(task.id);
 	}
 }
 
@@ -93,40 +137,65 @@ async function runTurn(
 	deps: LongTaskDeps,
 	now: () => number,
 	sleep: (ms: number) => Promise<void>,
-	turn: { posted: boolean }
+	turn: { posted: boolean; ended: boolean },
+	stopped: () => boolean
 ): Promise<"done" | "failed"> {
 	// The turn that called the tool is still finishing its answer, and the next turn hangs under it.
 	if (task.originGenerationId) {
 		const until = now() + ORIGIN_WAIT_MS;
-		while ((await deps.generationStatus(task.originGenerationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
+		while (!stopped() && (await deps.generationStatus(task.originGenerationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
 	}
+	if (stopped()) return "failed";
 	const target = await deps.target(task.conversationId);
 	if (!target) {
 		logger.warn({ taskId: task.id }, "[long-task] the conversation is gone");
 		return "failed";
 	}
-	const generationId = (deps.newId ?? (() => crypto.randomUUID()))();
-	task.generationId = generationId;
-	await touchBackgroundTask(task.id, generationId);
-	const form = new FormData();
-	form.set("data", JSON.stringify({ inputs: task.task, id: target.parentId, generationId, webSearchMode: task.webSearchMode }));
-	const request = new Request(`http://worker.invalid/chat/conversation/${task.conversationId}`, { method: "POST", body: form });
+	// An earlier run of this task posted a turn and was stopped (a worker restart, or a worker that died and the
+	// person resumed): pick that turn up rather than asking the task again.
+	const cut = task.generationId ? await deps.cutTurn(task.conversationId, task.generationId) : null;
 	const locals: App.Locals = { ...target.locals, backgroundTask: { id: task.id } };
-	const status = await deps.asOwner(locals, async () => {
-		let res: Response;
-		turn.posted = true;
-		try {
-			res = await deps.post({ request, locals, params: { id: task.conversationId }, getClientAddress: () => "127.0.0.1" });
-		} catch (e) {
-			// SvelteKit's error() throws an HttpError carrying the status a browser would get.
-			const s = (e as { status?: number }).status;
-			if (typeof s === "number") return s;
-			throw e;
-		}
-		// Nobody reads the stream; it is drained so the handler runs to its end and saves the answer.
-		if (res.body) for await (const _ of res.body as unknown as AsyncIterable<Uint8Array>) void _;
-		return res.status;
-	});
+	const send = async (fields: Record<string, unknown>): Promise<{ status: number; generationId: string }> => {
+		const generationId = (deps.newId ?? (() => crypto.randomUUID()))();
+		task.generationId = generationId;
+		await touchBackgroundTask(task.id, generationId);
+		const form = new FormData();
+		form.set("data", JSON.stringify({ ...fields, generationId, webSearchMode: task.webSearchMode }));
+		const request = new Request(`http://worker.invalid/chat/conversation/${task.conversationId}`, { method: "POST", body: form });
+		const status = await deps.asOwner(locals, async () => {
+			let res: Response;
+			turn.posted = true;
+			turn.ended = false;
+			try {
+				res = await deps.post({ request, locals, params: { id: task.conversationId }, getClientAddress: () => "127.0.0.1" });
+			} catch (e) {
+				// SvelteKit's error() throws an HttpError carrying the status a browser would get.
+				const s = (e as { status?: number }).status;
+				if (typeof s === "number") return s;
+				throw e;
+			}
+			// Nobody reads the stream; it is drained so the handler runs to its end and saves the answer.
+			try {
+				if (res.body) for await (const _ of res.body as unknown as AsyncIterable<Uint8Array>) void _;
+			} finally {
+				turn.ended = true;
+			}
+			return res.status;
+		});
+		turn.ended = true;
+		return { status, generationId };
+	};
+	let sent: { status: number; generationId: string };
+	if (cut) {
+		// Continue answers 409 for an answer with no text to continue, which is where a turn stopped mid-tools
+		// is; a Retry of that answer then makes a fresh one beside it, under the same question.
+		sent = await send({ id: cut, is_continue: true });
+		if (sent.status === 409 && !stopped()) sent = await send({ id: cut, is_retry: true });
+		logger.info({ taskId: task.id, status: sent.status }, "[long-task] picked up the turn an earlier run started");
+	} else {
+		sent = await send({ inputs: task.task, id: target.parentId });
+	}
+	const { status, generationId } = sent;
 	if (status !== 200) {
 		logger.warn({ taskId: task.id, status }, "[long-task] the conversation handler refused the turn");
 		return "failed";
@@ -143,7 +212,7 @@ export async function interruptStaleTasks(now: () => number = Date.now): Promise
 
 /** The production deps: the real handler, the conversation's real owner, the real request context. */
 export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
-	const [{ POST }, { collections }, { readGeneration }, { runWithRequestContext, updateRequestContext }, { accountFlagValues }, { flagEmail }] =
+	const [{ POST }, { collections }, { readGeneration }, { runWithRequestContext, updateRequestContext }, { accountFlagValues }, { flagEmail }, { AbortRegistry }] =
 		await Promise.all([
 			import("../../../../routes/chat/conversation/[id]/+server"),
 			import("$lib/chat/server/database"),
@@ -151,9 +220,17 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 			import("$lib/chat/server/requestContext"),
 			import("$lib/chat/server/flags"),
 			import("$lib/chat/server/flagEmail"),
+			import("$lib/chat/server/abortRegistry"),
 		]);
 	return {
 		post: (event) => POST(event as never) as Promise<Response>,
+		stopTurn: (conversationId) => AbortRegistry.getInstance().abort(conversationId),
+		async cutTurn(conversationId, generationId) {
+			const answerId = (await readGeneration(generationId))?.messageId;
+			if (!answerId || !ObjectId.isValid(conversationId)) return null;
+			const conv = await collections.conversations.findOne({ _id: new ObjectId(conversationId) }, { projection: { messages: 1 } });
+			return conv?.messages.some((m) => m.id === answerId && m.from === "assistant") ? answerId : null;
+		},
 		generationStatus: async (id) => (await readGeneration(id))?.status ?? null,
 		async keepAlive(conversationId) {
 			if (!ObjectId.isValid(conversationId)) return;

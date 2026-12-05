@@ -9,8 +9,11 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("$lib/chat/server/db/backgroundTasks", () => db);
 vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
-const longTask = vi.hoisted(() => ({ interruptStaleTasks: vi.fn(async (): Promise<string[]> => []) }));
-vi.mock("./longTask", () => ({ LONG_TASK_QUEUE: "long-task", interruptStaleTasks: longTask.interruptStaleTasks }));
+const longTask = vi.hoisted(() => ({
+	interruptStaleTasks: vi.fn(async (): Promise<string[]> => []),
+	runLongTask: vi.fn(async (): Promise<string> => "done"),
+}));
+vi.mock("./longTask", () => ({ LONG_TASK_QUEUE: "long-task", interruptStaleTasks: longTask.interruptStaleTasks, runLongTask: longTask.runLongTask }));
 
 import { enqueueLongTask, resumeLongTask, startLongTasks, type LongTaskBoss } from "./longTaskQueue";
 import type { LongTaskDeps } from "./longTask";
@@ -70,5 +73,41 @@ describe("the worker starts before web has migrated the database", () => {
 		const stop = await startLongTasks(b, { deps: {} as LongTaskDeps, sweepEveryMs: 3_600_000 });
 		stop();
 		expect(calls).toEqual(["createQueue", "work"]);
+	});
+});
+
+describe("a task stopped by a worker restart", () => {
+	async function handlerFor() {
+		const sent: Array<{ data: unknown; opts: unknown }> = [];
+		let handler!: (jobs: Array<{ data: { taskId: string; restarts?: number } }>) => Promise<void>;
+		const b = {
+			createQueue: async () => {},
+			work: async (_q: string, _o: unknown, fn: typeof handler) => ((handler = fn), "w1"),
+			send: async (_q: string, data: unknown, opts: unknown) => (sent.push({ data, opts }), "job-2"),
+		} as unknown as LongTaskBoss;
+		const stop = await startLongTasks(b, { deps: {} as LongTaskDeps, sweepEveryMs: 3_600_000 });
+		stop();
+		return { handler, sent };
+	}
+
+	it("is sent on to the next worker once", async () => {
+		longTask.runLongTask.mockResolvedValueOnce("restart");
+		const { handler, sent } = await handlerFor();
+		await handler([{ data: { taskId: "t1" } }]);
+		expect(sent).toEqual([{ data: { taskId: "t1", restarts: 1 }, opts: { startAfter: 5 } }]);
+	});
+
+	it("is left interrupted for the person to resume when it was already sent on", async () => {
+		longTask.runLongTask.mockResolvedValueOnce("restart");
+		const { handler, sent } = await handlerFor();
+		await handler([{ data: { taskId: "t1", restarts: 1 } }]);
+		expect(sent).toEqual([]);
+	});
+
+	it("a task that finished is not sent anywhere", async () => {
+		longTask.runLongTask.mockResolvedValueOnce("done");
+		const { handler, sent } = await handlerFor();
+		await handler([{ data: { taskId: "t1" } }]);
+		expect(sent).toEqual([]);
 	});
 });
