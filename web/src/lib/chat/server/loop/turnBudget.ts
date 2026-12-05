@@ -103,5 +103,8 @@ export function turnReasoningEffort(opts: {
 }): TurnEffort | undefined {
 	if (opts.chosen) return opts.chosen;
 	if (!opts.defaultAllowed) return undefined;
-	return (opts.budgets ?? TURN_BUDGETS)[opts.turnType].reasoningEffort;
+	if (opts.budgets) return opts.budgets[opts.turnType].reasoningEffort;
+	// Read through the TurnBudget shape: the `as const` rows leave out a key none of them sets yet.
+	const row: TurnBudget = TURN_BUDGETS[opts.turnType];
+	return row.reasoningEffort;
 }

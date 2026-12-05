@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TURN_BUDGETS, turnReasoningEffort } from "./turnBudget";
+import { TURN_BUDGETS, turnReasoningEffort, type TurnBudget } from "./turnBudget";
 import { composeKits } from "$lib/chat/server/mcp/serversKit";
 import type { NativeToolKit } from "$lib/chat/server/endpoints/types";
 
@@ -12,7 +12,8 @@ const lowerSandbox = {
 describe("the reasoning effort a turn sends", () => {
 	it("sends none for any turn type today, so every model stays at its own default", () => {
 		for (const turnType of ["ordinary", "sandbox", "longTask"] as const) {
-			expect(TURN_BUDGETS[turnType].reasoningEffort).toBeUndefined();
+			const budget: TurnBudget = TURN_BUDGETS[turnType];
+			expect(budget.reasoningEffort).toBeUndefined();
 			expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType })).toBeUndefined();
 		}
 	});
