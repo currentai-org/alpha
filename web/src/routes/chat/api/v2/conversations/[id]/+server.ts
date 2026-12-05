@@ -22,6 +22,7 @@ import { CHAT_DELETE_BUSY_MESSAGE } from "$lib/chat/constants/custodialUpload";
 import { hubBusyResponse } from "$lib/chat/server/storage/hubBusy";
 import { logger } from "$lib/chat/server/logger";
 import { setConversationTags, TAGS_PER_CHAT_MAX, type ConversationTag } from "$lib/chat/server/db/conversationTags";
+import { FolderError, setConversationFolder, SIGN_IN_FOR_FOLDERS } from "$lib/chat/server/db/conversationFolders";
 import { effectivePreprompt, resolveTurnPreferences } from "$lib/chat/server/textGeneration/turnPreferences";
 import { titleUpdate } from "$lib/chat/server/chat/sealedTurn";
 import { conversationExpiryFor } from "$lib/chat/server/conversationExpiry";
@@ -123,6 +124,8 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	const archived = body?.archived as boolean | undefined;
 	// The chat's whole tag list, as names the person typed.
 	const tags = body?.tags as unknown;
+	// The person's own folder to put the chat in, or null to take it out of its folder.
+	const folderId = body?.folderId as unknown;
 
 	if (title !== undefined) {
 		if (typeof title !== "string" || title.length === 0 || title.length > 100) {
@@ -140,6 +143,12 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		}
 		// A tag row is keyed on the account, so a guest has nowhere to keep one.
 		if (!locals.user?._id) error(403, "Sign in to tag chats.");
+	}
+
+	if (folderId !== undefined) {
+		if (folderId !== null && typeof folderId !== "string") error(400, "folderId must be a folder id or null");
+		// A folder is kept on the account, so a guest has none to put a chat in.
+		if (!locals.user?._id) error(403, SIGN_IN_FOR_FOLDERS);
 	}
 
 	if (model !== undefined) {
@@ -177,7 +186,17 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 		if (!storedTags) error(404, "Conversation not found");
 	}
 
-	if (Object.keys(updateValues).length > 0 || tags === undefined) {
+	if (folderId !== undefined && locals.user?._id) {
+		try {
+			const moved = await setConversationFolder(locals.user._id.toString(), where, folderId as string | null);
+			if (!moved) error(404, "Conversation not found");
+		} catch (e) {
+			if (e instanceof FolderError) error(e.status, e.message);
+			throw e;
+		}
+	}
+
+	if (Object.keys(updateValues).length > 0 || (tags === undefined && folderId === undefined)) {
 		// A new title is sealed while sealing is on, or clears a sealed one, which would otherwise win
 		// over it. The owner and the title's revision come from the stored row.
 		let update: { $set: Record<string, unknown>; $unset?: Record<string, unknown> } = { $set: updateValues };

@@ -31,6 +31,8 @@ import {
 	bigint,
 	smallint,
 	check,
+	unique,
+	type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { PausedRounds } from "../endpoints/types";
@@ -78,10 +80,17 @@ export const conversations = pgTable(
 		// these ids and conversation_tags.name need
 		// sealing in the same stage; nothing here is sealed yet.
 		tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+		// The person's own folder this chat sits in (conversation_folders.id), or null in the plain
+		// list. A real column so the sidebar can list one folder's chats, and an Open WebUI import is a
+		// copy of `chat.folder_id`. The doc store keeps the value in `doc` too, so deleting a folder
+		// clears both (conversationFolders.ts); "set null" is the backstop that keeps a chat whose
+		// folder went some other way in the plain list. Deleting a folder never deletes a chat.
+		folderId: text("folder_id").references((): AnyPgColumn => conversationFolders.id, { onDelete: "set null" }),
 		doc: jsonb("doc").$type<Doc>().notNull(),
 	},
 	(t) => [
 		index("conversations_tags_idx").using("gin", t.tags),
+		index("conversations_user_folder_idx").on(t.userId, t.folderId),
 		index("conversations_user_archived_pinned_updated_idx").on(
 			t.userId,
 			t.archived,
@@ -116,6 +125,39 @@ export const conversationTags = pgTable(
 		meta: jsonb("meta").$type<Doc>(),
 	},
 	(t) => [primaryKey({ columns: [t.id, t.userId] })]
+);
+
+// ── conversation_folders ────────────────────────────────────────────
+// A person's own folders for their chats, shaped like Open WebUI's `folder` table so its import is a
+// copy: `parent_id` nests one folder in another, and a chat names its folder in
+// conversations.folder_id. Personal, like tags: one owner, signed-in accounts only. The parent must be
+// a folder of the same person, which the (parent_id, user_id) foreign key holds in the database itself,
+// and deleting a folder deletes the folders under it. Cascades with the shadow users row; wipeUserData
+// also deletes these rows on Forget everything. Same privacy note as conversations.tags: `name` is the
+// person's own text, to be sealed with titles in a later stage.
+export const conversationFolders = pgTable(
+	"conversation_folders",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		parentId: text("parent_id"),
+		name: text("name").notNull(),
+		meta: jsonb("meta").$type<Doc>(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		// The target of the parent key below: a parent is matched on its owner as well as its id.
+		unique("conversation_folders_id_user_id_unique").on(t.id, t.userId),
+		foreignKey({
+			columns: [t.parentId, t.userId],
+			foreignColumns: [t.id, t.userId],
+			name: "conversation_folders_parent_fk",
+		}).onDelete("cascade"),
+		index("conversation_folders_user_parent_idx").on(t.userId, t.parentId),
+	]
 );
 
 // ── shared_conversations (read-only share links) ─────────────────────

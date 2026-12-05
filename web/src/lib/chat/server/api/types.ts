@@ -71,6 +71,8 @@ export interface FeatureFlags {
 	shareLinksEnabled: boolean;
 	/** May this caller tag chats? Signed in, since a tag is kept on the account. */
 	chatTagsEnabled: boolean;
+	/** May this caller keep chats in folders? Signed in, since a folder is kept on the account. */
+	chatFoldersEnabled: boolean;
 	/** May this visitor enroll or unlock a history key here (history-key-enrollment flag, and a
 	 *  deployment with custodial storage)? Guests get only the silent device key. */
 	historyKeyEnabled: boolean;

@@ -30,6 +30,8 @@ export interface Conversation extends Timestamps {
 	archived?: boolean;
 	/** The ids of the person's tags on this chat (conversation_tags.id). Absent on a chat never tagged. */
 	tags?: string[];
+	/** The person's own folder this chat sits in (conversation_folders.id). Absent in the plain list. */
+	folderId?: string;
 
 	model: string;
 

@@ -18,8 +18,11 @@ Modified by Current AI from huggingface/chat-ui.
 	import RiArchiveLine from '~icons/ri/archive-line';
 	import RiSpyLine from '~icons/ri/spy-line';
 	import RiPriceTag3Line from '~icons/ri/price-tag-3-line';
+	import RiFolderTransferLine from '~icons/ri/folder-transfer-line';
+	import RiFolderReduceLine from '~icons/ri/folder-reduce-line';
 	import type { ConvSidebar } from '$lib/chat/types/ConvSidebar';
 	import type { ChatTag } from '$lib/chat/utils/chatTags';
+	import type { ChatFolder } from '$lib/chat/utils/chatFolders';
 
 	import DeleteConversationModal from '$lib/chat/components/DeleteConversationModal.svelte';
 	import RenameConversationDialog from '$lib/chat/components/RenameConversationDialog.svelte';
@@ -41,6 +44,10 @@ Modified by Current AI from huggingface/chat-ui.
 		ontagConversation?: (id: string, names: string[]) => void;
 		/** The person's tags, offered in the Tags dialog. */
 		knownTags?: ChatTag[];
+		/** Put the chat in one of the person's folders, or take it out with null. */
+		onmoveConversation?: (id: string, folderId: string | null) => void;
+		/** The person's folders in tree order, offered under Move to folder. */
+		folders?: { folder: ChatFolder; depth: number }[];
 	}
 
 	let {
@@ -51,7 +58,9 @@ Modified by Current AI from huggingface/chat-ui.
 		onpinConversation,
 		onarchiveConversation,
 		ontagConversation,
-		knownTags = []
+		knownTags = [],
+		onmoveConversation,
+		folders = []
 	}: Props = $props();
 
 	// No extra query: layoutData already projects each conversation's own model onto the sidebar row
@@ -65,6 +74,10 @@ Modified by Current AI from huggingface/chat-ui.
 	let tagsOpen = $state(false);
 	// Layout data's `chatTagsEnabled`: signed in, since a tag is kept on the account.
 	const tagsOffered = $derived(page.data.chatTagsEnabled === true && !!ontagConversation);
+	// Layout data's `chatFoldersEnabled`: signed in, since a folder is kept on the account.
+	const foldersOffered = $derived(page.data.chatFoldersEnabled === true && !!onmoveConversation);
+	// Each level of the tree indents its folder's name in the Move to folder list.
+	const indent = ['', 'pl-5', 'pl-8', 'pl-11', 'pl-14', 'pl-17'];
 	// Layout data's `shareLinksEnabled`: signed in, with the share-links flag on.
 	const shareOffered = $derived(page.data.shareLinksEnabled === true);
 	let isMenuOpen = $state(false);
@@ -110,6 +123,36 @@ Modified by Current AI from huggingface/chat-ui.
 						<Menu.Item onSelect={() => (tagsOpen = true)} data-conv-action="tags">
 							<RiPriceTag3Line aria-hidden="true" /> {m.product_tags()}
 						</Menu.Item>
+					{/if}
+					{#if foldersOffered}
+						<Menu.SubmenuRoot>
+							<Menu.SubmenuTrigger data-conv-action="move-to-folder">
+								<RiFolderTransferLine aria-hidden="true" /> {m.product_moveToFolder()}
+							</Menu.SubmenuTrigger>
+							<Menu.Portal>
+								<Menu.Positioner>
+									<Menu.Popup>
+										{#each folders as { folder, depth } (folder.id)}
+											<Menu.Item
+												class={indent[Math.min(depth, indent.length) - 1]}
+												disabled={folder.id === conv.folderId}
+												onSelect={() => onmoveConversation?.(conv.id.toString(), folder.id)}
+												data-move-to-folder={folder.id}
+											>
+												{folder.name}
+											</Menu.Item>
+										{:else}
+											<Menu.Item disabled>{m.product_noFoldersYet()}</Menu.Item>
+										{/each}
+									</Menu.Popup>
+								</Menu.Positioner>
+							</Menu.Portal>
+						</Menu.SubmenuRoot>
+						{#if conv.folderId}
+							<Menu.Item onSelect={() => onmoveConversation?.(conv.id.toString(), null)} data-conv-action="remove-from-folder">
+								<RiFolderReduceLine aria-hidden="true" /> {m.product_removeFromFolder()}
+							</Menu.Item>
+						{/if}
 					{/if}
 					{#if shareOffered}
 						<Menu.Item onSelect={() => (shareOpen = true)}>
