@@ -647,9 +647,15 @@ export async function POST({ request, locals, params, getClientAddress }) {
 
 	// Append this turn's message(s) to the conversation tree (normal / retry / edit) and get the
 	// assistant message to stream into plus the prompt subtree. See $lib/chat/server/chat/messageTree.
+	// A long task resumed after its card: the worker names the parked answer, and the turn writes on in it, under
+	// the card, instead of a new answer beside it. Only the worker sets `backgroundTask.resume`.
+	const resumeInPlace = Boolean(isRetry && locals.backgroundTask?.resume);
+	// How far a resumed answer's step numbers move up, past the steps the parked turn already saved.
+	let stepBase = 0;
 	const { messageToWriteToId, messagesForPrompt, continueFrom } = appendTurnMessages(conv, {
 		isRetry,
 		isContinue,
+		resumeInPlace,
 		messageId,
 		newPrompt,
 		uploadedFiles,
@@ -659,6 +665,27 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	const messageToWriteTo = conv.messages.find((message) => message.id === messageToWriteToId);
 	if (!messageToWriteTo) {
 		error(500, "Failed to create message");
+	}
+	if (resumeInPlace) {
+		// The parked turn's end no longer ends the answer: the page reads a finished message from its last
+		// FinalAnswer, so it is dropped while the turn writes on, and the new one replaces it.
+		messageToWriteTo.updates = (messageToWriteTo.updates ?? []).filter((u) => u.type !== MessageUpdateType.FinalAnswer);
+		delete messageToWriteTo.interrupted;
+		// The parked call's step never ran; the resumed turn's first call is that call, so its rows take the parked
+		// call's number and the turn's later calls follow on from it (see `stepBase` in update()).
+		const steps = messageToWriteTo.updates.flatMap((u) => (u.type === MessageUpdateType.ToolProgress ? [u.n] : []));
+		const parkedStep = steps.length ? Math.max(...steps) : 0;
+		if (parkedStep) {
+			messageToWriteTo.updates = messageToWriteTo.updates.filter(
+				(u) => u.type !== MessageUpdateType.ToolProgress || u.n !== parkedStep
+			);
+			stepBase = parkedStep - 1;
+		}
+		// What the resumed answer writes starts on its own paragraph after what the parked turn already showed.
+		if (messageToWriteTo.content && !/\s$/.test(messageToWriteTo.content)) {
+			messageToWriteTo.content += "\n\n";
+			messageToWriteTo.updates.push({ type: MessageUpdateType.Stream, token: "\n\n" });
+		}
 	}
 	// The model this answer was asked of, so a later model switch can't relabel it as a backup.
 	messageToWriteTo.requestedModel = model.id;
@@ -1083,6 +1110,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		messagesForPrompt,
 		// Continue: the cut answer's text this turn goes on from.
 		continueFrom,
+		// A resumed long task: how far its step numbers move up past the parked turn's.
+		stepBase,
 		generationId,
 		webSearchMode,
 		speakAll,
@@ -1310,6 +1339,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				autoRouted,
 				messagesForPrompt,
 				continueFrom,
+				stepBase,
 				generationId,
 				webSearchMode,
 				speakAll,
@@ -1826,6 +1856,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				// Hard-deadline terminal guard (see turnFinalized): an abandoned zombie generation that
 				// resumes after the emergency path closed the turn must not mutate or persist anything.
 				if (turnFinalized) return;
+				if (stepBase && event.type === MessageUpdateType.ToolProgress) event = { ...event, n: event.n + stepBase };
 				// Recency-hedge, citation/label, URL, and source-claim honesty checks now run INSIDE
 				// honestyScreenStream (per-chunk, before a token ever reaches here) — see
 				// $lib/chat/server/textGeneration/honestyStream.ts. What's left at this chokepoint is only

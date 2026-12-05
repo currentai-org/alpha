@@ -19,6 +19,8 @@ import { continuedAnswerStart, hasAnswerToContinue, visibleAnswerText } from "$l
  *     turn on the branch the page named (see `newestOnBranch`).
  *   - continue an ASSISTANT message the time limit cut off → add an assistant sibling that starts with
  *     its visible text, and return that text as `continueFrom` for the model to go on from.
+ *   - resume a long task's ASSISTANT message its approval card parked → no new node: the turn writes on
+ *     after what the parked answer already shows (its steps and card), and the prompt ends at the question.
  *   - attach to an ASSISTANT message holding an agent task → no new node: the same message
  *     is emptied and rewritten from the task's replayed events, so a reload after the tab closed
  *     shows the run's answer where its interrupted one was, rather than a regenerated sibling.
@@ -39,6 +41,8 @@ export function appendTurnMessages(
 		isRetry?: boolean;
 		/** Finish the assistant message `messageId`, which the time limit cut off. */
 		isContinue?: boolean;
+		/** Write on in the assistant message `messageId`, which a long task's card parked (worker/longTask.ts). */
+		resumeInPlace?: boolean;
 		messageId?: Message["id"];
 		newPrompt?: string;
 		uploadedFiles: NonNullable<Message["files"]>;
@@ -65,6 +69,16 @@ export function appendTurnMessages(
 	let messageToWriteToId: Message["id"] | undefined = undefined;
 	// used for building the prompt, subtree of the conversation that goes from the latest message to the root
 	let messagesForPrompt: Message[] = [];
+
+	if (opts.resumeInPlace) {
+		const target = conv.messages.find((message) => message.id === messageId);
+		if (!target || target.from !== "assistant") error(404, "Message not found");
+		// The parked turn's rounds reach the model from the task (paused_rounds), so the prompt ends at the
+		// question, as a Retry's does; what the model writes now goes on after the card in the same answer.
+		const prompt = buildSubtree(conv, target.id);
+		prompt.pop();
+		return { messageToWriteToId: target.id, messagesForPrompt: prompt };
+	}
 
 	if (opts.isContinue) {
 		const target = conv.messages.find((message) => message.id === messageId);

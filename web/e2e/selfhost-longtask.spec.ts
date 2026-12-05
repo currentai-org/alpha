@@ -196,6 +196,21 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 			timeout: 90_000
 		});
 		expect(taskState(conversationId)).toBe('done');
+		// The answer carried on under its card: the finished answer still holds the card, now decided (no Allow
+		// left on it), and there is no second answer to page to.
+		const answer = again.locator('[data-message-role="assistant"]').last();
+		await expect(
+			answer.locator('[data-agent-confirm-card]'),
+			'the card stays in the finished answer'
+		).toHaveCount(1);
+		await expect(
+			answer.getByRole('button', { name: 'Allow', exact: true }),
+			'the card in the finished answer is decided'
+		).toHaveCount(0);
+		await expect(
+			again.getByRole('button', { name: 'Previous version' }),
+			'no second answer beside the parked one'
+		).toHaveCount(0);
 	} finally {
 		await context.close();
 	}

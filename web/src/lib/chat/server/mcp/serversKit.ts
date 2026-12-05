@@ -144,7 +144,7 @@ export function mcpServersKit(opts: {
 	park?: (card: { confirmId: string; call: string; deadlineAt: number; rounds?: PausedRounds }) => Promise<boolean>;
 	/** A parked task's resumed turn: the call its card asked about, with the card's stored arguments and the
 	 *  person's answer. The server makes it as the turn's first round, so the model never picks it again. */
-	resume?: { call: string; args: Record<string, unknown>; decision: ConfirmDecision; rounds?: PausedRounds };
+	resume?: { call: string; args: Record<string, unknown>; decision: ConfirmDecision; rounds?: PausedRounds; confirmId?: string };
 }): McpServersKit {
 	const now = opts.now ?? Date.now;
 	const maxCalls = opts.maxCalls ?? TURN_BUDGETS.ordinary.calls;
@@ -208,6 +208,18 @@ export function mcpServersKit(opts: {
 	async function* beforeRun(calls: StreamedToolCall[], paused?: () => PausedRounds): AsyncGenerator<ConfirmFrame, void, void> {
 		for (const call of calls) {
 			const t = byName.get(call.name);
+			// The resumed call's card was answered while the task was parked: the answer it writes on in shows
+			// that card decided, as a card answered within its turn is.
+			if (call.id === resumed?.id && opts.resume?.confirmId) {
+				yield {
+					agentConfirmResult: {
+						confirmId: opts.resume.confirmId,
+						decision: opts.resume.decision === "allow" ? "allow" : "deny",
+						reason: opts.resume.decision,
+					},
+				};
+				continue;
+			}
 			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run(). A resumed
 			// call was answered on its parked card. Any other call is asked about, even one reusing an earlier id.
 			if (!t || isReadOnly(t) || policyOf(t) !== "ask" || call.id === resumed?.id || !admit(call)) continue;

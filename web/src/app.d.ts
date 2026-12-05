@@ -55,6 +55,8 @@ declare global {
 					decision: 'allow' | 'deny' | 'timeout';
 					/** The rounds the parked turn ran before its card, sent again so the answer continues. */
 					rounds?: import('$lib/chat/server/endpoints/types').PausedRounds;
+					/** The parked card's id, so the resumed answer shows it decided. */
+					confirmId?: string;
 				};
 			};
 		}
