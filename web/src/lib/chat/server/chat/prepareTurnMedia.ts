@@ -74,7 +74,15 @@ export type PreparedTurnMedia = {
 	 *  never saw them, so the turn says which ones; `unreadable` means the bucket errored and asking
 	 *  again can work, `missing` means the file is gone. */
 	unreadFiles: { name: string; reason: "unreadable" | "missing" }[];
+	/** Every file attached in the conversation that this turn read back from storage, whole and in
+	 *  conversation order, one per sha: what the sandbox gets under attachments/ (mcp/sandboxAttachments.ts).
+	 *  The upload screen passed each before it was stored. A paste is the person's text, not a file, so it is
+	 *  not here. Absent where a caller built the media by hand. */
+	attachments?: TurnAttachment[];
 };
+
+/** One attached file as stored: the name the person gave it, and its bytes in base64. */
+export type TurnAttachment = { sha: string; name: string; mime: string; base64: string };
 
 export type PrepareTurnMediaDeps = {
 	/** The signed-in owner of the conversation, so each attachment is read from their My files copy
@@ -166,6 +174,8 @@ type MessageWork = {
 	fileSegments: { name: string; rendered: string }[];
 	/** Image occurrences (deduped by sha within this message), file order. */
 	imageRefs: { sha: string; mime: string; name: string; source: Buffer }[];
+	/** Every file read back, clipboard aside, in file order. */
+	attachments: TurnAttachment[];
 };
 
 export async function prepareTurnMedia(
@@ -191,6 +201,7 @@ export async function prepareTurnMedia(
 			olderMessagesCut: 0,
 			droppedImages: 0,
 			unreadFiles: [],
+			attachments: [],
 		};
 	}
 
@@ -216,6 +227,7 @@ export async function prepareTurnMedia(
 				clipboardSegments: [],
 				fileSegments: [],
 				imageRefs: [],
+				attachments: [],
 			};
 			const seenImageShas = new Set<string>();
 			for (const ref of m.files ?? []) {
@@ -255,6 +267,7 @@ export async function prepareTurnMedia(
 					continue;
 				}
 				const mime = hydrated.mime;
+				if (mime !== CLIPBOARD_MIME) w.attachments.push({ sha, name: displayName, mime, base64: hydrated.value });
 				if (mime === CLIPBOARD_MIME) {
 					// Clipboard is ours to expand HERE (plan r2 #2). Not in the text allowlist — always text.
 					try {
@@ -443,6 +456,7 @@ export async function prepareTurnMedia(
 		olderMessagesCut,
 		droppedImages,
 		unreadFiles,
+		attachments: uniqueBySha(work.flatMap((w) => w.attachments)),
 	};
 }
 
@@ -475,4 +489,10 @@ export function outputAskerText(messages: Message[], prepared: PreparedTurnMedia
 	const finalText = prepared?.messages.get(newest.id)?.finalText;
 	if (!finalText || finalText === typed) return typed;
 	return typed.trim() ? `${typed}\n\n${finalText}` : finalText;
+}
+
+/** The first occurrence of each sha: a file attached twice is one file in the workspace. */
+function uniqueBySha(files: TurnAttachment[]): TurnAttachment[] {
+	const seen = new Set<string>();
+	return files.filter((f) => !seen.has(f.sha) && seen.add(f.sha));
 }

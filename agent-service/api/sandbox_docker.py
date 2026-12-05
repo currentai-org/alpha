@@ -47,7 +47,9 @@ HOME = "/home/user"
 _BOUNDARY = "\x1e"
 _LABEL = "org.aipotluck.sandbox"  # on every container and network this backend makes; `adopt` and `sweep` read it
 _PREFIX = "alpha-sbx-"
-_CHUNK = 48 * 1024  # raw bytes per write call: 64 KiB of base64, half of Linux's 128 KiB cap on one argument
+# Raw bytes per write call. The chunk rides the exec create body as base64 (4/3 of it) beside the command and the
+# environment, and sockguard refuses an exec body over 64 KiB (`request_body_too_large`), so 32 KiB leaves room.
+_CHUNK = 32 * 1024
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
@@ -351,8 +353,14 @@ class DockerBackend:
             raise SandboxError(f"{path!r} could not be written")
         for i in range(0, len(data), _CHUNK):
             chunk = base64.b64encode(data[i:i + _CHUNK]).decode()
-            res = self.exec(h, ["sh", "-c", 'printf %s "$1" | base64 -d >> "$2"', "_", chunk, real], 60)
-            if res.code != 0:
+            try:
+                res = self.exec(h, ["sh", "-c", 'printf %s "$1" | base64 -d >> "$2"', "_", chunk, real], 60)
+            except SandboxError:
+                res = None
+            if res is None or res.code != 0:
+                # A part-written file would pass for the whole one in a listing, so it goes.
+                with contextlib.suppress(SandboxError):
+                    self.exec(h, ["rm", "-f", "--", real], 15)
                 raise SandboxError(f"{path!r} could not be written")
 
     def list(self, h: Handle, limit: int) -> list[tuple[str, int]]:

@@ -11,6 +11,7 @@ import {
 	type PrepareTurnMediaDeps,
 } from "./prepareTurnMedia";
 import { AttachmentReadError } from "$lib/chat/server/files/downloadFile";
+import { CLIPBOARD_MIME } from "$lib/chat/constants/mime";
 
 // `guard-history-cap` is off unless a test turns it on.
 const historyCap = vi.hoisted(() => ({ on: false }));
@@ -75,6 +76,31 @@ function userMsg(id: string, content: string, files?: MessageFile[]): Message {
 
 // ── tests ───────────────────────────────────────────────────────────────────────────────────────
 describe("prepareTurnMedia", () => {
+	it("keeps every file it read, whole and once, by the person's name, for the sandbox; never a paste", async () => {
+		const rows = "day,amount\n" + "mon,3\n".repeat(50_000);
+		const store = {
+			csv: { mime: "text/csv", value: b64(rows) },
+			sheet: { mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", value: b64("PK\u0003\u0004") },
+			paste: { mime: CLIPBOARD_MIME, value: b64("pasted words") },
+		};
+		const named = (sha: string, name: string): MessageFile => ({ type: "hash", value: sha, mime: "x", name });
+		const out = await prepareTurnMedia(
+			[
+				userMsg("u1", "here", [named("csv", "sales.csv"), named("paste", "clipboard.txt")]),
+				userMsg("u2", "and this", [named("sheet", "q3.xlsx"), named("csv", "sales.csv")]),
+			],
+			CONV,
+			{ downloadFile: fakeDownload(store) }
+		);
+		expect(out.attachments?.map((a) => [a.name, a.mime])).toEqual([
+			["sales.csv", "text/csv"],
+			["q3.xlsx", store.sheet.mime],
+		]);
+		// Whole, though the prompt's copy of the CSV is cut to the corpus budget.
+		expect(Buffer.from(out.attachments![0].base64, "base64").toString()).toBe(rows);
+		expect(rows.length).toBeGreaterThan(GUARD_CORPUS_CAP);
+	});
+
 	it("hands every attachment read in one turn the same key store, and a new turn a new one", async () => {
 		const store = { s1: { mime: "text/plain", value: b64("one") }, s2: { mime: "text/plain", value: b64("two") } };
 		const download = fakeDownload(store);

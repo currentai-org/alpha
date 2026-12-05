@@ -7,12 +7,14 @@ removes. No CI job runs this backend against the real proxy and daemon."""
 from __future__ import annotations
 
 import base64
+import json
 
 import pytest
 from sandbox_backend import SandboxError, Tier, key_for, sandbox_env
 from sandbox_docker import WORK, DockerBackend, DockerConfig
 
 IMAGE = "example.org/sandbox@sha256:" + "a" * 64
+EXEC_BODY_LIMIT = 65536
 
 
 class ApiError(Exception):
@@ -93,6 +95,9 @@ class FakeApi:
 
     def exec_create(self, cid, cmd, **k):
         self._rec("exec_create", cid, cmd, **k)
+        # sockguard refuses an exec create body over 64 KiB (selfhost/sockguard.yaml's proxy, request_body_too_large).
+        if len(json.dumps({"Cmd": cmd, **k})) + 200 > EXEC_BODY_LIMIT:
+            raise ApiError(413, "exec denied: request body exceeds 65536 byte limit")
         eid = f"e{len(self.execs)}"
         self.execs[eid] = {"cmd": cmd, **k}
         return {"Id": eid}
@@ -347,7 +352,7 @@ def test_read_and_write_go_through_exec_and_stay_inside_the_workspace():
     api.exec_answer = answer
     data = b"x" * (48 * 1024 + 10)
     b.write(h, "out/data.csv", data)
-    assert b"".join(written) == data and len(written) == 2  # chunked under the one-argument cap
+    assert b"".join(written) == data and len(written) == 2  # chunked under the proxy's exec body cap
     assert b.read(h, "out/data.csv", 5) == b"xxxxx"
     with pytest.raises(SandboxError, match="outside"):
         b.read(h, "../../etc/passwd", 10)
@@ -368,3 +373,41 @@ def test_list_parses_find_output():
     h = b.connect("alice", "conv1", Tier.RUN_CODE)
     api.exec_answer = lambda argv: (b"b.txt\t3\x1ea.csv\t10\x1e.stdin\t1\x1e", b"", 0)
     assert b.list(h, 10) == [("a.csv", 10), ("b.txt", 3)]
+
+
+def test_a_large_write_lands_whole_in_exec_bodies_the_proxy_accepts():
+    """An attachment of a few hundred kilobytes is written in chunks each of whose exec bodies sockguard takes."""
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    written: list[bytes] = []
+
+    def answer(argv):
+        script = argv[-1] if "timeout" in argv else ""
+        if script.startswith("realpath"):
+            return script.split(" -- ")[-1].strip("'").encode() + b"\n", b"", 0
+        if "base64 -d" in script:
+            written.append(base64.b64decode(script.split()[-2].strip("'")))
+        return b"", b"", 0
+    api.exec_answer = answer
+    data = bytes(range(256)) * 800  # 204,800 bytes
+    b.write(h, "attachments/orders.csv", data)
+    assert b"".join(written) == data
+
+
+def test_a_write_that_fails_part_way_leaves_no_part_written_file():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    scripts: list[str] = []
+
+    def answer(argv):
+        script = argv[-1] if "timeout" in argv else ""
+        scripts.append(script)
+        if script.startswith("realpath"):
+            return script.split(" -- ")[-1].strip("'").encode() + b"\n", b"", 0
+        if "base64 -d" in script and sum("base64 -d" in s for s in scripts) == 2:
+            return b"", b"disk full", 1
+        return b"", b"", 0
+    api.exec_answer = answer
+    with pytest.raises(SandboxError, match="could not be written"):
+        b.write(h, "attachments/orders.csv", b"x" * 100_000)
+    assert scripts[-1].startswith("rm -f -- ") and scripts[-1].endswith("attachments/orders.csv")
