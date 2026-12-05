@@ -2,7 +2,7 @@
 
 The fake records every call the backend makes and answers exec from a small table, so these tests pin the create
 body's hardening, the network each tier gets, the name a conversation's container is found by, and what cleanup
-removes. The real proxy and daemon are exercised by .github/selfhost-docker-sandbox-smoke.py in CI."""
+removes. No CI job runs this backend against the real proxy and daemon."""
 
 from __future__ import annotations
 
