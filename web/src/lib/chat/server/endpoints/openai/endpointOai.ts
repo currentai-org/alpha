@@ -743,6 +743,7 @@ export async function endpointOai(
 			calculateFirst,
 			nativeTools,
 			turnDeadlineAt,
+			saveAgentFiles,
 			turnCeilingAt,
 			continueFrom,
 			answerFromReasoning,
@@ -1111,6 +1112,7 @@ export async function endpointOai(
 						},
 						kit,
 						...(kit.maxRounds ? { maxRounds: kit.maxRounds } : {}),
+						...(saveAgentFiles ? { saveFiles: saveAgentFiles } : {}),
 						retry: budgetedRetry({
 							deadlineAt: turnDeadlineAt,
 							// A search loop answers by the earlier of a fixed bound and the moment the answer round

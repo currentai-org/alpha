@@ -891,3 +891,39 @@ def test_every_backend_runs_a_sandbox_command_with_only_the_fixed_environment(tm
     assert got == sandbox_backend.sandbox_env(str(tmp_path)), res.stdout
     assert set(sandbox_backend.sandbox_env("/h")) == {*sandbox_backend._ENV_BASE, "HOME", "TMPDIR"}
 
+
+
+class _WorkspaceBackend:
+    """A remote backend (E2B, Docker) holding one conversation's sandbox, which keeps no workdir row."""
+    name = "e2b"
+
+    def __init__(self, owner, conversation, files):
+        self.owner, self.conversation, self.files = owner, conversation, files
+
+    def find(self, principal, conversation, tier):
+        from sandbox_backend import Handle
+        if (principal, conversation) != (self.owner, self.conversation):
+            return None
+        return Handle(key=f"{principal}/{conversation}", tier=tier)
+
+    def read(self, h, rel, limit):
+        from sandbox_backend import SandboxError
+        if rel not in self.files:
+            raise SandboxError("not a file")
+        return self.files[rel][:limit]
+
+
+def test_get_artifact_on_a_remote_backend_serves_a_file_the_sandbox_tools_wrote(monkeypatch):
+    """The sandbox MCP tools never write a workdir row on a remote backend, so a file they wrote is found
+    through the backend, under the same (principal, conversation), and no one else's key reaches it."""
+    png = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
+    monkeypatch.setattr(app, "SANDBOX_BACKEND", _WorkspaceBackend("alice", "conv-mcp", {"out/chart.png": png}))
+    app.store = store_mod.Store(":memory:")
+
+    r = app.get_artifact("conv-mcp", "out/chart.png", "alice")
+    assert r.status_code == 200 and r.body == png
+    assert "chart.png" in r.headers["content-disposition"]
+
+    with pytest.raises(HTTPException) as ei:
+        app.get_artifact("conv-mcp", "out/chart.png", "mallory")
+    assert ei.value.status_code == 404

@@ -215,3 +215,54 @@ describe("a rate-limited lane hands its transcript on at the round it reached", 
 		expect((failure as InstanceType<typeof ToolRoundHandoff>).round).toBe(3);
 	});
 });
+
+describe("the files a turn's calls wrote reach the answer as files", () => {
+	const answered = async () => {
+		const sent: unknown[] = [];
+		const attempt = async (_m: unknown, choice: unknown) => {
+			sent.push(choice);
+			if (sent.length > 1) return (async function* () { yield text("Here is your file."); })();
+			return (async function* () { yield call("c1"); })();
+		};
+		return attempt;
+	};
+
+	it("saves what the kit hands back and yields one agentFile per saved file, before the answer's last chunk", async () => {
+		const bytes = new TextEncoder().encode("a,b\n1,2\n");
+		const saved: File[][] = [];
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "write me a csv" }],
+			attempt: (await answered()) as never,
+			kit: writeKit([], { handBack: async () => [{ agentPath: "out/data.csv", bytes }] }),
+			saveFiles: async (files) => {
+				saved.push(files);
+				return files.map((f) => ({ type: "hash" as const, value: "f".repeat(64), mime: f.type, name: f.name }));
+			},
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+
+		expect(saved).toHaveLength(1);
+		expect(saved[0][0].name).toBe("data.csv");
+		expect(saved[0][0].type).toBe("text/csv");
+		expect(new Uint8Array(await saved[0][0].arrayBuffer())).toEqual(bytes);
+		const fileAt = chunks.findIndex((c) => c.agentFile);
+		expect(chunks[fileAt]?.agentFile).toEqual({ name: "data.csv", sha: "f".repeat(64), mime: "text/csv", agentPath: "out/data.csv" });
+		expect(fileAt).toBeLessThan(chunks.findIndex((c) => c.generated_text !== null));
+	});
+
+	it("a save that fails costs the files, never the answer", async () => {
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "write me a csv" }],
+			attempt: (await answered()) as never,
+			kit: writeKit([], { handBack: async () => [{ agentPath: "a.txt", bytes: new Uint8Array([97]) }] }),
+			saveFiles: async () => {
+				throw new Error("storage down");
+			},
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		expect(chunks.some((c) => c.agentFile)).toBe(false);
+		expect(chunks.at(-1)?.generated_text).toContain("Here is your file.");
+	});
+});
