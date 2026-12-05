@@ -38,7 +38,7 @@ function kitOver(ws: ReturnType<typeof workspace>, edits: Record<string, (f: Map
 	return {
 		label: "mcp",
 		definitions: [],
-		sequential: true,
+		sequentialTools: ["sandbox__run_code"],
 		run: async (c: StreamedToolCall) => {
 			edits[c.id]?.(ws.files);
 			return { content: "ok" };

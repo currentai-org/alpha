@@ -22,7 +22,6 @@ import {
 	closingRound,
 	FORCED_ROUND_HOLD_CHARS,
 	FORCED_ROUND_HOLD_MS,
-	MAX_CALCULATE_ROUNDS,
 	roundHedgeThrottle,
 	sendRound,
 	ToolRoundHandoff,
@@ -34,6 +33,7 @@ import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationS
 import { argumentText, kitBeforeToolCall, kitTools } from "./kitTools";
 import { WEB_SEARCH_TOOL } from "$lib/chat/server/search/toolSearch";
 import { chunksToPiStream } from "./piStreamFn";
+import { TURN_BUDGETS } from "./turnBudget";
 
 type Output = TextGenerationStreamOutputSimplified;
 type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -150,7 +150,7 @@ type Item = { out: Output } | { end: true } | { error: unknown };
 
 export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<Output, void, void>> {
 	const { messages, attempt, kit } = input;
-	const maxRounds = input.maxRounds ?? MAX_CALCULATE_ROUNDS;
+	const maxRounds = input.maxRounds ?? TURN_BUDGETS.ordinary.rounds;
 	const now = input.now ?? Date.now;
 	// Aborted when the caller stops reading (output screening ending early, a client gone): Pi, the
 	// request being read and every later round and tool call stop with it, as the turn's own cancel does.
@@ -376,7 +376,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			{
 				model: { id: ORIGIN.model, api: ORIGIN.api, provider: ORIGIN.provider } as never,
 				convertToLlm: (m) => m as never,
-				toolExecution: kit.sequential ? "sequential" : "parallel",
+				// Each tool says whether it runs alone (kitTools); a round with any such call runs one call at a time.
+				toolExecution: "parallel",
 				// Asked to answer without tools and called one anyway: end the turn on what streamed rather than
 				// loop, since a further request is latency the reader pays for nothing.
 				// Stopped (the reader left, or the turn or answer was stopped): no call starts, including one whose

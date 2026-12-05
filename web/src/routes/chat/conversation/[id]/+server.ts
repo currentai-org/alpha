@@ -1631,8 +1631,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				if (
 					!ctrl.signal.aborted &&
 					!state.finalAnswerReceived &&
-					// a tool round still retrieving is progress too, though it streams nothing.
+					// a tool round still retrieving is progress too, though it streams nothing, and so is a
+					// sandbox or MCP call, or the model's next round after one, which send no searching marker.
 					(state.runningTools ||
+						state.toolCallPending ||
 						isStillStreaming({
 							now: Date.now(),
 							lastTokenAt: state.lastTokenTimestamp?.getTime(),

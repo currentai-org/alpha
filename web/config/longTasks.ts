@@ -12,7 +12,7 @@
 // task's rounds yet, so no real task was measured. Chat rounds on the hosted service's test
 // deployments, 3,560 of them over 3 days in December 2026 (the `[usage] token accounting` log lines,
 // prompt plus completion), had a median of 6,300 tokens, a 99th percentile of 28,000 and a largest of
-// 57,000. A long task has at most 30 rounds (SANDBOX_BACKGROUND_MAX_ROUNDS), so one whose every round
+// 57,000. A long task has at most 30 rounds (TURN_BUDGETS.longTask.rounds), so one whose every round
 // is as large as the largest seen spends 30 x 57,000, about 1.7 million; five of those is 8.6 million.
 // Each long-task round now stores its tokens (`longTaskTokens` rows), so once real tasks have run, about
 // five times a heavy task's measured tokens replaces this bound.

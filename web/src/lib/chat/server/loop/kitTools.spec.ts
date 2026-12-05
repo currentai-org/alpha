@@ -32,7 +32,7 @@ async function run(kit: NativeToolKit, script: Chunk[][]) {
 		{
 			model: MODEL,
 			convertToLlm: (m) => m as never,
-			toolExecution: kit.sequential ? "sequential" : "parallel",
+			toolExecution: "parallel",
 			beforeToolCall: kitBeforeToolCall(kit, (f) => frames.push(f)),
 		},
 		undefined,
@@ -92,11 +92,11 @@ describe("a native tool kit runs inside Pi's agent loop", () => {
 		expect(frames).toEqual([{ agentConfirm: { id: "k1" } }]);
 	});
 
-	it("a sequential kit runs a round's calls one after another, in the order the model gave them", async () => {
+	it("a tool marked sequential runs a round's calls one after another, in the order the model gave them", async () => {
 		const log: string[] = [];
 		let live = 0;
 		const kit = noteKit(log, {
-			sequential: true,
+			sequentialTools: ["set_note"],
 			async run(call) {
 				live++;
 				log.push(`start ${call.id} live=${live}`);
@@ -107,6 +107,34 @@ describe("a native tool kit runs inside Pi's agent loop", () => {
 		});
 		await run(kit, [[calls({ id: "a", name: "set_note", arguments: '{"text":"1"}' }, { id: "b", name: "set_note", arguments: '{"text":"2"}' })]]);
 		expect(log).toEqual(["start a live=1", "start b live=1"]);
+	});
+
+	it("a sandbox turn's web searches run at once: only the sandbox's tools wait for each other", async () => {
+		const events: string[] = [];
+		let live = 0;
+		let most = 0;
+		const def = (name: string) => ({ type: "function" as const, function: { name, description: name, parameters: { type: "object", properties: {} } } });
+		const kit: NativeToolKit = {
+			label: "test",
+			definitions: [def("web_search"), def("sandbox__run_code")],
+			sequentialTools: ["sandbox__run_code"],
+			async run(call) {
+				live++;
+				most = Math.max(most, live);
+				events.push(`start ${call.id}`);
+				await new Promise((r) => setTimeout(r, 5));
+				events.push(`end ${call.id}`);
+				live--;
+				return { content: "ok" };
+			},
+		};
+		const searches = calls({ id: "s1", name: "web_search", arguments: "{}" }, { id: "s2", name: "web_search", arguments: "{}" });
+		const runs = calls({ id: "r1", name: "sandbox__run_code", arguments: "{}" }, { id: "r2", name: "sandbox__run_code", arguments: "{}" });
+		await run(kit, [[searches], [runs]]);
+		// Round one's two searches overlap; round two's two sandbox calls do not.
+		expect(events.slice(0, 2)).toEqual(["start s1", "start s2"]);
+		expect(events.slice(4)).toEqual(["start r1", "end r1", "start r2", "end r2"]);
+		expect(most).toBe(2);
 	});
 
 	it("arguments the tool's schema refuses never reach the kit", async () => {

@@ -18,7 +18,9 @@ vi.mock("$lib/chat/server/flags", () => ({
 }));
 
 const { endpointOai } = await import("./endpointOai");
-const { calculateToolOffered, runCalculate, MAX_CALCULATE_ROUNDS, CALCULATE_KIT } = await import("./calculateTool");
+const { calculateToolOffered, runCalculate, CALCULATE_KIT } = await import("./calculateTool");
+const { TURN_BUDGETS } = await import("$lib/chat/server/loop/turnBudget");
+const MAX_CALCULATE_ROUNDS = TURN_BUDGETS.ordinary.rounds;
 const { buildPersonaPrompt, CALCULATE_FIRST_CLAUSE } = await import(
 	"$lib/chat/server/textGeneration/persona"
 );
@@ -688,7 +690,7 @@ describe("a sequential kit runs a round's calls in the order the model gave them
 		return {
 			label: "workspace",
 			definitions: [def("write_file"), def("read_file")],
-			...(sequential ? { sequential: true } : {}),
+			...(sequential ? { sequentialTools: ["write_file", "read_file"] } : {}),
 			run: async (call: { name: string }) => {
 				if (call.name === "write_file") {
 					await new Promise((r) => setTimeout(r, 20));

@@ -255,11 +255,13 @@ export interface NativeToolKit {
 	firstRoundCalls?: StreamedToolCall[];
 	/** Label for logs, e.g. "calculate" or "native". */
 	label: string;
-	/** Tool rounds this kit's answer may run. Absent: MAX_CALCULATE_ROUNDS. */
+	/** Tool rounds this kit's answer may run. Absent: TURN_BUDGETS.ordinary.rounds (loop/turnBudget.ts). */
 	maxRounds?: number;
-	/** Run a round's calls one after another, in the order the model gave them, for tools that share
-	 *  state (the sandbox's workspace). Absent: the round's calls run at once. */
-	sequential?: boolean;
+	/** Tools whose calls run one after another, in the order the model gave them, because they share
+	 *  state (the sandbox's workspace). Every other tool's calls run at once, so a sandbox turn's web
+	 *  searches still overlap. A round holding any of these runs all its calls in order (Pi's agent loop
+	 *  decides per round). Absent: every call runs at once. */
+	sequentialTools?: readonly string[];
 	/** What a round of these calls retrieves, for the live line shown while it runs. */
 	retrievalOf?(calls: StreamedToolCall[]): ToolRetrieval | undefined;
 	/** Runs before a round's calls, in order, and may wait on the person (a confirmation for an

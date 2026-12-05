@@ -13,7 +13,7 @@
 //   would hold 56 people per ten minutes and refuse a new account a second conversation for ten.
 // - `maxLive` never above 2: agent-service refuses a third live sandbox for any account
 //   (`E2B_ACCOUNT_MAX_LIVE`). Raising a tier past it needs that raised first.
-// - `runsPerDay` 40 on the first tier: one sandbox turn may make 16 calls (`SANDBOX_MAX_CALLS`) and the
+// - `runsPerDay` 40 on the first tier: one sandbox turn may make 16 calls (`TURN_BUDGETS.sandbox.calls`) and the
 //   agent eval's multi-step tasks took about 12, so 40 is three heavy turns or ten light ones a day.
 // - `testAccountsMaxLive` 2: e2e suites sign in as disposable `e2e-…` accounts, and every one of
 //   them together may hold 2 live sandboxes. Develop's host fits 4, so a burst of CI runs leaves the

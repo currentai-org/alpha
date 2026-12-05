@@ -17,7 +17,8 @@ import { authCondition } from "$lib/chat/server/auth";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 import { configuredMcpServers, mcpServersEnabled, type McpServerConfig } from "./servers";
 import { listServerTools } from "./serverTools";
-import { mcpServersKit, MAX_MCP_CALLS_PER_TURN, type McpServersKit } from "./serversKit";
+import { mcpServersKit, type McpServersKit } from "./serversKit";
+import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
 import { dbConfirmStore } from "./confirm";
 import { STUB_URL, stubMcpServer, stubMcpServerSwapped, stubSandboxServer } from "./e2eStub";
 import { sandboxHangStubServer, sandboxWaitStubServer } from "./sandboxWaitStub";
@@ -26,11 +27,7 @@ import { googleServerFor } from "$lib/chat/server/connectors/google";
 import { routerLane } from "./router";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
 import {
-	SANDBOX_BACKGROUND_MAX_CALLS,
-	SANDBOX_BACKGROUND_MAX_ROUNDS,
 	SANDBOX_CLAUSE,
-	SANDBOX_MAX_CALLS,
-	SANDBOX_MAX_ROUNDS,
 	SANDBOX_SERVER_NAME,
 	sandboxServerFor,
 	withSandboxDefaults,
@@ -165,9 +162,10 @@ export async function mcpServersKitForTurn(
 			? {
 					shownServers: [sandbox.name],
 					...(ctx.locals?.backgroundTask
-						? { maxCalls: SANDBOX_BACKGROUND_MAX_CALLS, maxRounds: SANDBOX_BACKGROUND_MAX_ROUNDS }
-						: { maxCalls: SANDBOX_MAX_CALLS, maxRounds: SANDBOX_MAX_ROUNDS }),
-					sequential: true,
+						? { maxCalls: TURN_BUDGETS.longTask.calls, maxRounds: TURN_BUDGETS.longTask.rounds }
+						: { maxCalls: TURN_BUDGETS.sandbox.calls, maxRounds: TURN_BUDGETS.sandbox.rounds }),
+					// Only the sandbox's tools wait for each other: they share its workspace.
+					sequentialServers: [sandbox.name],
 				}
 			: {}),
 		confirm: dbConfirmStore(ctx.conv._id),
@@ -221,7 +219,9 @@ export function withNativeKit(kit: McpServersKit, native: NativeToolKit): McpSer
 		...kit,
 		definitions: [...kit.definitions, ...native.definitions],
 		run: (c) => (ours(c) ? native.run(c) : kit.run(c)),
-		...(kit.sequential || native.sequential ? { sequential: true } : {}),
+		...(kit.sequentialTools || native.sequentialTools
+			? { sequentialTools: [...(kit.sequentialTools ?? []), ...(native.sequentialTools ?? [])] }
+			: {}),
 		async *beforeRun(calls) {
 			yield* kit.beforeRun(calls.filter((c) => !ours(c)));
 			if (native.beforeRun) yield* native.beforeRun(calls.filter(ours));
@@ -280,7 +280,8 @@ export async function* runMcpRouterPrepass(
 	const results: string[] = [];
 	let made = 0;
 	// One more round than the cap, so the round that hits it can still be told so and stop.
-	for (let round = 0; round <= MAX_MCP_CALLS_PER_TURN && made < MAX_MCP_CALLS_PER_TURN; round++) {
+	const cap = TURN_BUDGETS.ordinary.calls;
+	for (let round = 0; round <= cap && made < cap; round++) {
 		let calls: StreamedToolCall[];
 		const started = Date.now();
 		try {

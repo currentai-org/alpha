@@ -24,16 +24,7 @@ import type { ServerTool } from "./serverTools";
 export const ONE_CHAT_SANDBOX_FLAG = "one-chat-sandbox";
 export const SANDBOX_SERVER_NAME = "sandbox";
 
-/** A turn with the sandbox may run 6 tool rounds, where every other turn gets 3 rounds and 4 calls.
- *  A write, run and check task needs four rounds or more. */
-export const SANDBOX_MAX_ROUNDS = 6;
-/** 16 calls: Large 3 through chat makes one call per file, so a multi-step task needs about 12
- *  calls. Six rounds stay the bound. */
-export const SANDBOX_MAX_CALLS = 16;
-/** A long task's turn on the worker (locals.backgroundTask): room to write, run, read the failure and
- *  fix it several times over, inside BACKGROUND_TASK_GENERATION_TIMEOUT_MS. */
-export const SANDBOX_BACKGROUND_MAX_ROUNDS = 30;
-export const SANDBOX_BACKGROUND_MAX_CALLS = 80;
+// A sandbox turn's rounds and calls, and a long task's, are in loop/turnBudget.ts.
 /** How long one command may run, sent as `x-agent-sandbox-timeout`. agent-service caps what it is asked
  *  (RUN_TIMEOUT_MAX_SECS, 120 s by default). A chat turn keeps a person waiting, so its command gets 7 s; a long
  *  task's turn runs on the worker with nobody watching, so a test run or a build gets the full 120 s.
