@@ -22,7 +22,8 @@
 # 5 Access Analyzer lint of every rendered policy, 6 negative trust (from a workflow run), 7 simulated permissions,
 # 8 the E2B-state deny, 9 host hardening, 10 clean checkout and no plan file, 11 the backup (step 5), 12 the custodial
 # rewrap and alarm (step 6), 13 empty after teardown, 14 drift after a host replacement, 16 Currentbot's recoveries
-# (a killed container, a two-minute egress cut) and its volume across a forced host replacement (step 8).
+# (a killed container, a two-minute egress cut), its volume across a forced host replacement, and its ledger and
+# session rows restored from a snapshot onto the replaced host, with the daily snapshot policy enabled (step 8).
 #
 # Inputs, all from the environment:
 #   NONPROD_PROFILE, PROD_PROFILE          AWS CLI profiles of the two member accounts. Refused when either is the
@@ -1445,7 +1446,8 @@ bot_alerts() {
 
 # step8: Currentbot in the production account. The apply between check passes, the engineer's release with placeholder
 # tokens, then check 16: a killed container and a two-minute egress cut each come back on their own (the time is
-# recorded), and a file on the data volume survives a forced replacement of the host.
+# recorded), a file on the data volume survives a forced replacement of the host, and a volume made from a snapshot
+# taken before it holds the same ledger and session rows.
 step8() {
 	if skipped 8; then record 16 - SKIP "SKIP_STEPS names 8"; return 0; fi
 	if [ -n "${CURRENTBOT_IMAGE:-}" ]; then
@@ -1493,6 +1495,8 @@ back_after \$t0") && bot_verdict_ok "$out"; then
 		record 16 "$l" PASS "egress cut: $(grep -m 1 '^egress cut' "$RUN/steps/$l-step8-egress.log"); after it, $(grep -m 1 '^back after' "$RUN/steps/$l-step8-egress.log")"
 	else record 16 "$l" FAIL "egress cut: $(tail -n 1 "$RUN/steps/$l-step8-egress.log")"; fi
 
+	bot_snapshot "$l"
+
 	# The volume across a forced redeploy: the README's -replace, then the engineer's release again.
 	token=rehearsal-$RANDOM$RANDOM
 	on_bot "$l" "$l-step8-mark" "echo $token > /var/lib/currentbot-prd/data/rehearsal-marker && echo marked" >/dev/null ||
@@ -1508,7 +1512,142 @@ back_after \$t0") && bot_verdict_ok "$out"; then
 	if out=$(on_bot "$l" "$l-step8-marker" "cat /var/lib/currentbot-prd/data/rehearsal-marker") && [[ "$out" == *"$token"* ]]; then
 		record 16 "$l" PASS "the data volume kept its file across a forced host replacement; release after it: $line"
 	else record 16 "$l" FAIL "the marker did not survive the host replacement: $out"; fi
+	bot_restore "$l"
 	check_clean "$l" "step 8"
+}
+
+# The host-side half of check 16's restore. bot_rows ROOT [TOKEN]: with TOKEN, first files a thread under it in the
+# guard's ledger (taking the guard's own lock) and adds a session and one message to the session database, each built
+# from its table's own columns. Then prints one JSON line: the ledger file's sha256, whether the thread is in it, the
+# sha256 of that session's rows (the session and its messages, every column), and the row count of every table.
+# ROOT is the volume's mount point. A volume without the session database prints {"error": ...}.
+# shellcheck disable=SC2016 # expanded on the host
+BOT_ROWS='bot_rows() {
+  python3 - "$@" <<"PY"
+import base64, fcntl, hashlib, json, os, sqlite3, sys, time
+from pathlib import Path
+root, token = Path(sys.argv[1]) / "hermes", (sys.argv[2:] or [None])[0]
+ledger, db = root / "currentbot-guard" / "ledger.json", root / "state.db"
+thread = "https://rehearsal.example/thread/"
+CHOWN = os.environ.get("BOT_ROWS_NO_CHOWN") != "1"
+if not db.exists():
+    print(json.dumps({"error": f"no session database at {db}"}))
+    sys.exit(0)
+
+def row(c, table, given):
+    # One row of TABLE: GIVEN, and for every other NOT NULL column without a default a value of its declared type.
+    cols = {}
+    for _, name, typ, notnull, default, pk in c.execute(f"PRAGMA table_info(\"{table}\")"):
+        if name in given:
+            cols[name] = given[name]
+        elif notnull and default is None and not (pk and "INT" in typ.upper()):
+            t = typ.upper()
+            cols[name] = time.time() if "REAL" in t else 0 if "INT" in t else f"rehearsal-{name}"
+    c.execute("INSERT INTO \"" + table + "\" (" + ", ".join(chr(34) + k + chr(34) for k in cols) + ") VALUES (" + ", ".join("?" * len(cols)) + ")",
+              list(cols.values()))
+
+def plain(v):
+    return {"blob": base64.b64encode(v).decode()} if isinstance(v, bytes) else v
+
+if token:
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with open(ledger.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = json.loads(ledger.read_text()) if ledger.exists() else {}
+        data.setdefault("filed", {})[thread + token] = "REH-1"
+        tmp = ledger.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
+        os.replace(tmp, ledger)
+    if CHOWN:
+        for p in (ledger.parent, ledger, ledger.with_suffix(".lock")):
+            os.chown(p, 10001, 10001)
+    with sqlite3.connect(db) as c:
+        row(c, "sessions", {"id": token, "source": "rehearsal", "title": f"rehearsal restore {token}"})
+        row(c, "messages", {"session_id": token, "role": "user", "content": f"rehearsal restore {token}"})
+    with sqlite3.connect(db) as c:
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    os.sync()
+with sqlite3.connect(db) as c:
+    c.row_factory = sqlite3.Row
+    tables = {t: c.execute(f"SELECT count(*) FROM \"{t}\"").fetchone()[0]
+              for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type = ? ORDER BY name", ("table",))}
+    mark = c.execute("SELECT id FROM sessions WHERE source = ? ORDER BY started_at DESC LIMIT 1", ("rehearsal",)).fetchone()
+    sid = mark["id"] if mark else None
+    session = [{k: plain(r[k]) for k in r.keys()} for r in c.execute("SELECT * FROM sessions WHERE id = ?", (sid,))]
+    messages = [{k: plain(r[k]) for k in r.keys()} for r in c.execute("SELECT * FROM messages WHERE session_id = ? ORDER BY id", (sid,))]
+text = ledger.read_bytes() if ledger.exists() else b""
+filed = json.loads(text or b"{}").get("filed", {})
+print(json.dumps({"ledger_sha256": hashlib.sha256(text).hexdigest(), "ledger_has_thread": bool(sid) and thread + sid in filed,
+                  "session": sid, "session_rows_sha256": hashlib.sha256(json.dumps([session, messages], sort_keys=True).encode()).hexdigest(),
+                  "session_rows": [len(session), len(messages)], "tables": tables}, sort_keys=True))
+PY
+}'
+
+# bot_snapshot LABEL: the first half of check 16's restore, before the host is replaced. Rows go into the ledger and
+# the session database, then a snapshot of the data volume is taken and the rows as they stand are kept in
+# BOT_ROWS_BEFORE. DLM's own first snapshot is a day away, so the run takes one by hand; the policy that takes the
+# daily ones is checked enabled and aimed at this volume.
+bot_snapshot() {
+	local l=$1 vol pol st tags out
+	BOT_SNAP="" BOT_ROWS_BEFORE=""
+	vol=$(tf_output "$l" currentbot "$CURRENTBOT_ROOT" default data_volume_id | py jget - prd)
+	pol=$(tf_output "$l" currentbot "$CURRENTBOT_ROOT" default snapshot_policy_id | py jget - prd)
+	# shellcheck disable=SC2016 # a JMESPath literal, not a shell expansion
+	read -r st tags < <(aws --region "$REGION" dlm get-lifecycle-policy --policy-id "$pol" \
+		--query '[Policy.State, join(`=`, [Policy.PolicyDetails.TargetTags[0].Key, Policy.PolicyDetails.TargetTags[0].Value])]' --output text)
+	if [ "$st" = ENABLED ] && [ "$(aws --region "$REGION" ec2 describe-volumes --volume-ids "$vol" \
+		--query "length(Volumes[0].Tags[?Key=='${tags%%=*}' && Value=='${tags#*=}'])" --output text)" = 1 ]; then
+		record 16 "$l" PASS "the daily snapshot policy $pol is ENABLED and targets $vol by $tags"
+	else record 16 "$l" FAIL "the daily snapshot policy $pol is ${st:-unreadable}, target ${tags:-none}, and $vol does not carry it"; fi
+
+	if ! out=$(on_bot "$l" "$l-step8-rows" "$BOT_ROWS
+bot_rows /var/lib/currentbot-prd/data rehearsal-$RANDOM$RANDOM") || [[ "$out" != *'"session_rows": [1, 1]'* ]]; then
+		record 16 "$l" FAIL "could not write rows to restore: $(tail -n 1 "$RUN/steps/$l-step8-rows.log")"
+		return 0
+	fi
+	BOT_ROWS_BEFORE=$(grep -m 1 '^ *{' <<< "$out" | sed 's/^ *//')
+	BOT_SNAP=$(aws --region "$REGION" ec2 create-snapshot --volume-id "$vol" --description "rehearsal: check 16's restore" \
+		--tag-specifications "ResourceType=snapshot,Tags=[{Key=project,Value=currentbot},{Key=purpose,Value=rehearsal}]" \
+		--query SnapshotId --output text) || { record 16 "$l" FAIL "create-snapshot of $vol"; BOT_SNAP=""; return 0; }
+	ledger created-snapshot "$l" "$BOT_SNAP"
+	aws --region "$REGION" ec2 wait snapshot-completed --snapshot-ids "$BOT_SNAP" ||
+		record 16 "$l" FAIL "snapshot $BOT_SNAP of $vol did not complete"
+}
+
+# bot_restore LABEL: the second half, on the replaced host. A volume made from the snapshot is attached beside the
+# data volume, mounted, and must hold the same ledger and the same session rows; then it is detached and deleted.
+bot_restore() {
+	local l=$1 iid az rvol out after
+	[ -n "${BOT_SNAP:-}" ] && [ -n "${BOT_ROWS_BEFORE:-}" ] || { record 16 "$l" FAIL "no snapshot to restore"; return 0; }
+	iid=$(tf_output "$l" currentbot "$CURRENTBOT_ROOT" default instance_id | py jget - prd)
+	az=$(aws --region "$REGION" ec2 describe-instances --instance-ids "$iid" --query 'Reservations[0].Instances[0].Placement.AvailabilityZone' --output text)
+	rvol=$(aws --region "$REGION" ec2 create-volume --snapshot-id "$BOT_SNAP" --availability-zone "$az" --volume-type gp3 \
+		--tag-specifications "ResourceType=volume,Tags=[{Key=project,Value=currentbot},{Key=purpose,Value=rehearsal}]" \
+		--query VolumeId --output text) || { record 16 "$l" FAIL "create-volume from $BOT_SNAP"; return 0; }
+	ledger created-volume "$l" "$rvol"
+	if ! { aws --region "$REGION" ec2 wait volume-available --volume-ids "$rvol" &&
+		aws --region "$REGION" ec2 attach-volume --volume-id "$rvol" --instance-id "$iid" --device /dev/sdg >/dev/null &&
+		aws --region "$REGION" ec2 wait volume-in-use --volume-ids "$rvol" --filters Name=attachment.status,Values=attached; }; then
+		record 16 "$l" FAIL "could not attach $rvol to $iid"
+		return 0
+	fi
+	# Nitro names the device by the volume id without its dash. Mounted read-write so ext4 replays its journal, as
+	# the bot's own mount of a restored volume would.
+	out=$(on_bot "$l" "$l-step8-restore" "$BOT_ROWS
+dev=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${rvol/-/}
+for _ in \$(seq 1 24); do [ -e \$dev ] && break; sleep 5; done
+mkdir -p /mnt/rehearsal-restore && mount \$dev /mnt/rehearsal-restore && bot_rows /mnt/rehearsal-restore
+rc=\$?; umount /mnt/rehearsal-restore; rmdir /mnt/rehearsal-restore; exit \$rc") || true
+	after=$(grep -m 1 '^ *{' <<< "$out" | sed 's/^ *//')
+	if [ -n "$after" ] && [ "$after" = "$BOT_ROWS_BEFORE" ] && [[ "$after" == *'"ledger_has_thread": true'* ]] &&
+		[[ "$after" == *'"session_rows": [1, 1]'* ]]; then
+		record 16 "$l" PASS "a volume made from snapshot $BOT_SNAP, on the replaced host, holds the same ledger, the same session and message rows, column for column, and the same row counts: $after"
+	else record 16 "$l" FAIL "the restored volume's rows differ: before $BOT_ROWS_BEFORE, after ${after:-nothing}"; fi
+	if ! { aws --region "$REGION" ec2 detach-volume --volume-id "$rvol" >/dev/null &&
+		aws --region "$REGION" ec2 wait volume-available --volume-ids "$rvol" &&
+		aws --region "$REGION" ec2 delete-volume --volume-id "$rvol"; }; then
+		record 16 "$l" FAIL "could not detach and delete $rvol; the teardown tries again"
+	fi
 }
 
 # --- Identity Center (checks 7 and 8) ---------------------------------------------------------------------------------
@@ -1893,6 +2032,14 @@ teardown_account() {
 		td "$l" "deregister image $id" aws --region "$REGION" ec2 deregister-image --image-id "$id"
 		for n in $snaps; do [ "$n" = None ] || td "$l" "delete snapshot $n of $id" aws --region "$REGION" ec2 delete-snapshot --snapshot-id "$n"; done
 	done
+	# 6c. Check 16's restore: the volume it made, if it outlived the check, and its snapshot.
+	for id in $(rows created-volume "$l"); do
+		aws --region "$REGION" ec2 describe-volumes --volume-ids "$id" >/dev/null 2>&1 || continue
+		aws --region "$REGION" ec2 detach-volume --volume-id "$id" >/dev/null 2>&1 || true
+		# shellcheck disable=SC2016 # expanded by the child shell
+		td "$l" "delete restored volume $id" bash -c 'aws --region "$1" ec2 wait volume-available --volume-ids "$2" && aws --region "$1" ec2 delete-volume --volume-id "$2"' _ "$REGION" "$id"
+	done
+	for id in $(rows created-snapshot "$l"); do td "$l" "delete snapshot $id" aws --region "$REGION" ec2 delete-snapshot --snapshot-id "$id"; done
 
 	# 7. The CI roles. The provider is the root's own unless step 1 found one already there.
 	if has_root "$l" ci-role; then
