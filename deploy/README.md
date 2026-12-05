@@ -149,6 +149,13 @@ a refused one too. A send past the limit gets HTTP 429 with a JSON body whose `m
 for example `Too many messages: this chat allows 5 a minute. Send will work again in a moment.`, and
 `retryAfterSeconds`. The counts live in Postgres, so they hold across web processes.
 
+Long tasks have a daily token budget per account on top of that: `LONG_TASK_TOKENS_PER_DAY` in
+`web/config/longTasks.ts`, 8,550,000 model tokens (prompt plus completion) in any 24 hours, and ten times
+that for a team account (`STAFF_TIER` in `web/src/lib/chat/server/teamAccount.ts`). It is a committed
+constant, not an environment variable; that file's comment gives the measurement behind it. With the day's
+budget spent, a new long task is not queued, a running one answers with what it has instead of starting
+another round, and the chat says when the budget comes back. Ordinary chat turns never count against it.
+
 ## Without a browser
 
 `smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as

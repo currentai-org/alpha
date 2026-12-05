@@ -44,7 +44,7 @@ export const STAFF_TIER = {
 	chatTurnsPerDay: 2000,
 	/** Long-task tokens per 24 hours, 10x a visitor's LONG_TASK_TOKENS_PER_DAY (web/config/longTasks.ts).
 	 *  A teammate testing long tasks all day stays under it; a runaway loop of tasks still stops. */
-	longTaskTokensPerDay: 80_000_000,
+	longTaskTokensPerDay: 85_500_000,
 } as const;
 
 type MaybeUser = { email?: string; emailVerified?: boolean } | null | undefined;
