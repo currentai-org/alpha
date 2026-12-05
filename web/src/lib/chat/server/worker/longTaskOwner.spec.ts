@@ -91,6 +91,8 @@ describe("a long task's turn runs as the conversation's owner", () => {
 		const done = await runLongTask("t1", {
 			target,
 			asOwner: (_locals, fn) => fn(),
+			cutTurn: async () => null,
+			stopTurn: () => {},
 			keepAlive: async () => {},
 			sleep: async () => {},
 			newId: () => "g-owner",

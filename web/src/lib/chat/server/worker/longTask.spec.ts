@@ -19,13 +19,17 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 	finishBackgroundTask: async (id: string, state: string) => {
 		db.rows.get(id)!.state = state;
 	},
+	interruptBackgroundTask: async (id: string) => {
+		const r = db.rows.get(id);
+		if (r?.state === "running") r.state = "interrupted";
+	},
 	interruptStaleBackgroundTasks: async () => [],
 }));
 
-import { runLongTask, type LongTaskDeps } from "./longTask";
+import { runLongTask, stopLongTasksForRestart, type LongTaskDeps } from "./longTask";
 
-function queued(over: Partial<{ originGenerationId: string }> = {}) {
-	db.rows.set("t1", { id: "t1", conversationId: "c1", originGenerationId: over.originGenerationId ?? null, generationId: null, task: "build the package", webSearchMode: "auto", state: "queued" });
+function queued(over: Partial<{ originGenerationId: string; generationId: string; state: string }> = {}) {
+	db.rows.set("t1", { id: "t1", conversationId: "c1", originGenerationId: over.originGenerationId ?? null, generationId: over.generationId ?? null, task: "build the package", webSearchMode: "auto", state: over.state ?? "queued" });
 }
 
 function deps(over: Partial<LongTaskDeps> = {}) {
@@ -41,6 +45,8 @@ function deps(over: Partial<LongTaskDeps> = {}) {
 		},
 		generationStatus: async (id) => statuses.get(id) ?? null,
 		asOwner: (_locals, fn) => fn(),
+		cutTurn: async () => null,
+		stopTurn: () => {},
 		keepAlive: async () => {},
 		newId: () => "g-task",
 		sleep: async () => {},
@@ -153,5 +159,75 @@ describe("a long task runs as the conversation's next turn", () => {
 		const { d, posted } = deps({ target: async () => null });
 		expect(await runLongTask("t1", d)).toBe("failed");
 		expect(posted).toHaveLength(0);
+	});
+});
+
+describe("a worker that is told to stop hands its running tasks to the next worker", () => {
+	it("stops the running turn as the stop button does, and leaves the task interrupted with its turn named", async () => {
+		queued();
+		const stopped: string[] = [];
+		let endTurn!: () => void;
+		const { d, statuses } = deps({ stopTurn: (id) => void (stopped.push(id), endTurn()) });
+		let posted!: () => void;
+		const turnPosted = new Promise<void>((r) => (posted = r));
+		d.post = async (event) => {
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			posted();
+			// The handler saves the answer so far as interrupted and ends its generation complete.
+			await new Promise<void>((r) => (endTurn = r));
+			statuses.set(data.generationId, "complete");
+			return new Response("{}\n", { status: 200 });
+		};
+		const run = runLongTask("t1", d);
+		await turnPosted;
+		expect(stopLongTasksForRestart()).toBe(1);
+		expect(await run).toBe("restart");
+		expect(stopped).toEqual(["c1"]);
+		expect(db.rows.get("t1")).toMatchObject({ state: "interrupted", generationId: "g-task" });
+		expect(stopLongTasksForRestart()).toBe(0);
+	});
+
+	it("a task still waiting on the turn that started it stops waiting and posts nothing", async () => {
+		queued({ originGenerationId: "g-origin" });
+		const { d, posted } = deps();
+		d.generationStatus = async () => "in_flight";
+		d.sleep = async () => void stopLongTasksForRestart();
+		expect(await runLongTask("t1", d)).toBe("restart");
+		expect(posted).toHaveLength(0);
+		expect(db.rows.get("t1")?.state).toBe("interrupted");
+	});
+
+	it("the next run continues the cut answer instead of asking the task again", async () => {
+		queued({ generationId: "g-cut", state: "interrupted" });
+		const { d, posted } = deps({ cutTurn: async (_c, g) => (g === "g-cut" ? "m-cut" : null) });
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(posted).toHaveLength(1);
+		expect(posted[0].data).toMatchObject({ id: "m-cut", is_continue: true, generationId: "g-task" });
+		expect(posted[0].data.inputs).toBeUndefined();
+	});
+
+	it("an answer stopped before it had any text, which continue refuses, is retried beside the cut one", async () => {
+		queued({ generationId: "g-cut", state: "interrupted" });
+		const { d, posted, statuses } = deps({ cutTurn: async () => "m-cut" });
+		d.post = async (event) => {
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			posted.push({ data, locals: event.locals, id: event.params.id });
+			if (data.is_continue) return new Response(null, { status: 409 });
+			statuses.set(data.generationId, "complete");
+			return new Response("{}\n", { status: 200 });
+		};
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(posted.map((p) => p.data)).toMatchObject([
+			{ id: "m-cut", is_continue: true },
+			{ id: "m-cut", is_retry: true },
+		]);
+		expect(posted.every((p) => p.data.inputs === undefined)).toBe(true);
+	});
+
+	it("a task whose earlier turn never saved an answer asks the task as it first did", async () => {
+		queued({ generationId: "g-lost", state: "interrupted" });
+		const { d, posted } = deps({ cutTurn: async () => null });
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(posted[0].data).toMatchObject({ inputs: "build the package", id: "m-assistant" });
 	});
 });

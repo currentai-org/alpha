@@ -171,6 +171,23 @@ wait_state "$c2" done 240
 grep -qF "The resumed long task finished on the worker." <<< "$(last_answer "$c2")" ||
 	fail "the resumed task's turn is not the conversation's last answer: $(last_answer "$c2" | cut -c1-200)"
 echo "long task: resumed after the interruption and ran to the end" | tee -a "$summary"
+# A worker that is told to stop (a redeploy, the update timer) ends the task's turn cleanly and sends the task on;
+# the worker that takes over picks up that turn with nobody clicking anything. Three times, each with the
+# task's turn held by aimock (LONGTASK-RESTART-RUN) when the worker restarts.
+for n in 1 2 3; do
+	c3=$(long_turn LONGTASK-RESTART)
+	wait_state "$c3" running 60
+	sleep 5
+	restarted=$(date +%s)
+	docker compose restart worker > /dev/null
+	echo "long task restart $n/3: worker restarted in $(($(date +%s) - restarted)) s" | tee -a "$summary"
+	wait_state "$c3" done 180
+	grep -qF "The long task finished on the worker that took over." <<< "$(last_answer "$c3")" ||
+		fail "after restart $n, the task's turn is not the conversation's last answer: $(last_answer "$c3" | cut -c1-200)"
+	[ "$(sql "select count(*) from background_tasks where conversation_id = '$c3'")" = 1 ] ||
+		fail "after restart $n, the conversation has more than one task row"
+	echo "long task restart $n/3: done $(($(date +%s) - restarted)) s after the restart, with no Resume" | tee -a "$summary"
+done
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 # The first long task again, in a browser (web/e2e/selfhost-longtask.spec.ts): the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there.

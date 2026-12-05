@@ -14,6 +14,16 @@ import { defaultLongTaskDeps, interruptStaleTasks, LONG_TASK_QUEUE, runLongTask,
 const LONG_TASK_EXPIRE_SECONDS = 2 * 60 * 60;
 /** How often the worker looks for tasks whose worker died. */
 const STALE_SWEEP_MS = 60_000;
+/**
+ * How many times a stopping worker sends one task on to the next: once. A worker that keeps restarting under a
+ * task leaves it interrupted after that, for the person to resume. The count travels in the job (`restarts`)
+ * and the worker sends the job itself, rather than pg-boss's retryLimit: with a retry limit, a job whose worker
+ * died outright would come back on its own once pg-boss expired it, two hours later, and run a task the person
+ * never chose to resume.
+ */
+export const LONG_TASK_RESTARTS = 1;
+/** The sent-on job waits this long, so the worker taking over has started. */
+const RESTART_AFTER_SECONDS = 5;
 
 export type LongTaskBoss = Pick<PgBoss, "createQueue" | "work" | "send">;
 
@@ -35,15 +45,25 @@ export async function startLongTasks(
 	// On a first boot the worker can start before web has applied the migrations, so this table may not
 	// exist yet. The minute sweep below runs it again; a throw here would kill the worker instead.
 	await interruptStaleTasks().catch((err) => logger.warn({ err }, "[long-task] stale sweep at start failed; the minute sweep retries"));
-	// Retries off: a task's turn may have run tools, so pg-boss never runs it a second time on its own.
-	// A task whose worker died is shown as interrupted, and the person chooses to resume it.
+	// Retries off: a task's turn may have run tools, so pg-boss never runs it a second time on its own. A task
+	// whose worker died is shown as interrupted, and the person chooses to resume it. A worker that is told to stop
+	// ends its tasks' turns cleanly and sends each task on itself, below, once.
 	await boss.createQueue(LONG_TASK_QUEUE, { policy: "standard", expireInSeconds: LONG_TASK_EXPIRE_SECONDS, retryLimit: 0 });
 	await boss.work<LongTaskJob>(
 		LONG_TASK_QUEUE,
 		{ localConcurrency: longTaskConcurrency(opts.env ?? process.env) },
 		async ([job]) => {
 			try {
-				if (job?.data?.taskId) await runLongTask(job.data.taskId, deps);
+				const taskId = job?.data?.taskId;
+				if (!taskId) return;
+				const restarts = job.data.restarts ?? 0;
+				if ((await runLongTask(taskId, deps)) === "restart" && restarts < LONG_TASK_RESTARTS) {
+					// Sent before this handler returns: pg-boss's graceful stop waits for it, and the next worker
+					// takes the job. The task is interrupted, which the run's claim accepts.
+					await boss
+						.send(LONG_TASK_QUEUE, { taskId, restarts: restarts + 1 } satisfies LongTaskJob, { startAfter: RESTART_AFTER_SECONDS })
+						.catch((err) => logger.warn({ err, taskId }, "[long-task] could not send the task on; it stays interrupted to resume"));
+				}
 			} finally {
 				opts.onDone?.();
 			}

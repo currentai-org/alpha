@@ -6,8 +6,9 @@
  *
  * It reads the same environment as web and needs only DATABASE_URL to start. pg-boss creates and
  * migrates its own schema, `pgboss`, on start; web's migrations own every other table, so the compose
- * files start the worker after web. SIGTERM stops taking jobs and lets a running one finish
- * for up to 20 seconds.
+ * files start the worker after web. SIGTERM stops taking jobs, stops each running long task's turn so its
+ * answer so far is saved and the next worker picks it up (longTask.ts), and lets running jobs end for up to 20
+ * seconds.
  *
  * It also runs the long tasks a person hands off in chat (src/lib/chat/server/worker/longTask.ts), each
  * as the conversation's next turn through the same handler a browser posts to.
@@ -35,11 +36,12 @@ if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KE
 // A long task's sandbox calls need the token. Logged to stdout: the app's logger reads config.
 await adoptAgentToken(env, (msg: string) => console.log(`[worker] ${msg}`));
 
-const [{ ready }, { logger }, { SCHEDULED_JOBS, startSchedules }, { startLongTasks }] = await Promise.all([
+const [{ ready }, { logger }, { SCHEDULED_JOBS, startSchedules }, { startLongTasks }, { stopLongTasksForRestart }] = await Promise.all([
 	import("../src/lib/chat/server/config"),
 	import("../src/lib/chat/server/logger"),
 	import("../src/lib/chat/server/worker/schedules"),
 	import("../src/lib/chat/server/worker/longTaskQueue"),
+	import("../src/lib/chat/server/worker/longTask"),
 ]);
 
 const STOP_TIMEOUT_MS = 20_000;
@@ -84,7 +86,7 @@ let stopping = false;
 async function stop(signal: string): Promise<void> {
 	if (stopping) return;
 	stopping = true;
-	logger.info({ signal }, "[worker] stopping");
+	logger.info({ signal, longTasks: stopLongTasksForRestart() }, "[worker] stopping");
 	await boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
 	process.exit(0);
 }

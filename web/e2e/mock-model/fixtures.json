@@ -201,6 +201,46 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-RESTART: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-RESTART-RUN: write shapes/circle.py and shapes/square.py with an area function each, then run their tests."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-RESTART: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-RESTART-RUN"
+			},
+			"response": {
+				"content": "The long task finished on the worker that took over."
+			},
+			"chaos": {
+				"latencyMs": 30000
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-BROWSER: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
