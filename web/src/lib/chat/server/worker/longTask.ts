@@ -173,11 +173,7 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 			return "restart";
 		}
 		logger.error({ err: err instanceof Error ? err.message : String(err), taskId }, "[long-task] failed");
-		try {
-			deps.reportError?.(err, task.id);
-		} catch {
-			// Reporting is best-effort; the log line above already has the error.
-		}
+		reportFault(deps, task.id, err);
 		await finishBackgroundTask(task.id, "failed", "error").catch(() => {});
 		finished("failed", "error");
 		return "failed";
@@ -277,9 +273,40 @@ async function runTurn(
 	if (parked) return "parked";
 	if (status !== 200) {
 		logger.warn({ taskId: task.id, status }, "[long-task] the conversation handler refused the turn");
+		await reportTurnFault(deps, task.id, new LongTaskTurnFailed("refused", `the handler answered ${status}`));
 		return "refused";
 	}
-	return (await deps.generationStatus(generationId)) === "complete" ? "done" : "error";
+	if ((await deps.generationStatus(generationId)) === "complete") return "done";
+	await reportTurnFault(deps, task.id, new LongTaskTurnFailed("error", `generation ${generationId} did not complete`));
+	return "error";
+}
+
+/** What error tracking receives for a task whose turn failed without throwing: the handler refused it, or it
+ *  ended without an answer. Never thrown; the run reports the failure as its outcome as well. */
+export class LongTaskTurnFailed extends Error {
+	constructor(
+		readonly reason: "refused" | "error",
+		detail: string
+	) {
+		super(`a long task's turn ${reason === "refused" ? "was refused" : "ended without an answer"}: ${detail}`);
+		this.name = "LongTaskTurnFailed";
+	}
+}
+
+function reportFault(deps: LongTaskDeps, taskId: string, err: unknown): void {
+	try {
+		deps.reportError?.(err, taskId);
+	} catch {
+		// Reporting is best-effort; the run's log line already has the failure.
+	}
+}
+
+/** A turn the person ended by canceling the task is not a fault, so only a task still running is reported. */
+async function reportTurnFault(deps: LongTaskDeps, taskId: string, err: LongTaskTurnFailed): Promise<void> {
+	const state = await readBackgroundTask(taskId)
+		.then((row) => row?.state)
+		.catch(() => "running");
+	if (state === "running") reportFault(deps, taskId, err);
 }
 
 /** The parked card this run answers, taken off the task. Undefined when the task was not parked, or another run
