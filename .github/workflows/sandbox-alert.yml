@@ -1,0 +1,70 @@
+name: Sandbox alert
+
+# Reads the sandbox service's Axiom dataset (sandbox/api/logsink.py writes it) every half hour and posts to
+# the alerts channel when a check trips: the E2B host near full or refusing sandboxes, the judge unreachable,
+# turns rejected or capped, tasks reaped as orphans, and the log sink dropping records
+# (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
+#
+# The sandbox-alert environment admits main alone and holds only AXIOM_QUERY_TOKEN, a query token for that
+# dataset, and SLACK_ALERT_WEBHOOK; its AGENT_HEALTHZ_URL variable turns on the log sink check. A run with
+# either secret missing fails and names it, so a missing key shows as a red run and never as a quiet one.
+# To prove the alert reaches the channel, dispatch it with force_near_full: it posts the near-full alert
+# marked as a test, whatever the reading.
+
+on:
+  schedule:
+    - cron: "14,44 * * * *"
+  workflow_dispatch:
+    inputs:
+      window:
+        description: Axiom window to read, e.g. 30m or 6h
+        default: 30m
+      dry_run:
+        description: Print what would be posted; post nothing
+        type: boolean
+        default: false
+      force_near_full:
+        description: Post the near-full alert, marked as a test, whatever the reading
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: Sandbox alert checks
+    environment: sandbox-alert
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sandbox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The script uses the standard library only, so the runner's Python runs it with nothing to install.
+      - name: Run the checks
+        shell: bash
+        env:
+          AXIOM_QUERY_TOKEN: ${{ secrets.AXIOM_QUERY_TOKEN }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          AXIOM_DATASET: agent-service
+          AGENT_HEALTHZ_URL: ${{ vars.AGENT_HEALTHZ_URL }}
+          WINDOW: ${{ inputs.window || '30m' }}
+          DRY_RUN: ${{ inputs.dry_run && 'yes' || '' }}
+          FORCE: ${{ inputs.force_near_full && 'sandbox-host-near-full' || '' }}
+        run: |
+          missing=""
+          [ -n "$AXIOM_QUERY_TOKEN" ] || missing="$missing AXIOM_QUERY_TOKEN"
+          [ -n "$SLACK_ALERT_WEBHOOK" ] || missing="$missing SLACK_ALERT_WEBHOOK"
+          if [ -n "$missing" ]; then
+            echo "::error::The sandbox-alert environment has no${missing}, so no check ran."
+            exit 1
+          fi
+          python3 scripts/axiom_alert.py --window "$WINDOW" ${DRY_RUN:+--dry-run} ${FORCE:+--force "$FORCE"}

@@ -112,3 +112,46 @@ def test_the_thread_pool_holds_more_calls_in_flight_than_anyios_default_forty():
 
 def test_healthz_names_the_run_code_pause_window_chat_must_match():
     assert app.healthz()["sandbox_run_code_idle_s"] == app.E2B_RUN_CODE_IDLE_SECS
+
+
+def test_a_forced_near_full_alert_posts_marked_as_a_test_on_a_quiet_reading(monkeypatch, capsys):
+    mod = _alert_module()
+    monkeypatch.setattr(mod, "run_query", lambda _token, _apl, _window: 0)
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.delenv("AGENT_HEALTHZ_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py", "--dry-run", "--force", "sandbox-host-near-full"])
+    mod.main()
+    out = capsys.readouterr().out
+    assert "sandbox-host-near-full: 0 in 30m (alerts >3) FORCED" in out
+    assert "would post: 🔴 agent-service — TEST, forced by hand, not a real reading. E2B sandbox host readings" in out
+    assert out.count("would post") == 1
+
+
+def test_forcing_a_check_that_does_not_exist_exits_2_before_any_query(monkeypatch, capsys):
+    mod = _alert_module()
+    monkeypatch.setattr(mod, "run_query", lambda *_: (_ for _ in ()).throw(AssertionError("queried")))
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py", "--dry-run", "--force", "sandbox-host-nearly-full"])
+    assert mod.main() == 2
+    assert "--force names no check: sandbox-host-nearly-full" in capsys.readouterr().err
+
+
+def test_a_rejected_post_still_reads_and_posts_the_checks_after_it_and_ends_red(monkeypatch, capsys):
+    mod = _alert_module()
+    posted: list = []
+
+    def post(_webhook, text, _dry):
+        posted.append(text)
+        if len(posted) == 1:
+            raise RuntimeError("Slack webhook HTTP 500: down")
+
+    monkeypatch.setattr(mod, "run_query", lambda _token, apl, _window: 9 if "'sandbox." in apl else 0)
+    monkeypatch.setattr(mod, "post_slack", post)
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.delenv("AGENT_HEALTHZ_URL", raising=False)
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py"])
+    assert mod.main() == 1
+    assert [t.split(":")[0] for t in posted] == [
+        "🔴 agent-service — E2B sandbox host readings at 80% or more of its capacity",
+        "🔴 agent-service — code sandboxes refused because the E2B host is full"]
+    assert "alert not delivered: Slack webhook HTTP 500" in capsys.readouterr().err
