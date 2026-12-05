@@ -151,6 +151,20 @@ grep -qF "12.566371" "$work/c1.json" || fail "the conversation does not carry th
 echo "long task: ran code in $n_sbx sandbox container(s) made through sockguard, wrote shapes/circle.py, and its output reached the conversation" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
+# A long task's sandbox command may run 120 s (web sandboxServer.ts asks for it on a worker turn), so a minute-long
+# build finishes and its last line reaches the conversation. A call that names no timeout still stops at 7 s.
+slow_started=$(date +%s)
+c5=$(long_turn LONGTASK-SLOW)
+wait_state "$c5" done 240
+curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$c5" > "$work/c5.json" || fail "could not read the slow task's conversation"
+grep -qF "build-finished-after-60s" "$work/c5.json" ||
+	fail "the long task's 60 s command did not finish: its output is not in the conversation"
+echo "long task: a 60 s sandbox command ran to the end, task done in $(($(date +%s) - slow_started)) s" | tee -a "$summary"
+got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
+	"deploy-smoke-$(openssl rand -hex 4)" run_command '{"command": "sleep 10; echo too-late"}' < ../agent-service/scripts/mcp_call.py) || true
+grep -qF "Stopped after 7 s" <<< "$got" || fail "a command with no timeout named was not stopped at 7 s: $(tr '\n' ' ' <<< "$got" | cut -c1-300)"
+echo "sandbox: a command with no timeout named stops at 7 s" | tee -a "$summary"
+
 c2=$(long_turn LONGTASK-INTERRUPT)
 wait_state "$c2" running 60
 sleep 5
