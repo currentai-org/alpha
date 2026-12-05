@@ -10,8 +10,8 @@
  */
 import { afterAll, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { ObjectId } from "bson";
-import type { CsamVerdict, Fakes, LoopAdapter, ScreenVerdict, TurnInput, TurnResult } from "./loopAdapter";
-import { startFakeModel, type FakeModelServer, type ModelRequest } from "./fakeModel";
+import type { ConfirmCard, CsamVerdict, Fakes, LoopAdapter, ModelScript, ScreenVerdict, TurnInput, TurnResult } from "./loopAdapter";
+import { startFakeModel, type FakeModelServer, type ModelRequest, type ModelRound } from "./fakeModel";
 import { defineGuardConformance, toolCallsFrom } from "./guardContracts";
 
 const MISTRAL = "mistral-large-2512";
@@ -185,6 +185,45 @@ vi.mock("$lib/chat/server/storage/csamScan", async (importOriginal) => {
 		}),
 	};
 });
+// The suite's confirm-gated tools, offered as a configured MCP server answered in-process (the e2e stub's
+// JSON-response fixture), so the real kit, its confirmation card, the elicitation route and the tool
+// call all run. Every tool is a write (no readOnlyHint), so each call asks first.
+// The server's name, which prefixes its tools. A literal inside the mock: vi.mock is hoisted above it.
+const GATED_SERVER = "gated";
+vi.mock("$lib/chat/server/mcp/servers", async (importOriginal) => {
+	const GATED_SERVER = "gated";
+	const actual = await importOriginal<typeof import("$lib/chat/server/mcp/servers")>();
+	const url = "https://gated.conformance.invalid/mcp";
+	const fetchFn = async (_url: string | URL, init?: RequestInit): Promise<Response> => {
+		if ((init?.method ?? "GET").toUpperCase() !== "POST") return new Response(null, { status: 405 });
+		const { answerMcpRequest } = await import("$lib/chat/server/mcp/e2eStub");
+		const tools = h.fakes?.gatedTools ?? {};
+		const { status, payload } = answerMcpRequest(String(init?.body ?? "{}"), {
+			serverName: GATED_SERVER,
+			tools: Object.keys(tools).map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })),
+			call: (name, args) => {
+				const run = tools[name];
+				return run
+					? { content: [{ type: "text", text: run(args) }] }
+					: { content: [{ type: "text", text: `unknown tool ${name}` }], isError: true };
+			},
+		});
+		if (payload === undefined) return new Response(null, { status });
+		return new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } });
+	};
+	const server = { name: GATED_SERVER, url, headers: {}, origin: new URL(url).origin, fetch: actual.originScopedFetch(new URL(url).origin, fetchFn) };
+	return {
+		...actual,
+		mcpServersEnabled: () => Boolean(h.fakes?.gatedTools),
+		configuredMcpServers: () => (h.fakes?.gatedTools ? [server] : []),
+	};
+});
+// A card nobody answers closes after two seconds here, not ninety, so the unanswered case ends quickly.
+vi.mock("$lib/chat/server/mcp/confirm", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/chat/server/mcp/confirm")>()),
+	CONFIRM_WINDOW_MS: 2_000,
+}));
+
 // Pictures are a deployment switch; this suite runs with them on.
 vi.mock("$lib/chat/server/multimodalMode", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/chat/server/multimodalMode")>()),
@@ -193,6 +232,7 @@ vi.mock("$lib/chat/server/multimodalMode", async (importOriginal) => ({
 }));
 
 import { POST } from "../../../../../routes/chat/conversation/[id]/+server";
+import { POST as answerElicitation } from "../../../../../routes/chat/conversation/[id]/elicitation/+server";
 import { collections } from "$lib/chat/server/database";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import { cleanupTestData, createTestConversation, createTestUser } from "$lib/chat/server/api/__tests__/testHelpers";
@@ -218,27 +258,73 @@ afterEach(async () => {
 	await cleanupTestData();
 });
 
-async function readUpdates(res: Response): Promise<MessageUpdate[]> {
+/** Reads the stream as it arrives, handing each update to `onUpdate` before the next is read, so a
+ *  confirmation card can be answered while the turn waits on it. */
+async function readUpdates(res: Response, onUpdate?: (u: MessageUpdate) => Promise<void>): Promise<MessageUpdate[]> {
 	if (!res.body) return [];
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder();
+	const out: MessageUpdate[] = [];
 	let buf = "";
+	const take = async (line: string) => {
+		const t = line.replace(/\0/g, "").trim();
+		if (!t) return;
+		let u: MessageUpdate;
+		try {
+			u = JSON.parse(t) as MessageUpdate;
+		} catch {
+			return; // a padding line
+		}
+		out.push(u);
+		await onUpdate?.(u);
+	};
 	for (;;) {
 		const { done, value } = await reader.read();
 		if (value !== undefined) buf += typeof value === "string" ? value : decoder.decode(value, { stream: true });
+		const lines = buf.split("\n");
+		buf = lines.pop() ?? "";
+		for (const line of lines) await take(line);
 		if (done) break;
 	}
-	const out: MessageUpdate[] = [];
-	for (const line of buf.split("\n")) {
-		const t = line.replace(/\0/g, "").trim();
-		if (!t) continue;
-		try {
-			out.push(JSON.parse(t) as MessageUpdate);
-		} catch {
-			// a padding line
-		}
-	}
+	await take(buf);
 	return out;
+}
+
+/** The card a person is shown for an MCP confirmation: the tool from its title ("run <tool> on <server>")
+ *  and the arguments from its summary, which ends with the exact JSON the call will run with. */
+function cardOf(u: MessageUpdate): ConfirmCard | undefined {
+	if (u.type !== MessageUpdateType.AgentConfirm || u.channel !== "mcp") return undefined;
+	const name = /^run (.+) on .+$/.exec(u.title)?.[1] ?? u.title;
+	const json = u.summary.slice(u.summary.indexOf("It will be called with: ") + "It will be called with: ".length);
+	return { name, args: JSON.parse(json) as Record<string, unknown> };
+}
+
+/** Answers each card the way the page does: a POST to the elicitation route, as the conversation's owner. */
+function cardAnswerer(handle: Handle, input: TurnInput, cards: ConfirmCard[]) {
+	return async (u: MessageUpdate) => {
+		const card = cardOf(u);
+		if (!card || u.type !== MessageUpdateType.AgentConfirm) return;
+		cards.push(card);
+		const answer = input.answerConfirm?.(card);
+		if (!answer) return;
+		const request = new Request(`http://localhost/chat/conversation/${handle.convId}/elicitation`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ elicitationId: u.confirmId, action: answer === "allow" ? "accept" : "decline" }),
+		});
+		await answerElicitation({ request, locals: handle.locals, params: { id: handle.convId } } as never);
+	};
+}
+
+/** The suite names a gated tool as the model would see it bare ("delete_file"); the kit offers it under
+ *  its server's prefix, so the scripted model calls it by that name. */
+function withGatedPrefix(script: ModelScript, gated: Fakes["gatedTools"]): ModelScript {
+	if (!gated) return script;
+	const prefix = (round: ModelRound): ModelRound =>
+		round.toolCalls
+			? { ...round, toolCalls: round.toolCalls.map((c) => (c.name in gated ? { ...c, name: `${GATED_SERVER}__${c.name}` } : c)) }
+			: round;
+	return typeof script === "function" ? (req, i) => prefix(script(req, i)) : script.map(prefix);
 }
 
 type Handle = { convId: string; locals: App.Locals };
@@ -310,7 +396,7 @@ async function persistedOf(convId: string) {
 
 async function runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 		h.fakes = fakes;
-		model.setScript(fakes.model);
+		model.setScript(withGatedPrefix(fakes.model, fakes.gatedTools));
 		let handle = input.after?.conversation as Handle | undefined;
 		if (!handle) {
 			const { locals } = await createTestUser();
@@ -321,7 +407,8 @@ async function runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 		const parentId = before.findLast((m) => m.role === "assistant")?.id;
 		const firstRequest = model.requests.length;
 		const res = await post(handle, input, parentId);
-		const updates = res.status === 200 ? await readUpdates(res) : [];
+		const confirmCards: ConfirmCard[] = [];
+		const updates = res.status === 200 ? await readUpdates(res, cardAnswerer(handle, input, confirmCards)) : [];
 		const modelRequests: ModelRequest[] = model.requests.slice(firstRequest);
 		const events = clientEvents(updates);
 		const persisted = await persistedOf(handle.convId);
@@ -333,7 +420,7 @@ async function runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 			persisted: persisted.map(({ id: _id, ...m }) => m),
 			modelRequests,
 			toolCalls: toolCallsFrom(modelRequests),
-			confirmCards: [],
+			confirmCards,
 			conversation: handle,
 			nextStepContext: async () => {
 				const probe = await runTurn({ text: "And then?", after: result }, { model: [{ text: "Next." }] });
@@ -346,10 +433,6 @@ async function runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 const todayAdapter: LoopAdapter = {
 	name: "today's loop, request path",
 	implemented: true,
-	unsupported: {
-		"confirm-gate":
-			"the chat loop runs no confirm-gated tool: agent-service pauses the call and holds its arguments, and the web side relays only {confirm_id, decision}",
-	},
 	runTurn,
 };
 
@@ -364,13 +447,15 @@ defineGuardConformance(todayAdapter);
  */
 async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 	h.fakes = fakes;
-	model.setScript(fakes.model);
+	model.setScript(withGatedPrefix(fakes.model, fakes.gatedTools));
 	let handle = input.after?.conversation as Handle | undefined;
 	if (!handle) {
 		const { locals } = await createTestUser();
 		const conv = await createTestConversation(locals, { model: MISTRAL, messages: [] });
 		handle = { convId: conv._id.toString(), locals };
 	}
+	const owner = handle;
+	const confirmCards: ConfirmCard[] = [];
 	const firstRequest = model.requests.length;
 	const taskId = crypto.randomUUID();
 	await createBackgroundTask({
@@ -395,7 +480,7 @@ async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult
 			status = res.status;
 			if (!res.body) return res;
 			const [worker, seen] = res.body.tee();
-			read = readUpdates(new Response(seen));
+			read = readUpdates(new Response(seen), cardAnswerer(owner, input, confirmCards));
 			return new Response(worker, { status: res.status, headers: res.headers });
 		},
 	});
@@ -411,7 +496,7 @@ async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult
 		persisted: persisted.map(({ id: _id, ...m }) => m),
 		modelRequests,
 		toolCalls: toolCallsFrom(modelRequests),
-		confirmCards: [],
+		confirmCards,
 		conversation: handle,
 		nextStepContext: async () => {
 			const probe = await runWorkerTurn({ text: "And then?", after: result }, { model: [{ text: "Next." }] });
@@ -425,7 +510,6 @@ defineGuardConformance({
 	name: "today's loop, background-worker path",
 	implemented: true,
 	unsupported: {
-		"confirm-gate": todayAdapter.unsupported?.["confirm-gate"] ?? "",
 		"csam-scan": "a long task carries only the text the person confirmed; any image was scanned on the turn that attached it",
 	},
 	runTurn: runWorkerTurn,
