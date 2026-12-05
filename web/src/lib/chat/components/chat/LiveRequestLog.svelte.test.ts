@@ -82,3 +82,45 @@ describe("LiveRequestLog's search rows", () => {
 		expect(rows(container)).toEqual([]);
 	});
 });
+
+describe("LiveRequestLog's tool rows", () => {
+	afterEach(() => cleanup());
+	const calling = {
+		...waiting,
+		updates: [
+			{ type: MessageUpdateType.ToolProgress, n: 1, tool: "search_catalog", ms: 509 },
+			{ type: MessageUpdateType.ToolProgress, n: 2, tool: "sandbox__write_file" },
+		],
+	} as unknown as Message;
+	const rows = (container: HTMLElement) =>
+		[...container.querySelectorAll<HTMLElement>('[data-testid="live-tool-row"]')].map((r) => r.textContent ?? "");
+
+	// A model often says what it will do before it calls a tool, and that text goes into the reasoning
+	// panel, not the answer. The rows stay until the answer itself starts.
+	it("keeps each call's row while the only text so far is the model's reasoning", async () => {
+		const message = { ...calling, content: "<think>I'll save the file now.</think>" } as Message;
+		const { container } = await render(LiveRequestLog, { message });
+		const shown = rows(container);
+		expect(shown).toHaveLength(2);
+		expect(shown[1]).toContain("sandbox__write_file");
+	});
+
+	it("drops the rows once the answer is streaming", async () => {
+		const message = { ...calling, content: "<think>I'll save it.</think>Saved." } as Message;
+		const { container } = await render(LiveRequestLog, { message });
+		expect(rows(container)).toEqual([]);
+	});
+});
+
+describe("LiveRequestLog's search rows behind the model's reasoning", () => {
+	afterEach(() => cleanup());
+	it("keeps the search rows while the only text so far is the model's reasoning", async () => {
+		const message = {
+			...waiting,
+			content: "<think>Let me look that up.</think>",
+			updates: [{ type: MessageUpdateType.SearchProgress, n: 1 }],
+		} as unknown as Message;
+		const { container } = await render(LiveRequestLog, { message });
+		expect(container.querySelectorAll('[data-testid="live-search-row"]')).toHaveLength(1);
+	});
+});
