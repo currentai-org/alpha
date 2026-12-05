@@ -19,6 +19,7 @@
 name: No-replay scenarios on develop
 
 on:
+  # zizmor: ignore[dangerous-triggers] Deploy runs only on a push to main, a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and runs only when that run deployed main
   workflow_run:
     workflows: [Deploy]
     types: [completed]
@@ -61,7 +62,7 @@ jobs:
           DEVELOP_HOST: ${{ vars.DEVELOP_HOST }}
         run: |
           if [ "$HAS_DB" = true ] && [ "$HAS_AUTH" = true ] && [ "$HAS_TOKEN" = true ] && [ -n "$DEVELOP_HOST" ]; then
-            echo "SCENARIO_BASE_URL=https://$DEVELOP_HOST" >> "$GITHUB_ENV"
+            echo "base_url=https://$DEVELOP_HOST" >> "$GITHUB_OUTPUT"
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::secrets not set: ALPHA_DEVELOP_DATABASE_URL, ALPHA_DEVELOP_BETTER_AUTH_SECRET, ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN and the variable DEVELOP_HOST are needed in the agent-develop environment to sign in on develop. Nothing ran."
@@ -88,6 +89,8 @@ jobs:
       - name: Assert the suite collected every @no-replay spec
         if: steps.secrets.outputs.ready == 'true'
         working-directory: web
+        env:
+          SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
         run: |
           pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --list --reporter=list > "$RUNNER_TEMP/list.txt"
           COUNT=$(grep -oE 'scenarios/[a-z0-9-]+\.spec\.ts' "$RUNNER_TEMP/list.txt" | sort -u | wc -l)
@@ -98,6 +101,7 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         working-directory: web
         env:
+          SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
           SCENARIO_DATABASE_URL: ${{ secrets.ALPHA_DEVELOP_DATABASE_URL }}
           BETTER_AUTH_SECRET: ${{ secrets.ALPHA_DEVELOP_BETTER_AUTH_SECRET }}
           E2E_OTP_BYPASS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN }}
