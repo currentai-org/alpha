@@ -14,8 +14,13 @@ import { defaultLongTaskDeps, interruptStaleTasks, LONG_TASK_QUEUE, runLongTask,
 const LONG_TASK_EXPIRE_SECONDS = 2 * 60 * 60;
 /** How often the worker looks for tasks whose worker died. */
 const STALE_SWEEP_MS = 60_000;
-/** How many times a stopping worker sends one task on to the next. A worker that keeps restarting under a task
- *  leaves it interrupted after this, for the person to resume. */
+/**
+ * How many times a stopping worker sends one task on to the next: once. A worker that keeps restarting under a
+ * task leaves it interrupted after that, for the person to resume. The count travels in the job (`restarts`)
+ * and the worker sends the job itself, rather than pg-boss's retryLimit: with a retry limit, a job whose worker
+ * died outright would come back on its own once pg-boss expired it, two hours later, and run a task the person
+ * never chose to resume.
+ */
 export const LONG_TASK_RESTARTS = 1;
 /** The sent-on job waits this long, so the worker taking over has started. */
 const RESTART_AFTER_SECONDS = 5;
