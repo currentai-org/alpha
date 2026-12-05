@@ -18,9 +18,11 @@ shift
 [ "$PASS" = apply ] || { echo "say apply" >&2; exit 2; }
 
 init_root "$REPO_ROOT/deploy/aws/currentbot"
-# A stack applied from a checkout before environments has its resources at the root's top level, its SSM parameters
-# among them: a plan would delete them all and build anew. Its README section moves it first.
-if tofu state list | grep -q '^aws_'; then
+# A stack applied from a checkout before environments has its host at the root's top level, its SSM parameters
+# among them: a plan would delete them all and build anew. Its README section moves it first. The alerting
+# resources (alerting.tf) live at the root on purpose, so the test is the old host's address, as split-shared-host.sh
+# reads it.
+if tofu state list | grep -qx 'aws_instance\.host'; then
 	echo "this stack predates environments (its state has top-level resources); see deploy/aws/currentbot/README.md," \
 		"A stack from before environments" >&2
 	exit 2
