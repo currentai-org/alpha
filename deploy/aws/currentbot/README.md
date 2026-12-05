@@ -52,11 +52,17 @@ environment and `docker create -e NAME` instead, never on a command line.
 - The guard's ledger, the record of what the bot filed in Linear.
 - Log and `.jsonl` files outside `sessions/`, deleted at 30 days when the container starts.
 
-The container's stdout (each turn's model, latency and outcome) is Docker's local log on the host's encrypted root
-volume, five files of 50 MB rotated, as on Alpha's hosts.
+The container's stdout (each turn's model, latency and outcome) goes to the log group `/currentbot/<env>`, kept 30 days
+(Alerts). A failed turn's error detail is cut to its class and HTTP status before it is logged.
 
 **Who can read it.** Anyone the account lets start an SSM session on the host, or read its volume's snapshots. Both
 volumes use the account's default EBS key.
+
+**Before the first apply.** `AWS_PROFILE=<admin-profile> deploy/aws/currentbot/reach-check.sh` lists every role and
+user already in the account whose own policies would let it run a command or session on the bot's host, write its
+parameters, pass or rewrite its roles, or rewrite a key policy. It reads IAM only. The account's administrators will be
+on it. Anyone else on it could read the bot's secrets once it runs: scope them by tag first (for example, no
+`ssm:SendCommand` or `ec2:*` without a `project` condition), or put the bot in an account of its own.
 
 **Snapshots.** Data Lifecycle Manager snapshots the data volume daily at 03:00 UTC and keeps each one 7 days, matching the bot's own 7-day pruning of Slack
 text. It runs as the environment's own role (`currentbot-<env>-snapshots`, `modules/bot/snapshots.tf`), which may snapshot
