@@ -19,7 +19,11 @@ locals {
   # The host reads exactly these parameters, which release.sh writes: the secrets in secrets.txt (SecureString,
   # under this environment's key) and config, the bot's non-secret settings (channels, users, the model) as
   # KEY=VALUE lines (the names in config.txt). secrets.txt is the one list of secrets; release.sh reads both.
-  secrets  = compact(split("\n", file("${path.module}/secrets.txt")))
+  secrets = compact(split("\n", file("${path.module}/secrets.txt")))
+  # The secrets in secrets.txt the bot can start without, which the host skips when their parameter does not exist:
+  # the Linear OAuth client pair (with it, the bot mints its Linear token at each start and refuses to start if that
+  # fails; without it, it uses LINEAR_API_TOKEN).
+  optional = compact(split("\n", file("${path.module}/optional-secrets.txt")))
   prefix   = "/${local.bot}"
   vpc_cidr = coalesce(var.vpc_cidr, var.env == "prd" ? "10.50.0.0/24" : "10.51.0.0/24")
   # Each parameter's ARN, built from its name: the parameters are not resources here, so nothing in this root reads

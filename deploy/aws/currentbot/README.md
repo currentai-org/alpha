@@ -90,12 +90,18 @@ from the first that holds it. The store must hold every secret in `modules/bot/s
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (a multi-line PEM; its newlines are kept),
 `OSO_API_KEY` (the Gap Map tools' key), and `TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY` (the read-only task-tracker tool,
 which the bot turns on only when both are set). A key the store lacks stops `secrets` with "<KEY> is not in
-<project>/<config>" before it writes the config parameter. Each value is held in a shell variable and never in a process's arguments.
+<project>/<config>" before it writes the config parameter, except one listed in `modules/bot/optional-secrets.txt`:
+`LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`, the Linear OAuth client pair. With the pair set, the bot mints its
+Linear token at every start and refuses to start if that fails; without it, the bot uses `LINEAR_API_TOKEN`. So
+`secrets` skips an optional key the store lacks (an existing parameter is left as it is: delete it to stop using it),
+`PLACEHOLDER=1` writes neither, and the host's run script starts the bot without an optional parameter that does not
+exist. Any other failure to read one still stops the start. Production holds the pair today, so moving it to a new
+account means writing both, as `secrets` does from a store that holds them. Each value is held in a shell variable and never in a process's arguments.
 It reaches the AWS CLI as `--cli-input-json` in a 0600 file in memory (`/dev/shm`), removed as soon as the call returns. A changed secret
 reaches the container at its next start, so run `release.sh release` after `secrets`. Adding a secret means a line in
 `modules/bot/secrets.txt`, then, in this order: the value in the store and a `secrets` run, a step 8 apply (the host's
 policy), and `release.sh run-script`, which shows how the host's run script would change and installs it with
-`INSTALL=1`. The run script refuses to start the bot while any listed parameter is missing, so it goes in last.
+`INSTALL=1`. The run script refuses to start the bot while any listed parameter that is not optional is missing, so it goes in last.
 
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
