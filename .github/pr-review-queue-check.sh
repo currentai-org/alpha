@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # pr-review.yml's merge queue step. A batch may hold several pull requests, so its diff matches no single
 # review: instead each pull request in the batch must carry a Code review check run that completed green on
-# its current head. A head pushed after its last review, or one whose review was skipped, fails the batch.
+# its current head. A head pushed after its last review, or one whose review was skipped, fails the batch, and so
+# does a head no review key could read, unless it is Dependabot's or someone with write access approved it.
 # As on the pull request, a failure is a warning unless PR_REVIEW_ENFORCE is true.
 # Env: GH_TOKEN, REPO, BASE_SHA, HEAD_SHA, ENFORCE.
 set -euo pipefail
@@ -37,19 +38,48 @@ done <<< "$(sort -un <<< "$candidates")"
 
 unreviewed=()
 for pr in $prs; do
-	head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
+	read -r head author < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.head.sha) \(.user.login)"')
 	sleep 1
 	# The newest Code review run that ran on that exact head. A skipped run is no review, and it does not
 	# hide an earlier one: adding any other label starts a run the job skips.
-	verdict=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Code%20review&filter=all" \
-		--jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped")] | sort_by(.completed_at) | last | .conclusion // "none"')
+	run=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Code%20review&filter=all" \
+		--jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped")] | sort_by(.completed_at) | last | "\(.conclusion // "none") \(.id // 0) \(.output.annotations_count // 0)"')
 	sleep 1
+	read -r verdict run_id notes <<< "$run"
+	# A run with no review key (a fork's pull request, or Dependabot's, which get no Actions secrets) ends
+	# green with the notice titled "Code review did not run" (written by the no-key step in
+	# workflows/pr-review.yml; the two titles must match). That head was never read, so it passes only as
+	# a Dependabot pull request or with an approval on this head from someone with write access. The
+	# titles are read into a variable first: piping gh into grep -q under pipefail can end in SIGPIPE,
+	# which would turn a match into a miss and let the head through.
+	titles=""
+	if [ "$verdict" = success ] && [ "$notes" -gt 0 ]; then
+		titles=$(gh api "repos/$REPO/check-runs/$run_id/annotations" --jq '.[].title')
+		sleep 1
+	fi
+	if grep -qx 'Code review did not run' <<< "$titles"; then
+		verdict="not run, no review key"
+		if [ "$author" = "dependabot[bot]" ]; then
+			verdict=success
+		else
+			approvers=$(gh api "repos/$REPO/pulls/$pr/reviews" --paginate \
+				--jq ".[] | select(.state == \"APPROVED\" and .commit_id == \"$head\") | .user.login")
+			sleep 1
+			for who in $approvers; do
+				case "$(gh api "repos/$REPO/collaborators/$who/permission" --jq .permission)" in
+					admin | maintain | write) verdict=success ;;
+				esac
+				sleep 1
+				[ "$verdict" = success ] && break
+			done
+		fi
+	fi
 	echo "#$pr at ${head:0:12}: Code review $verdict"
 	[ "$verdict" = success ] || unreviewed+=("#$pr (${head:0:12}: $verdict)")
 done
 
 if [ "${#unreviewed[@]}" -gt 0 ]; then
 	list=$(printf '%s, ' "${unreviewed[@]}")
-	fail "Code review did not finish green on the current head of ${list%, }. Push again or add the review label to review that head."
+	fail "Code review did not finish green on the current head of ${list%, }. Push again or add the review label to review that head; a head no key could review needs an approval on it from someone with write access."
 fi
 echo "Every pull request in this batch was reviewed at its current head."
