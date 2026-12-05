@@ -15,8 +15,10 @@
 #                      Never point KEYS=all at a production config from a rehearsal or CI: only the
 #                      production stack's own apply reads it. Adds ALPHA_IMAGE: the
 #                      digest of the release tag ../compose.yaml pins, or of ALPHA_IMAGE when set. Prints names only.
-#   release            pulls that image on the host, restarts the container, waits for /healthcheck.
-#   smoke              ../smoke.sh on the host: a guest chat turn through the configured model.
+#   release            pulls that image on the host, restarts the container, waits for /healthcheck (a worker: a
+#                      fresh heartbeat).
+#   smoke              ../smoke.sh on the host: a guest chat turn through the configured model. A worker
+#                      (-var role=worker): its heartbeat is under 150 s old.
 #   restore-check      the round trip: snapshots the database, restores it to a new instance, compares the
 #                      conversation count, deletes both; and deletes a probe file from the bucket and brings it
 #                      back from its previous version.
@@ -150,6 +152,11 @@ release)
 
 smoke)
 	init
+	if [ "$(out role)" = worker ]; then
+		# A worker serves no page to load: its smoke is a heartbeat under 150 s old, written after every job.
+		echo "docker exec alpha-web /nodejs/bin/node -e \"const f=process.env.WORKER_HEARTBEAT_FILE||'/tmp/alpha-worker-heartbeat';const a=Math.round((Date.now()-require('fs').statSync(f).mtimeMs)/1000);console.log('worker heartbeat '+a+'s old');process.exit(a<150?0:1)\"" | on_host
+		exit
+	fi
 	{ echo 'set -euo pipefail; command -v jq >/dev/null || dnf install -y -q jq'
 	  echo "cat > /root/alpha-smoke.sh <<'SMOKE'"; cat ../smoke.sh; echo 'SMOKE'
 	  echo "SMOKE_CHAT_PATH= ${SMOKE_PROMPT:+SMOKE_PROMPT=$(printf %q "$SMOKE_PROMPT")} bash /root/alpha-smoke.sh"; } | on_host

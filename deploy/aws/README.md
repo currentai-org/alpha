@@ -80,6 +80,26 @@ A second stack in the same account is a workspace: `STACK=<name>` names its work
 (`alpha-web-<name>`); the default workspace holds the stack named `web` (`alpha-web`). Pass `-var vpc_cidr=` for a
 second range.
 
+## A worker for a deployment that runs elsewhere
+
+A web on Vercel runs no background process, so its long tasks (`WORKER_LONG_TASKS`) and queued jobs need a worker
+somewhere. `-var role=worker` makes this root's host that worker: the same image with `build/cli/worker.mjs`, as
+`deploy/compose.yaml`'s worker service runs it, publishing no port. It takes jobs from the queue in the deployment's
+database (schema `pgboss`), so it needs the same config as the web it serves:
+
+    STACK=worker deploy/aws/stack.sh apply -var role=worker -var database=external -var files=external
+    STACK=worker KEYS=all DOPPLER_PROJECT=<its project> DOPPLER_CONFIG=<its config> deploy/aws/stack.sh env
+    STACK=worker deploy/aws/stack.sh release
+    STACK=worker deploy/aws/stack.sh smoke
+
+`release` and `smoke` read the worker's heartbeat file, which it writes at start and after every job: healthy under
+150 seconds old. Run the release the web runs (`ALPHA_IMAGE`), since the web applies the migrations both read. Turn
+`WORKER_LONG_TASKS` on in the web's config only once `smoke` passes.
+
+The worker also runs the daily cleanup and the minute's probes (`web/src/lib/chat/server/worker/schedules.ts`). Vercel
+runs the same two from `web/vercel.json`'s crons on production deployments only, so a worker behind a preview adds
+them and one behind production doubles them: remove the crons in the change that points production at a worker.
+
 ## Backups
 
 With `database=external` and `files=external` the backups are the providers' own (Neon's branch restore, the bucket's
@@ -93,7 +113,7 @@ which is for rehearsals only.
 
 ## Inputs
 
-`stack` (`web`), `database` (`rds` or `external`), `files` (`s3` or `external`), `region` (`eu-central-1`),
+`stack` (`web`), `role` (`web` or `worker`), `database` (`rds` or `external`), `files` (`s3` or `external`), `region` (`eu-central-1`),
 `vpc_cidr` (`10.40.0.0/16`), `instance_type` (`t4g.small`),
 `db_instance_class` (`db.t4g.micro`), `db_storage_gb` (20), `postgres_version` (`17`), `db_backup_days` (7),
 `disposable` (false), `ami` (empty reads Amazon Linux 2023's current arm64 image). `deploy/SIZING.md` says when to go

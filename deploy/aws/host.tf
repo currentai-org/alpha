@@ -135,6 +135,7 @@ resource "aws_instance" "host" {
     db_host    = local.rds ? aws_db_instance.this[0].address : ""
     db_secret  = local.rds ? aws_db_instance.this[0].master_user_secret[0].secret_arn : ""
     bucket     = local.s3 ? aws_s3_bucket.files[0].id : ""
+    role       = var.role
   })
 
   tags = { Name = "${local.name}-host" }

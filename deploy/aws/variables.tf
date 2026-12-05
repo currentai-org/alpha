@@ -63,6 +63,16 @@ variable "files" {
   }
 }
 
+variable "role" {
+  description = "web: the app, serving on the host's port 3000. worker: the same image running build/cli/worker.mjs, the background jobs and long tasks of a web on the same database, with no port (../compose.yaml's worker service)."
+  type        = string
+  default     = "web"
+  validation {
+    condition     = contains(["web", "worker"], var.role)
+    error_message = "role is web or worker."
+  }
+}
+
 variable "disposable" {
   description = "A rehearsal stack: the database can be deleted with no final snapshot and the bucket with its files. Never true for a stack holding people's data."
   type        = bool
