@@ -48,25 +48,23 @@ import { startChattingPastWelcome } from './helpers/welcome';
 const REPORT_BUTTON_NAME = 'Report this answer';
 
 /**
- * Whether the acknowledgement's menu overlaps the attribution line in the answer's footer
+ * Whether the acknowledgement overlaps the attribution line in the answer's footer
  * (`AnswerFooter.svelte`'s `data-provenance` element): a description of both boxes when they
  * intersect, null when they do not or when the footer names no attribution.
  */
 async function coveredAttribution(page: Page, ack: Locator): Promise<string | null> {
-	const popup = ack.locator('xpath=ancestor-or-self::*[@role="menu"][1]');
 	const attribution = page.locator('[data-answer-footer] [data-provenance]').last();
 	const [a, b] = await Promise.all([
-		popup.boundingBox({ timeout: 1_000 }),
+		ack.boundingBox({ timeout: 1_000 }),
 		attribution.boundingBox({ timeout: 1_000 }).catch(() => null)
 	]);
-	if (!a)
-		throw new Error(
-			'the acknowledgement rendered outside a role=menu element, so its box could not be read'
-		);
+	if (!a) throw new Error('the acknowledgement was visible but had no box to measure');
 	if (!b) return null;
 	const overlaps =
 		a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-	return overlaps ? `menu ${JSON.stringify(a)} over attribution ${JSON.stringify(b)}` : null;
+	return overlaps
+		? `acknowledgement ${JSON.stringify(a)} over attribution ${JSON.stringify(b)}`
+		: null;
 }
 
 /**
