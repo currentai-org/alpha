@@ -2,15 +2,17 @@ import { error } from "@sveltejs/kit";
 import { z } from "zod";
 import { json } from "$lib/chat/server/api/utils/json";
 import { loadOwnedConversation } from "$lib/chat/server/loadOwnedConversation";
-import { backgroundTasksFor } from "$lib/chat/server/db/backgroundTasks";
+import { backgroundTasksFor, cancelBackgroundTask, dismissBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
+import { collections } from "$lib/chat/server/database";
 import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { resumeLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
 import { logger } from "$lib/chat/server/logger";
 import type { RequestHandler } from "./$types";
 
 // A conversation's background tasks (run_in_background, worker/longTask.ts), for the notice above its
-// composer: one queued or running shows that its answer is on the way, and one whose worker died shows
-// "resume?". A conversation the caller does not own is a 404 (loadOwnedConversation.ts).
+// composer: one queued or running shows that its answer is on the way with Cancel, one whose worker died shows
+// "resume?", and one that failed says why until the person dismisses it. A conversation the caller does not own
+// is a 404 (loadOwnedConversation.ts).
 
 /** How much of a task's text the notice gets: enough to tell two tasks apart. */
 const TASK_PREVIEW_CHARS = 200;
@@ -24,6 +26,8 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 		tasks: tasks.map((t) => ({
 			id: t.id,
 			state: t.state,
+			reason: t.reason,
+			dismissed: Boolean(t.dismissedAt),
 			task: t.task.slice(0, TASK_PREVIEW_CHARS),
 			createdAt: t.createdAt,
 		})),
@@ -34,9 +38,30 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	const convId = await loadOwnedConversation(locals, params.id);
 	if (!longTasksAvailable()) error(404, "Background tasks are not available here.");
 	const body = z
-		.object({ taskId: z.string().uuid(), action: z.literal("resume") })
+		.object({ taskId: z.string().uuid(), action: z.enum(["resume", "cancel", "dismiss"]) })
 		.safeParse(await request.json().catch(() => null));
 	if (!body.success) error(400, "Invalid request body.");
+
+	if (body.data.action === "dismiss") {
+		const dismissed = await dismissBackgroundTask(body.data.taskId, convId.toString());
+		return dismissed ? json({ ok: true }) : json({ ok: false, reason: "not_failed" }, { status: 409 });
+	}
+	if (body.data.action === "cancel") {
+		const canceled = await cancelBackgroundTask(body.data.taskId, convId.toString());
+		// Already done, failed or canceled: nothing to stop, and the notice reloads.
+		if (!canceled) return json({ ok: false, reason: "not_running" }, { status: 409 });
+		// A turn already posted is stopped the way the stop button stops one: the worker's turn watches this
+		// marker and ends, keeping its answer so far. A queued task never starts: the run's claim refuses it.
+		if (canceled.generationId) {
+			await collections.abortedGenerations.updateOne(
+				{ conversationId: convId },
+				{ $set: { updatedAt: new Date(), generationId: canceled.generationId }, $setOnInsert: { createdAt: new Date() } },
+				{ upsert: true }
+			);
+		}
+		logger.info({ leg: "long-task", taskId: body.data.taskId, stoppedTurn: Boolean(canceled.generationId) }, "[long-task] canceled");
+		return json({ ok: true });
+	}
 
 	const started = Date.now();
 	let resumed: boolean;

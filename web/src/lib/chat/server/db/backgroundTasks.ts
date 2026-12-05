@@ -6,6 +6,7 @@ import * as schema from "./schema";
 
 export type BackgroundTask = schema.BackgroundTaskRow;
 export type BackgroundTaskState = BackgroundTask["state"];
+export type BackgroundTaskFailure = NonNullable<BackgroundTask["reason"]>;
 
 export async function createBackgroundTask(task: {
 	id: string;
@@ -45,11 +46,57 @@ export async function touchBackgroundTask(id: string, generationId?: string): Pr
 		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.state, "running")));
 }
 
-export async function finishBackgroundTask(id: string, state: "done" | "failed"): Promise<void> {
+/** Ends a task. Only from queued or running: a task the person canceled stays canceled when its run ends. */
+export async function finishBackgroundTask(id: string, state: "done" | "failed", reason?: BackgroundTaskFailure): Promise<void> {
 	await getDb()
 		.update(schema.backgroundTasks)
-		.set({ state, updatedAt: new Date() })
-		.where(eq(schema.backgroundTasks.id, id));
+		.set({ state, reason: state === "failed" ? (reason ?? "error") : null, updatedAt: new Date() })
+		.where(and(eq(schema.backgroundTasks.id, id), inArray(schema.backgroundTasks.state, ["queued", "running"])));
+}
+
+/**
+ * Cancels a task the person no longer wants, from queued, running or interrupted. Returns the turn a running
+ * task had started, for the caller to stop, or null when the task was not one of those (already ended).
+ */
+export async function cancelBackgroundTask(id: string, conversationId: string): Promise<{ generationId: string | null } | null> {
+	const rows = await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "canceled", updatedAt: new Date() })
+		.where(
+			and(
+				eq(schema.backgroundTasks.id, id),
+				eq(schema.backgroundTasks.conversationId, conversationId),
+				inArray(schema.backgroundTasks.state, ["queued", "running", "interrupted"])
+			)
+		)
+		.returning({ generationId: schema.backgroundTasks.generationId });
+	return rows[0] ?? null;
+}
+
+/** Hides a failed task's notice. False when the task is not this conversation's failed one. */
+export async function dismissBackgroundTask(id: string, conversationId: string): Promise<boolean> {
+	const rows = await getDb()
+		.update(schema.backgroundTasks)
+		.set({ dismissedAt: new Date() })
+		.where(
+			and(
+				eq(schema.backgroundTasks.id, id),
+				eq(schema.backgroundTasks.conversationId, conversationId),
+				eq(schema.backgroundTasks.state, "failed")
+			)
+		)
+		.returning({ id: schema.backgroundTasks.id });
+	return rows.length > 0;
+}
+
+/** Queued tasks no worker took since `cutoff` fail as expired. Returns the ids it moved. */
+export async function expireQueuedBackgroundTasks(cutoff: Date): Promise<string[]> {
+	const rows = await getDb()
+		.update(schema.backgroundTasks)
+		.set({ state: "failed", reason: "expired", updatedAt: new Date() })
+		.where(and(eq(schema.backgroundTasks.state, "queued"), lt(schema.backgroundTasks.updatedAt, cutoff)))
+		.returning({ id: schema.backgroundTasks.id });
+	return rows.map((r) => r.id);
 }
 
 /** A running task this worker stopped for a restart: interrupted, so the next worker's run can take it. */

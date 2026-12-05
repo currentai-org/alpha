@@ -7,7 +7,21 @@ vi.mock("$lib/chat/server/loadOwnedConversation", () => ({
 	loadOwnedConversation: (...a: unknown[]) => loadOwnedConversation(...(a as [])),
 }));
 const backgroundTasksFor = vi.fn();
-vi.mock("$lib/chat/server/db/backgroundTasks", () => ({ backgroundTasksFor: (id: string) => backgroundTasksFor(id) }));
+const cancelBackgroundTask = vi.fn();
+const dismissBackgroundTask = vi.fn();
+vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
+	backgroundTasksFor: (id: string) => backgroundTasksFor(id),
+	cancelBackgroundTask: (id: string, conv: string) => cancelBackgroundTask(id, conv),
+	dismissBackgroundTask: (id: string, conv: string) => dismissBackgroundTask(id, conv),
+}));
+const markers: Array<{ filter: unknown; update: { $set: Record<string, unknown> } }> = [];
+vi.mock("$lib/chat/server/database", () => ({
+	collections: {
+		abortedGenerations: {
+			updateOne: async (filter: unknown, update: { $set: Record<string, unknown> }) => void markers.push({ filter, update }),
+		},
+	},
+}));
 const resumeLongTaskFromWeb = vi.fn();
 vi.mock("$lib/chat/server/worker/longTaskQueue", () => ({
 	resumeLongTaskFromWeb: (taskId: string, convId: string) => resumeLongTaskFromWeb(taskId, convId),
@@ -81,5 +95,61 @@ describe("conversation background tasks: the page sees its own tasks and resumes
 		resumeLongTaskFromWeb.mockRejectedValue(new Error("connection refused"));
 		expect(await statusOf(post({ taskId: TASK, action: "resume" }))).toBe(503);
 		expect(await statusOf(post({ taskId: "not-a-uuid", action: "resume" }))).toBe(400);
+	});
+});
+
+describe("conversation background tasks: Cancel stops a task, and a failed one says why until dismissed", () => {
+	beforeEach(() => {
+		vi.stubEnv("WORKER_LONG_TASKS", "on");
+		loadOwnedConversation.mockReset().mockResolvedValue(owned);
+		backgroundTasksFor.mockReset();
+		cancelBackgroundTask.mockReset();
+		dismissBackgroundTask.mockReset();
+		markers.length = 0;
+	});
+
+	it("lists a failed task's reason and whether its notice was dismissed", async () => {
+		backgroundTasksFor.mockResolvedValue([
+			{ id: TASK, state: "failed", reason: "expired", dismissedAt: null, task: "build it", createdAt: new Date(0), conversationId: owned.toString() },
+		]);
+		const res = await GET({ locals: {} as App.Locals, params: { id: owned.toString() } } as never);
+		const { tasks } = (await res.json()) as { tasks: unknown[] };
+		expect(tasks).toEqual([expect.objectContaining({ id: TASK, state: "failed", reason: "expired", dismissed: false })]);
+	});
+
+	it("canceling a running task stops its turn through the stop marker its turn watches", async () => {
+		cancelBackgroundTask.mockResolvedValue({ generationId: "g-task" });
+		const res = await post({ taskId: TASK, action: "cancel" });
+		expect(res.status).toBe(200);
+		expect(cancelBackgroundTask).toHaveBeenCalledWith(TASK, owned.toString());
+		expect(markers).toHaveLength(1);
+		expect(markers[0]!.filter).toEqual({ conversationId: owned });
+		expect(markers[0]!.update.$set).toMatchObject({ generationId: "g-task" });
+	});
+
+	it("canceling a queued task writes no stop marker: it never posts a turn", async () => {
+		cancelBackgroundTask.mockResolvedValue({ generationId: null });
+		expect((await post({ taskId: TASK, action: "cancel" })).status).toBe(200);
+		expect(markers).toHaveLength(0);
+	});
+
+	it("canceling a task that already ended is a 409 and stops nothing", async () => {
+		cancelBackgroundTask.mockResolvedValue(null);
+		const res = await post({ taskId: TASK, action: "cancel" });
+		expect(res.status).toBe(409);
+		expect(markers).toHaveLength(0);
+	});
+
+	it("dismisses a failed task under the owned conversation, and anything else is a 409", async () => {
+		dismissBackgroundTask.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		expect((await post({ taskId: TASK, action: "dismiss" })).status).toBe(200);
+		expect(dismissBackgroundTask).toHaveBeenCalledWith(TASK, owned.toString());
+		expect((await post({ taskId: TASK, action: "dismiss" })).status).toBe(409);
+	});
+
+	it("someone else's conversation is a 404 and cancels nothing", async () => {
+		loadOwnedConversation.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }));
+		expect(await statusOf(post({ taskId: TASK, action: "cancel" }))).toBe(404);
+		expect(cancelBackgroundTask).not.toHaveBeenCalled();
 	});
 });

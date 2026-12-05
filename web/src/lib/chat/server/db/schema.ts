@@ -982,7 +982,11 @@ export const backgroundTasks = pgTable(
 		task: text("task").notNull(),
 		/** The search setting of the turn that started the task, which the task's own turn keeps. */
 		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
-		state: text("state", { enum: ["queued", "running", "done", "failed", "interrupted"] }).notNull(),
+		state: text("state", { enum: ["queued", "running", "done", "failed", "interrupted", "canceled"] }).notNull(),
+		/** Why a failed task failed, which the notice tells the person. */
+		reason: text("reason", { enum: ["refused", "error", "gone", "expired"] }),
+		/** Set when the person dismissed a failed task's notice. */
+		dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
 		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

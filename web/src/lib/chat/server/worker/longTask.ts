@@ -17,12 +17,15 @@
 import { ObjectId } from "bson";
 import { logger } from "$lib/chat/server/logger";
 import {
+	expireQueuedBackgroundTasks,
 	finishBackgroundTask,
 	interruptBackgroundTask,
 	interruptStaleBackgroundTasks,
+	readBackgroundTask,
 	startBackgroundTask,
 	touchBackgroundTask,
 	type BackgroundTask,
+	type BackgroundTaskFailure,
 } from "$lib/chat/server/db/backgroundTasks";
 
 export const LONG_TASK_QUEUE = "long-task";
@@ -33,6 +36,8 @@ export type LongTaskJob = { taskId: string; restarts?: number };
 export const TOUCH_EVERY_MS = 30_000;
 /** A running task untouched this long lost its worker. Several touches, so one slow write is not a death. */
 export const STALE_AFTER_MS = 3 * 60_000;
+/** A queued task no worker has taken in this long fails as expired: no worker is running, or none takes long tasks. */
+export const QUEUED_EXPIRE_MS = 60 * 60_000;
 /** How long a task waits for the turn that started it to end before posting its own. */
 const ORIGIN_WAIT_MS = 10 * 60_000;
 const ORIGIN_POLL_MS = 2_000;
@@ -109,14 +114,16 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	}, deps.touchEveryMs ?? TOUCH_EVERY_MS);
 	(toucher as { unref?: () => void }).unref?.();
 	try {
-		const outcome = await runTurn(task, deps, now, sleep, turn, () => self.stopped);
+		const result = await runTurn(task, deps, now, sleep, turn, () => self.stopped);
 		if (self.stopped) {
 			await interruptBackgroundTask(task.id);
 			logger.info({ taskId, ms: now() - started, generationId: task.generationId }, "[long-task] stopped for a worker restart");
 			return "restart";
 		}
-		await finishBackgroundTask(task.id, outcome);
-		logger.info({ taskId, outcome, ms: now() - started, generationId: task.generationId }, "[long-task] finished");
+		// A task the person canceled stays canceled: finishBackgroundTask moves only a running one.
+		const outcome = result === "done" ? "done" : "failed";
+		await finishBackgroundTask(task.id, outcome, result === "done" ? undefined : result);
+		logger.info({ taskId, outcome, reason: outcome === "failed" ? result : undefined, ms: now() - started, generationId: task.generationId }, "[long-task] finished");
 		return outcome;
 	} catch (err) {
 		if (self.stopped) {
@@ -124,7 +131,7 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 			return "restart";
 		}
 		logger.error({ err: err instanceof Error ? err.message : String(err), taskId }, "[long-task] failed");
-		await finishBackgroundTask(task.id, "failed").catch(() => {});
+		await finishBackgroundTask(task.id, "failed", "error").catch(() => {});
 		return "failed";
 	} finally {
 		clearInterval(toucher);
@@ -139,17 +146,22 @@ async function runTurn(
 	sleep: (ms: number) => Promise<void>,
 	turn: { posted: boolean; ended: boolean },
 	stopped: () => boolean
-): Promise<"done" | "failed"> {
+): Promise<"done" | BackgroundTaskFailure> {
 	// The turn that called the tool is still finishing its answer, and the next turn hangs under it.
 	if (task.originGenerationId) {
 		const until = now() + ORIGIN_WAIT_MS;
 		while (!stopped() && (await deps.generationStatus(task.originGenerationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
 	}
-	if (stopped()) return "failed";
+	if (stopped()) return "error";
+	// The person may have canceled it while it waited.
+	if ((await readBackgroundTask(task.id))?.state !== "running") {
+		logger.info({ taskId: task.id }, "[long-task] canceled before its turn; nothing posted");
+		return "error";
+	}
 	const target = await deps.target(task.conversationId);
 	if (!target) {
 		logger.warn({ taskId: task.id }, "[long-task] the conversation is gone");
-		return "failed";
+		return "gone";
 	}
 	// An earlier run of this task posted a turn and was stopped (a worker restart, or a worker that died and the
 	// person resumed): pick that turn up rather than asking the task again.
@@ -198,15 +210,18 @@ async function runTurn(
 	const { status, generationId } = sent;
 	if (status !== 200) {
 		logger.warn({ taskId: task.id, status }, "[long-task] the conversation handler refused the turn");
-		return "failed";
+		return "refused";
 	}
-	return (await deps.generationStatus(generationId)) === "complete" ? "done" : "failed";
+	return (await deps.generationStatus(generationId)) === "complete" ? "done" : "error";
 }
 
-/** Marks the tasks whose worker died. Run when a worker starts and with every probe pass. */
+/** Marks the tasks whose worker died, and fails the queued ones no worker took. Run when a worker starts and
+ *  every minute after. */
 export async function interruptStaleTasks(now: () => number = Date.now): Promise<string[]> {
 	const ids = await interruptStaleBackgroundTasks(new Date(now() - STALE_AFTER_MS));
 	if (ids.length) logger.warn({ ids }, "[long-task] running tasks lost their worker; marked interrupted");
+	const expired = await expireQueuedBackgroundTasks(new Date(now() - QUEUED_EXPIRE_MS));
+	if (expired.length) logger.warn({ ids: expired }, "[long-task] queued tasks no worker took; marked failed (expired)");
 	return ids;
 }
 
