@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages.js';
 	import { base } from '$lib/chat/paths';
 	import { UrlDependency } from '$lib/chat/types/UrlDependency';
+	import { addBackgroundGeneration, removeBackgroundGeneration } from '$lib/chat/stores/backgroundGenerations';
 	import { Button, ComposerAccessory } from '@aipotluck/alpha-ds';
 	import RiLoader from '~icons/ri/loader-line';
 	import RiPauseCircleLine from '~icons/ri/pause-circle-line';
@@ -69,8 +71,21 @@
 	$effect(() => {
 		if (shown?.state !== 'queued' && shown?.state !== 'running') return;
 		const id = conversationId;
-		const timer = setInterval(() => void refresh(id), POLL_MS);
-		return () => clearInterval(timer);
+		// The worker saves the task's turn as each step starts and ends. Tracked as a background generation, the
+		// conversation reloads on each save (BackgroundGenerationPoller), so a page opened while the task runs
+		// shows its steps as they happen. Tracking starts again on every look, since the poller lets an entry go
+		// after a browser turn's lifetime and a long task runs longer.
+		// Untracked: adding an entry reads the entries, which would make this effect rerun on its own write.
+		const track = () => untrack(() => addBackgroundGeneration({ id, startedAt: Date.now() }));
+		track();
+		const timer = setInterval(() => {
+			track();
+			void refresh(id);
+		}, POLL_MS);
+		return () => {
+			clearInterval(timer);
+			untrack(() => removeBackgroundGeneration(id));
+		};
 	});
 
 	async function act(taskId: string, action: 'resume' | 'cancel' | 'dismiss', failed: () => string) {
