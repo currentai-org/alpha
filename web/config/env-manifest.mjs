@@ -85,7 +85,7 @@ export const ENV_MANIFEST = {
 		desc: "Bearer token the app sends to the agent service.",
 	},
 	SANDBOX_URL: {
-		desc: "Base URL of the sandbox service (agent-service/). An address, not a switch: the one-chat-sandbox flag decides whether chat gets the sandbox, and with this unset chat has no sandbox tools.",
+		desc: "Base URL of the sandbox service (sandbox/). An address, not a switch: the one-chat-sandbox flag decides whether chat gets the sandbox, and with this unset chat has no sandbox tools.",
 	},
 	AXIOM_DATASET: {
 		desc: "Axiom dataset the app sends its logs to, alongside stdout. Set together with AXIOM_TOKEN; one without the other is reported on stderr and nothing is shipped. scripts/axiom-alert.mjs queries the same dataset.",

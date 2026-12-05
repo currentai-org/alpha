@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ObjectId } from "bson";
 
 // An agent turn saves its files with the conversation, and the reply's download link reads
-// that copy before agent-service's workdir, which a deploy or the idle reaper erases.
+// that copy before the sandbox service's workdir, which a deploy or the idle reaper erases.
 const download = vi.fn();
 vi.mock("$lib/chat/server/files/downloadFile", async (orig) => ({
 	...(await orig<typeof import("$lib/chat/server/files/downloadFile")>()),
@@ -56,7 +56,7 @@ describe("GET /chat/conversation/[id]/agent-artifact/[...filename]", () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
-	it("serves the copy the turn saved without asking agent-service", async () => {
+	it("serves the copy the turn saved without asking the sandbox service", async () => {
 		download.mockResolvedValue({ type: "base64", name: "b.py", value: Buffer.from("print(1)\n").toString("base64"), mime: "text/x-python" });
 		const res = await get("sub/b.py", SHA);
 		expect(res.status).toBe(200);

@@ -129,17 +129,17 @@ describe("deriveStackXRayLayers", () => {
 		expect(layer(m, "trust-and-safety").touched).toBe(false);
 	});
 
-	it("agent-service touched when MCP ran", () => {
+	it("the sandbox service touched when MCP ran", () => {
 		const m = base({ mcp: { tool: "tts" } });
 		expect(layer(m, "agent-service").touched).toBe(true);
 	});
 
-	it("agent-service touched when the agent ran real ACP tools, with no MCP involvement", () => {
+	it("the sandbox service touched when the agent ran real ACP tools, with no MCP involvement", () => {
 		const m = base({ agentTools: { toolKinds: ["write_file"] } });
 		expect(layer(m, "agent-service").touched).toBe(true);
 	});
 
-	it("agent-service not touched when neither MCP nor agent tools ran", () => {
+	it("the sandbox service not touched when neither MCP nor agent tools ran", () => {
 		expect(layer(base(), "agent-service").touched).toBe(false);
 	});
 

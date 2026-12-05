@@ -27,7 +27,7 @@ const file = (name: string, text: string, sha = name): TurnAttachment => ({
 /** A file of `bytes` bytes without building one: placements reads only the base64's length. */
 const sized = (name: string, bytes: number): TurnAttachment => ({ sha: name, name, mime: "application/octet-stream", base64: "A".repeat(Math.ceil(bytes / 3) * 4) });
 
-/** The conversation's workspace as agent-service keeps it: list_files prints it, put_file adds to it. */
+/** The conversation's workspace as the sandbox service keeps it: list_files prints it, put_file adds to it. */
 function workspace(initial: Record<string, string> = {}) {
 	const files = new Map(Object.entries(initial));
 	const calls: string[] = [];

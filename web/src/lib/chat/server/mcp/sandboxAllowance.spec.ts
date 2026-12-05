@@ -1,6 +1,6 @@
 // Usage tiers for the conversation's sandbox. The contracts: a new account runs code from its
 // first message with one live sandbox and a small daily allowance; a call past either limit is refused
-// before it reaches agent-service, with when it frees up and how the tier grows; clean use over days
+// before it reaches the sandbox service, with when it frees up and how the tier grows; clean use over days
 // moves the account up; a real safety decline holds it on the first tier; a database failure never
 // refuses a call on its own.
 import { describe, expect, it, vi } from "vitest";
@@ -26,7 +26,7 @@ const fresh: RunHistory = { runs: 0, firstRunAt: null, declined: false };
 const run = (agoMs: number, conversationId = "conv-a"): RecentRun => ({ createdAt: new Date(NOW - agoMs), conversationId });
 
 describe("the tier table (config/sandboxTiers.ts)", () => {
-	it("parses, starts every account at 0 runs and 0 days, and never gives more live sandboxes than agent-service allows", () => {
+	it("parses, starts every account at 0 runs and 0 days, and never gives more live sandboxes than the sandbox service allows", () => {
 		expect(NEW).toMatchObject({ runsToReach: 0, daysToReach: 0, maxLive: 1 });
 		expect(Math.max(...SANDBOX_TIERS.tiers.map((t) => t.maxLive))).toBeLessThanOrEqual(2);
 	});
@@ -75,7 +75,7 @@ describe("decide", () => {
 		expect(second.ok === false && second.text).toContain(`moves up to 2 sandboxes at a time and ${REGULAR.runsPerDay} runs a day`);
 	});
 
-	it("frees a new account's one live sandbox within the configured window, which matches agent-service's 120 s run-code pause", () => {
+	it("frees a new account's one live sandbox within the configured window, which matches the sandbox service's 120 s run-code pause", () => {
 		// A visitor who opens a second conversation waits at most this long; it is two minutes, not ten.
 		expect(SANDBOX_TIERS.liveIdleMinutes).toBe(2);
 		const second = decide({ standing: newAccount, recent: [run(0, "conv-a")], conversationId: "conv-b", now: NOW });

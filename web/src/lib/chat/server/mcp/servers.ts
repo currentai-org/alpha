@@ -31,7 +31,7 @@ export type McpServerConfig = {
 	/** Tool name to the SHA-256 the operator approved. When set, only tools whose current
 	 *  listing hashes to its pin are offered; see `toolSha256` in serverTools.ts. */
 	pins?: Record<string, string>;
-	/** This server's MCP progress on a call means it is waiting for a free sandbox (agent-service's
+	/** This server's MCP progress on a call means it is waiting for a free sandbox (the sandbox service's
 	 *  /mcp/ on a full host), so the live line says so while the call is pending. */
 	progressIsSandboxWait?: boolean;
 	/** Most one call may take, past the SDK's 60 s default. The sandbox may wait about a minute for a slot. */

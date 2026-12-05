@@ -167,7 +167,7 @@ docker compose --profile local --profile sandbox up --build   # with the local m
 
 The first start builds the sandbox image (about 5 minutes). Put `DOCKER_SOCK_GID` in `.env` only when the
 Docker socket's group is not 999 (`stat -c %g /var/run/docker.sock`). Nothing else is set: the profile
-starts the sandbox service (`agent-service/`) and a socket proxy beside the app, and web finds them.
+starts the sandbox service (`sandbox/`) and a socket proxy beside the app, and web finds them.
 
 **Upgrading from a stack that used `--profile agent`:** that profile is gone, and so are its model gateway
 and agent mode. Start the stack with `--profile sandbox` instead (in `COMPOSE_PROFILES` too, if your `.env`
@@ -1022,7 +1022,7 @@ throwaway container in its namespaces:
   (`documentAttachmentsGate.ts`), and their text is screened with the turn by whichever classifier
   Moderation (above) names; with none, it reaches the model unscreened like the rest of the turn.
 - **The code sandbox** needs `SANDBOX_URL` and `AGENT_SERVICE_TOKEN` (the sandbox service in
-  `agent-service/`, read by `agentServiceUrl` and `agentServiceToken` in `web/src/lib/chat/server/agentService.ts`).
+  `sandbox/`, read by `agentServiceUrl` and `agentServiceToken` in `web/src/lib/chat/server/agentService.ts`).
   `--profile sandbox` starts one and sets both (Code sandbox (demo), above); together they turn the
   `one-chat-sandbox` flag on in self-host (its entry in `FLAG_KEYS` in `web/src/lib/chat/server/flagKeys.ts`), so
   no `ALPHA_FLAGS` entry is needed. With either one unset the flag stays off, and boot logs which is missing

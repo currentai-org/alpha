@@ -373,7 +373,7 @@ export const test = base.extend<
 	],
 
 	// Every agent turn a chat send starts goes to the deployment's in-process stand-in for
-	// agent-service (fakeAgentService.ts), so the suite stops queueing on the one shared agent machine
+	// the sandbox service (fakeAgentService.ts), so the suite stops queueing on the one shared agent machine
 	// every shard and preview shares, which runs four tasks at a time. The stand-in paces a run past the
 	// 20s turn deadline, ends with the prompt's `receipt <nonce>` line and writes the file a prompt asks
 	// for. A test tagged `@real-agent` needs a real agent's answer and sends no header; a PR's run leaves

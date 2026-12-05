@@ -17,7 +17,7 @@ file covers what an agent needs to change the code safely.
 | `web/messages/`                       | UI copy per language (Paraglide); `en.json` is the source                  |
 | `web/drizzle/`                        | Postgres migrations                                                        |
 | `packages/alpha-ds/`                  | The design system (`@aipotluck/alpha-ds`)                                  |
-| `agent-service/`                      | The Python service that runs agent-mode tasks in sandboxes                 |
+| `sandbox/`                      | The Python service that runs agent-mode tasks in sandboxes                 |
 
 ## Commands
 
@@ -31,7 +31,7 @@ pnpm test:ci:fast                   # server unit tests; no outside services nee
 pnpm build                          # production build; ADAPTER=node for a plain Node host
 ```
 
-`svelte-check` needs about 4 GB of memory. In `agent-service/`: `make venv`, then `make test`.
+`svelte-check` needs about 4 GB of memory. In `sandbox/`: `make venv`, then `make test`.
 
 The browser end-to-end specs in `web/e2e/` run against a deployed instance with the hosted services;
 read them for expected behaviour rather than running them on a fresh clone.
@@ -102,4 +102,4 @@ Each service is reached through the variables listed in `README.md`, "Hosted ser
 can be any OpenAI-compatible endpoint (`OPENAI_BASE_URL`); `web/config/inference.ts` assigns models to
 roles and names the variable that holds each provider's key. Web search engines are one function each in
 `web/src/lib/chat/server/search/openSearch.ts`. The agent sandbox backend is chosen by
-`AGENT_SANDBOX_BACKEND` in `agent-service/`.
+`AGENT_SANDBOX_BACKEND` in `sandbox/`.

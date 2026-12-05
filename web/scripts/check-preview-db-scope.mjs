@@ -41,7 +41,7 @@ if (env !== "preview") {
 			`database and can break every other open PR's preview (CUR-1327). Expected pr-preview-env.yml's ` +
 			`deploy job to have written a per-branch DATABASE_URL + PR_SCOPED_DATABASE override before this build ` +
 			`ran (web/scripts/vercel-preview-db.mjs --set) — it either hasn't run yet, raced this build, or never ` +
-			`ran for this branch (e.g. an agent-service-only PR, which pr-preview-env.yml's own paths-ignore ` +
+			`ran for this branch (e.g. a sandbox-only PR, which pr-preview-env.yml's own paths-ignore ` +
 			`skips — but that PR's Vercel build should also have been skipped by vercel-ignore-build.mjs; if ` +
 			`you're seeing this failure, check why that skip didn't happen).`
 	);

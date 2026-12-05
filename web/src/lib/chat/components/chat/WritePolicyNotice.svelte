@@ -5,7 +5,7 @@
 
 	// Write-permission advisory: shown when the agent service resolved this account's writes
 	// to deny_writes for the turn — most often a `staged`-mode account still accruing trust. The model
-	// gets its own explanation via a server-injected prompt note (agent-service's belt to this chip's
+	// gets its own explanation via a server-injected prompt note (the sandbox service's belt to this chip's
 	// suspenders); this chip is the signal that stays true regardless of whether the model chose to say
 	// anything, and it's the ONLY signal at all for a denied terminal/code_execution request — the
 	// gating removes those tools from the toolset before the session starts rather than denying the

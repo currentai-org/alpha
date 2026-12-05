@@ -4,8 +4,8 @@
 // that has to wait for a free slot shows "Waiting for a free sandbox…" on the live line while it waits,
 // and then the turn carries on with the run's result.
 //
-// The sandbox is the in-process stand-in that `sandbox_host_full` puts in place of agent-service's /mcp/
-// (web/src/lib/chat/server/mcp/sandboxWaitStub.ts). It answers a run as agent-service does when every
+// The sandbox is the in-process stand-in that `sandbox_host_full` puts in place of the sandbox service's /mcp/
+// (web/src/lib/chat/server/mcp/sandboxWaitStub.ts). It answers a run as the sandbox service does when every
 // slot on the E2B host is taken: an SSE reply with one MCP progress notification, then the result after
 // eight seconds. The SDK client, the kit's frames, the phase marker and the live line are the real ones;
 // only the host being full is stood in, since a preview cannot fill develop's shared E2B host on demand.

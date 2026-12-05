@@ -4,7 +4,7 @@
 # A successful run proves: the image builds and the service modules import.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TAG="${TAG:-agent-service:demo}"
+TAG="${TAG:-sandbox:demo}"
 ARGS=()
 # Pass the commit as GIT_SHA, which the Dockerfile turns into AGENT_BUILD_SHA so /healthz can name the build.
 # Without it /healthz reports build:"unknown". `-dirty` when the tree has uncommitted changes: an image built

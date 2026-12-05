@@ -1,5 +1,5 @@
 # The guest image for a conversation's E2B sandbox: the run-code tools' libraries on Python, and nothing else. It
-# carries no credential and no agent-service code. Built by build.mjs on the E2B host's own template-manager.
+# carries no credential and no sandbox service code. Built by build.mjs on the E2B host's own template-manager.
 FROM python:3.14-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \

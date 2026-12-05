@@ -34,7 +34,7 @@ export type FailOpenBranch =
 	| "search-decision"
 	/** The RAG entity-scope classifier returns a yes/no verdict, so no hit is kept for lack of one. */
 	| "entity-scope"
-	/** Every agent-service SSE frame that carries data names its event and parses as JSON. */
+	/** Every sandbox service SSE frame that carries data names its event and parses as JSON. */
 	| "agent-frame"
 	/** The agent event stream ends on its own, by timeout, or by a user stop. */
 	| "agent-stream";

@@ -30,7 +30,7 @@ vi.mock("$lib/chat/server/storage/custodialStorage", async (importOriginal) => (
 	deleteCustodialFolders,
 }));
 
-// agent-service's delete calls, recorded rather than sent; deleteAgentServiceData.spec.ts owns the request.
+// the sandbox service's delete calls, recorded rather than sent; deleteAgentServiceData.spec.ts owns the request.
 const { deleteAgentSessions, deleteAgentServiceData } = vi.hoisted(() => ({
 	deleteAgentSessions: vi.fn(async (_visitor: string | undefined, _ids: string[]) => 0 as number | undefined),
 	deleteAgentServiceData: vi.fn(async (_visitor: string | undefined) => undefined as number | undefined),
@@ -299,7 +299,7 @@ describe.sequential("wipeUserData", () => {
 		expect(await countContributions(theirs)).toBe(1);
 	});
 
-	it("asks agent-service to kill the sandbox of every conversation an account delete removes, under the account's id", async () => {
+	it("asks the sandbox service to kill the sandbox of every conversation an account delete removes, under the account's id", async () => {
 		deleteAgentSessions.mockClear();
 		const { user, locals } = await createTestUser();
 		const ranCode = (await createTestConversation(locals, { title: "ran code" }))._id.toString();

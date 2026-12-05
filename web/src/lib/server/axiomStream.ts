@@ -3,7 +3,7 @@
 // Today Axiom is fed by Vercel's log-drain integration, which is the host's job and not ours. On
 // Jelastic there is no drain, and losing it produces no signal at all: the surface with our only real
 // retention would simply stop receiving, and "no rows" reads identically to "a quiet week". This
-// stream is the replacement, and it follows agent-service, which already ingests app-side rather than
+// stream is the replacement, and it follows the sandbox service, which already ingests app-side rather than
 // through any platform integration.
 //
 // ADDITIVE, DELIBERATELY. logger.ts composes this alongside stdout via pino.multistream, so the exact

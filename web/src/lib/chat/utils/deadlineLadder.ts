@@ -324,14 +324,14 @@ export function withModelFloor(
  * Should the PRIMARY (silence) watchdog treat this generation as stalled right now?
  *
  * `awaitingConfirmation` is the one legitimate reason for a real stretch of zero tokens that isn't a
- * stall: agent-service paused a tool call on ACP_PERMISSION_POLICY=confirm and is waiting on a human's
+ * stall: the sandbox service paused a tool call on ACP_PERMISSION_POLICY=confirm and is waiting on a human's
  * Allow/Deny click. Without the exemption a turn is killed at exactly `silenceTimeoutMs` (45s)
- * while its confirm card is still on screen; agent-service keeps running regardless, but the SSE reader
+ * while its confirm card is still on screen; the sandbox service keeps running regardless, but the SSE reader
  * is already gone, so the click has nowhere to deliver its answer.
  *
  * Deliberately does NOT touch the TOTAL backstop (the caller's separate `genTimeoutMs` timer, fired
  * unconditionally by `fireStall("total")` regardless of this function). A human who never answers, or
- * an agent-service that never emits `confirm_result`, must still be caught by that ceiling — this
+ * a sandbox service that never emits `confirm_result`, must still be caught by that ceiling — this
  * predicate only tells the PRIMARY trigger that an open confirm is not evidence of a hang, never that
  * the turn may run unbounded. See the ladder invariants at the top of this file for why the backstop
  * cannot be relaxed the same way.

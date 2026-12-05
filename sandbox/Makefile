@@ -5,7 +5,7 @@ VENV    := .venv
 PY      := $(VENV)/bin/python
 # Per-conversation scratch, off /tmp. On a dev box /tmp is often tmpfs, where a 256MB sandbox is 256MB of
 # RAM the kernel can only push to swap. ~/.cache is real disk. In the container this is unset, by design.
-SCRATCH ?= $(HOME)/.cache/agent-service/scratch
+SCRATCH ?= $(HOME)/.cache/sandbox/scratch
 
 .PHONY: help venv test lint typecheck test-live run clean
 

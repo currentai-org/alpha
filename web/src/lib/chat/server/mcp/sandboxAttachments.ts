@@ -1,10 +1,10 @@
 // The files a person attached, placed in the conversation's sandbox workspace, so "analyse my spreadsheet"
 // can run code on the spreadsheet. The turn already read every attachment back from storage
 // (prepareTurnMedia's `attachments`), so it does this in code: before the turn's first sandbox call it
-// lists attachments/ and puts each file that is not there yet through agent-service's `put_file`, a tool
+// lists attachments/ and puts each file that is not there yet through the sandbox service's `put_file`, a tool
 // the model is never offered. A file already there is left alone, since the code may have changed it.
 //
-// The put goes to the same agent-service, with the same headers, as the sandbox's own calls, so the file
+// The put goes to the same the sandbox service, with the same headers, as the sandbox's own calls, so the file
 // lands in the workspace of the conversation and the identity that will read it.
 import { logger } from "$lib/chat/server/logger";
 import type { NativeToolKit } from "$lib/chat/server/endpoints/types";
@@ -15,7 +15,7 @@ import type { McpServerConfig } from "./servers";
 import { parseListing } from "./sandboxFiles";
 
 export const ATTACHMENTS_DIR = "attachments";
-/** The largest file placed: agent-service's own put cap (sandbox_mcp.py PUT_MAX_BYTES). */
+/** The largest file placed: the sandbox service's own put cap (sandbox_mcp.py PUT_MAX_BYTES). */
 export const ATTACHMENT_MAX_BYTES = 10 * 1000 * 1000;
 /** The most placed for one conversation. Past it the newest files win. */
 export const ATTACHMENT_TOTAL_MAX_BYTES = 40 * 1000 * 1000;

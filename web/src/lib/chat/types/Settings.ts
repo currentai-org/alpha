@@ -129,7 +129,7 @@ export interface Settings extends Timestamps {
 	searchPastChats?: boolean;
 	/**
 	 * Settings → Personalization, "Ask before every step". Agent mode runs in auto mode by default:
-	 * agent-service runs what its reviewer clears and asks only before a delete. True opens an approval
+	 * the sandbox service runs what its reviewer clears and asks only before a delete. True opens an approval
 	 * card for every edit and shell or code call instead. `undefined` is off.
 	 */
 	agentAskEveryStep?: boolean;

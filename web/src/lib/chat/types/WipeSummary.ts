@@ -36,7 +36,7 @@ export interface WipeSummary {
 	/** The account itself (Better Auth's account/passkey/session/user rows, plus the shadow
 	 *  users row) was deleted. False for a guest wipe — there's no account to delete. */
 	accountDeleted: boolean;
-	/** agent-mode task rows deleted from agent-service's own store. `undefined` (not shown
+	/** agent-mode task rows deleted from the sandbox service's own store. `undefined` (not shown
 	 *  on the reassurance panel) when agent mode is off for this deployment or the call didn't
 	 *  complete — never a claim of zero when the truth is unknown. */
 	agentServiceTasksDeleted?: number;
@@ -59,7 +59,7 @@ export type WipePreview = Pick<
 		/** Files the wipe would delete from custodial storage, counted from the listing the wipe deletes
 		 *  from. Absent when storage is off here, for a guest, or when the listing failed. */
 		custodialFiles?: number;
-		/** True when this deployment keeps agent-mode task history, which lives in agent-service's own
+		/** True when this deployment keeps agent-mode task history, which lives in the sandbox service's own
 		 *  store with no count to read, so the confirm says "any agent task history" without a number. */
 		agentHistoryPossible?: boolean;
 	};

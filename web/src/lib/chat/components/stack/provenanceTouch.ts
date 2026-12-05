@@ -48,7 +48,7 @@ export function provenanceTouch(productName: string, facts: ProvenanceFacts): bo
 	if (productName === "trust-and-safety") return safetyChecked(facts);
 	if (productName === "federated-rag") return privacyTouched(facts);
 	// mcpRan (open HF Space tool) and agentToolsRan (real ACP tool execution) are two distinct
-	// mechanisms that both mean "agent-service did something this turn" — OR'd, not replaced, so the
+	// mechanisms that both mean "the sandbox service did something this turn" — OR'd, not replaced, so the
 	// existing MCP-triggers-touch behavior keeps working for a turn with zero ACP tool use.
 	if (productName === "agent-service") return facts.mcpRan || facts.agentToolsRan;
 	if (productName === "rag") return catalogRagTouched(facts);

@@ -373,7 +373,7 @@ export async function* screenOutputStream(
 	// after the model has finished. Waiting for sourceDone before screening the tail would hold a short
 	// answer's last sentence behind the title call, up to its 15s ceiling.
 	let contentDone = false;
-	// The upstream source (the model call, agent-service's fetch, whatever textGeneration
+	// The upstream source (the model call, the sandbox service's fetch, whatever textGeneration
 	// wraps) can throw mid-pull. Captured here rather than left to reject the `producer` promise,
 	// because a rejection there would be silently discarded while the `finally` still marked
 	// sourceDone — the consumer would read a mid-stream throw exactly like a clean end-of-stream

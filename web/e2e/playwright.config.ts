@@ -129,7 +129,7 @@ const EXCLUDED_TAGS = [
 	// replays the rest. no-replay-develop.yml runs them live, signed in, against develop.
 	// Not `@live-…`: every www filter matches `@live` unanchored, so such a tag would join the www set.
 	process.env.SCENARIO_SKIP_LIVE_MODEL === '1' ? 'no-replay' : null,
-	// @real-agent specs need agent-service itself, where every other spec gets the in-process
+	// @real-agent specs need the sandbox service itself, where every other spec gets the in-process
 	// stand-in (helpers/test.ts's agentServiceFake), so a PR's run leaves them out the same way.
 	process.env.SCENARIO_SKIP_LIVE_MODEL === '1' ? 'real-agent' : null,
 	// @no-tools-model specs pin a served model that cannot call tools (helpers/servedModel.ts's

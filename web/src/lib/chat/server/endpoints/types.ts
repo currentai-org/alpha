@@ -339,7 +339,7 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 		backend?: string;
 		// The host the request was sent to (a gateway, an adapter, or the vendor itself).
 		lane?: string;
-		// agent-service's verify tier for this turn — "" (unverified) | "execution" | "judge" |
+		// the sandbox service's verify tier for this turn — "" (unverified) | "execution" | "judge" |
 		// "execution+judge". Optional-and-absent (key not present) means "no signal this frame", distinct
 		// from "" which is a real, meaningful value ("checked and found unverified"). Consumers must use
 		// presence checks (`"verifyMethod" in ...`), never `||`, or the real "" signal gets treated as
@@ -353,13 +353,13 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 		tasksRequired?: number | null;
 	};
 	agentTools?: { toolKinds: string[]; counts?: Record<string, number> };
-	/** The agent-service task this turn submitted, and the machine it runs on. Stored on the
+	/** The sandbox service task this turn submitted, and the machine it runs on. Stored on the
 	 *  message so a later visit can re-attach to a run the tab that started it no longer watches. */
 	agentRun?: { taskId: string; machineId?: string; closed?: boolean; handoff?: boolean };
 	/** A file the agent wrote this turn, saved with the conversation. `agentPath` is its path in
 	 *  the agent's workdir, the name the reply's download link carries. */
 	agentFile?: { name: string; sha: string; mime: string; agentPath: string; agentTurn?: string };
-	/** agent-service opened a confirmation gate mid-run (ACP_PERMISSION_POLICY=confirm) and is
+	/** the sandbox service opened a confirmation gate mid-run (ACP_PERMISSION_POLICY=confirm) and is
 	 *  paused waiting for a human answer, or an MCP tool asks before it runs (`channel: "mcp"`). */
 	agentConfirm?: {
 		taskId: string;
@@ -367,13 +367,13 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 		kind: string;
 		title: string;
 		summary: string;
-		/** Epoch ms this confirmation auto-denies at, stamped from agent-service's own
+		/** Epoch ms this confirmation auto-denies at, stamped from the sandbox service's own
 		 *  confirm_timeout_secs at the point this process received the frame — not
-		 *  an agent-service timestamp, since the two clocks aren't the same clock. Absent on an older/coarse
+		 *  a sandbox service timestamp, since the two clocks aren't the same clock. Absent on an older/coarse
 		 *  frame shape that carries no timeout_secs. */
 		deadlineAt?: number;
 		/** "mcp" when the question is an MCP tool confirmation, answered through the
-		 *  elicitation route; absent for agent-service's own gates. */
+		 *  elicitation route; absent for the sandbox service's own gates. */
 		channel?: "agent" | "mcp";
 		/** Auto mode's one plain sentence about the call; the card leads with it. */
 		plain?: string;

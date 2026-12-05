@@ -20,4 +20,4 @@ staff-names	web/src/lib/chat/server/rag/data/catalog-entities.json	generated fro
 custodial-bucket	web/src/lib/chat/server/storage/custodialBucketRepo.ts	the production fallback bucket, by design: a production deployment with HF_BUCKETS_REPO unset writes there
 custodial-bucket	web/src/lib/chat/server/storage/custodialBucketRepo.spec.ts	asserts that production fallback
 custodial-bucket	web/src/lib/chat/server/storage/custodialStorage.spec.ts	asserts that production fallback and that a set HF_BUCKETS_REPO overrides it
-rfc1918-ips	agent-service/deploy/aws/e2b/host-config.sh	the sandbox firewall drops guest traffic to the private ranges by design, so it lists them
+rfc1918-ips	sandbox/deploy/aws/e2b/host-config.sh	the sandbox firewall drops guest traffic to the private ranges by design, so it lists them

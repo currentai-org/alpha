@@ -33,7 +33,7 @@ const KIND_COPY: Record<(typeof KIND_ORDER)[number], KindCopy> = {
 };
 
 // "Say the least specific true thing, never drop it": a kind this list hasn't caught up
-// to yet (agent-service's own "other" bucket, or a future kind) must still show up, generically, rather
+// to yet (the sandbox service's own "other" bucket, or a future kind) must still show up, generically, rather
 // than vanish.
 const FALLBACK_COPY: KindCopy = { noun: ["tool call", "tool calls"], past: "Made" };
 
@@ -56,7 +56,7 @@ export function summarizeToolRun(counts: ToolKindCounts): string {
 		if (count) clauses.push(clause(KIND_COPY[kind], count));
 	}
 
-	// Anything not in KIND_ORDER and not deliberately suppressed (agent-service's "other" bucket, or a
+	// Anything not in KIND_ORDER and not deliberately suppressed (the sandbox service's "other" bucket, or a
 	// future kind neither list has caught up to yet) always folds into one generic clause — mixed in
 	// alongside real clauses or alone — so it's never silently dropped the way an unrecognized ACP kind
 	// already isn't dropped elsewhere in this file's neighbors.

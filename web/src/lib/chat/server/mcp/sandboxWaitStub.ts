@@ -1,4 +1,4 @@
-// A stand-in for agent-service's /mcp/ on a full host. It answers a run the way the real server does
+// A stand-in for the sandbox service's /mcp/ on a full host. It answers a run the way the real server does
 // when connect has to wait for a slot: the call's reply is an SSE stream carrying one MCP progress
 // notification, "Waiting for a free sandbox…", then the result after `holdMs`. The progress, the SDK client,
 // the kit's frames and the live line all run unmodified; only the sandbox is stood in.

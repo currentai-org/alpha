@@ -1,7 +1,7 @@
 """The sandbox's MCP face, through the real app: auth, the bwrap box, no network, no secrets.
 
 Each test speaks JSON-RPC to `/mcp/` the way chat's client does (stateless, each reply an SSE stream). The box tests
-need bwrap and skip without it; CI installs it (agent-service-ci.yml).
+need bwrap and skip without it; CI installs it (ci.yml's sandbox tests job).
 """
 
 import contextlib

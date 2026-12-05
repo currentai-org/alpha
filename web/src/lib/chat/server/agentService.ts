@@ -1,9 +1,9 @@
-// How chat reaches agent-service: its address, its token, and the headers that name the visitor.
+// How chat reaches the sandbox service: its address, its token, and the headers that name the visitor.
 //
-// Chat calls agent-service for the conversation sandbox's MCP tools (mcp/sandboxServer.ts), for
+// Chat calls the sandbox service for the conversation sandbox's MCP tools (mcp/sandboxServer.ts), for
 // files an earlier agent turn produced (the agent-artifact route), and to delete or migrate a
 // person's stored agent history (deleteAgentServiceData.ts, migrateAgentTrust.ts). Every one of
-// those builds its address and headers here, so the visitor subject agent-service keys its
+// those builds its address and headers here, so the visitor subject the sandbox service keys its
 // workdirs and history on is derived one way.
 
 import { createHmac } from "node:crypto";
@@ -57,14 +57,14 @@ export function assertAgentServiceAddressAtBoot(): void {
 /**
  * Derive the `X-Agent-Subject` value: per-visitor attribution under one shared service token.
  *
- * One static service token stands for every visitor, so on its own agent-service sees this
- * deployment, not a person. The subject names the visitor inside that caller; agent-service keys
- * session workdirs and stored history on it. It is self-asserted, and agent-service checks the
+ * One static service token stands for every visitor, so on its own sandbox service sees this
+ * deployment, not a person. The subject names the visitor inside that caller; the sandbox service keys
+ * session workdirs and stored history on it. It is self-asserted, and the sandbox service checks the
  * authenticated caller first, so forging it buys nothing beyond the caller's own allowance.
  *
  * It is keyed because both possible inputs are unsafe to send in the clear or as a bare digest:
  * `locals.sessionId` is the session cookie value, and the signed-in `_id` is email-derived, so an
- * unkeyed digest would let anyone holding agent-service's tables test a guessed address offline. The
+ * unkeyed digest would let anyone holding the sandbox service's tables test a guessed address offline. The
  * service token is the key; both sides already share it and neither logs it. An absent key returns ""
  * and the caller omits the header rather than send that oracle.
  *
@@ -76,7 +76,7 @@ export function deriveAgentSubject(key: string, visitor: string): string {
 }
 
 /**
- * The headers every call to agent-service on a visitor's behalf carries: the deployment's token, the
+ * The headers every call to the sandbox service on a visitor's behalf carries: the deployment's token, the
  * visitor's subject (from the same `locals` fields every caller uses, so the sandbox, the artifact
  * route and the history wipe agree on whose workdir is whose), and whether the visitor has an account.
  */
@@ -89,7 +89,7 @@ export function agentServiceHeaders(
 	const visitor = locals?.user?._id?.toString() ?? locals?.sessionId ?? "";
 	const subject = deriveAgentSubject(apiKey, visitor);
 	if (subject) headers["x-agent-subject"] = subject;
-	// The subject is a hash, so agent-service cannot tell an account from a guest without this.
+	// The subject is a hash, so the sandbox service cannot tell an account from a guest without this.
 	if (locals?.user?._id) headers["x-agent-account"] = "user";
 	return headers;
 }

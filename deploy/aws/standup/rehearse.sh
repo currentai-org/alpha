@@ -93,9 +93,9 @@ set -euo pipefail
 
 STANDUP=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(git -C "$STANDUP" rev-parse --show-toplevel)
-E2B_ROOT=$REPO_ROOT/agent-service/deploy/aws/e2b
+E2B_ROOT=$REPO_ROOT/sandbox/deploy/aws/e2b
 CI_ROOT=$E2B_ROOT/ci-role
-AGENT_ROOT=$REPO_ROOT/agent-service/deploy/aws/agent
+AGENT_ROOT=$REPO_ROOT/sandbox/deploy/aws/agent
 BACKUP_ROOT=$REPO_ROOT/storage-backup/deploy/aws
 KMS_ROOT=$REPO_ROOT/custodial-kms/deploy/aws
 WEB_ROOT=$REPO_ROOT/deploy/aws
@@ -330,7 +330,7 @@ check_doppler_keys() {
 	local l have missing
 	have=$(doppler secrets --project agent-service --config "$REHEARSAL_DOPPLER_CONFIG" --only-names --json |
 		python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') ||
-		{ record 2 - FAIL "cannot list the keys in agent-service/$REHEARSAL_DOPPLER_CONFIG"; return 0; }
+		{ record 2 - FAIL "cannot list the keys in sandbox/$REHEARSAL_DOPPLER_CONFIG"; return 0; }
 	for l in "${ACCOUNTS[@]}"; do
 		[ -n "${A_STACK[$l]:-}" ] || continue
 		# The deploy's own render, run on the config's key names with a stand-in value for each, so every
@@ -352,9 +352,9 @@ print("; ".join(out))
 PY
 		) || { record 2 "$l" FAIL "could not run the ${A_STACK[$l]} stack's env render"; continue; }
 		if [ -n "$missing" ]; then
-			record 2 "$l" FAIL "agent-service/$REHEARSAL_DOPPLER_CONFIG would stop the ${A_STACK[$l]} deploy: $missing"
+			record 2 "$l" FAIL "sandbox/$REHEARSAL_DOPPLER_CONFIG would stop the ${A_STACK[$l]} deploy: $missing"
 		else
-			record 2 "$l" PASS "agent-service/$REHEARSAL_DOPPLER_CONFIG renders the agent env for the ${A_STACK[$l]} deploy"
+			record 2 "$l" PASS "sandbox/$REHEARSAL_DOPPLER_CONFIG renders the agent env for the ${A_STACK[$l]} deploy"
 		fi
 	done
 }

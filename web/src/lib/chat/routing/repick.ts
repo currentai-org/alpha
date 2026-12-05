@@ -41,7 +41,7 @@ export function modelAnsweredNobody(statusCode: number | undefined, modelSilent:
  * Whether a failed turn marks the model the conversation is on busy in this tab (busyHere.ts), which
  * then shows the composer's "unavailable right now" notice for it. Only a failure of that model does
  * (modelAnsweredNobody). A turn the agent served (`route` "agent", from the turn's router metadata)
- * never does: agent-service ran it, so the route's watchdog ending a run whose approval
+ * never does: the sandbox service ran it, so the route's watchdog ending a run whose approval
  * nobody answered, or a stall in the agent's own steps, says nothing about the chosen model, which was
  * never called. The server's own mark already leaves agent turns out (watchdogCountsTowardBusy).
  *

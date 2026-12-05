@@ -142,7 +142,7 @@ class _SqliteTasks(_Tasks):
 
 
 class _PgTasks(_Tasks):
-    """agent-service's own Postgres. A small pool, because the run threads and the request
+    """the sandbox service's own Postgres. A small pool, because the run threads and the request
     threads write at once; `check` replaces a connection Neon closed while it sat idle."""
 
     shared = True

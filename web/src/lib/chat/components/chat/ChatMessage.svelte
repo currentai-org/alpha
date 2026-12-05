@@ -1191,7 +1191,7 @@ Modified by Current AI from huggingface/chat-ui.
 			{/if}
 
 			<!-- Agent confirmation gate: deliberately NOT gated on `!loading` like every notice
-			     here — a paused tool call needs a real human answer inside agent-service's own timeout
+			     here — a paused tool call needs a real human answer inside the sandbox service's own timeout
 			     window, which is now, not after the turn finishes. Renders once per open/resolved entry
 			     (a turn can pause more than once). -->
 			{#if message.agentConfirmations?.length}

@@ -333,7 +333,7 @@ services:
 
   # Only with --profile sandbox, the next two services: the code sandbox, which lets chat run code and read and
   # write files for the people signed in to this stack. Each conversation's code runs in a hardened container of
-  # its own with no network (agent-service/api/sandbox_docker.py), created through the sockguard service above.
+  # its own with no network (sandbox/api/sandbox_docker.py), created through the sockguard service above.
   # README.md, "Code sandbox", says what that does and does not isolate. It is a demo-grade sandbox: read it
   # before anyone else uses the stack.
   #
@@ -346,7 +346,7 @@ services:
   agent-init:
     profiles: [sandbox]
     build:
-      context: ../agent-service
+      context: ../sandbox
       dockerfile: deploy/Dockerfile
     image: alpha-selfhost-agent
     entrypoint:
@@ -368,7 +368,7 @@ services:
         print("sandbox token ready")
     volumes: [agent-secrets:/secrets, agent-token:/agent-token]
 
-  # The sandbox service (agent-service/). Never published to the host: web reaches it at http://agent:8731 with
+  # The sandbox service (sandbox/). Never published to the host: web reaches it at http://agent:8731 with
   # the token agent-init made, and every other caller gets a 401. Nothing in this directory switches its auth off.
   agent:
     profiles: [sandbox]

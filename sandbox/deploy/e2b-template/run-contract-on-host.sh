@@ -2,7 +2,7 @@
 # Run the sandbox contract suite (api/test_sandbox_backend_contract.py, SANDBOX_CONTRACT_BACKEND=e2b) on the E2B host
 # itself, over SSM, so nothing runs on a laptop and the team API key never leaves the host. Same mechanism as
 # build-on-host.sh. Usage: run-contract-on-host.sh <instance-id> [aws profile]
-# An empty profile ('') uses the ambient credentials, as agent-service-e2b-contract.yml does after assuming its
+# An empty profile ('') uses the ambient credentials, as agent-service-deploy.yml's contract job does after assuming its
 # OIDC role. Exits with pytest's exit code: 0 when it passed, 1 when a test failed, non-zero for anything else.
 # Exits 3 when SSM marks the command Undeliverable (response code -1, no output, about two seconds): the host's
 # SSM agent is offline, so the suite never ran. Without this it reads like a suite that failed at once.

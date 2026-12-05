@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 1 of docs/aws-org-standup.md, in each workload account: the CI roles in agent-service/deploy/aws/e2b/ci-role,
+# Step 1 of docs/aws-org-standup.md, in each workload account: the CI roles in sandbox/deploy/aws/e2b/ci-role,
 # for the one stack this account runs.
 # Looks for the account's GitHub OIDC provider first and passes create_github_oidc_provider=false when one is there,
 # so an account with an earlier GitHub setup does not fail with EntityAlreadyExists (which a plan cannot see coming).
@@ -25,7 +25,7 @@ VARS=(-var state_bucket="$STATE_BUCKET" -var region="$REGION" -var "stacks=[\"$S
 	-var "alpha={subject_prefix=\"$ALPHA_SUBJECT\"}"
 	-var e2b_name_prefix="${E2B_NAME_PREFIX:-alpha-e2b}" -var deploy_role_prefix="${DEPLOY_ROLE_PREFIX:-alpha-agent-deploy}")
 
-init_root "$REPO_ROOT/agent-service/deploy/aws/e2b/ci-role"
+init_root "$REPO_ROOT/sandbox/deploy/aws/e2b/ci-role"
 
 # A provider this root created is in its own state; only one made some other way is "existing".
 mine=$(tofu state list 2>/dev/null | grep -c '^aws_iam_openid_connect_provider\.' || true)

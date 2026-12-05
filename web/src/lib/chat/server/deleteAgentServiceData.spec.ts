@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe("deleteAgentSessions", () => {
-	it("asks agent-service to delete the conversations' sandboxes under the visitor's own subject", async () => {
+	it("asks the sandbox service to delete the conversations' sandboxes under the visitor's own subject", async () => {
 		const fetchMock = vi.fn(async () => Response.json({ workdirs_deleted: 1, sandboxes_deleted: 2 }));
 		vi.stubGlobal("fetch", fetchMock);
 		expect(await deleteAgentSessions("user-1", ["c1", "c2"])).toBe(2);
@@ -26,7 +26,7 @@ describe("deleteAgentSessions", () => {
 		expect((init.headers as Record<string, string>).authorization).toBe("Bearer t");
 	});
 
-	it("never throws when agent-service is down or refuses: the chat delete still succeeds", async () => {
+	it("never throws when the sandbox service is down or refuses: the chat delete still succeeds", async () => {
 		vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 503 })));
 		expect(await deleteAgentSessions("user-1", ["c1"])).toBeUndefined();
 		vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
@@ -45,7 +45,7 @@ describe("deleteAgentSessions", () => {
 });
 
 describe("deleteAgentServiceData", () => {
-	it("asks agent-service to delete the visitor's whole history and returns the task count", async () => {
+	it("asks the sandbox service to delete the visitor's whole history and returns the task count", async () => {
 		const fetchMock = vi.fn(async () => Response.json({ tasks_deleted: 4, workdirs_deleted: 1 }));
 		vi.stubGlobal("fetch", fetchMock);
 		expect(await deleteAgentServiceData("user-1")).toBe(4);

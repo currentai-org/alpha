@@ -103,7 +103,7 @@ fi
 
 if [ -z "${AGENT_SMOKE_TOKEN:-}" ]; then
     echo "FAIL: AGENT_SMOKE_TOKEN unset, so steps 1-2 passed and nothing exercised the service." >&2
-    echo "      Run under \`doppler run\` with the stack's agent-service config," >&2
+    echo "      Run under \`doppler run\` with the stack's sandbox service config," >&2
     echo "      or pass --no-probes to say so." >&2
     exit 2
 fi

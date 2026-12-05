@@ -456,7 +456,7 @@ case "$(choice uploads)" in
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac
 if [ "$(choice agent)" = docker ]; then
-	say "The code sandbox is on: the first up builds the sandbox image from ../agent-service, which takes several minutes."
+	say "The code sandbox is on: the first up builds the sandbox image from ../sandbox, which takes several minutes."
 	say "  ../selfhost/README.md, \"Code sandbox\", says what the sandbox does and does not isolate."
 	say "  Long tasks are on: chat can hand a task too long for one answer to the worker, which runs it after the person confirms."
 else

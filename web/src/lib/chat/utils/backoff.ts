@@ -2,7 +2,7 @@
 // stop-request retry and the connect retry so that on a flaky shared network — where
 // thousands of clients can recover from a micro-drop at the same instant — reconnect
 // attempts spread out instead of thundering-herd in lockstep. Pure + DOM-free so it's
-// unit-testable and reusable on both the stream path (agent-service seam) and the
+// unit-testable and reusable on both the stream path (the sandbox service seam) and the
 // connectivity/UX layer.
 
 export interface BackoffOptions {

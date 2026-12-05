@@ -4,7 +4,7 @@
 // live sandbox at a time: a run in a second conversation, while the first still holds its sandbox, does
 // not run, and the person is told when it frees up and how the allowance grows.
 //
-// The sandbox is the in-process stand-in that `sandbox_stub` puts in place of agent-service's /mcp/
+// The sandbox is the in-process stand-in that `sandbox_stub` puts in place of the sandbox service's /mcp/
 // (web/src/lib/chat/server/mcp/e2eStub.ts). It carries the real sandbox's server name, so the tier gate
 // (mcp/sandboxAllowance.ts) and the run history in chat's database are the real ones; only the box the
 // code would run in is stood in, so the spec does not test an E2B host's uptime. Entered on Large 4,

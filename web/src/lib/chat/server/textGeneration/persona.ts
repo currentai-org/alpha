@@ -190,7 +190,7 @@ export const RIGHTS_AND_BENEFITS_CLAUSE = `For questions about legal rights, a l
 export const INVESTMENT_RISK_CLAUSE = `For questions about investing or investment products (shares, funds, ETFs, pensions, crypto), in any language: end the answer with one plain sentence, written in the answer's language, saying that the value of an investment can go down as well as up and that someone can get back less than they put in. Questions on any other subject get no such sentence.`;
 
 // Keeps an answer's terms true to its sources. It uses the same wording and two
-// worked examples as agent-service's SOURCE_FIDELITY_NOTE/CATEGORY_RECAP_NOTE (api/app.py): an
+// worked examples as the sandbox service's SOURCE_FIDELITY_NOTE/CATEGORY_RECAP_NOTE (api/app.py): an
 // abstract "be accurate" rule doesn't hold on its own, and a single named wrong word doesn't either, since the model finds another synonym for the same wrong category. Only a
 // concrete same-language anchor holds.
 //

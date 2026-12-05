@@ -13,14 +13,14 @@ on:
       - "deploy/aws/stack.sh"
       - "deploy/aws/standup/**"
       - "deploy/aws/currentbot/**"
-      - "agent-service/deploy/e2b-template/*.sh"
+      - "sandbox/deploy/e2b-template/*.sh"
       - ".github/workflows/aws-standup-portability.yml"
   pull_request:
     paths:
       - "deploy/aws/stack.sh"
       - "deploy/aws/standup/**"
       - "deploy/aws/currentbot/**"
-      - "agent-service/deploy/e2b-template/*.sh"
+      - "sandbox/deploy/e2b-template/*.sh"
       - ".github/workflows/aws-standup-portability.yml"
 
 permissions:

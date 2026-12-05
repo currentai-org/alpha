@@ -128,7 +128,7 @@ install)
 	# update.sh takes pre-releases only on the preview channel (deploy/README.md, "Upgrade by itself").
 	echo "ALPHA_UPDATE_CHANNEL=preview" >> .env
 	grep -E '^(COMPOSE_PROFILES|ALPHA_UPDATE_CHANNEL|AGENT_MODEL)=' .env | sed "s/^/$from .env: /" | tee -a "$summary"
-	# --build: the agent profile's image is built on the host from ../agent-service, never pulled.
+	# --build: the agent profile's image is built on the host from ../sandbox, never pulled.
 	started=$(date +%s)
 	docker compose up -d --build --wait --wait-timeout 1500
 	SMOKE_CHAT_PATH="" ./smoke.sh

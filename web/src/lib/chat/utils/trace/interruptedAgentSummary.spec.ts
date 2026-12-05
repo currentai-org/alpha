@@ -42,7 +42,7 @@ describe("summarizeInterruptedAgentWork", () => {
 		).toBe('Interrupted before finishing. Steps confirmed before the stall: "Approve edit: a.py".');
 	});
 
-	// Titles are agent-service's own confirm-prompt copy — an ASK ("Approve edit: a.py"), not a
+	// Titles are the sandbox service's own confirm-prompt copy — an ASK ("Approve edit: a.py"), not a
 	// completed-action clause. Quoting them (rather than "Completed: <title>") sidesteps a tense this module
 	// has no business assuming.
 	it("quotes a single title as a label rather than presuming its grammatical tense", () => {

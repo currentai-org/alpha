@@ -2,7 +2,7 @@
 # job with a write-only instance role (no IAM user or access key). One stack per environment, each in its own workspace: default is preview.
 # The account comes from AWS_PROFILE and the region from var.region, so a second account is the same apply with a
 # different profile and state bucket. Laid out as
-# ../../../agent-service/deploy/aws/agent/ is.
+# ../../../sandbox/deploy/aws/agent/ is.
 
 terraform {
   required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's

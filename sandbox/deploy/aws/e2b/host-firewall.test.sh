@@ -3,7 +3,7 @@
 # times while a sampler reads the two chains as fast as it can, and fails if a re-run ever leaves the metadata
 # (POTLUCK_IMDS) or guest (POTLUCK_GUEST) chain with anything but its full rule set, or adds a second jump to either.
 #
-#   sudo agent-service/deploy/aws/e2b/host-firewall.test.sh [host-config.sh]
+#   sudo sandbox/deploy/aws/e2b/host-firewall.test.sh [host-config.sh]
 #
 # Needs root and iptables, and changes the current network namespace's filter table: run it on a CI runner or in a
 # throwaway container (--privileged), never on a host you care about.

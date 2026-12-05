@@ -78,7 +78,7 @@ export function latchModelLabel(
 	current: string,
 	/** routerMetadata.route and .model of this turn. An agent turn that has not reported its model yet
 	 *  drops any name held from before the route landed: that name was the conversation's selected model,
-	 *  and agent-service runs its own. */
+	 *  and the sandbox service runs its own. */
 	turn?: { route?: string; model?: string }
 ): string {
 	if (turn?.route === "agent" && !turn.model?.trim()) return UNKNOWN_MODEL_LABEL;

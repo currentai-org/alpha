@@ -1,22 +1,22 @@
-name: agent-service deploy
+name: the sandbox service deploy
 
-# Deploys the sandbox service to its AWS stack (agent-service/deploy/aws/agent/) with that directory's deploy.sh,
+# Deploys the sandbox service to its AWS stack (sandbox/deploy/aws/agent/) with that directory's deploy.sh,
 # the same script a person runs by hand, then verifies it (a build stamp, then one run_code call through /mcp) and
 # rolls back to the previous release when that fails. A develop deploy then runs the sandbox contract suite on the
 # develop E2B host.
 #
-# The AWS roles (agent-service/deploy/aws/e2b/ci-role/trust.tf in the private infrastructure repo) trust this file
+# The AWS roles (sandbox/deploy/aws/e2b/ci-role/trust.tf in the private infrastructure repo) trust this file
 # only at this path, and only from a job that names the role's GitHub environment:
 #
 #   target    environment     admits            deploys
-#   preview   agent-develop   branch main       main's tip to the develop stack, on each push that changes agent-service/
+#   preview   agent-develop   branch main       main's tip to the develop stack, on each push that changes sandbox/
 #   production production     v* tags           the tag the run is on, to the production stack
 #
 # Each environment holds its own variables and secrets, so a develop run cannot read production's. A pull_request
 # run names no environment and can never assume a role.
 #
-# A push to main that changes agent-service/ deploys the develop stack, so a web change that calls a new sandbox tool
-# never meets a develop agent-service without it. This workflow is the stack's one deploy source: the private
+# A push to main that changes sandbox/ deploys the develop stack, so a web change that calls a new sandbox tool
+# never meets a develop the sandbox service without it. This workflow is the stack's one deploy source: the private
 # repository's copy runs by hand only and is being deleted. production still deploys only by hand, on a v* tag.
 on:
   push:
@@ -24,8 +24,8 @@ on:
     # An ignore list on purpose: a directory nobody listed still redeploys, so the worst a new one costs is an
     # unneeded deploy, never a skipped one. GitHub refuses `paths` and `paths-ignore` on one event, hence the `!`.
     paths:
-      - "agent-service/**"
-      - "!agent-service/**/*.md"
+      - "sandbox/**"
+      - "!sandbox/**/*.md"
       - ".github/workflows/agent-service-deploy.yml"
   # Nightly, the contract job alone runs on the develop host. It lives in this workflow because the develop
   # E2B role trusts this file's job_workflow_ref only; the schedule deploys nothing.
@@ -120,7 +120,7 @@ jobs:
             *) echo "::warning::No InService instance in $GROUP ($TARGET), so the template was not rebuilt."; exit 0 ;;
           esac
           rc=0
-          agent-service/deploy/e2b-template/build-on-host.sh "$INSTANCE" '' || rc=$?
+          sandbox/deploy/e2b-template/build-on-host.sh "$INSTANCE" '' || rc=$?
           if [ "$rc" != 0 ]; then
             echo "::warning::The E2B template build or smoke failed on $INSTANCE ($TARGET), exit $rc; the deploy runs anyway."
           fi
@@ -177,7 +177,7 @@ jobs:
             exit 1
           fi
           if [ -z "$role" ] || [ -z "$STATE_BUCKET" ] || [ "$doppler" != true ]; then
-            echo "::error::The $stack sandbox service was not deployed: the environment needs vars AGENT_AWS_DEPLOY_ROLE_ARN_${stack^^} and AGENT_AWS_STATE_BUCKET and secret DOPPLER_TOKEN_AGENT_SERVICE_$([ "$stack" = production ] && echo PRD || echo STG) (agent-service/deploy/aws/agent/README.md)."
+            echo "::error::The $stack sandbox service was not deployed: the environment needs vars AGENT_AWS_DEPLOY_ROLE_ARN_${stack^^} and AGENT_AWS_STATE_BUCKET and secret DOPPLER_TOKEN_AGENT_SERVICE_$([ "$stack" = production ] && echo PRD || echo STG) (sandbox/deploy/aws/agent/README.md)."
             exit 1
           fi
           {
@@ -190,7 +190,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ steps.want.outputs.role }}
-          aws-region: eu-central-1 # agent-service/deploy/aws/agent/variables.tf
+          aws-region: eu-central-1 # sandbox/deploy/aws/agent/variables.tf
           role-session-name: agent-deploy-${{ github.run_id }}
           role-duration-seconds: 3600
           mask-aws-account-id: true
@@ -212,7 +212,7 @@ jobs:
       # workspace; develop is the default one.
       - name: Read the stack's outputs and the build it serves
         id: prior
-        working-directory: agent-service/deploy/aws/agent
+        working-directory: sandbox/deploy/aws/agent
         env:
           STATE_BUCKET: ${{ vars.AGENT_AWS_STATE_BUCKET }}
           STACK: ${{ steps.want.outputs.stack }}
@@ -234,7 +234,7 @@ jobs:
 
       - name: Release with deploy.sh (source, env, then the service)
         id: deploy
-        working-directory: agent-service/deploy/aws/agent
+        working-directory: sandbox/deploy/aws/agent
         env:
           STACK: ${{ steps.want.outputs.stack }}
           TF: tofu
@@ -247,7 +247,7 @@ jobs:
       # The smoke token is the stack's own, minted with its WEBUI_SECRET_KEY, read from the same Doppler config.
       - name: Verify the deploy (build stamp, then run_code through /mcp)
         id: verify
-        working-directory: agent-service
+        working-directory: sandbox
         env:
           AGENT_APP: aws-${{ steps.want.outputs.stack }}
           AGENT_BASE: ${{ steps.prior.outputs.url }}
@@ -264,7 +264,7 @@ jobs:
       - name: Roll back to the previous release
         id: rollback
         if: failure() && steps.deploy.outcome == 'success' && steps.verify.outcome == 'failure'
-        working-directory: agent-service/deploy/aws/agent
+        working-directory: sandbox/deploy/aws/agent
         env:
           STACK: ${{ steps.want.outputs.stack }}
           TF: tofu
@@ -311,7 +311,7 @@ jobs:
           jq -n --arg t "🔴 agent-service AWS $STACK stack (alpha) — $what"$'\n\n'"$RUN_URL" '{text: $t}' \
             | curl -sS --fail -X POST "$SLACK_ALERT_WEBHOOK" -H "content-type: application/json" -d @-
 
-  # The sandbox contract suite (agent-service/api/test_sandbox_backend_contract.py) on the develop E2B host, over SSM
+  # The sandbox contract suite (sandbox/api/test_sandbox_backend_contract.py) on the develop E2B host, over SSM
   # like the template build, after every develop deploy and nightly. Never on production: the suite creates and kills sandboxes.
   # A run that never reached the suite (no role, no InService host, an offline SSM agent) fails with the reason.
   contract:
@@ -363,7 +363,7 @@ jobs:
             *) echo "::error::No InService instance in $GROUP, so the contract suite did not run."; exit 1 ;;
           esac
           rc=0
-          agent-service/deploy/e2b-template/run-contract-on-host.sh "$INSTANCE" '' || rc=$?
+          sandbox/deploy/e2b-template/run-contract-on-host.sh "$INSTANCE" '' || rc=$?
           case "$rc" in
             0) echo "E2B contract suite passed on the develop host." >> "$GITHUB_STEP_SUMMARY" ;;
             3) echo "::error::The develop host's SSM agent is offline, so the contract suite did not run." ;;

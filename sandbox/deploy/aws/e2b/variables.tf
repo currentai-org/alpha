@@ -63,7 +63,7 @@ variable "root_volume_size_gb" {
 }
 
 variable "sandbox_image" {
-  description = "The signed sandbox image the host builds its template from, pinned to its digest: ghcr.io/currentai-org/alpha-sandbox:tree-<hash>@sha256:<digest> (agent-service/deploy/e2b-template/wait-for-image.sh). step2-e2b-host.sh passes this checkout's. Empty leaves a host's template as it is."
+  description = "The signed sandbox image the host builds its template from, pinned to its digest: ghcr.io/currentai-org/alpha-sandbox:tree-<hash>@sha256:<digest> (sandbox/deploy/e2b-template/wait-for-image.sh). step2-e2b-host.sh passes this checkout's. Empty leaves a host's template as it is."
   type        = string
   default     = ""
   validation {

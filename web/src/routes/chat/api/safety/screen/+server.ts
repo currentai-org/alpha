@@ -1,6 +1,6 @@
 // POST /chat/api/safety/screen — the INTERNAL screening endpoint (coop-review-plane Step 4a).
 //
-// The agent service (agent-service/api/app.py) calls this as the ONE detector, so agent and chat screen
+// The agent service (sandbox/api/app.py) calls this as the ONE detector, so agent and chat screen
 // through the SAME runGuardScreen + rules.json — one policy, one implementation. It is a PURE detector:
 // it runs the screen and returns the verdict + fired rules. It NEVER reports to Coop and NEVER touches
 // the DB — reporting (the review plane) is owned service-side by the caller (Step 4c). Because it never
@@ -76,7 +76,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return errorResponse(400, "body must be { text: string, surface: string }");
 	}
 	if (text.length > GUARD_CORPUS_CAP) {
-		// The caller truncates head+tail BEFORE POST (agent-service _head_tail_truncate); over the cap is a
+		// The caller truncates head+tail BEFORE POST (the sandbox service _head_tail_truncate); over the cap is a
 		// caller bug, not something to silently clip and screen partially.
 		return errorResponse(413, `text exceeds the ${GUARD_CORPUS_CAP}-char screen cap`);
 	}
