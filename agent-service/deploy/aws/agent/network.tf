@@ -64,7 +64,7 @@ resource "aws_subnet" "a" {
   map_public_ip_on_launch = true
   tags                    = { Name = "${local.name}-a" }
   lifecycle {
-    ignore_changes = [availability_zone] # chosen once; moving it would replace both instances
+    ignore_changes = [availability_zone] # chosen once; moving it would replace the instance
   }
 }
 
