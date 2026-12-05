@@ -251,6 +251,24 @@ describe("the files a turn's calls wrote reach the answer as files", () => {
 		expect(fileAt).toBeLessThan(chunks.findIndex((c) => c.generated_text !== null));
 	});
 
+	it("a file the save refused is left off the answer, and the others keep their own paths", async () => {
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "write me two files" }],
+			attempt: (await answered()) as never,
+			kit: writeKit([], {
+				handBack: async () => [
+					{ agentPath: "chart.png", bytes: new Uint8Array([1]) },
+					{ agentPath: "out/data.csv", bytes: new Uint8Array([2]) },
+				],
+			}),
+			saveFiles: async () => [undefined, { type: "hash" as const, value: "e".repeat(64), mime: "text/csv", name: "data.csv" }],
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		expect(chunks.filter((c) => c.agentFile).map((c) => c.agentFile?.agentPath)).toEqual(["out/data.csv"]);
+		expect(chunks.at(-1)?.generated_text).toContain("Here is your file.");
+	});
+
 	it("a save that fails costs the files, never the answer", async () => {
 		const out = await runTurnLoop({
 			messages: [{ role: "user", content: "write me a csv" }],

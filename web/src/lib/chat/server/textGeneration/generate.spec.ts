@@ -47,7 +47,7 @@ vi.mock("$lib/chat/server/textOnly", async (importOriginal) => ({
 	modelTakesImagesNow: (m: { multimodal?: boolean }) =>
 		m.multimodal === true && imagesForThisVisitor.allowed,
 }));
-// An agent turn's files are stored the way a chat attachment is; the spy shows what generate hands over.
+// An agent turn's files are screened and then stored the way a chat attachment is; the spy shows what generate hands over.
 const storeChatAttachments = vi.hoisted(() => vi.fn());
 vi.mock("$lib/chat/server/storage/attachmentsToCustodial", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$lib/chat/server/storage/attachmentsToCustodial")>()),
@@ -293,7 +293,7 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		});
 		await collect(ctx);
 		expect(storeChatAttachments).toHaveBeenCalledWith(ctx.conv, [{ file, paste: false }], {});
-		expect(returned).toBe(saved);
+		expect(returned).toEqual(saved);
 	});
 
 	it("stopping the answer alone aborts the endpoint's request, and leaves the turn's own stop untouched", async () => {

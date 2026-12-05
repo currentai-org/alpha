@@ -27,7 +27,7 @@ import { stripFenceTags, stripResponseTags } from "./grounding";
 import { visibleAnswerText } from "$lib/chat/utils/continueAnswer";
 import { logger } from "../logger";
 import { unreadFilesNotice } from "../chat/unreadFilesNotice";
-import { storeChatAttachments } from "../storage/attachmentsToCustodial";
+import { storeAgentFiles } from "../storage/agentFiles";
 import { region } from "$lib/server/runtimeEnv";
 import { createFootprintMeter } from "../turnFootprint";
 
@@ -212,12 +212,7 @@ async function* generateImpl(
 			historyLeftOut = Math.max(leftOut, mediaCut);
 		},
 		unhardenedUserText,
-		saveAgentFiles: (files, opts) =>
-			storeChatAttachments(
-				conv,
-				files.map((file) => ({ file, paste: false })),
-				opts?.turn ? { agentTurn: opts.turn } : {}
-			),
+		saveAgentFiles: (files, opts) => storeAgentFiles(conv, files, opts?.turn ? { agentTurn: opts.turn } : {}),
 		...(clientInstructions ? { clientInstructions } : {}),
 		...(laneRewrites ? { laneRewrites } : {}),
 		...(faultInjection === "primary_lane_down" ? { failPrimaryLane: true } : {}),
