@@ -37,6 +37,10 @@ output "host_role_arn" {
   value       = aws_iam_role.host.arn
 }
 
+output "role" {
+  value = var.role
+}
+
 output "database" {
   value = var.database
 }
