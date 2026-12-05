@@ -101,15 +101,20 @@ Adding a setting means a line there and a `secrets` run, with no apply.
 `kms:GenerateDataKey` on the key, `s3:PutObject` on the bucket's `images/`, and on its `pinned/` `s3:ListBucket`,
 `s3:GetObject`, `s3:PutObject`, `s3:GetObjectTagging` and `s3:PutObjectTagging`, `ec2:DescribeInstances`, and `ssm:SendCommand` with
 `ssm:GetCommandInvocation` on the host. No operator step needs the host's role or Decrypt.
-`IMAGE=<image> release.sh release` saves a local image of the bot (built from its own repository, amd64), uploads it to
-the bucket, and has the host load it and restart on it. The host never builds and never pulls from a registry. It
-prints the first health verdict; `release.sh status` prints the newest.
+Only an image the bot's own CI signed is released. Its `publish` job, on a push to main, pushes the amd64 image to
+`ghcr.io/currentai-org/currentbot` and signs it with cosign keyless.
+`IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest> release.sh release` first runs `cosign verify` against exactly
+that identity, the bot repository's `.github/workflows/ci.yml` on `refs/heads/main`, issued by GitHub Actions. An image
+named by tag, a local image or an `ARCHIVE` already in the bucket is refused before anything is pulled or sent to the host.
+Only after the signature checks does it pull the image, save it, upload it to the bucket, and have the host load it and
+restart on it. The engineer needs `cosign` and `docker` logged in to `ghcr.io` with `read:packages`. The host never builds
+and never pulls from a registry. `release` prints the first health verdict; `release.sh status` prints the newest.
 
 The bucket keeps each upload 3 days. A release that ends healthy (or, with placeholder tokens, connected to nothing
 but Slack's refusal) also pins its image (`pins.sh`): a copy under `pinned/` tagged `currentbot:keep=current`, its
 sha256 in the object's metadata, while the image before it becomes `keep=previous` and the one before that `keep=none`,
 which the bucket expires a day later. Current and previous never expire, so going back to the previous release, however
-old, is `IMAGE=<that image> release.sh --env <env> release` or, with no local copy, on the host
+old, is `IMAGE=<its digest> release.sh --env <env> release` (verified again) or, on the host
 `currentbot-<env>-release <tag> <sha256 from the object's metadata>`; the host reads `pinned/` when `images/` has
 expired. The host runs its own loaded copy of the image, so a restart, reboot or recovery
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
