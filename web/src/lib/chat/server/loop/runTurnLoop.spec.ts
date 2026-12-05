@@ -321,3 +321,83 @@ describe("each tool call reaches the live log as it starts and as it ends, befor
 		expect(chunks.filter((c) => c.toolProgress)).toEqual([]);
 	});
 });
+
+describe("a turn a card parked picks up where it stopped when the task runs again", () => {
+	it("the card that parks the turn is handed the rounds before its own, and the round it stopped at", async () => {
+		const parkedWith: unknown[] = [];
+		let n = 0;
+		const kit = writeKit([], {
+			async *beforeRun(calls: StreamedToolCall[], paused?: () => unknown) {
+				// The first call runs; the second parks the turn.
+				if (calls[0]?.id === "c2") parkedWith.push(paused?.());
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c2",
+		});
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () => (n++ === 0 ? rounds(text("Looking. "), call("c1")) : rounds(call("c2")))) as never,
+			kit,
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		expect(parkedWith).toHaveLength(1);
+		const saved = parkedWith[0] as { messages: { role: string; tool_call_id?: string; tool_calls?: { id: string }[] }[]; round: number };
+		// Round 0 (the first call and its result) is kept; round 1, the one the card stopped, is the resumed call.
+		expect(saved.round).toBe(1);
+		expect(saved.messages.map((m) => m.role)).toEqual(["assistant", "tool"]);
+		expect(saved.messages[0]?.tool_calls?.[0]?.id).toBe("c1");
+		expect(saved.messages[1]?.tool_call_id).toBe("c1");
+	});
+
+	it("the resumed turn sends the saved rounds after the prompt, makes the card's call first, and counts rounds on from them", async () => {
+		const ran: string[] = [];
+		const sent: { role: string }[][] = [];
+		const saved = [
+			{ role: "assistant" as const, content: "", tool_calls: [{ id: "c1", type: "function" as const, function: { name: "set_note", arguments: '{"text":"a"}' } }] },
+			{ role: "tool" as const, tool_call_id: "c1", content: "saved" },
+		];
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async (msgs: { role: string }[]) => {
+				sent.push(msgs);
+				return rounds(text("Both notes are saved."));
+			}) as never,
+			kit: writeKit(ran, {
+				firstRoundCalls: [{ id: "resume-1", name: "set_note", arguments: '{"text":"b"}' }],
+				pausedRounds: { messages: saved, round: 1 },
+			}),
+			maxRounds: 10,
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		expect(ran).toEqual(["resume-1"]);
+		expect(sent).toHaveLength(1);
+		// prompt, the saved round, then the resumed call and its result.
+		expect(sent[0]?.map((m) => m.role)).toEqual(["user", "assistant", "tool", "assistant", "tool"]);
+		expect(chunks.some((c) => c.token.text.includes("Both notes are saved"))).toBe(true);
+	});
+
+	it("a lane continuing a resumed turn's loop does not send the saved rounds twice or make the call again", async () => {
+		const ran: string[] = [];
+		const sent: { role: string }[][] = [];
+		const out = await runTurnLoop({
+			// The transcript the lane before handed on already holds the saved rounds and the resumed call.
+			messages: [{ role: "user", content: "q" }, { role: "assistant", content: "carried" }],
+			promptLength: 1,
+			resumeRound: 3,
+			attempt: (async (msgs: { role: string }[]) => {
+				sent.push(msgs);
+				return rounds(text("Done."));
+			}) as never,
+			kit: writeKit(ran, {
+				firstRoundCalls: [{ id: "resume-1", name: "set_note", arguments: '{"text":"b"}' }],
+				pausedRounds: { messages: [{ role: "assistant", content: "carried" }], round: 1 },
+			}),
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		expect(ran).toEqual([]);
+		expect(sent[0]?.map((m) => m.role)).toEqual(["user", "assistant"]);
+	});
+});

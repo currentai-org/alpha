@@ -33,6 +33,7 @@ import {
 	check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { PausedRounds } from "../endpoints/types";
 import { ANSWER_REPORT_REASON_KEYS, REPORT_STATUS_KEYS } from "../../reportReasons";
 
 // Postgres bytea for binary file payloads (GridFS replacement).
@@ -992,6 +993,9 @@ export const backgroundTasks = pgTable(
 		confirmId: text("confirm_id"),
 		confirmCall: text("confirm_call"),
 		confirmDeadlineAt: timestamp("confirm_deadline_at", { withTimezone: true }),
+		/** The rounds the parked turn ran before its card: the messages the resumed turn sends again after the
+		 *  prompt and the round it reached, so the answer picks up where it stopped. Cleared with the card. */
+		pausedRounds: jsonb("paused_rounds").$type<PausedRounds>(),
 		/** Set when the person dismissed a failed task's notice. */
 		dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
 		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */

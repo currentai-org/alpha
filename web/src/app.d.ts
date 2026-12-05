@@ -53,6 +53,8 @@ declare global {
 					call: string;
 					args: Record<string, unknown>;
 					decision: 'allow' | 'deny' | 'timeout';
+					/** The rounds the parked turn ran before its card, sent again so the answer continues. */
+					rounds?: import('$lib/chat/server/endpoints/types').PausedRounds;
 				};
 			};
 		}

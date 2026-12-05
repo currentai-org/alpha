@@ -368,8 +368,13 @@ function longTaskCard(
 	return {
 		confirmWindowMs: TURN_BUDGETS.longTask.confirmWindowMs,
 		...(task.resume ? { resume: task.resume } : {}),
-		park: async ({ confirmId, call, deadlineAt }) => {
-			const parked = await parkBackgroundTask(task.id, { confirmId, confirmCall: call, confirmDeadlineAt: new Date(deadlineAt) });
+		park: async ({ confirmId, call, deadlineAt, rounds }) => {
+			const parked = await parkBackgroundTask(task.id, {
+				confirmId,
+				confirmCall: call,
+				confirmDeadlineAt: new Date(deadlineAt),
+				pausedRounds: rounds ?? null,
+			});
 			if (parked) task.onPark?.();
 			return parked;
 		},

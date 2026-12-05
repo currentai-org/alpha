@@ -3,6 +3,7 @@
 import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import * as schema from "./schema";
+import type { PausedRounds } from "../endpoints/types";
 
 export type BackgroundTask = schema.BackgroundTaskRow;
 export type BackgroundTaskState = BackgroundTask["state"];
@@ -154,7 +155,7 @@ export async function reinterruptBackgroundTask(id: string): Promise<void> {
 }
 
 /** The card a running task stopped at. */
-export type ParkedCard = { confirmId: string; confirmCall: string; confirmDeadlineAt: Date };
+export type ParkedCard = { confirmId: string; confirmCall: string; confirmDeadlineAt: Date; pausedRounds: PausedRounds | null };
 
 /** A running task whose turn stopped at a card: parked, holding no worker slot. False when it was not running
  *  (the person canceled it meanwhile). */
@@ -206,7 +207,7 @@ export async function reparkBackgroundTask(id: string): Promise<void> {
 export async function takeParkedCard(id: string, confirmId: string): Promise<boolean> {
 	const rows = await getDb()
 		.update(schema.backgroundTasks)
-		.set({ confirmId: null, confirmCall: null, confirmDeadlineAt: null })
+		.set({ confirmId: null, confirmCall: null, confirmDeadlineAt: null, pausedRounds: null })
 		.where(and(eq(schema.backgroundTasks.id, id), eq(schema.backgroundTasks.confirmId, confirmId)))
 		.returning({ id: schema.backgroundTasks.id });
 	return rows.length > 0;

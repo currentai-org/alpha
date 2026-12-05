@@ -5,8 +5,8 @@
 // object then reaches `execute` (agent-loop.ts, `prepared`). Both sides serialize it with `argumentText`,
 // so the text a confirmation card was bound to is the text `kit.run` checks it against.
 
-import type { AgentTool, AgentToolResult, BeforeToolCallContext, BeforeToolCallResult } from "@earendil-works/pi-agent-core";
-import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
+import type { AgentMessage, AgentTool, AgentToolResult, BeforeToolCallContext, BeforeToolCallResult } from "@earendil-works/pi-agent-core";
+import type { NativeToolKit, NativeToolResult, PausedRounds, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
 
 /** The tool result a parked call leaves on the turn it ended. Nothing reads it back to the model. */
 const PARKED_REASON = "not run yet: waiting for the person's answer to the confirmation card.";
@@ -57,12 +57,14 @@ export function kitTools(kit: NativeToolKit): AgentTool<object, NativeToolResult
  *  which answers the model with why nothing ran. Absent when the kit has no `beforeRun`. */
 export function kitBeforeToolCall(
 	kit: NativeToolKit,
-	emit: (frame: BeforeRunFrame) => void
+	emit: (frame: BeforeRunFrame) => void,
+	pausedAt?: (sofar: readonly AgentMessage[]) => PausedRounds
 ): ((ctx: BeforeToolCallContext) => Promise<BeforeToolCallResult | undefined>) | undefined {
 	const beforeRun = kit.beforeRun?.bind(kit);
 	if (!beforeRun) return undefined;
-	return async ({ toolCall, args }) => {
-		for await (const frame of beforeRun([asStreamedCall(toolCall.id, toolCall.name, args)])) emit(frame);
+	return async ({ toolCall, args, context }) => {
+		const paused = pausedAt ? () => pausedAt(context.messages) : undefined;
+		for await (const frame of beforeRun([asStreamedCall(toolCall.id, toolCall.name, args)], paused)) emit(frame);
 		// A parked card: the turn ends here, its card saved open, and the task's next run makes the call.
 		if (kit.endsTurn?.(toolCall.id)) return { block: true, terminate: true, reason: PARKED_REASON };
 		return undefined;

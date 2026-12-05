@@ -13,6 +13,7 @@ import { logger } from "$lib/chat/server/logger";
 import type {
 	NativeToolKit,
 	NativeToolResult,
+	PausedRounds,
 	StreamedToolCall,
 	TextGenerationStreamOutputSimplified,
 } from "$lib/chat/server/endpoints/types";
@@ -64,7 +65,7 @@ type Output = TextGenerationStreamOutputSimplified;
 type ConfirmFrame = Pick<Output, "agentConfirm" | "agentConfirmResult">;
 
 export interface McpServersKit extends NativeToolKit {
-	beforeRun(calls: StreamedToolCall[]): AsyncGenerator<ConfirmFrame, void, void>;
+	beforeRun(calls: StreamedToolCall[], paused?: () => PausedRounds): AsyncGenerator<ConfirmFrame, void, void>;
 	/** True for a call the person's card did not allow (declined, unanswered, or arguments changed since the
 	 *  yes): `run` refuses it without reaching the server, so a wrapper counting runs lets it through to say so. */
 	refusedByPerson?(call: StreamedToolCall): boolean;
@@ -140,10 +141,10 @@ export function mcpServersKit(opts: {
 	 *  ends (`endsTurn`), so the task gives up its worker slot while the person decides. True once parked; false
 	 *  when the task could not be parked (canceled meanwhile), and the call is refused without a card.
 	 *  Absent: the turn waits. */
-	park?: (card: { confirmId: string; call: string; deadlineAt: number }) => Promise<boolean>;
+	park?: (card: { confirmId: string; call: string; deadlineAt: number; rounds?: PausedRounds }) => Promise<boolean>;
 	/** A parked task's resumed turn: the call its card asked about, with the card's stored arguments and the
 	 *  person's answer. The server makes it as the turn's first round, so the model never picks it again. */
-	resume?: { call: string; args: Record<string, unknown>; decision: ConfirmDecision };
+	resume?: { call: string; args: Record<string, unknown>; decision: ConfirmDecision; rounds?: PausedRounds };
 }): McpServersKit {
 	const now = opts.now ?? Date.now;
 	const maxCalls = opts.maxCalls ?? TURN_BUDGETS.ordinary.calls;
@@ -204,7 +205,7 @@ export function mcpServersKit(opts: {
 		};
 	}
 
-	async function* beforeRun(calls: StreamedToolCall[]): AsyncGenerator<ConfirmFrame, void, void> {
+	async function* beforeRun(calls: StreamedToolCall[], paused?: () => PausedRounds): AsyncGenerator<ConfirmFrame, void, void> {
 		for (const call of calls) {
 			const t = byName.get(call.name);
 			// Only "ask" on a write tool shows the card: "allow" runs it, "block" refuses it in run(). A resumed
@@ -239,7 +240,8 @@ export function mcpServersKit(opts: {
 				// run makes this call with the answer (opts.resume).
 				let parked = false;
 				try {
-					parked = await opts.park({ confirmId, call: call.name, deadlineAt });
+					const rounds = paused?.();
+					parked = await opts.park({ confirmId, call: call.name, deadlineAt, ...(rounds ? { rounds } : {}) });
 				} catch (e) {
 					logger.warn(
 						{ leg: "mcp-servers", server: t.server, tool: t.tool, err: e instanceof Error ? e.message : String(e) },
@@ -453,6 +455,7 @@ export function mcpServersKit(opts: {
 		},
 		frames,
 		...(resumed ? { firstRoundCalls: [resumed] } : {}),
+		...(resumed && opts.resume?.rounds ? { pausedRounds: opts.resume.rounds } : {}),
 		...(opts.maxRounds ? { maxRounds: opts.maxRounds } : {}),
 		...(opts.turnType ? { turnType: opts.turnType } : {}),
 		...(alone.length ? { sequentialTools: alone } : {}),
@@ -491,7 +494,10 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 		...(base.retrievalOf
 			? { retrievalOf: (calls: StreamedToolCall[]) => base.retrievalOf?.(calls.filter((c) => !ownsExtra(c))) }
 			: {}),
-		...(before ? { beforeRun: (calls: StreamedToolCall[]) => before(calls.filter(ownsExtra)) } : {}),
+		...(before
+			? { beforeRun: (calls: StreamedToolCall[], paused?: () => PausedRounds) => before(calls.filter(ownsExtra), paused) }
+			: {}),
+		...(extra.pausedRounds ? { pausedRounds: extra.pausedRounds } : {}),
 		...(base.endsTurn || extra.endsTurn
 			? { endsTurn: (callId: string) => Boolean(base.endsTurn?.(callId) || extra.endsTurn?.(callId)) }
 			: {}),

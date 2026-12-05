@@ -29,7 +29,13 @@ import {
 	type ToolRoundRetry,
 } from "$lib/chat/server/endpoints/openai/calculateTool";
 import { isRateLimited, statusOf, TOOL_ROUND_RETRY, upstreamErrorText, withRetry } from "$lib/chat/server/endpoints/retryPolicy";
-import type { NativeToolKit, NativeToolResult, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
+import type {
+	NativeToolKit,
+	NativeToolResult,
+	PausedRounds,
+	StreamedToolCall,
+	TextGenerationStreamOutputSimplified,
+} from "$lib/chat/server/endpoints/types";
 import { argumentText, kitBeforeToolCall, kitTools } from "./kitTools";
 import { WEB_SEARCH_TOOL } from "$lib/chat/server/search/toolSearch";
 import { chunksToPiStream } from "./piStreamFn";
@@ -51,6 +57,9 @@ export interface TurnLoopInput {
 	retry?: ToolRoundRetry;
 	/** The round `messages` already reached, when this lane continues another lane's loop. */
 	resumeRound?: number;
+	/** How many of `messages` are the prompt (system prompt, history, question); any after it are rounds a
+	 *  lane before this one ran. Absent: all of them. A card that parks the turn saves the rest. */
+	promptLength?: number;
 	/** Stores the files the kit hands back (`kit.handBack`) with the conversation, one reference per file
 	 *  in order. Unset, a turn's files stay in the workspace. */
 	saveFiles?: (files: File[]) => Promise<(MessageFile | undefined)[]>;
@@ -149,8 +158,13 @@ function channel<T>() {
 type Item = { out: Output } | { end: true } | { error: unknown };
 
 export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<Output, void, void>> {
-	const { messages, attempt, kit } = input;
+	const { attempt, kit } = input;
 	const maxRounds = input.maxRounds ?? TURN_BUDGETS.ordinary.rounds;
+	// A parked turn's earlier rounds go after the prompt and the count carries on from them, so the turn that
+	// makes its card's call continues the answer. A lane continuing another lane's loop already has them.
+	const carried = input.resumeRound === undefined ? kit.pausedRounds : undefined;
+	const messages = carried ? [...input.messages, ...carried.messages] : input.messages;
+	const promptLength = input.promptLength ?? input.messages.length;
 	const now = input.now ?? Date.now;
 	// Aborted when the caller stops reading (output screening ending early, a client gone): Pi, the
 	// request being read and every later round and tool call stop with it, as the turn's own cancel does.
@@ -158,7 +172,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	const stop = new AbortController();
 	const retry = input.retry ?? {};
 	const signal = retry.signal ? AbortSignal.any([retry.signal, stop.signal]) : stop.signal;
-	const startRound = input.resumeRound ?? 0;
+	// Below the cap, so the carried turn still makes its card's call and has a round left to answer.
+	const startRound = input.resumeRound ?? (carried ? Math.max(0, Math.min(carried.round, maxRounds - 1)) : 0);
 	// A resumed loop already ran its first round's tool, so it is never forced to call one again.
 	const firstChoice: ToolChoice =
 		startRound >= maxRounds
@@ -168,7 +183,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				: "auto";
 	// The first request goes out before this returns, so a lane that fails to connect throws here, where
 	// withFailover sees it, exactly as it does on a turn with no tools.
-	const serverRan = Boolean(kit.firstRoundCalls?.length) && startRound === 0 && firstChoice === "auto";
+	const serverRan = Boolean(kit.firstRoundCalls?.length) && (startRound === 0 || carried !== undefined) && firstChoice === "auto";
 	const first = serverRan ? serverRound(kit.firstRoundCalls ?? []) : await attempt(closingRound(messages, firstChoice), firstChoice);
 
 	const queue = channel<Item>();
@@ -363,7 +378,17 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	let rescued = false;
 	let fallback = "";
 	let lastCalculations: NonNullable<NativeToolResult["calculation"]>[] = [];
-	const confirm = kitBeforeToolCall(kit, (f) => emit(frame(f)));
+	// What a card that parks the turn saves: every round after the prompt before the one it stopped (that round's
+	// call is the one the resumed turn makes), and that round's number, which the resumed turn starts from.
+	const pausedAt = (sofar: readonly AgentMessage[]): PausedRounds => {
+		const rounds = sofar.slice(1);
+		const parkedRound = rounds.findLastIndex((m) => (m as { role: string }).role === "assistant");
+		return {
+			messages: [...messages.slice(promptLength), ...roundsAsChat(parkedRound < 0 ? rounds : rounds.slice(0, parkedRound))],
+			round: startRound + Math.max(0, requests - 1),
+		};
+	};
+	const confirm = kitBeforeToolCall(kit, (f) => emit(frame(f)), pausedAt);
 	let roundStarted = 0;
 	let results: NativeToolResult[] = [];
 	// Each call's number in the turn, by Pi's call id, so the live log's row for its end replaces the one for

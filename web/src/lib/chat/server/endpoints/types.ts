@@ -269,15 +269,25 @@ export interface NativeToolKit {
 	/** Runs before a round's calls, in order, and may wait on the person (a confirmation for an
 	 *  MCP tool that can change something). What it yields goes to the UI as it happens. */
 	beforeRun?(
-		calls: StreamedToolCall[]
+		calls: StreamedToolCall[],
+		/** The rounds the turn ran before this one, read only by a card that parks the turn (`endsTurn`), so
+		 *  the task's next run picks up with them. */
+		paused?: () => PausedRounds
 	): AsyncGenerator<Pick<TextGenerationStreamOutputSimplified, "agentConfirm" | "agentConfirmResult">, void, void>;
 	/** True for a call whose card parked the turn (a long task's, mcp/serversKit.ts `park`): the turn ends
 	 *  after `beforeRun`, with no further model round, and the task's next run makes the call. */
 	endsTurn?(callId: string): boolean;
+	/** A parked turn's earlier rounds, carried into the turn that makes its card's call: the loop sends them
+	 *  ahead of that call and counts rounds on from them, so the answer continues instead of starting over. */
+	pausedRounds?: PausedRounds;
 	/** The files this turn's calls wrote, read once the loop has run its last round (the sandbox's,
 	 *  mcp/sandboxFiles.ts). The loop saves them with the conversation and shows each on the answer. */
 	handBack?: () => Promise<HandedBackFile[]>;
 }
+
+/** The rounds a turn ran before a card parked it: the OpenAI messages a later request carries after the
+ *  prompt, and the round number the parked round had. */
+export type PausedRounds = { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; round: number };
 
 /** One file a turn's tool calls wrote: its path in the workspace and its bytes. */
 export type HandedBackFile = { agentPath: string; bytes: Uint8Array };

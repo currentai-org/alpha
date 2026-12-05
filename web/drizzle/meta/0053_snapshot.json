@@ -1,5 +1,5 @@
 {
-  "id": "5df0d731-7290-4c54-92e7-15a1452c42f3",
+  "id": "33c4e88a-1803-4693-b8ce-2b2d84167fe9",
   "prevId": "4636a8cb-df51-4a64-938c-5b6806aab959",
   "version": "7",
   "dialect": "postgresql",
@@ -399,6 +399,12 @@
         "confirm_deadline_at": {
           "name": "confirm_deadline_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paused_rounds": {
+          "name": "paused_rounds",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

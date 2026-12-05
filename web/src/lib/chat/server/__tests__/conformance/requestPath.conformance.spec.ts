@@ -602,6 +602,26 @@ describe("a long task's approval card", () => {
 		expect(r.finalText).toContain("Done.");
 	});
 
+	it("a task that parks twice keeps its first step's result: the answer picks up where it stopped", async () => {
+		const ran: Array<Record<string, unknown>> = [];
+		// Deletes a.txt, then b.txt, then answers: each step reads how many results the request already carries,
+		// so a resumed turn that lost its earlier rounds would ask to delete b.txt's predecessor again.
+		const twoSteps: ModelScript = (req) => {
+			const results = req.messages.filter((m) => m.role === "tool").length;
+			if (results === 0) return { toolCalls: [{ name: "delete_file", args: { path: "a.txt" } }] };
+			if (results === 1) return { toolCalls: [{ name: "delete_file", args: { path: "b.txt" } }] };
+			return { text: "Both are gone." };
+		};
+		const r = await runWorkerTurn({ text: "Delete a.txt and b.txt", answerConfirm: () => "allow" }, { model: twoSteps, gatedTools: deleteFile(ran) });
+		expect(ran).toEqual([{ path: "a.txt" }, { path: "b.txt" }]);
+		expect(r.confirmCards).toHaveLength(2);
+		const last = r.modelRequests.at(-1)?.messages ?? [];
+		const results = last.filter((m) => m.role === "tool").map((m) => String(m.content));
+		expect(results).toHaveLength(2);
+		expect(results.every((t) => t.includes("\ndeleted\n"))).toBe(true);
+		expect(r.finalText).toContain("Both are gone.");
+	});
+
 	// A page opened while a long task runs reads the saved conversation, so each step is saved as it starts
 	// and as it ends. Pi starts a call before its card opens, so the running step is saved by then.
 	it("saves each step of a long task while it runs, and a browser turn's steps stay live-only", async () => {

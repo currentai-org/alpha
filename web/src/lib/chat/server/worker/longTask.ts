@@ -290,7 +290,12 @@ async function resumedCard(
 	if (!task.confirmId || !task.confirmCall) return undefined;
 	const answer = await deps.cardAnswer(task.conversationId, task.confirmId);
 	if (!(await takeParkedCard(task.id, task.confirmId)) || !answer) return undefined;
-	return { call: task.confirmCall, args: answer.args, decision: answer.decision };
+	return {
+		call: task.confirmCall,
+		args: answer.args,
+		decision: answer.decision,
+		...(task.pausedRounds ? { rounds: task.pausedRounds } : {}),
+	};
 }
 
 /** Marks the tasks whose worker died, and fails the queued ones no worker took. Run when a worker starts and
