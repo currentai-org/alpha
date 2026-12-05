@@ -18,7 +18,14 @@ resource "aws_sns_topic_policy" "alerts" {
       Principal = { Service = ["cloudwatch.amazonaws.com", "events.amazonaws.com"] }
       Action    = "sns:Publish"
       Resource  = aws_sns_topic.alerts.arn
-      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.this.account_id } }
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.this.account_id }
+        # Only this stack's alarms and its GuardDuty rule: another alarm or rule in the account cannot post here.
+        ArnLike = { "aws:SourceArn" = [
+          "arn:${data.aws_partition.this.partition}:cloudwatch:${var.region}:${data.aws_caller_identity.this.account_id}:alarm:currentbot-*",
+          aws_cloudwatch_event_rule.guardduty.arn,
+        ] }
+      }
     }]
   })
 }
@@ -52,16 +59,37 @@ resource "aws_cloudwatch_event_target" "guardduty" {
 
 # Slack delivery. The workspace is authorized once per account, by a person, in the console (README, Alerts); until
 # then slack_team_id is null and this is skipped, and the topic still holds every alarm. The role carries no
-# permissions and the guardrail is read-only CloudWatch: the channel receives notices and can run nothing. The
-# provider's default guardrail would be AdministratorAccess.
+# permissions, and the guardrail caps what any channel member's command may do at reading this stack's own alarms: an
+# AWS managed read-only policy would let them pull any log group or metric in the account into Slack. The provider's
+# default guardrail would be AdministratorAccess.
 resource "aws_iam_role" "chatbot" {
   count                = var.slack_team_id == null ? 0 : 1
   name                 = "currentbot-alerts-chatbot"
   path                 = var.iam_path
   permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Principal = { Service = "chatbot.amazonaws.com" }, Action = "sts:AssumeRole" }]
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "chatbot.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.this.account_id } }
+    }]
+  })
+}
+
+resource "aws_iam_policy" "chatbot_guardrail" {
+  count       = var.slack_team_id == null ? 0 : 1
+  name        = "currentbot-alerts-chatbot-guardrail"
+  path        = var.iam_path
+  description = "The most a command from the alerts channel may do: read this stack's alarms."
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "cloudwatch:DescribeAlarms"
+      Resource = "arn:${data.aws_partition.this.partition}:cloudwatch:${var.region}:${data.aws_caller_identity.this.account_id}:alarm:currentbot-*"
+    }]
   })
 }
 
@@ -74,7 +102,7 @@ resource "aws_chatbot_slack_channel_configuration" "alerts" {
   slack_team_id               = var.slack_team_id
   slack_channel_id            = var.slack_channel_id
   sns_topic_arns              = [aws_sns_topic.alerts.arn]
-  guardrail_policy_arns       = ["arn:${data.aws_partition.this.partition}:iam::aws:policy/CloudWatchReadOnlyAccess"]
+  guardrail_policy_arns       = [aws_iam_policy.chatbot_guardrail[0].arn]
   user_authorization_required = true
   logging_level               = "ERROR"
   lifecycle {
