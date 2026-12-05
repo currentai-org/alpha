@@ -1305,8 +1305,8 @@ jobs:
   # the sandbox image builds from agent-service/, aimock stands in for the model, one run_code call through the
   # sandbox service's /mcp must print its answer, and a long task (run_in_background) must run code in a sandbox
   # made through sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a
-  # second task is interrupted and resumed, three more finish through a worker restart with no Resume, and one
-  # runs in a browser. Prints each service's memory for
+  # second task is interrupted and resumed, three more finish through a worker restart with no Resume, Cancel
+  # stops another's turn, and one runs in a browser. Prints each service's memory for
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   tier1-agent:
     name: a long task runs code in the chat sandbox and returns its output

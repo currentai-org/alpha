@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-	rows: new Map<string, { id: string; conversationId: string; originGenerationId: string | null; generationId: string | null; task: string; webSearchMode: string; state: string }>(),
+	expireCutoffs: [] as Date[],
+	rows: new Map<string, { id: string; conversationId: string; originGenerationId: string | null; generationId: string | null; task: string; webSearchMode: string; state: string; reason?: string | null }>(),
 	touched: [] as Array<{ id: string; generationId?: string }>,
 }));
 vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
@@ -16,9 +17,14 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 		const r = db.rows.get(id);
 		if (r && generationId) r.generationId = generationId;
 	},
-	finishBackgroundTask: async (id: string, state: string) => {
-		db.rows.get(id)!.state = state;
+	finishBackgroundTask: async (id: string, state: string, reason?: string) => {
+		const r = db.rows.get(id)!;
+		if (!["queued", "running"].includes(r.state)) return;
+		r.state = state;
+		r.reason = state === "failed" ? (reason ?? "error") : null;
 	},
+	readBackgroundTask: async (id: string) => db.rows.get(id) ?? null,
+	expireQueuedBackgroundTasks: async (cutoff: Date) => (db.expireCutoffs.push(cutoff), ["t-old"]),
 	interruptBackgroundTask: async (id: string) => {
 		const r = db.rows.get(id);
 		if (r?.state === "running") r.state = "interrupted";
@@ -26,7 +32,7 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 	interruptStaleBackgroundTasks: async () => [],
 }));
 
-import { runLongTask, stopLongTasksForRestart, type LongTaskDeps } from "./longTask";
+import { interruptStaleTasks, QUEUED_EXPIRE_MS, runLongTask, stopLongTasksForRestart, type LongTaskDeps } from "./longTask";
 
 function queued(over: Partial<{ originGenerationId: string; generationId: string; state: string }> = {}) {
 	db.rows.set("t1", { id: "t1", conversationId: "c1", originGenerationId: over.originGenerationId ?? null, generationId: over.generationId ?? null, task: "build the package", webSearchMode: "auto", state: over.state ?? "queued" });
@@ -100,7 +106,7 @@ describe("a long task runs as the conversation's next turn", () => {
 		queued();
 		const refused = deps({ post: async () => new Response(null, { status: 429 }) });
 		expect(await runLongTask("t1", refused.d)).toBe("failed");
-		expect(db.rows.get("t1")?.state).toBe("failed");
+		expect(db.rows.get("t1")).toMatchObject({ state: "failed", reason: "refused" });
 
 		queued();
 		const errored = deps();
@@ -110,6 +116,37 @@ describe("a long task runs as the conversation's next turn", () => {
 			return new Response("{}\n", { status: 200 });
 		};
 		expect(await runLongTask("t1", errored.d)).toBe("failed");
+		expect(db.rows.get("t1")?.reason).toBe("error");
+	});
+
+	it("a task the person canceled while it waited on the turn that started it posts nothing and stays canceled", async () => {
+		queued({ originGenerationId: "g-origin" });
+		const { d, posted } = deps();
+		d.generationStatus = async () => "complete";
+		d.target = async () => {
+			throw new Error("a canceled task must not look its conversation up");
+		};
+		const inner = d.generationStatus;
+		d.generationStatus = async (id) => {
+			db.rows.get("t1")!.state = "canceled";
+			return inner(id);
+		};
+		await runLongTask("t1", d);
+		expect(posted).toHaveLength(0);
+		expect(db.rows.get("t1")?.state).toBe("canceled");
+	});
+
+	it("a task canceled while its turn ran stays canceled when the turn ends", async () => {
+		queued();
+		const { d, statuses } = deps();
+		d.post = async (event) => {
+			const data = JSON.parse(String((await event.request.formData()).get("data")));
+			db.rows.get("t1")!.state = "canceled";
+			statuses.set(data.generationId, "complete");
+			return new Response("{}\n", { status: 200 });
+		};
+		await runLongTask("t1", d);
+		expect(db.rows.get("t1")?.state).toBe("canceled");
 	});
 
 	it("keeps the conversation fresh while its turn runs, so a page never declares a live task dead", async () => {
@@ -159,6 +196,7 @@ describe("a long task runs as the conversation's next turn", () => {
 		const { d, posted } = deps({ target: async () => null });
 		expect(await runLongTask("t1", d)).toBe("failed");
 		expect(posted).toHaveLength(0);
+		expect(db.rows.get("t1")?.reason).toBe("gone");
 	});
 });
 
@@ -229,5 +267,14 @@ describe("a worker that is told to stop hands its running tasks to the next work
 		const { d, posted } = deps({ cutTurn: async () => null });
 		expect(await runLongTask("t1", d)).toBe("done");
 		expect(posted[0].data).toMatchObject({ inputs: "build the package", id: "m-assistant" });
+	});
+});
+
+describe("the minute sweep", () => {
+	it("fails queued tasks no worker took within the hour as expired", async () => {
+		db.expireCutoffs.length = 0;
+		await interruptStaleTasks(() => 10 * 60 * 60_000);
+		expect(QUEUED_EXPIRE_MS).toBe(60 * 60_000);
+		expect(db.expireCutoffs).toEqual([new Date(9 * 60 * 60_000)]);
 	});
 });

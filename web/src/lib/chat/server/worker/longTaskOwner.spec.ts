@@ -21,6 +21,7 @@ vi.mock("$lib/chat/server/db/backgroundTasks", () => ({
 	finishBackgroundTask: async (id: string, state: string) => {
 		db.rows.get(id)!.state = state;
 	},
+	readBackgroundTask: async (id: string) => db.rows.get(id) ?? null,
 	interruptStaleBackgroundTasks: async () => [],
 }));
 

@@ -188,6 +188,22 @@ for n in 1 2 3; do
 		fail "after restart $n, the conversation has more than one task row"
 	echo "long task restart $n/3: done $(($(date +%s) - restarted)) s after the restart, with no Resume" | tee -a "$summary"
 done
+# Cancel on a running task: its turn (held 30 s by the same fixture) stops well before aimock would answer, and
+# the task stays canceled.
+c4=$(long_turn LONGTASK-RESTART)
+wait_state "$c4" running 60
+sleep 5
+curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c4/background-tasks" > "$work/tasks4" || fail "could not list the task to cancel"
+tid=$(jq -r '.tasks | last | .id' "$work/tasks4")
+canceled=$(date +%s)
+code=$(curl -s -o "$work/cancel" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d "{\"taskId\":\"$tid\",\"action\":\"cancel\"}" "$BASE/conversation/$c4/background-tasks")
+[ "$code" = 200 ] || fail "Cancel answered $code: $(head -c 300 "$work/cancel")"
+gen=$(sql "select generation_id from background_tasks where id = '$tid'")
+for _ in $(seq 1 20); do [ "$(sql "select status from generations where id = '$gen'")" != in_flight ] && break; sleep 1; done
+[ "$(sql "select status from generations where id = '$gen'")" != in_flight ] || fail "the canceled task's turn was still running 20 s after Cancel"
+[ "$(task_state "$c4")" = canceled ] || fail "the canceled task reads $(task_state "$c4")"
+echo "long task: Cancel stopped its turn in $(($(date +%s) - canceled)) s and it stays canceled" | tee -a "$summary"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 # The first long task again, in a browser (web/e2e/selfhost-longtask.spec.ts): the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there.
