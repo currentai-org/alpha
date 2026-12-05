@@ -1,4 +1,4 @@
-# The agent service and its model gateway on EC2, beside an E2B stack (README.md). One stack per environment, each in
+# The agent service on EC2, beside an E2B stack (README.md). One stack per environment, each in
 # its own workspace: default is develop. The account comes from AWS_PROFILE and the region from var.region, so a
 # second account is the same apply with a different profile and state bucket.
 
@@ -40,8 +40,8 @@ resource "terraform_data" "stack_matches_workspace" {
 locals {
   name = "potluck-agent-${var.stack}"
   tags = merge(var.extra_tags, { project = "agent-service", stack = var.stack })
-  # The SSM parameters deploy.sh writes, one per role. The instance role may read only its own.
-  env_param = { for role in ["agent", "gateway"] : role => "/${local.name}/${role}/env" }
+  # The SSM parameter deploy.sh writes, keyed by role. The instance role may read only its own.
+  env_param = { for role in keys(local.roles) : role => "/${local.name}/${role}/env" }
 }
 
 data "aws_caller_identity" "this" {}

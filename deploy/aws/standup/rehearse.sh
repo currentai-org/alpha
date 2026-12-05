@@ -33,10 +33,10 @@
 #   REHEARSAL_REPO                         <owner>/<repo>, the repository whose subject step 1 reads and the CI roles trust.
 #   REHEARSAL_GH_ENV, REHEARSAL_REF        a throwaway GitHub environment and branch (refs/heads/...) for check 6's
 #                                          control role, which no CI role may trust. REHEARSAL_WORKFLOW overrides it.
-#   AGENT_HOST_NONPROD, GATEWAY_HOST_NONPROD, AGENT_HOST_PROD, GATEWAY_HOST_PROD   step 3's names.
+#   AGENT_HOST_NONPROD, AGENT_HOST_PROD    step 3's names.
 #   DNS_HOOK                               the DNS admin: an executable called as `$DNS_HOOK add|remove <name> CNAME <value>`.
 #   REHEARSAL_DOPPLER_CONFIG               step 3's <config> for the engineer's deploy: throwaway values for every key
-#                                          agent.keys and gateway.keys name.
+#                                          agent.keys names.
 #   KEYS_PROFILE, STATE_BUCKET_KEYS, ADMIN_ROLE_PATTERNS_KEYS          the keys account (step 6), a further account.
 #   BACKUP_PROFILE, STATE_BUCKET_BACKUP, ADMIN_ROLE_PATTERNS_BACKUP    the backup account (step 5); the last two only
 #                                          when it is a further account.
@@ -113,7 +113,7 @@ case "$CURRENTBOT_ONLY" in "" | 1) ;; *) echo "refused: CURRENTBOT_ONLY is 1 or 
 # shellcheck source=deploy/aws/standup/empty-account.sh
 . "$STANDUP/empty-account.sh"
 
-declare -A A_PROFILE=() A_ACCT=() A_BUCKET=() A_PATTERNS=() A_STACK=() A_AGENT=() A_GATEWAY=() A_PART=() HOME_OF=()
+declare -A A_PROFILE=() A_ACCT=() A_BUCKET=() A_PATTERNS=() A_STACK=() A_AGENT=() A_PART=() HOME_OF=()
 # ROOTS_LEFT[label]: the roots whose destroy left resources in state, so step 9 keeps that account's state bucket.
 declare -A ROOTS_LEFT=()
 ACCOUNTS=()
@@ -133,9 +133,9 @@ use_account() {
 	local l=$1
 	export AWS_PROFILE=${A_PROFILE[$l]} STATE_BUCKET=${A_BUCKET[$l]} ADMIN_ROLE_PATTERNS=${A_PATTERNS[$l]:-}
 	if [ -n "${A_STACK[$l]:-}" ]; then
-		export STACK=${A_STACK[$l]} AGENT_HOST=${A_AGENT[$l]} GATEWAY_HOST=${A_GATEWAY[$l]}
+		export STACK=${A_STACK[$l]} AGENT_HOST=${A_AGENT[$l]}
 	else
-		unset STACK AGENT_HOST GATEWAY_HOST
+		unset STACK AGENT_HOST
 	fi
 }
 
@@ -161,10 +161,10 @@ account_of() {
 	echo "$acct"
 }
 
-# add_account LABEL PROFILE BUCKET PATTERNS [STACK AGENT GATEWAY]
+# add_account LABEL PROFILE BUCKET PATTERNS [STACK AGENT]
 add_account() {
 	local l=$1
-	A_PROFILE[$l]=$2 A_BUCKET[$l]=$3 A_PATTERNS[$l]=$4 A_STACK[$l]=${5:-} A_AGENT[$l]=${6:-} A_GATEWAY[$l]=${7:-}
+	A_PROFILE[$l]=$2 A_BUCKET[$l]=$3 A_PATTERNS[$l]=$4 A_STACK[$l]=${5:-} A_AGENT[$l]=${6:-}
 	A_ACCT[$l]=$(account_of "$2")
 	A_PART[$l]=$(AWS_PROFILE=$2 aws sts get-caller-identity --query Arn --output text | cut -d: -f2)
 	ACCOUNTS+=("$l")
@@ -190,8 +190,8 @@ place() {
 preflight() {
 	local v missing=() logdir
 	local -a need=(NONPROD_PROFILE PROD_PROFILE STATE_BUCKET_NONPROD STATE_BUCKET_PROD ADMIN_ROLE_PATTERNS_NONPROD
-		ADMIN_ROLE_PATTERNS_PROD REHEARSAL_REPO REHEARSAL_GH_ENV REHEARSAL_REF AGENT_HOST_NONPROD GATEWAY_HOST_NONPROD
-		AGENT_HOST_PROD GATEWAY_HOST_PROD DNS_HOOK LOG_DIR REHEARSAL_DOPPLER_CONFIG)
+		ADMIN_ROLE_PATTERNS_PROD REHEARSAL_REPO REHEARSAL_GH_ENV REHEARSAL_REF AGENT_HOST_NONPROD
+		AGENT_HOST_PROD DNS_HOOK LOG_DIR REHEARSAL_DOPPLER_CONFIG)
 	skipped 5 || need+=(BACKUP_PROFILE)
 	skipped 6 || need+=(KEYS_PROFILE VERCEL_TEAM VERCEL_PROJECTS)
 	skipped 7 || need+=(REHEARSAL_WEB_DOPPLER_PROJECT REHEARSAL_WEB_DOPPLER_CONFIG)
@@ -266,9 +266,9 @@ preflight() {
 		return 0
 	fi
 	add_account nonprod "$NONPROD_PROFILE" "$STATE_BUCKET_NONPROD" "$ADMIN_ROLE_PATTERNS_NONPROD" develop \
-		"$AGENT_HOST_NONPROD" "$GATEWAY_HOST_NONPROD"
+		"$AGENT_HOST_NONPROD"
 	add_account prod "$PROD_PROFILE" "$STATE_BUCKET_PROD" "$ADMIN_ROLE_PATTERNS_PROD" production \
-		"$AGENT_HOST_PROD" "$GATEWAY_HOST_PROD"
+		"$AGENT_HOST_PROD"
 	[ "${A_ACCT[nonprod]}" != "${A_ACCT[prod]}" ] || refuse "NONPROD_PROFILE and PROD_PROFILE name the same account"
 	# The packet's account layout (Decide these first, item 1): the keys never share a workload account, and the
 	# backups go in their own account or the keys account, never a workload one.
@@ -322,7 +322,7 @@ check_tools() {
 	record 2 - PASS "the person's shell: bash $v"
 }
 
-# Check 2, the deploy's keys: every key the agent and gateway env renders require for each account's stack is in
+# Check 2, the deploy's keys: every key the agent env render requires for each account's stack is in
 # REHEARSAL_DOPPLER_CONFIG, read with render_env.py's own stack_keys, so a gap stops the run here instead of at the
 # deploy after the applies. The E2B key is left out: deploy.sh reads it from the stack's own parameter (with_e2b_key).
 check_doppler_keys() {
@@ -340,9 +340,9 @@ import os, sys, tomllib
 sys.path.insert(0, sys.argv[1])
 from render_env import TOML, render, stack_keys
 secrets = {n: "set-in-doppler" for n in os.environ["HAVE"].split() + ["E2B_API_KEY"]}
-deploy = {"stack": sys.argv[2], "gateway_private": "x", "gateway_url": "x", "e2b_api_url": "x", "e2b_sandbox_url": "x"}
+deploy = {"stack": sys.argv[2], "e2b_api_url": "x", "e2b_sandbox_url": "x"}
 out = []
-for role in ("agent", "gateway"):
+for role in TOML:
     names, optional = stack_keys(role, sys.argv[2])
     try:
         render(role, tomllib.loads(TOML[role].read_text()).get("env", {}), secrets, names, optional, deploy)
@@ -354,7 +354,7 @@ PY
 		if [ -n "$missing" ]; then
 			record 2 "$l" FAIL "agent-service/$REHEARSAL_DOPPLER_CONFIG would stop the ${A_STACK[$l]} deploy: $missing"
 		else
-			record 2 "$l" PASS "agent-service/$REHEARSAL_DOPPLER_CONFIG renders both roles for the ${A_STACK[$l]} deploy"
+			record 2 "$l" PASS "agent-service/$REHEARSAL_DOPPLER_CONFIG renders the agent env for the ${A_STACK[$l]} deploy"
 		fi
 	done
 }
@@ -450,7 +450,7 @@ vals() {
 	# CURRENTBOT_ONLY needs no repository: a block that names one then says "no value for <owner>".
 	[ -z "${REHEARSAL_REPO:-}" ] || printf '%s\n' "owner=${REHEARSAL_REPO%%/*}" "repo=${REHEARSAL_REPO#*/}"
 	[ -z "${A_STACK[$l]:-}" ] || printf '%s\n' "stack=${A_STACK[$l]}" "agent-host=${A_AGENT[$l]}" \
-		"gateway-host=${A_GATEWAY[$l]}" "config=$REHEARSAL_DOPPLER_CONFIG" "instance-id=${INSTANCE[$l]:-}"
+		"config=$REHEARSAL_DOPPLER_CONFIG" "instance-id=${INSTANCE[$l]:-}"
 }
 
 # --- Steps --------------------------------------------------------------------------------------------------------------
@@ -786,10 +786,9 @@ step3() {
 	tofu_step "$l" step3-apply agent "$AGENT_ROOT" "$ws" quota "$stack" "$l-step3" step3-apply "${vv[@]}"
 	alb=$(tf_output "$l" agent "$AGENT_ROOT" "$ws" alb_dns_name | py jget -)
 	dns_add "$l" host "$AGENT_HOST" "$alb"
-	dns_add "$l" host "$GATEWAY_HOST" "$alb"
 	# deploy.sh writes these outside any state; the teardown deletes them.
 	tf_output "$l" agent "$AGENT_ROOT" "$ws" deploy > "$RUN/$l-agent-deploy.json"
-	for n in agent gateway; do ledger param "$l" "$(py jget "$RUN/$l-agent-deploy.json" env_param "$n")"; done
+	ledger param "$l" "$(py jget "$RUN/$l-agent-deploy.json" env_param agent)"
 }
 
 # tags_of INSTANCE KEY: one tag's value.
@@ -837,7 +836,6 @@ check7() {
 	sim "$l" "$dep" allow s3:GetObject "$state/$(state_key "$AGENT_ROOT" "$(agent_ws "$stack")")"
 	sim "$l" "$dep" allow s3:PutObject "arn:$part:s3:::$(py jget "$d" bucket)/src/rehearsal.tar.gz"
 	sim "$l" "$dep" allow ssm:PutParameter "arn:$part:ssm:$REGION:$acct:parameter$(py jget "$d" env_param agent)"
-	sim "$l" "$dep" allow ssm:PutParameter "arn:$part:ssm:$REGION:$acct:parameter$(py jget "$d" env_param gateway)"
 	sim "$l" "$dep" allow ssm:GetParameter "arn:$part:ssm:$REGION:$acct:parameter$team"
 	sim "$l" "$dep" allow ssm:SendCommand "$doc"
 	sim "$l" "$dep" allow ssm:SendCommand "$aw" "ssm:resourceTag/project=$ap" "ssm:resourceTag/stack=$as"
@@ -858,7 +856,7 @@ check7() {
 		printf -v "$ev" '%s' "$IDC_ROLE"
 	fi
 	if [ -z "${!ev:-}" ]; then
-		record 7 "$l" SKIP "engineer's role: set $ev; the role is a permission set built by hand (guide, Appendix A row 12), not in any root"
+		record 7 "$l" SKIP "engineer's role: set $ev; the role is a permission set built by hand (guide, Appendix A row 11), not in any root"
 		return 0
 	fi
 	say "check 7: ${!ev}"
@@ -1746,7 +1744,7 @@ idc_role() {
 		--query "Roles[?starts_with(RoleName, 'AWSReservedSSO_$2_')].Arn | [0]" --output text
 }
 
-# engineer_set LABEL AGENT_DEPLOY_JSON TEAM_PARAM: Appendix A row 12 for LABEL's account, from engineer-policy.sh;
+# engineer_set LABEL AGENT_DEPLOY_JSON TEAM_PARAM: Appendix A row 11 for LABEL's account, from engineer-policy.sh;
 # sets IDC_ROLE to its provisioned role.
 engineer_set() {
 	local l=$1 d=$2 name=alpha-rehearsal-eng-$1 keys srcs params bd arn
@@ -1754,7 +1752,7 @@ engineer_set() {
 	idc_init || { IDC_ERR="no instance or no user $IDC_USER_NAME"; return 1; }
 	keys=$(state_key "$AGENT_ROOT" "$(agent_ws "${A_STACK[$l]}")")
 	srcs=$(py jget "$d" bucket)
-	params="$(py jget "$d" env_param agent) $(py jget "$d" env_param gateway)"
+	params="$(py jget "$d" env_param agent)"
 	bd=$RUN/$l-backup-deploy.json
 	if [ "${HOME_OF[backup]:-}" = "$l" ] && [ -s "$bd" ]; then
 		keys+=" $(state_key "$BACKUP_ROOT" rehearsal)"
@@ -2068,7 +2066,7 @@ teardown_account() {
 	if has_root "$l" agent; then
 		for ws in $(root_ws "$l" agent); do
 			destroy_root "$l" agent "$AGENT_ROOT" "$ws" -var stack="$stack" -var region="$REGION" \
-				-var e2b_name="$(e2b_name "$stack")" -var agent_hostname="$AGENT_HOST" -var gateway_hostname="$GATEWAY_HOST" \
+				-var e2b_name="$(e2b_name "$stack")" -var agent_hostname="$AGENT_HOST" \
 				${gr[@]+"${gr[@]}"}
 		done
 	fi

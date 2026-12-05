@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Release the sandbox service to the AWS host this directory's Terraform built (README.md). The service no longer
-# has a model gateway: the gateway host this Terraform still builds is no longer released or rendered an env.
+# Release the sandbox service to the AWS host this directory's Terraform built (README.md).
 #
 #   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> ./deploy.sh                    # source, env, agent
 #   AWS_PROFILE=<account profile> DOPPLER_CONFIG=<config> STACK=production ./deploy.sh
@@ -185,17 +184,16 @@ if os.path.exists(sys.argv[1]):
 json.dump(env, sys.stdout)' "$work/e2b.key"
 }
 
-# Env first: each host reads it when the new release first starts and keeps it with that release, so a rollback to
+# Env first: the host reads it when the new release first starts and keeps it with that release, so a rollback to
 # the previous release runs with that release's own env. Advanced tier: the agent's env passes the standard 4 KB.
-for role in agent; do
-  doppler secrets download --project agent-service --config "$DOPPLER_CONFIG" --no-file --format json | with_e2b_key |
-    python3 render_env.py --role "$role" --deploy "$work/deploy.json" > "$work/$role.env"
-  [ "$(wc -c < "$work/$role.env")" -lt 8192 ] || { echo "$role env is over 8 KB, the parameter limit" >&2; exit 1; }
-  aws ssm put-parameter --region "$REGION" --name "$(out env_param "$role")" --type SecureString --tier Advanced \
-    --overwrite --value "file://$work/$role.env" >/dev/null
-  rm -f "$work/$role.env"
-  echo "== $role env written ($(out env_param "$role"))"
-done
+role=agent
+doppler secrets download --project agent-service --config "$DOPPLER_CONFIG" --no-file --format json | with_e2b_key |
+  python3 render_env.py --role "$role" --deploy "$work/deploy.json" > "$work/$role.env"
+[ "$(wc -c < "$work/$role.env")" -lt 8192 ] || { echo "$role env is over 8 KB, the parameter limit" >&2; exit 1; }
+aws ssm put-parameter --region "$REGION" --name "$(out env_param "$role")" --type SecureString --tier Advanced \
+  --overwrite --value "file://$work/$role.env" >/dev/null
+rm -f "$work/$role.env"
+echo "== $role env written ($(out env_param "$role"))"
 rm -f "$work/e2b.key"
 
 # From here on a host may change. In Actions, say so as a step output, so a failure alert can tell a deploy that

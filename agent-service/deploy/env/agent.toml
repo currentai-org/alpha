@@ -7,19 +7,8 @@
 # A value starting with REPLACE is a placeholder: the render either overrides it or refuses to run.
 
 [env]
-  AGENT_MODEL_PROXY_URL = "http://REPLACE-agent-proxy.internal:8732"   # placeholder; render_env.py sets the gateway's private address
-  # The default model: Mistral Large, through the gateway's Mistral route. AGENT_MODEL is the default only:
-  # a task the chat names a model for runs on that model when gateway.toml's
-  # PROVIDER_MISTRAL_MODEL_MAP has it, and is refused when it does not.
-  #
-  # Rollbacks. Each one moves AGENT_MODEL here and MODEL_PROVIDERS in gateway.toml together, because
-  # neither hop serves the other's ids and moving one alone fails every call:
-  #   - Mistral Medium: AGENT_MODEL = "mistral-medium-2604", already in PROVIDER_MISTRAL_MODEL_MAP.
-  #   - GLM-5.2 through Hugging Face's router: AGENT_MODEL = "zai-org/GLM-5.2" with MODEL_PROVIDERS = "hf".
-  #     The proxy rewrites the id to PROVIDER_HF_MODEL (`zai-org/GLM-5.2:scaleway`), which pins the
-  #     provider instead of taking the router's pick; the badge's id stays unsuffixed. GLM reasons before
-  #     answering, and its `reasoning` field counts against max_tokens.
-  #   - Apertus: AGENT_MODEL = "swiss-ai/apertus-v1.5-70b" with MODEL_PROVIDERS = "gateway".
+  # Nothing in api/ reads AGENT_MODEL or AGENT_MODEL_PROVIDER since the model gateway went; the chat makes
+  # every model call itself.
   AGENT_MODEL = "mistral-large-2610"
   AGENT_MODEL_PROVIDER = "huggingface"          # the OpenAI-compatible wire format, not the host
   # Static fallback for the "what's running" badge, shown only until the app's first poll of the proxy.
@@ -256,5 +245,5 @@
                                       # loop runs on every chat turn (a None spec is admitted), so this number
                                       # is a live latency and token cost, bounded by AGENT_WALL_CLOCK_SECS.
                                       # 0 = off.
-  # PROXY_ADMIN_KEY (matches the gateway) + WEBUI_SECRET_KEY are Doppler secrets (agent.keys).
+  # WEBUI_SECRET_KEY is a Doppler secret (agent.keys).
   # Do NOT set AGENT_AUTH_DISABLED here — that would make it open.

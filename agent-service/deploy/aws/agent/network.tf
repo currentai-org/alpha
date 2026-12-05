@@ -64,7 +64,7 @@ resource "aws_subnet" "a" {
   map_public_ip_on_launch = true
   tags                    = { Name = "${local.name}-a" }
   lifecycle {
-    ignore_changes = [availability_zone] # chosen once; moving it would replace both instances
+    ignore_changes = [availability_zone] # chosen once; moving it would replace the instance
   }
 }
 
@@ -130,8 +130,8 @@ resource "aws_route" "from_e2b" {
   vpc_peering_connection_id = aws_vpc_peering_connection.e2b.id
 }
 
-# The E2B host admits the agent instance, and only it, on the API and the sandbox proxy. The gateway never talks to
-# E2B. Traffic arrives on the host's primary interface.
+# The E2B host admits the agent instance, and only it, on the API and the sandbox proxy. Traffic arrives on the
+# host's primary interface.
 resource "aws_vpc_security_group_ingress_rule" "e2b_from_agent" {
   for_each                     = toset(["3000", "3002"])
   security_group_id            = data.aws_security_group.e2b.id

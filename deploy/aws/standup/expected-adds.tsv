@@ -10,8 +10,8 @@ step2	develop	default	44
 step2	production	default	44
 step3-cert	develop	default	1
 step3-cert	production	default	1
-step3-apply	develop	default	50
-step3-apply	production	default	50
+step3-apply	develop	default	38
+step3-apply	production	default	38
 step5	rehearsal	default	26
 step6	rehearsal	default	?
 step6-overlap	rehearsal	default	?

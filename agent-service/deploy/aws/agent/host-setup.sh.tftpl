@@ -51,9 +51,6 @@ docker rm -f potluck-${role} >/dev/null 2>&1 || true
 # in the container's own network namespace, so it narrows the agent and nothing else on the host.
 exec docker run --name potluck-agent --env-file "$env" --cap-add NET_ADMIN \
   -p 8731:8731 -v /data:/data --stop-timeout 300 "potluck-agent-service:$sha"
-%{ else ~}
-exec docker run --name potluck-gateway --env-file "$env" \
-  -p 8732:8732 -p 8733:8733 --stop-timeout 60 "potluck-agent-service:$sha" python gateway_serve.py
 %{ endif ~}
 RUN
 chmod 0700 /usr/local/sbin/potluck-run
@@ -99,11 +96,7 @@ else
 fi
 
 healthy() {
-%{ if role == "agent" ~}
   curl -sf --max-time 5 http://127.0.0.1:8731/healthz | grep "$${1:0:7}" >/dev/null
-%{ else ~}
-  curl -sf --max-time 5 -o /dev/null http://127.0.0.1:8733/healthz
-%{ endif ~}
 }
 
 switch_to() {

@@ -6,14 +6,11 @@
 
 Three layers, later ones winning:
 
-1. The role's tracked [env] table (deploy/env/agent.toml or deploy/env/gateway.toml), so a model or limit change
-   lands in one reviewed file.
+1. The role's tracked [env] table (deploy/env/agent.toml), so a limit change lands in one reviewed file.
 2. The Doppler secrets this role takes, named in <role>.keys plus <role>.<stack>.keys when that file exists (the
    settings only one stack runs with, such as production's staged permission policy). A name with a trailing `?`
-   is optional; any other missing name stops the render. Nothing else from the Doppler config reaches the role,
-   so the agent never holds a model token even though the gateway's tokens sit in the same config.
-3. Addresses only this platform knows (the gateway's private port, the E2B host, the public URLs), from
-   `terraform output -json deploy`.
+   is optional; any other missing name stops the render. Nothing else from the Doppler config reaches the role.
+3. Addresses only this platform knows (the E2B host), from `terraform output -json deploy`.
 
 Prints KEY=VALUE lines for `docker run --env-file`, which takes each value raw to the end of the line, so a value
 with a newline is refused rather than cut. Values are never printed anywhere else; errors name keys only.
@@ -27,24 +24,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ENV_DIR = HERE.parents[1] / "env"
-TOML = {"agent": ENV_DIR / "agent.toml", "gateway": ENV_DIR / "gateway.toml"}
+TOML = {"agent": ENV_DIR / "agent.toml"}
 
 
-def platform_env(role: str, deploy: dict) -> dict[str, str]:
-    if role == "agent":
-        return {
-            "AGENT_MODEL_PROXY_URL": deploy["gateway_private"],
-            "AGENT_GATEWAY_PUBLIC_URL": deploy["gateway_url"],
-            "AGENT_SANDBOX_BACKEND": "e2b",
-            "E2B_API_URL": deploy["e2b_api_url"],
-            "E2B_SANDBOX_URL": deploy["e2b_sandbox_url"],
-            # The watchdog is on by default only on Fly (api/app.py). Here systemd's Restart=always
-            # (host-setup.sh.tftpl) restarts the container when the watchdog exits it. The ALB cannot route
-            # around a hung server: with one target it sends traffic to an unhealthy one anyway.
-            "AGENT_WATCHDOG_SECS": "20",
-        }
-    # The private port must answer over IPv4 here; Fly's 6PN is IPv6-only (api/gateway_serve.py).
-    return {"GATEWAY_PRIVATE_HOST": "0.0.0.0"}
+def platform_env(deploy: dict) -> dict[str, str]:
+    return {
+        "AGENT_SANDBOX_BACKEND": "e2b",
+        "E2B_API_URL": deploy["e2b_api_url"],
+        "E2B_SANDBOX_URL": deploy["e2b_sandbox_url"],
+        # The watchdog is on by default only on Fly (api/app.py). Here systemd's Restart=always
+        # (host-setup.sh.tftpl) restarts the container when the watchdog exits it. The ALB cannot route
+        # around a hung server: with one target it sends traffic to an unhealthy one anyway.
+        "AGENT_WATCHDOG_SECS": "20",
+    }
 
 
 def read_keys(path: Path) -> tuple[list[str], set[str]]:
@@ -65,19 +57,6 @@ def is_placeholder(value: str) -> bool:
     return value.startswith("REPLACE") or re.match(r"^[a-z][a-z0-9+.-]*://REPLACE", value) is not None
 
 
-def unrouted_placeholder(key: str, value: str, env: dict[str, str]) -> bool:
-    """A rollback provider's placeholder (PROVIDER_<NAME>_...) that MODEL_PROVIDERS doesn't route to.
-
-    The gateway reads a provider's settings only when MODEL_PROVIDERS names it, so a stack that never holds a
-    rollback's values leaves them out rather than stopping the render. Naming the provider brings the refusal back.
-    """
-    m = re.match(r"^PROVIDER_([A-Z0-9]+)_", key)
-    if not m or not is_placeholder(value):
-        return False
-    routed = {p.strip().lower() for p in env.get("MODEL_PROVIDERS", "").split(",") if p.strip()}
-    return bool(routed) and m.group(1).lower() not in routed
-
-
 def stack_keys(role: str, stack: str) -> tuple[list[str], set[str]]:
     """<role>.keys, then <role>.<stack>.keys when that stack has one."""
     names, optional = read_keys(HERE / f"{role}.keys")
@@ -95,8 +74,7 @@ def render(role: str, toml_env: dict, secrets: dict, keys: list[str], optional: 
         raise SystemExit(f"Doppler config lacks {', '.join(missing)} for the {role} role ({role}.keys)")
     env = {k: str(v) for k, v in toml_env.items()}
     env.update({k: str(secrets[k]) for k in keys if k in secrets})
-    env.update(platform_env(role, deploy))
-    env = {k: v for k, v in env.items() if not unrouted_placeholder(k, v, env)}
+    env.update(platform_env(deploy))
     placeholders = sorted(k for k, v in env.items() if is_placeholder(v))
     if placeholders:
         raise SystemExit(f"{', '.join(placeholders)} still hold the toml's REPLACE placeholder: add them to {role}.keys and Doppler")

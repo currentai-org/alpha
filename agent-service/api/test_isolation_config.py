@@ -111,8 +111,9 @@ def test_session_workdirs_and_the_task_db_live_on_the_persistent_volume_so_a_res
     import tomllib
     env = tomllib.loads((ROOT / "deploy" / "env" / "agent.toml").read_text())["env"]
     host_setup = (ROOT / "deploy" / "aws" / "agent" / "host-setup.sh.tftpl").read_text()
-    agent_run = host_setup[host_setup.index('%{ if role == "agent"'):]
-    agent_run = agent_run[:agent_run.index("%{ else")]
+    # potluck-run, the script systemd starts the container with.
+    agent_run = host_setup[host_setup.index("potluck-run <<'RUN'"):]
+    agent_run = agent_run[:agent_run.index("\nRUN\n")]
     mounts = re.findall(r"-v\s+(/\S+?):(/\S+?)(?::\S+)?\s", agent_run)
     assert mounts, "the agent container runs with no bind mount, so nothing survives a restart"
     # Each mount's host side must be a volume the host mounts at boot (fstab), not the root disk's dir.
