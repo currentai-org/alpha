@@ -133,6 +133,17 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		).length;
 	}
 
+	// 1a''. Chat folders: the names the person typed, and how they nested them. Every chat in them went
+	//       in step 1; the rows would cascade with the account, but Forget everything keeps the account.
+	if (uid) {
+		summary.folders = (
+			await db
+				.delete(schema.conversationFolders)
+				.where(scope.folders)
+				.returning({ id: schema.conversationFolders.id })
+		).length;
+	}
+
 	// 1b. Retained reports keep what the retention basis needs (reason, detail, the reported answer)
 	//     and lose who filed them. The done screen tells the person a kept report "no longer points to
 	//     you"; detaching the conversation alone would leave user_id and session_id on the row. A

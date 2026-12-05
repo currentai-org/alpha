@@ -103,6 +103,7 @@ export interface LayoutConversationRow {
 	modelId?: string;
 	pinned?: boolean;
 	tags?: string[];
+	folderId?: string;
 }
 
 /** The region conversations are stored in, as a label such as `eu-central-1`, read from the database
@@ -161,6 +162,9 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// The chat menu's Tags row and the sidebar's tag filter. A tag is kept on the account, so signed
 		// out neither shows.
 		chatTagsEnabled: Boolean(accountId),
+		// The sidebar's Folders section and the chat menu's Move to folder. A folder is kept on the
+		// account, so signed out neither shows.
+		chatFoldersEnabled: Boolean(accountId),
 		// Enrolling and unlocking the history key in this browser (historyKeyGate.ts): withheld, with an
 		// error logged, where the deployment has nowhere to keep the key.
 		historyKeyEnabled: historyKeyEnrollmentOffered(Boolean(accountId)),
@@ -397,7 +401,10 @@ export async function getLayoutConversations(
 	 *  "the next page" is the rows strictly after the last one the person has. `page` is ignored there. */
 	before?: ArchivedCursor,
 	/** Only the chats carrying this tag id: the sidebar's tag filter. */
-	tag?: string
+	tag?: string,
+	/** Only the chats in this folder id: the sidebar's chosen folder. Without it, or a tag, the sidebar's
+	 *  list holds only the chats in no folder, as a folder's chats show under the folder instead. */
+	folder?: string
 ): Promise<{ conversations: LayoutConversationRow[]; hasMore: boolean }> {
 	if (!locals.user?._id && !locals.sessionId) {
 		return { conversations: [], hasMore: false };
@@ -409,9 +416,22 @@ export async function getLayoutConversations(
 		...workspaceListFilter(scope),
 		archived: view === "archived",
 		...(tag ? { tags: tag } : {}),
+		...(folder ? { folderId: folder } : view === "active" && !tag ? { folderId: { $exists: false } } : {}),
 	};
-	type Row = Pick<Conversation, "_id" | "title" | "sealedTitle" | "sealedTitleRev" | "updatedAt" | "model" | "pinned" | "tags">;
-	const projection = { title: 1, sealedTitle: 1, sealedTitleRev: 1, updatedAt: 1, model: 1, pinned: 1, tags: 1 } as const;
+	type Row = Pick<
+		Conversation,
+		"_id" | "title" | "sealedTitle" | "sealedTitleRev" | "updatedAt" | "model" | "pinned" | "tags" | "folderId"
+	>;
+	const projection = {
+		title: 1,
+		sealedTitle: 1,
+		sealedTitleRev: 1,
+		updatedAt: 1,
+		model: 1,
+		pinned: 1,
+		tags: 1,
+		folderId: 1,
+	} as const;
 	let convs: Row[];
 	if (view === "archived") {
 		// Newest first, ties broken by id, so the order is total and a cursor names one place in it.
@@ -451,6 +471,7 @@ export async function getLayoutConversations(
 		modelId: conv.model,
 		pinned: conv.pinned === true,
 		tags: conv.tags ?? [],
+		...(conv.folderId ? { folderId: conv.folderId } : {}),
 	}));
 
 	return { conversations, hasMore };
@@ -470,6 +491,7 @@ export function mapConversationsForSidebar(
 			updatedAt: new Date(conv.updatedAt),
 			pinned: conv.pinned === true,
 			tags: conv.tags ?? [],
+			...(conv.folderId ? { folderId: conv.folderId } : {}),
 		} satisfies ConvSidebar;
 	});
 }

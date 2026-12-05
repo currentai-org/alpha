@@ -23,5 +23,7 @@ export interface ConvSidebar {
 	pinned?: boolean;
 	/** The ids of the person's tags on this chat, for the row menu's Tags dialog. */
 	tags?: string[];
+	/** The folder this chat sits in, for the row menu's Move to folder. */
+	folderId?: string;
 	avatarUrl?: string | Promise<string | undefined>;
 }

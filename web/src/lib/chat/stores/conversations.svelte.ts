@@ -46,6 +46,7 @@ interface ConversationListItem {
 	model?: string;
 	pinned?: boolean;
 	tags?: string[];
+	folderId?: string;
 }
 
 export class ConversationsStore {
@@ -159,6 +160,7 @@ export class ConversationsStore {
 				model: conv.model ?? defaultModel,
 				pinned: conv.pinned === true,
 				tags: conv.tags ?? [],
+				...(conv.folderId ? { folderId: conv.folderId } : {}),
 				// A timestamp that is replaced, never mutated in place.
 				// eslint-disable-next-line svelte/prefer-svelte-reactivity
 				updatedAt: new Date(conv.updatedAt),
