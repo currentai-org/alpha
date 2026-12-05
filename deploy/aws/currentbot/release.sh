@@ -44,7 +44,8 @@ SIGNER=https://github.com/currentai-org/currentbot/.github/workflows/ci.yml@refs
 SIGNER_ISSUER=https://token.actions.githubusercontent.com
 SECRETS=$(grep -v '^$' modules/bot/secrets.txt)
 # The ones the bot can start without (modules/bot/main.tf says why): secrets leaves out one the store lacks, and with
-# PLACEHOLDER=1 writes none of them, since a placeholder Linear client pair makes the bot refuse to start.
+# PLACEHOLDER=1 writes none of them: a placeholder Linear client pair makes the bot refuse to start, and placeholder
+# task-tracker keys would turn on a tool that cannot work.
 OPTIONAL=$(grep -v '^$' modules/bot/optional-secrets.txt)
 # The bot's settings that are not secret (its repository's compose.yaml lists them), one per line. Each is optional.
 CONFIG=$(grep -v '^$' modules/bot/config.txt)
