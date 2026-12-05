@@ -183,5 +183,5 @@ export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 		);
 	}
 
-	return { label: "long-task", definitions, run, beforeRun, sequential: true };
+	return { label: "long-task", definitions, run, beforeRun, sequentialTools: definitions.map((d) => d.function.name) };
 }

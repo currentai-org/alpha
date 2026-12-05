@@ -71,10 +71,6 @@ export function calculateToolOffered(model: { id?: string; name?: string; suppor
 	return false;
 }
 
-/** Tool rounds before the model has to answer without the tool. Each round is one more request, so the
- *  cap bounds the turn's latency; three leaves room for a multi-step question. */
-export const MAX_CALCULATE_ROUNDS = 3;
-
 export const CALCULATE_TOOL_NAME = "calculate";
 
 // Same name, description and parameter as the evaluation harness's tool, except the clock-time

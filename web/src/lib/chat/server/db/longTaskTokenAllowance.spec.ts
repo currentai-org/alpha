@@ -138,7 +138,7 @@ describe("a running task stops calling tools at the next round once its account'
 				ran.push(c.id);
 				return { content: "ran", mcpCall: { server: "sandbox", tool: "run_code", outcome: "ok", ms: 1 } };
 			},
-			sequential: true,
+			sequentialTools: ["run_code"],
 		};
 	}
 

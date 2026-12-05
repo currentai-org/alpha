@@ -231,7 +231,8 @@ describe("what the trace shows of a call", () => {
 
 describe("the sandbox turn's limits", () => {
 	it("a kit with the sandbox runs 16 calls in order and asks for 6 rounds, kept when composed with the base kit", async () => {
-		const { composeKits, MAX_MCP_CALLS_PER_TURN } = await import("./serversKit");
+		const { composeKits } = await import("./serversKit");
+		const { TURN_BUDGETS } = await import("$lib/chat/server/loop/turnBudget");
 		const { CALCULATE_KIT } = await import("$lib/chat/server/endpoints/openai/calculateTool");
 		const fx = fixtureSandbox();
 		const kit = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], {
@@ -242,10 +243,12 @@ describe("the sandbox turn's limits", () => {
 		await drain(kit!.beforeRun(calls));
 		const outcomes = [];
 		for (const c of calls) outcomes.push((await kit!.run(c)).mcpCall?.outcome);
-		expect(MAX_MCP_CALLS_PER_TURN).toBe(4);
+		expect(TURN_BUDGETS.ordinary.calls).toBe(4);
 		expect(outcomes).toEqual([...Array(16).fill("ok"), "capped"]);
 		expect(composeKits(CALCULATE_KIT, kit!).maxRounds).toBe(6);
-		expect(composeKits(CALCULATE_KIT, kit!).sequential).toBe(true);
+		// Only the sandbox's own tools run in order; the calculate tool beside them does not.
+		expect(composeKits(CALCULATE_KIT, kit!).sequentialTools).toEqual(kit!.definitions.map((d) => d.function.name).filter((n) => n.startsWith("sandbox__")));
+		expect(composeKits(CALCULATE_KIT, kit!).sequentialTools).not.toContain("calculate");
 	});
 
 	it("a long task's turn on the worker gets 80 calls and 30 rounds, and only that turn", async () => {
@@ -275,6 +278,6 @@ describe("the sandbox turn's limits", () => {
 		for (let i = 0; i < 5; i++) outcomes.push((await kit.run({ ...runCode, id: `d${i}` })).mcpCall?.outcome);
 		expect(outcomes).toEqual([...Array(4).fill("ok"), "capped"]);
 		expect(composeKits(CALCULATE_KIT, kit).maxRounds).toBeUndefined();
-		expect(composeKits(CALCULATE_KIT, kit).sequential).toBeUndefined();
+		expect(composeKits(CALCULATE_KIT, kit).sequentialTools).toBeUndefined();
 	});
 });

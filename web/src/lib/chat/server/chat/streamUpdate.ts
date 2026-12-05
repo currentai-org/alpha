@@ -88,6 +88,10 @@ export interface StreamState {
 	 *  marker and never cleared. The total cap reads it to give a searched turn the longer ceiling
 	 *  (deadlineLadder.ts MAX_SEARCHED_GENERATION_TIMEOUT_MS). */
 	searched: boolean;
+	/** A tool call has started (a sandbox or MCP call, which sends no `searching` marker) and the model has
+	 *  not streamed since: the call is running, or the model is starting its next round on the result.
+	 *  The total cap reads it as progress, as it reads `runningTools`; the silence watchdog does not. */
+	toolCallPending: boolean;
 }
 
 export function createStreamState(): StreamState {
@@ -103,6 +107,7 @@ export function createStreamState(): StreamState {
 		waitingForSandbox: false,
 		runningTools: false,
 		searched: false,
+		toolCallPending: false,
 	};
 }
 
@@ -159,8 +164,11 @@ export async function applyMessageUpdate(
 		(event.type === MessageUpdateType.Stream ||
 			(event.type === MessageUpdateType.Reasoning && event.subtype === MessageReasoningUpdateType.Stream)) &&
 		event.token
-	)
+	) {
 		state.runningTools = false;
+		state.toolCallPending = false;
+	}
+	if (event.type === MessageUpdateType.ToolProgress) state.toolCallPending = true;
 
 	// Add token to content or skip if empty
 	if (event.type === MessageUpdateType.Stream) {

@@ -201,7 +201,7 @@ export const MAX_SAFE_GENERATION_TIMEOUT_MS = 155_000;
  *      whose worker died is, 230s after its last bump, as for a pod that died.
  *
  * The silence watchdog still ends a turn whose output and tool rounds stop. 15 minutes fits a
- * write, run and fix task of SANDBOX_BACKGROUND_MAX_ROUNDS sandbox rounds at their 90s call cap.
+ * write, run and fix task of TURN_BUDGETS.longTask.rounds sandbox rounds at their 90s call cap.
  */
 export const BACKGROUND_TASK_GENERATION_TIMEOUT_MS = 15 * 60_000;
 

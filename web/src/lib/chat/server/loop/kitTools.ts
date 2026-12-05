@@ -34,13 +34,13 @@ function asStreamedCall(id: string, name: string, args: unknown): StreamedToolCa
  *  turn can pass its sources, calculations and MCP trace to the client. `kit.run` never throws, so
  *  neither does `execute`. */
 export function kitTools(kit: NativeToolKit): AgentTool<object, NativeToolResult>[] {
-	const executionMode = kit.sequential ? "sequential" : "parallel";
+	const alone = new Set(kit.sequentialTools ?? []);
 	return kit.definitions.map(({ function: f }) => ({
 		name: f.name,
 		label: f.name,
 		description: f.description,
 		parameters: f.parameters,
-		executionMode,
+		executionMode: alone.has(f.name) ? ("sequential" as const) : ("parallel" as const),
 		prepareArguments: (args: unknown) => withoutUndeclared(f.parameters, args) as never,
 		async execute(toolCallId, params): Promise<AgentToolResult<NativeToolResult>> {
 			const result = await kit.run(asStreamedCall(toolCallId, f.name, params));

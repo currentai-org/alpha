@@ -23,13 +23,7 @@ import { awaitConfirmation, CONFIRM_WINDOW_MS, type ConfirmDecision, type Confir
 import { connectServer, isReadOnly, type Connect, type ServerTool } from "./serverTools";
 import type { McpServerConfig } from "./servers";
 import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
-
-/**
- * Tool calls one turn may make across every server. A read-then-write task needs two; four leaves room
- * for one retry of each. The cap bounds what a looping model (or a tool result trying to steer it) can
- * do in one turn, and each call is a connect plus a request the reader waits on inside the turn's 45s.
- */
-export const MAX_MCP_CALLS_PER_TURN = 4;
+import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
 
 /** The longest argument text a confirmation card shows. The card scrolls, so this bounds only what one
  *  card stores and streams: about a dozen pages, room for a document or a long email. A write call with
@@ -123,11 +117,12 @@ export function mcpServersKit(opts: {
 	/** Servers whose call input and result the person sees in the trace (the conversation's
 	 *  own sandbox, where both are the model's code and its output). Every other server's stay here. */
 	shownServers?: readonly string[];
-	/** Calls this turn may make, and the rounds its answer may run. Absent: MAX_MCP_CALLS_PER_TURN
-	 *  and the loop's own default. */
+	/** Calls this turn may make, and the rounds its answer may run. Absent: the ordinary turn's budget
+	 *  (loop/turnBudget.ts). */
 	maxCalls?: number;
 	maxRounds?: number;
-	sequential?: boolean;
+	/** Servers whose tools share state, so their calls run one at a time (the sandbox's workspace). */
+	sequentialServers?: readonly string[];
 	/** When the route's watchdog ends this turn (epoch ms). Each call is bounded by what is left
 	 *  of it, less ANSWER_MARGIN_MS, so the model hears of a hung call in time to answer. Absent: only the
 	 *  call's own timeout bounds it. */
@@ -138,7 +133,7 @@ export function mcpServersKit(opts: {
 	turnCeilingAt?: () => number;
 }): McpServersKit {
 	const now = opts.now ?? Date.now;
-	const maxCalls = opts.maxCalls ?? MAX_MCP_CALLS_PER_TURN;
+	const maxCalls = opts.maxCalls ?? TURN_BUDGETS.ordinary.calls;
 	const policyOf = (t: ServerTool) => mcpToolPolicyFor(opts.policies, t.fnName);
 	const connect = opts.connect ?? connectServer;
 	const byName = new Map(opts.tools.map((t) => [t.fnName, t]));
@@ -400,15 +395,17 @@ export function mcpServersKit(opts: {
 		}
 	}
 
+	const offered = opts.tools.filter((t) => policyOf(t) !== "block");
+	const alone = offered.filter((t) => opts.sequentialServers?.includes(t.server)).map((t) => t.fnName);
 	return {
 		label: "mcp-servers",
 		// A tool the person turned off is not offered: the model cannot pick what it is not shown.
-		definitions: opts.tools.filter((t) => policyOf(t) !== "block").map((t) => t.definition),
+		definitions: offered.map((t) => t.definition),
 		run,
 		beforeRun,
 		frames,
 		...(opts.maxRounds ? { maxRounds: opts.maxRounds } : {}),
-		...(opts.sequential ? { sequential: true } : {}),
+		...(alone.length ? { sequentialTools: alone } : {}),
 		blocked: opts.tools.filter((t) => policyOf(t) === "block").map((t) => t.fnName),
 	};
 }
@@ -430,7 +427,9 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 		...(base.maxRounds || extra.maxRounds
 			? { maxRounds: Math.max(base.maxRounds ?? 0, extra.maxRounds ?? 0) }
 			: {}),
-		...(base.sequential || extra.sequential ? { sequential: true } : {}),
+		...(base.sequentialTools || extra.sequentialTools
+			? { sequentialTools: [...(base.sequentialTools ?? []), ...(extra.sequentialTools ?? [])] }
+			: {}),
 		...(base.retrievalOf
 			? { retrievalOf: (calls: StreamedToolCall[]) => base.retrievalOf?.(calls.filter((c) => !ownsExtra(c))) }
 			: {}),

@@ -547,6 +547,18 @@ describe("applyMessageUpdate — a native tool round still retrieving", () => {
 		await applyMessageUpdate(stream("Barcelona "), ctx);
 		expect(ctx.state.runningTools).toBe(false);
 	});
+	it("a sandbox call counts as busy from its start until the model streams again, past a sandbox-ready marker", async () => {
+		const ctx = makeCtx();
+		await applyMessageUpdate({ type: MessageUpdateType.ToolProgress, n: 1, tool: "sandbox__run_code" }, ctx);
+		expect(ctx.state.toolCallPending).toBe(true);
+		await applyMessageUpdate(phase("sandbox-ready"), ctx);
+		await applyMessageUpdate({ type: MessageUpdateType.ToolProgress, n: 1, tool: "sandbox__run_code", ms: 900 }, ctx);
+		// The call ended; the model has not started its next round yet, which is still progress.
+		await applyMessageUpdate({ type: MessageUpdateType.Status, status: MessageUpdateStatus.KeepAlive }, ctx);
+		expect(ctx.state.toolCallPending).toBe(true);
+		await applyMessageUpdate(stream("It printed 42."), ctx);
+		expect(ctx.state.toolCallPending).toBe(false);
+	});
 	it("ends at the next phase marker that is not a search", async () => {
 		const ctx = makeCtx();
 		await applyMessageUpdate(phase("searching"), ctx);

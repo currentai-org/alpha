@@ -1118,9 +1118,9 @@ export async function endpointOai(
 							// A search loop answers by the earlier of a fixed bound and the moment the answer round
 							// would stop fitting before the turn's ceiling. The loop reads this before each round, so
 							// a getter keeps the second bound current with the rounds measured so far. A sandbox kit
-							// (sequential) may run code for longer, so it keeps only its round cap.
+							// (its tools run in order) may run code for longer, so it keeps only its round cap.
 							get answerBy(): number | undefined {
-								if (kit.sequential) return undefined;
+								if (kit.sequentialTools?.length) return undefined;
 								const fixed = loopStartedAt + TOOL_LOOP_ANSWER_BY_MS;
 								const fits = deadlineAnswerBy();
 								return fits === undefined ? fixed : Math.min(fixed, fits);

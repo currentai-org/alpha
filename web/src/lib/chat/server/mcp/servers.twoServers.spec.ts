@@ -16,7 +16,9 @@ vi.mock("$lib/chat/server/flags", () => ({
 
 const { parseMcpServers } = await import("./servers");
 const { listServerTools, resetServerToolsCache } = await import("./serverTools");
-const { mcpServersKit, MAX_MCP_CALLS_PER_TURN } = await import("./serversKit");
+const { mcpServersKit } = await import("./serversKit");
+const { TURN_BUDGETS } = await import("$lib/chat/server/loop/turnBudget");
+const MAX_MCP_CALLS_PER_TURN = TURN_BUDGETS.ordinary.calls;
 const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
 const { answerMcpRequest } = await import("./e2eStub");
 type McpFixture = import("./e2eStub").McpFixture;
