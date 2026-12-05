@@ -1457,7 +1457,8 @@ cb_engineer() {
 	images=$(tf_output "$l" currentbot "$CURRENTBOT_ROOT" default images_bucket | py jget - prd)
 	d=$TMPDIR/cb-engineer
 	mkdir -p "$d"
-	ACCOUNT=$acct PARTITION=$part REGION=$REGION CURRENTBOT_ENVS=prd CURRENTBOT_IMAGES_BUCKETS=$images \
+	# STATE_BUCKET is exported for every account; empty, the policy is Currentbot's alone.
+	STATE_BUCKET='' ACCOUNT=$acct PARTITION=$part REGION=$REGION CURRENTBOT_ENVS=prd CURRENTBOT_IMAGES_BUCKETS=$images \
 		bash "$STANDUP/engineer-policy.sh" > "$d/policy.json" || { CB_ERR="engineer-policy.sh"; return 1; }
 	python3 - "$part" "$acct" "$role" > "$d/trust.json" <<-'PY'
 		import json, sys
