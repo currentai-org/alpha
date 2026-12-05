@@ -49,7 +49,7 @@ jobs:
       SCENARIO_CHAT_SURFACE: "1"
       SCENARIO_WORKERS: "1"
       GREP: "@no-replay"
-      EXPECTED_SPECS: "9"
+      EXPECTED_SPECS: "10"
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
       PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
     steps:
