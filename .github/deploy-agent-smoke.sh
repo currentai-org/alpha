@@ -135,6 +135,7 @@ last_answer() { curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$1"
 lt_started=$(date +%s)
 c1=$(long_turn LONGTASK-SMOKE)
 wait_state "$c1" done 120
+c1_done=$(date +%s)
 grep -qF "The long task finished on the worker." <<< "$(last_answer "$c1")" ||
 	fail "the long task's turn is not the conversation's last answer: $(last_answer "$c1" | cut -c1-200)"
 echo "long task: queued from a turn, ran on the worker as the next turn in $(($(date +%s) - lt_started)) s" | tee -a "$summary"
@@ -204,6 +205,25 @@ for _ in $(seq 1 20); do [ "$(sql "select status from generations where id = '$g
 [ "$(sql "select status from generations where id = '$gen'")" != in_flight ] || fail "the canceled task's turn was still running 20 s after Cancel"
 [ "$(task_state "$c4")" = canceled ] || fail "the canceled task reads $(task_state "$c4")"
 echo "long task: Cancel stopped its turn in $(($(date +%s) - canceled)) s and it stays canceled" | tee -a "$summary"
+# A long task's sandbox command may run 120 s (web sandboxServer.ts asks for it on a worker turn), so a minute-long
+# build finishes and its last line reaches the conversation. A call that names no timeout still stops at 7 s.
+# A new account may hold one live sandbox, and a sandbox stays live for 2 minutes after its last call
+# (web/config/sandboxTiers.ts, the "new" tier and liveIdleMinutes). The slow task opens its own conversation, so it
+# waits out the first long task's window; otherwise the allowance refuses its command before it runs.
+idle_left=$((c1_done + 125 - $(date +%s)))
+[ "$idle_left" -le 0 ] || sleep "$idle_left"
+slow_started=$(date +%s)
+c5=$(long_turn LONGTASK-SLOW)
+wait_state "$c5" done 240
+curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$c5" > "$work/c5.json" || fail "could not read the slow task's conversation"
+grep -qF "build-finished-after-60s" "$work/c5.json" ||
+	fail "the long task's 60 s command did not finish: its output is not in the conversation, whose last answer is: $(last_answer "$c5" | cut -c1-300)"
+echo "long task: a 60 s sandbox command ran to the end, task done in $(($(date +%s) - slow_started)) s" | tee -a "$summary"
+got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
+	"deploy-smoke-$(openssl rand -hex 4)" run_command '{"command": "sleep 10; echo too-late"}' < ../agent-service/scripts/mcp_call.py) || true
+grep -qF "Stopped after 7 s" <<< "$got" || fail "a command with no timeout named was not stopped at 7 s: $(tr '\n' ' ' <<< "$got" | cut -c1-300)"
+echo "sandbox: a command with no timeout named stops at 7 s" | tee -a "$summary"
+
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 # The first long task again, in a browser (web/e2e/selfhost-longtask.spec.ts): the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there.
