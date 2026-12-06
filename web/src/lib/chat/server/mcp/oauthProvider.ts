@@ -11,6 +11,7 @@ import type {
 	StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import { credentialSecret, open, seal } from "$lib/chat/server/storage/locations/sealedSecret";
+import type { OperatorClient } from "./operatorClients";
 
 /** HKDF info for the OAuth blob, so neither a bearer credential nor a storage one opens as it. */
 const SEAL_INFO = "aipotluck/user-mcp-server-oauth/v1"; // leakguard:allow (the HKDF info prefix every seal here uses)
@@ -43,7 +44,14 @@ export interface RowOAuthProviderInit {
 	/** Writes the sealed state back to the row; called after every change the SDK makes. */
 	persist: (state: McpOAuthState) => Promise<void>;
 	now?: () => number;
+	/**
+	 * The client the operator registered with an authorization server that offers no dynamic
+	 * registration (operatorClients.ts). Used when the row holds no client of its own, and never saved.
+	 */
+	operatorClient?: (issuer: string) => OperatorClient | undefined;
 }
+
+type ClientInfoContext = Parameters<OAuthClientProvider["clientInformation"]>[0];
 
 /**
  * The SDK's OAuthClientProvider over one server row. The SDK runs server-side and has no browser, so
@@ -56,6 +64,7 @@ export class RowOAuthProvider implements OAuthClientProvider {
 	readonly #stateParam: string | undefined;
 	readonly #persist: (state: McpOAuthState) => Promise<void>;
 	readonly #now: () => number;
+	readonly #operatorClient: ((issuer: string) => OperatorClient | undefined) | undefined;
 	#state: McpOAuthState;
 
 	constructor(init: RowOAuthProviderInit) {
@@ -64,6 +73,7 @@ export class RowOAuthProvider implements OAuthClientProvider {
 		this.#stateParam = init.stateParam;
 		this.#persist = init.persist;
 		this.#now = init.now ?? Date.now;
+		this.#operatorClient = init.operatorClient;
 	}
 
 	/** What the provider holds now, after any change the SDK made. */
@@ -91,8 +101,17 @@ export class RowOAuthProvider implements OAuthClientProvider {
 		return this.#stateParam;
 	}
 
-	clientInformation(): StoredOAuthClientInformation | undefined {
-		return this.#state.client;
+	clientInformation(ctx?: ClientInfoContext): StoredOAuthClientInformation | undefined {
+		if (this.#state.client) return this.#state.client;
+		const operator = ctx?.issuer ? this.#operatorClient?.(ctx.issuer) : undefined;
+		if (!operator) return undefined;
+		// Stamped with the issuer, so the SDK takes it as is and never asks to save it: the secret stays
+		// in the environment, and a rotated one is used on the next exchange or refresh.
+		return {
+			client_id: operator.client_id,
+			...(operator.client_secret ? { client_secret: operator.client_secret } : {}),
+			issuer: ctx!.issuer,
+		};
 	}
 
 	async saveClientInformation(client: StoredOAuthClientInformation): Promise<void> {

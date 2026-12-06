@@ -11,6 +11,7 @@ import { ssrfStrictFetch } from "$lib/chat/server/urlSafety";
 import { SealedSecretError, credentialSecret } from "$lib/chat/server/storage/locations/sealedSecret";
 import { saveUserMcpServerOAuth, type UserMcpServerRow } from "$lib/chat/server/db/userMcpServers";
 import { openOAuthState, RowOAuthProvider, sealOAuthState, type McpOAuthState } from "./oauthProvider";
+import { operatorClientFor, operatorClients } from "./operatorClients";
 import type { FetchLike } from "./servers";
 
 /** The cookie carrying one connect's state and server id to the callback, bound to the account. */
@@ -46,6 +47,7 @@ export function providerForRow(
 		state: oauthStateOf(row, secret),
 		redirectUrl: opts.redirectUrl,
 		stateParam: opts.stateParam,
+		operatorClient: (issuer) => operatorClientFor(issuer),
 		persist: (state) => saveUserMcpServerOAuth(row.userId, row.id, { oauthState: sealOAuthState(state, secret) }),
 	});
 }
@@ -64,6 +66,25 @@ export async function serverUsesOAuth(url: string, fetchFn: FetchLike = ssrfStri
 	}
 }
 
+/**
+ * The scope an operator's client asks for, when this server's authorization server is one the operator
+ * registered an app with and named a scope for. Without it the SDK asks for every scope the server's
+ * metadata lists. Looked up only when the operator has clients and the row has none of its own.
+ */
+async function operatorScopeFor(row: UserMcpServerRow, fetchFn: FetchLike): Promise<string | undefined> {
+	if (operatorClients().length === 0 || oauthStateOf(row).client) return undefined;
+	try {
+		const meta = await discoverOAuthProtectedResourceMetadata(row.url, {}, fetchFn);
+		for (const issuer of meta.authorization_servers ?? []) {
+			const scope = operatorClientFor(String(issuer))?.scope;
+			if (scope) return scope;
+		}
+	} catch {
+		// auth() runs the same discovery next and reports its own failure.
+	}
+	return undefined;
+}
+
 export type StartResult = { kind: "authorized" } | { kind: "redirect"; url: URL };
 
 /** Starts (or, with tokens still good, skips) the sign-in for one of the person's servers. */
@@ -72,7 +93,9 @@ export async function startMcpConnect(
 	opts: { redirectUrl: string; stateParam: string; fetchFn?: FetchLike }
 ): Promise<StartResult> {
 	const provider = providerForRow(row, opts);
-	const result = await auth(provider, { serverUrl: row.url, fetchFn: opts.fetchFn ?? ssrfStrictFetch });
+	const fetchFn = opts.fetchFn ?? ssrfStrictFetch;
+	const scope = await operatorScopeFor(row, fetchFn);
+	const result = await auth(provider, { serverUrl: row.url, fetchFn, ...(scope ? { scope } : {}) });
 	if (result === "AUTHORIZED") {
 		await saveUserMcpServerOAuth(row.userId, row.id, { needsReconnect: false });
 		return { kind: "authorized" };
