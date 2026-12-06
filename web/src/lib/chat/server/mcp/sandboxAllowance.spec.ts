@@ -261,7 +261,7 @@ describe("withSandboxAllowance", () => {
 			...fakeKit().kit,
 			run: async () => ({
 				content: "The tool reported an error",
-				mcpCall: { server: "sandbox", tool: "run_code", outcome: "tool_error", ms: 9, output: "Error executing tool run_code" },
+				mcpCall: { server: "sandbox", tool: "run_code", outcome: "tool_error", ms: 9, output: "Error executing tool run_code: SandboxException: failed to resume" },
 			}),
 		} as unknown as McpServersKit;
 		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
@@ -270,6 +270,18 @@ describe("withSandboxAllowance", () => {
 		expect(res.mcpCall?.output).not.toContain("SandboxException");
 		expect(res.content).toMatch(/^not run: /);
 		expect(store.rows).toHaveLength(0);
+	});
+
+	it("reads the SDK's bare crash text, with no reason after the tool's name, as the sandbox being unavailable", async () => {
+		const kit = {
+			...fakeKit().kit,
+			run: async () => ({
+				content: "x",
+				mcpCall: { server: "sandbox", tool: "run_code", outcome: "tool_error", ms: 9, output: "Error executing tool run_code" },
+			}),
+		} as unknown as McpServersKit;
+		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store: memoryStore(), now: () => NOW });
+		expect((await gated.run(call("run_code"))).mcpCall?.output).toContain("could not start or wake up just now");
 	});
 
 	it("passes a refusal about the person's own input through unchanged", async () => {
