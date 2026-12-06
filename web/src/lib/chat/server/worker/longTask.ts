@@ -42,6 +42,9 @@ export const QUEUED_EXPIRE_MS = 60 * 60_000;
 /** How long a task waits for the turn that started it to end before posting its own. */
 const ORIGIN_WAIT_MS = 10 * 60_000;
 const ORIGIN_POLL_MS = 2_000;
+/** How long a resumed task waits for the turn its card parked to end. That turn ends right after the card, so
+ *  only a dead worker's turn, left marked in flight, ever runs this out. */
+const PARKED_TURN_WAIT_MS = 2 * 60_000;
 
 /** The conversation's owner, as the handler's `locals` needs them, and where the next turn hangs. */
 export type TaskTarget = { locals: App.Locals; parentId: string | undefined };
@@ -196,6 +199,12 @@ async function runTurn(
 	if (task.originGenerationId) {
 		const until = now() + ORIGIN_WAIT_MS;
 		while (!stopped() && (await deps.generationStatus(task.originGenerationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
+	}
+	// A card answered while the turn it parked is still writing: the resumed turn writes in that same answer, so
+	// it waits for the parked turn to end, or the parked turn's last write lands over the resumed one.
+	if (task.confirmId && task.generationId) {
+		const until = now() + PARKED_TURN_WAIT_MS;
+		while (!stopped() && (await deps.generationStatus(task.generationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
 	}
 	if (stopped()) return "error";
 	// The person may have canceled it while it waited.

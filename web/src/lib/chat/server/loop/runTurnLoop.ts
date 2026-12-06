@@ -542,7 +542,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			queue.push({ error: failure ?? new Error(last.errorMessage ?? "the model request failed") });
 			return;
 		}
-		const recovered = fallback ? "" : await answerLostInReasoning(messagesOut, last);
+		// A parked turn ends at its card: the answer is written by the turn that resumes it, so nothing is asked again here.
+		const recovered = fallback || parked ? "" : await answerLostInReasoning(messagesOut, last);
 		await handBackFiles();
 		emit({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: before + shown + fallback + recovered, details: lastDetails, ...(truncated ? { truncated: true } : {}) } as Output);
 		queue.push({ end: true });

@@ -389,6 +389,35 @@ describe("a turn a card parked picks up where it stopped when the task runs agai
 		expect(ran, "a call after the parked one ran").toEqual(["c0"]);
 	});
 
+	it("a turn parked after a round of only reasoning ends at the card: no answer is asked for again without tools", async () => {
+		let requests = 0;
+		const kit = writeKit([], {
+			async *beforeRun() {
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c1",
+		});
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () =>
+				requests++ === 0
+					? (async function* () {
+							yield text("<think>I will save the note.</think>");
+							yield call("c1");
+						})()
+					: (async function* () {
+							yield text("The results don't include the note, so I can't report it.");
+						})()) as never,
+			kit,
+			maxRounds: 10,
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		// The resumed turn writes this answer; a second ask here writes one the resumed turn then has to race.
+		expect(requests, "an answer was asked for again after the card parked the turn").toBe(1);
+		expect(chunks.some((c) => (c.generated_text ?? c.token.text).includes("can't report")), "text after the card was written").toBe(false);
+	});
+
 	it("the resumed turn sends the saved rounds after the prompt, makes the card's call first, and counts rounds on from them", async () => {
 		const ran: string[] = [];
 		const sent: { role: string }[][] = [];

@@ -117,6 +117,49 @@ describe("a long task runs as the conversation's next turn", () => {
 		expect(db.rows.get("t1")?.confirmId).toBeNull();
 	});
 
+	it("a resumed run waits for the turn its card parked to end before writing in the same answer", async () => {
+		queued({ generationId: "g-parked" });
+		Object.assign(db.rows.get("t1")!, { confirmId: "card-1", confirmCall: "gated__delete_file" });
+		let parkedPolls = 0;
+		const order: string[] = [];
+		const { d, posted } = deps({
+			cutTurn: async () => "m-parked",
+			cardAnswer: async () => ({ args: { path: "notes.txt" }, decision: "allow" }),
+		});
+		const inner = d.generationStatus;
+		d.generationStatus = async (id) => {
+			if (id !== "g-parked") return inner(id);
+			order.push("poll");
+			return ++parkedPolls < 3 ? "in_flight" : "complete";
+		};
+		const post = d.post;
+		d.post = async (event) => {
+			order.push("post");
+			return post(event);
+		};
+		expect(await runLongTask("t1", d)).toBe("done");
+		expect(posted).toHaveLength(1);
+		expect(order, "the resumed turn posted while the parked turn was still writing").toEqual(["poll", "poll", "poll", "post"]);
+	});
+
+	it("a resumed run waits at most two minutes on a parked turn a dead worker left marked in flight", async () => {
+		queued({ generationId: "g-parked" });
+		Object.assign(db.rows.get("t1")!, { confirmId: "card-1", confirmCall: "gated__delete_file" });
+		let clock = 0;
+		const { d, posted } = deps({
+			cutTurn: async () => "m-parked",
+			cardAnswer: async () => ({ args: { path: "notes.txt" }, decision: "allow" }),
+			now: () => clock,
+			sleep: async (ms: number) => void (clock += ms),
+		});
+		const inner = d.generationStatus;
+		d.generationStatus = async (id) => (id === "g-parked" ? "in_flight" : inner(id));
+		await runLongTask("t1", d);
+		expect(posted).toHaveLength(1);
+		expect(clock).toBeGreaterThanOrEqual(2 * 60_000);
+		expect(clock).toBeLessThan(3 * 60_000);
+	});
+
 	it("a run whose card another run already took posts no resumed call", async () => {
 		queued({ generationId: "g-parked" });
 		Object.assign(db.rows.get("t1")!, { confirmId: "card-1", confirmCall: "gated__delete_file" });
