@@ -158,12 +158,19 @@ def test_a_rejected_post_still_reads_and_posts_the_checks_after_it_and_ends_red(
     assert "alert not delivered: Slack webhook HTTP 500" in capsys.readouterr().err
 
 
-def _run_sink(monkeypatch, capsys, tmp_path, logsink, *extra):
-    """`main()` with a quiet dataset and /healthz reporting `logsink`; returns what it posted and printed."""
+def _run_sink(monkeypatch, capsys, tmp_path, logsink, *extra, refuse=False):
+    """`main()` with a quiet dataset and /healthz reporting `logsink`; returns what it posted and printed.
+    With `refuse`, the webhook rejects every post."""
     mod = _alert_module()
     posted: list = []
+
+    def post(_w, text, _d):
+        if refuse:
+            raise RuntimeError("Slack webhook HTTP 500: down")
+        posted.append(text)
+
     monkeypatch.setattr(mod, "run_query", lambda *_: 0)
-    monkeypatch.setattr(mod, "post_slack", lambda _w, text, _d: posted.append(text))
+    monkeypatch.setattr(mod, "post_slack", post)
 
     class _Resp:
         def __enter__(self):
@@ -213,3 +220,11 @@ def test_a_dry_run_records_nothing_so_the_next_real_run_still_posts(monkeypatch,
     _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED, "--dry-run")
     posted, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
     assert len(posted) == 1
+
+
+
+def test_a_sink_alert_the_webhook_refused_is_posted_again_on_the_next_run(monkeypatch, capsys, tmp_path):
+    refused, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED, refuse=True)
+    posted, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    assert refused == []
+    assert len(posted) == 1 and "1 failed POST(s)" in posted[0]

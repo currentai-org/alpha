@@ -367,11 +367,16 @@ def main() -> int:
         held = len(problems) - len(fresh)
         print((f"sink: {len(problems)} problem(s) at {healthz}" if problems else f"sink: ok ({healthz})")
               + (f", {held} already posted by an earlier run" if held else ""))
+        posted = [m for m in problems if m in seen]
         for msg in fresh:
             alerts += 1
-            failures += not deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run)
+            if deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run):
+                posted.append(msg)
+            else:
+                failures += 1
+        # Only what reached the channel counts as posted: a post the webhook refused is tried again next run.
         if a.sink_state and not a.dry_run:
-            Path(a.sink_state).write_text(json.dumps(problems))
+            Path(a.sink_state).write_text(json.dumps(posted))
 
     print(f"done — {alerts} alert(s), {failures} failure(s)")
     return 1 if failures else 0
