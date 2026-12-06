@@ -99,6 +99,27 @@ database (schema `pgboss`), so it needs the same config as the web it serves:
 The worker also runs the daily cleanup and the minute's probes (`web/src/lib/chat/server/worker/schedules.ts`).
 `web/vercel.json` registers no cron, so a web on Vercel with no worker runs neither.
 
+### Releasing from CI
+
+A web that deploys on every merge needs its worker on the same commit, or long tasks and the scheduled jobs run old
+code against the web's newer schema. `image.yml` publishes an image on every push to main and on a release tag, and
+its `worker` job releases the worker on the digest that passed the image's gates: main to the `worker-develop`
+environment, a tag to `worker-production`. To connect a stack:
+
+    STACK=worker deploy/aws/stack.sh apply -var role=worker -var database=external -var files=external \
+      -var 'release_github_subject=repo:<owner>/<repo>:environment:worker-develop'
+
+The account needs GitHub's OIDC provider (`token.actions.githubusercontent.com`, audience `sts.amazonaws.com`)
+once. Then set the environment's variables from the outputs: `WORKER_RELEASE_ROLE` (`release_role_arn`),
+`WORKER_DOCUMENT` (`release_document`), `WORKER_INSTANCE_ID` (`instance_id`) and `WORKER_REGION`. The role can
+send only the `release_document` to this host, and the document takes only an image of `image_repo` by digest. It
+cannot run another command, read the env secret or start another image. A CI release pins its digest on the host
+until the next `stack.sh release`, which goes back to the env's `ALPHA_IMAGE`.
+
+The image's own health check passes on a fresh heartbeat, so `docker ps` reports a worker healthy or unhealthy
+truly. A changed `host-setup.sh.tftpl` replaces the host on the next apply (`user_data_replace_on_change`): the
+host keeps nothing, so run `release` again after it.
+
 ## Backups
 
 With `database=external` and `files=external` the backups are the providers' own (Neon's branch restore, the bucket's

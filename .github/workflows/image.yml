@@ -15,12 +15,20 @@
 # (deploy/check-sbom.sh). Only after the blocking gates does the last job put the version tags on that
 # same digest, so a version tag never names an image that was not scanned and booted.
 #
-# It runs only when asked for: on a version tag vX.Y.Z, which gives `X.Y.Z`, `X.Y` and `stable` (a pre-release tag such as vX.Y.Z-rc.1 gets only its own version), and
-# on a manual run (workflow_dispatch) from main, which gives `main` and `sha-<commit>`. A manual run from
+# It runs on a version tag vX.Y.Z, which gives `X.Y.Z`, `X.Y` and `stable` (a pre-release tag such as vX.Y.Z-rc.1 gets only its own version), and
+# on a push to main or a manual run (workflow_dispatch) from main, which gives `main`. A manual run from
 # any other branch publishes nothing: it fails before any job gets a token that can write the package,
-# so an unreviewed branch never reaches it. A push to main publishes nothing, so a new image exists only
-# when a release or a person needs one. There is no `latest`: deploy/compose.yaml and
+# so an unreviewed branch never reaches it. A push to main publishes because the hosted develop deployment's
+# worker runs this image while its web runs main from source (deploy.yml): without an image per merge the
+# worker falls behind the web it serves. There is no `latest`: deploy/compose.yaml and
 # selfhost/compose.release.yaml pin a version.
+#
+# The worker job then releases a hosted deployment's worker (deploy/aws, role=worker) on the digest that passed
+# every gate: main to the `worker-develop` environment, a version tag to `worker-production`. Each environment
+# holds the variables WORKER_RELEASE_ROLE (the stack's release_role_arn), WORKER_INSTANCE_ID, WORKER_DOCUMENT
+# (release_document) and WORKER_REGION; the role may only send that document to that host, with an image of this
+# repository by digest (deploy/aws/release.tf). An environment without them gets a notice and releases nothing,
+# so a fork publishes images and touches no host.
 #
 # No pull_request trigger: a pull request never publishes, and selfhost.yml already builds and smokes
 # the image from source on every change to it.
@@ -28,6 +36,7 @@ name: Publish image
 
 on:
   push:
+    branches: [main]
     tags: ["v*.*.*"]
   workflow_dispatch:
 
@@ -455,3 +464,54 @@ jobs:
           got=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
           [ "$got" = "$DIGEST" ] || { echo "update.sh would pin $got for ${VERSION#v}, not the released $DIGEST" >&2; exit 1; }
           echo "update.sh's cosign check verifies $IMAGE:${VERSION#v} as $DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The hosted worker on the digest that passed the scans and both smokes, so a worker never runs an image the
+  # gates did not boot. Release tags need nothing from this job, so a worker that fails to come up fails this run
+  # without holding back the tags.
+  worker:
+    name: release the hosted worker
+    needs: [publish, smoke, deploy-compose-smoke]
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ${{ github.ref_type == 'tag' && 'worker-production' || 'worker-develop' }}
+    concurrency:
+      group: ${{ github.ref_type == 'tag' && 'worker-production' || 'worker-develop' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the OIDC token configure-aws-credentials exchanges for the stack's release role
+    env:
+      WORKER_RELEASE_ROLE: ${{ vars.WORKER_RELEASE_ROLE }}
+      WORKER_INSTANCE_ID: ${{ vars.WORKER_INSTANCE_ID }}
+      WORKER_DOCUMENT: ${{ vars.WORKER_DOCUMENT }}
+      WORKER_REGION: ${{ vars.WORKER_REGION }}
+    steps:
+      - name: Skip without a configured worker
+        id: configured
+        run: |
+          if [ -n "$WORKER_RELEASE_ROLE" ] && [ -n "$WORKER_INSTANCE_ID" ] && [ -n "$WORKER_DOCUMENT" ] && [ -n "$WORKER_REGION" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::this environment names no worker (WORKER_RELEASE_ROLE, WORKER_INSTANCE_ID, WORKER_DOCUMENT, WORKER_REGION): no release"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.configured.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/release-worker.sh
+          sparse-checkout-cone-mode: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.configured.outputs.ok == 'true'
+        with:
+          role-to-assume: ${{ env.WORKER_RELEASE_ROLE }}
+          aws-region: ${{ env.WORKER_REGION }}
+          role-session-name: worker-release-${{ github.run_id }}
+
+      - name: Release the worker on the verified digest
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: .github/scripts/release-worker.sh

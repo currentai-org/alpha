@@ -108,3 +108,15 @@ variable "custodial_key_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "release_github_subject" {
+  description = "The GitHub Actions OIDC subject allowed to release this stack, such as repo:<owner>/<repo>:environment:worker-develop. It gets a role that may only run the alpha-web-release document on this host, with an image of image_repo by digest. The account needs GitHub's OIDC provider (token.actions.githubusercontent.com) already. Empty adds nothing, and releases stay with stack.sh."
+  type        = string
+  default     = ""
+}
+
+variable "image_repo" {
+  description = "The only image a CI release may start on this host, by digest."
+  type        = string
+  default     = "ghcr.io/currentai-org/alpha"
+}

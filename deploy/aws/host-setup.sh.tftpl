@@ -26,7 +26,8 @@ umask 077
 aws secretsmanager get-secret-value --region ${region} --secret-id '${env_secret}' \
   --query SecretString --output text > app.env.tmp
 mv app.env.tmp app.env
-image=$(sed -n 's/^ALPHA_IMAGE=//p' app.env)
+# A release from CI names its image (alpha-web-release <image>); otherwise the env's ALPHA_IMAGE.
+if [ -s image ]; then image=$(cat image); else image=$(sed -n 's/^ALPHA_IMAGE=//p' app.env); fi
 [ -n "$image" ] || { echo "ALPHA_IMAGE is not in the env secret" >&2; exit 1; }
 %{ if db_host != "" ~}
 pw=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${db_secret}' \
@@ -80,13 +81,22 @@ UNIT
 systemctl daemon-reload
 systemctl enable alpha-web.service
 
-# alpha-web-release: pulls the image the env parameter names, (re)starts the container, and waits for its health
-# check. Exit 1, with the container's last log lines, when it does not come up within five minutes.
+# alpha-web-release [image]: pulls the image, (re)starts the container, and waits for its health check. With no
+# argument the image is the env parameter's ALPHA_IMAGE (stack.sh release). With one, it must be ${image_repo} by digest
+# (release.tf's document, from CI); the run script then starts that image until a release with no argument.
+# Exit 1, with the container's last log lines, when it does not come up within five minutes.
 cat > /usr/local/sbin/alpha-web-release <<'REL'
 #!/bin/bash
 set -euo pipefail
-image=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${env_secret}' \
-  --query SecretString --output text | sed -n 's/^ALPHA_IMAGE=//p')
+if [ $# -gt 0 ]; then
+  image=$1
+  [[ "$image" =~ ^${replace(image_repo, ".", "\\.")}@sha256:[0-9a-f]{64}$ ]] || { echo "not ${image_repo} by digest: $image" >&2; exit 2; }
+  printf '%s\n' "$image" > /var/lib/alpha-web/image
+else
+  rm -f /var/lib/alpha-web/image
+  image=$(aws secretsmanager get-secret-value --region ${region} --secret-id '${env_secret}' \
+    --query SecretString --output text | sed -n 's/^ALPHA_IMAGE=//p')
+fi
 [ -n "$image" ] || { echo "ALPHA_IMAGE is not in the env secret" >&2; exit 1; }
 docker pull -q "$image"
 touch /var/lib/alpha-web/released

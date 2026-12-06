@@ -81,9 +81,12 @@ ENV PATH=/nodejs/bin:/usr/local/bin:/usr/bin:/bin \
 USER 1000:1000
 EXPOSE 3000
 # /chat/healthcheck answers 200 only when the model registry can serve a turn; a chat-surface build
-# serves it at /healthcheck. There is no curl, so Node's own fetch asks.
+# serves it at /healthcheck. There is no curl, so Node's own fetch asks. The worker (build/cli/worker.mjs)
+# serves no port: it is healthy while its heartbeat file is under 150 s old, as ../deploy/compose.yaml's worker
+# check says, so a container started from this image as a worker with no healthcheck of its own still reports
+# truly. A web never writes the file, so it always takes the fetch.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=4 \
-	CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+(process.env.APP_SURFACE==='chat'?'':'/chat')+'/healthcheck').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+	CMD ["/nodejs/bin/node", "-e", "try{if(Date.now()-require('fs').statSync(process.env.WORKER_HEARTBEAT_FILE||'/tmp/alpha-worker-heartbeat').mtimeMs<150000)process.exit(0)}catch{}fetch('http://127.0.0.1:'+(process.env.PORT||3000)+(process.env.APP_SURFACE==='chat'?'':'/chat')+'/healthcheck').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 # Migrations on every start, as Vercel's build runs them on every deploy (the migrator is idempotent and
 # records what it applied), then the server, in the one Node process the base image's entrypoint
 # starts, so SIGTERM reaches the server's graceful shutdown.
