@@ -3,7 +3,8 @@
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
 # signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
 # sandbox profile's socket proxy refuses host-root creates. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
-# secret, and leaving the profile out needs no key. No job reads a secret: models download from
+# secret, and leaving the profile out needs no key. `image-scan`: the pull request's image adds no high or critical
+# finding with a fix available (Grype, `--gate-ours`). No job reads a secret: models download from
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
 # runner, reach a first answer in 15 minutes. `dead-provider`: with the model provider unreachable the
 # pages stay up, health says the registry is degraded, and chat says the model is unavailable.
@@ -594,6 +595,60 @@ jobs:
             fi
           fi
           exit "$code"
+
+  image-scan:
+    # The pull request's own image, built as image.yml builds the release (web/Dockerfile, APP_SURFACE=chat)
+    # but loaded into this runner's Docker and never pushed, scanned by the same pinned Grype. Blocking on
+    # a high or critical with a fix available in what the image adds: npm packages, Node, binaries
+    # (`grype-summary.sh --gate-ours`). The Debian base's own packages are left to image.yml's release gate
+    # and Dependabot's digest PR, since a pull request can't fix them. So a dependency bump that brings a
+    # fixable finding fails here, before it merges, not at main's publish. amd64 only: the release scans
+    # both platforms, and what a pull request adds is the same on each. No secret.
+    name: the pull request's image adds no fixable high or critical
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: web/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            APP_SURFACE=chat
+            GIT_SHA=${{ github.sha }}
+          tags: alpha-pr-scan:local
+          load: true
+          push: false
+
+      - name: Scan the image for known vulnerabilities
+        id: grype
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: alpha-pr-scan:local
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      # Blocking. .grype.yaml at the repository root is the same ignore list the release reads.
+      - name: Fail on a fixable high or critical the image adds
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+        run: |
+          set -o pipefail
+          ./deploy/grype-summary.sh "$REPORT" linux/amd64 --gate-ours | tee -a "$GITHUB_STEP_SUMMARY"
 
   s3-secret:
     # The s3 profile's SeaweedFS refuses a blank key pair, and people who leave the profile out need no
