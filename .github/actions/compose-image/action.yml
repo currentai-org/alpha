@@ -1,0 +1,26 @@
+name: The image deploy/compose.yaml pins, or this commit's while that one is unpublished
+description: >
+  Runs .github/deploy-compose-image.sh against the commit this change applies to. When the pinned image
+  is published, sets nothing and the stack pulls it. When it is missing (a release cut before its tag is
+  pushed, or a tag that never was), builds this commit's image into a registry on localhost:5000 and sets
+  ALPHA_IMAGE to it, so the stack runs the code under test, never an older release.
+runs:
+  using: composite
+  steps:
+    - name: Which image the stack runs
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      run: |
+        set -euo pipefail
+        .github/deploy-compose-image.sh > "$RUNNER_TEMP/compose-image.env"
+        cat "$RUNNER_TEMP/compose-image.env" >> "$GITHUB_ENV"
+    - name: Build this commit's image when the pinned one is unpublished
+      shell: bash
+      run: |
+        set -euo pipefail
+        image=$(sed -n 's/^ALPHA_IMAGE=//p' "$RUNNER_TEMP/compose-image.env")
+        [ -n "$image" ] || exit 0
+        docker run -d --name registry -p 5000:5000 registry:2
+        docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
+        docker push "$image"
