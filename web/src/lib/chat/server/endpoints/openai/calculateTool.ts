@@ -402,11 +402,16 @@ export function closingRound(messages: ChatMessage[], choice: ToolChoice, note?:
 	return [...messages, { role: "user", content: note ? `${note} ${CLOSING_ROUND_MESSAGE}` : CLOSING_ROUND_MESSAGE }];
 }
 
-/** A round that may still call a tool, ending on `note` when there is one. The note is sent with this
- *  round's request only and never joins the transcript, so each round carries the newest meter and the
- *  rounds before it keep the same prefix. */
+/** A round that may still call a tool, with `note` added to the end of the tool result it follows. The
+ *  note rides on that result rather than a message of its own, so the person's request stays the last user
+ *  turn the model (or a mock matching on it) reads. It is sent with this round's request only and never
+ *  joins the transcript, so each round carries the newest meter. A round that does not follow a tool
+ *  result (the first) carries no note. */
 export function meteredRound(messages: ChatMessage[], note: string | undefined): ChatMessage[] {
-	return note ? [...messages, { role: "user", content: note }] : messages;
+	const last = messages[messages.length - 1];
+	if (!note || last?.role !== "tool") return messages;
+	const content = typeof last.content === "string" ? `${last.content}\n\n${note}` : [...last.content, { type: "text" as const, text: note }];
+	return [...messages.slice(0, -1), { ...last, content }];
 }
 
 /** A later round that has not reached response headers after 12 s gets a second request. A round
