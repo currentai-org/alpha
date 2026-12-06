@@ -11,7 +11,8 @@ runs:
       shell: bash
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-      run: |
+      # The script prints nothing or the fixed ALPHA_IMAGE=localhost:5000/alpha:this-commit; no pull request text reaches the file.
+      run: | # zizmor: ignore[github-env]
         set -euo pipefail
         .github/deploy-compose-image.sh > "$RUNNER_TEMP/compose-image.env"
         cat "$RUNNER_TEMP/compose-image.env" >> "$GITHUB_ENV"
@@ -21,6 +22,7 @@ runs:
         set -euo pipefail
         image=$(sed -n 's/^ALPHA_IMAGE=//p' "$RUNNER_TEMP/compose-image.env")
         [ -n "$image" ] || exit 0
-        docker run -d --name registry -p 5000:5000 registry:2
+        # Some jobs restart the Docker daemon after this step (the 4 CPU box); the registry comes back with it.
+        docker run -d --restart always --name registry -p 5000:5000 registry:2
         docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
         docker push "$image"
