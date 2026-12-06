@@ -225,7 +225,10 @@ export function withSandboxAllowance(
 			logger.warn({ leg: "sandbox-allowance", err: e instanceof Error ? e.message : String(e) }, "[sandbox-allowance] recent read failed; the call goes through");
 		}
 		if (recent && opts.testPool) {
-			const pool = await store.recent(TEST_POOL_KEY, new Date(now() - cfg.liveIdleMinutes * MINUTE_MS)).catch(() => null);
+			const pool = await store.recent(TEST_POOL_KEY, new Date(now() - cfg.liveIdleMinutes * MINUTE_MS)).catch((e) => {
+				logger.warn({ leg: "sandbox-allowance", err: e instanceof Error ? e.message : String(e) }, "[sandbox-allowance] test pool read failed; the call goes through");
+				return null;
+			});
 			const verdict = pool ? decidePool({ recent: pool, conversationId: opts.conversationId, now: now(), cfg }) : { ok: true as const };
 			if (!verdict.ok) return refuse(tool, verdict, "test-pool");
 		}
