@@ -543,11 +543,9 @@ async function* honestyScreenContent(
 			// the person here, so a last sentence still waiting for the next character would otherwise land
 			// after the card.
 			yield* take(splitter.flush());
-			if (buffer.trim()) {
-				const rest = buffer;
-				buffer = "";
-				yield* releaseCleaned(await processBatch(rest));
-			}
+			const rest = buffer;
+			buffer = "";
+			yield* releaseCleaned(await processBatch(rest));
 			yield event;
 			continue;
 		}
