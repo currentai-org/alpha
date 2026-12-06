@@ -33,6 +33,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 AXIOM_API = "https://api.axiom.co/v1/datasets/_apl?format=legacy"
 
@@ -43,6 +44,8 @@ def _args():
     p.add_argument("--dry-run", action="store_true", help="print what would be posted; post nothing")
     p.add_argument("--force", action="append", default=[], metavar="CHECK",
                    help="post this check's alert as a test whatever its reading (repeatable)")
+    p.add_argument("--sink-state", metavar="FILE",
+                   help="where the last run's log sink problems are kept, so each is posted once (see main)")
     return p.parse_args()
 
 
@@ -237,6 +240,16 @@ def sink_dropped(healthz_url: str) -> list[str]:
     return out
 
 
+def _read_sink_state(path: str | None) -> list[str]:
+    """The sink problems the last run reported, or none when there is no file yet or no path was given."""
+    if not path or not Path(path).is_file():
+        return []
+    try:
+        return [m for m in json.loads(Path(path).read_text()) if isinstance(m, str)]
+    except (ValueError, TypeError):
+        return []
+
+
 def post_slack(webhook: str, text: str, dry: bool) -> None:
     if dry:
         print(f"[dry-run] would post: {text}")
@@ -346,10 +359,24 @@ def main() -> int:
               "records. Every count above is then a floor, not a total.")
     else:
         problems = sink_dropped(healthz)
-        print(f"sink: {len(problems)} problem(s) at {healthz}" if problems else f"sink: ok ({healthz})")
-        for msg in problems:
+        # The sink's counters only grow until the app restarts, so one failed POST reads the same on every
+        # run after it. With --sink-state, a problem the last run already reported is not posted again; a
+        # count that grows changes the message, and that posts. A dry run posts nothing, so it records nothing.
+        seen = _read_sink_state(a.sink_state)
+        fresh = [m for m in problems if m not in seen]
+        held = len(problems) - len(fresh)
+        print((f"sink: {len(problems)} problem(s) at {healthz}" if problems else f"sink: ok ({healthz})")
+              + (f", {held} already posted by an earlier run" if held else ""))
+        posted = [m for m in problems if m in seen]
+        for msg in fresh:
             alerts += 1
-            failures += not deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run)
+            if deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run):
+                posted.append(msg)
+            else:
+                failures += 1
+        # Only what reached the channel counts as posted: a post the webhook refused is tried again next run.
+        if a.sink_state and not a.dry_run:
+            Path(a.sink_state).write_text(json.dumps(posted))
 
     print(f"done — {alerts} alert(s), {failures} failure(s)")
     return 1 if failures else 0
