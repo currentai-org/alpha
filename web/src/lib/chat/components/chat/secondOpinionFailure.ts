@@ -18,12 +18,12 @@ import { m } from "$lib/paraglide/messages.js";
 // missing); the allowlist does not cause it.
 
 /** The `reason` field the route sends alongside `available: false`. `null` = we never got one. */
-export type SecondOpinionFailure = "not_configured" | "empty" | "error" | null;
+export type SecondOpinionFailure = "not_configured" | "empty" | "busy" | "error" | null;
 
 /** True when trying again could plausibly produce a different outcome.
  *
- *  `empty` (every panelist missed the deadline) and `error` (route threw, HTTP failed, network
- *  dropped) are genuinely transient. `not_configured` is a deployment fact and cannot resolve
+ *  `empty` (every panelist missed the deadline), `busy` (every panel model is marked busy right now)
+ *  and `error` (route threw, HTTP failed, network dropped) are genuinely transient. `not_configured` is a deployment fact and cannot resolve
  *  itself. An unknown/absent reason is treated as retryable — the honest default when we don't
  *  know is to let the user try, not to tell them to give up. */
 export function isRetryable(reason: SecondOpinionFailure): boolean {

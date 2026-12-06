@@ -20,7 +20,12 @@ import { parseVerdict } from "$lib/chat/server/compareVerdict";
 import { earlierTurns, earlierTurnsBlock, type EarlierTurn } from "$lib/chat/server/secondOpinionContext";
 import { prepareTurnMedia } from "$lib/chat/server/chat/prepareTurnMedia";
 import { multimodalEnabled } from "$lib/chat/server/textOnly";
-import { resolveFaultInjection, resolveReplayMode } from "$lib/chat/server/textGeneration/faultInjection";
+import {
+	resolveBusyScope,
+	resolveFaultInjection,
+	resolveReplayMode,
+} from "$lib/chat/server/textGeneration/faultInjection";
+import { busyModels } from "$lib/chat/server/modelBusy";
 import { updateRequestContext } from "$lib/chat/server/requestContext";
 import { panelModelReadsImages } from "$lib/chat/server/panelImages";
 import type { EndpointMessage } from "$lib/chat/server/endpoints/types";
@@ -371,6 +376,19 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	// The turns before the question, so a follow-up is judged in context.
 	const earlier: EarlierTurn[] = earlierTurns(conversation, parent.id);
 	if (question.length > 4000) throw error(400, "question too long");
+
+	// A seat the busy breaker (modelBusy.ts) marks right now sits this panel out, as Auto skips it: a
+	// model that sends no first chunk would hold every second opinion to the settle deadline. The
+	// panel's own calls feed the breaker through getEndpoint's failover, so a seat that answers the
+	// warm probe again comes back with no deploy. All seats busy reads as unavailable, not as a config gap.
+	const busy = new Set(await busyModels(new Date(), (await resolveBusyScope(request)) ?? undefined));
+	const seats = panelIds.filter((id) => !busy.has(id));
+	if (seats.length < panelIds.length) {
+		logger.info({ skipped: panelIds.filter((id) => busy.has(id)) }, "[compare] busy panelists sit this panel out");
+	}
+	if (!seats.length) {
+		return json({ available: false, reason: "busy" }, { headers: { "cache-control": "no-store" } });
+	}
 	const attached = await questionAttachments(parent, conversation);
 
 	// One request here is FOUR model completions (the panel fanout + the aggregator), so
@@ -389,7 +407,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 
 	// Panel metadata computed once (label/openness per model id) — emitted up front so the UI can show
 	// every panelist as "pending" immediately, then flip each to done/failed as it lands.
-	const panelMeta = panelIds.map((id) => {
+	const panelMeta = seats.map((id) => {
 		const identity = resolveModelIdentity(id);
 		const m = models.find((mm) => mm.id === id);
 		return { model: id, modelShort: identity.short || m?.displayName || id, openness: identity.openness };
@@ -424,15 +442,15 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 					backend?: string;
 					provider?: string;
 				};
-				const landed: (Take | null)[] = new Array(panelIds.length).fill(null);
+				const landed: (Take | null)[] = new Array(seats.length).fill(null);
 				// How each panelist ended, by index; a slot still undefined when the wait closes was cut off by
 				// the settle deadline. Read after the wait to list every panelist that gave no take.
-				const ended: (PanelistReason | undefined)[] = new Array(panelIds.length).fill(undefined);
-				const tasks = panelIds.map((id, i) =>
+				const ended: (PanelistReason | undefined)[] = new Array(seats.length).fill(undefined);
+				const tasks = seats.map((id, i) =>
 					(async () => {
 						const t0 = Date.now();
 						// `panelist_never_answers` (preview only): the last listed panelist ends with no take, no call.
-						const silenced = fault === "panelist_never_answers" && i === panelIds.length - 1;
+						const silenced = fault === "panelist_never_answers" && i === seats.length - 1;
 						const { answer, reason, status, served } = silenced
 							? ({ answer: null, reason: "empty" } as Awaited<ReturnType<typeof runOne>>)
 							: await runOne(
