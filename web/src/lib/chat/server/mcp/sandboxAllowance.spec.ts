@@ -272,6 +272,18 @@ describe("withSandboxAllowance", () => {
 		expect(store.rows).toHaveLength(0);
 	});
 
+	it("reads the SDK's bare crash text, with no reason after the tool's name, as the sandbox being unavailable", async () => {
+		const kit = {
+			...fakeKit().kit,
+			run: async () => ({
+				content: "x",
+				mcpCall: { server: "sandbox", tool: "run_code", outcome: "tool_error", ms: 9, output: "Error executing tool run_code" },
+			}),
+		} as unknown as McpServersKit;
+		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store: memoryStore(), now: () => NOW });
+		expect((await gated.run(call("run_code"))).mcpCall?.output).toContain("could not start or wake up just now");
+	});
+
 	it("passes a refusal about the person's own input through unchanged", async () => {
 		const kit = {
 			...fakeKit().kit,
@@ -282,6 +294,20 @@ describe("withSandboxAllowance", () => {
 		} as unknown as McpServersKit;
 		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store: memoryStore(), now: () => NOW });
 		expect((await gated.run(call("write_file"))).mcpCall?.output).toBe("'../etc' is outside the workspace");
+	});
+
+	it("passes a refusal the SDK prefixed with the tool's name through unchanged, rather than calling the sandbox busy", async () => {
+		const refusal = "Error executing tool write_table: row 1 has 0 cells for 2 columns";
+		const store = memoryStore();
+		const kit = {
+			...fakeKit().kit,
+			run: async () => ({
+				content: "x",
+				mcpCall: { server: "sandbox", tool: "write_table", outcome: "tool_error", ms: 3, output: refusal },
+			}),
+		} as unknown as McpServersKit;
+		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
+		expect((await gated.run(call("write_table"))).mcpCall?.output).toBe(refusal);
 	});
 
 	it("a test account's run is refused when other test accounts hold the pool, though its own tier has room, and a run that goes through is counted in both", async () => {
