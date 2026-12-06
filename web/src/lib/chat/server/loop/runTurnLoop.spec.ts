@@ -384,7 +384,8 @@ describe("a turn a card parked picks up where it stopped when the task runs agai
 		for await (const c of out) chunks.push(c);
 		expect(requests, "a round was sent after the card parked the turn").toBe(1);
 		expect(chunks.some((c) => c.token.text.includes("declined")), "text after the card was written").toBe(false);
-		// The call before the card runs, as it would before any card; the one after it waits with the turn.
+		// The call before the card runs, as it would before any card. The one after it is refused and never runs:
+		// the resumed turn makes only the card's call, so a refused call happens only if the model asks for it again.
 		expect(ran, "a call after the parked one ran").toEqual(["c0"]);
 	});
 
