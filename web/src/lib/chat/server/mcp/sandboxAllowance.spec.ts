@@ -296,6 +296,24 @@ describe("withSandboxAllowance", () => {
 		expect(recorded).toEqual(["u1", "sandbox-pool:e2e-accounts"]);
 	});
 
+	it("a test pool read that fails lets the call through and says so in a warning, so the pool limit is never off silently", async () => {
+		const { logger } = await import("$lib/chat/server/logger");
+		vi.mocked(logger.warn).mockClear();
+		const store = memoryStore();
+		const failing: SandboxRunStore = {
+			history: store.history,
+			recent: async (key) => {
+				if (key.startsWith("sandbox-pool:")) throw new Error("bad row");
+				return store.rows;
+			},
+			record: store.record,
+		};
+		const k = fakeKit();
+		const res = await withSandboxAllowance(k.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", testPool: true, store: failing, now: () => NOW }).run(call("run_code"));
+		expect(res.mcpCall?.outcome).toBe("ok");
+		expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(expect.objectContaining({ err: "bad row" }), expect.stringContaining("test pool read failed"));
+	});
+
 	it("an account outside the test pool never reads or writes it", async () => {
 		const keys: string[] = [];
 		const store = memoryStore();
