@@ -112,7 +112,10 @@ export async function maybeRagGrounding(
 		? querySyftSources(q, spans, promptRouting ? forcedEndpoints : undefined)
 		: Promise.resolve([] as Omit<RagSource, "n">[]);
 
+	const storesStart = Date.now();
 	const [local, admin, syft] = await Promise.all([localP, adminP, syftP]);
+	// Each stage's wall time, on both log lines below, so a slow turn names its stage.
+	const storesMs = Date.now() - storesStart;
 
 	// Merge in source order — catalog (committed Potluck) first, then admin community, then federated.
 	// This is the citation order on the DEGRADE/disabled path (and the grounding prompt states the
@@ -128,11 +131,15 @@ export async function maybeRagGrounding(
 	// and drops off-topic hits below RAG_RERANK_MIN_SCORE; when it can't (disabled / cold / timeout) it
 	// DEGRADES to the cosine/similarity-floored hits unchanged, so grounding never regresses below
 	// today's floor on an infra failure. See rerankRag.ts for the full policy.
+	const rerankStart = Date.now();
 	const { hits: reranked, relevanceVerified } = await rerankRagHits(q, hits);
+	const rerankMs = Date.now() - rerankStart;
 	// Relevance and entity attribution are different axes: a hit can be topically relevant
 	// (clears rerankRagHits) while being about the wrong entity, which is invisible to a relevance
 	// gate by construction. See entityScopeGuard.ts for the fail-open policy.
+	const scopeStart = Date.now();
 	const ranked = entityScopeGuardEnabled() ? await filterByEntityScope(q, reranked, locals) : reranked;
+	const scopeMs = Date.now() - scopeStart;
 	// Best upstream (store-reported) similarity across the merged hits — the calibration signal for the
 	// RAG_RERANK_SKIP_COSINE_BELOW skip-floor (see rerankRagHits): logged on both outcomes below so the
 	// score distribution of kept-0 vs grounded turns is readable straight from the logs.
@@ -146,7 +153,7 @@ export async function maybeRagGrounding(
 		// purge path. The score fields below make the score distribution of kept-0 vs grounded turns
 		// readable straight from the logs.
 		logger.info(
-			{ qLength: q.length, retrieved: hits.length, rerankedTo: reranked.length, bestScore },
+			{ qLength: q.length, retrieved: hits.length, rerankedTo: reranked.length, bestScore, storesMs, rerankMs, scopeMs },
 			"[rag] no hits survived reranking or entity scoping — answering without RAG grounding"
 		);
 		return null;
@@ -159,7 +166,7 @@ export async function maybeRagGrounding(
 		// irrelevant federated sources + relevanceVerified=false is the tell that the warm reranker
 		// endpoint isn't reachable.
 		logger.info(
-			{ retrieved: hits.length, kept: ranked.length, relevanceVerified, bestScore },
+			{ retrieved: hits.length, kept: ranked.length, relevanceVerified, bestScore, storesMs, rerankMs, scopeMs },
 			"[rag] relevance gate applied"
 		);
 	}
