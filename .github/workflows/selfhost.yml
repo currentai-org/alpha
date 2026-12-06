@@ -700,10 +700,9 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      # A release pull request pins a version whose image is built after its tag; that one case runs the
-      # newest published image instead (.github/deploy-compose-image.sh).
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       # update.sh runs `docker compose pull` before it stops anything, and rolls the upgrade back if it fails.
       # An image built on the host and never published (agent-init's) has to be skipped there, in every profile.
       - name: An upgrade's pull skips the images the stack builds itself
@@ -741,8 +740,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       # The runner comes with images of its own, some amd64, so only those the stack pulled are checked.
       - name: Images already on the runner
         run: docker image ls -q --no-trunc | sort -u > "$RUNNER_TEMP/images-before.txt"
@@ -784,8 +783,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       - name: setup.sh with my-cloud picks your own database and bucket, and the stack answers a guest turn
         working-directory: deploy
         env:
@@ -854,10 +853,9 @@ jobs:
           sudo systemctl set-property --runtime docker.service AllowedCPUs=0-1
           cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
 
-      # A release pull request pins a version whose image is built after its tag; that one case runs the
-      # newest published image instead (.github/deploy-compose-image.sh).
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       - name: Walk the README's tier-1 commands
         env:
           WALK_SOURCE: ${{ github.workspace }}
@@ -961,16 +959,16 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-tier1-standin.compose.yaml \
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/deploy-tier1-standin.compose.yaml \
             .github/selfhost-safety-smoke.sh .github/workflows/selfhost.yml)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ or screen-smoke change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or the newest release while that one is cut
+      - name: The image the stack names, or this commit's while that one is unpublished
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        uses: ./.github/actions/compose-image
       - name: Hold the reader's containers to 4 CPUs and 6 GB
         if: steps.scope.outputs.run == 'true'
         run: |
@@ -1063,17 +1061,16 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml)
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/workflows/selfhost.yml)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # A release pull request pins a version whose image is built after its tag; that one case runs the
-      # newest published image instead (.github/deploy-compose-image.sh).
-      - name: The image the stack names, or the newest release while that one is cut
+      # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
+      - name: The image the stack names, or this commit's while that one is unpublished
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        uses: ./.github/actions/compose-image
 
       - name: Hold the reader's containers to 4 CPUs and 6 GB
         if: steps.scope.outputs.run == 'true'
@@ -1344,15 +1341,15 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-rag-smoke.sh .github/selfhost-rag-smoke.sh web/e2e/mock-model/)
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/workflows/selfhost.yml .github/deploy-rag-smoke.sh .github/selfhost-rag-smoke.sh web/e2e/mock-model/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or the newest release while that one is cut
+      - name: The image the stack names, or this commit's while that one is unpublished
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        uses: ./.github/actions/compose-image
 
       # The reranker's GGUF and the embedder's files come from main's cache for this architecture, keyed on the
       # two models compose names, so the stack does not download them from Hugging Face, which refuses shared
@@ -2070,10 +2067,10 @@ jobs:
 
       - uses: ./.github/actions/docker-hub-mirror
 
-      - name: The image the stack names, or the newest release while that one is cut
-        run: |
-          .github/deploy-compose-image.sh >> "$GITHUB_ENV"
-          echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
+      - name: Where the backup walk keeps its state
+        run: echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
 
       # deploy/README.md, "Pull and run", with aimock as the model endpoint.
       - name: Install as the README says

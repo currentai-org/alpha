@@ -4,11 +4,21 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 failures=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', wanted '$3'"; failures=$((failures + 1)); fi; }
-out=$(PINNED=0.3.0-preview.6 VERSION=0.3.0-preview.6 .github/deploy-compose-image.sh 2>/dev/null); rc=$?
+run() { out=$("$@" .github/deploy-compose-image.sh 2>"$err"); rc=$?; }
+err=$(mktemp)
+run env PINNED=0.3.0-preview.6 VERSION=0.3.0-preview.6 BASE_PIN=0.3.0-preview.6
 check "a published pin runs as pinned" "$rc:$out" "0:"
-out=$(PINNED=9.9.9-preview.1 VERSION=9.9.9-preview.1 .github/deploy-compose-image.sh 2>/dev/null); rc=$?
-check "the release being cut runs the newest published image" "$rc:$(grep -cE '^ALPHA_IMAGE=ghcr\.io/currentai-org/alpha:[0-9]' <<<"$out")" "0:1"
-out=$(PINNED=9.9.9-preview.1 VERSION=0.3.0-preview.6 .github/deploy-compose-image.sh 2>/dev/null); rc=$?
+run env PINNED=9.9.9-preview.1 VERSION=9.9.9-preview.1 BASE_PIN=0.3.0-preview.6
+check "the release being cut runs this commit's image, with a warning" \
+	"$rc:$out:$(grep -c '^::warning' "$err")" "0:ALPHA_IMAGE=localhost:5000/alpha:this-commit:1"
+run env PINNED=9.9.9-preview.1 VERSION=9.9.9-preview.1 BASE_PIN=9.9.9-preview.1
+check "an unpublished pin the base already had runs this commit's image, with an error" \
+	"$rc:$out:$(grep -c '^::error' "$err")" "0:ALPHA_IMAGE=localhost:5000/alpha:this-commit:1"
+run env PINNED=9.9.9-preview.1 VERSION=9.9.9-preview.1 BASE_PIN=
+check "with no base to read, an unpublished pin is an error" \
+	"$rc:$out:$(grep -c '^::error' "$err")" "0:ALPHA_IMAGE=localhost:5000/alpha:this-commit:1"
+run env PINNED=9.9.9-preview.1 VERSION=0.3.0-preview.6 BASE_PIN=9.9.9-preview.1
 check "an unpublished pin that is not the release fails" "$rc" "1"
+rm -f "$err"
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; exit 1; }
 echo "all cases pass"
