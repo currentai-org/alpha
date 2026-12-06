@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
   `api/sandbox_egress.py`. The template keeps its `hermes` alias until the host Terraform is reworked.
 
 ### Added
+- A `write_table` MCP tool that saves a table as `.xlsx` or `.csv` from typed columns. Money columns are rounded
+  half-up to two decimals and, in a spreadsheet, get a `#,##0.00` number format; number, integer and text
+  columns are written as given. An optional `totals` adds a Total row. `write_file` on an `.xlsx` path now
+  points at it.
 - A per-call command timeout: the caller sends `X-Agent-Sandbox-Timeout` in seconds, capped by
   `AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS` (120 by default). A call that names none keeps the 7 s default. Chat asks
   7 s on a chat turn and 120 s on a long task's turn, where every command used to stop at 7 s. On E2B a command

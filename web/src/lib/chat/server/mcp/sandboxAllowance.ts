@@ -3,7 +3,7 @@
 //
 //   live    conversations holding a running sandbox at once. A sandbox pauses after the idle window
 //           with no call, so a conversation with a call inside that window counts as live.
-//   daily   sandbox calls (run_code, run_command, write_file) in any 24 hours.
+//   daily   sandbox calls (run_code, run_command, write_file, write_table) in any 24 hours.
 //
 // A call past either is refused here, before it reaches the sandbox service, with a plain message saying when
 // it frees up and how the allowance grows. The model is told to pass that on, and step by step shows
@@ -36,7 +36,7 @@ import type { McpServersKit } from "./serversKit";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 /** Calls that start the conversation's sandbox when it has none. */
-const COUNTED_TOOLS = new Set(["run_code", "run_command", "write_file"]);
+const COUNTED_TOOLS = new Set(["run_code", "run_command", "write_file", "write_table"]);
 /** The key the shared test-account pool's rows are written under, in place of an account id. */
 const TEST_POOL_KEY = "sandbox-pool:e2e-accounts";
 

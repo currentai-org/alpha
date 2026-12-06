@@ -93,6 +93,15 @@ describe("withSandboxFiles", () => {
 		expect(await kit.handBack?.(), "a second hand-back gives nothing twice").toEqual([]);
 	});
 
+	it("hands back the table a write_table call saved, even when it rewrote a file at the same size", async () => {
+		const ws = workspace({ "expenses.xlsx": 5000 });
+		const read = vi.fn(async (p: string) => new TextEncoder().encode(`bytes of ${p}`));
+		const kit = withSandboxFiles(kitOver(ws, {}), server, "conv-1", { connect: ws.connect as never, read });
+		await kit.run(callOf("c1", "sandbox__write_table", { path: "./expenses.xlsx", columns: [{ name: "Net", type: "money" }], rows: [[1]] }));
+		const back = await kit.handBack?.();
+		expect(back?.map((f) => f.agentPath)).toEqual(["expenses.xlsx"]);
+	});
+
 	it("a turn with no writing call never lists and hands back nothing", async () => {
 		const ws = workspace({});
 		const kit = withSandboxFiles(kitOver(ws, {}), server, "conv-1", { connect: ws.connect as never });

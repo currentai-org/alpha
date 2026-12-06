@@ -1,7 +1,7 @@
 /**
  * The run-code history a usage tier is read from, in chat's own database.
  *
- * One `message_events` row per sandbox call that ran (run_code, run_command, write_file), keyed by the
+ * One `message_events` row per sandbox call that ran (run_code, run_command, write_file, write_table), keyed by the
  * account and carrying the conversation id. Each row lives for the tier table's history window, so the
  * same rows answer three questions: how many runs today (rows from the last 24 hours), which
  * conversations hold a live sandbox (rows from the last idle window), and how much clean use the

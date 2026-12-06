@@ -16,7 +16,7 @@ from the web app, and it consumes the platform's shared auth rather than rebuild
 
 | Route | Who calls it | What it does |
 |-------|--------------|--------------|
-| `/mcp` | chat | `run_code`, `run_command`, `read_file`, `write_file`, `list_files` in the conversation's sandbox (`api/sandbox_mcp.py`) |
+| `/mcp` | chat | `run_code`, `run_command`, `read_file`, `write_file`, `write_table`, `list_files` in the conversation's sandbox (`api/sandbox_mcp.py`) |
 | `GET /sessions/{id}/artifacts/{path}` | chat | downloads a file the conversation's code wrote |
 | `POST /sessions/delete` | chat | a deleted conversation's sandbox and workdir go with it |
 | `POST /callers/delete`, `POST /callers/migrate` | chat | account deletion, and an anonymous session's rows following a sign-in |
