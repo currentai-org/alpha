@@ -1131,9 +1131,9 @@ export async function warmProcess(): Promise<void> {
 
 /** The scheduled job, every minute: the worker's probes schedule, or a scheduler calling /chat/api/probes.
  *  Runs every group, then pings the external heartbeat.
- *  For the cron to land on Vercel, Deployment Protection needs "Protection Bypass for Automation"
- *  enabled in project settings — the cron hits the deployment's own *.vercel.app URL, which platform
- *  SSO otherwise 401s before the app ever runs. See the PG_IDLE_TIMEOUT coupling note above warmDb
+ *  A scheduler calling the route on a protected Vercel deployment needs "Protection Bypass for
+ *  Automation": it hits the deployment's own *.vercel.app URL, which platform SSO otherwise 401s before
+ *  the app ever runs. See the PG_IDLE_TIMEOUT coupling note above warmDb
  *  before changing the cadence. Dedicated always-warm HF Inference Endpoints (min-replicas=1) cover the
  *  embeddings lane regardless. All legs best-effort. */
 export async function warmAll(): Promise<void> {
