@@ -23,7 +23,7 @@
 //   id pins that model, and `default` starts at `/` on whatever the preview serves a visitor first.
 //
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000), SPINE_LIVE, SPINE_HOSTED, SPINE_MODEL,
-// and selfhost-stack.ts's.
+// SPINE_ASK (`plain` for the ask that names no tool), and selfhost-stack.ts's.
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -55,9 +55,19 @@ const ORDERS_CSV = [
 ].join('\n');
 const KEPT = ['o1', 'o3', 'o4', 'o6'];
 
-const ASK = live
-	? 'Use run_code on the attached orders.csv (it is at attachments/orders.csv in your workspace) and tell me how many orders it has and how many have no amount. Then hand the rest to a background task with run_in_background. In that task: drop the orders with no amount, save the rest as orders-clean.csv with the same columns, and draw a bar chart of the total amount by region with matplotlib, saved as chart.png.'
-	: 'SPINE-CHAT: analyse the attached orders.csv, then clean it and chart it in the background';
+// A live run asks in one of two ways. The explicit ask names the tools, so a miss on it is the loop's and
+// not the model's reading of the request: it is the default, the regression check. SPINE_ASK=plain asks as
+// a person would, naming no tool, so its k/n is whether a visitor's own words get the work done. Both name
+// the files they want back, as a person does, because the checks look for them by name.
+const EXPLICIT_ASK =
+	'Use run_code on the attached orders.csv (it is at attachments/orders.csv in your workspace) and tell me how many orders it has and how many have no amount. Then hand the rest to a background task with run_in_background. In that task: drop the orders with no amount, save the rest as orders-clean.csv with the same columns, and draw a bar chart of the total amount by region with matplotlib, saved as chart.png.';
+const PLAIN_ASK =
+	"Here are our orders. How many are there, and how many have no amount? Then clean out the ones with no amount and give me the rest as orders-clean.csv, plus a bar chart of the total amount by region as chart.png. I'm closing this tab now, so finish it while I'm gone and I'll pick it up later.";
+const ASK = !live
+	? 'SPINE-CHAT: analyse the attached orders.csv, then clean it and chart it in the background'
+	: process.env.SPINE_ASK === 'plain'
+		? PLAIN_ASK
+		: EXPLICIT_ASK;
 
 /**
  * The newest background task's state in the conversation: from the stack's database on self-host, and from
