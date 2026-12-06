@@ -4,9 +4,11 @@ name: Code review
 # review runs here, where the author cannot skip it, and records which commit it read. Findings go in one
 # comment, edited in place, that always describes the newest head.
 #
-# It runs when a pull request opens, reopens or leaves draft, and on every push to one that is not a draft,
-# so the check always describes the newest head. On a draft it runs when the `review` label is added, and
-# on every push while that label is on.
+# It runs when a pull request opens, reopens or leaves draft, and when the `review` label is added. While
+# that label is on, every push is reviewed too. A push without it reviews nothing: the job is skipped, and
+# the merge queue accepts the pull request's newest green review from an earlier head, but only for an
+# author with write access (pr-review-queue-check.sh). Anyone else's head must be reviewed or approved as
+# it is. A review that found blocking issues leaves nothing green to carry, so the fix needs the label.
 #
 # It is report only for now: a blocking or unfinished review is a warning on the run, and the check ends
 # green. Set the repository variable PR_REVIEW_ENFORCE to `true` and the same verdicts fail the check, which
@@ -34,15 +36,13 @@ jobs:
   review:
     name: Code review
     # Job level, so a run this job skips never enters the group below and cannot cancel a review in progress.
-    # A label other than `review` being added reviews nothing. The label added on a draft is a request to
-    # review it; a push to a draft without the label is not.
+    # A label other than `review` being added reviews nothing, and neither does a push without the label.
     if: >-
       github.event_name == 'merge_group' ||
       (github.event.action == 'labeled' && github.event.label.name == 'review') ||
       (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'review')) ||
       (!github.event.pull_request.draft &&
-        (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' ||
-          github.event.action == 'synchronize'))
+        (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review'))
     concurrency:
       group: pr-review-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -54,8 +54,8 @@ jobs:
       checks: read # the queue step reads each batch pull request's Code review check run
     steps:
       # Each pull request in the batch is found from the batch's commits, as e2e.yml's provider-contract job
-      # does, and its current head must carry a Code review check run that completed green. A head pushed
-      # after the last review, or one whose review was skipped, fails here.
+      # does, and needs a Code review check run that completed green: on its current head, or for an author
+      # with write access, on an earlier head of the same pull request.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'merge_group'
         with:
@@ -130,7 +130,7 @@ jobs:
             cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
             echo "comment=1" >> "$GITHUB_OUTPUT"
           fi
-          # An incomplete review is never cached, so the next push tries again. Doppler refusing to start
+          # An incomplete review is never cached, so a re-run tries again. Doppler refusing to start
           # (a secret missing from the config) also exits 1 and writes no verdict, so check for the file.
           if [ "$rc" -le 1 ] && [ -f "$out/verdict.json" ] && [ ! -f "$RUNNER_TEMP/cached/verdict.json" ]; then
             mkdir -p "$RUNNER_TEMP/cached" && cp "$out/verdict.json" "$RUNNER_TEMP/cached/verdict.json"
@@ -198,5 +198,5 @@ jobs:
           case "${RC:-2}" in
             0) echo "Code review: clean" ;;
             1) fail "Code review found blocking issues on this head; they are in the $WHERE." ;;
-            *) fail "Code review did not finish on this head (exit ${RC:-none}), so it is unreviewed; the reason is in the $WHERE. Push again or re-run this job." ;;
+            *) fail "Code review did not finish on this head (exit ${RC:-none}), so it is unreviewed; the reason is in the $WHERE. Re-run this job, or add the review label." ;;
           esac
