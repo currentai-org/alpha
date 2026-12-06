@@ -228,6 +228,7 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 			);
 			const card = reply.locator('[data-agent-confirm-card]');
 			const after = reply.getByText('The asked-for step ran after the card.', { exact: true });
+			console.log(`DIAG ${when}: ${JSON.stringify(await reply.innerText())}`);
 			await expect(
 				before,
 				`${when}: the text written before the card is on the page`
