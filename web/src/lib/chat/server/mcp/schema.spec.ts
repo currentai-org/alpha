@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import {
 	PLACEHOLDER_PARAM,
 	isNoParamTool,
@@ -6,6 +7,7 @@ import {
 	stripPlaceholderArgs,
 	parseToolArgs,
 	ensureParamDescriptions,
+	inlineRefs,
 	type McpTool,
 } from "./schema";
 
@@ -55,6 +57,54 @@ describe("mcpToolToOpenAITool", () => {
 			properties: Record<string, unknown>;
 		};
 		expect(Object.keys(p.properties)).toEqual([PLACEHOLDER_PARAM]);
+	});
+});
+
+// The sandbox's write_table as its MCP server lists it: pydantic puts the column type in $defs.
+const withDefs: McpTool = {
+	name: "write_table",
+	description: "Save a table.",
+	inputSchema: {
+		type: "object",
+		$defs: {
+			TableColumn: {
+				type: "object",
+				properties: { name: { type: "string" }, type: { type: "string", enum: ["money", "number", "integer", "text"], default: "text" } },
+				required: ["name"],
+			},
+		},
+		properties: {
+			path: { type: "string" },
+			columns: { type: "array", items: { $ref: "#/$defs/TableColumn" } },
+			rows: { type: "array", items: { type: "array", items: { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }] } } },
+		},
+		required: ["path", "columns", "rows"],
+	},
+};
+const tableCall = {
+	path: "expenses.xlsx",
+	columns: [{ name: "Item", type: "text" }, { name: "Amount", type: "money" }],
+	rows: [["Rent", 1299.53], ["Water", 41.335]],
+};
+const check = (parameters: object, args: Record<string, unknown>) =>
+	validateToolArguments({ name: "sandbox__write_table", description: "", parameters } as never, { type: "toolCall", id: "c1", name: "sandbox__write_table", arguments: args as never });
+
+describe("a tool whose schema points into $defs", () => {
+	it("is offered with each reference inlined, so the loop's argument check accepts a well-formed call", () => {
+		const { parameters } = mcpToolToOpenAITool(withDefs).function;
+		expect(JSON.stringify(parameters)).not.toContain("$ref");
+		expect(() => check(parameters!, tableCall)).not.toThrow();
+	});
+
+	it("still refuses a call that breaks the inlined type", () => {
+		const { parameters } = mcpToolToOpenAITool(withDefs).function;
+		expect(() => check(parameters!, { ...tableCall, columns: [{ name: "Amount", type: "euros" }] })).toThrow(/columns/);
+	});
+
+	it("turns a reference that names nothing, or loops back into its own type, into any value", () => {
+		const node = { $defs: {}, properties: { a: { $ref: "#/$defs/Missing" }, b: { $ref: "#/$defs/Node" } } };
+		const defs = { Node: { type: "object", properties: { child: { $ref: "#/$defs/Node" } } } };
+		expect(inlineRefs(node.properties, defs)).toEqual({ a: {}, b: { type: "object", properties: { child: {} } } });
 	});
 });
 
