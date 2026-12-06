@@ -54,8 +54,6 @@ vi.mock("$lib/chat/server/storage/attachmentsToCustodial", async (importOriginal
 	storeChatAttachments,
 }));
 import { generate } from "./generate";
-import { artifactHref } from "./workspaceLinks";
-import { logger } from "../logger";
 import { AbortedGenerations } from "../abortedGenerations";
 
 type TokenChunk = TextGenerationStreamOutputSimplified;
@@ -280,38 +278,21 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		]);
 	});
 
-	it("stores a final answer whose link to a saved file opens it and whose link to an unwritten file is unlinked", async () => {
-		const warn = vi.spyOn(logger, "warn");
+	it("leaves the final answer's workspace links as the model wrote them, so it never outgrows what streamed", async () => {
+		// The honesty stream rebuilds the FinalAnswer from the streamed tokens and appends whatever runs past
+		// the streamed length: a link corrected here came back as its tail spliced onto the dead one. The
+		// correction runs on the composed answer instead (workspaceLinksStage).
 		const agentFile = { name: "note.pdf", sha: "a".repeat(64), mime: "application/pdf", agentPath: "note.pdf" };
-		const ctx = testCtx({
-			endpoint: endpointYielding([
-				{ token: normalToken(""), generated_text: null, agentFile },
-				{ token: specialToken(), generated_text: "Here: [note](sandbox/note.pdf) and [deck](sandbox/deck.pdf)." },
-			]),
-		});
-		const updates = await collect(ctx);
-		const final = updates.find((u) => u.type === MessageUpdateType.FinalAnswer);
-		const href = artifactHref(ctx.conv._id.toString(), { sha: agentFile.sha, agentPath: agentFile.agentPath });
-		expect(final).toMatchObject({ text: `Here: [note](${href}) and deck.` });
-		expect(warn.mock.calls.filter(([, msg]) => String(msg).includes("[workspace-links]"))).toEqual([
-			[expect.objectContaining({ unlinked: 1, files: 1 }), expect.stringContaining("[workspace-links]")],
-		]);
-		warn.mockRestore();
-	});
-
-	it("logs no unlinked links when every link the answer names is a file the turn saved", async () => {
-		const warn = vi.spyOn(logger, "warn");
-		const agentFile = { name: "note.pdf", sha: "b".repeat(64), mime: "application/pdf", agentPath: "note.pdf" };
-		await collect(
+		const answer = "Here: [note](sandbox/note.pdf) and [deck](sandbox/deck.pdf).";
+		const updates = await collect(
 			testCtx({
 				endpoint: endpointYielding([
 					{ token: normalToken(""), generated_text: null, agentFile },
-					{ token: specialToken(), generated_text: "Here: [note](note.pdf)." },
+					{ token: specialToken(), generated_text: answer },
 				]),
 			})
 		);
-		expect(warn.mock.calls.some(([, msg]) => String(msg).includes("[workspace-links]"))).toBe(false);
-		warn.mockRestore();
+		expect(updates.find((u) => u.type === MessageUpdateType.FinalAnswer)).toMatchObject({ text: answer });
 	});
 
 	it("saves an agent turn's files with the conversation as attachments, never as pastes", async () => {

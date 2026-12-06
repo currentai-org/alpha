@@ -37,6 +37,7 @@ import {
 	groundcheckFaultCheck,
 } from "$lib/chat/server/groundcheck";
 import { groundcheckStage } from "$lib/chat/server/textGeneration/groundcheckStage";
+import { workspaceLinksStage } from "$lib/chat/server/textGeneration/workspaceLinks";
 import { harnessForTurn } from "$lib/chat/server/harness";
 import { evalLayers, markEvalLayerApplied, appliedEvalLayers } from "$lib/chat/server/evalLayers";
 import { auditCitations } from "$lib/chat/server/citationAudit";
@@ -3270,7 +3271,18 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							if (beforeChars !== undefined && preGuardChars === null) preGuardChars = beforeChars;
 						},
 					});
-					for await (const event of answerSource) {
+					// Last text stage, on the composed answer: a workspace link points at the file this turn
+					// saved, or is unlinked when no call wrote it. Earlier stages rebuild the FinalAnswer from
+					// the streamed tokens, so this cannot run inside generation (workspaceLinks.ts).
+					const linkedSource = workspaceLinksStage(answerSource, {
+						conversationId: convId.toString(),
+						onUnlinked: (paths, files) =>
+							logger.warn(
+								{ model: model.id, unlinked: paths.length, files },
+								"[workspace-links] the answer linked files this turn did not write; unlinked them"
+							),
+					});
+					for await (const event of linkedSource) {
 						// Terminal boundary: once finalization has begun, a late clear
 						// batch must not be applied — update() mutates the persisted answer even after the client
 						// check and detached updates still persist, so stop before update().

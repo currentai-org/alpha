@@ -5,6 +5,12 @@
 // unlinked, so the answer never offers a download that does not exist. The link is the root form
 // `/conversation/<id>/agent-artifact/...`, which marked.ts treats as the conversation's own file (a
 // `/chat/...` form 308s to it).
+//
+// The correction runs as a stage on the composed FinalAnswer, after the output screen and the honesty
+// stream (workspaceLinksStage). Those stages rebuild the FinalAnswer from the tokens that streamed and
+// append only what ran past the streamed length, so a correction made inside generation is discarded and
+// a longer corrected link comes back as its tail spliced onto the uncorrected one.
+import { type MessageUpdate, MessageUpdateType } from "$lib/chat/types/MessageUpdate";
 
 /** A file this turn's calls wrote and the turn saved with the conversation. */
 export type TurnFile = { sha: string; agentPath: string };
@@ -52,4 +58,27 @@ export function correctWorkspaceLinks(
 		return label.trim() ? label : `\`${path}\``;
 	});
 	return { text: out, unlinked };
+}
+
+/**
+ * Points the FinalAnswer's workspace links at the files this turn handed back (the `File` updates that
+ * carry an `agentPath`), or unlinks them. Every other event passes through unchanged. A decline is copy
+ * we wrote and is left alone. `onUnlinked` hears the paths it unlinked, once per answer that had any.
+ */
+export async function* workspaceLinksStage(
+	source: AsyncIterable<MessageUpdate>,
+	opts: { conversationId: string; onUnlinked?: (paths: string[], files: number) => void }
+): AsyncGenerator<MessageUpdate> {
+	const files: TurnFile[] = [];
+	for await (const event of source) {
+		if (event.type === MessageUpdateType.File && event.agentPath) {
+			files.push({ sha: event.sha, agentPath: event.agentPath });
+		} else if (event.type === MessageUpdateType.FinalAnswer && event.text && !event.declineText) {
+			const links = correctWorkspaceLinks(event.text, files, opts.conversationId);
+			if (links.unlinked.length) opts.onUnlinked?.(links.unlinked, files.length);
+			yield { ...event, text: links.text };
+			continue;
+		}
+		yield event;
+	}
 }
