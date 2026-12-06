@@ -26,6 +26,7 @@ import base64
 import binascii
 import csv
 import io
+import json
 import os
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -73,6 +74,10 @@ TABLE_FORMATS = (".xlsx", ".csv")
 TABLE_MAX_CELLS = 200_000
 MONEY_FORMAT = "#,##0.00"
 CENT = Decimal("0.01")
+# write_table keeps each table's columns here, beside the table, so a later run_code or run_command that overwrites the
+# same file with a header matching them is saved again through table_bytes, and the code's float error never reaches
+# the person. Kept out of every listing.
+SCHEMA_DIR = ".write_table"
 # One file chat places for the code: a person's attachment, at most the size chat seeds (web sandboxAttachments.ts).
 PUT_MAX_BYTES = int(os.environ.get("AGENT_ATTACHMENT_MAX_BYTES", str(10 * 1000 * 1000)))
 # One call's request body: a put's base64 (4/3 of its bytes) and the JSON-RPC around it. The SDK's own default, 4 MiB,
@@ -201,6 +206,59 @@ def table_bytes(path: str, columns: list[TableColumn], rows: list[list[Cell]], t
     return buf.getvalue()
 
 
+def schema_path(path: str) -> str:
+    """Where write_table keeps the columns of the table at `path`."""
+    return f"{SCHEMA_DIR}/{os.path.normpath(path).lstrip('/')}.json"
+
+
+def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]]]:
+    """A .csv or .xlsx file's header and rows (the first worksheet), or SandboxRefused if it is not one."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in TABLE_FORMATS:
+        raise SandboxRefused(f"{path}: a table is read from .xlsx or .csv")
+    try:
+        if ext == ".csv":
+            raw: list[list] = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+        else:
+            ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0]
+            raw = [list(r) for r in ws.iter_rows(values_only=True)]
+    except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
+        raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
+    raw = [r for r in raw if any(v is not None and str(v).strip() for v in r)]
+    if not raw:
+        raise SandboxRefused(f"{path} has no header row")
+    header = ["" if v is None else str(v).strip() for v in raw[0]]
+    while header and not header[-1]:
+        header.pop()
+
+    def cell(v):
+        return v if v is None or isinstance(v, str | int | float | bool) else str(v)
+    rows = [[cell(v) for v in r[:len(header)]] + [None] * (len(header) - len(r)) for r in raw[1:]]
+    return header, rows
+
+
+def same_header(header: list[str], columns: list[TableColumn]) -> bool:
+    return [h.casefold() for h in header] == [c.name.strip().casefold() for c in columns]
+
+
+def past_two_decimals(header: list[str], rows: list[list[Cell]]) -> list[str]:
+    """For each column holding a number with more than two decimals, its header and the first such number."""
+    found = []
+    for j, name in enumerate(header):
+        for r in rows:
+            v = r[j]
+            if isinstance(v, bool) or not isinstance(v, str | float):
+                continue
+            try:
+                d = Decimal(repr(v) if isinstance(v, float) else v.strip())
+            except InvalidOperation:
+                continue
+            if d.is_finite() and d.as_tuple().exponent < -2:
+                found.append(f"{name} {v}")
+                break
+    return found
+
+
 def confine(work: str, rel: str):
     """`sandbox_backend.confine`, refusing with the error the model reads back."""
     try:
@@ -227,8 +285,13 @@ def run_timeout(asked: str | None) -> float:
     return min(secs, RUN_TIMEOUT_MAX_SECS)
 
 
+def _files(backend: SandboxBackend, h: Handle, limit: int) -> list[tuple[str, int]]:
+    """The workspace's files and sizes, without write_table's own column records."""
+    return [(rel, size) for rel, size in backend.list(h, limit) if not rel.startswith(SCHEMA_DIR + "/")]
+
+
 def _listing(backend: SandboxBackend, h: Handle, limit: int = 50) -> list[str]:
-    files = backend.list(h, limit + 1)
+    files = _files(backend, h, limit + 1)
     out = [f"{rel} ({size} bytes)" for rel, size in files[:limit]]
     if len(files) > limit:
         out.append("…")
@@ -306,14 +369,58 @@ def build_sandbox_server(
         except SandboxError as e:
             raise SandboxRefused(str(e)) from None
 
+    def _tables(h: Handle, written: list[str], tool: str, principal: str) -> list[str]:
+        """What happened to each table the code wrote. One whose header matches the columns write_table saved for
+        that path is saved again through them; one with no saved columns and a number past two decimals gets a
+        line saying how to save it with write_table."""
+        notes = []
+        for rel in written:
+            if os.path.splitext(rel)[1].lower() not in TABLE_FORMATS:
+                continue
+            try:
+                header, rows = table_from_bytes(rel, backend.read(h, rel, WRITE_MAX_BYTES))
+            except (SandboxError, SandboxRefused):
+                continue
+            try:
+                saved = json.loads(backend.read(h, schema_path(rel), 100_000))
+                columns = [TableColumn(**c) for c in saved["columns"]]
+            except (SandboxError, ValueError, KeyError, TypeError):
+                columns = []
+            if columns and same_header(header, columns):
+                try:
+                    data = table_bytes(rel, columns, rows)
+                except SandboxRefused as e:
+                    log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="table_kept")
+                    notes.append(f"{rel} has write_table's columns but could not be saved through them: {e}")
+                    continue
+                backend.write(h, rel, data)
+                money = [c.name for c in columns if c.type == "money"]
+                log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="table_resaved",
+                          rows=len(rows), money_columns=len(money))
+                tail = f"; money in {', '.join(money)} at two decimals" if money else ""
+                notes.append(f"{rel} was saved again with the columns write_table gave it{tail}")
+                continue
+            past = past_two_decimals(header, rows)
+            if past:
+                log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="table_noted")
+                notes.append(
+                    f"{rel} has numbers past two decimals ({', '.join(past[:3])}). If a column is money, save the "
+                    f"file again with write_table, path and from_file both \"{rel}\", giving each of its columns "
+                    f"({', '.join(header)}) a type.")
+        return notes
+
     def _run(h: Handle, argv: list[str], tool: str, principal: str, timeout: float, stdin: str | None = None) -> str:
-        before = set(_listing(backend, h, limit=500))
+        before = set(_files(backend, h, 501))
         res = backend.exec(h, argv, timeout, stdin=stdin)
         if res.timed_out:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="timeout", ms=res.ms)
             return f"Stopped after {timeout:g} s without finishing.\n{_clip(res.stdout)}"
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
-        new = [f for f in _listing(backend, h, limit=500) if f not in before]
+        written = [(rel, size) for rel, size in _files(backend, h, 501) if (rel, size) not in before]
+        notes = _tables(h, [rel for rel, _ in written], tool, principal)
+        # Sizes read after the tables are saved again, so the list names what the person will get.
+        sizes = dict(_files(backend, h, 501))
+        new = [f"{rel} ({sizes.get(rel, size)} bytes)" for rel, size in written]
         parts = [f"exit code {res.code} ({res.ms} ms)"]
         if res.stdout:
             parts.append("stdout:\n" + _clip(res.stdout))
@@ -321,6 +428,7 @@ def build_sandbox_server(
             parts.append("stderr:\n" + _clip(res.stderr, 2000))
         if new:
             parts.append("new files: " + ", ".join(new[:20]))
+        parts.extend(notes)
         return "\n".join(parts)
 
     @server.tool(
@@ -387,25 +495,41 @@ def build_sandbox_server(
         description="Save a table as a spreadsheet (.xlsx) or a CSV in this conversation's workspace, replacing it "
         "if it exists. Give each column a type: money (rounded half-up to two decimals and shown with two), number "
         "or integer (written as given), or text. rows holds each row's cells in column order; pass amounts as "
-        "numbers. totals names the columns to sum in a Total row. Use this for every table the person will "
-        "open; use run_code for charts and other formats.",
+        "numbers. Or, for a table your code computed, give from_file instead of rows: a .csv or .xlsx in the "
+        "workspace whose header row names the columns in order. totals names the columns to sum in a Total row. "
+        "Use this for every table the person will open; use run_code for charts and other formats.",
         annotations=ToolAnnotations(title="Write table", read_only_hint=False, destructive_hint=True,
                                     open_world_hint=False),
     )
-    async def write_table(path: str, columns: list[TableColumn], rows: list[list[Cell]], ctx: Context,
-                          totals: list[str] | None = None) -> str:
+    async def write_table(path: str, columns: list[TableColumn], ctx: Context, rows: list[list[Cell]] | None = None,
+                          from_file: str | None = None, totals: list[str] | None = None) -> str:
         def go() -> str:
-            # Built before a sandbox is made, so a table that cannot be written costs no sandbox.
-            data = table_bytes(path, columns, rows, totals)
-            if len(data) > WRITE_MAX_BYTES:
-                raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
-            principal, h = _handle(ctx, "write_table")
+            if (rows is None) == (from_file is None):
+                raise SandboxRefused("give rows, or from_file naming a .csv or .xlsx in the workspace; not both")
+            if rows is not None:
+                # Built before a sandbox is made, so a table that cannot be written costs no sandbox.
+                data = table_bytes(path, columns, rows, totals)
+                if len(data) > WRITE_MAX_BYTES:
+                    raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
+                principal, h = _handle(ctx, "write_table")
+                n = len(rows)
+            else:
+                principal, h = _handle(ctx, "write_table")
+                header, body = table_from_bytes(from_file, backend.read(h, from_file, WRITE_MAX_BYTES))
+                if not same_header(header, columns):
+                    raise SandboxRefused(f"{from_file}'s header is {header}; give one column per header cell, "
+                                         "in that order")
+                data = table_bytes(path, columns, body, totals)
+                if len(data) > WRITE_MAX_BYTES:
+                    raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
+                n = len(body)
             backend.write(h, path, data)
+            backend.write(h, schema_path(path), json.dumps({"columns": [c.model_dump() for c in columns]}).encode())
             money = [c.name for c in columns if c.type == "money"]
             log_event("sandbox_mcp.call", tool="write_table", principal=principal, outcome="wrote",
-                      rows=len(rows), money_columns=len(money))
+                      rows=n, money_columns=len(money), from_file=from_file is not None)
             note = f"; money in {', '.join(money)} at two decimals" if money else ""
-            return f"wrote {path} ({len(rows)} rows, {len(data)} bytes{note})"
+            return f"wrote {path} ({n} rows, {len(data)} bytes{note})"
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(
