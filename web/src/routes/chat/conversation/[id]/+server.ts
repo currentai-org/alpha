@@ -669,14 +669,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	}
 	if (resumeInPlace) {
 		// The parked turn's end no longer ends the answer: the page reads a finished message from its last
-		// FinalAnswer, so it is dropped while the turn writes on, and the new one replaces it. The parked turn
-		// also ended on an error status, which the page shows as a "couldn't answer" Retry banner; that end is
-		// dropped with it, so a finished resumed answer carries no banner from its park.
-		messageToWriteTo.updates = (messageToWriteTo.updates ?? []).filter(
-			(u) =>
-				u.type !== MessageUpdateType.FinalAnswer &&
-				!(u.type === MessageUpdateType.Status && u.status === MessageUpdateStatus.Error)
-		);
+		// FinalAnswer, so it is dropped while the turn writes on, and the new one replaces it.
+		messageToWriteTo.updates = (messageToWriteTo.updates ?? []).filter((u) => u.type !== MessageUpdateType.FinalAnswer);
 		delete messageToWriteTo.interrupted;
 		// The parked call's step never ran; the resumed turn's first call is that call, so its rows take the parked
 		// call's number and the turn's later calls follow on from it (see `stepBase` in update()).
