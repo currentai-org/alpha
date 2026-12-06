@@ -10,9 +10,8 @@ name: Code review
 # author with write access (pr-review-queue-check.sh). Anyone else's head must be reviewed or approved as
 # it is. A review that found blocking issues leaves nothing green to carry, so the fix needs the label.
 #
-# It is report only for now: a blocking or unfinished review is a warning on the run, and the check ends
-# green. Set the repository variable PR_REVIEW_ENFORCE to `true` and the same verdicts fail the check, which
-# is the step before making it a required check.
+# The repository variable PR_REVIEW_ENFORCE decides what a blocking or unfinished review does. At `true`
+# it fails the check, which is required on main. Unset, it is a warning on the run and the check ends green.
 #
 # It needs a repository secret, DOPPLER_TOKEN_REVIEW, a Doppler token that can read REVIEW_ANTHROPIC_API_KEY.
 # Without it (a pull request from a fork, or before the secret is set) nothing is reviewed or posted, and
