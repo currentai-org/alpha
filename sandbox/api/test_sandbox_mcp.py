@@ -345,8 +345,9 @@ def test_a_workbook_with_formulas_other_sheets_or_charts_is_not_read_as_a_plain_
         (chart, "charts or pictures"),
         (lambda wb, ws: setattr(ws["B2"], "comment", openpyxl.comments.Comment("estimate", "author")), "cell comments"),
     ]:
-        with pytest.raises(sandbox_mcp.NotPlainTable, match=says):
+        with pytest.raises(sandbox_mcp.NotPlainTable, match=says) as kept:
             sandbox_mcp.table_from_bytes("t.xlsx", book(fill))
+        assert str(kept.value).count(" and ") == 0, kept.value  # each book holds one extra, named alone
     header, rows = sandbox_mcp.table_from_bytes("t.xlsx", book(lambda wb, ws: None))
     assert header == ["Item", "Net", "VAT"] and rows == [["Rent", 1299.534, 259.9068]]
 

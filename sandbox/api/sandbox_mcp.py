@@ -227,10 +227,10 @@ def workbook_extras(data: bytes) -> list[str]:
     if sum(n.startswith("xl/worksheets/sheet") or n.startswith("xl/chartsheets/sheet") for n in names) > 1:
         extras.append("more than one sheet")
     if any(n.startswith(("xl/charts/", "xl/media/", "xl/pivotTables/"))
-           or (n.startswith("xl/drawings/") and "vmlDrawing" not in n) for n in names):
+           or (n.startswith("xl/drawings/") and not n.endswith(".vml")) for n in names):
         extras.append("charts or pictures")
-    # Cell comments are stored as vmlDrawing parts under xl/drawings/; table_bytes writes none back either.
-    if any(n.startswith("xl/comments") or "vmlDrawing" in n for n in names):
+    # A cell comment is an xl/comments part plus a .vml drawing under xl/drawings/; table_bytes writes neither back.
+    if any(n.startswith("xl/comments") for n in names):
         extras.append("cell comments")
     ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True).worksheets[0]
     if any(isinstance(v, str) and v.startswith("=") for r in ws.iter_rows(values_only=True) for v in r):
