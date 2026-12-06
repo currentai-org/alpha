@@ -25,6 +25,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import MediaAudioPlayer from '../players/MediaAudioPlayer.svelte';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
+	import { on } from 'svelte/events';
 	import { refusedEdit } from '$lib/chat/stores/refusedEdit';
 	import { sendHeldUntil } from '$lib/chat/stores/errors';
 	import WarmingIndicator from './WarmingIndicator.svelte';
@@ -220,12 +221,13 @@ Modified by Current AI from huggingface/chat-ui.
 	$effect(() => {
 		if (!quoteBtn) return;
 		const clear = () => (quoteBtn = null);
-		window.addEventListener('scroll', clear, true);
-		const t = setTimeout(() => window.addEventListener('mousedown', clear), 0);
+		const offScroll = on(window, 'scroll', clear, { capture: true });
+		let offMousedown: (() => void) | undefined;
+		const t = setTimeout(() => (offMousedown = on(window, 'mousedown', clear)), 0);
 		return () => {
 			clearTimeout(t);
-			window.removeEventListener('scroll', clear, true);
-			window.removeEventListener('mousedown', clear);
+			offScroll();
+			offMousedown?.();
 		};
 	});
 
