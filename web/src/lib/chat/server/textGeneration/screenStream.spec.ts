@@ -1199,3 +1199,37 @@ describe("screenOutputStream — a read-aloud clip waits for the answer's verdic
 		expect(types.indexOf(MessageUpdateType.Mcp)).toBeLessThan(types.indexOf(MessageUpdateType.FinalAnswer));
 	});
 });
+
+describe("an approval card keeps its place after the text written before it", () => {
+	// The turn waits on the person at a card: the source sends nothing more until the card reaches them, so
+	// the text before it has to be screened and released without waiting for a sentence end.
+	it("releases the text before the card, then the card, while the source waits on the answer", async () => {
+		const card: MessageUpdate = {
+			type: MessageUpdateType.AgentConfirm,
+			taskId: "",
+			confirmId: "c1",
+			kind: "mcp",
+			title: "run set_setting on stub",
+			summary: "",
+		};
+		let answered!: () => void;
+		const answer = new Promise<void>((r) => (answered = r));
+		async function* waitingSource(): AsyncGenerator<MessageUpdate> {
+			yield tok("First sentence. ");
+			yield tok("The change goes through the settings tool.");
+			yield card;
+			await answer;
+			yield tok(" Done now.");
+			yield fin("First sentence. The change goes through the settings tool. Done now.");
+		}
+		const out: MessageUpdate[] = [];
+		for await (const e of screenOutputStream(waitingSource(), { screen: async () => clean })) {
+			out.push(e);
+			if (e.type === MessageUpdateType.AgentConfirm) answered();
+		}
+		const at = out.findIndex((e) => e.type === MessageUpdateType.AgentConfirm);
+		expect(at, "the card never reached the person").toBeGreaterThan(-1);
+		expect(streamedText(out.slice(0, at))).toBe("First sentence. The change goes through the settings tool.");
+		expect(streamedText(out.slice(at + 1))).toBe(" Done now.");
+	}, 10_000);
+});

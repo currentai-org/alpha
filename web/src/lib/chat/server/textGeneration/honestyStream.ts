@@ -537,6 +537,20 @@ async function* honestyScreenContent(
 			streamWeb = event.sources.map((s) => ({ n: s.n, title: s.title, url: s.url }));
 			adoptStreamSources();
 		}
+		if (event.type === MessageUpdateType.AgentConfirm) {
+			// An approval card sits in the answer where the turn stopped to ask (ChatMessage places it by its
+			// update's place among the text), so the text written before it goes out first. The turn waits on
+			// the person here, so a last sentence still waiting for the next character would otherwise land
+			// after the card.
+			yield* take(splitter.flush());
+			if (buffer.trim()) {
+				const rest = buffer;
+				buffer = "";
+				yield* releaseCleaned(await processBatch(rest));
+			}
+			yield event;
+			continue;
+		}
 		if (event.type !== MessageUpdateType.Stream) {
 			yield event;
 			continue;

@@ -116,6 +116,33 @@ const REGULATION_SOURCES: HonestyStreamSource[] = [
 ];
 const REGULATION_ALLOWED_URLS = REGULATION_SOURCES.map((s) => s.url!);
 
+describe("an approval card keeps its place after the text written before it", () => {
+	it("sends a finished last sentence before the card that follows it", async () => {
+		const card: MessageUpdate = {
+			type: MessageUpdateType.AgentConfirm,
+			taskId: "",
+			confirmId: "c1",
+			kind: "mcp",
+			title: "run set_setting on stub",
+			summary: "",
+		};
+		const out = await drain(
+			honestyScreenStream(
+				src([
+					...tokensOf("First sentence. The change goes through the settings tool.", 9),
+					card,
+					...tokensOf(" Done now.", 9),
+					fin("First sentence. The change goes through the settings tool. Done now."),
+				]),
+				{ grounded: false, sources: [], allowedUrls: [] }
+			)
+		);
+		const at = out.findIndex((e) => e.type === MessageUpdateType.AgentConfirm);
+		expect(streamedText(out.slice(0, at))).toBe("First sentence. The change goes through the settings tool.");
+		expect(streamedText(out.slice(at + 1))).toBe(" Done now.");
+	});
+});
+
 describe("honestyScreenStream — per-chunk correctness (no later flash)", () => {
 	// This function holds the incoming FinalAnswer and composes a reconciled replacement, so every
 	// field it does not copy by hand is a field the user loses. The token-cap flag has to pass through

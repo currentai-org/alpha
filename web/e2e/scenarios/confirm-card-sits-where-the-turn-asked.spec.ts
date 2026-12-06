@@ -43,7 +43,6 @@ async function expectCardBetween(reply: Locator, when: string): Promise<void> {
 	await expect(card, `${when}: the card is decided`).toContainText('— Allowed.');
 	const before = reply.getByText(BEFORE, { exact: true });
 	const after = reply.getByText(AFTER, { exact: true });
-	console.log(`DIAG ${when}: ${JSON.stringify(await reply.innerText())}`);
 	await expect(before, `${when}: the text before the card is on the page`).toBeVisible();
 	await expect(after, `${when}: the text after the card is on the page`).toBeVisible();
 	const top = async (l: Locator) => (await l.boundingBox())!.y;
