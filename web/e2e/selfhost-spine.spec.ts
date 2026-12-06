@@ -63,9 +63,10 @@ const EXPLICIT_ASK =
 	'Use run_code on the attached orders.csv (it is at attachments/orders.csv in your workspace) and tell me how many orders it has and how many have no amount. Then hand the rest to a background task with run_in_background. In that task: drop the orders with no amount, save the rest as orders-clean.csv with the same columns, and draw a bar chart of the total amount by region with matplotlib, saved as chart.png.';
 const PLAIN_ASK =
 	"Here are our orders. How many are there, and how many have no amount? Then clean out the ones with no amount and give me the rest as orders-clean.csv, plus a bar chart of the total amount by region as chart.png. I'm closing this tab now, so finish it while I'm gone and I'll pick it up later.";
+const plain = live && process.env.SPINE_ASK === 'plain';
 const ASK = !live
 	? 'SPINE-CHAT: analyse the attached orders.csv, then clean it and chart it in the background'
-	: process.env.SPINE_ASK === 'plain'
+	: plain
 		? PLAIN_ASK
 		: EXPLICIT_ASK;
 
@@ -90,138 +91,187 @@ async function taskState(
 	return [...tasks].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.state ?? 'none';
 }
 
-test('the spine: an attached CSV is read in a visible step, a long task cleans and charts it after the tab closes, and the reopened answer has the screened file and the chart', async ({
-	browser
-}) => {
-	test.setTimeout(live ? 600_000 : 300_000);
-	const context = await browser.newContext({
-		baseURL: base,
-		viewport: { width: 1280, height: 900 },
-		acceptDownloads: true
-	});
-	try {
-		const page = await context.newPage();
-		await dismissWelcome(page);
-		if (hosted) {
-			await signInAsFreshUser(page);
-		} else {
-			const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-				headers: { 'Content-Type': 'application/json', Origin: base },
-				data: {
-					email: `spine-${randomUUID()}@example.org`,
-					password: 'deploy-spine-password',
-					name: ''
-				}
-			});
-			expect(signedUp.status(), 'sign-up answers 200').toBe(200);
-		}
-		await page.goto(hosted ? hostedEntry : '/', {
-			waitUntil: 'domcontentloaded'
+test(
+	'the spine: an attached CSV is read in a visible step, a long task cleans and charts it after the tab closes, and the reopened answer has the screened file and the chart',
+	{ tag: '@live-model' },
+	async ({ browser }) => {
+		test.setTimeout(live ? 600_000 : 300_000);
+		const context = await browser.newContext({
+			baseURL: base,
+			viewport: { width: 1280, height: 900 },
+			acceptDownloads: true
 		});
-		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
-		await composer.click({ timeout: 60_000 });
-
-		// 1. Attach the CSV.
-		await expect(async () => {
-			await page
-				.locator('input[type=file]')
-				.first()
-				.setInputFiles({
-					name: 'orders.csv',
-					mimeType: 'text/csv',
-					buffer: Buffer.from(ORDERS_CSV)
+		try {
+			const page = await context.newPage();
+			await dismissWelcome(page);
+			if (hosted) {
+				await signInAsFreshUser(page);
+			} else {
+				const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+					headers: { 'Content-Type': 'application/json', Origin: base },
+					data: {
+						email: `spine-${randomUUID()}@example.org`,
+						password: 'deploy-spine-password',
+						name: ''
+					}
 				});
-			await expect(page.getByText('orders.csv').first()).toBeVisible({ timeout: 5_000 });
-		}, 'the CSV shows as attached in the composer').toPass({ timeout: 60_000 });
-		await composer.fill(ASK);
-		await composer.press('Enter');
-		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
-		const conversationPath = new URL(page.url()).pathname;
-		const conversationId = conversationPath.split('/').pop()!;
-		const state = () => taskState(context.request, conversationPath, conversationId);
+				expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+			}
+			await page.goto(hosted ? hostedEntry : '/', {
+				waitUntil: 'domcontentloaded'
+			});
+			const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+			await composer.click({ timeout: 60_000 });
 
-		// 2. The step that reads the file shows while the turn runs.
-		await expect(
-			page.getByTestId('live-tool-row').filter({ hasText: 'run_code' }).first(),
-			'no step row for the run_code call that reads the CSV showed while the turn ran'
-		).toBeVisible({ timeout: 120_000 });
+			// 1. Attach the CSV.
+			await expect(async () => {
+				await page
+					.locator('input[type=file]')
+					.first()
+					.setInputFiles({
+						name: 'orders.csv',
+						mimeType: 'text/csv',
+						buffer: Buffer.from(ORDERS_CSV)
+					});
+				await expect(page.getByText('orders.csv').first()).toBeVisible({ timeout: 5_000 });
+			}, 'the CSV shows as attached in the composer').toPass({ timeout: 60_000 });
+			await composer.fill(ASK);
+			await composer.press('Enter');
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			const conversationPath = new URL(page.url()).pathname;
+			const conversationId = conversationPath.split('/').pop()!;
+			const state = () => taskState(context.request, conversationPath, conversationId);
 
-		// 3. The rest moves to a long task, which the person allows on its card.
-		await page
-			.getByRole('button', { name: 'Allow', exact: true })
-			.click({ timeout: live ? 180_000 : 90_000 });
-		await expect(
-			page.getByTestId('background-task-notice'),
-			'the conversation shows the task above the composer'
-		).toBeVisible({ timeout: 60_000 });
-		if (!live) {
+			// The plain ask is graded on what the person has when they come back (step 5), not on the route the
+			// model took: a six-row job done inside the chat turn is a pass. The step row and the handoff are
+			// asserted for the explicit ask, which is what proves a task outlives the closed tab, and only
+			// noted for the plain one.
+			const stepRow = page.getByTestId('live-tool-row').filter({ hasText: 'run_code' }).first();
+			const allow = page.getByRole('button', { name: 'Allow', exact: true });
+			let handedOff = true;
+			if (plain) {
+				const inline = page.getByRole('button', { name: 'Download orders-clean.csv' });
+				// The live row is gone once the turn ends, so watch for it from the start of the turn.
+				let stepSeen = false;
+				void stepRow
+					.waitFor({ state: 'visible', timeout: 300_000 })
+					.then(() => (stepSeen = true))
+					.catch(() => {});
+				await expect(
+					allow.or(inline).first(),
+					'the turn neither asked to start a task nor gave back the cleaned file'
+				).toBeVisible({ timeout: 300_000 });
+				handedOff = await allow.isVisible();
+				test
+					.info()
+					.annotations.push(
+						{ type: 'handoff', description: handedOff ? 'handed off' : 'done in the chat turn' },
+						{ type: 'step row', description: stepSeen ? 'shown' : 'not shown' }
+					);
+				if (!handedOff) {
+					await expect(
+						page.getByRole('button', { name: 'Stop generating' }),
+						'the chat turn finishes before the tab closes'
+					).toHaveCount(0, { timeout: 120_000 });
+				}
+			} else {
+				// 2. The step that reads the file shows while the turn runs.
+				await expect(
+					stepRow,
+					'no step row for the run_code call that reads the CSV showed while the turn ran'
+				).toBeVisible({ timeout: 120_000 });
+			}
+
+			// 3. The rest moves to a long task, which the person allows on its card.
+			if (handedOff) {
+				await allow.click({ timeout: live ? 180_000 : 90_000 });
+				await expect(
+					page.getByTestId('background-task-notice'),
+					'the conversation shows the task above the composer'
+				).toBeVisible({ timeout: 60_000 });
+			}
+			if (!live) {
+				await expect(
+					page.getByText('orders.csv has 6 orders, 2 with no amount.'),
+					"the chat turn's answer carries what the step read"
+				).toBeVisible({ timeout: 60_000 });
+			}
+
+			// 4. The tab closes while the task is still on its way, so whatever finishes it is not this page.
+			if (!handedOff) {
+				await page.close();
+			} else {
+				await expect.poll(state, { timeout: 30_000 }).toMatch(/^(queued|running)$/);
+				const stateAtClose = await state();
+				await page.close();
+				expect(stateAtClose, 'the task had not finished when the tab closed').toMatch(
+					/^(queued|running)$/
+				);
+				await expect
+					.poll(state, {
+						timeout: live ? 420_000 : 180_000,
+						intervals: [2_000],
+						message: 'the worker finishes the task with no tab open'
+					})
+					.toBe('done');
+			}
+
+			// 5. Coming back from `/` through the rail, the task's answer has the cleaned file and the chart.
+			const again = await context.newPage();
+			await dismissWelcome(again);
+			await again.goto('/', { waitUntil: 'load' });
+			const row = again.locator(`a[href$="/conversation/${conversationId}"]:visible`).first();
+			await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
+			await row.click();
+			await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
+			const answer = again.locator('[data-message-role="assistant"]').last();
+			if (!live) {
+				await expect(
+					answer.getByText('orders-clean.csv has the 4 orders with an amount'),
+					"the task's answer shows in the reopened conversation"
+				).toBeVisible({ timeout: 30_000 });
+			}
+
+			if (plain) {
+				// The person asked how many orders there are and how many have no amount: 6 and 2.
+				const said = (await again.locator('[data-message-role="assistant"]').allInnerTexts()).join(
+					'\n'
+				);
+				expect(said, 'the answer gives the number of orders').toMatch(/\b(6|six)\b/i);
+				expect(said, 'the answer gives the number with no amount').toMatch(/\b(2|two)\b/i);
+			}
+
+			const card = answer.getByRole('button', { name: 'Download orders-clean.csv' });
+			await expect(card, "the task's answer shows no card for the cleaned CSV").toBeVisible({
+				timeout: 30_000
+			});
+			const [download] = await Promise.all([again.waitForEvent('download'), card.click()]);
+			expect(download.suggestedFilename()).toBe('orders-clean.csv');
+			const lines = (await readFile(await download.path(), 'utf8'))
+				.split(/\r?\n/)
+				.filter((l) => l.trim());
+			expect(lines[0], 'the cleaned CSV keeps the header').toBe('order,amount,region');
+			expect(
+				lines.slice(1).map((l) => l.split(',')[0]),
+				'the cleaned CSV is the orders that have an amount'
+			).toEqual(KEPT);
+
+			const picture = answer.locator('img[src*="/agent-artifact/chart.png"]');
+			await expect(picture, "the task's answer shows no picture of the chart").toBeVisible({
+				timeout: 30_000
+			});
+			await expect
+				.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), {
+					timeout: 15_000,
+					message: 'the chart did not load: a broken image has no natural width'
+				})
+				.toBeGreaterThan(0);
 			await expect(
-				page.getByText('orders.csv has 6 orders, 2 with no amount.'),
-				"the chat turn's answer carries what the step read"
-			).toBeVisible({ timeout: 60_000 });
+				again.getByTestId('background-task-notice'),
+				'a finished task leaves no notice above the composer'
+			).toHaveCount(0);
+		} finally {
+			await context.close();
 		}
-
-		// 4. The tab closes while the task is still on its way, so whatever finishes it is not this page.
-		await expect.poll(state, { timeout: 30_000 }).toMatch(/^(queued|running)$/);
-		const stateAtClose = await state();
-		await page.close();
-		expect(stateAtClose, 'the task had not finished when the tab closed').toMatch(
-			/^(queued|running)$/
-		);
-		await expect
-			.poll(state, {
-				timeout: live ? 420_000 : 180_000,
-				intervals: [2_000],
-				message: 'the worker finishes the task with no tab open'
-			})
-			.toBe('done');
-
-		// 5. Coming back from `/` through the rail, the task's answer has the cleaned file and the chart.
-		const again = await context.newPage();
-		await dismissWelcome(again);
-		await again.goto('/', { waitUntil: 'load' });
-		const row = again.locator(`a[href$="/conversation/${conversationId}"]:visible`).first();
-		await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
-		await row.click();
-		await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
-		const answer = again.locator('[data-message-role="assistant"]').last();
-		if (!live) {
-			await expect(
-				answer.getByText('orders-clean.csv has the 4 orders with an amount'),
-				"the task's answer shows in the reopened conversation"
-			).toBeVisible({ timeout: 30_000 });
-		}
-
-		const card = answer.getByRole('button', { name: 'Download orders-clean.csv' });
-		await expect(card, "the task's answer shows no card for the cleaned CSV").toBeVisible({
-			timeout: 30_000
-		});
-		const [download] = await Promise.all([again.waitForEvent('download'), card.click()]);
-		expect(download.suggestedFilename()).toBe('orders-clean.csv');
-		const lines = (await readFile(await download.path(), 'utf8'))
-			.split(/\r?\n/)
-			.filter((l) => l.trim());
-		expect(lines[0], 'the cleaned CSV keeps the header').toBe('order,amount,region');
-		expect(
-			lines.slice(1).map((l) => l.split(',')[0]),
-			'the cleaned CSV is the orders that have an amount'
-		).toEqual(KEPT);
-
-		const picture = answer.locator('img[src*="/agent-artifact/chart.png"]');
-		await expect(picture, "the task's answer shows no picture of the chart").toBeVisible({
-			timeout: 30_000
-		});
-		await expect
-			.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth), {
-				timeout: 15_000,
-				message: 'the chart did not load: a broken image has no natural width'
-			})
-			.toBeGreaterThan(0);
-		await expect(
-			again.getByTestId('background-task-notice'),
-			'a finished task leaves no notice above the composer'
-		).toHaveCount(0);
-	} finally {
-		await context.close();
 	}
-});
+);
