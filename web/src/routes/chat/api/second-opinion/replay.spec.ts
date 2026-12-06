@@ -28,6 +28,7 @@ vi.mock("$lib/chat/server/chat/conversationWrites", () => ({
 // that passed it.
 vi.mock("$lib/chat/server/textGeneration/faultInjection", () => ({
 	resolveFaultInjection: vi.fn(async () => null),
+	resolveBusyScope: vi.fn(async () => null),
 	resolveReplayMode: vi.fn(async (req: Request) => req.headers.get("x-e2e-replay")),
 }));
 
