@@ -225,6 +225,18 @@ describe("withSandboxAllowance", () => {
 		expect(refused.content).toMatch(/^not run: /);
 	});
 
+	it("counts a write_table call, which starts a sandbox, and refuses it past a new account's one live sandbox", async () => {
+		const store = memoryStore();
+		const a = fakeKit();
+		const gatedA = withSandboxAllowance(a.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
+		expect((await gatedA.run(call("write_table"))).mcpCall?.outcome).toBe("ok");
+		expect(store.rows).toHaveLength(1);
+		const b = fakeKit();
+		const gatedB = withSandboxAllowance(b.kit, { userId: "u1", conversationId: "conv-b", serverName: "sandbox", store, now: () => NOW });
+		expect((await gatedB.run(call("write_table"))).mcpCall?.outcome).toBe("allowance");
+		expect(b.ran).toEqual([]);
+	});
+
 	it("never counts or refuses a read, which starts no sandbox", async () => {
 		const store = memoryStore([run(MIN, "conv-a")]);
 		const { kit, ran } = fakeKit();

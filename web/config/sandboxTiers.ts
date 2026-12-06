@@ -29,7 +29,7 @@ const tierSchema = z.object({
 	name: z.string().min(1),
 	/** Conversations that may hold a live sandbox at once. */
 	maxLive: z.number().int().min(1).max(SERVICE_MAX_LIVE),
-	/** Sandbox calls (run_code, run_command, write_file) in any 24 hours. */
+	/** Sandbox calls (run_code, run_command, write_file, write_table) in any 24 hours. */
 	runsPerDay: z.number().int().positive(),
 	/** Runs the account needs inside the history window to reach this tier. */
 	runsToReach: z.number().int().min(0),

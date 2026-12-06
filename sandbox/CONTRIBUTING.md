@@ -22,7 +22,7 @@ it). `requirements-dev.txt` adds the test/lint toolchain and is **not** in the i
 - **App** (`api/app.py`) — auth, the artifact download and delete routes, `/healthz`, `/metrics`, and
   the upkeep loops (idle reaper, retention).
 - **Sandbox MCP** (`api/sandbox_mcp.py`) — the tools chat calls: `run_code`, `run_command`, `read_file`,
-  `write_file`, `list_files`.
+  `write_file`, `write_table`, `list_files`.
 - **Backends** (`api/sandbox_backend.py`, `sandbox_e2b.py`, `sandbox_docker.py`) — where the code runs.
 
 ## Before you open a PR

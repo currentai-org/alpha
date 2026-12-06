@@ -67,10 +67,10 @@ def call(tc, name, arguments, headers=HEADERS):
     return result["isError"], result["content"][0]["text"]
 
 
-def test_lists_six_tools_and_marks_only_reads_read_only(client):
+def test_lists_seven_tools_and_marks_only_reads_read_only(client):
     r = client.post("/mcp/", headers=HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     tools = {t["name"]: t for t in rpc(r)["result"]["tools"]}
-    assert set(tools) == {"run_code", "run_command", "read_file", "write_file", "list_files", "put_file"}
+    assert set(tools) == {"run_code", "run_command", "read_file", "write_file", "write_table", "list_files", "put_file"}
     read_only = {n for n, t in tools.items() if t.get("annotations", {}).get("readOnlyHint")}
     # chat asks before any tool without readOnlyHint (web mcp/serverTools.ts isReadOnly)
     assert read_only == {"read_file", "list_files"}
@@ -159,6 +159,85 @@ def test_write_file_refuses_an_office_or_pdf_name_and_points_at_run_code(client)
 def test_write_file_still_writes_a_csv(client):
     is_error, text = call(client, "write_file", {"path": "expenses.csv", "content": "Category,Amount\nRent,1299.53\n"})
     assert not is_error, text
+
+
+EXPENSES = [sandbox_mcp.TableColumn(name="Item"), sandbox_mcp.TableColumn(name="Hours", type="number"),
+            sandbox_mcp.TableColumn(name="Rate", type="number"), sandbox_mcp.TableColumn(name="Days", type="integer"),
+            sandbox_mcp.TableColumn(name="Net", type="money"), sandbox_mcp.TableColumn(name="VAT", type="money")]
+# What a model computes in floats: 1299.53 * 0.2 is 259.906, 0.1 * 871 is 87.10000000000001, 1.005 is 1.00499999...
+EXPENSE_ROWS = [["Rent", 37.5, 0.075, 3, 1299.53, 1299.53 * 0.2],
+                ["Hosting", "12.25", "0.2", "2", 0.1 * 871, "0.125"],
+                ["Fees", None, None, None, 1.005, 2.5]]
+
+
+def test_write_table_csv_gives_money_two_decimals_half_up_and_leaves_other_numbers_as_written():
+    text = sandbox_mcp.table_bytes("expenses.csv", EXPENSES, EXPENSE_ROWS, totals=["Hours", "Net", "VAT"]).decode()
+    assert text.splitlines() == [
+        "Item,Hours,Rate,Days,Net,VAT",
+        "Rent,37.5,0.075,3,1299.53,259.91",
+        "Hosting,12.25,0.2,2,87.10,0.13",
+        "Fees,,,,1.01,2.50",
+        "Total,49.75,,,1387.64,262.54",
+    ]
+
+
+def test_write_table_xlsx_stores_money_rounded_with_a_two_decimal_format_and_other_numbers_untouched():
+    import io
+
+    import openpyxl
+    data = sandbox_mcp.table_bytes("expenses.xlsx", EXPENSES, EXPENSE_ROWS, totals=["Net"])
+    ws = openpyxl.load_workbook(io.BytesIO(data)).active
+    rows = list(ws.iter_rows(values_only=True))
+    assert rows[0] == ("Item", "Hours", "Rate", "Days", "Net", "VAT")
+    assert rows[1] == ("Rent", 37.5, 0.075, 3, 1299.53, 259.91)
+    assert rows[2] == ("Hosting", 12.25, 0.2, 2, 87.1, 0.13)
+    assert rows[4] == ("Total", None, None, None, 1387.64, None)
+    money = {ws.cell(row=r, column=c).number_format for r in range(2, 6) for c in (5, 6)} - {"General"}
+    assert money == {"#,##0.00"}
+    assert ws.cell(row=2, column=6).number_format == "#,##0.00"
+    assert {ws.cell(row=r, column=c).number_format for r in range(2, 5) for c in (2, 3, 4)} == {"General"}
+
+
+def test_write_table_refuses_what_it_cannot_write_and_says_what_to_fix():
+    cols = [sandbox_mcp.TableColumn(name="Item"), sandbox_mcp.TableColumn(name="Net", type="money")]
+    for path, rows, totals, says in [
+        ("t.csv", [["Rent", "€1,299.53"]], None, "not a number"),
+        ("t.csv", [["Rent"]], None, "row 1 has 1 cells for 2 columns"),
+        ("t.csv", [["Rent", True]], None, "not a number"),
+        ("t.csv", [["Rent", "nan"]], None, "not a finite number"),
+        ("t.ods", [["Rent", 1]], None, ".xlsx or .csv"),
+        ("t.csv", [["Rent", 1]], ["Gross"], "not columns"),
+        ("t.csv", [["Rent", 1]], ["Item"], "a text column"),
+    ]:
+        with pytest.raises(sandbox_mcp.SandboxRefused, match=says):
+            sandbox_mcp.table_bytes(path, cols, rows, totals)
+    with pytest.raises(sandbox_mcp.SandboxRefused, match="not a whole number"):
+        sandbox_mcp.table_bytes("t.csv", [sandbox_mcp.TableColumn(name="Days", type="integer")], [[2.5]])
+
+
+def test_write_table_refuses_a_bad_table_before_any_sandbox_is_made(client, monkeypatch):
+    made = []
+    monkeypatch.setattr(app.SANDBOX_BACKEND, "connect", lambda *a, **k: made.append(a))
+    is_error, text = call(client, "write_table", {
+        "path": "t.csv", "columns": [{"name": "Net", "type": "money"}], "rows": [["twelve"]]})
+    assert is_error and "not a number" in text
+    assert made == []
+
+
+@needs_bwrap
+def test_write_table_saves_the_table_in_the_workspace(client):
+    is_error, text = call(client, "write_table", {
+        "path": "vat.csv", "columns": [{"name": "Item"}, {"name": "VAT", "type": "money"}],
+        "rows": [["Rent", 259.906]], "totals": ["VAT"]})
+    assert not is_error, text
+    assert "money in VAT at two decimals" in text
+    _, back = call(client, "read_file", {"path": "vat.csv"})
+    assert back.splitlines() == ["Item,VAT", "Rent,259.91", "Total,259.91"]
+
+
+def test_write_file_points_a_spreadsheet_at_write_table(client):
+    is_error, text = call(client, "write_file", {"path": "expenses.xlsx", "content": "a,b"})
+    assert is_error and "write_table" in text
 
 
 def test_paths_outside_the_workspace_are_refused(client):
