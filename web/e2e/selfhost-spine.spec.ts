@@ -19,10 +19,11 @@
 //   needs SCENARIO_BASE_URL, SCENARIO_DATABASE_URL and BETTER_AUTH_SECRET), the sandbox is forced on with the
 //   flag override (E2E_OTP_BYPASS_TOKEN), and the task's state comes from the conversation's
 //   background-tasks endpoint, which the notice above the composer reads. The chat starts on Large 4, the
-//   model the live self-host runs use, whatever the preview's default is.
+//   model the live self-host runs use, unless SPINE_MODEL says otherwise: a model id pins that model, and
+//   `default` starts at `/` on whatever the preview serves a visitor first.
 //
-// Environment: SELFHOST_BASE_URL (default http://localhost:3000), SPINE_LIVE, SPINE_HOSTED, and
-// selfhost-stack.ts's.
+// Environment: SELFHOST_BASE_URL (default http://localhost:3000), SPINE_LIVE, SPINE_HOSTED, SPINE_MODEL,
+// and selfhost-stack.ts's.
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -35,6 +36,12 @@ import { signInAsFreshUser } from './scenarios/helpers/session';
 const base = (process.env.SELFHOST_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const hosted = process.env.SPINE_HOSTED === '1';
 const live = hosted || process.env.SPINE_LIVE === '1';
+/** Where a hosted run's chat starts: Large 4 unless SPINE_MODEL names a model, or `default` for `/`. */
+const hostedEntry = (() => {
+	const model = process.env.SPINE_MODEL?.trim();
+	if (model === 'default') return '/';
+	return pinnedChatEntry(model || LARGE4_MODEL);
+})();
 
 // Six orders, two with no amount: cleaning keeps four.
 const ORDERS_CSV = [
@@ -100,7 +107,7 @@ test('the spine: an attached CSV is read in a visible step, a long task cleans a
 			});
 			expect(signedUp.status(), 'sign-up answers 200').toBe(200);
 		}
-		await page.goto(hosted ? pinnedChatEntry(LARGE4_MODEL) : '/', {
+		await page.goto(hosted ? hostedEntry : '/', {
 			waitUntil: 'domcontentloaded'
 		});
 		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
