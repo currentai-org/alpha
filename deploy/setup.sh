@@ -280,10 +280,10 @@ for f in chat db files; do
 done
 
 # The safety screen, as the config and the last lines will say it. Shieldstral chosen on fewer than 4 CPUs
-# misses its 10 s deadline, and a turn whose screen misses it goes on unscreened (features.json, "safety").
+# misses its 20 s deadline, and a turn whose screen misses it goes on unscreened (features.json, "safety").
 case "$(choice safety)" in
 	off) screen="unscreened, none chosen" ;;
-	shieldstral) if [ "$cpus" -lt 4 ]; then screen="unscreened on $cpus CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened"; else screen="Shieldstral on this machine"; fi ;;
+	shieldstral) if [ "$cpus" -lt 4 ]; then screen="unscreened on $cpus CPUs: Shieldstral needs 4, so most turns miss its 20 s deadline and go on unscreened"; else screen="Shieldstral on this machine"; fi ;;
 	*) screen="$(choice safety)" ;;
 esac
 

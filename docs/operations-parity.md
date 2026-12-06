@@ -19,7 +19,7 @@ there, with what happens to it, and the watchers that only ever ran here.
 Ports go in this order: production watchers, then end-to-end suites, then config and flag checks, data jobs and
 evals. Each group is its own batch of work. The verdicts come from reading each workflow and the scripts it runs.
 
-Counts: in-alpha 26, alpha-only 1, port 0, retired 4, split 7, stays 20, keep 43.
+Counts: in-alpha 29, alpha-only 1, port 0, retired 4, split 5, stays 19, keep 43.
 
 | Workflow                        | Verdict  | Group   | Twin here                                                 | What it hits                                                  | Why                                                                                                                                                     |
 | ------------------------------- | -------- | ------- | --------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
