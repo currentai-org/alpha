@@ -74,7 +74,8 @@ if [ -n "${OFFLINE_BUNDLE:-}" ]; then
 	dc down -v
 	docker ps -aq | xargs -r docker rm -f >/dev/null
 	docker images -aq | sort -u | xargs -r docker rmi -f >/dev/null
-	[ -z "${LOCAL_MODELS_DIR:-}" ] || find "$LOCAL_MODELS_DIR" -mindepth 1 -delete
+	# A cache miss downloads the models inside a container, as root, so the runner user cannot delete them.
+	[ -z "${LOCAL_MODELS_DIR:-}" ] || sudo find "$LOCAL_MODELS_DIR" -mindepth 1 -delete
 	left=$(docker images -aq | wc -l)
 	[ "$left" -eq 0 ] || { docker images -a >&2; docker ps -a >&2; fail "$left image(s) are still on the machine after the wipe"; }
 	echo "ok   every image, volume and model file is gone"
