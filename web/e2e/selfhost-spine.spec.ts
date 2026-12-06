@@ -16,11 +16,11 @@
 //   and the checks read only what a person would: the step, the card, the file and the picture.
 // - Hosted (SPINE_HOSTED=1, implies live): the hosted preview with its worker. Hosted has no open sign-up
 //   and no database to read, so the person is minted by the scenario suite's signInAsFreshUser (which
-//   needs SCENARIO_BASE_URL, SCENARIO_DATABASE_URL and BETTER_AUTH_SECRET), the sandbox is forced on with the
-//   flag override (E2E_OTP_BYPASS_TOKEN), and the task's state comes from the conversation's
-//   background-tasks endpoint, which the notice above the composer reads. The chat starts on Large 4, the
-//   model the live self-host runs use, unless SPINE_MODEL says otherwise: a model id pins that model, and
-//   `default` starts at `/` on whatever the preview serves a visitor first.
+//   needs SCENARIO_BASE_URL, SCENARIO_DATABASE_URL and BETTER_AUTH_SECRET), and the task's state comes
+//   from the conversation's background-tasks endpoint, which the notice above the composer reads. No flag
+//   is forced: a signed-in account gets the sandbox by default, and the spine fails if it doesn't. The chat
+//   starts on Large 4, the model the live self-host runs use, unless SPINE_MODEL says otherwise: a model
+//   id pins that model, and `default` starts at `/` on whatever the preview serves a visitor first.
 //
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000), SPINE_LIVE, SPINE_HOSTED, SPINE_MODEL,
 // and selfhost-stack.ts's.
@@ -29,7 +29,6 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dismissWelcome, psql } from './selfhost-stack';
 import { LARGE4_MODEL } from './scenarios/helpers/chatEntry';
-import { setFlagOverrides } from './scenarios/helpers/flagOverride';
 import { pinnedChatEntry } from './scenarios/helpers/servedModel';
 import { signInAsFreshUser } from './scenarios/helpers/session';
 
@@ -95,7 +94,6 @@ test('the spine: an attached CSV is read in a visible step, a long task cleans a
 		await dismissWelcome(page);
 		if (hosted) {
 			await signInAsFreshUser(page);
-			await setFlagOverrides(context, base, { 'one-chat-sandbox': true });
 		} else {
 			const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
 				headers: { 'Content-Type': 'application/json', Origin: base },
