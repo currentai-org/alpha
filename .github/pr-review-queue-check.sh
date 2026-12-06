@@ -107,4 +107,4 @@ if [ "${#unreviewed[@]}" -gt 0 ]; then
 	list=$(printf '%s, ' "${unreviewed[@]}")
 	fail "Code review did not finish green on the current head of ${list%, }. Add the review label to review that head; a head no key could review needs an approval on it from someone with write access."
 fi
-echo "Every pull request in this batch was reviewed at its current head."
+echo "Every pull request in this batch has a review the queue accepts."
