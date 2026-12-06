@@ -3278,10 +3278,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						},
 					});
 					// Last text stage, on the composed answer: a workspace link points at the file this turn
-					// saved, or is unlinked when no call wrote it. Earlier stages rebuild the FinalAnswer from
+					// saved, or is unlinked and marked as not made, in the person's language, when no call wrote it. Earlier stages rebuild the FinalAnswer from
 					// the streamed tokens, so this cannot run inside generation (workspaceLinks.ts).
 					const linkedSource = workspaceLinksStage(answerSource, {
 						conversationId: convId.toString(),
+						language: () => declineLanguagePromise,
 						onUnlinked: (paths, files) =>
 							logger.warn(
 								{ model: model.id, unlinked: paths.length, files },

@@ -2,7 +2,8 @@
 // That path is not a URL the browser can open, and the model sometimes names a file no call wrote at all.
 // Before the final answer is stored, each such link is pointed at the file saved with the conversation
 // (the agent-artifact route the file chip uses), or, when no file of that name was handed back this turn,
-// unlinked, so the answer never offers a download that does not exist. The link is the root form
+// unlinked and marked as not made, in the language the person wrote in, so the answer never offers a
+// download that does not exist or says it made a file it did not. The link is the root form
 // `/conversation/<id>/agent-artifact/...`, which marked.ts treats as the conversation's own file (a
 // `/chat/...` form 308s to it).
 //
@@ -10,7 +11,22 @@
 // stream (workspaceLinksStage). Those stages rebuild the FinalAnswer from the tokens that streamed and
 // append only what ran past the streamed length, so a correction made inside generation is discarded and
 // a longer corrected link comes back as its tail spliced onto the uncorrected one.
+import type { DeclineLanguage } from "$lib/chat/server/declineCopy";
 import { type MessageUpdate, MessageUpdateType } from "$lib/chat/types/MessageUpdate";
+
+/** What follows an unlinked file's name, in each language a decline is translated into (declineCopy.ts),
+ *  so a sentence that offered the file now says it was not made. A whole clause, so the words agree with
+ *  "file" whatever the model called it. @internal exported for its unit tests */
+export const NOT_MADE: Record<DeclineLanguage, string> = {
+	en: "(this file was not created)",
+	es: "(este archivo no se creó)",
+	fr: "(ce fichier n'a pas été créé)",
+	pt: "(este arquivo não foi criado)",
+	de: "(diese Datei wurde nicht erstellt)",
+	it: "(questo file non è stato creato)",
+	ca: "(aquest fitxer no s'ha creat)",
+	ta: "(இந்தக் கோப்பு உருவாக்கப்படவில்லை)",
+};
 
 /** A file this turn's calls wrote and the turn saved with the conversation. */
 export type TurnFile = { sha: string; agentPath: string };
@@ -44,11 +60,13 @@ export function artifactHref(conversationId: string, file: TurnFile): string {
 	return `/conversation/${conversationId}/agent-artifact/${encoded}?saved=${file.sha}`;
 }
 
-/** The answer with every workspace link pointed at its saved file or unlinked, and how many were unlinked. */
+/** The answer with every workspace link pointed at its saved file, or unlinked and marked as not made in
+ *  `language`, and the paths it unlinked. */
 export function correctWorkspaceLinks(
 	text: string,
 	files: readonly TurnFile[],
-	conversationId: string
+	conversationId: string,
+	language: DeclineLanguage = "en"
 ): { text: string; unlinked: string[] } {
 	const unlinked: string[] = [];
 	const out = text.replace(LINK, (whole, bang: string, label: string, target: string) => {
@@ -57,27 +75,37 @@ export function correctWorkspaceLinks(
 		const file = fileFor(path, files);
 		if (file) return `${bang}[${label}](${artifactHref(conversationId, file)})`;
 		unlinked.push(path);
-		return label.trim() ? label : `\`${path}\``;
+		return `${label.trim() ? label : `\`${path}\``} ${NOT_MADE[language]}`;
 	});
 	return { text: out, unlinked };
 }
 
 /**
  * Points the FinalAnswer's workspace links at the files this turn handed back (the `File` updates that
- * carry an `agentPath`), or unlinks them. Every other event passes through unchanged. A decline is copy
- * we wrote and is left alone. `onUnlinked` hears the paths it unlinked, once per answer that had any.
+ * carry an `agentPath`), or unlinks them and says they were not made. Every other event passes through
+ * unchanged. A decline is copy we wrote and is left alone. `language` is awaited only for an answer with a
+ * link to unlink, so an ordinary turn never waits on language detection. `onUnlinked` hears the paths it
+ * unlinked, once per answer that had any.
  */
 export async function* workspaceLinksStage(
 	source: AsyncIterable<MessageUpdate>,
-	opts: { conversationId: string; onUnlinked?: (paths: string[], files: number) => void }
+	opts: {
+		conversationId: string;
+		language?: () => Promise<DeclineLanguage>;
+		onUnlinked?: (paths: string[], files: number) => void;
+	}
 ): AsyncGenerator<MessageUpdate> {
 	const files: TurnFile[] = [];
 	for await (const event of source) {
 		if (event.type === MessageUpdateType.File && event.agentPath) {
 			files.push({ sha: event.sha, agentPath: event.agentPath });
 		} else if (event.type === MessageUpdateType.FinalAnswer && event.text && !event.declineText) {
-			const links = correctWorkspaceLinks(event.text, files, opts.conversationId);
-			if (links.unlinked.length) opts.onUnlinked?.(links.unlinked, files.length);
+			let links = correctWorkspaceLinks(event.text, files, opts.conversationId);
+			if (links.unlinked.length) {
+				const language = (await opts.language?.().catch(() => undefined)) ?? "en";
+				if (language !== "en") links = correctWorkspaceLinks(event.text, files, opts.conversationId, language);
+				opts.onUnlinked?.(links.unlinked, files.length);
+			}
 			yield { ...event, text: links.text };
 			continue;
 		}

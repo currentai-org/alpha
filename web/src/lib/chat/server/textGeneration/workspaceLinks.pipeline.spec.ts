@@ -41,8 +41,37 @@ describe("the stored answer's links to files the turn wrote, after the honesty s
 		const text = await finalText(
 			workspaceLinksStage(honesty(src(generation(`${ANSWER} and [deck](sandbox/deck.pdf).`))), { conversationId: CONV, onUnlinked })
 		);
-		expect(text).toBe(`Here is your spreadsheet:\n\n[Download days_and_hours.xlsx](${artifactHref(CONV, file)}) and deck.`);
+		expect(text).toBe(
+			`Here is your spreadsheet:\n\n[Download days_and_hours.xlsx](${artifactHref(CONV, file)}) and deck (this file was not created).`
+		);
 		expect(onUnlinked).toHaveBeenCalledExactlyOnceWith(["sandbox/deck.pdf"], 1);
+	});
+
+	it("says a missing file was not made in the language the person wrote in", async () => {
+		const text = await finalText(
+			workspaceLinksStage(honesty(src(generation("Aquí tienes [el informe](sandbox/informe.pdf)."))), {
+				conversationId: CONV,
+				language: () => Promise.resolve("es"),
+			})
+		);
+		expect(text).toBe("Aquí tienes el informe (este archivo no se creó).");
+	});
+
+	it("never waits on the language when every link names a file the turn wrote", async () => {
+		const language = vi.fn(() => new Promise<never>(() => {}));
+		const text = await finalText(workspaceLinksStage(honesty(src(generation(ANSWER))), { conversationId: CONV, language }));
+		expect(text).toContain(artifactHref(CONV, file));
+		expect(language).not.toHaveBeenCalled();
+	});
+
+	it("falls back to English when the language read fails", async () => {
+		const text = await finalText(
+			workspaceLinksStage(honesty(src(generation("See [deck](deck.pdf)."))), {
+				conversationId: CONV,
+				language: () => Promise.reject(new Error("detector down")),
+			})
+		);
+		expect(text).toBe("See deck (this file was not created).");
 	});
 
 	it("leaves a decline the output screen wrote alone", async () => {

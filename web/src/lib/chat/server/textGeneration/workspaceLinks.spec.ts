@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { artifactHref, correctWorkspaceLinks } from "./workspaceLinks";
+import { artifactHref, correctWorkspaceLinks, NOT_MADE } from "./workspaceLinks";
 
 const CONV = "6b1495e0e41eecd2668893f0";
 const pdf = { sha: "a".repeat(64), agentPath: "note_comite.pdf" };
@@ -19,13 +19,14 @@ describe("the workspace links an answer names", () => {
 		expect(unlinked).toEqual([]);
 	});
 
-	it("unlinks a file no call wrote, keeping its words, so no dead download is offered", () => {
+	it("unlinks a file no call wrote and says in the person's language it was not made", () => {
 		const { text, unlinked } = correctWorkspaceLinks(
 			"Voici votre note : **[Télécharger note_depenses_comite.pdf](sandbox/note_depenses_comite.pdf)**",
 			[{ sha: "c".repeat(64), agentPath: "note_depenses.md" }],
-			CONV
+			CONV,
+			"fr"
 		);
-		expect(text).toBe("Voici votre note : **Télécharger note_depenses_comite.pdf**");
+		expect(text).toBe("Voici votre note : **Télécharger note_depenses_comite.pdf (ce fichier n'a pas été créé)**");
 		expect(unlinked).toEqual(["sandbox/note_depenses_comite.pdf"]);
 	});
 
@@ -43,7 +44,7 @@ describe("the workspace links an answer names", () => {
 
 	it("unlinks a sandbox: link to a file no call wrote", () => {
 		const { text, unlinked } = correctWorkspaceLinks("[deck](sandbox://deck.pdf)", [pdf], CONV);
-		expect(text).toBe("deck");
+		expect(text).toBe("deck (this file was not created)");
 		expect(unlinked).toEqual(["deck.pdf"]);
 	});
 
@@ -57,7 +58,20 @@ describe("the workspace links an answer names", () => {
 		const a = { sha: "d".repeat(64), agentPath: "a/out.csv" };
 		const b = { sha: "e".repeat(64), agentPath: "b/out.csv" };
 		const { text, unlinked } = correctWorkspaceLinks("[out](out.csv)", [a, b], CONV);
-		expect(text).toBe("out");
+		expect(text).toBe("out (this file was not created)");
 		expect(unlinked).toEqual(["out.csv"]);
+	});
+
+	it("names the path of an unlinked file whose link had no words", () => {
+		expect(correctWorkspaceLinks("Saved: [](report.xlsx)", [], CONV, "de").text).toBe(
+			"Saved: `report.xlsx` (diese Datei wurde nicht erstellt)"
+		);
+	});
+
+	it("has the not-made words in every language a decline reads in, each different from the English", () => {
+		for (const [lang, words] of Object.entries(NOT_MADE)) {
+			expect(words, lang).toMatch(/^\(.+\)$/);
+			if (lang !== "en") expect(words, lang).not.toBe(NOT_MADE.en);
+		}
 	});
 });
