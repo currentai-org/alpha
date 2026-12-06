@@ -142,7 +142,7 @@ recovers (`.github/scripts/alert-on-change.sh`).
 | Check | How often | Where it tells |
 | --- | --- | --- |
 | The deploy smoke | every deploy | the run, the alerts channel on verdict 2 |
-| The app's scheduled job (`/chat/api/probes`, in `web/vercel.json`): the safety screen and the judge, each sent a probe through the real screening path | every 3 minutes, on production only | the alerts channel, after three failed probes in a row |
+| The app's scheduled job (`probes`, run by the worker: `web/src/lib/chat/server/worker/schedules.ts`): the safety screen and the judge, each sent a probe through the real screening path | every 3 minutes, on production only | the alerts channel, after three failed probes in a row |
 | A real guest chat turn against production (`synthetic-turn.yml`, the deploy smoke's turn) | scheduled every 30 minutes; GitHub delivers a schedule late under load, hours apart at worst | the alerts channel, on the first failed run |
 | The same turn against develop | scheduled hourly | the alerts channel |
 | `/chat/healthcheck` URL monitor | every 3 minutes | email |

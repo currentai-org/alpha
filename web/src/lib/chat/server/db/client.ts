@@ -58,7 +58,7 @@ export function getDb(): Db {
 			// fresh function. Give the handshake real runway, and reap idle sockets so a frozen
 			// serverless instance doesn't hold a pooler slot forever.
 			connect_timeout: parsePositiveInt(process.env.PG_CONNECT_TIMEOUT, 30),
-			// Idle reap must OUTLIVE the warm cron cadence (vercel.json pings /chat/api/warm every
+			// Idle reap must OUTLIVE the warm cadence (the scheduled probes job runs every
 			// 60s) or the warm can't work: the default 20s would reap the socket between crons, so
 			// every between-cron first query paid the full pooler connect on its critical path
 			// anyway. 150s keeps one connection per live instance alive across cron ticks at the

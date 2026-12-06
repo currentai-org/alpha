@@ -1,10 +1,10 @@
 /**
- * Daily TTL garbage collection endpoint, invoked by the Vercel cron in vercel.json. Off Vercel the
- * worker runs the same cleanup from its queue instead ($lib/chat/server/worker/schedules.ts); this route
- * is the Vercel caller.
+ * Daily TTL garbage collection endpoint. The worker runs the same cleanup from its queue
+ * ($lib/chat/server/worker/schedules.ts), and vercel.json registers no cron; this route is for a
+ * deployment with no worker that points a scheduler at it.
  *
- * Auth: Vercel cron sends `Authorization: Bearer ${CRON_SECRET}` when the CRON_SECRET env var is set
- * (https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs). We require it in production —
+ * Auth: the caller sends `Authorization: Bearer ${CRON_SECRET}` (Vercel's cron sends it when the env var
+ * is set: https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs). We require it in production —
  * an unauthenticated endpoint that deletes rows is an abuse vector, so we refuse rather than run open.
  * In local dev (no secret) it's open so you can hit `GET /api/cleanup` directly; the standalone
  * `scripts/verify-cleanup.ts` exercises the same `cleanupExpired()` against the local Docker Postgres.

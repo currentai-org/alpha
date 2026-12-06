@@ -3,8 +3,7 @@
 // compose files. pg-boss keeps its queues and schedules in Postgres, in a schema of its own, so any
 // number of worker processes share one schedule and each run goes to exactly one of them.
 //
-// On Vercel the crons in web/vercel.json call routes/chat/api/cleanup and routes/chat/api/probes instead,
-// until hosted moves onto this worker.
+// Hosted runs them here too: its web is on Vercel and its worker runs these, so web/vercel.json has no crons.
 import type { PgBoss } from "pg-boss";
 
 /** What one scheduled job does. Each never throws: a failed run is logged and the next one still comes. */
@@ -16,7 +15,7 @@ export interface ScheduledJob {
 }
 
 export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
-	// The daily TTL cleanup (dailyCleanup.ts), at the hour vercel.json's cron uses.
+	// The daily TTL cleanup (dailyCleanup.ts), at 03:00 UTC.
 	{
 		name: "cleanup",
 		cron: "0 3 * * *",

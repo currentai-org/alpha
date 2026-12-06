@@ -6,15 +6,5 @@
 		"deploymentEnabled": {
 			"gh-readonly-queue/**": false
 		}
-	},
-	"crons": [
-		{
-			"path": "/chat/api/cleanup",
-			"schedule": "0 3 * * *"
-		},
-		{
-			"path": "/chat/api/probes",
-			"schedule": "* * * * *"
-		}
-	]
+	}
 }
