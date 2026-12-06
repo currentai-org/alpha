@@ -28,7 +28,7 @@ export const NOT_MADE: Record<DeclineLanguage, string> = {
 	ta: "(இந்தக் கோப்பு உருவாக்கப்படவில்லை)",
 };
 
-/** A file this turn's calls wrote and the turn saved with the conversation. */
+/** A file an agent turn's calls wrote and the turn saved with the conversation. */
 export type TurnFile = { sha: string; agentPath: string };
 
 // `[label](target)` or `![label](target)`, target without spaces or a title. Code spans are not excluded:
@@ -47,12 +47,14 @@ function workspacePath(target: string): string | undefined {
 
 const basename = (p: string) => p.split("/").pop() ?? p;
 
-/** The file a workspace link means: the same path, else the only handed-back file with that name. */
+/** The file a workspace link means: the same path, else the only file with that name. `files` is in order of
+ *  preference (this turn's first, then earlier turns' newest first), so a path saved twice means its first. */
 function fileFor(path: string, files: readonly TurnFile[]): TurnFile | undefined {
 	const exact = files.find((f) => f.agentPath === path);
 	if (exact) return exact;
-	const named = files.filter((f) => basename(f.agentPath) === basename(path));
-	return named.length === 1 ? named[0] : undefined;
+	const named = new Map<string, TurnFile>();
+	for (const f of files) if (basename(f.agentPath) === basename(path) && !named.has(f.agentPath)) named.set(f.agentPath, f);
+	return named.size === 1 ? [...named.values()][0] : undefined;
 }
 
 export function artifactHref(conversationId: string, file: TurnFile): string {
@@ -82,7 +84,8 @@ export function correctWorkspaceLinks(
 
 /**
  * Points the FinalAnswer's workspace links at the files this turn handed back (the `File` updates that
- * carry an `agentPath`), or unlinks them and says they were not made. Every other event passes through
+ * carry an `agentPath`), else at a file an earlier turn saved (`earlier`, newest first: "send me the link
+ * again" names one), or unlinks them and says they were not made. Every other event passes through
  * unchanged. A decline is copy we wrote and is left alone. `language` is awaited only for an answer with a
  * link to unlink, so an ordinary turn never waits on language detection. `onUnlinked` hears the paths it
  * unlinked, once per answer that had any.
@@ -91,6 +94,7 @@ export async function* workspaceLinksStage(
 	source: AsyncIterable<MessageUpdate>,
 	opts: {
 		conversationId: string;
+		earlier?: readonly TurnFile[];
 		language?: () => Promise<DeclineLanguage>;
 		onUnlinked?: (paths: string[], files: number) => void;
 	}
@@ -100,10 +104,11 @@ export async function* workspaceLinksStage(
 		if (event.type === MessageUpdateType.File && event.agentPath) {
 			files.push({ sha: event.sha, agentPath: event.agentPath });
 		} else if (event.type === MessageUpdateType.FinalAnswer && event.text && !event.declineText) {
-			let links = correctWorkspaceLinks(event.text, files, opts.conversationId);
+			const known = [...files, ...(opts.earlier ?? [])];
+			let links = correctWorkspaceLinks(event.text, known, opts.conversationId);
 			if (links.unlinked.length) {
 				const language = (await opts.language?.().catch(() => undefined)) ?? "en";
-				if (language !== "en") links = correctWorkspaceLinks(event.text, files, opts.conversationId, language);
+				if (language !== "en") links = correctWorkspaceLinks(event.text, known, opts.conversationId, language);
 				opts.onUnlinked?.(links.unlinked, files.length);
 			}
 			yield { ...event, text: links.text };

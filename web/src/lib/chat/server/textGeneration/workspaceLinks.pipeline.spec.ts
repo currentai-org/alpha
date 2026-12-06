@@ -64,6 +64,21 @@ describe("the stored answer's links to files the turn wrote, after the honesty s
 		expect(language).not.toHaveBeenCalled();
 	});
 
+	it("points a link again at a file an earlier turn saved, the newest copy of its path", async () => {
+		const old = { sha: "1".repeat(64), agentPath: "report.xlsx" };
+		const newer = { sha: "2".repeat(64), agentPath: "report.xlsx" };
+		const language = vi.fn(() => Promise.resolve("en" as const));
+		const text = await finalText(
+			workspaceLinksStage(honesty(src(generation("Here it is again: [report](report.xlsx)."))), {
+				conversationId: CONV,
+				earlier: [newer, old],
+				language,
+			})
+		);
+		expect(text).toBe(`Here it is again: [report](${artifactHref(CONV, newer)}).`);
+		expect(language).not.toHaveBeenCalled();
+	});
+
 	it("falls back to English when the language read fails", async () => {
 		const text = await finalText(
 			workspaceLinksStage(honesty(src(generation("See [deck](deck.pdf)."))), {

@@ -3277,11 +3277,17 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							if (beforeChars !== undefined && preGuardChars === null) preGuardChars = beforeChars;
 						},
 					});
-					// Last text stage, on the composed answer: a workspace link points at the file this turn
-					// saved, or is unlinked and marked as not made, in the person's language, when no call wrote it. Earlier stages rebuild the FinalAnswer from
-					// the streamed tokens, so this cannot run inside generation (workspaceLinks.ts).
+					// Last text stage, on the composed answer: a workspace link points at the file this turn or an
+					// earlier one saved, or is unlinked and marked as not made, in the person's language. Earlier
+					// stages rebuild the FinalAnswer from the streamed tokens, so this cannot run inside generation
+					// (workspaceLinks.ts).
 					const linkedSource = workspaceLinksStage(answerSource, {
 						conversationId: convId.toString(),
+						// Files saved before this pass, this message's own included: a resumed turn's earlier rounds.
+						earlier: conv.messages
+							.flatMap((m) => m.files ?? [])
+							.flatMap((f) => (f.agentPath && f.value ? [{ sha: f.value, agentPath: f.agentPath }] : []))
+							.reverse(),
 						language: () => declineLanguagePromise,
 						onUnlinked: (paths, files) =>
 							logger.warn(
