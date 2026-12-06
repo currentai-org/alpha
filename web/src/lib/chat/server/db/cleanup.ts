@@ -6,7 +6,7 @@
  * tokenCaches filters `createdAt > now-5min`, sessions check `expiresAt`), and this job DELETES them so
  * they don't accumulate. Correctness never depends on the GC having run — it only bounds table growth.
  *
- * Run via the daily Vercel cron (`/api/cleanup`, see vercel.json) or locally with
+ * Run daily by the worker (worker/schedules.ts), by a scheduler calling `/chat/api/cleanup`, or locally with
  * `DATABASE_URL=… npx tsx scripts/verify-cleanup.ts` (seeds + asserts) or by hitting `GET /api/cleanup`.
  *
  * Every predicate hits a promoted, indexed column (see schema.ts): sessions.expiresAt,

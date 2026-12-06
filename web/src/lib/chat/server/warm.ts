@@ -517,7 +517,7 @@ export async function warmEmbeddings(): Promise<void> {
 // without a stampede of `select 1`s.
 //
 // ⚠️ COUPLED, ENFORCED NOWHERE: PG_IDLE_TIMEOUT (env, unset in prod → the 150s default in
-// db/client.ts) and the cron interval (`* * * * *` in vercel.json) constrain each other. The cron must
+// db/client.ts) and the probes job's interval (`* * * * *` in worker/schedules.ts) constrain each other. The cron must
 // fire well inside the reap window or this leg stops sustaining anything — silently: no test fails and
 // nothing warns, the `db` leg just starts paying the pooler connect. 60s is the coarsest cron-expressible
 // interval that still survives ONE missed run (2 × 60 < 150). Change either side and re-check the other.
@@ -1129,7 +1129,7 @@ export async function warmProcess(): Promise<void> {
 	await processLegs();
 }
 
-/** The scheduled job (/chat/api/probes, every minute: vercel.json on Vercel, a scheduler elsewhere).
+/** The scheduled job, every minute: the worker's probes schedule, or a scheduler calling /chat/api/probes.
  *  Runs every group, then pings the external heartbeat.
  *  For the cron to land on Vercel, Deployment Protection needs "Protection Bypass for Automation"
  *  enabled in project settings — the cron hits the deployment's own *.vercel.app URL, which platform

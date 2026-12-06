@@ -15,7 +15,7 @@ export interface ScheduledJob {
 }
 
 export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
-	// The daily TTL cleanup (dailyCleanup.ts), at the hour vercel.json's cron uses.
+	// The daily TTL cleanup (dailyCleanup.ts), at 03:00 UTC.
 	{
 		name: "cleanup",
 		cron: "0 3 * * *",

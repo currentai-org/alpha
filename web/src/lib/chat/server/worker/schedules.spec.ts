@@ -16,7 +16,7 @@ function fakeBoss() {
 }
 
 describe("worker schedules", () => {
-	it("schedules the daily cleanup at vercel.json's hour and the probes every minute, in UTC", () => {
+	it("schedules the daily cleanup at 03:00 and the probes every minute, in UTC", () => {
 		expect(SCHEDULED_JOBS.map((j) => [j.name, j.cron])).toEqual([
 			["cleanup", "0 3 * * *"],
 			["probes", "* * * * *"],
