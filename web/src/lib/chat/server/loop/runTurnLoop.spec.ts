@@ -464,11 +464,49 @@ describe("a turn a card parked picks up where it stopped when the task runs agai
 		expect(ran.length).toBe(2);
 		expect(ran[0]).toBe("resume-1");
 		expect(ran[1]).toMatch(/^parked-2-/);
+		// Two server rounds: the card's call with the saved result of the call before it, then the call that never ran.
 		const replay = sent[0] ?? [];
-		expect(replay.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "tool"]);
-		expect(replay[1]?.tool_calls?.map((c) => c.function.arguments)).toEqual(['{"text":"sun"}', '{"text":"tides"}', '{"text":"moon"}']);
+		expect(replay.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "assistant", "tool"]);
+		expect(replay[1]?.tool_calls?.map((c) => c.function.arguments)).toEqual(['{"text":"sun"}', '{"text":"tides"}']);
+		expect(replay[4]?.tool_calls?.map((c) => c.function.arguments)).toEqual(['{"text":"moon"}']);
 		expect(replay[2]?.content, "the call that ran before the card is answered from its saved result").toBe("saved earlier");
 		expect(asked, "the call that ran before the card was asked about again").not.toContain('{"text":"sun"}');
+	});
+
+	it("a call the resumed turn makes that parks on its own card saves the card's call and the earlier result as run, so a second resume runs neither again", async () => {
+		const ran: string[] = [];
+		const parkedWith: unknown[] = [];
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async () => rounds(text("Done."))) as never,
+			kit: writeKit(ran, {
+				async *beforeRun(calls: StreamedToolCall[], paused?: () => unknown) {
+					if (calls[0]?.arguments === '{"text":"moon"}') parkedWith.push(paused?.());
+					yield* [];
+				},
+				endsTurn: (id: string) => id.startsWith("parked-2-"),
+				firstRoundCalls: [{ id: "resume-1", name: "set_note", arguments: '{"text":"tides"}' }],
+				pausedRounds: {
+					messages: [],
+					round: 0,
+					parkedRound: {
+						calls: [
+							{ name: "set_note", arguments: '{"text":"sun"}', result: "saved earlier" },
+							{ name: "set_note", arguments: '{"text":"tides"}' },
+							{ name: "set_note", arguments: '{"text":"moon"}' },
+						],
+						card: 1,
+					},
+				},
+			}),
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		expect(ran, "the card's call runs once; the call that parks waits").toEqual(["resume-1"]);
+		const saved = parkedWith[0] as { messages: { role: string; content?: unknown }[]; parkedRound?: { calls: { arguments: string; result?: string }[]; card: number } };
+		// The round before the new card, with both results, is in the saved turn; the new card's round is only itself.
+		expect(saved.messages.filter((m) => m.role === "tool").map((m) => m.content)).toEqual(["saved earlier", "saved"]);
+		expect(saved.parkedRound).toEqual({ calls: [{ name: "set_note", arguments: '{"text":"moon"}' }], card: 0 });
 	});
 
 	it("a turn parked after a round of only reasoning ends at the card: no answer is asked for again without tools", async () => {

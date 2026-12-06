@@ -73,23 +73,28 @@ const STOPPED = { block: true, terminate: true, reason: "The turn was stopped." 
  *  resumed turn makes the call. */
 const NOT_RUN_PARKED = "not run yet: the turn is waiting on a confirmation card, and runs this after the answer.";
 
-/** A resumed turn's first round: the parked round's calls in the order the model made them, the card's call
- *  replaced by the kit's resumed call (which carries the answer), and the results of the calls that ran before
- *  the card, by the id each gets here. The kit's own first round when nothing about the round was saved. */
-function resumedRound(
+/** A resumed turn's opening rounds, made by the server rather than the model. The first holds the card's call
+ *  (the kit's resumed call, which carries the answer) with every call that ran before the card, each answered
+ *  from its saved result by the id it gets here. The second holds the calls that never ran, so a card one of
+ *  them needs parks on a round of its own, with the first round's results already in the turn. The kit's own
+ *  first round, and no second, when nothing about the parked round was saved. */
+function resumedRounds(
 	kitCalls: StreamedToolCall[] | undefined,
 	round: PausedRounds["parkedRound"]
-): { calls: StreamedToolCall[] | undefined; answered: Map<string, string> } {
+): { calls: StreamedToolCall[] | undefined; rest: StreamedToolCall[]; answered: Map<string, string> } {
 	const answered = new Map<string, string>();
 	const card = kitCalls?.length === 1 ? kitCalls[0] : undefined;
-	if (!card || !round || round.card < 0 || round.card >= round.calls.length) return { calls: kitCalls, answered };
-	const calls = round.calls.map((c, i): StreamedToolCall => {
-		if (i === round.card) return card;
-		const id = `parked-${i}-${crypto.randomUUID()}`;
-		if (c.result !== undefined) answered.set(id, c.result);
-		return { id, name: c.name, arguments: c.arguments };
+	if (!card || !round || round.card < 0 || round.card >= round.calls.length) return { calls: kitCalls, rest: [], answered };
+	const calls: StreamedToolCall[] = [];
+	const rest: StreamedToolCall[] = [];
+	round.calls.forEach((c, i) => {
+		if (i === round.card) return void calls.push(card);
+		const call = { id: `parked-${i}-${crypto.randomUUID()}`, name: c.name, arguments: c.arguments };
+		if (c.result === undefined) return void rest.push(call);
+		answered.set(call.id, c.result);
+		calls.push(call);
 	});
-	return { calls, answered };
+	return { calls, rest, answered };
 }
 const THINK = /<think>[\s\S]*?<\/think>/g;
 // A think block, or an unclosed one running to the end of the text.
@@ -206,9 +211,9 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				: "auto";
 	// The first request goes out before this returns, so a lane that fails to connect throws here, where
 	// withFailover sees it, exactly as it does on a turn with no tools.
-	// The round a card parked, made again in full: the card's call (the kit's resumed call) where it stood, a
-	// call that ran before the card answered from its saved result, and every other call run now.
-	const { calls: firstRoundCalls, answered: carriedResults } = resumedRound(kit.firstRoundCalls, carried?.parkedRound);
+	// The round a card parked, made again in full over two rounds: the card's call with the results of the calls
+	// that ran before it, then the calls that never ran.
+	const { calls: firstRoundCalls, rest: replayRest, answered: carriedResults } = resumedRounds(kit.firstRoundCalls, carried?.parkedRound);
 	const serverRan = Boolean(firstRoundCalls?.length) && (startRound === 0 || carried !== undefined) && firstChoice === "auto";
 	const first = serverRan ? serverRound(firstRoundCalls ?? []) : await attempt(closingRound(messages, firstChoice), firstChoice);
 
@@ -254,6 +259,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		const n = requests++;
 		let source: () => Promise<AsyncIterable<Output>>;
 		if (n === 0) source = async () => first;
+		else if (n === 1 && serverRan && replayRest.length > 0 && !signal.aborted) source = async () => serverRound(replayRest);
 		else if (signal.aborted)
 			source = async () => {
 				throw new Error("the answer was stopped");
@@ -420,7 +426,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			round: startRound + Math.max(0, requests - 1),
 			parkedRound: {
 				calls: calls.map((c) => {
-					const result = ranResults.get(c.id);
+					const result = ranResults.get(c.id) ?? carriedResults.get(c.id);
 					return { name: c.name, arguments: argumentText(c.arguments), ...(result !== undefined ? { result } : {}) };
 				}),
 				card: calls.findIndex((c) => c.id === cardCallId),
