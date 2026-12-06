@@ -371,6 +371,9 @@ export type ToolRoundRetry = {
 	answerBy?: number;
 	/** Read when the loop closes: what the closing round tells the model to say first, if anything. */
 	closingNote?: string;
+	/** Read before each round after the first that may still call a tool: a line the round's request ends
+	 *  on, telling the model what it has spent so far (a long task's meter). Undefined adds nothing. */
+	roundNote?: (round: number, maxRounds: number) => string | undefined;
 	signal?: AbortSignal;
 	policy?: RetryPolicy;
 	/** How long a later round's request may go without response headers before a second one goes out
@@ -397,6 +400,13 @@ const CLOSING_ROUND_MESSAGE =
 export function closingRound(messages: ChatMessage[], choice: ToolChoice, note?: string): ChatMessage[] {
 	if (choice !== "none") return messages;
 	return [...messages, { role: "user", content: note ? `${note} ${CLOSING_ROUND_MESSAGE}` : CLOSING_ROUND_MESSAGE }];
+}
+
+/** A round that may still call a tool, ending on `note` when there is one. The note is sent with this
+ *  round's request only and never joins the transcript, so each round carries the newest meter and the
+ *  rounds before it keep the same prefix. */
+export function meteredRound(messages: ChatMessage[], note: string | undefined): ChatMessage[] {
+	return note ? [...messages, { role: "user", content: note }] : messages;
 }
 
 /** A later round that has not reached response headers after 12 s gets a second request. A round
