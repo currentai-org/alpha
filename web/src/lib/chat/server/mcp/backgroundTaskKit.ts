@@ -43,8 +43,11 @@ export function logLongTaskPostureAtBoot(
 	log.info({ longTasks: agent && worker, agentService: agent, worker }, msg);
 }
 
-/** What the model is told when the tool is offered. */
-export const RUN_IN_BACKGROUND_CLAUSE = `For a task too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop, call ${RUN_IN_BACKGROUND_TOOL} with the whole task. It asks the person first, then the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep short tasks, and anything you can finish in a few steps, in the sandbox.`;
+/** What the model is told when the tool is offered. The call is the question: "it asks the person first"
+ *  read to Mistral Medium 3.5 as "get consent in your reply", and it asked in text 6 of 10 times in a
+ *  replay of the spine's handoff round, so no card showed. Saying the card is the ask took it to 10 of 10, with a short chart
+ *  task still kept in the sandbox 10 of 10. */
+export const RUN_IN_BACKGROUND_CLAUSE = `For a task too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop, call ${RUN_IN_BACKGROUND_TOOL} with the whole task. Calling it is how you ask: the person gets a card with the task and a yes or no, and nothing runs until they say yes, so call it rather than asking in your reply. After a yes the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep short tasks, and anything you can finish in a few steps, in the sandbox.`;
 
 const definitions: NativeToolKit["definitions"] = [
 	{
@@ -52,7 +55,7 @@ const definitions: NativeToolKit["definitions"] = [
 		function: {
 			name: RUN_IN_BACKGROUND_TOOL,
 			description:
-				"Queue a long, multi-step task to run as this conversation's next turn, with more time and sandbox steps, after the person confirms. Use only when the task needs more steps than a few sandbox calls.",
+				"Queue a long, multi-step task to run as this conversation's next turn, with more time and sandbox steps. Calling it shows the person a card to confirm the task, so it is itself the question: call it instead of asking first. Use only when the task needs more steps than a few sandbox calls.",
 			parameters: {
 				type: "object",
 				properties: {
