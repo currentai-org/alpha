@@ -68,6 +68,29 @@ export interface TurnLoopInput {
 const ORIGIN = { api: "openai-completions", provider: "alpha", model: "native" } as const;
 const ROUND_BREAK = "\n\n";
 const STOPPED = { block: true, terminate: true, reason: "The turn was stopped." } as const;
+
+/** What a call beside a parked one gets in the turn the card ended. Nothing reads it back to the model: the
+ *  resumed turn makes the call. */
+const NOT_RUN_PARKED = "not run yet: the turn is waiting on a confirmation card, and runs this after the answer.";
+
+/** A resumed turn's first round: the parked round's calls in the order the model made them, the card's call
+ *  replaced by the kit's resumed call (which carries the answer), and the results of the calls that ran before
+ *  the card, by the id each gets here. The kit's own first round when nothing about the round was saved. */
+function resumedRound(
+	kitCalls: StreamedToolCall[] | undefined,
+	round: PausedRounds["parkedRound"]
+): { calls: StreamedToolCall[] | undefined; answered: Map<string, string> } {
+	const answered = new Map<string, string>();
+	const card = kitCalls?.length === 1 ? kitCalls[0] : undefined;
+	if (!card || !round || round.card < 0 || round.card >= round.calls.length) return { calls: kitCalls, answered };
+	const calls = round.calls.map((c, i): StreamedToolCall => {
+		if (i === round.card) return card;
+		const id = `parked-${i}-${crypto.randomUUID()}`;
+		if (c.result !== undefined) answered.set(id, c.result);
+		return { id, name: c.name, arguments: c.arguments };
+	});
+	return { calls, answered };
+}
 const THINK = /<think>[\s\S]*?<\/think>/g;
 // A think block, or an unclosed one running to the end of the text.
 const OPEN_OR_CLOSED_THINK = /<think>[\s\S]*?(<\/think>|$)/g;
@@ -183,8 +206,11 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				: "auto";
 	// The first request goes out before this returns, so a lane that fails to connect throws here, where
 	// withFailover sees it, exactly as it does on a turn with no tools.
-	const serverRan = Boolean(kit.firstRoundCalls?.length) && (startRound === 0 || carried !== undefined) && firstChoice === "auto";
-	const first = serverRan ? serverRound(kit.firstRoundCalls ?? []) : await attempt(closingRound(messages, firstChoice), firstChoice);
+	// The round a card parked, made again in full: the card's call (the kit's resumed call) where it stood, a
+	// call that ran before the card answered from its saved result, and every other call run now.
+	const { calls: firstRoundCalls, answered: carriedResults } = resumedRound(kit.firstRoundCalls, carried?.parkedRound);
+	const serverRan = Boolean(firstRoundCalls?.length) && (startRound === 0 || carried !== undefined) && firstChoice === "auto";
+	const first = serverRan ? serverRound(firstRoundCalls ?? []) : await attempt(closingRound(messages, firstChoice), firstChoice);
 
 	const queue = channel<Item>();
 	const emit = (out: Output) => queue.push({ out });
@@ -382,12 +408,23 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	let lastCalculations: NonNullable<NativeToolResult["calculation"]>[] = [];
 	// What a card that parks the turn saves: every round after the prompt before the one it stopped (that round's
 	// call is the one the resumed turn makes), and that round's number, which the resumed turn starts from.
-	const pausedAt = (sofar: readonly AgentMessage[]): PausedRounds => {
+	// It also saves the stopped round's calls, with the result of each that ran before the card, so the resumed
+	// turn makes that round again in full rather than the card's call alone.
+	const ranResults = new Map<string, string>();
+	const pausedAt = (sofar: readonly AgentMessage[], round: AssistantMessage, cardCallId: string): PausedRounds => {
 		const rounds = sofar.slice(1);
 		const parkedRound = rounds.findLastIndex((m) => (m as { role: string }).role === "assistant");
+		const calls = round.content.filter((b): b is ToolCall => b.type === "toolCall");
 		return {
 			messages: [...messages.slice(promptLength), ...roundsAsChat(parkedRound < 0 ? rounds : rounds.slice(0, parkedRound))],
 			round: startRound + Math.max(0, requests - 1),
+			parkedRound: {
+				calls: calls.map((c) => {
+					const result = ranResults.get(c.id);
+					return { name: c.name, arguments: argumentText(c.arguments), ...(result !== undefined ? { result } : {}) };
+				}),
+				card: calls.findIndex((c) => c.id === cardCallId),
+			},
 		};
 	};
 	const confirm = kitBeforeToolCall(kit, (f) => emit(frame(f)), pausedAt);
@@ -399,7 +436,15 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	const pump = async () => {
 		const events = agentLoop(
 			[{ role: "user", content: "", timestamp: now() } as AgentMessage],
-			{ messages: [], tools: kitTools(kit) },
+			{
+				messages: [],
+				tools: kitTools(kit, {
+					// A call beside the parked one that was cleared before the card came up (a parallel round clears
+					// every call before any runs) does not run: the resumed turn makes it, after the person answers.
+					answered: (id) => carriedResults.get(id) ?? (parked ? NOT_RUN_PARKED : undefined),
+					ran: (id, content) => ranResults.set(id, content),
+				}),
+			},
 			{
 				model: { id: ORIGIN.model, api: ORIGIN.api, provider: ORIGIN.provider } as never,
 				convertToLlm: (m) => m as never,
@@ -413,6 +458,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					if (endHere) return { block: true, terminate: true, reason: "Tool use is finished for this turn." };
 					if (parked) return { block: true, terminate: true, reason: "not run: the turn is waiting on a confirmation card." };
 					if (signal?.aborted) return STOPPED;
+					// Ran before the parked card, and answered from that result: no second card, no second run.
+					if (carriedResults.has(ctx.toolCall.id)) return undefined;
 					const answer = await confirm?.(ctx);
 					if (kit.endsTurn?.(ctx.toolCall.id)) parked = true;
 					return signal?.aborted ? STOPPED : answer;

@@ -384,9 +384,91 @@ describe("a turn a card parked picks up where it stopped when the task runs agai
 		for await (const c of out) chunks.push(c);
 		expect(requests, "a round was sent after the card parked the turn").toBe(1);
 		expect(chunks.some((c) => c.token.text.includes("declined")), "text after the card was written").toBe(false);
-		// The call before the card runs, as it would before any card. The one after it is refused and never runs:
-		// the resumed turn makes only the card's call, so a refused call happens only if the model asks for it again.
-		expect(ran, "a call after the parked one ran").toEqual(["c0"]);
+		// A parallel round clears every call before any runs, so neither call beside the card runs here: the resumed
+		// turn makes them after the person answers, each exactly once.
+		expect(ran, "a call beside the parked one ran in the turn the card ended").toEqual([]);
+	});
+
+	it("a card that parks a round of several calls saves them all in order, with the result of each that ran before it", async () => {
+		const ran: string[] = [];
+		const parkedWith: unknown[] = [];
+		const kit = writeKit(ran, {
+			// One call at a time, so the call before the card has run when the card parks the turn.
+			sequentialTools: ["set_note"],
+			async *beforeRun(calls: StreamedToolCall[], paused?: () => unknown) {
+				if (calls[0]?.id === "c1") parkedWith.push(paused?.());
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c1",
+		});
+		const three: Chunk = {
+			...call("c1"),
+			toolCalls: [
+				{ id: "c0", name: "set_note", arguments: '{"text":"sun"}' },
+				{ id: "c1", name: "set_note", arguments: '{"text":"tides"}' },
+				{ id: "c2", name: "set_note", arguments: '{"text":"moon"}' },
+			],
+		};
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () => (async function* () { yield three; })()) as never,
+			kit,
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		expect(ran, "only the call before the card runs; the one after it waits for the answer").toEqual(["c0"]);
+		const saved = parkedWith[0] as { parkedRound?: { calls: { name: string; arguments: string; result?: string }[]; card: number } };
+		expect(saved.parkedRound).toEqual({
+			calls: [
+				{ name: "set_note", arguments: '{"text":"sun"}', result: "saved" },
+				{ name: "set_note", arguments: '{"text":"tides"}' },
+				{ name: "set_note", arguments: '{"text":"moon"}' },
+			],
+			card: 1,
+		});
+	});
+
+	it("the resumed turn makes the whole parked round: the card's call, the call after it, and the result of the call before it without running it again", async () => {
+		const ran: string[] = [];
+		const sent: { role: string; content?: unknown; tool_calls?: { function: { arguments: string } }[] }[][] = [];
+		const asked: string[] = [];
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async (msgs: never) => {
+				sent.push(msgs);
+				return rounds(text("All three notes are saved."));
+			}) as never,
+			kit: writeKit(ran, {
+				async *beforeRun(calls: StreamedToolCall[]) {
+					asked.push(...calls.map((c) => c.arguments));
+					yield* [];
+				},
+				firstRoundCalls: [{ id: "resume-1", name: "set_note", arguments: '{"text":"tides"}' }],
+				pausedRounds: {
+					messages: [],
+					round: 0,
+					parkedRound: {
+						calls: [
+							{ name: "set_note", arguments: '{"text":"sun"}', result: "saved earlier" },
+							{ name: "set_note", arguments: '{"text":"tides"}' },
+							{ name: "set_note", arguments: '{"text":"moon"}' },
+						],
+						card: 1,
+					},
+				},
+			}),
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		// The card's call and the call after it run once each; the call before it ran in the parked turn.
+		expect(ran.length).toBe(2);
+		expect(ran[0]).toBe("resume-1");
+		expect(ran[1]).toMatch(/^parked-2-/);
+		const replay = sent[0] ?? [];
+		expect(replay.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "tool"]);
+		expect(replay[1]?.tool_calls?.map((c) => c.function.arguments)).toEqual(['{"text":"sun"}', '{"text":"tides"}', '{"text":"moon"}']);
+		expect(replay[2]?.content, "the call that ran before the card is answered from its saved result").toBe("saved earlier");
+		expect(asked, "the call that ran before the card was asked about again").not.toContain('{"text":"sun"}');
 	});
 
 	it("a turn parked after a round of only reasoning ends at the card: no answer is asked for again without tools", async () => {

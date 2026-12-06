@@ -287,7 +287,15 @@ export interface NativeToolKit {
 
 /** The rounds a turn ran before a card parked it: the OpenAI messages a later request carries after the
  *  prompt, and the round number the parked round had. */
-export type PausedRounds = { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; round: number };
+export type PausedRounds = {
+	messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
+	round: number;
+	/** The round the card stopped, in the order the model made its calls, and which one is the card's. A call
+	 *  that ran before the card (a round run one call at a time) keeps its result; the others never ran. The
+	 *  resumed turn makes the whole round again: the card's call with its answer, a call that ran answered from
+	 *  its result without running twice, and the rest run then. Absent on a turn parked before this was saved. */
+	parkedRound?: { calls: { name: string; arguments: string; result?: string }[]; card: number };
+};
 
 /** One file a turn's tool calls wrote: its path in the workspace and its bytes. */
 export type HandedBackFile = { agentPath: string; bytes: Uint8Array };
