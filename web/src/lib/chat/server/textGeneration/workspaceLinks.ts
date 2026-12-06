@@ -61,13 +61,14 @@ function workspacePath(target: string): string | undefined {
 
 const basename = (p: string) => p.split("/").pop() ?? p;
 
-/** The file a workspace link means: the same path, else the only file with that name. `files` is newest first,
- *  so a path saved twice means its newest copy. */
-function fileFor(path: string, files: readonly TurnFile[]): TurnFile | undefined {
+/** The file a workspace link means: the same path, else the only file with that name; "ambiguous" when two
+ *  paths share that name. `files` is newest first, so a path saved twice means its newest copy. */
+function fileFor(path: string, files: readonly TurnFile[]): TurnFile | "ambiguous" | undefined {
 	const exact = files.find((f) => f.agentPath === path);
 	if (exact) return exact;
 	const named = new Map<string, TurnFile>();
 	for (const f of files) if (basename(f.agentPath) === basename(path) && !named.has(f.agentPath)) named.set(f.agentPath, f);
+	if (named.size > 1) return "ambiguous";
 	return named.size === 1 ? [...named.values()][0] : undefined;
 }
 
@@ -96,15 +97,19 @@ export function correctWorkspaceLinks(
 	const out = text.replace(LINK, (whole, bang: string, label: string, target: string) => {
 		const path = workspacePath(target);
 		if (!path) return whole;
+		const plain = label.trim() ? label : `\`${path}\``;
 		const file = fileFor(path, files);
+		// Two files share the name: which one is meant can't be told, but both exist, so no mark says otherwise.
+		if (file === "ambiguous") return plain;
 		if (file) return `${bang}[${label}](${artifactHref(conversationId, file)})`;
 		const old = fileFor(path, earlier);
+		if (old === "ambiguous") return plain;
 		if (old) {
 			earlierCopies.push(path);
 			return `${bang}[${label}](${artifactHref(conversationId, old)}) ${EARLIER_COPY[language]}`;
 		}
 		unlinked.push(path);
-		return `${label.trim() ? label : `\`${path}\``} ${NOT_MADE[language]}`;
+		return `${plain} ${NOT_MADE[language]}`;
 	});
 	return { text: out, unlinked, earlierCopies };
 }

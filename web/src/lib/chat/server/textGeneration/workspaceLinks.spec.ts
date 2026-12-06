@@ -58,8 +58,15 @@ describe("the workspace links an answer names", () => {
 		const a = { sha: "d".repeat(64), agentPath: "a/out.csv" };
 		const b = { sha: "e".repeat(64), agentPath: "b/out.csv" };
 		const { text, unlinked } = correctWorkspaceLinks("[out](out.csv)", [a, b], CONV);
-		expect(text).toBe("out (this file was not created)");
-		expect(unlinked).toEqual(["out.csv"]);
+		// Both exist, so the unlinked name carries no mark saying the file was not made.
+		expect(text).toBe("out");
+		expect(unlinked).toEqual([]);
+	});
+
+	it("does not guess between two earlier copies with the same name, and does not deny either exists", () => {
+		const a = { sha: "d".repeat(64), agentPath: "a/out.csv" };
+		const b = { sha: "e".repeat(64), agentPath: "b/out.csv" };
+		expect(correctWorkspaceLinks("[out](out.csv)", [], CONV, "en", [a, b])).toEqual({ text: "out", unlinked: [], earlierCopies: [] });
 	});
 
 	it("names the path of an unlinked file whose link had no words", () => {
