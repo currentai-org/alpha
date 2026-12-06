@@ -105,6 +105,35 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "Set my accent_color to green with the stub tools and tell me before and after.",
+				"hasToolResult": false
+			},
+			"response": {
+				"content": "Your accent color sets the tint of links, buttons and the focus ring across every page you open, and it is saved on your account, so it follows you to another browser once you sign in there. Green reads well on both the light and the dark theme, and it keeps enough contrast against the paper background for small text, which is the main thing to check before changing it. The change goes through the settings tool, which asks you first.",
+				"toolCalls": [
+					{
+						"id": "call_place1",
+						"name": "stub__set_setting",
+						"arguments": {
+							"name": "accent_color",
+							"value": "green"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to green with the stub tools and tell me before and after.",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "accent_color is green now."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-SMOKE: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
@@ -564,7 +593,8 @@
 							"code": "print(\"asked-step-\" + \"ran\")\n"
 						}
 					}
-				]
+				],
+				"content": "The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first."
 			}
 		},
 		{

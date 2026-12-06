@@ -8,7 +8,7 @@
 //   cd web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE= pnpm exec playwright test \
 //     --config=e2e/selfhost-longtask.config.ts
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000) and selfhost-stack.ts's.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dismissWelcome, psql } from './selfhost-stack';
@@ -216,6 +216,30 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 			answer.getByRole('alert').getByRole('button', { name: 'Retry', exact: true }),
 			'the finished answer carries no Retry banner from its park'
 		).toHaveCount(0);
+		// The card sits where the turn parked: the text the task wrote before it, the card, then what it wrote
+		// after the yes. The same after a reload, which reads the stored answer. The text before the card is longer
+		// than a round's narration hold (NARRATION_HOLD_CHARS), so it is answer text, not a status.
+		const inOrder = async (when: string) => {
+			const reply = again.locator('[data-message-role="assistant"]').last();
+			const top = async (l: Locator) => (await l.boundingBox())!.y;
+			const before = reply.getByText(
+				'The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first.',
+				{ exact: true }
+			);
+			const card = reply.locator('[data-agent-confirm-card]');
+			const after = reply.getByText('The asked-for step ran after the card.', { exact: true });
+			await expect(
+				before,
+				`${when}: the text written before the card is on the page`
+			).toBeVisible();
+			await expect(after, `${when}: the text written after the yes is on the page`).toBeVisible();
+			const [b, c, a] = [await top(before), await top(card), await top(after)];
+			expect(b, `${when}: the card sits below the text written before it`).toBeLessThan(c);
+			expect(c, `${when}: the card sits above the text written after the yes`).toBeLessThan(a);
+		};
+		await inOrder('live');
+		await again.reload();
+		await inOrder('after a reload');
 	} finally {
 		await context.close();
 	}
