@@ -14,15 +14,27 @@
 //       --config=e2e/selfhost-spine.config.ts
 // - Live (SPINE_LIVE=1): a real model on a self-host compose stack. The same person asks in plain words,
 //   and the checks read only what a person would: the step, the card, the file and the picture.
+// - Hosted (SPINE_HOSTED=1, implies live): the hosted preview with its worker. Hosted has no open sign-up
+//   and no database to read, so the person is minted by the scenario suite's signInAsFreshUser (which
+//   needs SCENARIO_BASE_URL, SCENARIO_DATABASE_URL and BETTER_AUTH_SECRET), the sandbox is forced on with the
+//   flag override (E2E_OTP_BYPASS_TOKEN), and the task's state comes from the conversation's
+//   background-tasks endpoint, which the notice above the composer reads. The chat starts on Large 4, the
+//   model the live self-host runs use, whatever the preview's default is.
 //
-// Environment: SELFHOST_BASE_URL (default http://localhost:3000), SPINE_LIVE, and selfhost-stack.ts's.
-import { test, expect } from '@playwright/test';
+// Environment: SELFHOST_BASE_URL (default http://localhost:3000), SPINE_LIVE, SPINE_HOSTED, and
+// selfhost-stack.ts's.
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dismissWelcome, psql } from './selfhost-stack';
+import { LARGE4_MODEL } from './scenarios/helpers/chatEntry';
+import { setFlagOverrides } from './scenarios/helpers/flagOverride';
+import { pinnedChatEntry } from './scenarios/helpers/servedModel';
+import { signInAsFreshUser } from './scenarios/helpers/session';
 
 const base = (process.env.SELFHOST_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
-const live = process.env.SPINE_LIVE === '1';
+const hosted = process.env.SPINE_HOSTED === '1';
+const live = hosted || process.env.SPINE_LIVE === '1';
 
 // Six orders, two with no amount: cleaning keeps four.
 const ORDERS_CSV = [
@@ -41,12 +53,26 @@ const ASK = live
 	? 'Use run_code on the attached orders.csv (it is at attachments/orders.csv in your workspace) and tell me how many orders it has and how many have no amount. Then hand the rest to a background task with run_in_background. In that task: drop the orders with no amount, save the rest as orders-clean.csv with the same columns, and draw a bar chart of the total amount by region with matplotlib, saved as chart.png.'
 	: 'SPINE-CHAT: analyse the attached orders.csv, then clean it and chart it in the background';
 
-/** The newest background task's state in the conversation, read from the stack's database. */
-const taskState = (conversationId: string) =>
-	psql(
-		'alpha',
-		`select state from background_tasks where conversation_id = '${conversationId}' order by created_at desc limit 1;`
-	).trim();
+/**
+ * The newest background task's state in the conversation: from the stack's database on self-host, and from
+ * the conversation's own background-tasks endpoint on hosted.
+ */
+async function taskState(
+	request: APIRequestContext,
+	conversationPath: string,
+	conversationId: string
+): Promise<string> {
+	if (!hosted) {
+		return psql(
+			'alpha',
+			`select state from background_tasks where conversation_id = '${conversationId}' order by created_at desc limit 1;`
+		).trim();
+	}
+	const res = await request.get(`${conversationPath}/background-tasks`);
+	if (!res.ok()) return `http ${res.status()}`;
+	const { tasks } = (await res.json()) as { tasks: { state: string; createdAt: string }[] };
+	return [...tasks].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.state ?? 'none';
+}
 
 test('the spine: an attached CSV is read in a visible step, a long task cleans and charts it after the tab closes, and the reopened answer has the screened file and the chart', async ({
 	browser
@@ -58,19 +84,25 @@ test('the spine: an attached CSV is read in a visible step, a long task cleans a
 		acceptDownloads: true
 	});
 	try {
-		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: {
-				email: `spine-${randomUUID()}@example.org`,
-				password: 'deploy-spine-password',
-				name: ''
-			}
-		});
-		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
-
 		const page = await context.newPage();
 		await dismissWelcome(page);
-		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		if (hosted) {
+			await signInAsFreshUser(page);
+			await setFlagOverrides(context, base, { 'one-chat-sandbox': true });
+		} else {
+			const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+				headers: { 'Content-Type': 'application/json', Origin: base },
+				data: {
+					email: `spine-${randomUUID()}@example.org`,
+					password: 'deploy-spine-password',
+					name: ''
+				}
+			});
+			expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+		}
+		await page.goto(hosted ? pinnedChatEntry(LARGE4_MODEL) : '/', {
+			waitUntil: 'domcontentloaded'
+		});
 		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
 		await composer.click({ timeout: 60_000 });
 
@@ -89,7 +121,9 @@ test('the spine: an attached CSV is read in a visible step, a long task cleans a
 		await composer.fill(ASK);
 		await composer.press('Enter');
 		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
-		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+		const conversationPath = new URL(page.url()).pathname;
+		const conversationId = conversationPath.split('/').pop()!;
+		const state = () => taskState(context.request, conversationPath, conversationId);
 
 		// 2. The step that reads the file shows while the turn runs.
 		await expect(
@@ -113,16 +147,14 @@ test('the spine: an attached CSV is read in a visible step, a long task cleans a
 		}
 
 		// 4. The tab closes while the task is still on its way, so whatever finishes it is not this page.
-		await expect
-			.poll(() => taskState(conversationId), { timeout: 30_000 })
-			.toMatch(/^(queued|running)$/);
-		const stateAtClose = taskState(conversationId);
+		await expect.poll(state, { timeout: 30_000 }).toMatch(/^(queued|running)$/);
+		const stateAtClose = await state();
 		await page.close();
 		expect(stateAtClose, 'the task had not finished when the tab closed').toMatch(
 			/^(queued|running)$/
 		);
 		await expect
-			.poll(() => taskState(conversationId), {
+			.poll(state, {
 				timeout: live ? 420_000 : 180_000,
 				intervals: [2_000],
 				message: 'the worker finishes the task with no tab open'
