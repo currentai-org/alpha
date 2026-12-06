@@ -105,6 +105,35 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "Set my accent_color to green with the stub tools and tell me before and after.",
+				"hasToolResult": false
+			},
+			"response": {
+				"content": "Changing accent_color to green now.",
+				"toolCalls": [
+					{
+						"id": "call_place1",
+						"name": "stub__set_setting",
+						"arguments": {
+							"name": "accent_color",
+							"value": "green"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to green with the stub tools and tell me before and after.",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "accent_color is green now."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-SMOKE: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
@@ -564,7 +593,8 @@
 							"code": "print(\"asked-step-\" + \"ran\")\n"
 						}
 					}
-				]
+				],
+				"content": "Running the shapes step now."
 			}
 		},
 		{
