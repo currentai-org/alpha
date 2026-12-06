@@ -23,7 +23,7 @@ const {
 	recordLongTaskTokens,
 } = await import("./longTaskTokenAllowance");
 const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
-const { LONG_TASK_TOKENS_PER_DAY } = await import("../../../../../config/longTasks");
+const { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } = await import("../../../../../config/longTasks");
 const { STAFF_TIER } = await import("$lib/chat/server/teamAccount");
 
 const visitor = { _id: "u1", email: "someone@example.com", emailVerified: true } as unknown as App.Locals["user"];
@@ -70,16 +70,35 @@ describe("what the account has spent is the sum of its unexpired rounds", () => 
 describe("a task is not queued once the day's budget is spent", () => {
 	it("refuses at the limit, saying when budget comes back", async () => {
 		const spent = async () => ({ used: LONG_TASK_TOKENS_PER_DAY, oldestExpiresAt: new Date(NOW + 3 * 3_600_000) });
-		const room = await longTaskBudgetRoom(visitor, { now: () => NOW, spent });
+		const room = await longTaskBudgetRoom(visitor, { now: () => NOW, spent, unfinished: async () => 0 });
 		expect(room).toEqual({ ok: false, text: expect.stringContaining("used up") });
 		expect(room.ok === false && room.text).toContain("in about 3 hours");
 	});
 
 	it("allows under the limit, a team account past a visitor's limit, and a failed read", async () => {
 		const at = (used: number) => async () => ({ used });
-		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent: at(LONG_TASK_TOKENS_PER_DAY - 1) })).toEqual({ ok: true });
-		expect(await longTaskBudgetRoom(team, { now: () => NOW, spent: at(LONG_TASK_TOKENS_PER_DAY) })).toEqual({ ok: true });
-		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent: async () => null })).toEqual({ ok: true });
+		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent: at(LONG_TASK_TOKENS_PER_DAY - 1), unfinished: async () => 0 })).toEqual({ ok: true });
+		expect(await longTaskBudgetRoom(team, { now: () => NOW, spent: at(LONG_TASK_TOKENS_PER_DAY), unfinished: async () => 0 })).toEqual({ ok: true });
+		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent: async () => null, unfinished: async () => 0 })).toEqual({ ok: true });
+	});
+});
+
+describe("an account's unfinished long tasks", () => {
+	const spent = async () => ({ used: 0 });
+	it("refuses a task once the account has as many unfinished as the setting allows, saying to ask again later", async () => {
+		const room = await longTaskBudgetRoom(visitor, { now: () => NOW, spent, unfinished: async () => LONG_TASKS_UNFINISHED_PER_ACCOUNT });
+		expect(room).toEqual({ ok: false, text: expect.stringContaining("waiting or running") });
+		expect(room.ok === false && room.text).toContain("once one of them finishes");
+	});
+
+	it("allows one under the setting, the same for a team account, and allows when the count fails", async () => {
+		const under = async () => LONG_TASKS_UNFINISHED_PER_ACCOUNT - 1;
+		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent, unfinished: under })).toEqual({ ok: true });
+		expect(await longTaskBudgetRoom(team, { now: () => NOW, spent, unfinished: async () => LONG_TASKS_UNFINISHED_PER_ACCOUNT })).toEqual({
+			ok: false,
+			text: expect.stringContaining("waiting or running"),
+		});
+		expect(await longTaskBudgetRoom(visitor, { now: () => NOW, spent, unfinished: async () => null })).toEqual({ ok: true });
 	});
 });
 

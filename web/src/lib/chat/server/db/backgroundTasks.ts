@@ -130,6 +130,17 @@ export async function backgroundTasksFor(conversationId: string): Promise<Backgr
 		.orderBy(asc(schema.backgroundTasks.createdAt));
 }
 
+/** How many of this account's tasks are unfinished (queued, running or parked), across all its
+ *  conversations. The table has no account column; a task's account is its conversation's owner. */
+export async function unfinishedBackgroundTasksFor(userId: string): Promise<number> {
+	const [row] = await getDb()
+		.select({ n: sql<number>`count(*)::int` })
+		.from(schema.backgroundTasks)
+		.innerJoin(schema.conversations, eq(schema.conversations.id, schema.backgroundTasks.conversationId))
+		.where(and(eq(schema.conversations.userId, userId), inArray(schema.backgroundTasks.state, ["queued", "running", "parked"])));
+	return row?.n ?? 0;
+}
+
 /** Puts an interrupted task back in the queue, for "resume?". False when it was not interrupted. */
 export async function requeueBackgroundTask(id: string, conversationId: string): Promise<boolean> {
 	const rows = await getDb()
