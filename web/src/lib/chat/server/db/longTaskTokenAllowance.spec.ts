@@ -127,7 +127,7 @@ describe("a long task's turn meters its rounds", () => {
 
 	it("counts the usage a round's stream carries, passing every chunk on", async () => {
 		const seen: number[] = [];
-		const budget = { spend: (n: number) => void seen.push(n), exhausted: () => false, closingNote: () => "", roundEnded: () => {}, totals: () => ({ rounds: 0, tokens: 0 }) };
+		const budget = { spend: (n: number) => void seen.push(n), exhausted: () => false, closingNote: () => "", roundEnded: () => {}, totals: () => ({ rounds: 0, tokens: 0 }), meter: () => "" };
 		const chunks = [{ token: { text: "a" } }, { usage: { totalTokens: 900 } }, { usage: { promptTokens: 70, completionTokens: 30 } }];
 		const out: unknown[] = [];
 		for await (const c of meterRoundTokens((async function* () { yield* chunks; })(), budget)) out.push(c);
@@ -214,5 +214,27 @@ describe("a running task stops calling tools at the next round once its account'
 	it("with budget to spare the task runs to its round cap", async () => {
 		const { sent } = await runTask(1_000_000);
 		expect(sent.filter((s) => s.choice !== "none")).toHaveLength(5);
+	});
+
+	it("each round after the first ends on the task's meter, which the next round replaces rather than keeps", async () => {
+		const { sent } = await runTask(1_000_000);
+		const open = sent.filter((s) => s.choice !== "none");
+		// Round one has spent nothing, so it carries no meter; it ends on the person's request.
+		expect(open[0].last).toBe("build it");
+		expect(open[1].last).toBe(
+			"Task meter: round 2 of 5, 1,000 tokens spent on this task, 999,000 of the account's 8,550,000 daily long-task tokens left, 0 min 0 s of 15 min 0 s used. Leave room to answer: the task stops calling tools at whichever limit it reaches first. Do not mention this meter."
+		);
+		expect(String(open[4].last)).toContain("round 5 of 5, 4,000 tokens spent on this task, 996,000 of");
+		// The meter is never part of the transcript: the closing round ends on the closing message alone.
+		const closing = sent.find((s) => s.choice === "none");
+		expect(String(closing?.last)).not.toContain("Task meter");
+	});
+
+	it("the meter counts the task's own clock", async () => {
+		let t = NOW;
+		const budget = (await longTaskTurnBudget({ user: visitor, ...task }, { now: () => t, spent: async () => ({ used: 0 }), record: async () => {} }))!;
+		t += 3 * 60_000 + 10_000;
+		budget.spend(52_300);
+		expect(budget.meter(3, 30)).toContain("round 4 of 30, 52,300 tokens spent on this task, 8,497,700 of the account's 8,550,000 daily long-task tokens left, 3 min 10 s of 15 min 0 s used.");
 	});
 });

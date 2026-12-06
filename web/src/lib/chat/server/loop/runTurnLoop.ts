@@ -20,6 +20,7 @@ import { logger } from "$lib/chat/server/logger";
 import {
 	answerFromCalculations,
 	closingRound,
+	meteredRound,
 	FORCED_ROUND_HOLD_CHARS,
 	FORCED_ROUND_HOLD_MS,
 	roundHedgeThrottle,
@@ -275,11 +276,12 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 			logger.info({ leg: `${kit.label}-tool`, round, searchMs: ranFor.searchMs, ...retry.log }, `[${kit.label}] round request sent`);
 			const choice: ToolChoice = round < maxRounds && !outOfTime ? "auto" : "none";
 			closing = choice === "none";
+			const note = closing ? undefined : retry.roundNote?.(round, maxRounds);
 			if (outOfTime && round < maxRounds) logger.info({ leg: `${kit.label}-tool`, round, ...retry.log }, `[${kit.label}] tool loop out of time; asking for the answer now`);
 			source = () =>
 				withRetry(
 					() =>
-						sendRound((signal) => attempt(closingRound(chat, choice, retry.closingNote), choice, signal), {
+						sendRound((signal) => attempt(choice === "none" ? closingRound(chat, choice, retry.closingNote) : meteredRound(chat, note), choice, signal), {
 							hedgeAfterMs: retry.hedgeAfterMs ?? null,
 							turnSignal: signal,
 							throttle: retry.throttle ?? roundHedgeThrottle,

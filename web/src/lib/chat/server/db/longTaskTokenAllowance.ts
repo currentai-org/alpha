@@ -24,6 +24,7 @@ import { retryAfterWords } from "$lib/chat/server/retryAfterWords";
 import { STAFF_TIER, isTeamAccount } from "$lib/chat/server/teamAccount";
 import { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../config/longTasks";
 import { unfinishedBackgroundTasksFor } from "./backgroundTasks";
+import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
 
 const TYPE = "longTaskTokens";
 const LABEL = "long-task-tokens";
@@ -137,12 +138,14 @@ export interface LongTaskTurnBudget {
 	roundEnded(): void;
 	/** This turn's model rounds and tokens so far, for the task's finished event (worker/longTask.ts). */
 	totals(): { rounds: number; tokens: number };
+	/** The line each later round ends on, so the model sees what the task has spent and what is left. */
+	meter(round: number, maxRounds: number): string;
 }
 
 /** The meter for a long task's turn, or undefined for any other turn. */
 export async function longTaskTurnBudget(
 	locals: Pick<App.Locals, "user" | "backgroundTask"> | undefined,
-	deps: { now?: () => number; spent?: typeof longTaskTokensSpent; record?: typeof recordLongTaskTokens } = {}
+	deps: { now?: () => number; spent?: typeof longTaskTokensSpent; record?: typeof recordLongTaskTokens; wallMs?: number } = {}
 ): Promise<LongTaskTurnBudget | undefined> {
 	const userId = locals?.user?._id?.toString();
 	if (!locals?.backgroundTask || !userId) return undefined;
@@ -154,6 +157,8 @@ export async function longTaskTurnBudget(
 	let logged = false;
 	let rounds = 0;
 	let turnTokens = 0;
+	const startedAt = now();
+	const wallMs = deps.wallMs ?? TURN_BUDGETS.longTask.wallMs;
 	return {
 		spend(tokens) {
 			if (!(tokens > 0)) return;
@@ -165,6 +170,15 @@ export async function longTaskTurnBudget(
 			rounds++;
 		},
 		totals: () => ({ rounds, tokens: turnTokens }),
+		meter(round, maxRounds) {
+			const left = Math.max(0, limit - used);
+			return (
+				`Task meter: round ${round + 1} of ${maxRounds}, ${n(turnTokens)} tokens spent on this task, ` +
+				`${n(left)} of the account's ${n(limit)} daily long-task tokens left, ` +
+				`${minutes(now() - startedAt)} of ${minutes(wallMs)} used. ` +
+				"Leave room to answer: the task stops calling tools at whichever limit it reaches first. Do not mention this meter."
+			);
+		},
 		exhausted() {
 			const over = used >= limit;
 			if (over && !logged) {
@@ -179,6 +193,9 @@ export async function longTaskTurnBudget(
 		},
 	};
 }
+
+const n = (x: number) => Math.round(x).toLocaleString("en-US");
+const minutes = (ms: number) => `${Math.floor(ms / 60_000)} min ${Math.floor((ms % 60_000) / 1000)} s`;
 
 type RoundUsage = { promptTokens?: number; completionTokens?: number; totalTokens?: number };
 
@@ -202,9 +219,10 @@ export function meterRoundTokens<T extends object>(
 
 /** A tool loop's retry options with the long-task budget laid over them: once the budget is spent,
  *  `answerBy` reads as already past, so the loop's next round is the closing one whatever the kit, and
- *  `closingNote` carries what the person must hear. Read lazily, as the loop reads the options before
- *  each round. No budget: the options as they are. */
-export function budgetedRetry<R extends { answerBy?: number; closingNote?: string }>(
+ *  `closingNote` carries what the person must hear. Before that, `roundNote` ends each later round on the
+ *  budget's meter, so the model can pace itself against the round cap, the tokens and the clock. Read
+ *  lazily, as the loop reads the options before each round. No budget: the options as they are. */
+export function budgetedRetry<R extends { answerBy?: number; closingNote?: string; roundNote?: (round: number, maxRounds: number) => string | undefined }>(
 	retry: R,
 	budget: LongTaskTurnBudget | undefined
 ): R {
@@ -213,6 +231,7 @@ export function budgetedRetry<R extends { answerBy?: number; closingNote?: strin
 		get(target, key, receiver) {
 			if (key === "answerBy" && budget.exhausted()) return 0;
 			if (key === "closingNote" && budget.exhausted()) return budget.closingNote();
+			if (key === "roundNote") return (round: number, maxRounds: number) => budget.meter(round, maxRounds);
 			return Reflect.get(target, key, receiver);
 		},
 	});
