@@ -261,6 +261,31 @@ Gmail and Calendar, and Settings → Connectors offers them a reconnect for Driv
 - Our CI boots the connector and checks that it asks Google for nothing
   wider than read-only. A real connect needs a person at Google's consent screen, so CI does not walk it.
 
+## MCP servers that need an app of yours (optional)
+
+A signed-in person can add an MCP server of their own in Settings → Connectors. When the server signs
+people in with OAuth, Alpha registers itself with that server's sign-in and sends the person there.
+Linear's (`https://mcp.linear.app/mcp`) and Notion's (`https://mcp.notion.com/mcp`) work this way with
+nothing to set.
+
+GitHub's (`https://api.githubcopilot.com/mcp/`) and Slack's (`https://mcp.slack.com/mcp`) hosted servers
+let in only apps registered with them, so Settings → Connectors says the server "only lets in apps
+registered with it" until you register one:
+
+1. Create the app. For GitHub, an OAuth app under your organisation (github.com → Settings → Developer
+   settings → OAuth Apps). For Slack, an app at api.slack.com/apps with the user scopes you want people to
+   grant.
+2. Set its callback (redirect) URL to `<PUBLIC_ORIGIN>/chat/api/connectors/mcp/callback`.
+3. List it in `.env`, one entry per sign-in issuer. `scope` is what Alpha asks for; leave it out and Alpha
+   asks for every scope the server lists, which for GitHub includes write access.
+
+   ```sh
+   MCP_OAUTH_CLIENTS=[{"issuer":"https://github.com/login/oauth","client_id":"…","client_secret":"…","scope":"read:user repo"},{"issuer":"https://mcp.slack.com","client_id":"…","client_secret":"…","scope":"channels:read channels:history"}]
+   ```
+
+The secret stays in the web service's environment and is never stored with anyone's server. Each person's
+tokens are sealed in Postgres, as for any server they add.
+
 ## Web search with sources (optional)
 
 A turn that searches the web cites a page only after a reranker has scored it as relevant to the

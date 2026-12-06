@@ -52,6 +52,8 @@
 		if (q.get("mcp") === "connected") return "Your server is connected.";
 		const err = q.get("mcp_error");
 		if (err === "denied") return "Your server wasn’t connected: you cancelled on its sign-in page.";
+		if (err === "needs_app")
+			return "This server only lets in apps registered with it, and this Alpha has none registered there. Whoever runs this Alpha can add one (MCP_OAUTH_CLIENTS).";
 		if (err) return "Your server couldn’t be connected just now. Try again.";
 		return undefined;
 	});

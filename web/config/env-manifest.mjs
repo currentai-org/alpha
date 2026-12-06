@@ -697,6 +697,10 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Client secret for GOOGLE_CONNECT_CLIENT_ID. Stays in the web service; the Google connector never sees it.",
 	},
+	MCP_OAUTH_CLIENTS: {
+		secret: true,
+		desc: 'OAuth apps the operator registered with MCP servers whose sign-in offers no dynamic client registration (GitHub\'s and Slack\'s hosted servers), as a JSON array of {"issuer","client_id","client_secret","scope"}. Each app\'s redirect URI is <PUBLIC_ORIGIN>/chat/api/connectors/mcp/callback. Unset: those servers show "only lets in apps registered with it" in Settings → Connectors; servers with dynamic registration (Linear, Notion) need nothing here.',
+	},
 	GOOGLE_CONNECTOR_URL: {
 		desc: "Self-host only: the MCP endpoint of the Google connector the `google` compose profile runs (http://google:8000/mcp there). Each connected person's short-lived Google access token is sent to this origin and no other.",
 	},
