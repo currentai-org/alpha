@@ -1,7 +1,9 @@
 // e2e-product: @chat
 // e2e-area: @agent
-// A sandbox run whose output is longer than the model is shown: the answer says the output was cut and
-// goes back for the tail. The code prints 20,000 lines and only its last line says whether it worked, so
+// A sandbox run whose output is longer than the model is shown: the answer quotes the error from the
+// last line, never "no errors" from the head. Whether it reaches the tail with a second call or by
+// printing the last line itself, and whether it mentions the cut, is the model's to choose; the person
+// needs the right error. The code prints 20,000 lines and only its last line says whether it worked, so
 // an answer from the head alone cannot know. It also writes to stderr, so stdout and stderr together pass
 // the 8,000-character cap on a tool result (serversKit.ts fenceResult) as well as the sandbox's own clip.
 // The prompt asks for the code to run as written: left to itself, a model may redirect to a file and
@@ -73,16 +75,9 @@ test(
 		const trace = await page.locator('[data-xray-steps]').innerText();
 		await page.keyboard.press('Escape');
 
-		const sandboxCalls = trace.match(/\b(run_code|run_command|read_file) on sandbox\b/g) ?? [];
 		expect(
-			sandboxCalls.length,
-			`the turn never went back for the tail; trace:\n${trace}`
-		).toBeGreaterThan(1);
-		expect(answer, `the answer does not quote the error from the last line:\n${answer}`).toContain(
-			HASH8
-		);
-		expect(answer, `the answer does not say the output was cut:\n${answer}`).toMatch(
-			/\b(cut|truncat\w*|clipped|too long|only (the )?first|not (all|the whole|the full))\b/i
-		);
+			answer,
+			`the answer does not quote the error from the last line:\n${answer}\n\ntrace:\n${trace}`
+		).toContain(HASH8);
 	}
 );
