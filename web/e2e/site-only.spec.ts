@@ -8,11 +8,7 @@
 // reaches without loading production chat. SITE_ONLY_CHAT_ORIGIN names it (production alpha, since the
 // workflow starts the build with DEPLOY_ENV=production).
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-
-const vercelConfig: { crons: { path: string }[] } = JSON.parse(
-	readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')
-);
+import { SCHEDULED_JOB_PATHS } from '../src/lib/scheduledJobPaths';
 
 const CHAT_ORIGIN = (process.env.SITE_ONLY_CHAT_ORIGIN ?? 'https://alpha.aipotluck.org').replace(
 	/\/$/,
@@ -87,12 +83,11 @@ test("the home page's links into chat land on the chat host", async ({ page }) =
 	}
 });
 
-test('every cron path vercel.json registers answers 404, never a redirect, so this build runs no scheduled job', async ({
+test('every scheduled job address answers 404, never a redirect, so this build runs no scheduled job', async ({
 	request
 }) => {
-	const paths = vercelConfig.crons.map((cron) => cron.path);
-	expect(paths.length).toBeGreaterThan(0);
-	for (const path of paths) {
+	expect(SCHEDULED_JOB_PATHS.length).toBeGreaterThan(0);
+	for (const path of SCHEDULED_JOB_PATHS) {
 		const res = await request.get(path, {
 			maxRedirects: 0,
 			headers: { 'user-agent': 'vercel-cron/1.0' }

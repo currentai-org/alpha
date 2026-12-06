@@ -43,3 +43,13 @@ describe("worker schedules", () => {
 		for (const raw of ["", "999", "5s", "-1"]) expect(cleanupFirstRunDelayMs({ WORKER_CLEANUP_FIRST_RUN_DELAY_MS: raw })).toBeUndefined();
 	});
 });
+
+describe("hosted's scheduled jobs run on its worker alone", () => {
+	// Vercel runs vercel.json's crons on production deployments, and production now has a worker
+	// running these same jobs (deploy/aws/README.md): a cron there would run each twice.
+	it("vercel.json registers no cron, and the worker schedules the cleanup and the probes", async () => {
+		const { default: vercelConfig } = await import("../../../../../vercel.json");
+		expect((vercelConfig as { crons?: unknown[] }).crons ?? []).toEqual([]);
+		expect(SCHEDULED_JOBS.map((job) => job.name)).toEqual(["cleanup", "probes"]);
+	});
+});
