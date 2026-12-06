@@ -148,3 +148,30 @@ export default class RedactTraceSecretsReporter implements Reporter {
 		}
 	}
 }
+
+/**
+ * What a trace still leaks: the entry and the kind of each secret left in it, never the value. An env
+ * secret is named by its variable; a credential found by shape is `credential`. Empty for a trace this
+ * reporter has scrubbed, whose only credential-shaped values are the marker itself.
+ */
+export function traceLeaks(
+	zip: Uint8Array,
+	env: NodeJS.ProcessEnv = process.env
+): { entry: string; kind: string }[] {
+	const entries = unzipSync(zip);
+	const marker = new Set([REDACTED, encodeURIComponent(REDACTED)]);
+	const needles: [string, string][] = [
+		...TRACE_SECRET_ENV.filter((k) => !!env[k]).map((k): [string, string] => [k, env[k]!]),
+		...traceCredentials(entries)
+			.filter((v) => !marker.has(v))
+			.map((v): [string, string] => ['credential', v])
+	];
+	const leaks: { entry: string; kind: string }[] = [];
+	for (const [entry, data] of Object.entries(entries)) {
+		const text = new TextDecoder().decode(data);
+		for (const kind of new Set(needles.filter(([, v]) => text.includes(v)).map(([k]) => k))) {
+			leaks.push({ entry, kind });
+		}
+	}
+	return leaks;
+}
