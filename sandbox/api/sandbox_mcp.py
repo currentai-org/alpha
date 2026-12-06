@@ -253,7 +253,8 @@ def past_two_decimals(header: list[str], rows: list[list[Cell]]) -> list[str]:
                 d = Decimal(repr(v) if isinstance(v, float) else v.strip())
             except InvalidOperation:
                 continue
-            if d.is_finite() and d.as_tuple().exponent < -2:
+            exp = d.as_tuple().exponent
+            if isinstance(exp, int) and exp < -2:
                 found.append(f"{name} {v}")
                 break
     return found
@@ -504,16 +505,14 @@ def build_sandbox_server(
     async def write_table(path: str, columns: list[TableColumn], ctx: Context, rows: list[list[Cell]] | None = None,
                           from_file: str | None = None, totals: list[str] | None = None) -> str:
         def go() -> str:
-            if (rows is None) == (from_file is None):
-                raise SandboxRefused("give rows, or from_file naming a .csv or .xlsx in the workspace; not both")
-            if rows is not None:
+            if rows is not None and from_file is None:
                 # Built before a sandbox is made, so a table that cannot be written costs no sandbox.
                 data = table_bytes(path, columns, rows, totals)
                 if len(data) > WRITE_MAX_BYTES:
                     raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
                 principal, h = _handle(ctx, "write_table")
                 n = len(rows)
-            else:
+            elif from_file is not None and rows is None:
                 principal, h = _handle(ctx, "write_table")
                 header, body = table_from_bytes(from_file, backend.read(h, from_file, WRITE_MAX_BYTES))
                 if not same_header(header, columns):
@@ -523,6 +522,8 @@ def build_sandbox_server(
                 if len(data) > WRITE_MAX_BYTES:
                     raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
                 n = len(body)
+            else:
+                raise SandboxRefused("give rows, or from_file naming a .csv or .xlsx in the workspace; not both")
             backend.write(h, path, data)
             backend.write(h, schema_path(path), json.dumps({"columns": [c.model_dump() for c in columns]}).encode())
             money = [c.name for c in columns if c.type == "money"]
