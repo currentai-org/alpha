@@ -45,10 +45,8 @@ export function logLongTaskPostureAtBoot(
 
 /** What the model is told when the tool is offered. Calling the tool shows the person a confirmation card,
  *  so the call itself is the question: a model that asks in its reply instead leaves no card to answer.
- *  Mistral Medium 3.5 also writes "I'll hand the rest to a background task" and ends the reply without the
- *  call. The closing sentence names that reply: on the spine's second round, rebuilt from the request alpha
- *  develop sent, this wording called the tool 40 of 40 times on Medium and 20 of 20 on Large 4, against 25
- *  of 40 on Medium for the wording before it. */
+ *  A reply can also announce the hand-off and end without the call, which queues nothing, so the closing
+ *  sentence says the call is made in the same reply. */
 export const RUN_IN_BACKGROUND_CLAUSE = `Call ${RUN_IN_BACKGROUND_TOOL} with the whole task when the person asks for a background task, or when a task is too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop. Calling it is how you ask: the person gets a card with the task and a yes or no, and nothing runs until they say yes, so call it rather than asking in your reply. After a yes the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep other short tasks, ones you can finish in a few steps, in the sandbox. Saying you will hand a task off is not handing it off: make the call in the same reply, because a reply that ends without it leaves nothing queued and no card to answer.`;
 
 const definitions: NativeToolKit["definitions"] = [
