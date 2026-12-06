@@ -318,6 +318,74 @@ def test_write_table_refuses_rows_and_from_file_together_or_neither_and_a_header
         assert is_error and says in text, (args, text)
 
 
+def test_a_workbook_with_formulas_other_sheets_or_charts_is_not_read_as_a_plain_table():
+    import io
+
+    import openpyxl
+    from openpyxl.chart import BarChart, Reference
+
+    def book(fill):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["Item", "Net", "VAT"])
+        ws.append(["Rent", 1299.534, 259.9068])
+        fill(wb, ws)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def chart(wb, ws):
+        c = BarChart()
+        c.add_data(Reference(ws, min_col=2, min_row=1, max_row=2), titles_from_data=True)
+        ws.add_chart(c, "E2")
+
+    for fill, says in [
+        (lambda wb, ws: ws.__setitem__("C2", "=B2*0.2"), "formulas"),
+        (lambda wb, ws: wb.create_sheet("Notes"), "more than one sheet"),
+        (chart, "charts or pictures"),
+    ]:
+        with pytest.raises(sandbox_mcp.NotPlainTable, match=says):
+            sandbox_mcp.table_from_bytes("t.xlsx", book(fill))
+    header, rows = sandbox_mcp.table_from_bytes("t.xlsx", book(lambda wb, ws: None))
+    assert header == ["Item", "Net", "VAT"] and rows == [["Rent", 1299.534, 259.9068]]
+
+
+TYPED = [{"name": "Category"}, {"name": "Total Amount", "type": "money"}, {"name": "20% VAT", "type": "money"}]
+
+
+@needs_bwrap
+def test_a_re_save_keeps_the_total_row_write_table_was_asked_for(client):
+    h = {**HEADERS, "x-agent-session": "conv-resave-totals"}
+    call(client, "write_table", {"path": "totals.csv", "rows": [], "columns": TYPED, "totals": ["Total Amount"]},
+         headers=h)
+    call(client, "run_code", {"code": OVERWRITE}, headers=h)
+    _, back = call(client, "read_file", {"path": "totals.csv"}, headers=h)
+    assert back.splitlines()[-1] == "Total,8635.41,"
+
+
+@needs_bwrap
+def test_an_overwrite_that_keeps_the_byte_count_is_still_saved_again(client):
+    h = {**HEADERS, "x-agent-session": "conv-resave-same-size"}
+    call(client, "write_table", {"path": "t.csv", "rows": [["a", 12.34]],
+                                 "columns": [{"name": "Item"}, {"name": "Net", "type": "money"}]}, headers=h)
+    # "a,1.234" is as long as the "a,12.34" write_table saved, so the overwrite keeps the file's byte count.
+    is_error, text = call(client, "run_code", {"code": "open('t.csv', 'w').write('Item,Net\\r\\na,1.234\\r\\n')"},
+                          headers=h)
+    assert not is_error, text
+    assert "t.csv was saved again" in text
+    _, back = call(client, "read_file", {"path": "t.csv"}, headers=h)
+    assert back.splitlines() == ["Item,Net", "a,1.23"]
+
+
+@needs_bwrap
+def test_a_run_that_leaves_a_typed_table_alone_says_nothing_about_it(client):
+    h = {**HEADERS, "x-agent-session": "conv-resave-untouched"}
+    call(client, "write_table", {"path": "t.csv", "rows": [["a", 12.34]],
+                                 "columns": [{"name": "Item"}, {"name": "Net", "type": "money"}]}, headers=h)
+    is_error, text = call(client, "run_code", {"code": "print(1)"}, headers=h)
+    assert not is_error and "t.csv" not in text, text
+
+
 def test_write_file_points_a_spreadsheet_at_write_table(client):
     is_error, text = call(client, "write_file", {"path": "expenses.xlsx", "content": "a,b"})
     assert is_error and "write_table" in text
