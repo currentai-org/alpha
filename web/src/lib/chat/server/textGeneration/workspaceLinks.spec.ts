@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { artifactHref, correctWorkspaceLinks, NOT_MADE } from "./workspaceLinks";
+import { artifactHref, correctWorkspaceLinks, EARLIER_COPY, NOT_MADE, savedTurnFiles } from "./workspaceLinks";
 
 const CONV = "6b1495e0e41eecd2668893f0";
 const pdf = { sha: "a".repeat(64), agentPath: "note_comite.pdf" };
@@ -51,7 +51,7 @@ describe("the workspace links an answer names", () => {
 	it("leaves web links, absolute paths, anchors and a link with no extension alone", () => {
 		const answer =
 			"[docs](https://example.org/a.pdf) [own](/conversation/x/output/abc) [top](#intro) [dir](reports/)";
-		expect(correctWorkspaceLinks(answer, [], CONV)).toEqual({ text: answer, unlinked: [] });
+		expect(correctWorkspaceLinks(answer, [], CONV)).toEqual({ text: answer, unlinked: [], earlierCopies: [] });
 	});
 
 	it("does not guess between two saved files with the same name", () => {
@@ -68,10 +68,24 @@ describe("the workspace links an answer names", () => {
 		);
 	});
 
-	it("has the not-made words in every language a decline reads in, each different from the English", () => {
-		for (const [lang, words] of Object.entries(NOT_MADE)) {
-			expect(words, lang).toMatch(/^\(.+\)$/);
-			if (lang !== "en") expect(words, lang).not.toBe(NOT_MADE.en);
-		}
+	it("has both marks in every language a decline reads in, each different from the English", () => {
+		for (const marks of [NOT_MADE, EARLIER_COPY])
+			for (const [lang, words] of Object.entries(marks)) {
+				expect(words, lang).toMatch(/^\(.+\)$/);
+				if (lang !== "en") expect(words, lang).not.toBe(marks.en);
+			}
+	});
+
+	it("reads a message's agent files newest first and skips files no agent wrote", () => {
+		expect(
+			savedTurnFiles([
+				{ value: "a".repeat(64), agentPath: "one.csv" },
+				{ value: "upload" },
+				{ value: "b".repeat(64), agentPath: "two.csv" },
+			])
+		).toEqual([
+			{ sha: "b".repeat(64), agentPath: "two.csv" },
+			{ sha: "a".repeat(64), agentPath: "one.csv" },
+		]);
 	});
 });

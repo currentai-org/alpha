@@ -37,7 +37,7 @@ import {
 	groundcheckFaultCheck,
 } from "$lib/chat/server/groundcheck";
 import { groundcheckStage } from "$lib/chat/server/textGeneration/groundcheckStage";
-import { workspaceLinksStage } from "$lib/chat/server/textGeneration/workspaceLinks";
+import { savedTurnFiles, workspaceLinksStage } from "$lib/chat/server/textGeneration/workspaceLinks";
 import { harnessForTurn } from "$lib/chat/server/harness";
 import { evalLayers, markEvalLayerApplied, appliedEvalLayers } from "$lib/chat/server/evalLayers";
 import { auditCitations } from "$lib/chat/server/citationAudit";
@@ -3277,17 +3277,20 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							if (beforeChars !== undefined && preGuardChars === null) preGuardChars = beforeChars;
 						},
 					});
-					// Last text stage, on the composed answer: a workspace link points at the file this turn or an
-					// earlier one saved, or is unlinked and marked as not made, in the person's language. Earlier
+					// Last text stage, on the composed answer: a workspace link points at the file this answer wrote,
+					// else at an earlier message's copy marked as that, else is unlinked and marked as not made, in
+					// the person's language. Earlier
 					// stages rebuild the FinalAnswer from the streamed tokens, so this cannot run inside generation
 					// (workspaceLinks.ts).
 					const linkedSource = workspaceLinksStage(answerSource, {
 						conversationId: convId.toString(),
-						// Files saved before this pass, this message's own included: a resumed turn's earlier rounds.
+						// What this message already holds (a resumed turn's earlier rounds) counts as this answer's;
+						// other messages' files are earlier copies, newest first.
+						saved: savedTurnFiles(messageToWriteTo.files),
 						earlier: conv.messages
-							.flatMap((m) => m.files ?? [])
-							.flatMap((f) => (f.agentPath && f.value ? [{ sha: f.value, agentPath: f.agentPath }] : []))
-							.reverse(),
+							.filter((m) => m.id !== messageToWriteTo.id)
+							.reverse()
+							.flatMap((m) => savedTurnFiles(m.files)),
 						language: () => declineLanguagePromise,
 						onUnlinked: (paths, files) =>
 							logger.warn(

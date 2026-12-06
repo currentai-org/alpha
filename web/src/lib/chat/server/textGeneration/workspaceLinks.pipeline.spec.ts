@@ -7,7 +7,7 @@ vi.mock("$lib/chat/server/rag/embed", () => ({
 }));
 
 import { honestyScreenStream } from "./honestyStream";
-import { artifactHref, workspaceLinksStage } from "./workspaceLinks";
+import { artifactHref, EARLIER_COPY, workspaceLinksStage } from "./workspaceLinks";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 
 const CONV = "6b14b16e3942c863401978a2";
@@ -64,19 +64,43 @@ describe("the stored answer's links to files the turn wrote, after the honesty s
 		expect(language).not.toHaveBeenCalled();
 	});
 
-	it("points a link again at a file an earlier turn saved, the newest copy of its path", async () => {
+	it("a link to a file only an earlier message saved opens that copy and says it is the earlier one", async () => {
 		const old = { sha: "1".repeat(64), agentPath: "report.xlsx" };
 		const newer = { sha: "2".repeat(64), agentPath: "report.xlsx" };
-		const language = vi.fn(() => Promise.resolve("en" as const));
 		const text = await finalText(
 			workspaceLinksStage(honesty(src(generation("Here it is again: [report](report.xlsx)."))), {
 				conversationId: CONV,
 				earlier: [newer, old],
-				language,
+				language: () => Promise.resolve("fr"),
 			})
 		);
-		expect(text).toBe(`Here it is again: [report](${artifactHref(CONV, newer)}).`);
+		expect(text).toBe(`Here it is again: [report](${artifactHref(CONV, newer)}) ${EARLIER_COPY.fr}.`);
+	});
+
+	it("an update whose write failed never passes the earlier copy off as the updated file", async () => {
+		const old = { sha: "1".repeat(64), agentPath: "report.xlsx" };
+		const answer = "Here is your updated [report.xlsx](sandbox/report.xlsx) with the new totals.";
+		// The turn wrote nothing: its File updates are absent, so the only report.xlsx is turn 1's.
+		const events: MessageUpdate[] = [{ type: MessageUpdateType.FinalAnswer, text: answer, interrupted: false }];
+		const text = await finalText(workspaceLinksStage(src(events), { conversationId: CONV, earlier: [old] }));
+		expect(text).toBe(
+			`Here is your updated [report.xlsx](${artifactHref(CONV, old)}) (the copy saved earlier in this conversation) with the new totals.`
+		);
+	});
+
+	it("a file this answer wrote wins over an earlier copy of the same path, with no mark", async () => {
+		const old = { sha: "1".repeat(64), agentPath: "days_and_hours.xlsx" };
+		const language = vi.fn(() => Promise.resolve("en" as const));
+		const text = await finalText(workspaceLinksStage(honesty(src(generation(ANSWER))), { conversationId: CONV, earlier: [old], language }));
+		expect(text).toBe(`Here is your spreadsheet:\n\n[Download days_and_hours.xlsx](${artifactHref(CONV, file)})`);
 		expect(language).not.toHaveBeenCalled();
+	});
+
+	it("a file this message already holds, from a resumed turn's earlier rounds, counts as this answer's", async () => {
+		const mine = { sha: "3".repeat(64), agentPath: "squares.csv" };
+		const events: MessageUpdate[] = [{ type: MessageUpdateType.FinalAnswer, text: "See [squares](squares.csv).", interrupted: false }];
+		const text = await finalText(workspaceLinksStage(src(events), { conversationId: CONV, saved: [mine] }));
+		expect(text).toBe(`See [squares](${artifactHref(CONV, mine)}).`);
 	});
 
 	it("falls back to English when the language read fails", async () => {
