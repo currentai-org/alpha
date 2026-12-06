@@ -459,7 +459,6 @@ async function runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 
 const todayAdapter: LoopAdapter = {
 	name: "today's loop, request path",
-	implemented: true,
 	runTurn,
 };
 
@@ -547,7 +546,6 @@ async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult
 
 defineGuardConformance({
 	name: "today's loop, background-worker path",
-	implemented: true,
 	unsupported: {
 		"csam-scan": "a long task carries only the text the person confirmed; any image was scanned on the turn that attached it",
 	},

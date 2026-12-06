@@ -97,7 +97,7 @@ const gated = (ran: Array<Record<string, unknown>>): NonNullable<Fakes["gatedToo
 	},
 });
 
-type Contract = { id: ContractId; title: string; tests: Array<{ name: string; run: (a: Extract<LoopAdapter, { implemented: true }>) => Promise<void> }> };
+type Contract = { id: ContractId; title: string; tests: Array<{ name: string; run: (a: LoopAdapter) => Promise<void> }> };
 
 const CONTRACTS: Contract[] = [
 	{
@@ -423,17 +423,13 @@ const CONTRACTS: Contract[] = [
 	},
 ];
 
-/** Registers the whole suite for one loop. An unwritten loop, or a contract the loop cannot be driven
- *  for, registers its tests as todo with the reason. `failing` names tests that run as `it.fails`. */
+/** Registers the whole suite for one loop. A contract the loop cannot be driven for registers its
+ *  tests as todo with the reason. `failing` names tests that run as `it.fails`. */
 export function defineGuardConformance(adapter: LoopAdapter, failing: ReadonlySet<string> = new Set()): void {
 	describe(`guard conformance: ${adapter.name}`, () => {
 		for (const contract of CONTRACTS) {
 			describe(contract.title, () => {
 				for (const t of contract.tests) {
-					if (!adapter.implemented) {
-						it.todo(`${t.name} (not implemented: ${adapter.reason})`);
-						continue;
-					}
 					const skip = adapter.unsupported?.[contract.id];
 					if (skip) {
 						it.todo(`${t.name} (${skip})`);

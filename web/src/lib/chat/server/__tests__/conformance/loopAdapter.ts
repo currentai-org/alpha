@@ -90,16 +90,13 @@ export type TurnResult = {
 	conversation: unknown;
 };
 
-/** A loop the suite can run, or a slot for one that is not written yet. */
-export type LoopAdapter =
-	| {
-			name: string;
-			implemented: true;
-			/** Contracts the loop cannot be driven for, each with a one-line reason. They register as todo. */
-			unsupported?: Partial<Record<ContractId, string>>;
-			runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult>;
-	  }
-	| { name: string; implemented: false; reason: string };
+/** A loop the suite runs. */
+export type LoopAdapter = {
+	name: string;
+	/** Contracts the loop cannot be driven for, each with a one-line reason. They register as todo. */
+	unsupported?: Partial<Record<ContractId, string>>;
+	runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult>;
+};
 
 export type ContractId =
 	| "input-screen"
