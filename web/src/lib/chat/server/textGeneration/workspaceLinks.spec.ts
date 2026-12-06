@@ -29,6 +29,24 @@ describe("the workspace links an answer names", () => {
 		expect(unlinked).toEqual(["sandbox/note_depenses_comite.pdf"]);
 	});
 
+	it("points a sandbox: link at the saved file, with one, two or no slashes after the scheme", () => {
+		const docx = { sha: "f".repeat(64), agentPath: "volunteer_thank_you.docx" };
+		const { text, unlinked } = correctWorkspaceLinks(
+			"[a](sandbox://volunteer_thank_you.docx) [b](sandbox:/volunteer_thank_you.docx) [c](sandbox:volunteer_thank_you.docx)",
+			[docx],
+			CONV
+		);
+		const href = artifactHref(CONV, docx);
+		expect(text).toBe(`[a](${href}) [b](${href}) [c](${href})`);
+		expect(unlinked).toEqual([]);
+	});
+
+	it("unlinks a sandbox: link to a file no call wrote", () => {
+		const { text, unlinked } = correctWorkspaceLinks("[deck](sandbox://deck.pdf)", [pdf], CONV);
+		expect(text).toBe("deck");
+		expect(unlinked).toEqual(["deck.pdf"]);
+	});
+
 	it("leaves web links, absolute paths, anchors and a link with no extension alone", () => {
 		const answer =
 			"[docs](https://example.org/a.pdf) [own](/conversation/x/output/abc) [top](#intro) [dir](reports/)";

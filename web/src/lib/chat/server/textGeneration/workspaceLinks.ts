@@ -19,11 +19,13 @@ export type TurnFile = { sha: string; agentPath: string };
 // a workspace path inside backticks is not a markdown link and does not match.
 const LINK = /(!?)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 
-/** A relative path with a file extension: what a model writes for a workspace file. URLs, absolute
- *  paths and anchors are left alone. */
+/** A relative path with a file extension, bare or behind a `sandbox:` scheme: what a model writes for a
+ *  workspace file. Other URLs, absolute paths and anchors are left alone. */
 function workspacePath(target: string): string | undefined {
-	if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || target.startsWith("#")) return undefined;
-	const path = target.replace(/^\.\//, "");
+	// `sandbox:x`, `sandbox:/x` and `sandbox://x` name a workspace file too; models write all three.
+	const bare = target.replace(/^sandbox:\/*/i, "");
+	if (/^[a-z][a-z0-9+.-]*:/i.test(bare) || bare.startsWith("/") || bare.startsWith("#")) return undefined;
+	const path = bare.replace(/^\.\//, "");
 	return /\.[A-Za-z0-9]{1,8}$/.test(path) ? path : undefined;
 }
 
