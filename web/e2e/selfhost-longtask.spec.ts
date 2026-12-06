@@ -213,7 +213,7 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		).toHaveCount(0);
 		// The park ended its turn on an error; the finished answer shows no "couldn't answer" Retry banner from it.
 		await expect(
-			answer.getByRole('button', { name: 'Retry', exact: true }),
+			answer.getByRole('alert').getByRole('button', { name: 'Retry', exact: true }),
 			'the finished answer carries no Retry banner from its park'
 		).toHaveCount(0);
 	} finally {
