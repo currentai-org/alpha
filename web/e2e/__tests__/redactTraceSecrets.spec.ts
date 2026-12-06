@@ -5,6 +5,7 @@ import {
 	redactTrace,
 	redactZip,
 	traceCredentials,
+	traceLeaks,
 	traceSecrets
 } from '../reporters/redactTraceSecrets';
 
@@ -105,5 +106,36 @@ describe('redactTraceSecrets', () => {
 			expect(strFromU8(data)).not.toContain(bucket);
 			expect(strFromU8(data)).toContain(REDACTED);
 		}
+	});
+
+	// The pre-upload check (checkTraceArtifacts.ts) reads this: a trace written with the reporter left
+	// out of the run must fail it, and the same trace after the reporter must pass.
+	describe('traceLeaks', () => {
+		const session = 'sessiontokenvalue0123.signaturepart=';
+		const env = { E2E_OTP_BYPASS_TOKEN: SECRET } as NodeJS.ProcessEnv;
+		const raw = () =>
+			zipSync({
+				'1-trace.trace': strToU8(
+					`{"type":"before","method":"addCookies","params":{"cookies":[{"name":"__Secure-aip-preview.session_token","value":"${session}","domain":"example.org","path":"/"}]}}\n`
+				),
+				'1-trace.network': strToU8(
+					`{"type":"resource-snapshot","snapshot":{"request":{"headers":[{"name":"x-e2e-otp-bypass","value":"${SECRET}"},{"name":"Cookie","value":"__Secure-aip-preview.session_token=${encodeURIComponent(session)}"}]}}}\n`
+				)
+			});
+
+		it('names the bypass token and the session cookie in a trace the reporter never saw, without their values', () => {
+			const leaks = traceLeaks(raw(), env);
+			expect(leaks).toContainEqual({ entry: '1-trace.network', kind: 'E2E_OTP_BYPASS_TOKEN' });
+			expect(leaks).toContainEqual({ entry: '1-trace.network', kind: 'credential' });
+			expect(leaks).toContainEqual({ entry: '1-trace.trace', kind: 'credential' });
+			expect(JSON.stringify(leaks)).not.toContain(SECRET);
+			expect(JSON.stringify(leaks)).not.toContain(session);
+		});
+
+		it('finds nothing in the same trace once the reporter has scrubbed it', () => {
+			const scrubbed = redactTrace(raw(), traceSecrets(env));
+			expect(scrubbed).not.toBeNull();
+			expect(traceLeaks(scrubbed!, env)).toEqual([]);
+		});
 	});
 });
