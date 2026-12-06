@@ -7,6 +7,8 @@
  *
  * - before a task is queued (mcp/backgroundTaskKit.ts): with the day's budget spent, no confirmation
  *   card opens and the model tells the person when it resets;
+ * - also before a task is queued: an account with LONG_TASKS_UNFINISHED_PER_ACCOUNT tasks queued or
+ *   running (across its conversations) is refused the same way, and told to ask again once one finishes;
  * - while a task runs (endpoints/openai/endpointOai.ts): once its account crosses the budget, the next
  *   round is the closing one, so the task answers from what it has and says the budget is used up.
  *
@@ -20,7 +22,8 @@ import { collections } from "$lib/chat/server/database";
 import { logger } from "$lib/chat/server/logger.js";
 import { retryAfterWords } from "$lib/chat/server/retryAfterWords";
 import { STAFF_TIER, isTeamAccount } from "$lib/chat/server/teamAccount";
-import { LONG_TASK_TOKENS_PER_DAY } from "../../../../../config/longTasks";
+import { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../config/longTasks";
+import { unfinishedBackgroundTasksFor } from "./backgroundTasks";
 
 const TYPE = "longTaskTokens";
 const LABEL = "long-task-tokens";
@@ -83,15 +86,35 @@ export function longTaskBudgetUsedText(retryAfterSecs: number | null): string {
 	return `${base} It starts coming back ${retryAfterWords(retryAfterSecs)}.`;
 }
 
-/** Whether the account may queue another long task: `{ ok: true }` with budget left (or the count
- *  failed), otherwise the text to tell the person. */
+/** What the person is told when the account already has its most unfinished long tasks. */
+export function longTasksUnfinishedText(limit: number): string {
+	return `This account already has ${limit === 1 ? "a long task" : `${limit} long tasks`} waiting or running, which is as many as it can have at once. Ask again once one of them finishes.`;
+}
+
+/** The account's unfinished long tasks, or null when the count failed. */
+async function unfinishedFor(userId: string): Promise<number | null> {
+	try {
+		return await unfinishedBackgroundTasksFor(userId);
+	} catch (e) {
+		logger.warn({ leg: "long-task", err: e instanceof Error ? e.message : String(e) }, `[${LABEL}] unfinished-task count failed; not limiting`);
+		return null;
+	}
+}
+
+/** Whether the account may queue another long task: `{ ok: true }` with a free place and budget left
+ *  (or a count failed), otherwise the text to tell the person. */
 export async function longTaskBudgetRoom(
 	user: App.Locals["user"] | undefined,
-	deps: { now?: () => number; spent?: typeof longTaskTokensSpent } = {}
+	deps: { now?: () => number; spent?: typeof longTaskTokensSpent; unfinished?: (userId: string) => Promise<number | null> } = {}
 ): Promise<{ ok: true } | { ok: false; text: string }> {
 	const now = deps.now ?? Date.now;
 	const userId = user?._id?.toString();
 	if (!userId) return { ok: true };
+	const unfinished = await (deps.unfinished ?? unfinishedFor)(userId);
+	if (unfinished !== null && unfinished >= LONG_TASKS_UNFINISHED_PER_ACCOUNT) {
+		logger.info({ leg: "long-task", unfinished, limit: LONG_TASKS_UNFINISHED_PER_ACCOUNT }, `[${LABEL}] task refused: too many unfinished`);
+		return { ok: false, text: longTasksUnfinishedText(LONG_TASKS_UNFINISHED_PER_ACCOUNT) };
+	}
 	const spent = await (deps.spent ?? longTaskTokensSpent)(userId, now());
 	if (!spent || spent.used < longTaskTokensPerDay(user)) return { ok: true };
 	logger.info({ leg: "long-task", used: spent.used, limit: longTaskTokensPerDay(user) }, `[${LABEL}] task refused: budget used up`);

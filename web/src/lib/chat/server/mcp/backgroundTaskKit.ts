@@ -100,7 +100,8 @@ type Confirm = NonNullable<NativeToolKit["beforeRun"]>;
 export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 	const now = deps.now ?? Date.now;
 	const decisions = new Map<string, ConfirmDecision>();
-	// Calls refused because the day's long-task budget is spent, with what to tell the person.
+	// Calls refused by the queue gate (the day's long-task budget spent, or the account's most unfinished
+	// tasks already queued), with what to tell the person.
 	const overBudget = new Map<string, string>();
 	// One task per turn: a second call would queue a turn behind a turn the person has not seen yet.
 	let queued: string | undefined;
@@ -156,7 +157,7 @@ export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 		if (c.name !== RUN_IN_BACKGROUND_TOOL) return done("unknown_tool", `error: there is no tool named "${c.name}"`);
 		const spent = overBudget.get(c.id);
 		if (spent !== undefined)
-			return done("over_budget", `not queued: ${spent} Tell the person so, with when it comes back, and offer to keep going here.`);
+			return done("over_budget", `not queued: ${spent} Tell the person what it says, and offer to keep going here.`);
 		const decision = decisions.get(c.id) ?? "deny";
 		if (decision === "timeout") return done("timeout", "not queued: the person did not confirm in time. Say so.");
 		if (decision !== "allow")
