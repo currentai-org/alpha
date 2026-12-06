@@ -10,6 +10,10 @@ name: Sandbox alert
 # either secret missing fails and names it, so a missing key shows as a red run and never as a quiet one.
 # To prove the alert reaches the channel, dispatch it with force_near_full: it posts the near-full alert
 # marked as a test, whatever the reading.
+#
+# The log sink's counters on /healthz only grow until the app restarts, so the script keeps the problems it
+# last reported in a state file (--sink-state) and posts each one once. The file rides from run to run in
+# the Actions cache: each run restores the newest entry and saves its own under its run id.
 
 on:
   schedule:
@@ -48,6 +52,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Restore the sink problems the last run reported
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .sink-state
+          key: sandbox-alert-sink-${{ github.run_id }}
+          restore-keys: sandbox-alert-sink-
       # The script uses the standard library only, so the runner's Python runs it with nothing to install.
       - name: Run the checks
         shell: bash
@@ -67,4 +77,13 @@ jobs:
             echo "::error::The sandbox-alert environment has no${missing}, so no check ran."
             exit 1
           fi
-          python3 scripts/axiom_alert.py --window "$WINDOW" ${DRY_RUN:+--dry-run} ${FORCE:+--force "$FORCE"}
+          mkdir -p ../.sink-state
+          python3 scripts/axiom_alert.py --window "$WINDOW" --sink-state ../.sink-state/sink.json \
+            ${DRY_RUN:+--dry-run} ${FORCE:+--force "$FORCE"}
+      # Saved even when a check failed, so a problem that was posted is not posted again on the next run.
+      - name: Keep the sink problems this run reported
+        if: always() && hashFiles('.sink-state/sink.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .sink-state
+          key: sandbox-alert-sink-${{ github.run_id }}
