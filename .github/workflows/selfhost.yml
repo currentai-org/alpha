@@ -1299,9 +1299,43 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
 
+      # The reranker's GGUF and the embedder's files come from main's cache for this architecture, keyed on the
+      # two models compose names, so the stack does not download them from Hugging Face, which refuses shared
+      # runners with HTTP 429. Restore only off main, so a pull request cannot poison what main reads; a miss
+      # downloads as before, and main saves what it downloaded.
+      - name: The cache key for the two RAG models compose names
+        if: steps.scope.outputs.run == 'true'
+        id: ragkey
+        run: |
+          rerank=$(grep -o 'RERANK_MODEL_FILE:-[^}]*' deploy/compose.yaml | head -n 1 | cut -d- -f2-)
+          embedder=$(grep -o 'EMBEDDER_REVISION:-[^}]*' deploy/compose.yaml | head -n 1 | cut -d- -f2-)
+          [ -n "$rerank" ] && [ -n "$embedder" ] || { echo "::error::compose names no reranker file or embedder revision"; exit 1; }
+          echo "key=rag-models-${{ matrix.arch }}-${rerank}-${embedder}-v1" >> "$GITHUB_OUTPUT"
+          echo "RAG_MODELS_DIR=$RUNNER_TEMP/rag-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/rag-models"
+
+      - name: Restore the RAG models
+        if: steps.scope.outputs.run == 'true'
+        id: ragmodels
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/rag-models
+          key: ${{ steps.ragkey.outputs.key }}
+
       - name: setup.sh writes the rag profile, and the stack grounds on an uploaded document
         if: steps.scope.outputs.run == 'true'
+        env:
+          RAG_MODELS_SAVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true' && '1' || '' }}
         run: .github/deploy-rag-smoke.sh
+
+      - name: Save the RAG models
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true'
+        # An empty directory (the copy out failed) saves nothing and must not turn main red.
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/rag-models
+          key: ${{ steps.ragkey.outputs.key }}
 
   # The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker (.github/deploy-agent-smoke.sh):
   # the sandbox image builds from sandbox/, aimock stands in for the model, one run_code call through the
