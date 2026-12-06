@@ -50,7 +50,8 @@ const REPORT_BUTTON_NAME = 'Report this answer';
 /**
  * Whether the acknowledgement overlaps the attribution line in the answer's footer
  * (`AnswerFooter.svelte`'s `data-provenance` element): a description of both boxes when they
- * intersect, null when they do not or when the footer names no attribution.
+ * intersect, null when they do not. A footer with no attribution box is reported too: every finished
+ * answer names its model or says why it cannot, so a missing box means this check measured nothing.
  */
 async function coveredAttribution(page: Page, ack: Locator): Promise<string | null> {
 	const attribution = page.locator('[data-answer-footer] [data-provenance]').last();
@@ -59,7 +60,8 @@ async function coveredAttribution(page: Page, ack: Locator): Promise<string | nu
 		attribution.boundingBox({ timeout: 1_000 }).catch(() => null)
 	]);
 	if (!a) throw new Error('the acknowledgement was visible but had no box to measure');
-	if (!b) return null;
+	if (!b)
+		return 'the footer had no attribution line to measure ([data-answer-footer] [data-provenance])';
 	const overlaps =
 		a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 	return overlaps
@@ -261,9 +263,13 @@ test(
 			// a read taken later would race that too, and would fail in a way indistinguishable from
 			// the acknowledgement never having rendered.
 			.then(async () => {
-				// Measured as it appears, for the same reason as the copy: the menu leaves soon after.
-				ackOverAttribution = await coveredAttribution(page, ack);
-				return ack.textContent();
+				const copy = await ack.textContent();
+				// Measured as it appears, for the same reason as the copy: the menu leaves soon after. A
+				// failure while measuring is this check's own, never the "nothing rendered" diagnostic.
+				ackOverAttribution = await coveredAttribution(page, ack).catch(
+					(err: unknown) => `the boxes could not be measured: ${String(err).split('\n')[0]}`
+				);
+				return copy;
 			})
 			.catch((err: unknown) => {
 				ackFailure = String(err).split('\n').slice(0, 4).join(' | ');
