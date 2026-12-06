@@ -252,7 +252,7 @@ def test_past_two_decimals_names_each_column_holding_float_error_and_nothing_els
     assert sandbox_mcp.past_two_decimals(["Item", "Net"], [["Rent", 12.5], ["Fees", "1.25"]]) == []
 
 
-# What a1 does: a typed write_table before the rows exist, then code that computes them and overwrites the file.
+# A typed write_table before the rows exist, then code that computes them and overwrites the file.
 OVERWRITE = """
 import csv
 with open('totals.csv', 'w', newline='') as f:
@@ -343,6 +343,7 @@ def test_a_workbook_with_formulas_other_sheets_or_charts_is_not_read_as_a_plain_
         (lambda wb, ws: ws.__setitem__("C2", "=B2*0.2"), "formulas"),
         (lambda wb, ws: wb.create_sheet("Notes"), "more than one sheet"),
         (chart, "charts or pictures"),
+        (lambda wb, ws: setattr(ws["B2"], "comment", openpyxl.comments.Comment("estimate", "author")), "cell comments"),
     ]:
         with pytest.raises(sandbox_mcp.NotPlainTable, match=says):
             sandbox_mcp.table_from_bytes("t.xlsx", book(fill))
