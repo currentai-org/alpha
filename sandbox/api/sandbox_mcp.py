@@ -559,14 +559,17 @@ def build_sandbox_server(
     async def write_table(path: str, columns: list[TableColumn], ctx: Context, rows: list[list[Cell]] | None = None,
                           from_file: str | None = None, totals: list[str] | None = None) -> str:
         def go() -> str:
-            if rows is not None and from_file is None:
+            if from_file is None:
+                # No rows is an empty table: the model often names the columns before its code computes the
+                # rows, and those columns are what a later overwrite is saved again through.
+                rows_ = rows or []
                 # Built before a sandbox is made, so a table that cannot be written costs no sandbox.
-                data = table_bytes(path, columns, rows, totals)
+                data = table_bytes(path, columns, rows_, totals)
                 if len(data) > WRITE_MAX_BYTES:
                     raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
                 principal, h = _handle(ctx, "write_table")
-                n = len(rows)
-            elif from_file is not None and rows is None:
+                n = len(rows_)
+            elif rows is None:
                 principal, h = _handle(ctx, "write_table")
                 header, body = table_from_bytes(from_file, backend.read(h, from_file, WRITE_MAX_BYTES))
                 if not same_header(header, columns):
@@ -577,7 +580,7 @@ def build_sandbox_server(
                     raise SandboxRefused(f"the table is {len(data)} bytes, over the {WRITE_MAX_BYTES} limit")
                 n = len(body)
             else:
-                raise SandboxRefused("give rows, or from_file naming a .csv or .xlsx in the workspace; not both")
+                raise SandboxRefused("give rows or from_file, not both")
             backend.write(h, path, data)
             backend.write(h, schema_path(path), json.dumps({"columns": [c.model_dump() for c in columns],
                                                          "totals": totals or []}).encode())

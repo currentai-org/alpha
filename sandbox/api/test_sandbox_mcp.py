@@ -304,12 +304,20 @@ def test_write_table_from_a_file_the_code_made_saves_its_money_at_two_decimals(c
 
 
 @needs_bwrap
-def test_write_table_refuses_rows_and_from_file_together_or_neither_and_a_header_that_does_not_match(client):
+def test_write_table_with_no_rows_saves_an_empty_table_whose_columns_a_later_overwrite_is_saved_through(client):
+    h = {**HEADERS, "x-agent-session": "conv-no-rows"}
+    is_error, text = call(client, "write_table", {"path": "totals.csv", "columns": TYPED}, headers=h)
+    assert not is_error and "wrote totals.csv (0 rows" in text, text
+    is_error, text = call(client, "run_code", {"code": OVERWRITE}, headers=h)
+    assert "totals.csv was saved again" in text, text
+
+
+@needs_bwrap
+def test_write_table_refuses_rows_and_from_file_together_and_a_header_that_does_not_match(client):
     h = {**HEADERS, "x-agent-session": "conv-from-file-bad"}
     call(client, "run_code", {"code": OVERWRITE}, headers=h)
     cols = [{"name": "Category"}, {"name": "Total", "type": "money"}]
     for args, says in [
-        ({"path": "t.csv", "columns": cols}, "give rows, or from_file"),
         ({"path": "t.csv", "columns": cols, "rows": [], "from_file": "totals.csv"}, "not both"),
         ({"path": "t.csv", "columns": cols, "from_file": "totals.csv"}, "header is ['Category', 'Total Amount', '20% VAT']"),
         ({"path": "t.csv", "columns": cols, "from_file": "missing.csv"}, "not a file"),

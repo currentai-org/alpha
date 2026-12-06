@@ -155,11 +155,13 @@ const UNAVAILABLE_TEXT =
 
 // The shapes the sandbox service and the MCP SDK give a sandbox that did not start or resume: SandboxBusy,
 // SandboxError's host and start texts (sandbox_e2b.py), the 503 `sandbox unavailable`, Embed's
-// "cannot map" capacity text, and the SDK's bare "Error executing tool" for an exception the sandbox service
-// did not wrap, which is what a failed resume of a paused sandbox gives.
-// A refusal about the person's own input (a path outside the workspace) matches none of them.
+// "cannot map" capacity text, and the SDK's bare "Error executing tool <name>" for an exception the sandbox
+// service did not wrap, which is what a failed resume of a paused sandbox gives. Only the bare form: the SDK
+// puts the same words, then a colon and the reason, in front of every refusal the sandbox gives on purpose,
+// and a refusal about the person's own input (a path outside the workspace, a table with no rows) must reach
+// the model as itself.
 const UNAVAILABLE_SHAPES =
-	/host is full|can't be reached right now|could not be started|sandbox unavailable|cannot map|Error executing tool/i;
+	/host is full|can't be reached right now|could not be started|sandbox unavailable|cannot map|^Error executing tool [\w.-]+\s*$/i;
 
 /** True when a counted call came back because the sandbox itself was not there to run it. */
 function sandboxUnavailable(res: NativeToolResult): boolean {
