@@ -1,8 +1,10 @@
 // e2e-product: @chat
 // e2e-area: @agent
 //
-// A person asks for a change through a connector tool. The model says what it is about to do, stops at a
-// confirmation card, and after the person allows it says what it did. The answer reads in that order: the
+// A person asks for a change through a connector tool. The model answers part of the question, stops at a
+// confirmation card, and after the person allows it says what it did. (The part before the card is longer
+// than a round's narration hold, NARRATION_HOLD_CHARS in loop/runTurnLoop.ts: a sentence or two before a
+// call is a status and goes into the reasoning panel, not the answer.) The answer reads in that order: the
 // text written before the card, the card with its decision, then the text written after it. It reads the
 // same after a reload. The card sat below the whole answer, which read as if the approval came last.
 //
@@ -20,7 +22,8 @@ import { turnDone } from './helpers/turn';
 
 /** The prompt e2e/mock-model/fixtures.json answers with text, then the card, then more text. */
 const PROMPT = 'Set my accent_color to green with the stub tools and tell me before and after.';
-const BEFORE = 'Changing accent_color to green now.';
+const BEFORE =
+	'Your accent color sets the tint of links, buttons and the focus ring across every page you open, and it is saved on your account, so it follows you to another browser once you sign in there. Green reads well on both the light and the dark theme, and it keeps enough contrast against the paper background for small text, which is the main thing to check before changing it. The change goes through the settings tool, which asks you first.';
 const AFTER = 'accent_color is green now.';
 
 /** Sends the stub's fault headers on the chat send and nothing else. */

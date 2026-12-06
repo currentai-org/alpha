@@ -217,11 +217,15 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 			'the finished answer carries no Retry banner from its park'
 		).toHaveCount(0);
 		// The card sits where the turn parked: the text the task wrote before it, the card, then what it wrote
-		// after the yes. The same after a reload, which reads the stored answer.
+		// after the yes. The same after a reload, which reads the stored answer. The text before the card is longer
+		// than a round's narration hold (NARRATION_HOLD_CHARS), so it is answer text, not a status.
 		const inOrder = async (when: string) => {
 			const reply = again.locator('[data-message-role="assistant"]').last();
 			const top = async (l: Locator) => (await l.boundingBox())!.y;
-			const before = reply.getByText('Running the shapes step now.', { exact: true });
+			const before = reply.getByText(
+				'The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first.',
+				{ exact: true }
+			);
 			const card = reply.locator('[data-agent-confirm-card]');
 			const after = reply.getByText('The asked-for step ran after the card.', { exact: true });
 			await expect(
