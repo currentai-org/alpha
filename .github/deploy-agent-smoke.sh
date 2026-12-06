@@ -294,6 +294,20 @@ jq -e '.tasks | last | .state == "failed" and .reason == "refused" and (.dismiss
 	fail "the task the daily cap turned away is not shown failed as refused: $(jq -c '.tasks | last' "$work/tasks8")"
 ! grep -qF "The refused long task ran anyway." <<< "$(last_answer "$c7")" || fail "the refused task's turn reached the model"
 echo "long task: a task sent after the account's daily turns ran out showed failed (refused)" | tee -a "$summary"
+# The long-task token budget (web db/longTaskTokenAllowance.ts): the task's first round reports 9,000,010
+# tokens through aimock's usage override (LONGTASK-BUDGET-RUN), past LONG_TASK_TOKENS_PER_DAY, so the next round
+# is the closing one. Its request ends on the budget note, and only a request ending on that note gets the
+# answer this checks for; a round that called tools again would get "kept calling tools" instead. The token
+# rows are deleted after, so the steps that follow still have budget.
+c8=$(long_turn LONGTASK-BUDGET)
+wait_state "$c8" "done" 120
+used=$(sql "select coalesce(sum((doc->>'tokens')::bigint), 0) from message_events where type = 'longTaskTokens'")
+sql "delete from message_events where type = 'longTaskTokens'" > /dev/null
+[ "$used" -ge 9000000 ] || fail "the task's first round counted $used tokens, not the 9,000,010 aimock reported"
+a8=$(last_answer "$c8")
+grep -qF "Today's budget for long tasks on this account is used up, so the task stopped" <<< "$a8" ||
+	fail "the task past its token budget did not end on the budget's closing round (tokens counted: $used): $(cut -c1-300 <<< "$a8")"
+echo "long task: a task past the daily token budget ($used tokens counted) stopped calling tools and its answer said the budget is used up" | tee -a "$summary"
 fi
 # Parked cards (web worker/longTask.ts): a long task whose own turn reaches a card gives up its worker slot until
 # the card is answered or its deadline passes. A second account, so its sandbox allowance is its own, sets run_code to
