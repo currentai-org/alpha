@@ -1,4 +1,4 @@
-// One account may have LONG_TASKS_UNFINISHED_PER_ACCOUNT long tasks unfinished at once, across all its
+// One account may have LONG_TASKS_UNFINISHED_PER_ACCOUNT long tasks queued or running at once, across all its
 // conversations, on real Postgres: background_tasks has no account column, so the count joins each task to
 // its conversation's owner (backgroundTasks.ts unfinishedBackgroundTasksFor), and the queue gate
 // (longTaskTokenAllowance.ts longTaskBudgetRoom) refuses the next task with the text the person sees.
@@ -11,7 +11,7 @@ import { LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../../config/long
 
 const first = new ObjectId();
 const second = new ObjectId();
-const conversations = Array.from({ length: LONG_TASKS_UNFINISHED_PER_ACCOUNT + 2 }, () => new ObjectId());
+const conversations = Array.from({ length: LONG_TASKS_UNFINISHED_PER_ACCOUNT + 3 }, () => new ObjectId());
 const user = (id: ObjectId) => ({ _id: id, email: `${id.toString()}@example.org`, emailVerified: true }) as unknown as App.Locals["user"];
 const noTokensSpent = async () => ({ used: 0 });
 
@@ -39,21 +39,29 @@ describe("an account's unfinished long tasks, across its conversations", () => {
 			{ _id: first, username: "first", name: "First", createdAt: new Date(), updatedAt: new Date() },
 			{ _id: second, username: "second", name: "Second", createdAt: new Date(), updatedAt: new Date() },
 		] as never);
-		// The first account: one finished task, then the cap's worth of unfinished ones, each in its own conversation.
+		// The first account, each task in its own conversation: one finished, one parked on a card (it holds no
+		// worker slot, so it is not counted), then the cap's worth queued, one of them running.
 		await conversationOf(conversations[0], first);
 		await createBackgroundTask({ id: `${conversations[0]}-t`, conversationId: conversations[0].toString(), task: "old" });
 		await finishBackgroundTask(`${conversations[0]}-t`, "done");
-		for (let i = 1; i <= LONG_TASKS_UNFINISHED_PER_ACCOUNT; i++) {
+		await conversationOf(conversations[1], first);
+		await createBackgroundTask({ id: `${conversations[1]}-t`, conversationId: conversations[1].toString(), task: "parked" });
+		await startBackgroundTask(`${conversations[1]}-t`);
+		expect(
+			await parkBackgroundTask(`${conversations[1]}-t`, {
+				confirmId: "c1",
+				confirmCall: "call-1",
+				confirmDeadlineAt: new Date(Date.now() + 60_000),
+				pausedRounds: null,
+			})
+		).toBe(true);
+		for (let i = 2; i < LONG_TASKS_UNFINISHED_PER_ACCOUNT + 2; i++) {
 			await conversationOf(conversations[i], first);
 			await createBackgroundTask({ id: `${conversations[i]}-t`, conversationId: conversations[i].toString(), task: `task ${i}` });
 		}
-		// One of them is parked on a card: it holds no worker slot now, but takes one again once answered.
-		await startBackgroundTask(`${conversations[1]}-t`);
-		expect(
-			await parkBackgroundTask(`${conversations[1]}-t`, { confirmId: "c1", confirmCall: "call-1", confirmDeadlineAt: new Date(Date.now() + 60_000), pausedRounds: null })
-		).toBe(true);
-		// The second account: a conversation with nothing unfinished.
-		const last = conversations[LONG_TASKS_UNFINISHED_PER_ACCOUNT + 1];
+		await startBackgroundTask(`${conversations[2]}-t`);
+		// The second account: a conversation with nothing queued or running.
+		const last = conversations[LONG_TASKS_UNFINISHED_PER_ACCOUNT + 2];
 		await conversationOf(last, second);
 
 		expect(await unfinishedBackgroundTasksFor(first.toString())).toBe(LONG_TASKS_UNFINISHED_PER_ACCOUNT);

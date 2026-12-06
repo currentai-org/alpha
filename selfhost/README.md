@@ -556,7 +556,7 @@ ones. To change one, edit the file and rebuild (`../selfhost/` builds from this 
 | --- | --- | --- |
 | Chat turns per account in any 24 hours | 200 | `web/config/chatTurns.ts` (`CHAT_TURNS_PER_DAY`) |
 | Model tokens per account's long tasks in any 24 hours | 8,000,000, about five heavy tasks | `web/config/longTasks.ts` (`LONG_TASK_TOKENS_PER_DAY`) |
-| Long tasks one account may have queued, running or waiting on a card at once | 2 | `web/config/longTasks.ts` (`LONG_TASKS_UNFINISHED_PER_ACCOUNT`) |
+| Long tasks one account may have queued or running at once (one waiting on a card does not count) | 2 | `web/config/longTasks.ts` (`LONG_TASKS_UNFINISHED_PER_ACCOUNT`) |
 
 Once an account has spent its long-task tokens, a new long task is not queued, and one still running
 answers from what it has done instead of starting another round. Both tell the person when the budget

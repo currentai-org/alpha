@@ -130,14 +130,15 @@ export async function backgroundTasksFor(conversationId: string): Promise<Backgr
 		.orderBy(asc(schema.backgroundTasks.createdAt));
 }
 
-/** How many of this account's tasks are unfinished (queued, running or parked), across all its
- *  conversations. The table has no account column; a task's account is its conversation's owner. */
+/** How many of this account's tasks are waiting for or holding a worker slot (queued or running), across all
+ *  its conversations. A parked task holds no slot until its card is answered, so it is not counted. The table
+ *  has no account column; a task's account is its conversation's owner. */
 export async function unfinishedBackgroundTasksFor(userId: string): Promise<number> {
 	const [row] = await getDb()
 		.select({ n: sql<number>`count(*)::int` })
 		.from(schema.backgroundTasks)
 		.innerJoin(schema.conversations, eq(schema.conversations.id, schema.backgroundTasks.conversationId))
-		.where(and(eq(schema.conversations.userId, userId), inArray(schema.backgroundTasks.state, ["queued", "running", "parked"])));
+		.where(and(eq(schema.conversations.userId, userId), inArray(schema.backgroundTasks.state, ["queued", "running"])));
 	return row?.n ?? 0;
 }
 

@@ -7,8 +7,8 @@
  *
  * - before a task is queued (mcp/backgroundTaskKit.ts): with the day's budget spent, no confirmation
  *   card opens and the model tells the person when it resets;
- * - also before a task is queued: an account with LONG_TASKS_UNFINISHED_PER_ACCOUNT tasks queued, running
- *   or parked (across its conversations) is refused the same way, and told to ask again once one finishes;
+ * - also before a task is queued: an account with LONG_TASKS_UNFINISHED_PER_ACCOUNT tasks queued or
+ *   running (across its conversations) is refused the same way, and told to ask again once one finishes;
  * - while a task runs (endpoints/openai/endpointOai.ts): once its account crosses the budget, the next
  *   round is the closing one, so the task answers from what it has and says the budget is used up.
  *

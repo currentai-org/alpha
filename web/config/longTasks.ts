@@ -25,7 +25,7 @@
  *  24 hours. */
 export const LONG_TASK_TOKENS_PER_DAY = 8_550_000;
 
-// How many long tasks one account may have unfinished at once: queued, running, or parked on a card.
+// How many long tasks one account may have queued or running at once.
 // Read by `src/lib/chat/server/db/longTaskTokenAllowance.ts` (`longTaskBudgetRoom`), before a task's
 // confirmation card opens.
 //
@@ -33,10 +33,11 @@ export const LONG_TASK_TOKENS_PER_DAY = 8_550_000;
 // nothing, and the worker runs WORKER_LONG_TASK_CONCURRENCY tasks (2) for every account at once. Without
 // this, one account could queue a task in each of many conversations and hold every worker slot before
 // spending a token. Two lets a person start a second task while the first runs; a third waits until one
-// finishes. A parked task counts because it takes a slot again the moment its card is answered.
+// finishes. A task parked on a card is not counted: it gives up its slot until the card is answered, and a card
+// waits up to six hours, so counting it would keep a person from any long task that long.
 //
-// Who it stops: an account asking for a long task while it already has this many unfinished. The model
+// Who it stops: an account asking for a long task while it already has this many queued or running. The model
 // tells the person to ask again once one finishes. A team account gets the same number.
 
-/** Long tasks (queued, running or parked) one account may have at once. */
+/** Long tasks (queued or running) one account may have at once. */
 export const LONG_TASKS_UNFINISHED_PER_ACCOUNT = 2;

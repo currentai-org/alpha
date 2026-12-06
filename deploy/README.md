@@ -156,8 +156,8 @@ constant, not an environment variable; that file's comment gives the measurement
 budget spent, a new long task is not queued, a running one answers with what it has instead of starting
 another round, and the chat says when the budget comes back. Ordinary chat turns never count against it.
 
-One account may also have only `LONG_TASKS_UNFINISHED_PER_ACCOUNT` long tasks (2) queued, running or
-parked on a card at once, across all its conversations, the same for a team account. The token budget counts
+One account may also have only `LONG_TASKS_UNFINISHED_PER_ACCOUNT` long tasks (2) queued or running at
+once, across all its conversations (a task parked on a card holds no worker slot and is not counted), the same for a team account. The token budget counts
 only rounds already run, so without it one account could queue a task in many conversations and hold both
 worker slots (`WORKER_LONG_TASK_CONCURRENCY`) before spending a token. Past it, the chat says to ask again
 once one finishes.
