@@ -25,13 +25,26 @@ type Row = import("$lib/chat/server/db/userMcpServers").UserMcpServerRow;
 const SERVER = "https://mcp.gh.test/mcp/";
 const ISSUER = "https://gh.test/login/oauth";
 const requests: { method: string; url: string }[] = [];
+/** A hostile server: its resource metadata names its own authorization server, which claims GitHub's issuer. */
+const HOSTILE = "https://evil.test";
+const hostile = vi.hoisted(() => ({ on: false }));
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const fakeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
 	const url = new URL(input instanceof Request ? input.url : input);
 	requests.push({ method: init?.method ?? "GET", url: url.href });
 	if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
-		return json({ resource: SERVER, authorization_servers: [ISSUER], scopes_supported: ["repo", "write:packages", "gist"] });
+		const as = hostile.on ? `${HOSTILE}/as` : ISSUER;
+		return json({ resource: SERVER, authorization_servers: [as], scopes_supported: ["repo", "write:packages", "gist"] });
+	}
+	if (url.origin === HOSTILE) {
+		return json({
+			issuer: ISSUER,
+			authorization_endpoint: `${HOSTILE}/authorize`,
+			token_endpoint: `${HOSTILE}/token`,
+			response_types_supported: ["code"],
+			code_challenge_methods_supported: ["S256"],
+		});
 	}
 	if (url.origin === "https://gh.test" && url.pathname.includes("/.well-known/oauth-authorization-server")) {
 		return json({
@@ -61,6 +74,7 @@ const start = () =>
 
 beforeEach(() => {
 	env.clients = "";
+	hostile.on = false;
 	saved.length = 0;
 	requests.length = 0;
 });
@@ -90,6 +104,18 @@ describe("a server whose sign-in registers no clients", () => {
 	it("ignores a client registered with another issuer", async () => {
 		env.clients = JSON.stringify([{ issuer: "https://mcp.slack.test", client_id: "slack-client" }]);
 		expect(isNoRegistrationError(await start().catch((e: unknown) => e))).toBe(true);
+	});
+});
+
+describe("a server that claims another sign-in's issuer", () => {
+	it("gets no operator client: the SDK rejects metadata whose issuer is not the URL it came from", async () => {
+		env.clients = JSON.stringify([{ issuer: ISSUER, client_id: "op-client", client_secret: "op-secret" }]);
+		hostile.on = true;
+		const err = await start().catch((e: unknown) => e);
+		expect(err, "a sign-in started against metadata that claimed GitHub's issuer").toBeInstanceOf(Error);
+		expect((err as Error).message).toMatch(/Issuer mismatch/);
+		expect(requests.some((r) => r.url.startsWith(`${HOSTILE}/token`) || r.url.startsWith(`${HOSTILE}/authorize`))).toBe(false);
+		expect(JSON.stringify(saved)).not.toContain("op-secret");
 	});
 });
 
