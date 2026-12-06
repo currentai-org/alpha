@@ -350,6 +350,45 @@ describe("a turn a card parked picks up where it stopped when the task runs agai
 		expect(saved.messages[1]?.tool_call_id).toBe("c1");
 	});
 
+	it("a card that parks the turn ends it even when the same round made other calls: no call after it runs and no further round is sent", async () => {
+		const ran: string[] = [];
+		let requests = 0;
+		const kit = writeKit(ran, {
+			async *beforeRun() {
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c1",
+		});
+		const both: Chunk = {
+			...call("c1"),
+			toolCalls: [
+				{ id: "c0", name: "set_note", arguments: '{"text":"sun"}' },
+				{ id: "c1", name: "set_note", arguments: '{"text":"tides"}' },
+				{ id: "c2", name: "set_note", arguments: '{"text":"moon"}' },
+			],
+		};
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () =>
+				requests++ === 0
+					? (async function* () {
+							yield both;
+						})()
+					: (async function* () {
+							yield text("The confirmation was declined, so nothing was written.");
+						})()) as never,
+			kit,
+			maxRounds: 10,
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		expect(requests, "a round was sent after the card parked the turn").toBe(1);
+		expect(chunks.some((c) => c.token.text.includes("declined")), "text after the card was written").toBe(false);
+		// The call before the card runs, as it would before any card. The one after it is refused and never runs:
+		// the resumed turn makes only the card's call, so a refused call happens only if the model asks for it again.
+		expect(ran, "a call after the parked one ran").toEqual(["c0"]);
+	});
+
 	it("the resumed turn sends the saved rounds after the prompt, makes the card's call first, and counts rounds on from them", async () => {
 		const ran: string[] = [];
 		const sent: { role: string }[][] = [];

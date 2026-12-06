@@ -375,6 +375,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	// The closing round called a tool anyway: whether the turn ends on what streamed, and the evaluated
 	// total it ends on when nothing was written.
 	let endHere = false;
+	// A card parked the turn: nothing after it runs or is written until the person answers.
+	let parked = false;
 	let rescued = false;
 	let fallback = "";
 	let lastCalculations: NonNullable<NativeToolResult["calculation"]>[] = [];
@@ -409,10 +411,15 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				// confirmation was answered after the stop.
 				beforeToolCall: async (ctx) => {
 					if (endHere) return { block: true, terminate: true, reason: "Tool use is finished for this turn." };
+					if (parked) return { block: true, terminate: true, reason: "not run: the turn is waiting on a confirmation card." };
 					if (signal?.aborted) return STOPPED;
 					const answer = await confirm?.(ctx);
+					if (kit.endsTurn?.(ctx.toolCall.id)) parked = true;
 					return signal?.aborted ? STOPPED : answer;
 				},
+				// Pi ends a round's loop only when every call in it terminates, so a call beside the parked one
+				// would carry the turn into another model round, which reads the parked call as refused.
+				finishTurn: () => (parked ? { action: "end" } : undefined),
 			},
 			signal,
 			streamFn as never
