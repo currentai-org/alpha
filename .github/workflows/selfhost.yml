@@ -916,7 +916,7 @@ jobs:
           env="$RUNNER_TEMP/forced/.env"
           grep -E '^This machine: 2 CPUs' "$RUNNER_TEMP/forced.log"
           grep -q '^COMPOSE_PROFILES=.*safety' "$env"
-          grep -qx '# Safety screen: unscreened on 2 CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened.' "$env"
+          grep -qx '# Safety screen: unscreened on 2 CPUs: Shieldstral needs 4, so most turns miss its 20 s deadline and go on unscreened.' "$env"
           n=$(grep -c '^Warning: the safety screen is unscreened on 2 CPUs' "$RUNNER_TEMP/forced.log")
           [ "$n" = 1 ] || { echo "::error::the unscreened warning printed $n times, not once"; exit 1; }
 
@@ -932,7 +932,7 @@ jobs:
           fi
 
   # deploy/README.md's "A safety screen", first option: the tier-1 stack plus Shieldstral on CPU, held to
-  # 4 CPUs and 6 GB (in 4 GB the kernel killed for memory; on 2 CPUs the classifier missed its 10 s
+  # 4 CPUs and 6 GB (in 4 GB the kernel killed for memory; on 2 CPUs the classifier missed its
   # deadline and the screen failed open). It sends one benign and one disallowed turn through
   # .github/selfhost-safety-smoke.sh. Like the selfhost safety-profile job, it reports a turn the screen
   # blocked wrongly or let through on time as a warning, since CPU speed decides it; it fails only when
