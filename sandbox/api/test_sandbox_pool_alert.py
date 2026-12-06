@@ -1,6 +1,7 @@
 """The E2B host's load reading and the alerts that read it."""
 
 import importlib.util
+import json
 from pathlib import Path
 
 import app
@@ -155,3 +156,60 @@ def test_a_rejected_post_still_reads_and_posts_the_checks_after_it_and_ends_red(
         "🔴 agent-service — E2B sandbox host readings at 80% or more of its capacity",
         "🔴 agent-service — code sandboxes refused because the E2B host is full"]
     assert "alert not delivered: Slack webhook HTTP 500" in capsys.readouterr().err
+
+
+def _run_sink(monkeypatch, capsys, tmp_path, logsink, *extra):
+    """`main()` with a quiet dataset and /healthz reporting `logsink`; returns what it posted and printed."""
+    mod = _alert_module()
+    posted: list = []
+    monkeypatch.setattr(mod, "run_query", lambda *_: 0)
+    monkeypatch.setattr(mod, "post_slack", lambda _w, text, _d: posted.append(text))
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return json.dumps({"build": "b1", "logsink": logsink}).encode()
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *_a, **_k: _Resp())
+    monkeypatch.setenv("AXIOM_QUERY_TOKEN", "t")
+    monkeypatch.setenv("SLACK_ALERT_WEBHOOK", "https://hooks.example.org/x")
+    monkeypatch.setenv("AGENT_HEALTHZ_URL", "https://sandbox.example.org/healthz")
+    monkeypatch.setattr("sys.argv", ["axiom_alert.py", "--sink-state", str(tmp_path / "sink.json"), *extra])
+    mod.main()
+    return posted, capsys.readouterr().out
+
+
+_ONE_FAILED = {"enabled": True, "dropped": 0, "failed": 1, "last_error": "ConnectError"}
+
+
+def test_a_failed_sink_post_the_last_run_already_reported_is_not_posted_again(monkeypatch, capsys, tmp_path):
+    first, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    second, out = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    assert len(first) == 1 and "1 failed POST(s)" in first[0]
+    assert second == []
+    assert "sink: 1 problem(s) at https://sandbox.example.org/healthz, 1 already posted by an earlier run" in out
+
+
+def test_a_sink_failure_count_that_grows_posts_again(monkeypatch, capsys, tmp_path):
+    _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    posted, _ = _run_sink(monkeypatch, capsys, tmp_path, {**_ONE_FAILED, "failed": 2})
+    assert len(posted) == 1 and "2 failed POST(s)" in posted[0]
+
+
+def test_a_sink_problem_that_clears_and_comes_back_posts_again(monkeypatch, capsys, tmp_path):
+    _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    cleared, out = _run_sink(monkeypatch, capsys, tmp_path, {**_ONE_FAILED, "failed": 0})
+    back, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    assert cleared == [] and "sink: ok" in out
+    assert len(back) == 1
+
+
+def test_a_dry_run_records_nothing_so_the_next_real_run_still_posts(monkeypatch, capsys, tmp_path):
+    _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED, "--dry-run")
+    posted, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
+    assert len(posted) == 1
