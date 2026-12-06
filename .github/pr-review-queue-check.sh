@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # pr-review.yml's merge queue step. A batch may hold several pull requests, so its diff matches no single
 # review: instead each pull request in the batch must carry a Code review check run that completed green on
-# its current head. A head pushed after its last review, or one whose review was skipped, fails the batch, and so
-# does a head no review key could read, unless it is Dependabot's or someone with write access approved it.
+# its current head. A push without the `review` label is not reviewed, so a head with no review of its own
+# falls back to the newest review on an earlier head of the same pull request, but only when the author has
+# write access; anyone else's unreviewed head fails the batch. A head no review key could read fails too,
+# unless it is Dependabot's or someone with write access approved it.
 # As on the pull request, a failure is a warning unless PR_REVIEW_ENFORCE is true.
 # Env: GH_TOKEN, REPO, BASE_SHA, HEAD_SHA, ENFORCE.
 set -euo pipefail
@@ -36,16 +38,39 @@ while read -r pr; do
 done <<< "$(sort -un <<< "$candidates")"
 [ -n "$prs" ] || fail "No open pull request found in this batch, so no review could be matched to it."
 
+# The newest Code review run on one commit, as "<conclusion> <run id> <annotation count>", or "none 0 0". A
+# skipped run is no review, and it does not hide an earlier one: adding any other label starts a run the
+# job skips.
+review_at() {
+	gh api "repos/$REPO/commits/$1/check-runs?check_name=Code%20review&filter=all" \
+		--jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped")] | sort_by(.completed_at) | last | "\(.conclusion // "none") \(.id // 0) \(.output.annotations_count // 0)"'
+	sleep 1
+}
+
 unreviewed=()
 for pr in $prs; do
 	read -r head author < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.head.sha) \(.user.login)"')
 	sleep 1
-	# The newest Code review run that ran on that exact head. A skipped run is no review, and it does not
-	# hide an earlier one: adding any other label starts a run the job skips.
-	run=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Code%20review&filter=all" \
-		--jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped")] | sort_by(.completed_at) | last | "\(.conclusion // "none") \(.id // 0) \(.output.annotations_count // 0)"')
-	sleep 1
-	read -r verdict run_id notes <<< "$run"
+	read -r verdict run_id notes <<< "$(review_at "$head")"
+	# No review on this head: a push without the review label. For an author with write access, the newest
+	# earlier head that was reviewed stands in, whatever its verdict, so a blocking review is never stepped
+	# over to an older green one. Dependabot is left out: its heads are never read by a key anyway.
+	from=""
+	if [ "$verdict" = none ] && [ "$author" != "dependabot[bot]" ]; then
+		case "$(gh api "repos/$REPO/collaborators/$author/permission" --jq .permission 2> /dev/null || true)" in
+			admin | maintain | write)
+				sleep 1
+				for sha in $(gh api "repos/$REPO/pulls/$pr/commits" --paginate --jq '.[].sha' | tac | tail -n +2); do
+					read -r verdict run_id notes <<< "$(review_at "$sha")"
+					if [ "$verdict" != none ]; then
+						from=" (reviewed at ${sha:0:12}; later pushes were not re-reviewed)"
+						break
+					fi
+				done
+				;;
+		esac
+		sleep 1
+	fi
 	# A run with no review key (a fork's pull request, or Dependabot's, which get no Actions secrets) ends
 	# green with the notice titled "Code review did not run" (written by the no-key step in
 	# workflows/pr-review.yml; the two titles must match). That head was never read, so it passes only as
@@ -74,12 +99,12 @@ for pr in $prs; do
 			done
 		fi
 	fi
-	echo "#$pr at ${head:0:12}: Code review $verdict"
+	echo "#$pr at ${head:0:12}: Code review $verdict$from"
 	[ "$verdict" = success ] || unreviewed+=("#$pr (${head:0:12}: $verdict)")
 done
 
 if [ "${#unreviewed[@]}" -gt 0 ]; then
 	list=$(printf '%s, ' "${unreviewed[@]}")
-	fail "Code review did not finish green on the current head of ${list%, }. Push again or add the review label to review that head; a head no key could review needs an approval on it from someone with write access."
+	fail "Code review did not finish green on the current head of ${list%, }. Add the review label to review that head; a head no key could review needs an approval on it from someone with write access."
 fi
-echo "Every pull request in this batch was reviewed at its current head."
+echo "Every pull request in this batch has a review the queue accepts."
