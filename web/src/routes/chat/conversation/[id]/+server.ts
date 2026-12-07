@@ -1606,7 +1606,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				if (ctrl.signal.aborted || state.finalAnswerReceived) return;
 				timedOut = true;
 				// whose stall it was, read before the abort by the rule the visitor's sentence uses.
-				failureCause = watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom)
+				failureCause = watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom, state)
 					? "watchdog-model-stalled"
 					: "watchdog-our-step";
 				// decided before the abort, which a visitor's Stop never reaches (the guard above).
@@ -3709,7 +3709,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				} else {
 					hasError = true;
 					// Normally the watchdog fired first and already named the stall; this covers it when not.
-					failureCause ??= watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom)
+					failureCause ??= watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom, state)
 						? "watchdog-model-stalled"
 						: "watchdog-our-step";
 					logger.error(
