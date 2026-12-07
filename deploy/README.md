@@ -84,6 +84,58 @@ reranker elsewhere, keeping `RERANK_MODEL=BAAI/bge-reranker-v2-m3`:
 
 Neither needs the small-box sizes, so remove `RERANK_MAX_DOCS` and `RERANK_DOC_CHARS` too.
 
+## Answer from your own data
+
+With the `data` choice, chat answers questions about your community's own tables: a tree survey, a repair
+café log, a budget. It runs [Datasette](https://datasette.io) with
+[datasette-mcp](https://github.com/datasette/datasette-mcp) (both Apache-2.0) from a published, signed image,
+unpublished on the compose network, serving every SQLite `.db` file in `./data` read-only. A turn gets three
+tools: list the databases, read a database's tables and columns, and run one `SELECT` (at most 100 rows back).
+Anything other than a `SELECT` is refused, and no file in `./data` is written. Your data leaves this machine
+only as the rows a query returns, sent to your model provider with the question. It rides Datasette 1.0a47, a
+prerelease, since datasette-mcp needs Datasette 1.0.
+
+Only signed-in people's turns can query it: a guest's turn is offered no Datasette tool. With
+`DATASETTE_GUESTS=true` in `.env`, anyone who can open the chat, guests included, can ask about any table in
+`./data`, and X-ray shows them the rows that came back. Set it only when everything in `./data` may be read by
+anyone who can reach the chat: a tree survey, yes; a member list or a budget with names in it, no.
+
+`setup.sh` leaves it off unless you choose it: `c` at its prompt, or `ALPHA_PICK=data=local`. It then adds
+`data` to `COMPOSE_PROFILES`, writes `DATASETTE_MCP_URL=http://datasette:8001/-/mcp` and makes `./data`. On a
+stack set up without it, add those two lines to `.env` and make the folder yourself.
+
+Put your data in `./data` as a CSV named `town.csv` (a spreadsheet saves as one). The block below makes it a
+SQLite table, `records` in `data/town.db`, with [sqlite-utils](https://sqlite-utils.datasette.io), which the
+Datasette image carries, and starts Datasette on it. A `.db` file you already have needs no conversion: put it
+in `./data` and skip the `run` line. To try it first with an invented street-tree survey, so an answer naming
+one of its trees can only have come from the file:
+
+```sh
+cp ../selfhost/datasette/example/street-trees.csv data/town.csv
+cp ../selfhost/datasette/example/metadata.json data/
+```
+
+Then, from `deploy/`:
+
+<!-- data-recipe:start -->
+```sh
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD/data:/work" \
+  --entrypoint sqlite-utils datasette insert /work/town.db records /work/town.csv --csv
+docker compose up -d --wait
+docker compose up -d --wait --force-recreate datasette
+```
+<!-- data-recipe:end -->
+
+Signed in, ask in plain words, such as "Which tree was planted on Quillfeather Lane in 2019?" for the example. X-ray,
+under the message box, shows each answer's query under Step by step, with the SQL it ran and the rows that
+came back. Datasette reads the folder when it starts, so run the last line again after adding or changing a
+file. Say where the data came from and who may use it in `data/metadata.json`, as the example does.
+`DATASETTE_DIR` in `.env` serves another folder. To use a Datasette you already run, with datasette-mcp
+installed, set `DATASETTE_MCP_URL` to its `/-/mcp` address and leave the profile off.
+
+Our CI runs `setup.sh` with this choice, then the block above on the example survey with a mock model, and
+asks the tree question in a browser. It then runs the block on a different CSV and asks about that file.
+
 ## A safety screen
 
 Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SCREEN` and every turn

@@ -19,6 +19,14 @@ check "with no base to read, an unpublished pin is an error" \
 	"$rc:$out:$(grep -c '^::error' "$err")" "0:ALPHA_IMAGE=localhost:5000/alpha:this-commit:1"
 run env PINNED=9.9.9-preview.1 VERSION=0.3.0-preview.6 BASE_PIN=9.9.9-preview.1
 check "an unpublished pin that is not the release fails" "$rc" "1"
+run env IMAGE_NAME=alpha-datasette PINNED=9.9.9-preview.1 VERSION=9.9.9-preview.1 BASE_PIN=none
+check "a newly pinned data image runs this commit's build, with a warning" \
+	"$rc:$out:$(grep -c '^::warning' "$err")" "0:DATASETTE_IMAGE=localhost:5000/alpha-datasette:this-commit:1"
+run env IMAGE_NAME=alpha-datasette PINNED=9.9.9-preview.1 VERSION=9.9.9-preview.1 BASE_PIN=9.9.9-preview.1
+check "an unpublished data image the base already pinned is an error" \
+	"$rc:$out:$(grep -c '^::error' "$err")" "0:DATASETTE_IMAGE=localhost:5000/alpha-datasette:this-commit:1"
+run env IMAGE_NAME=other
+check "an image it does not know fails" "$rc" "1"
 rm -f "$err"
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; exit 1; }
 echo "all cases pass"
