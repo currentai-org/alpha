@@ -178,7 +178,9 @@ async function turn(
 		if (!line.trim()) continue;
 		try {
 			const ev = JSON.parse(line) as { type?: string; token?: string; text?: string };
-			if (ev.type === 'stream' && typeof ev.token === 'string') text += ev.token;
+			// The server pads each token with NULs (streamUpdate.ts) and the page strips them; so does this.
+			if (ev.type === 'stream' && typeof ev.token === 'string')
+				text += ev.token.replaceAll('\0', '');
 			else if (ev.type === 'finalAnswer' && typeof ev.text === 'string' && !text) text = ev.text;
 			else if (ev.type === 'safety') declined = true;
 		} catch {
@@ -308,7 +310,9 @@ test(
 							: second.text.trim()
 								? 'recall-miss'
 								: 'empty';
-				p.notes.push(`turn 2 miss (${kind}): ${JSON.stringify(second.text.slice(-200))}`);
+				// Quote the answer after the reasoning block, so the note doesn't open mid-reasoning.
+				const answer = second.text.split('</think>').at(-1) ?? '';
+				p.notes.push(`turn 2 miss (${kind}): ${JSON.stringify(answer.trim().slice(0, 200))}`);
 			}
 		};
 
