@@ -586,14 +586,6 @@ services:
     env_file: [.env]
     environment: *web-environment
     volumes: *web-volumes
-    # Healthy while its heartbeat file (scripts/worker.ts) is under 150 s old: written at start and after
-    # every job, and the probes run every minute. The image's own check asks web's port, which it lacks.
-    healthcheck:
-      test: ["CMD", "/nodejs/bin/node", "-e", "const f=process.env.WORKER_HEARTBEAT_FILE||'/tmp/alpha-worker-heartbeat';try{process.exit(Date.now()-require('fs').statSync(f).mtimeMs<150000?0:1)}catch{process.exit(1)}"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
     restart: unless-stopped
 
 configs:
