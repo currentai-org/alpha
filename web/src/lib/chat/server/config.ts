@@ -265,6 +265,9 @@ type ExtraConfigKeys =
 	| "GOOGLE_CONNECT_CLIENT_ID"
 	| "GOOGLE_CONNECT_CLIENT_SECRET"
 	| "GOOGLE_CONNECTOR_URL"
+	// The datasette-mcp endpoint of a Datasette on the operator's network (the self-host `data` profile),
+	// offered as the `datasette` MCP server (mcp/servers.ts).
+	| "DATASETTE_MCP_URL"
 	// OAuth apps the operator registered with MCP authorization servers that offer no dynamic client
 	// registration (GitHub's, Slack's), as JSON keyed by issuer (mcp/operatorClients.ts).
 	| "MCP_OAUTH_CLIENTS"

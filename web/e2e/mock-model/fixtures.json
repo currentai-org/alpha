@@ -964,6 +964,84 @@
 			}
 		},
 		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "Which tree was planted on Quillfeather Lane in 2019?",
+				"toolName": "datasette__execute_sql",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "datasette__execute_sql",
+						"arguments": {
+							"database": "town",
+							"sql": "select species, planted, condition from records where street = 'Quillfeather Lane' and planted = 2019"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "Which tree was planted on Quillfeather Lane in 2019?",
+				"hasToolResult": true,
+				"toolResultContains": "Sorbus torminalis"
+			},
+			"response": {
+				"content": "The street-tree survey lists one tree planted on Quillfeather Lane in 2019: a wild service tree (Sorbus torminalis), in good condition."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "Which tree was planted on Quillfeather Lane in 2019?"
+			},
+			"response": {
+				"content": "I have no record of the trees on Quillfeather Lane."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "What was wrong with the Velloway sewing machine?",
+				"toolName": "datasette__execute_sql",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "datasette__execute_sql",
+						"arguments": {
+							"database": "town",
+							"sql": "select item, fault, outcome from records where item like '%Velloway%'"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "What was wrong with the Velloway sewing machine?",
+				"hasToolResult": true,
+				"toolResultContains": "seized bobbin hook"
+			},
+			"response": {
+				"content": "The repair log says the Velloway sewing machine came in with a seized bobbin hook, and it went home fixed."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "What was wrong with the Velloway sewing machine?"
+			},
+			"response": {
+				"content": "I have no record of a Velloway sewing machine."
+			}
+		},
+		{
 			"match": {},
 			"response": {
 				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."

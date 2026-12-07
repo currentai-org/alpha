@@ -286,6 +286,73 @@ registered with it" until you register one:
 The secret stays in the web service's environment and is never stored with anyone's server. Each person's
 tokens are sealed in Postgres, as for any server they add.
 
+## Answer from your own data (optional)
+
+With the `data` profile, chat answers questions about your community's own tables: a tree survey, a
+repair café log, a budget. It runs [Datasette](https://datasette.io) (Apache-2.0) with
+[datasette-mcp](https://github.com/datasette/datasette-mcp) (Apache-2.0) on the compose network,
+unpublished, serving every SQLite `.db` file in `./data`, opened read-only. A turn gets three tools: list the
+databases, read a database's tables and columns, and run one `SELECT` (at most 100 rows back). Anything other
+than a `SELECT` is refused, and no file in `./data` is ever written. Your data leaves this machine only as
+the rows a query returns, sent to your model provider with the question; with the `local` profile it never
+leaves.
+
+Put your data in `./data` as a CSV, named `town.csv` (a spreadsheet saves as one), and the block below
+makes it a SQLite table, `records` in `data/town.db`, with
+[sqlite-utils](https://sqlite-utils.datasette.io), which the Datasette image carries, so nothing else needs
+installing. A `.db` file you already have needs no conversion: put it in `./data` and skip the `run` line.
+To try it first with an invented street-tree survey, so an answer that names one of its trees can only have
+come from the file:
+
+```sh
+cd selfhost
+mkdir -p data
+cp datasette/example/street-trees.csv data/town.csv
+cp datasette/example/metadata.json data/
+```
+
+Then, from `selfhost/`:
+
+<!-- data-recipe:start -->
+```sh
+docker compose --profile data build datasette
+docker compose --profile data run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD/data:/work" \
+  --entrypoint sqlite-utils datasette insert /work/town.db records /work/town.csv --csv
+grep -q '^DATASETTE_MCP_URL=' .env || echo 'DATASETTE_MCP_URL=http://datasette:8001/-/mcp' >> .env
+docker compose --profile data up -d --build --wait
+```
+<!-- data-recipe:end -->
+
+Add `--profile local` to the `up` line if your model runs on this machine. Then ask in plain words, such as
+"Which tree was planted on Quillfeather Lane in 2019?" for the example.
+
+Say where the data came from and who may use it in `data/metadata.json`, which Datasette reads at start.
+`datasette/example/metadata.json` is one to copy:
+
+```json
+{
+  "title": "Repair café log",
+  "description": "What came in, what was wrong, and whether it went home fixed.",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "Our repair café's volunteers"
+}
+```
+
+- **A new or changed file** is read when Datasette starts: `docker compose --profile data restart datasette`.
+- **Another folder:** set `DATASETTE_DIR` in `.env`.
+- **A Datasette you already run** with datasette-mcp installed: set `DATASETTE_MCP_URL` to its `/-/mcp`
+  address and leave the profile off. Web sends it no credentials, so the tools see only what that
+  Datasette shows anyone.
+- **Turned off:** comment out `DATASETTE_MCP_URL` and run `docker compose up -d web`, which starts web again
+  with the new `.env`. No turn reaches Datasette while it is unset.
+
+X-ray, under the message box, shows each answer's query under Step by step, with the SQL it ran and the
+rows that came back. Our CI runs the block above on the example survey with a mock model, asks the tree
+question in a browser, and needs that step to show the query's row naming the tree and the answer using it.
+It then stops Datasette and needs no query and no tree, and runs the block again on a different CSV and asks
+about that file.
+
 ## Web search with sources (optional)
 
 A turn that searches the web cites a page only after a reranker has scored it as relevant to the
@@ -875,6 +942,7 @@ Every service the stack bundles or calls can be one you already run, set in `.en
 | Moderation (Coop) | `COOP_URL`, `COOP_API_KEY` | none |
 | Code sandbox | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` | none, or `agent` with the `sandbox` profile |
 | Google connector | `GOOGLE_CONNECTOR_URL` | none, or `google` with the `google` profile |
+| Your own data (Datasette) | `DATASETTE_MCP_URL` | none, or `datasette` with the `data` profile |
 
 With your own Postgres, the app creates its tables there on first start, as it does in the bundled one.
 `DATABASE_URL` takes the form `postgres://<user>:<password>@<host>:5432/<database>`; the user needs to
