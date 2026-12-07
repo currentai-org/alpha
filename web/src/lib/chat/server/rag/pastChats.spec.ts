@@ -75,6 +75,14 @@ describe("searchPastChats", () => {
 		expect(r?.evidence).toContain("read the chat's last messages with read_chat_window");
 	});
 
+	it("puts each passage's own position line above it when one search returns several", async () => {
+		const r = await searchPastChats("beagle leeks", { userId: "u-1" }, 0, async () => CHATS);
+		const blocks = r?.evidence.split("\n\n") ?? [];
+		expect(blocks).toHaveLength(2);
+		expect(blocks.find((b) => b.includes("My new dog"))).toContain("Message 1 of 2 in that chat.\nYou wrote: My dog is a beagle");
+		expect(blocks.find((b) => b.includes("Soup"))).toContain("Message 2 of 2 in that chat.\nAlpha answered: Sweat the leeks");
+	});
+
 	it("gives no read-on line for a passage already among a chat's last messages", async () => {
 		const r = await searchPastChats("beagle", { userId: "u-1" }, 0, async () => CHATS);
 		expect(r?.evidence).toContain("Message 1 of 2 in that chat.\nYou wrote: My dog is a beagle");

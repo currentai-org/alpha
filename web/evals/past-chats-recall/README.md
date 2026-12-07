@@ -29,7 +29,7 @@ pnpm eval:past-chats --trials 3
 
 `--web-first` runs each turn the way a live one goes when the search gate sends the message to the web
 before round 1: the server's web search takes round 0, with stubbed pages that say nothing about the
-person (no network, no cost). That is the path a live "What's my current target marathon pace?" took.
+person (no network, no cost).
 
 `--models` takes our model ids, comma-separated (default `mistral-medium-2604,mistral-large-2512`), and
 `--only` a list of question ids. Each request is cached on disk under `--out` (default

@@ -45,8 +45,8 @@ const only = arg("only", "");
 const concurrency = Number(arg("concurrency", "3"));
 const outDir = arg("out", ".cache/past-chats-recall");
 // --web-first: the turn a signed-in person gets when the search gate sends their message to the web
-// before round 1, as it did on a live "What's my current target marathon pace?". The server's web search
-// takes round 0 and returns pages that say nothing about this person (stubbed: no network, no cost).
+// before round 1. The server's web search takes round 0 and returns pages that say nothing about this
+// person (stubbed: no network, no cost).
 const webFirst = process.argv.includes("--web-first");
 const cacheDir = join(outDir, "cache");
 mkdirSync(cacheDir, { recursive: true });
