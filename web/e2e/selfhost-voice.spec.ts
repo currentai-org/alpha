@@ -76,7 +76,8 @@ test('a guest with read-aloud on Always hears the reply from the local speech se
 			timeout: 150_000
 		}
 	);
-	// The server's record of the synthesis: a clip URL, or `skipped` when the speech service did not answer.
+	// The server's record of the clip: a signed URL that /chat/api/speech/<clip> synthesizes when fetched, or
+	// `skipped` when synthesis was abandoned.
 	type Mcp = { audio?: string; skipped?: boolean; skipMs?: number };
 	let mcp: Mcp | undefined;
 	await expect

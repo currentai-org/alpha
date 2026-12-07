@@ -108,7 +108,9 @@ if [ "$mode" = browser ]; then
 		pnpm exec playwright test --config=e2e/selfhost-voice.config.ts --grep 'read-aloud') > "$injured" 2>&1; then
 		fail "the read-aloud test passed with the speech service stopped, so it does not prove the clip is local"
 	fi
-	grep -qE 'local speech service did not answer|no synthesis ran' "$injured" ||
+	# The reply's clip is a signed URL that /chat/api/speech/<clip> synthesizes when fetched, so with the service
+	# stopped the turn still records a clip and fetching it fails.
+	grep -qE 'local speech service did not answer|no synthesis ran|fetching the clip returned 5[0-9][0-9]' "$injured" ||
 		{ tail -n 60 "$injured" >&2; fail "with the speech service stopped the read-aloud test failed, but not for want of audio"; }
 	echo "injury: with the speech service stopped, the read-aloud test failed for want of audio" | tee -a "$summary"
 fi
