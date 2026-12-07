@@ -32,7 +32,9 @@
 #   SCENARIO_AGENT_SERVICE_TOKEN  from AGENT_SERVICE_TOKEN, which that service accepts
 # Without them the text leg runs alone and the summary says the sandbox leg was skipped.
 name: No-replay scenarios on develop
-run-name: ${{ (inputs.grep == '@on-demand' || inputs.prove_red == 'leak' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '' }}
+# A prove_red run gets its own title: it fails on purpose, and release.yml's gate reads the newest run titled
+# "Isolation check on develop", so a proof run must never hold a release.
+run-name: ${{ inputs.prove_red == 'leak' && 'Isolation alert proof (prove_red, no scenario ran)' || (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '' }}
 
 on:
   # zizmor: ignore[dangerous-triggers] Deploy runs only on a push to main, a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and runs only when that run deployed main
@@ -59,8 +61,11 @@ on:
 permissions:
   contents: read
 
+# Runs wait for each other rather than overlap, but GitHub keeps one pending run per group and cancels the
+# older, so a deploy landing while an isolation run waits would cancel it. Isolation runs (the Monday schedule,
+# a grep "@on-demand" dispatch) therefore queue in a group of their own, and may overlap a default run.
 concurrency:
-  group: no-replay-develop
+  group: no-replay-develop${{ (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && '-isolation' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -110,14 +115,16 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         with:
           node-version-file: .nvmrc
+      # A prove_red run grades a made-up report with node alone, so it skips the install, the spec count and the
+      # secret scan.
       - name: Install
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
         run: |
           pnpm install --frozen-lockfile
           cd web && pnpm exec playwright install --with-deps chromium
 
       - name: Assert the suite collected every @no-replay spec
-        if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay'
+        if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay' && env.PROVE_RED != 'leak'
         working-directory: web
         env:
           SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
@@ -162,7 +169,7 @@ jobs:
       # before anything below can publish test-results. A leak fails the job and skips the upload.
       - name: No secret left in the test output
         id: leaks
-        if: steps.secrets.outputs.ready == 'true' && !cancelled()
+        if: steps.secrets.outputs.ready == 'true' && !cancelled() && env.PROVE_RED != 'leak'
         working-directory: web
         env:
           E2E_OTP_BYPASS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN }}
