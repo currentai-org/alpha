@@ -459,6 +459,30 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		});
 	});
 
+	it("keeps a card's always-allow offer, so a tool the person's settings govern can be set to allow from its card", async () => {
+		const updates = await collect(
+			testCtx({
+				endpoint: endpointYielding([
+					{
+						token: normalToken(""),
+						generated_text: null,
+						agentConfirm: {
+							taskId: "",
+							confirmId: "e2",
+							kind: "mcp",
+							title: "run run_code on sandbox",
+							summary: '{"code":"print(1)"}',
+							channel: "mcp",
+							alwaysAllow: true,
+						},
+					},
+					{ token: specialToken(), generated_text: "done" },
+				]),
+			})
+		);
+		expect(updates).toContainEqual(expect.objectContaining({ type: MessageUpdateType.AgentConfirm, confirmId: "e2", alwaysAllow: true }));
+	});
+
 	it("forwards each MCP server call in a round as its own McpCall update, with a shown call's input and output and no empty keys on the rest", async () => {
 		const updates = await collect(
 			testCtx({

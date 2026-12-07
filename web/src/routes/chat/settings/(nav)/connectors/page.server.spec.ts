@@ -12,7 +12,9 @@ vi.mock("$lib/chat/server/flags", () => ({
 vi.mock("$lib/chat/server/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-const findOne = vi.hoisted(() => vi.fn(async () => ({ mcpToolPolicies: { stub__set_setting: "allow" } })));
+const findOne = vi.hoisted(() =>
+	vi.fn(async (): Promise<{ mcpToolPolicies: Record<string, string> }> => ({ mcpToolPolicies: { stub__set_setting: "allow" } }))
+);
 vi.mock("$lib/chat/server/database", () => ({ collections: { settings: { findOne } } }));
 // The stub server is listed for a request that carries its fault; the fault gate itself is
 // faultInjection.spec.ts's.
