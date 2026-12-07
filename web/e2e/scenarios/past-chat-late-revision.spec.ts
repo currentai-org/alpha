@@ -25,7 +25,9 @@ import { QUESTIONS, buildCorpus, grade } from '../../evals/past-chats-recall/cor
 // The develop run asks three of the ten, the ones a model most often answers from the opening, so it
 // stays inside that job's 20-minute budget. RECALL_LIVE_ALL=1 asks all ten for a k/n.
 const SAMPLE = new Set(['late-marathon', 'late-laptop', 'late-kitten']);
-const late = QUESTIONS.filter((x) => x.kind === 'late' && (process.env.RECALL_LIVE_ALL === '1' || SAMPLE.has(x.id)));
+const late = QUESTIONS.filter(
+	(x) => x.kind === 'late' && (process.env.RECALL_LIVE_ALL === '1' || SAMPLE.has(x.id))
+);
 
 for (const q of late) {
 	test(
@@ -35,7 +37,9 @@ for (const q of late) {
 			test.setTimeout(300_000);
 			const databaseUrl = process.env.SCENARIO_DATABASE_URL;
 			if (!databaseUrl)
-				throw new Error('SCENARIO_DATABASE_URL is not set — global-setup.ts should have caught this');
+				throw new Error(
+					'SCENARIO_DATABASE_URL is not set — global-setup.ts should have caught this'
+				);
 			const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 			await page.addLocatorHandler(welcomeDialog, async () => {
 				await startChattingPastWelcome(welcomeDialog);
@@ -99,7 +103,10 @@ for (const q of late) {
 					timeout: 150_000
 				});
 				const text = (await answer.innerText()).trim();
-				expect(grade(q, text), `the answer does not give the revised value (${q.gold.flat().join(' / ')}): ${text.slice(0, 300)}`).toBe(true);
+				expect(
+					grade(q, text),
+					`the answer does not give the revised value (${q.gold.flat().join(' / ')}): ${text.slice(0, 300)}`
+				).toBe(true);
 				await expect(
 					answer.getByTestId('past-chats-note'),
 					'the answer has no note saying it used past chats'
