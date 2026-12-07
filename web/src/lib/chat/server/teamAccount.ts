@@ -1,4 +1,5 @@
-// Who counts as a team account, and the staff tier that buys on every per-account usage limit.
+// Who counts as a team account. The staff tier it buys on every per-account usage limit is STAFF_TIER in
+// web/config/usageLimits.ts.
 //
 // A team account is a VERIFIED email on one of TEAM_DOMAINS. The PostHog release conditions that stage
 // a flag to "team accounts only" match the same domains (docs/guides/feature-flags.md), and
@@ -25,27 +26,8 @@ export function isTestAccountEmail(email: string | undefined): boolean {
 	return !!email && TEST_ACCOUNT_EMAIL.test(email);
 }
 
-/**
- * The staff tier's numbers. High rather than unlimited, so a runaway loop on a team account still stops,
- * and every limit not listed here (per-minute rate, per-IP ceiling, per-task caps, live sandboxes, the
- * whole surface's daily ceilings) applies to the team exactly as to anyone.
- */
-export const STAFF_TIER = {
-	/** Agent tasks per 24 hours, 40x a visitor's 25. At about 30 s a task that is more than a
-	 *  working day of back-to-back tasks, so in practice a team account is never stopped, yet a runaway loop
-	 *  still ends. The chat surface's agent ceiling (AGENT_CALLER_DAILY_TASKS) is 10,000 so ten team
-	 *  accounts at this cap still leave the day's room for visitors. */
-	agentTasksPerDay: 1000,
-	/** Stored conversations, 10x USAGE_LIMITS.conversations (100). A teammate who tests every day
-	 *  passes 100, and a full account refuses every new chat until some are deleted. */
-	conversations: 1000,
-	/** Chat turns per 24 hours, 10x a visitor's CHAT_TURNS_PER_DAY (web/config/chatTurns.ts). A
-	 *  teammate testing all day sends a few hundred; a runaway script still stops. */
-	chatTurnsPerDay: 2000,
-	/** Long-task tokens per 24 hours, 10x a visitor's LONG_TASK_TOKENS_PER_DAY (web/config/longTasks.ts).
-	 *  A teammate testing long tasks all day stays under it; a runaway loop of tasks still stops. */
-	longTaskTokensPerDay: 85_500_000,
-} as const;
+/** The staff tier's numbers live with every other usage limit, in web/config/usageLimits.ts. */
+export { STAFF_TIER } from "../../../../config/usageLimits";
 
 type MaybeUser = { email?: string; emailVerified?: boolean } | null | undefined;
 

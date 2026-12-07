@@ -904,7 +904,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		//   before it is stored (server/storage/agentFiles.ts, storeAgentFiles).
 		// - Caps: daily runs and live sandboxes per account by usage tier (config/sandboxTiers.ts, read in
 		//   server/mcp/sandboxAllowance.ts), rounds and calls per turn (server/loop/turnBudget.ts), and a daily
-		//   token budget on each account's long tasks (config/longTasks.ts, server/db/longTaskTokenAllowance.ts).
+		//   token budget on each account's long tasks (config/usageLimits.ts, server/db/longTaskTokenAllowance.ts).
 		// - Telemetry: each call logs `[mcp-servers] call` with its server, tool, outcome and ms
 		//   (server/mcp/serversKit.ts), each refusal `[sandbox-allowance] refused` (sandboxAllowance.ts), and
 		//   the sandbox service logs `sandbox_mcp.call`. Long tasks send no PostHog event yet; the production release

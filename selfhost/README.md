@@ -551,15 +551,12 @@ stays off while its config is unset.
 
 ### Usage limits
 
-Each account's daily limits are committed numbers, not settings, so every install starts from the same
-ones. To change one, edit the file and rebuild (`../selfhost/` builds from this checkout). Team accounts
-(`web/src/lib/chat/server/teamAccount.ts`, `STAFF_TIER`) get higher ones.
-
-| Limit | Default | File |
-| --- | --- | --- |
-| Chat turns per account in any 24 hours | 200 | `web/config/chatTurns.ts` (`CHAT_TURNS_PER_DAY`) |
-| Model tokens per account's long tasks in any 24 hours | 8,000,000, about five heavy tasks | `web/config/longTasks.ts` (`LONG_TASK_TOKENS_PER_DAY`) |
-| Long tasks one account may have queued or running at once (one waiting on a card does not count) | 2 | `web/config/longTasks.ts` (`LONG_TASKS_UNFINISHED_PER_ACCOUNT`) |
+Every usage limit and its default is in one file, `web/config/usageLimits.ts`. That covers chat turns a
+day, messages a minute, the per-IP ceiling, the deployment's daily request cap, long-task tokens a day,
+long tasks at once and workspace invitations. Each entry says what it trades and, where a deployment
+can change it without a rebuild, the env var that does. To change one that has no env var, edit the file
+and rebuild (`../selfhost/` builds from this checkout). Team accounts get the higher numbers in that
+file's `STAFF_TIER`.
 
 Once an account has spent its long-task tokens, a new long task is not queued, and one still running
 answers from what it has done instead of starting another round. Both tell the person when the budget

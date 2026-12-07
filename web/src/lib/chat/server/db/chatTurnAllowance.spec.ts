@@ -13,7 +13,7 @@ vi.mock("$lib/chat/server/logger.js", () => ({
 }));
 
 import { chatTurnRoom, chatTurnsPerDay, chatTurnsUsedText } from "./chatTurnAllowance";
-import { CHAT_TURNS_PER_DAY } from "../../../../../config/chatTurns";
+import { CHAT_TURNS_PER_DAY } from "../../../../../config/usageLimits";
 import { STAFF_TIER } from "$lib/chat/server/teamAccount";
 
 beforeEach(() => {

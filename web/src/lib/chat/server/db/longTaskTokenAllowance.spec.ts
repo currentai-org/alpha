@@ -24,7 +24,7 @@ const {
 	recordLongTaskTokens,
 } = await import("./longTaskTokenAllowance");
 const { runTurnLoop } = await import("$lib/chat/server/loop/runTurnLoop");
-const { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } = await import("../../../../../config/longTasks");
+const { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } = await import("../../../../../config/usageLimits");
 const { STAFF_TIER } = await import("$lib/chat/server/teamAccount");
 
 const visitor = { _id: "u1", email: "someone@example.com", emailVerified: true } as unknown as App.Locals["user"];

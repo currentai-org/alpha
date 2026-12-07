@@ -7,6 +7,7 @@ import type { MessageEvent } from "$lib/chat/types/MessageEvent";
 import { error } from "@sveltejs/kit";
 import { recordRateLimitTrip } from "$lib/chat/server/alerting";
 import { chatTurnRoom, chatTurnsUsedText, recordChatTurn } from "$lib/chat/server/db/chatTurnAllowance";
+import { GLOBAL_DAILY_REQUESTS, IP_CEILING_MULTIPLIER } from "../../../../../config/usageLimits";
 
 /**
  * Enforce the per-turn request limits before a generation runs. Records the turn for
@@ -26,17 +27,9 @@ import { chatTurnRoom, chatTurnsUsedText, recordChatTurn } from "$lib/chat/serve
  * turn (a transient insert failure here must not 500 the request). An over-limit count throws a
  * 429 via `error()`, which propagates out of the route handler.
  */
-/**
- * The per-IP ceiling is this many times the per-session rate when RATE_LIMIT_IP_MULTIPLIER
- * is unset. At the default RATE_LIMIT of 20 that is 4,000 messages a minute from one IP, the same
- * as the hosted deployment sets.
- *
- * Sized for a room, not a person. A workshop on venue Wi-Fi puts a few hundred people behind one
- * NAT address, and 300 of them get about 13 messages a minute each before the room is refused. A
- * script that rotates sessions from one address is held to 4,000 a minute; an instance open to the
- * public can lower RATE_LIMIT_IP_MULTIPLIER, and 0 turns the ceiling off.
- */
-const DEFAULT_IP_MULTIPLIER = 200;
+/** The per-IP ceiling as a multiple of the per-session rate when RATE_LIMIT_IP_MULTIPLIER is unset
+ *  (IP_CEILING_MULTIPLIER in web/config/usageLimits.ts, which says how it is sized). */
+const DEFAULT_IP_MULTIPLIER = IP_CEILING_MULTIPLIER;
 
 /** The per-session limit's refusal, naming the limit so a visitor knows what they hit. Contains "too many
  *  messages" so the composer holds it (isRateLimitMessage) and keeps the unsent text. */
@@ -59,11 +52,21 @@ function perWindow(windowMs: number): string {
 const DAILY_CAP_UNCHECKED_MESSAGE =
 	"We couldn't check today's request limit, so new messages are paused for a moment. Please try again in a minute.";
 
-function ipMultiplier(): number {
-	const raw = Reflect.get(config, "RATE_LIMIT_IP_MULTIPLIER");
+/** The per-IP multiple a RATE_LIMIT_IP_MULTIPLIER value gives: unset, blank or invalid is the default, 0 is off. */
+export function ipMultiplierFrom(raw: unknown): number {
 	if (raw === undefined || raw === null || String(raw).trim() === "") return DEFAULT_IP_MULTIPLIER;
 	const n = Number(raw);
 	return Number.isFinite(n) && n >= 0 ? n : DEFAULT_IP_MULTIPLIER;
+}
+
+function ipMultiplier(): number {
+	return ipMultiplierFrom(Reflect.get(config, "RATE_LIMIT_IP_MULTIPLIER"));
+}
+
+/** The deployment's daily request cap a GLOBAL_DAILY_REQUEST_CAP value gives. Unset, blank or 0 is
+ *  GLOBAL_DAILY_REQUESTS from web/config/usageLimits.ts; 0 there means no cap. */
+export function globalDailyCapFrom(raw: unknown): number {
+	return Number(raw) || GLOBAL_DAILY_REQUESTS;
 }
 
 export async function enforceRequestRateLimits(opts: {
@@ -123,7 +126,7 @@ export async function enforceRequestRateLimits(opts: {
 		}
 		// Per-IP ceiling, ON by default and deliberately loose: a conference or
 		// lecture-hall NAT puts hundreds of phones behind ONE address, so this is a room-sized abuse
-		// backstop and never the per-person rate. Sizing is on DEFAULT_IP_MULTIPLIER.
+		// backstop and never the per-person rate. Sizing is on IP_CEILING_MULTIPLIER (web/config/usageLimits.ts).
 		const multiplier = ipMultiplier();
 		// With no ipHash (no pepper configured) we skip the ceiling (fail open) rather than count rows
 		// where ip_hash IS NULL, which would conflate every unhashed event into one bucket.
@@ -175,7 +178,7 @@ export async function enforceRequestRateLimits(opts: {
 	// needs for the conversation it writes to, so refusing here costs little a DB failure had not
 	// already cost. The 503 says what happened, so it reads as a pause rather than a broken app.
 	// Disabled when the env var is unset/0.
-	const globalDailyCap = Number(config.GLOBAL_DAILY_REQUEST_CAP) || 0;
+	const globalDailyCap = globalDailyCapFrom(config.GLOBAL_DAILY_REQUEST_CAP);
 	if (globalDailyCap > 0 && type === "message") {
 		const dailyCount = await countLiveEvents({ type: "globalDaily" }, "rate-limit:daily");
 		if (dailyCount === null) {

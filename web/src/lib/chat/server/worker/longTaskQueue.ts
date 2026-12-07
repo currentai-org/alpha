@@ -12,6 +12,7 @@ import {
 	unparkBackgroundTask,
 } from "$lib/chat/server/db/backgroundTasks";
 import { defaultLongTaskDeps, interruptStaleTasks, LONG_TASK_QUEUE, runLongTask, type LongTaskDeps, type LongTaskJob } from "./longTask";
+import { WORKER_LONG_TASKS_AT_ONCE, WORKER_LONG_TASKS_AT_ONCE_MAX } from "../../../../../config/usageLimits";
 
 /** pg-boss's hold on a job before it hands it out again. Far past any task's turn; retries are off anyway. */
 const LONG_TASK_EXPIRE_SECONDS = 2 * 60 * 60;
@@ -31,13 +32,13 @@ const RESTART_AFTER_SECONDS = 5;
 export type LongTaskBoss = Pick<PgBoss, "createQueue" | "work" | "send">;
 
 /**
- * WORKER_LONG_TASK_CONCURRENCY: how many tasks one worker runs at once. Each is a chat turn that may run
- * code in the sandbox for minutes, so the default is small. Anything but a whole number from 1 to 16 is 2.
+ * WORKER_LONG_TASK_CONCURRENCY: how many tasks one worker runs at once. Anything but a whole number from 1
+ * to WORKER_LONG_TASKS_AT_ONCE_MAX is WORKER_LONG_TASKS_AT_ONCE (both in web/config/usageLimits.ts).
  */
 export function longTaskConcurrency(env: Record<string, string | undefined>): number {
 	const raw = env.WORKER_LONG_TASK_CONCURRENCY?.trim();
 	const n = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
-	return n >= 1 && n <= 16 ? n : 2;
+	return n >= 1 && n <= WORKER_LONG_TASKS_AT_ONCE_MAX ? n : WORKER_LONG_TASKS_AT_ONCE;
 }
 
 export async function startLongTasks(

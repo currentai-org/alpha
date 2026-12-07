@@ -189,9 +189,11 @@ every request's queries down one connection. Set `PG_POOL_MAX` to 10 or so there
 
 These hold any single account to a share of the deployment's capacity:
 
-- 20 turns a minute per session, plus a per-IP ceiling (`web/src/lib/chat/server/chat/rateLimit.ts`)
-- 200 chat turns a day per account, 2,000 for a team account (`web/config/chatTurns.ts`).
-  Production's busiest account-day over 60 days was 55 turns.
+- 20 turns a minute per session, plus a per-IP ceiling
+- 200 chat turns a day per account, 2,000 for a team account. Production's busiest account-day over 60
+  days was 55 turns.
+
+  Every limit, with its env override if it has one, is in `web/config/usageLimits.ts`.
 - a service-wide daily request cap, `GLOBAL_DAILY_REQUEST_CAP`
 
 ## What this does not cover
