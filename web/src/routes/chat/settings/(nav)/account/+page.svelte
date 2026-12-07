@@ -30,6 +30,10 @@
 	import RiDeleteBinFill from "~icons/ri/delete-bin-fill";
 	import RiComputerLine from "~icons/ri/computer-line";
 	import RiDownload2Line from "~icons/ri/download-2-line";
+	import RiUpload2Line from "~icons/ri/upload-2-line";
+	import { useConversationsStore } from "$lib/chat/stores/conversations.svelte";
+	import { batchClaudeConversations, claudeExportText, parseClaudeExport } from "$lib/chat/shared/openWebUiImport/claudeExport";
+	import { PLATFORM_BODY_BYTES } from "$lib/chat/constants/uploadLimits";
 	import RiLogoutBoxLine from "~icons/ri/logout-box-line";
 
 	import type { PageData } from "./$types";
@@ -383,6 +387,53 @@
 				? new Date(openWebUiExportedAt.getTime() + 10 * 60 * 1000)
 				: null
 	);
+
+	// Claude.ai's export, opened here and sent in batches that each fit one request (claudeExport.ts),
+	// so an export far past the request cap still comes in whole. The sidebar is refreshed after.
+	const convsStore = useConversationsStore();
+	let claudeInput = $state<HTMLInputElement | null>(null);
+	let claudeImport = $state<
+		| { kind: "idle" }
+		| { kind: "working"; done: number; total: number }
+		| { kind: "done"; imported: number; updated: number; unchanged: number; skipped: number; tooLarge: number }
+		| { kind: "failed"; reason: string }
+	>({ kind: "idle" });
+
+	async function importClaude(file: File) {
+		try {
+			const conversations = parseClaudeExport(claudeExportText(new Uint8Array(await file.arrayBuffer())));
+			// Under the platform cap with room for the request's own framing.
+			const { batches, tooLarge } = batchClaudeConversations(conversations, PLATFORM_BODY_BYTES - 100_000);
+			const total = batches.reduce((n, b) => n + b.length, 0);
+			const sum = { imported: 0, updated: 0, unchanged: 0, skipped: 0 };
+			let done = 0;
+			claudeImport = { kind: "working", done, total };
+			for (const batch of batches) {
+				const res = await fetch(`${base}/api/v2/import/claude`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(batch),
+				});
+				const body = (await res.json().catch(() => null)) as
+					| { imported: number; updated: number; unchanged: number; skipped: number; refused: string | null; message?: string }
+					| null;
+				if (!res.ok || !body) throw new Error(body?.message ?? `the server answered ${res.status}`);
+				if (body.refused) throw new Error(body.refused);
+				sum.imported += body.imported;
+				sum.updated += body.updated;
+				sum.unchanged += body.unchanged;
+				sum.skipped += body.skipped;
+				done += batch.length;
+				claudeImport = { kind: "working", done, total };
+			}
+			claudeImport = { kind: "done", ...sum, tooLarge: tooLarge.length };
+			void convsStore.refresh();
+		} catch (e) {
+			claudeImport = { kind: "failed", reason: e instanceof Error ? e.message : String(e) };
+		} finally {
+			if (claudeInput) claudeInput.value = "";
+		}
+	}
 
 	// A sealed conversation's text opens only with the person's history key, which the server does not
 	// hold, so with any sealed conversation each download goes through the browser: it fetches the file,
@@ -850,6 +901,48 @@
 					lockedTestId: 'open-webui-row-locked',
 					onDownload: () => (openWebUiExportedAt = new Date())
 				})}
+				{#if data.claudeImportEnabled}
+					<!-- A Claude.ai export, brought into this account. The row is a label for the hidden file input,
+					     so the whole row opens the picker, as the download rows are whole links. -->
+					<div class="flex items-center justify-between gap-3 border-b border-line-surface px-3 py-3" data-testid="claude-import-row">
+						<div class="min-w-0">
+							<div class="truncate type-body text-fg-1">{m.account_claudeImportTitle()}</div>
+							<div class="type-caption text-fg-3" role="status" aria-live="polite" data-testid="claude-import-status">
+								{#if claudeImport.kind === "working"}
+									{m.account_claudeImportWorking({ done: claudeImport.done, total: claudeImport.total })}
+								{:else if claudeImport.kind === "done"}
+									{m.account_claudeImportDone({ imported: claudeImport.imported, updated: claudeImport.updated, unchanged: claudeImport.unchanged })}
+									{#if claudeImport.skipped || claudeImport.tooLarge}
+										{m.account_claudeImportLeftOut({ count: claudeImport.skipped + claudeImport.tooLarge })}
+									{/if}
+								{:else if claudeImport.kind === "failed"}
+									{m.account_claudeImportFailed({ reason: claudeImport.reason })}
+								{:else}
+									{m.account_claudeImportHelp()}
+								{/if}
+							</div>
+						</div>
+						<label
+							class="inline-flex h-control-sm flex-none cursor-pointer items-center gap-2 border border-line-surface bg-surface-raised px-2.5 type-body text-fg-2 transition-control hover:text-fg-1 hover:tint-hover rounded-sharp"
+							aria-busy={claudeImport.kind === "working"}
+						>
+							<RiUpload2Line aria-hidden="true" class="size-4" />
+							<span>{m.account_claudeImportChoose()}</span>
+							<input
+								bind:this={claudeInput}
+								type="file"
+								accept=".zip,.json,application/zip,application/json"
+								class="sr-only"
+								aria-label={m.account_claudeImportAria()}
+								disabled={claudeImport.kind === "working"}
+								onchange={(e) => {
+									const f = e.currentTarget.files?.[0];
+									if (f) void importClaude(f);
+								}}
+							/>
+						</label>
+					</div>
+				{/if}
 				<DangerRow
 					title={m.account_deleteTitle()}
 					bind:ref={deleteAccountBtnEl}
