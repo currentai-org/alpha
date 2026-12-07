@@ -13,8 +13,9 @@
 # reach; an existing installation sets both to its live names (docs/aws-org-standup.md, An existing installation).
 # Extra arguments go to tofu plan after the script's own (a rehearsal passes -var 'alpha={...environment=...}').
 #
-# On a first run the plan adds 5 resources with no provider in the account, 4 with one, then prints the two role ARNs
-# to send back. On a re-run: "No changes." and the same ARNs.
+# On a first run the plan adds 5 resources with no provider in the account, 4 with one, then prints the role ARNs to
+# send back; develop adds 2 more, the worker's deploy role and its policy (worker-deploy.tf). On a re-run: "No
+# changes." and the same ARNs.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 

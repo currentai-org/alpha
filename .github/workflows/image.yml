@@ -18,9 +18,10 @@
 # It runs only when asked for: on a version tag vX.Y.Z, which gives `X.Y.Z`, `X.Y` and `stable` (a pre-release tag such as vX.Y.Z-rc.1 gets only its own version), and
 # on a manual run (workflow_dispatch) from main, which gives `main` and `sha-<commit>`. A manual run from
 # any other branch publishes nothing: it fails before any job gets a token that can write the package,
-# so an unreviewed branch never reaches it. A push to main publishes nothing, so a new image exists only
-# when a release or a person needs one. There is no `latest`: deploy/compose.yaml and
-# selfhost/compose.release.yaml pin a version.
+# so an unreviewed branch never reaches it. A push to main publishes nothing by itself. worker-develop.yml
+# calls this workflow (workflow_call) for each push to main once its environment is configured, which gives
+# `main` and `sha-<commit>` as a manual run does, through the same gates, and reads the digest it outputs.
+# There is no `latest`: deploy/compose.yaml and selfhost/compose.release.yaml pin a version.
 #
 # No pull_request trigger: a pull request never publishes, and selfhost.yml already builds and smokes
 # the image from source on every change to it.
@@ -30,6 +31,13 @@ on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+  # worker-develop.yml, for the commit it releases to the develop worker. A caller's ref and sha are this
+  # run's, so refuse-branch holds for it too; the signature names this file at that ref.
+  workflow_call:
+    outputs:
+      digest:
+        description: The signed index's digest; a caller that needs this workflow reads it only once every job here passed
+        value: ${{ jobs.publish.outputs.digest }}
 
 permissions: {}
 

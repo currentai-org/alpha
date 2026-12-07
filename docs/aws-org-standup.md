@@ -102,7 +102,7 @@ then again in the production account with `STACK=production` (row 8).
 |---|---|---|---|---|
 | 1 | admin | Decisions above, quota requests | each has an answer; quotas approved | — |
 | 2 | admin | Step 0: identity, state, baseline | both scripts print `ok` or `skip` for every item | state bucket name |
-| 3 | admin | Step 1: CI roles | `No changes.` on a re-run | two role ARNs |
+| 3 | admin | Step 1: CI roles | `No changes.` on a re-run | the role ARNs (three on develop) |
 | 4 | admin | Step 2: E2B host, template, image | association **Success**, contract suite green, image id recorded | instance id, image id |
 | 5 | admin, wait: DNS admin | Step 3: agent host | certificate issued, apply complete | validation record, load balancer name |
 | 6 | engineer | Develop cutover | `/healthz` on the agent's name, URL changed | — |
@@ -182,8 +182,9 @@ AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> ALPHA_SUBJ
 
 `<stack>` is `develop` here and `production` in step 4.
 
-The script passes `stacks=["<stack>"]`, so each account holds only its own environment's two roles: the template
-role `alpha-e2b-ci-<stack>` and the deploy role `alpha-agent-deploy-<stack>`. It uses the account's GitHub OIDC
+The script passes `stacks=["<stack>"]`, so each account holds only its own environment's roles: the template
+role `alpha-e2b-ci-<stack>` and the deploy role `alpha-agent-deploy-<stack>`, and on develop the worker's deploy role
+`alpha-worker-deploy-develop` (Appendix A, row 13). It uses the account's GitHub OIDC
 provider when one exists and creates it otherwise. A fork also passes
 `-var 'alpha={subject_prefix="...",workflow="<owner>/<repo>/.github/workflows/agent-service-deploy.yml"}'`.
 
@@ -617,6 +618,7 @@ Read from the `.tf` files and `.github/workflows/agent-service-deploy.yml`. `<su
 | 10 | Grants (temporary) | `previous_key_arns`, `rewrap_principal_arns`, statements on the old key, the caller's identity policy | `custodial-kms`, and by hand | — | `kms:Decrypt` and `ReEncryptFrom` on the old key, `ReEncryptTo` on the new | the overlap and the rewrap (step 6) |
 | 11 | Permission set | the engineer's operating role | Identity Center, by hand | — | below | deploys, rollbacks, cutovers |
 | 12 | Role and instance profile | `alpha-web-host` | `deploy/aws` | `ec2.amazonaws.com` | the SSM agent; `secretsmanager:GetSecretValue` on its env secret; in its own-RDS and own-S3 modes, the database secret and its files bucket; with `custodial_key_arns`, row 9's KMS calls on those keys, which name it in `app_principal_arns` | the web host and its KMS client |
+| 13 | Role | `alpha-worker-deploy-develop` (1 h), develop only | `e2b/ci-role` | row 1; `sub` `<subject>:environment:worker-develop`; `job_workflow_ref` `.github/workflows/worker-develop.yml@refs/heads/main` | `s3:ListBucket` on the state bucket; `s3:GetObject` on `env:/worker/web/terraform.tfstate`; `secretsmanager:PutSecretValue` on `alpha-web-worker/env`; `kms:Encrypt`, `Decrypt`, `GenerateDataKey` via S3 and Secrets Manager only; `ssm:SendCommand` on `AWS-RunShellScript` and instances tagged `project=alpha-web`, `stack=worker`; `ssm:GetCommandInvocation` | the develop worker's release (`deploy/aws/README.md`) |
 
 **Row 11, the engineer's operating role**, in each workload account: `s3:ListBucket` on the state bucket and
 `s3:GetObject` on the agent state (`agent/terraform.tfstate` or `env:/production/agent/terraform.tfstate`), and on

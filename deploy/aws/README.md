@@ -99,6 +99,47 @@ database (schema `pgboss`), so it needs the same config as the web it serves:
 The worker also runs the daily cleanup and the minute's probes (`web/src/lib/chat/server/worker/schedules.ts`).
 `web/vercel.json` registers no cron, so a web on Vercel with no worker runs neither.
 
+### The develop worker follows main
+
+`.github/workflows/worker-develop.yml` keeps the hosted develop worker on main with no hand step. On each push to main
+it builds that commit's image through `image.yml` (scans, signature, smokes), then runs `env` with that digest and
+`KEYS=all`, `release`, `revision` (the container's image and its `org.opencontainers.image.revision` label must be
+that digest and that commit) and `smoke`. A run whose commit is no longer main's tip does nothing. Until the steps
+below are done it leaves a notice and builds nothing. Once, as the account's admin and a repository admin:
+
+1. Apply the CI roles with the develop stack. On develop this adds the worker's role, `alpha-worker-deploy-develop`
+   (`sandbox/deploy/aws/e2b/ci-role/worker-deploy.tf`): state read, `PutSecretValue` on the worker's env secret, Run
+   Command on the host tagged `project=alpha-web`, `stack=worker`. Pass `-var worker_stack=<name>` if the worker's
+   stack is not named `worker`, and set `WORKER_STACK` in step 3 to the same name.
+
+       AWS_PROFILE=<admin profile> STATE_BUCKET=<state bucket> STACK=develop \
+         ALPHA_SUBJECT='repo:<owner>@<owner id>/<repo>@<repo id>' deploy/aws/standup/step1-ci-roles.sh
+
+   It plans 2 more resources than before on develop and prints `worker_role_arns` with the other outputs. An existing
+   installation also sets `E2B_NAME_PREFIX` and `DEPLOY_ROLE_PREFIX` to its live names, as the script's header says.
+
+2. Create the `worker-develop` environment with a deployment branch rule that admits `main` only:
+
+       gh api -X PUT repos/<owner>/<repo>/environments/worker-develop \
+         -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+       gh api -X POST repos/<owner>/<repo>/environments/worker-develop/deployment-branch-policies -f name=main -f type=branch
+
+3. Set its variables: the role ARN from step 1, the bucket the worker stack's state is in (the role reads only the
+   bucket step 1 was given, so they must be the same), and the develop config the web the worker serves runs on.
+
+       gh variable set WORKER_AWS_DEPLOY_ROLE_ARN --env worker-develop --body '<worker_role_arns.develop>'
+       gh variable set WORKER_AWS_STATE_BUCKET --env worker-develop --body '<state bucket>'
+       gh variable set WORKER_DOPPLER_PROJECT --env worker-develop --body '<project>'
+       gh variable set WORKER_DOPPLER_CONFIG --env worker-develop --body '<develop config>'
+
+4. Create a read-only Doppler service token for that one config and put it in the environment's secret. Never a
+   production config: `KEYS=all` copies the whole config to the worker.
+
+       doppler configs tokens create worker-develop-ci --project <project> --config <develop config> --plain \
+         | gh secret set DOPPLER_TOKEN_WORKER_DEVELOP --env worker-develop
+
+The next push to main releases the worker; `workflow_dispatch` on main does it at once.
+
 ## Backups
 
 With `database=external` and `files=external` the backups are the providers' own (Neon's branch restore, the bucket's

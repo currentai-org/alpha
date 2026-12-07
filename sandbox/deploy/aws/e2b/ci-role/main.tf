@@ -17,7 +17,8 @@
 #   # add -var create_github_oidc_provider=false when the account already has the GitHub provider. A plan cannot see
 #   # the clash: without the flag the apply fails with EntityAlreadyExists.
 #
-# agent-deploy.tf adds the roles the same workflow's deploy-aws job assumes to release the agent pair (../../agent/).
+# agent-deploy.tf adds the roles the same workflow's deploy-aws job assumes to release the agent pair (../../agent/), and
+# worker-deploy.tf the role worker-develop.yml assumes to release the develop worker (deploy/aws/ with role=worker).
 
 terraform {
   required_version = "~> 1.13" # OpenTofu: the lock file's providers are registry.opentofu.org's
@@ -101,6 +102,8 @@ variable "alpha" {
     subject_prefix = string
     # The deploy workflow as job_workflow_ref names it, without the @ref.
     workflow = optional(string, "currentai-org/alpha/.github/workflows/agent-service-deploy.yml")
+    # The worker's release workflow (worker-deploy.tf), the same way. A fork passes its own path for both.
+    worker_workflow = optional(string, "currentai-org/alpha/.github/workflows/worker-develop.yml")
     # A rehearsal in an empty account sets both, so one throwaway environment and ref stand in for every stack's.
     # Unset, each role keeps its own environment and refs (locals below).
     environment = optional(string)

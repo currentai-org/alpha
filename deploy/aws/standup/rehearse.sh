@@ -1845,7 +1845,7 @@ check6() {
 	local -a control=() refuse=()
 	for l in "${ACCOUNTS[@]}"; do
 		use_account "$l"
-		mapfile -t -O "${#refuse[@]}" refuse < <(for o in role_arns agent_role_arns; do
+		mapfile -t -O "${#refuse[@]}" refuse < <(for o in role_arns agent_role_arns worker_role_arns; do
 			tf_output "$l" ci-role "$CI_ROOT" default "$o" | python3 -c 'import json, sys; [print(v) for v in json.load(sys.stdin).values()]'
 		done)
 		name=alpha-rehearsal-negative-trust-$l

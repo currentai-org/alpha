@@ -105,7 +105,8 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
 release tag (`0.3.0-preview.26`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
-release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
+release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main or a push to main releases
+the develop worker (`aws/README.md`). There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
 edge build for testing: pin a release tag or a digest, not `main`.

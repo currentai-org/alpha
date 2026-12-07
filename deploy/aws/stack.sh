@@ -19,6 +19,8 @@
 #                      fresh heartbeat).
 #   smoke              ../smoke.sh on the host: a guest chat turn through the configured model. A worker
 #                      (-var role=worker): its heartbeat is under 150 s old.
+#   revision           the image the container runs and its org.opencontainers.image.revision label (the commit it
+#                      was built from), on one line: what a CI release compares with the commit it meant to ship.
 #   restore-check      the round trip: snapshots the database, restores it to a new instance, compares the
 #                      conversation count, deletes both; and deletes a probe file from the bucket and brings it
 #                      back from its previous version.
@@ -31,7 +33,7 @@ set -euo pipefail
 STACK=${STACK:-web}
 WS=$([ "$STACK" = web ] && echo default || echo "$STACK")
 ROOT=$(cd "$(dirname "$0")" && pwd)
-CMD=${1:?say apply, env, release, smoke, restore-check or destroy}
+CMD=${1:?say apply, env, release, smoke, revision, restore-check or destroy}
 shift
 cd "$ROOT"
 
@@ -129,6 +131,11 @@ smoke)
 	  echo "SMOKE_CHAT_PATH= ${SMOKE_PROMPT:+SMOKE_PROMPT=$(printf %q "$SMOKE_PROMPT")} bash /root/alpha-smoke.sh"; } | on_host
 	;;
 
+revision)
+	init
+	echo "docker inspect --format '{{.Config.Image}} {{index .Config.Labels \"org.opencontainers.image.revision\"}}' alpha-web" | on_host
+	;;
+
 restore-check)
 	init
 	if [ "$(out database)" = external ]; then
@@ -204,7 +211,7 @@ destroy)
 	;;
 
 *)
-	echo "say apply, env, release, smoke, restore-check or destroy" >&2
+	echo "say apply, env, release, smoke, revision, restore-check or destroy" >&2
 	exit 2
 	;;
 esac

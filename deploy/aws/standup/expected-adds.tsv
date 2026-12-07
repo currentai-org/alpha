@@ -2,9 +2,9 @@
 # with its row. "?" is a row not yet measured: the run prints the observed count on a NOTE line and passes, and that
 # count goes here. Variants: default; oidc-exists (a GitHub OIDC provider is in the account before step 1, and step 1
 # uses it). An organization's iam_path changes no count.
-step1	develop	default	5
+step1	develop	default	7
 step1	production	default	5
-step1	develop	oidc-exists	4
+step1	develop	oidc-exists	6
 step1	production	oidc-exists	4
 step2	develop	default	44
 step2	production	default	44

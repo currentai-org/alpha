@@ -1,5 +1,5 @@
-# Who may assume each CI role: the deploy workflow at var.alpha.workflow, only from a job that names the role's GitHub
-# environment, so the environment's own protection rules are the gate. The production environment admits only v*
+# Who may assume each CI role: the deploy workflow at var.alpha.workflow (the worker's role: var.alpha.worker_workflow),
+# only from a job that names the role's GitHub environment, so the environment's own protection rules are the gate. The production environment admits only v*
 # tags, and creating a v* tag is restricted by a ruleset: a tag cut from reviewed main is the gate. A pull_request or
 # pull_request_target run names no environment and never matches.
 #
@@ -9,8 +9,9 @@
 
 locals {
   github_trusts = merge(
-    { for k, v in local.roles : "e2b-${k}" => { alpha_environment = v.alpha_environment, alpha_refs = v.alpha_refs } },
-    { for k, v in local.agent_stacks : "agent-${k}" => { alpha_environment = v.alpha_environment, alpha_refs = v.alpha_refs } },
+    { for k, v in local.roles : "e2b-${k}" => { alpha_environment = v.alpha_environment, alpha_refs = v.alpha_refs, workflow = var.alpha.workflow } },
+    { for k, v in local.agent_stacks : "agent-${k}" => { alpha_environment = v.alpha_environment, alpha_refs = v.alpha_refs, workflow = var.alpha.workflow } },
+    { for k, v in local.worker_stacks : "worker-${k}" => { alpha_environment = v.alpha_environment, alpha_refs = v.alpha_refs, workflow = var.alpha.worker_workflow } },
   )
 }
 
@@ -37,7 +38,7 @@ data "aws_iam_policy_document" "github_trust" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:job_workflow_ref"
-      values   = [for r in coalesce(var.alpha.refs, each.value.alpha_refs) : "${var.alpha.workflow}@${r}"]
+      values   = [for r in coalesce(var.alpha.refs, each.value.alpha_refs) : "${each.value.workflow}@${r}"]
     }
   }
 }

@@ -200,6 +200,13 @@ if run "$repo/deploy/aws/stack.sh" release && [ "$(payload_of shorthand 2>&1)" =
 else
 	bad "stack.sh release: payload '$(payload_of shorthand 2>&1 || true)'"; cat "$work/out"
 fi
+reset
+want_rev="docker inspect --format '{{.Config.Image}} {{index .Config.Labels \"org.opencontainers.image.revision\"}}' alpha-web"
+if run "$repo/deploy/aws/stack.sh" revision && [ "$(payload_of shorthand 2>&1)" = "$want_rev" ]; then
+	ok "stack.sh revision asks the host for the running image and its revision label, quotes intact"
+else
+	bad "stack.sh revision: payload '$(payload_of shorthand 2>&1 || true)'"; cat "$work/out"
+fi
 for s in build-on-host run-contract-on-host; do
 	reset
 	if run "$repo/sandbox/deploy/e2b-template/$s.sh" i-0000000000000000 "" &&

@@ -1,0 +1,157 @@
+name: worker develop
+
+# Keeps the hosted develop worker on main: every push to main builds this commit's image through image.yml (its
+# scans, signature and smokes), then releases that digest to the develop worker with deploy/aws/stack.sh, the script
+# a person runs by hand (deploy/aws/README.md, A worker for a deployment that runs elsewhere): `env`, `release`,
+# `revision`, `smoke`. deploy.yml moves the develop web to the same commit, and the web applies the migrations both
+# read. Nothing here waits on that deploy, so a develop deploy that fails or moves back does not hold the worker.
+#
+# The AWS role (sandbox/deploy/aws/e2b/ci-role/worker-deploy.tf) trusts this file only at this path, on main, and
+# only from a job that names the worker-develop environment, which should admit main only. That environment holds:
+#   - variables WORKER_AWS_DEPLOY_ROLE_ARN (the role's output), WORKER_AWS_STATE_BUCKET (the bucket deploy/aws was
+#     initialised with), WORKER_DOPPLER_PROJECT and WORKER_DOPPLER_CONFIG (the develop config the worker runs on),
+#     and optionally WORKER_STACK (default worker, the role's worker_stack);
+#   - secret DOPPLER_TOKEN_WORKER_DEVELOP, a read-only service token for that one config.
+# Until all of them are set, the want job leaves a notice and nothing is built or released. A run for a commit that
+# is no longer main's tip does nothing either, so a slow run never puts an older image back over a newer one.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  want:
+    name: is the develop worker configured
+    if: github.ref == 'refs/heads/main'
+    environment: worker-develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # main's tip, through the API
+    outputs:
+      go: ${{ steps.want.outputs.go }}
+    steps:
+      - name: Configured, and this commit is main's tip
+        id: want
+        env:
+          ROLE: ${{ vars.WORKER_AWS_DEPLOY_ROLE_ARN }}
+          STATE_BUCKET: ${{ vars.WORKER_AWS_STATE_BUCKET }}
+          DOPPLER_PROJECT: ${{ vars.WORKER_DOPPLER_PROJECT }}
+          DOPPLER_CONFIG: ${{ vars.WORKER_DOPPLER_CONFIG }}
+          HAVE_DOPPLER: ${{ secrets.DOPPLER_TOKEN_WORKER_DEVELOP != '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go=true
+          if [ -z "$ROLE" ] || [ -z "$STATE_BUCKET" ] || [ -z "$DOPPLER_PROJECT" ] || [ -z "$DOPPLER_CONFIG" ] || [ "$HAVE_DOPPLER" != true ]; then
+            echo "::notice title=worker not released::The worker-develop environment needs vars WORKER_AWS_DEPLOY_ROLE_ARN, WORKER_AWS_STATE_BUCKET, WORKER_DOPPLER_PROJECT, WORKER_DOPPLER_CONFIG and secret DOPPLER_TOKEN_WORKER_DEVELOP (deploy/aws/README.md), so nothing was built or released."
+            go=false
+          else
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [ "$tip" != "$GITHUB_SHA" ]; then
+              echo "::notice title=worker not released::$GITHUB_SHA is no longer main's tip ($tip); that commit's run releases the worker."
+              go=false
+            fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
+  # image.yml's own jobs declare what each needs; a called workflow gets no more than this job grants.
+  image:
+    name: image for this commit
+    needs: want
+    if: needs.want.outputs.go == 'true'
+    permissions:
+      contents: read
+      packages: write # push the platform images and the index, and tag it
+      id-token: write # keyless signing and the provenance attestation
+      attestations: write # record the attestation on the repository
+    uses: ./.github/workflows/image.yml
+
+  roll:
+    name: release the develop worker
+    needs: [want, image]
+    if: needs.want.outputs.go == 'true'
+    environment: worker-develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # release waits five minutes for a heartbeat; each stack.sh command is a few SSM round trips
+    concurrency:
+      group: worker-develop
+      cancel-in-progress: false # never stop a release half way
+    permissions:
+      contents: read
+      id-token: write # the OIDC token configure-aws-credentials exchanges for the worker's role
+    env:
+      STACK: ${{ vars.WORKER_STACK || 'worker' }}
+      STATE_BUCKET: ${{ vars.WORKER_AWS_STATE_BUCKET }}
+      ALPHA_IMAGE: ghcr.io/${{ github.repository }}@${{ needs.image.outputs.digest }}
+    steps:
+      # Checked again here: the image took long enough for main to move, and runs queue on the concurrency group.
+      - name: This commit is still main's tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=worker not released::main moved to $tip while $GITHUB_SHA's image was built; that commit's run releases the worker."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.tip.outputs.go == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.tip.outputs.go == 'true'
+        with:
+          role-to-assume: ${{ vars.WORKER_AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1 # deploy/aws/variables.tf
+          role-session-name: worker-develop-${{ github.run_id }}
+          role-duration-seconds: 3600
+          mask-aws-account-id: true
+
+      # The lock file is OpenTofu's and so is the state; stack.sh refuses anything but 1.13.x.
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: steps.tip.outputs.go == 'true'
+        with:
+          tofu_version: 1.13.1
+          tofu_wrapper: false
+
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+        if: steps.tip.outputs.go == 'true'
+
+      # KEYS=all: the worker takes the whole develop config, as the web it serves does (README). It prints names only.
+      - name: The worker's env, with this commit's image
+        if: steps.tip.outputs.go == 'true'
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_WORKER_DEVELOP }}
+          DOPPLER_PROJECT: ${{ vars.WORKER_DOPPLER_PROJECT }}
+          DOPPLER_CONFIG: ${{ vars.WORKER_DOPPLER_CONFIG }}
+          KEYS: all
+        run: deploy/aws/stack.sh env
+
+      - name: Release (pull, restart, wait for a fresh heartbeat)
+        if: steps.tip.outputs.go == 'true'
+        run: deploy/aws/stack.sh release
+
+      # The container's image is the digest just released, and that image's revision label is this commit.
+      - name: The worker runs this commit
+        if: steps.tip.outputs.go == 'true'
+        run: |
+          out=$(deploy/aws/stack.sh revision)
+          read -r image revision <<< "$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')"
+          echo "worker runs $image, revision ${revision:-(none)}"
+          if [ "$image" = "$ALPHA_IMAGE" ] && [ "$revision" = "$GITHUB_SHA" ]; then
+            echo "WORKER REVISION PASS: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "WORKER REVISION FAIL: wanted $ALPHA_IMAGE at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+
+      - name: Smoke (heartbeat under 150 s old)
+        if: steps.tip.outputs.go == 'true'
+        run: deploy/aws/stack.sh smoke
