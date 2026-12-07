@@ -802,7 +802,7 @@
 				"content": "The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first."
 			},
 			"chaos": {
-				"latencyMs": 20000
+				"latencyMs": 8000
 			}
 		},
 		{

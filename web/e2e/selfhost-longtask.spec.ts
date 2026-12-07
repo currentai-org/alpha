@@ -254,7 +254,7 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		).toBeVisible({ timeout: 60_000 });
 		// While the task is on its way, the notice offers to say when it needs the person, and they take it. The
 		// offer goes once the task parks at its card (BackgroundTaskNotice.svelte), so LONGTASK-NOTIFY-RUN's first
-		// round answers 20 s late (fixtures.json): without that hold the worker could park before this click lands.
+		// round answers 8 s late (fixtures.json): without that hold the worker could park before this click lands.
 		await page.getByTestId('background-task-notify').click({ timeout: 30_000 });
 		await expect(page.getByText("You'll get a notification if it needs you.")).toBeVisible();
 		await page.close();
