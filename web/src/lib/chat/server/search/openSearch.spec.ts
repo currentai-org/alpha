@@ -1003,4 +1003,38 @@ describe("a Firecrawl answer that arrives after the old 9s cap still counts", ()
 			"[search] Firecrawl search call failed"
 		);
 	});
+
+	// Production: the past-year half of a latest pair made 34 of the 40 capped Firecrawl calls between 11-16 and
+	// 12-07, and the cap cut the whole pair, so an unfiltered answer that came back in seconds was thrown away
+	// with it and the search ended with no sources.
+	it("keeps a latest search's unfiltered answer when its past-year half never answers", async () => {
+		const unfiltered = { url: "https://example.com/unfiltered", title: "Unfiltered", description: "Answered in 2 s." };
+		vi.stubGlobal(
+			"fetch",
+			vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+				if (!String(url).includes("api.firecrawl.dev")) return Promise.reject(new Error(`unexpected fetch: ${String(url)}`));
+				const recent = Boolean((JSON.parse(String(init?.body)) as { tbs?: string }).tbs);
+				return new Promise<Response>((resolve, reject) => {
+					const t = recent ? undefined : setTimeout(() => resolve(okJson({ data: { web: [unfiltered] } }) as unknown as Response), 2_000);
+					init?.signal?.addEventListener(
+						"abort",
+						() => {
+							clearTimeout(t);
+							reject(new DOMException("aborted", "AbortError"));
+						},
+						{ once: true }
+					);
+				});
+			})
+		);
+		const pending = retrieveWeb("latest museum opening hours", { ...onlyFirecrawl, preShaped: true, latest: true });
+		await vi.advanceTimersByTimeAsync(11_500);
+		const r = await pending;
+
+		expect(r.merged.map((c) => c.url), "the cap cut the pair and dropped the unfiltered answer with it").toEqual([unfiltered.url]);
+		expect(logger.warn).toHaveBeenCalledWith(
+			expect.objectContaining({ errName: "AbortError", shape: "latest-recent" }),
+			"[search] Firecrawl search call failed"
+		);
+	});
 });

@@ -576,19 +576,33 @@ function interleaveRecentFirst(
 /** One Firecrawl search for this turn. FIRECRAWL_TBS, when set, filters every search. Otherwise
  *  a "latest" question runs a past-year and an unfiltered search side by side and interleaves them, so
  *  the date filter can lift recent pages without hiding the right older one. Either half failing leaves
- *  the other; both failing throws. */
+ *  the other; both failing throws.
+ *
+ *  The past-year half stops `FIRECRAWL_PAIR_HEADROOM_MS` before `capMs`, the cap the caller puts on the
+ *  whole pair. The filtered search is the slow one: it made 34 of the 40 capped Firecrawl calls in
+ *  production from 11-16 to 12-07, and when the pair waited for it, the cap cut both halves and threw away
+ *  an unfiltered answer that had arrived seconds earlier. */
 async function searchFirecrawlForTurn(
 	query: string,
 	limit: number,
 	latest: boolean,
-	signal?: AbortSignal
+	signal: AbortSignal | undefined,
+	capMs: number
 ): Promise<SearchCandidate[]> {
 	if (config.FIRECRAWL_TBS || !latest)
 		return searchFirecrawl(query, limit, signal, config.FIRECRAWL_TBS || undefined, "single");
+	const recentStop = new AbortController();
+	const stopRecent = () => recentStop.abort(signal?.reason);
+	if (signal?.aborted) stopRecent();
+	else signal?.addEventListener("abort", stopRecent, { once: true });
+	const recentTimer = setTimeout(() => recentStop.abort(), Math.max(0, capMs - FIRECRAWL_PAIR_HEADROOM_MS));
 	const [recent, unfiltered] = await Promise.allSettled([
-		searchFirecrawl(query, limit, signal, RECENCY_TBS, "latest-recent"),
+		searchFirecrawl(query, limit, recentStop.signal, RECENCY_TBS, "latest-recent"),
 		searchFirecrawl(query, limit, signal, undefined, "latest-unfiltered"),
-	]);
+	]).finally(() => {
+		clearTimeout(recentTimer);
+		signal?.removeEventListener("abort", stopRecent);
+	});
 	if (recent.status === "rejected" && unfiltered.status === "rejected") throw unfiltered.reason;
 	return interleaveRecentFirst(
 		recent.status === "fulfilled" ? recent.value : [],
@@ -619,6 +633,10 @@ type FirecrawlCallShape = "single" | "latest-recent" | "latest-unfiltered";
 /** A call that took this long is logged even when it answered, so the slow tail is readable from calls
  *  that finished and not only from the ones the cap cut. */
 const FIRECRAWL_SLOW_CALL_MS = 6000;
+
+/** How long before the pair's cap a latest search's past-year half is stopped, so the pair settles with
+ *  the unfiltered half's answer before the cap discards both. */
+const FIRECRAWL_PAIR_HEADROOM_MS = 1000;
 
 async function searchFirecrawl(
 	query: string,
@@ -1383,7 +1401,7 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 			engines.push(
 				namedEngine(
 					"firecrawl",
-					() => runEngine((s) => searchFirecrawlForTurn(searchQuery, firecrawl, latest, s), firecrawlCap, false).then(
+					() => runEngine((s) => searchFirecrawlForTurn(searchQuery, firecrawl, latest, s, firecrawlCap), firecrawlCap, false).then(
 						(hits) => {
 							if (hits.length > 0) armGrace();
 							return hits;
@@ -1406,8 +1424,11 @@ export async function retrieveWeb(query: string, opts: RetrieveWebOpts = {}): Pr
 						"firecrawl-corrected",
 						() => runEngine(
 							async (s) => {
+								const startedAt = Date.now();
 								const corrected = await correctEntityQuery(searchQuery, opts.locals);
-								return corrected ? searchFirecrawlForTurn(corrected, firecrawl, latest, s) : [];
+								// The correction's model call has already spent part of this engine's cap.
+								const capLeft = firecrawlCap - (Date.now() - startedAt);
+								return corrected ? searchFirecrawlForTurn(corrected, firecrawl, latest, s, capLeft) : [];
 							},
 							firecrawlCap,
 							false
