@@ -4,7 +4,7 @@
 // Only a public list price belongs here, with the page it came from and the date it was read. A price agreed
 // with a host is a contract term: it goes in the deployment's MODEL_PRICES_USD_PER_M env var, which wins over
 // this table, and never in the repo. A model with no public per-token price is listed as unpriced with the
-// reason, and a long task on it is bounded by the token budget alone (config/longTasks.ts).
+// reason, and a long task on it is bounded by the token budget alone (LONG_TASK_TOKENS_PER_DAY in config/usageLimits.ts).
 //
 // modelPrices.spec.ts fails when a model any site's picker can serve has no entry here, priced or unpriced.
 

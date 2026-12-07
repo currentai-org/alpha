@@ -3,16 +3,19 @@
 // the stack up through the README's "Answer from your own data" block, with aimock as the model
 // (.github/deploy-aimock.compose.yaml). The answer's step-by-step trace must show the Datasette query running,
 // the answer using its result, and the row it returned, which names a value only the file in selfhost/data
-// holds. aimock's fixture for each question gives its answer only when that result holds the value. With
+// holds. aimock's fixture for each question gives its answer only when that result holds the value. The
+// question is asked signed in, since a guest's turn gets no Datasette tool unless the operator sets
+// DATASETTE_GUESTS=true; the same question from a guest must run no query and bring back no value. With
 // DATA_ABSENT=1 (Datasette stopped) no query may run and the value may appear nowhere in the trace.
 //
 // With a real model in place of aimock, DATA_LIVE=1 also checks the answer's own words name the value:
 //   cd web && DATA_LIVE=1 DATA_QUESTION='...' DATA_VALUE='...' pnpm exec playwright test --config=e2e/selfhost-datasette.config.ts
 //
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000), DATA_QUESTION and DATA_VALUE (default the
-// example survey's tree question and its answer), DATA_ABSENT, DATA_LIVE.
+// example survey's tree question and its answer), DATA_ABSENT, DATA_LIVE, and SELFHOST_DIR for the stack
+// whose database holds the sign-in code (selfhost-stack.ts).
 import { test, expect, type Page } from '@playwright/test';
-import { dismissWelcome } from './selfhost-stack';
+import { dismissWelcome, signInByEmailCode } from './selfhost-stack';
 import { turnDone } from './scenarios/helpers/turn';
 
 const COMPOSER = 'Message AI Potluck';
@@ -25,9 +28,13 @@ const LIVE = process.env.DATA_LIVE === '1';
 const QUERY_RAN = 'execute_sql on datasette: it ran';
 const QUERY_USED = `${QUERY_RAN}, and the answer used its result.`;
 
-/** Asks QUESTION as a guest and waits for the turn to finish. */
-async function ask(page: Page): Promise<void> {
+/** Asks QUESTION, signed in as a new account unless `as` is 'guest', and waits for the turn to finish. */
+async function ask(page: Page, as: 'signed-in' | 'guest' = 'signed-in'): Promise<void> {
 	await dismissWelcome(page);
+	if (as === 'signed-in') {
+		const base = test.info().project.use.baseURL ?? 'http://localhost:3000';
+		await signInByEmailCode(page.request, base, `data-${Date.now()}@example.org`);
+	}
 	await page.goto('/', { waitUntil: 'commit' });
 	const composer = page.getByLabel(COMPOSER);
 	await composer.click({ timeout: 60_000 });
@@ -73,6 +80,16 @@ test(
 		}
 	}
 );
+
+test("a guest's question about the data runs no Datasette query and gets no value from the file", async ({
+	page
+}) => {
+	test.skip(LIVE || ABSENT, 'asked once, with Datasette up and the mock model');
+	await ask(page, 'guest');
+	const trace = await stepByStep(page);
+	expect(trace, "a Datasette query ran on a guest's turn").not.toContain(QUERY_RAN);
+	expect(trace, "the file's value reached a guest").not.toContain(VALUE);
+});
 
 test(
 	'with a real model, a question about the data is answered in words that name the value the file holds',

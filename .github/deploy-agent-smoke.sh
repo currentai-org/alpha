@@ -280,7 +280,7 @@ curl -sf --max-time 20 -b "$jar" "$BASE/conversation/$c6/background-tasks" > "$w
 jq -e '.tasks | last | .state == "failed" and .reason == "error" and (.dismissed | not)' "$work/tasks7" > /dev/null ||
 	fail "the task whose model call failed is not shown failed as error: $(jq -c '.tasks | last' "$work/tasks7")"
 echo "long task: a task whose model call failed showed failed (error)" | tee -a "$summary"
-# A refused task: the account has used its day's chat turns (CHAT_TURNS_PER_DAY, 200, web/config/chatTurns.ts) by
+# A refused task: the account has used its day's chat turns (CHAT_TURNS_PER_DAY, 200, web/config/usageLimits.ts) by
 # the time the worker sends the task's turn, so the conversation handler answers 429 and the task fails as refused.
 # The cap fills after the turn that asks for the task passed its own check and before the card's yes queues it.
 # The rows copy this account's newest counted turn and are deleted after, so the steps below still have turns.

@@ -5,10 +5,12 @@ import { z } from "zod";
 import { config } from "$lib/chat/server/config";
 import JSON5 from "json5";
 import { sanitizeJSONEnv } from "$lib/chat/server/envParse";
-import { STAFF_TIER, isTeamAccount } from "$lib/chat/server/teamAccount";
+import { isTeamAccount } from "$lib/chat/server/teamAccount";
+import { MESSAGES_PER_MINUTE, STAFF_TIER } from "../../../../config/usageLimits";
 
-/** Messages a minute per session when neither USAGE_LIMITS.messagesPerMinute nor RATE_LIMIT sets one. */
-export const DEFAULT_MESSAGES_PER_MINUTE = 20;
+/** Messages a minute per session when neither USAGE_LIMITS.messagesPerMinute nor RATE_LIMIT sets one
+ *  (MESSAGES_PER_MINUTE in web/config/usageLimits.ts). */
+export const DEFAULT_MESSAGES_PER_MINUTE = MESSAGES_PER_MINUTE;
 
 /**
  * The per-session limit RATE_LIMIT gives. Unset or blank is the default, never "no limit". RATE_LIMIT=0

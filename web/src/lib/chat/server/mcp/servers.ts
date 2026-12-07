@@ -177,6 +177,17 @@ export function datasetteServer(raw: string | undefined, baseFetch: FetchLike = 
 	return { name: DATASETTE_SERVER_NAME, url: url.href, headers: {}, origin: url.origin, fetch: originScopedFetch(url.origin, baseFetch) };
 }
 
+/**
+ * Whether this turn may reach the operator's Datasette. It serves the operator's own tables, and a query's
+ * rows come back in the answer and in X-ray, so a signed-in person's turn gets it and a guest's gets it
+ * only when the operator sets DATASETTE_GUESTS=true, saying those tables are for anyone who can open the
+ * chat.
+ */
+export function datasetteOpenTo(locals: { user?: { _id?: unknown } } | undefined): boolean {
+	if (locals?.user?._id) return true;
+	return (Reflect.get(config, "DATASETTE_GUESTS") as string | undefined)?.trim() === "true";
+}
+
 let cached: { raw: string | undefined; datasette: string | undefined; servers: McpServerConfig[] } | undefined;
 
 /** The deployment's configured servers: `MCP_SERVERS`, then the Datasette `DATASETTE_MCP_URL` names.

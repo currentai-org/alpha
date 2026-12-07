@@ -15,7 +15,7 @@ import type { FaultInjectionName } from "$lib/chat/server/textGeneration/faultIn
 import { collections } from "$lib/chat/server/database";
 import { authCondition } from "$lib/chat/server/auth";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
-import { configuredMcpServers, DATASETTE_SERVER_NAME, mcpServersEnabled, type McpServerConfig } from "./servers";
+import { configuredMcpServers, DATASETTE_SERVER_NAME, datasetteOpenTo, mcpServersEnabled, type McpServerConfig } from "./servers";
 import { listServerTools } from "./serverTools";
 import { mcpServersKit, type McpServersKit } from "./serversKit";
 import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
@@ -146,8 +146,13 @@ export async function mcpServersKitForTurn(
 				: ctx.faultInjection === "sandbox_call_hangs"
 					? sandboxHangStubServer(offered)
 					: offered;
+	// The operator's Datasette (DATASETTE_MCP_URL, or an MCP_SERVERS entry named datasette) serves its own
+	// tables: a guest's turn goes without it unless DATASETTE_GUESTS opens it to them.
+	const isOperatorDatasette = (s: McpServerConfig) => s.name === DATASETTE_SERVER_NAME && configuredMcpServers().includes(s);
 	const general = mcpServersEnabled()
-		? serversForRequest(ctx.faultInjection, await readOwn(ctx.locals, ctx.faultInjection))
+		? serversForRequest(ctx.faultInjection, await readOwn(ctx.locals, ctx.faultInjection)).filter(
+				(s) => !isOperatorDatasette(s) || datasetteOpenTo(ctx.locals)
+			)
 		: [];
 	// The person's connected Google account, behind its own flag, so an operator can offer it without
 	// turning on configured and hand-added servers. Its name is reserved the same way as the sandbox's.
@@ -161,7 +166,7 @@ export async function mcpServersKitForTurn(
 	const policies = sandbox ? withSandboxDefaults(chosen, tools) : chosen;
 	// The operator's Datasette shows its work as the sandbox does: the SQL it ran on the operator's own
 	// tables and the rows that came back are how a person checks the answer against the data.
-	const datasette = servers.find((s) => s.name === DATASETTE_SERVER_NAME && configuredMcpServers().includes(s));
+	const datasette = servers.find(isOperatorDatasette);
 	const shownServers = [...(sandbox ? [sandbox.name] : []), ...(datasette ? [datasette.name] : [])];
 	const built = mcpServersKit({
 		tools,
