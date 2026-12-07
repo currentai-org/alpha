@@ -163,11 +163,14 @@ identity='^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@
 serving() { curl -fsS --max-time 10 "$version_url" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 # sort -V puts 1.0.0-rc.1 after 1.0.0; with "-" as "~" it sorts before, as semver has it.
 newest_first() { tr - '~' | sort -rV | tr '~' -; }
-# upgrade_notes FROM TAG: TAG's CHANGELOG.md, newest first, read down to FROM's heading (at most 20 releases),
+# upgrade_notes FROM TAG: TAG's CHANGELOG.md, newest first, down to FROM's heading (at most 20 releases),
 # keeping each version's opening paragraph and its BREAKING CHANGES list, each line led by its version.
+# awk reads to the end rather than exit, so git show is never cut off mid-write; the caller ignores the
+# exit, so a tag without a CHANGELOG.md prints nothing. The notes never stop an update.
 upgrade_notes() {
 	git show "$2:CHANGELOG.md" 2> /dev/null | awk -v from="$1" '
-		/^## / { v = $0; sub(/^## \[?/, "", v); sub(/[] ].*/, "", v); if (v == from || ++n > 20) exit; keep = 1; next }
+		done { next }
+		/^## / { v = $0; sub(/^## \[?/, "", v); sub(/[] ].*/, "", v); if (v == from || ++n > 20) { done = 1; next } keep = 1; next }
 		/^### / { keep = /BREAKING/; next }
 		keep && NF { print v ": " $0 }'
 }
@@ -321,7 +324,7 @@ digest=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-d
 [[ "$digest" == sha256:* ]] || fail "cosign verified $newest but printed no digest"
 log "$current -> $newest ($image_repo@$digest, signature verified)"
 if git fetch -q --depth 1 origin tag "v$newest" 2> /dev/null; then
-	notes=$(upgrade_notes "$current" "v$newest")
+	notes=$(upgrade_notes "$current" "v$newest") || notes=
 	if [ -n "$notes" ]; then
 		log "what the releases up to $newest ask of an operator (CHANGELOG.md):"
 		printf '%s\n' "$notes" | sed 's/^/update:   /'

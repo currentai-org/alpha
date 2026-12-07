@@ -329,5 +329,22 @@ host ""
 run
 check "with nothing serving, it does not guess a version to move from" '[ "$(rc)" = 1 ] && out "nothing answers" && ! called backup'
 
+# The upgrade notes never stop an update. Last here: each adds a newer release to the origin.
+git -C "$dir/src" rm -q CHANGELOG.md && commit 0.3.0-preview.12
+host "$old"
+run
+check "a release with no CHANGELOG.md updates all the same" '[ "$(rc)" = 0 ] && [ "$(serving)" = 0.3.0-preview.12 ]'
+
+{
+	printf '# Changelog\n\n## [0.3.0-preview.13](x) (2026-01-03)\n\nA step for preview.13.\n\n'
+	printf '## [%s](x) (2026-01-01)\n\n' "$old"
+	for _ in $(seq 1 2000); do echo "* **chat:** a long line of an older release's notes, there to fill the pipe"; done
+} > "$dir/src/CHANGELOG.md"
+commit 0.3.0-preview.13
+host "$old"
+run
+check "a CHANGELOG.md past the pipe buffer, read only down to this host's release, updates all the same" \
+	'[ "$(rc)" = 0 ] && [ "$(serving)" = 0.3.0-preview.13 ] && out "A step for preview.13"'
+
 [ "$failures" = 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"
