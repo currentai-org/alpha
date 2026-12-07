@@ -94,8 +94,9 @@ round_trip() {
 round_trip online
 if [ "$mode" = browser ]; then
 	# The same two voice services pressed through the page: Read aloud on Always plays the reply's clip, and
-	# Dictate with the WAV above as the microphone puts the sentence in the composer.
-	(cd ../web && SELFHOST_BASE_URL=http://127.0.0.1:3000 SELFHOST_VOICE_WAV="$wav" \
+	# Dictate with the WAV above as the microphone puts the sentence in the composer. The page is on localhost,
+	# the stack's origin: chat refuses a POST whose referer is another host, 127.0.0.1 included.
+	(cd ../web && SELFHOST_BASE_URL=http://localhost:3000 SELFHOST_VOICE_WAV="$wav" \
 		pnpm exec playwright test --config=e2e/selfhost-voice.config.ts) ||
 		fail "in a browser, read-aloud did not play the local clip or dictation did not fill the composer"
 	echo "browser: Read aloud on Always played a clip from the local speech service, and Dictate put the sentence in the composer" | tee -a "$summary"
@@ -103,7 +104,7 @@ if [ "$mode" = browser ]; then
 	# above cannot have come from anywhere but the local service.
 	docker compose stop speech > /dev/null
 	injured="${RUNNER_TEMP:-$(mktemp -d)}/voice-injured.log"
-	if (cd ../web && SELFHOST_BASE_URL=http://127.0.0.1:3000 SELFHOST_VOICE_WAV="$wav" \
+	if (cd ../web && SELFHOST_BASE_URL=http://localhost:3000 SELFHOST_VOICE_WAV="$wav" \
 		pnpm exec playwright test --config=e2e/selfhost-voice.config.ts --grep 'read-aloud') > "$injured" 2>&1; then
 		fail "the read-aloud test passed with the speech service stopped, so it does not prove the clip is local"
 	fi
