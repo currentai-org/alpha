@@ -183,7 +183,7 @@ def sink_dropped(healthz_url: str) -> list[str]:
     # alert tracks the sink's state now. A build that predates `failing` only has the lifetime count.
     failing = s["failing"] if "failing" in s else s.get("failed")
     if failing:
-        out.append(f"logsink has failed its last {failing} POST(s) on {healthz_url}, last error "
+        out.append(f"logsink had {failing} failed POST(s) in a row on {healthz_url}, last error "
                    f"{s.get('last_error') or '?'} — an HTTP 401 here means the INGEST token is dead.")
     return out
 
