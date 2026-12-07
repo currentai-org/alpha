@@ -1,5 +1,5 @@
 import { NoFirstChunkError } from "$lib/chat/server/endpoints/failover";
-import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
+import { MessageReasoningUpdateType, MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 
 // A picked model's last lane that sends nothing gives up at its deadline (failover.ts) instead
 // of waiting out the route's 45s watchdog. The visitor sees the same sentence the watchdog would have
@@ -52,13 +52,57 @@ export function watchdogTimedOutMessage(
 		: GENERIC_TIMED_OUT_MESSAGE;
 }
 
-/** Whether a watchdog stall is the model's own: the model call had begun and none of our tool steps ran after it. */
+/** What the route's stream state says is running when the watchdog fires (streamUpdate.ts). */
+export interface StepsInFlight {
+	/** A native tool round is retrieving (a `searching*` phase marker, not yet followed by text). */
+	runningTools: boolean;
+	/** A sandbox or MCP call started and the model has not streamed since. */
+	toolCallPending: boolean;
+	/** A code call is waiting for a free sandbox. */
+	waitingForSandbox: boolean;
+}
+
+// Updates that record a step of ours as finished: a search's results, a search that found nothing or
+// failed, an MCP call's outcome. A ToolProgress counts once it carries its duration (`ms`).
+const FINISHED_STEP_TYPES: ReadonlySet<MessageUpdateType> = new Set([
+	MessageUpdateType.WebSearch,
+	MessageUpdateType.SearchAttempt,
+	MessageUpdateType.Rag,
+	MessageUpdateType.McpCall,
+]);
+
+function stepFinished(u: MessageUpdate): boolean {
+	if (FINISHED_STEP_TYPES.has(u.type)) return true;
+	return u.type === MessageUpdateType.ToolProgress && typeof (u as { ms?: unknown }).ms === "number";
+}
+
+function modelStreamed(u: MessageUpdate): boolean {
+	return (
+		(u.type === MessageUpdateType.Stream && !!(u as { token?: string }).token) ||
+		(u.type === MessageUpdateType.Reasoning && (u as { subtype?: unknown }).subtype === MessageReasoningUpdateType.Stream)
+	);
+}
+
+/**
+ * Whether a watchdog stall is the model's own: the model call had begun and none of our steps was
+ * running when the watchdog fired. Without `inFlight` any tool step after the call began counts as
+ * ours. With it, a step that finished before the model went quiet is not ours: a native turn that
+ * searched in round 1 and then stalled in round 2's model stream is the model's.
+ */
 export function watchdogBlamesModel(
 	updates: readonly MessageUpdate[] | undefined,
-	generationUpdatesFrom: number | undefined
+	generationUpdatesFrom: number | undefined,
+	inFlight?: StepsInFlight
 ): boolean {
 	if (generationUpdatesFrom === undefined) return false;
-	return !(updates ?? []).slice(generationUpdatesFrom).some((u) => TOOL_STEP_TYPES.has(u.type));
+	// A step the stream state says is running is ours, whether or not it has stamped anything yet.
+	if (inFlight && (inFlight.runningTools || inFlight.toolCallPending || inFlight.waitingForSandbox)) return false;
+	const since = (updates ?? []).slice(generationUpdatesFrom);
+	const lastStep = since.findLastIndex((u) => TOOL_STEP_TYPES.has(u.type));
+	if (lastStep === -1) return true;
+	if (!inFlight) return false;
+	// No step is running. The last step either finished, or the model streamed after it.
+	return stepFinished(since[lastStep]) || since.slice(lastStep + 1).some(modelStreamed);
 }
 
 /**
