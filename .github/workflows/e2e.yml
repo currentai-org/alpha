@@ -125,12 +125,27 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          prs=$(gh api "repos/$REPO/compare/$BASE...$HEAD_SHA" --paginate --jq '.commits[].sha' | while read -r sha; do
-            gh api "repos/$REPO/commits/$sha/pulls" --jq '.[] | select(.state == "open") | .number'
-            sleep 1
-          done | sort -u)
-          if [ -z "$prs" ]; then
-            echo "::error title=provider-contract did not run::no open pull request found in this batch, so its authors could not be checked and no scenario ran against a real model."
+          # The batch is this merge group's queue entry and every entry ahead of it, read from the merge queue
+          # itself: GitHub records each entry's pull request and the head commit of its merge group. Nothing a
+          # pull request's author writes (a title, a commit message) names the batch. One pull request per
+          # commit in the group, or the batch fails.
+          owner=${REPO%/*} name=${REPO#*/}
+          # shellcheck disable=SC2016 # GraphQL variables, not shell
+          entries=$(gh api graphql -f owner="$owner" -f name="$name" -f branch="$BASE" -f query='
+            query($owner: String!, $name: String!, $branch: String!) {
+              repository(owner: $owner, name: $name) {
+                mergeQueue(branch: $branch) { entries(first: 100) { nodes { position headCommit { oid } pullRequest { number } } } }
+              }
+            }' --jq '.data.repository.mergeQueue.entries.nodes')
+          mine=$(jq -r --arg sha "$HEAD_SHA" '[.[] | select(.headCommit.oid == $sha) | .position][0] // empty' <<< "$entries")
+          if [ -z "$mine" ]; then
+            echo "::error title=provider-contract did not run::no merge queue entry has this merge group's head ($HEAD_SHA), so the batch's authors could not be checked and no scenario ran against a real model."
+            exit 1
+          fi
+          prs=$(jq -r --argjson pos "$mine" '.[] | select(.position <= $pos) | .pullRequest.number' <<< "$entries" | sort -u)
+          commits=$(gh api "repos/$REPO/compare/$BASE...$HEAD_SHA" --jq '.total_commits')
+          if [ "$(printf '%s\n' "$prs" | grep -c .)" != "$commits" ]; then
+            echo "::error title=provider-contract did not run::the merge queue names ${prs//$'\n'/ } for a batch of $commits commits, so its authors could not be checked and no scenario ran against a real model."
             exit 1
           fi
           ok=true
