@@ -71,8 +71,8 @@ A turn that searches the web cites a page only once a reranker has scored it as 
 question; with no reranker the search still runs and the answer has no sources. `setup.sh` turns on the
 `search` and `rerank` profiles (`COMPOSE_PROFILES=search,rerank` in `.env`): SearXNG searches the open
 web with no key, and bge-reranker-v2-m3 (Apache-2.0) scores pages on CPU. Its GGUF, about 640 MB, downloads on the first start.
-On fewer than 4 cores `setup.sh` gives it 6 documents of 300 characters a search, otherwise 12 of 600,
-so it fits `RERANK_TIMEOUT_MS` (8 s). `ALPHA_SEARCH=off ./setup.sh` leaves both out.
+On fewer than 4 cores `setup.sh` gives it 6 documents of 300 characters a search, otherwise 12 of 400,
+so it fits `RERANK_TIMEOUT_MS` (10 s). `ALPHA_SEARCH=off ./setup.sh` leaves both out.
 
 To score pages somewhere other than this machine, drop `rerank` from `COMPOSE_PROFILES` and point the
 reranker elsewhere, keeping `RERANK_MODEL=BAAI/bge-reranker-v2-m3`:
