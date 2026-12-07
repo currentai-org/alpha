@@ -4,21 +4,16 @@ name: Default image resolves
 # ghcr.io/currentai-org/alpha:<version> is read, and each tag is asked for anonymously
 # (.github/scripts/default-image-resolves.sh). A tag missing past the grace a tag and its image build
 # may take means `docker compose pull` fails for anyone following main. The deploy smoke notices a
-# missing pin only in an annotation, and only when deploy/ changes; this runs on every push that moves a
-# pin and once a day. It reads only public things, so it needs no token.
+# missing pin only in an annotation, and only when deploy/ changes; this runs on every push to main and once
+# a day. It reads only public things, so it needs no token.
 #
 # Warn-only for its first runs: a missing pin is a warning on the run, not a red one. Remove
 # continue-on-error once its runs on main have been read.
 
 on:
+  # Every push, not a paths list: a pin can move in any doc, and the job takes seconds.
   push:
     branches: [main]
-    paths:
-      - deploy/**
-      - selfhost/**
-      - .release-please-manifest.json
-      - .github/scripts/default-image-resolves.sh
-      - .github/workflows/default-image.yml
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
