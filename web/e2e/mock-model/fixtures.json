@@ -404,6 +404,75 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-BUDGET-RUN: run the build and report its last line."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET-RUN",
+				"toolName": "sandbox__run_command",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_command",
+						"arguments": {
+							"command": "echo budget-step-ran"
+						}
+					}
+				],
+				"usage": {
+					"prompt_tokens": 9000000,
+					"completion_tokens": 10
+				}
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET-RUN",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The long task kept calling tools after its budget was used up."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "Today's budget for long tasks on this account is used up."
+			},
+			"response": {
+				"content": "Today's budget for long tasks on this account is used up, so the task stopped after its first step."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-BROWSER: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
