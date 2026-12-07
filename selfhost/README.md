@@ -510,7 +510,7 @@ runs so they never slow its safety screen or answer. Retrieval adds them once al
 re-embedded`; a restart re-embeds them again. A plain `docker compose --profile local up` starts no embedder and pays none of this.
 
 On 2 cores the reranker takes 1.7 s at the median and 2.4 s at p95 for a RAG question's five passages,
-inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000 even with Shieldstral screening the same turn on those cores. CI runs this setup on a 2-core runner and checks that
+inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000 even with Shieldstral screening the same turn on those cores. CI runs this setup on a 4-CPU runner and checks that
 a catalog question and an uploaded document's question each ground on passages the reranker verified
 in time (`.github/selfhost-rag-smoke.sh`).
 
