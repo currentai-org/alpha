@@ -21,6 +21,7 @@
 # chat page loads nothing from another host.
 # `tier1-data`: README's "Answer from your own data" block, run as written, puts a CSV behind the `data`
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
+# `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 name: Self-host smoke
 
 on:
@@ -1383,6 +1384,83 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: selfhost-datasette
+          path: web/test-results/selfhost-datasette
+          if-no-files-found: ignore
+
+  # The same profile on deploy/, the prebuilt path (.github/deploy-datasette-smoke.sh): setup.sh with data=local,
+  # then deploy/README.md's "Answer from your own data" block, run as written on the example survey and again on
+  # a different CSV, and a guest's question about each in a browser must come back with the query's row naming
+  # the value only that file holds. Web runs this commit's image, since the data profile needs a web that reads
+  # DATASETTE_MCP_URL; Datasette runs the pinned image, or this commit's selfhost/datasette while that tag is
+  # unpublished (the compose-image action). Its docker stats line measures features.json's `data` row. Budget: 25 minutes wall, most of
+  # it building web.
+  tier1-deploy-data:
+    name: deploy's data choice answers a question from your own file's rows
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Skip a pull request that leaves the data profile and the MCP client alone
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/compose.yaml deploy/setup.sh deploy/features.json deploy/README.md \
+            selfhost/datasette/ .github/workflows/selfhost.yml .github/deploy-datasette-smoke.sh .github/selfhost-datasette/ \
+            .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
+            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/)
+          if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Datasette: the pinned image, or this commit's build while that tag is unpublished.
+      - name: The Datasette image the stack names, or this commit's while that one is unpublished
+        if: steps.scope.outputs.run == 'true'
+        uses: ./.github/actions/compose-image
+      # Web always runs this commit's image here, since the profile needs a web that reads DATASETTE_MCP_URL.
+      # deploy/compose.yaml pulls web on every up (pull_policy: always), so it goes through the same registry
+      # on localhost the action uses, started here if the action needed none.
+      - name: This commit's web image, in a registry on localhost
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          docker start registry > /dev/null 2>&1 || docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.scope.outputs.run == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version-file: .nvmrc
+      - name: Install web's dependencies and Playwright's Chromium
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: setup.sh's data choice and the README's block answer from a CSV's rows
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-datasette-smoke.sh
+
+      - name: The data spec's traces
+        if: failure() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-datasette
           path: web/test-results/selfhost-datasette
           if-no-files-found: ignore
 
