@@ -61,11 +61,15 @@ code=$(curl -s -o "$page" -w '%{http_code}' --max-time 60 "$BASE/")
 curl -s -o /dev/null --max-time 30 "$BASE/healthcheck" || true
 
 docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
-jq -cR 'fromjson? | select(type == "object" and has("level")) | {env, branch}' "$work/web.log" > "$work/stamps"
+jq -cR 'fromjson? | select(type == "object" and has("level")) | {env, branch, message: ((.message // .msg // "") | tostring | .[0:120])}' "$work/web.log" > "$work/stamps"
 lines=$(wc -l < "$work/stamps")
 [ "$lines" -gt 0 ] || fail "web wrote no JSON log line after the recreate"
-bad=$(jq -c --arg e "$want_env" --arg r "$want_ref" 'select(.env != $e or .branch != $r)' "$work/stamps" | sort -u)
-[ -z "$bad" ] || fail "log lines name another environment or ref (want env=$want_env branch=$want_ref): $(head -n 3 <<< "$bad" | tr '\n' ' ')"
+bad=$(jq -c --arg e "$want_env" --arg r "$want_ref" 'select(.env != $e or .branch != $r)' "$work/stamps")
+if [ -n "$bad" ]; then
+	echo "note $(wc -l <<< "$bad") of $lines log lines name another environment or ref; the first five:" >&2
+	head -n 5 <<< "$bad" | sed 's/^/note   /' >&2
+	fail "log lines name another environment or ref (want env=$want_env branch=$want_ref)"
+fi
 echo "ok   environment: all $lines log lines say env=$want_env"
 echo "ok   git ref: all $lines log lines say branch=$want_ref"
 
