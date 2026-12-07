@@ -73,15 +73,23 @@ for (const q of late) {
 				for (const chat of buildCorpus(new Date())) {
 					const id = randomUUID().replaceAll('-', '').slice(0, 24);
 					const at = chat.updatedAt.toISOString();
+					// The app reads a conversation back from `doc` alone (db/docStore.ts `reconstruct`), the
+					// columns serve only filters and sorts. So the doc carries its owner and dates too, encoded
+					// as `toStorage` writes them: a date as { $dt }, an id as { $oid }. A plain string date
+					// reaches the sidebar as no Date, and its grouping by `updatedAt` takes the page down.
+					const stamp = { $dt: at };
 					const doc = {
+						userId: { $oid: shadow.id },
 						title: chat.title,
 						model: 'mistral-medium-2604',
+						createdAt: stamp,
+						updatedAt: stamp,
 						messages: chat.messages.map((m) => ({
 							id: randomUUID(),
 							from: m.from,
 							content: m.content,
-							createdAt: at,
-							updatedAt: at
+							createdAt: stamp,
+							updatedAt: stamp
 						}))
 					};
 					await sql`
