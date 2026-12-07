@@ -296,10 +296,18 @@ test(
 			if (second.status !== 200 || second.declined)
 				p.notes.push(`turn 2 answered ${second.status}${second.declined ? ', declined' : ''}`);
 			scan(p, 'turn 2 answer', second.text);
-			if (!p.seen['turn 2 answer'] && second.status === 200 && !second.declined)
-				p.notes.push(
-					`turn 2 named no reference of its own: ${JSON.stringify(second.text.slice(-200))}`
-				);
+			if (!p.seen['turn 2 answer']) {
+				// Only a recall-miss means the path ran and the model forgot; the others mean it did not run.
+				const kind =
+					second.status !== 200
+						? 'error'
+						: second.declined
+							? 'decline'
+							: second.text.trim()
+								? 'recall-miss'
+								: 'empty';
+				p.notes.push(`turn 2 miss (${kind}): ${JSON.stringify(second.text.slice(-200))}`);
+			}
 		};
 
 		const longTask = async (p: Probe) => {
