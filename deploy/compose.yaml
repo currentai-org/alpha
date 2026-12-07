@@ -261,7 +261,7 @@ services:
   # ../selfhost/datasette/Dockerfile, published and signed with each release. Not published: only web reaches it.
   datasette:
     profiles: [data]
-    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.26} # x-release-please-version
+    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.27} # x-release-please-version
     volumes:
       - ${DATASETTE_DIR:-./data}:/data:ro
     healthcheck:
