@@ -101,8 +101,9 @@ The worker also runs the daily cleanup and the minute's probes (`web/src/lib/cha
 
 ### The develop worker follows main
 
-`.github/workflows/worker-develop.yml` keeps the hosted develop worker on main with no hand step. On each push to main
-it builds that commit's image through `image.yml` (scans, signature, smokes), then runs `env` with that digest and
+`.github/workflows/worker-develop.yml` keeps the hosted develop worker on main with no hand step. When `deploy.yml`
+succeeds for a push to main, after it has migrated develop's database, it builds that commit's image through
+`image.yml` (scans, signature, smokes), then runs `env` with that digest and
 `KEYS=all`, `release`, `revision` (the container's image and its `org.opencontainers.image.revision` label must be
 that digest and that commit) and `smoke`. A run whose commit is no longer main's tip does nothing. Until the steps
 below are done it leaves a notice and builds nothing. Once, as the account's admin and a repository admin:

@@ -1,13 +1,17 @@
 name: worker develop
 
-# Keeps the hosted develop worker on main: every push to main builds this commit's image through image.yml (its
-# scans, signature and smokes), then releases that digest to the develop worker with deploy/aws/stack.sh, the script
+# Keeps the hosted develop worker on main: once deploy.yml (Deploy) succeeds for a push to main, this builds that
+# commit's image through image.yml (its scans, signature and smokes), then releases the digest to the develop worker
+# with deploy/aws/stack.sh, the script
 # a person runs by hand (deploy/aws/README.md, A worker for a deployment that runs elsewhere): `env`, `release`,
-# `revision`, `smoke`. deploy.yml moves the develop web to the same commit, and the web applies the migrations both
-# read. Nothing here waits on that deploy, so a develop deploy that fails or moves back does not hold the worker.
+# `revision`, `smoke`. Deploy's develop job migrates the database before its web build deploys, so the worker never
+# runs a commit against the schema before it; a Deploy run that fails starts nothing here. The commit is the Deploy
+# run's head_sha (SHA below), never github.sha, which a workflow_run run sets to main's tip when it starts.
 #
 # The AWS role (sandbox/deploy/aws/e2b/ci-role/worker-deploy.tf) trusts this file only at this path, on main, and
-# only from a job that names the worker-develop environment, which should admit main only. That environment holds:
+# only from a job that names the worker-develop environment, which should admit main only. A workflow_run run runs
+# this file from the default branch, so its job_workflow_ref is worker-develop.yml@refs/heads/main and the trust
+# holds; a manual run must be started on main. That environment holds:
 #   - variables WORKER_AWS_DEPLOY_ROLE_ARN (the role's output), WORKER_AWS_STATE_BUCKET (the bucket deploy/aws was
 #     initialised with), WORKER_DOPPLER_PROJECT and WORKER_DOPPLER_CONFIG (the develop config the worker runs on),
 #     and optionally WORKER_STACK (default worker, the role's worker_stack);
@@ -15,16 +19,29 @@ name: worker develop
 # Until all of them are set, the want job leaves a notice and nothing is built or released. A run for a commit that
 # is no longer main's tip does nothing either, so a slow run never puts an older image back over a newer one.
 on:
-  push:
+  # Deploy's own run on a push to main; a tag's run has the tag as head_branch and never matches. Deploy is this
+  # repository's workflow on its own pushes, never a pull request's, so nothing untrusted starts this.
+  workflow_run: # zizmor: ignore[dangerous-triggers] the triggering workflow runs only on pushes and tags here
+    workflows: [Deploy]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
+env:
+  # The commit Deploy released to develop; a manual run takes main's tip.
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
 jobs:
   want:
     name: is the develop worker configured
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'))
     environment: worker-develop
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -32,6 +49,7 @@ jobs:
       contents: read # main's tip, through the API
     outputs:
       go: ${{ steps.want.outputs.go }}
+      sha: ${{ env.SHA }}
     steps:
       - name: Configured, and this commit is main's tip
         id: want
@@ -49,8 +67,11 @@ jobs:
             go=false
           else
             tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-            if [ "$tip" != "$GITHUB_SHA" ]; then
-              echo "::notice title=worker not released::$GITHUB_SHA is no longer main's tip ($tip); that commit's run releases the worker."
+            if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::'$SHA' is not a commit sha"
+              exit 1
+            elif [ "$tip" != "$SHA" ]; then
+              echo "::notice title=worker not released::$SHA is no longer main's tip ($tip); that commit's Deploy run releases the worker."
               go=false
             fi
           fi
@@ -67,6 +88,8 @@ jobs:
       id-token: write # keyless signing and the provenance attestation
       attestations: write # record the attestation on the repository
     uses: ./.github/workflows/image.yml
+    with:
+      sha: ${{ needs.want.outputs.sha }}
 
   roll:
     name: release the develop worker
@@ -93,16 +116,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ "$tip" = "$GITHUB_SHA" ]; then
+          if [ "$tip" = "$SHA" ]; then
             echo "go=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=worker not released::main moved to $tip while $GITHUB_SHA's image was built; that commit's run releases the worker."
+            echo "::notice title=worker not released::main moved to $tip while $SHA's image was built; that commit's Deploy run releases the worker."
             echo "go=false" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.tip.outputs.go == 'true'
         with:
+          ref: ${{ env.SHA }}
           persist-credentials: false
 
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -145,10 +169,10 @@ jobs:
           out=$(deploy/aws/stack.sh revision)
           read -r image revision <<< "$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')"
           echo "worker runs $image, revision ${revision:-(none)}"
-          if [ "$image" = "$ALPHA_IMAGE" ] && [ "$revision" = "$GITHUB_SHA" ]; then
-            echo "WORKER REVISION PASS: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$image" = "$ALPHA_IMAGE" ] && [ "$revision" = "$SHA" ]; then
+            echo "WORKER REVISION PASS: $SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "WORKER REVISION FAIL: wanted $ALPHA_IMAGE at $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            echo "WORKER REVISION FAIL: wanted $ALPHA_IMAGE at $SHA" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
 

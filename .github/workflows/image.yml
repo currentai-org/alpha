@@ -19,7 +19,7 @@
 # on a manual run (workflow_dispatch) from main, which gives `main` and `sha-<commit>`. A manual run from
 # any other branch publishes nothing: it fails before any job gets a token that can write the package,
 # so an unreviewed branch never reaches it. A push to main publishes nothing by itself. worker-develop.yml
-# calls this workflow (workflow_call) for each push to main once its environment is configured, which gives
+# calls this workflow (workflow_call) after each successful develop deploy, once its environment is configured, which gives
 # `main` and `sha-<commit>` as a manual run does, through the same gates, and reads the digest it outputs.
 # There is no `latest`: deploy/compose.yaml and selfhost/compose.release.yaml pin a version.
 #
@@ -31,9 +31,15 @@ on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
-  # worker-develop.yml, for the commit it releases to the develop worker. A caller's ref and sha are this
-  # run's, so refuse-branch holds for it too; the signature names this file at that ref.
+  # worker-develop.yml, for the commit it releases to the develop worker, passed as inputs.sha: every checkout,
+  # the revision label and the sha- tag use it. A caller's ref is this run's, so refuse-branch holds for it too;
+  # the signature names this file at that ref.
   workflow_call:
+    inputs:
+      sha:
+        description: The commit to build, when it is not this run's own (a caller started by workflow_run runs on main's tip)
+        type: string
+        default: ""
     outputs:
       digest:
         description: The signed index's digest; a caller that needs this workflow reads it only once every job here passed
@@ -43,7 +49,7 @@ permissions: {}
 
 concurrency:
   # One run per commit or tag, so a later push never cancels an earlier publish half way.
-  group: image-${{ github.sha }}-${{ github.ref }}
+  group: image-${{ inputs.sha || github.sha }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -87,6 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       # The docker-container driver, which the SBOM and provenance attestations need.
@@ -106,6 +113,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.IMAGE }}
+          # The built commit, which is not github.sha when a workflow_run caller passes inputs.sha.
+          labels: org.opencontainers.image.revision=${{ inputs.sha || github.sha }}
 
       - name: Build and push by digest
         id: build
@@ -116,7 +125,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             APP_SURFACE=chat
-            GIT_SHA=${{ github.sha }}
+            GIT_SHA=${{ inputs.sha || github.sha }}
             GIT_REF=${{ github.ref_name }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
@@ -193,6 +202,7 @@ jobs:
       # For deploy/check-sbom.sh only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
           sparse-checkout: deploy
 
@@ -218,7 +228,7 @@ jobs:
           flavor: latest=false
           # The candidate tag only: the version tags wait for the smoke (the `release-tags` job).
           tags: |
-            type=sha,format=long,prefix=sha-
+            type=raw,value=sha-${{ inputs.sha || github.sha }}
 
       # One index over both platform digests, carrying their SBOM and provenance manifests with it.
       - name: Create the multi-arch index
@@ -289,6 +299,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
 
@@ -378,6 +389,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -403,6 +415,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
           sparse-checkout: deploy/update.sh
           sparse-checkout-cone-mode: false
