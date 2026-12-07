@@ -123,9 +123,11 @@ jobs:
           SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
         run: |
           pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --list --reporter=list > "$RUNNER_TEMP/list.txt"
-          COUNT=$(grep -oE 'scenarios/[a-z0-9-]+\.spec\.ts' "$RUNNER_TEMP/list.txt" | sort -u | wc -l)
+          # --list names each file relative to testDir (e2e/scenarios), as "past-chat-search.spec.ts:40:1",
+          # where a real run prints e2e/scenarios/…; so count the bare file names.
+          COUNT=$(grep -oE '› [a-z0-9-]+\.spec\.ts:' "$RUNNER_TEMP/list.txt" | sort -u | wc -l)
           echo "collected $COUNT spec file(s), expected $EXPECTED_SPECS"
-          [ "$COUNT" = "$EXPECTED_SPECS" ] || { echo "::error::collected $COUNT @no-replay spec files, expected $EXPECTED_SPECS: a spec gained or lost the tag without updating EXPECTED_SPECS"; exit 1; }
+          [ "$COUNT" = "$EXPECTED_SPECS" ] || { cat "$RUNNER_TEMP/list.txt"; echo "::error::collected $COUNT @no-replay spec files, expected $EXPECTED_SPECS: a spec gained or lost the tag without updating EXPECTED_SPECS"; exit 1; }
 
       - name: Run the scenarios
         if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
