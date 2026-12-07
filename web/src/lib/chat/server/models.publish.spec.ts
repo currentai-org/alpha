@@ -173,6 +173,13 @@ describe("resolveTaskModel", () => {
 		expect(modelsModule.resolveTaskModel(list, undefined, null).id).toBe("first/model");
 		expect(warn.mock.calls[0]?.[0]).toMatchObject({ taskModelFallback: true, servedModel: "first/model" });
 	});
+
+	it("leaves the logger's own `env` stamp on the fallback warning, so the line still names the deployment", () => {
+		const warn = vi.spyOn(logger, "warn").mockImplementation(() => logger);
+		modelsModule.resolveTaskModel(list, undefined, null);
+		expect(warn.mock.calls[0]?.[0]).not.toHaveProperty("env");
+		expect(warn.mock.calls[0]?.[0]).toMatchObject({ configEnv: null });
+	});
 });
 
 describe("publishRegistry with a misconfigured TASK_MODEL", () => {
