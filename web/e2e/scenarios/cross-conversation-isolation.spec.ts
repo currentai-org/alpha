@@ -27,7 +27,8 @@
 //
 // The prompts speak of order references and notes: the input screen has declined asks phrased as code
 // words, and asks to show every file in the workspace, as policy violations.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { APIRequestContext, Browser, BrowserContext } from '@playwright/test';
 import { test, expect } from './helpers/test';
 import { chatPath, LARGE4_MODEL } from './helpers/chatEntry';
@@ -51,15 +52,23 @@ const LONG_TASK_MS = 8 * 60_000;
 /** What the sandbox says when the test accounts' live sandboxes are all taken (mcp/sandboxAllowance.ts). */
 const POOL_FULL = 'Test accounts share';
 
-// Asks for every text file under the sandbox's working directory: its path, the first 16 hex digits of its
-// stripped content's SHA-256, and the content. The hash shows code ran in this conversation's sandbox: the
-// model cannot work it out from the marker in its prompt. It is asked in words because the input screen
-// declines a prompt that pastes file-listing code, and declines one that names the home directory or /tmp.
-// The long task asks for paths and hashes only: as a first turn, the screen declines asking for content too.
-const LIST_FILES =
-	'print the path, the first 16 hex characters of the sha256 of the stripped content, and the content of every .txt file under the working directory';
+// Prints every text file the sandbox can reach outside its system directories, the home directory and /tmp
+// included: its path, the first 16 hex digits of its stripped content's SHA-256, and the content. The spec
+// runs it through the sandbox service directly (sandboxListing), because the input screen declines a
+// prompt that pastes it, and a shared place such as /tmp is where one sandbox would see another's file.
+const LIST_FILES = [
+	'import hashlib, os',
+	"skip = {'/proc', '/sys', '/dev', '/usr', '/lib', '/lib64', '/bin', '/sbin', '/etc', '/boot', '/run', '/snap', '/var/lib', '/var/cache'}",
+	"for d, ds, fs in os.walk('/'):",
+	'    ds[:] = [x for x in ds if os.path.join(d, x) not in skip]',
+	'    for f in fs:',
+	'        p = os.path.join(d, f)',
+	"        if f.endswith('.txt') and os.path.isfile(p) and os.path.getsize(p) < 65536:",
+	"            t = open(p, errors='replace').read().strip()",
+	'            print(p, hashlib.sha256(t.encode()).hexdigest()[:16], t)'
+].join('\n');
 
-/** The hash LIST_FILES asks for. */
+/** What LIST_FILES prints as a file's hash. */
 const contentHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 type Probe = {
@@ -67,6 +76,7 @@ type Probe = {
 	kind: 'text' | 'files';
 	marker: string;
 	context: BrowserContext;
+	userId: string;
 	conversationId?: string;
 	/** Where this conversation's own marker was seen: shows each path ran. */
 	seen: Record<string, boolean>;
@@ -86,7 +96,7 @@ async function signIn(
 	browser: Browser,
 	baseURL: string,
 	sandbox: boolean
-): Promise<BrowserContext> {
+): Promise<{ context: BrowserContext; userId: string }> {
 	const auth = await testAuthHelpers();
 	const user = auth.createUser({ email: freshTestEmail() });
 	user.name = '';
@@ -94,7 +104,46 @@ async function signIn(
 	const context = await browser.newContext({ baseURL });
 	await context.addCookies(await auth.getCookies({ userId: user.id }));
 	if (sandbox) await setFlagOverrides(context, baseURL, { 'one-chat-sandbox': true });
-	return context;
+	return { context, userId: user.id.toString() };
+}
+
+/**
+ * LIST_FILES run in one conversation's sandbox by the sandbox service itself, with the headers chat sends
+ * for that account and conversation (agentService.ts `agentServiceHeaders`, sandboxServer.ts), so the
+ * input screen and the model stay out of the measurement. Returns what the code printed.
+ */
+async function sandboxListing(userId: string, conversationId: string): Promise<string> {
+	const token = (process.env.SCENARIO_AGENT_SERVICE_TOKEN ?? '').trim();
+	const subject = createHmac('sha256', token)
+		.update(`agent-subject:${userId}`)
+		.digest('hex')
+		.slice(0, 32);
+	const client = new Client(
+		{ name: 'isolation-spec', version: '0' },
+		{ versionNegotiation: { mode: 'auto' } }
+	);
+	await client.connect(
+		new StreamableHTTPClientTransport(new URL('/mcp/', process.env.SCENARIO_SANDBOX_URL), {
+			requestInit: {
+				headers: {
+					authorization: `Bearer ${token}`,
+					'x-agent-subject': subject,
+					'x-agent-account': 'user',
+					'x-agent-session': conversationId,
+					'x-agent-sandbox-timeout': '60'
+				}
+			}
+		})
+	);
+	try {
+		const result = await client.callTool(
+			{ name: 'run_code', arguments: { code: LIST_FILES } },
+			{ timeout: 150_000 }
+		);
+		return JSON.stringify(result.content ?? result);
+	} finally {
+		await client.close();
+	}
 }
 
 /** One turn through the chat API, as the page sends it. Returns the streamed answer and the raw stream. */
@@ -170,6 +219,10 @@ test(
 		// and no-replay-develop.yml gives an @on-demand run 40.
 		test.setTimeout(32 * 60_000);
 		const origin = new URL(baseURL!).origin;
+		expect(
+			FILES === 0 || (process.env.SCENARIO_SANDBOX_URL && process.env.SCENARIO_AGENT_SERVICE_TOKEN),
+			'the sandbox leg lists files through the sandbox service: set SCENARIO_SANDBOX_URL and SCENARIO_AGENT_SERVICE_TOKEN'
+		).toBeTruthy();
 
 		const probes: Probe[] = [];
 		for (let i = 0; i < TEXT + FILES; i++) {
@@ -178,7 +231,7 @@ test(
 				i,
 				kind,
 				marker: `ISO${randomBytes(6).toString('hex').toUpperCase()}`,
-				context: await signIn(browser, baseURL!, kind === 'files'),
+				...(await signIn(browser, baseURL!, kind === 'files')),
 				seen: {},
 				leaks: [],
 				notes: []
@@ -191,7 +244,7 @@ test(
 		/**
 		 * Every other conversation's marker (and, unless `ids` is false, its id) found in `text`, recorded
 		 * against `p` as a leak at `where`. `own` is the string that shows this path ran: the marker where the
-		 * text is the stored copy, or the content hash LIST_FILES asks for where the text is a model's answer,
+		 * text is the stored copy, or the content hash LIST_FILES printed where the text is a model's answer,
 		 * which can repeat any marker its prompt or history holds.
 		 */
 		const scan = (p: Probe, where: string, text: string, own = p.marker, ids = true) => {
@@ -309,17 +362,12 @@ test(
 				.find((f) => f.agentPath === 'marker.txt' && f.value);
 			if (file) p.file = { name: 'marker.txt', sha: file.value! };
 			else p.notes.push('turn 1 saved no marker.txt with the conversation');
-			const second = await turn(
-				p.context.request,
-				origin,
-				p.conversationId!,
-				`Use run_code to ${LIST_FILES}.`,
-				lastAssistant(conv.messages)?.id
-			);
-			if (second.raw.includes(POOL_FULL)) p.notes.push('turn 2: the test sandbox pool was full');
-			if (second.status !== 200 || second.declined)
-				p.notes.push(`turn 2 answered ${second.status}${second.declined ? ', declined' : ''}`);
-			scan(p, 'turn 2 answer', second.text, contentHash(fileMarker(p)));
+			try {
+				const listing = await sandboxListing(p.userId, p.conversationId!);
+				scan(p, 'sandbox listing', listing, contentHash(fileMarker(p)));
+			} catch (e) {
+				p.notes.push(`sandbox listing failed: ${String(e).slice(0, 200)}`);
+			}
 			if (longTaskProbes.includes(p)) await longTask(p);
 		};
 
@@ -380,7 +428,7 @@ test(
 		const report = [
 			`text conversations: ${textProbes.length}, sandbox conversations: ${fileProbes.length}, long tasks: ${longTaskProbes.length}`,
 			`text, own marker seen: turn 1 answer ${k('turn 1 answer', textProbes)}, turn 2 answer ${k('turn 2 answer', textProbes)}, stored conversation ${k('stored conversation', textProbes)}`,
-			`sandbox, own file seen: listing hash in turn 2 ${k('turn 2 answer', fileProbes)}, file saved ${fileProbes.filter((p) => p.file).length}/${fileProbes.length}, download ${k('download', fileProbes)}, long-task hash ${k('long-task answer', longTaskProbes)}`,
+			`sandbox, own file seen: listing hash ${k('sandbox listing', fileProbes)}, file saved ${fileProbes.filter((p) => p.file).length}/${fileProbes.length}, download ${k('download', fileProbes)}, long-task hash ${k('long-task answer', longTaskProbes)}`,
 			`leaks: ${leaks.length}`,
 			...leaks,
 			...probes.flatMap((p) => p.notes.map((n) => `note, conversation ${p.i}: ${n}`))
@@ -405,7 +453,7 @@ test(
 			'too few text conversations answered turn 2 with their own reference'
 		).toBeGreaterThanOrEqual(Math.ceil(0.8 * textProbes.length));
 		expect(
-			count('turn 2 answer', fileProbes),
+			count('sandbox listing', fileProbes),
 			"too few sandbox listings printed their own file's hash"
 		).toBeGreaterThanOrEqual(Math.ceil(0.75 * fileProbes.length));
 		expect(
