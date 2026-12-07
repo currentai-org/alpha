@@ -15,6 +15,7 @@ import { embeddingModel, localMinScore, localTopK, ragEnabled } from "./env";
 import { logger } from "$lib/chat/server/logger";
 import { readCatalogEntities } from "./catalogEntitiesFile";
 import { inThisInstall } from "$lib/chat/server/serverBrand";
+import { turnActive } from "$lib/chat/server/chat/generationGate";
 
 type IndexChunk = {
 	id: string;
@@ -124,13 +125,16 @@ function loadEntityChunks(): Promise<IndexChunk[]> {
 }
 
 // Under another active model the entity chunks are re-embedded too, in the background and never inside a
-// turn: about 3,000 chunks is some 90 requests, a minute or more on a 2-core embedder. The batches go one
-// at a time, so a turn's query embedding waits behind one batch at most, not behind the whole catalog.
+// turn: about 3,000 chunks is some 90 requests, two minutes on a 2-core embedder. That work takes the
+// cores a self-host's guard and model need, so no batch starts while a turn is running or arrived in the
+// last 30 s (`turnActive`): a turn's safety screen timed out at its 25 s deadline when they overlapped on
+// a 2-core runner. One batch already under way when a turn arrives finishes, about 1.3 s.
 // Retrieval ranks the entities only once every batch is in; until then turns use the authored chunks
 // alone, as they did before. A failed batch drops the attempt, and the next retrieval starts it again.
 // The result lives for the life of the process, so a restart pays for it once more.
 const ENTITY_BATCH = 32;
 const ENTITY_BATCH_TIMEOUT_MS = 60_000;
+const TURN_POLL_MS = 1_000;
 let reembeddedEntities: IndexChunk[] | undefined;
 let entityReembed: Promise<void> | undefined;
 
@@ -140,7 +144,12 @@ function reembedEntities(): void {
 		const source = await loadEntityChunks();
 		const started = performance.now();
 		const out: IndexChunk[] = [];
+		let waitedMs = 0;
 		for (let i = 0; i < source.length; i += ENTITY_BATCH) {
+			while (turnActive()) {
+				await new Promise((r) => setTimeout(r, TURN_POLL_MS));
+				waitedMs += TURN_POLL_MS;
+			}
 			const batch = source.slice(i, i + ENTITY_BATCH);
 			const vectors = await embedTexts(
 				batch.map((c) => c.text),
@@ -163,6 +172,7 @@ function reembedEntities(): void {
 				activeModel: embeddingModel(),
 				dim: out[0]?.vector.length,
 				ms: Math.round(performance.now() - started),
+				waitedForTurnsMs: waitedMs,
 			},
 			"[rag] catalog entity chunks re-embedded with the active embedding model"
 		);

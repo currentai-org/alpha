@@ -504,9 +504,10 @@ EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9@sha25
 
 Without it the embedder fails to pull, with "no matching manifest for linux/arm64". The built-in catalog was embedded with another model, so at boot
 the app re-embeds its 63 passages with this one, in about 3 s on 2 cores, and logs
-`local catalog re-embedded`. Its 2,974 product and organisation pages follow in the background, one
-batch of 32 at a time so a guest's turn waits behind one batch at most. Retrieval adds them once all are
-done and the app logs `catalog entity chunks re-embedded`; a restart re-embeds them again. A plain `docker compose --profile local up` starts no embedder and pays none of this.
+`local catalog re-embedded`. Its 2,974 product and organisation pages follow in the background, about
+two minutes on 2 cores, in batches of 32 that pause while a turn runs so they never slow its safety
+screen or answer. Retrieval adds them once all are done and the app logs `catalog entity chunks
+re-embedded`; a restart re-embeds them again. A plain `docker compose --profile local up` starts no embedder and pays none of this.
 
 On 2 cores the reranker takes 1.7 s at the median and 2.4 s at p95 for a RAG question's five passages,
 inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000 even with Shieldstral screening the same turn on those cores. CI runs this setup on a 2-core runner and checks that

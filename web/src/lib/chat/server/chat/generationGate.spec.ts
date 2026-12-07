@@ -54,3 +54,34 @@ describe("generationGate", () => {
 		expect(tryAcquireGenerationSlot()).toBe(true); // gate still admits, not stuck negative
 	});
 });
+
+describe("turnActive: background work waits for turns, capped or not", () => {
+	async function freshGate() {
+		const { vi } = await import("vitest");
+		vi.resetModules();
+		return import("./generationGate");
+	}
+
+	it("reads a running generation with the cap off, and goes quiet once it is released and 30 s have passed", async () => {
+		delete process.env.MAX_CONCURRENT_GENERATIONS;
+		const gate = await freshGate();
+		const t0 = 1_000_000;
+		expect(gate.turnActive(t0)).toBe(false);
+
+		gate.noteTurnStarted(t0);
+		expect(gate.turnActive(t0 + 29_000)).toBe(true); // the screen before the slot
+		expect(gate.tryAcquireGenerationSlot()).toBe(true);
+		expect(gate.turnActive(t0 + 120_000)).toBe(true); // a long answer, still running
+		gate.releaseGenerationSlot();
+		expect(gate.turnActive(t0 + 120_000)).toBe(false);
+	});
+
+	it("counts a capped slot the same way", async () => {
+		process.env.MAX_CONCURRENT_GENERATIONS = "2";
+		const gate = await freshGate();
+		expect(gate.tryAcquireGenerationSlot()).toBe(true);
+		expect(gate.turnActive(Number.MAX_SAFE_INTEGER)).toBe(true);
+		gate.releaseGenerationSlot();
+		expect(gate.turnActive(Number.MAX_SAFE_INTEGER)).toBe(false);
+	});
+});

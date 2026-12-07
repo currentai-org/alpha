@@ -136,6 +136,7 @@ describe("localStore — catalog entity chunks under another active model", () =
 		vi.doMock("./catalogEntitiesFile", () => ({
 			readCatalogEntities: async () => ({ model: "m", dim: 3, builtAt: "", publishedAt: null, chunks: entities }),
 		}));
+		vi.doMock("$lib/chat/server/chat/generationGate", () => ({ turnActive }));
 		vi.doMock("./embed", async (importOriginal) => ({
 			...(await importOriginal<typeof import("./embed")>()),
 			// The query lands on product 42 in the new space; everything else points away from it.
@@ -143,6 +144,11 @@ describe("localStore — catalog entity chunks under another active model", () =
 			embedTexts,
 		}));
 	}
+	let turnActive = vi.fn(() => false);
+	beforeEach(() => {
+		turnActive = vi.fn(() => false);
+		vi.doUnmock("$lib/chat/server/chat/generationGate");
+	});
 	const vectorsFor = async (texts: string[]) => texts.map((t) => (t === "product 42" ? [0, 1] : [1, 0]));
 	const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -188,6 +194,32 @@ describe("localStore — catalog entity chunks under another active model", () =
 		const sources = await queryLocalStore("what is product 42?");
 		expect(sources.map((s) => s.title)).not.toContain("Product 42");
 		release();
+	});
+
+	it("starts no entity batch while a turn is running, and goes on once it ends", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout"] });
+		try {
+			let busy = true;
+			turnActive = vi.fn(() => busy);
+			const embedTexts = vi.fn(vectorsFor);
+			setUp(embedTexts);
+			const { prepareLocalCatalog } = await import("./localStore");
+
+			prepareLocalCatalog();
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(embedTexts).toHaveBeenCalledTimes(1); // the 63 authored chunks only
+			busy = false;
+			await vi.advanceTimersByTimeAsync(1_000);
+			await vi.waitFor(() =>
+				expect(logInfo).toHaveBeenCalledWith(
+					expect.objectContaining({ chunks: 70, waitedForTurnsMs: expect.any(Number) }),
+					expect.stringMatching(/entity chunks re-embedded/)
+				)
+			);
+			expect(embedTexts).toHaveBeenCalledTimes(4);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("drops a failed attempt and starts again on the next retrieval", async () => {

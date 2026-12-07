@@ -21,6 +21,13 @@
  */
 
 let inFlight = 0;
+// Every admitted generation on this instance, whether or not the cap is on, and when the last turn
+// arrived. Background work that shares the CPU with a self-host's local models (the RAG entity
+// re-embed in rag/localStore.ts) waits on `turnActive()` so it never slows a turn's safety screen or
+// answer. The start time covers the screen that runs before a turn takes its slot.
+let running = 0;
+let lastTurnStartedAt = 0;
+const TURN_START_QUIET_MS = 30_000;
 
 /** Env-tunable cap; <= 0 (the default) disables the gate entirely (admit all). Read per-call so it can
  *  be re-tuned via env without a redeploy touching this module. */
@@ -37,9 +44,13 @@ function maxConcurrent(): number {
  */
 export function tryAcquireGenerationSlot(): boolean {
 	const max = maxConcurrent();
-	if (max <= 0) return true; // disabled → always admit, no slot taken
+	if (max <= 0) {
+		running++;
+		return true; // disabled → always admit, no capped slot taken
+	}
 	if (inFlight >= max) return false;
 	inFlight++;
+	running++;
 	return true;
 }
 
@@ -47,6 +58,17 @@ export function tryAcquireGenerationSlot(): boolean {
  *  after the gate was disabled mid-flight) can never drive the counter negative and wedge the gate. */
 export function releaseGenerationSlot(): void {
 	if (inFlight > 0) inFlight--;
+	if (running > 0) running--;
+}
+
+/** Called as a turn's request arrives, before its safety screen. */
+export function noteTurnStarted(now = Date.now()): void {
+	lastTurnStartedAt = now;
+}
+
+/** Whether a turn is running on this instance or arrived in the last 30 s. */
+export function turnActive(now = Date.now()): boolean {
+	return running > 0 || now - lastTurnStartedAt < TURN_START_QUIET_MS;
 }
 
 /** Test/introspection only — current in-flight count on THIS instance. */

@@ -8,9 +8,9 @@
 #      URL, headers and body, for one input and for a batch, with one vector per input.
 #   2. web re-embedded its built-in catalog with the embedder's model at boot (localStore.ts).
 #   3. A guest's question the catalog answers grounds on it, and the reranker verified the passages in
-#      time: web logs "[rag] relevance gate applied" with relevanceVerified true. This turn runs while web
-#      is still re-embedding the catalog's ~3,000 product and organisation chunks in the background, so it
-#      also shows that work does not push a first turn past its deadline.
+#      time: web logs "[rag] relevance gate applied" with relevanceVerified true. This turn arrives while
+#      web is still re-embedding the catalog's ~3,000 product and organisation chunks in the background,
+#      which pauses for it, so it also shows that work does not push a first turn past its deadline.
 #   3b. Once those chunks are re-embedded, a guest's question about one catalog product cites its page.
 #   4. An editor uploads a document and activates it; a guest's question only it answers grounds on it,
 #      verified the same way.
