@@ -4,6 +4,10 @@
 
 preview.25 and preview.26 were never tagged or published, so this release carries their changes too. Two database migrations (0052, 0053) add a long task's failure reason, a dismissed notice and a parked state; they run on start, and their `.down.sql` files are run by hand to go back. The `agent` compose profile is now `sandbox`, and `AGENT_SERVICE_URL` is now `SANDBOX_URL`: a host that set either for a sandbox of its own renames it. On a host whose `.env` names `agent`, the code sandbox comes back on `./update.sh`'s next run after the upgrade, within the hour on the timer; run `./update.sh` once by hand to do it at once. An update that changes the code sandbox rebuilds its image on the host, which takes a few minutes and some build cache, and this update is one of those rebuilds. `deploy/update.sh` upgrades to this release from preview.12 or later.
 
+### ⚠ BREAKING CHANGES
+
+* **mcp:** guests no longer get the tools of servers in `MCP_SERVERS`; an operator's MCP servers answer signed-in people only. Add `"guests": true` to an entry to offer it to anyone who can open the chat ([#497](https://github.com/currentai-org/alpha/pull/497))
+
 ### Features
 
 * **import:** bring a ChatGPT or Claude.ai export into Alpha from the account page, choosing conversations and removing details ([#487](https://github.com/currentai-org/alpha/pull/487), [#486](https://github.com/currentai-org/alpha/pull/486))
