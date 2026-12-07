@@ -1391,8 +1391,8 @@ jobs:
   # then deploy/README.md's "Answer from your own data" block, run as written on the example survey and again on
   # a different CSV, and a guest's question about each in a browser must come back with the query's row naming
   # the value only that file holds. Web runs this commit's image, since the data profile needs a web that reads
-  # DATASETTE_MCP_URL; Datasette runs the pinned image, or ../selfhost/datasette built here while that tag is
-  # unpublished. Its docker stats line measures features.json's `data` row. Budget: 25 minutes wall, most of
+  # DATASETTE_MCP_URL; Datasette runs the pinned image, or this commit's selfhost/datasette while that tag is
+  # unpublished (the compose-image action). Its docker stats line measures features.json's `data` row. Budget: 25 minutes wall, most of
   # it building web.
   tier1-deploy-data:
     name: deploy's data choice answers a question from your own file's rows
@@ -1418,18 +1418,23 @@ jobs:
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/compose.yaml deploy/setup.sh deploy/features.json deploy/README.md \
             selfhost/datasette/ .github/workflows/selfhost.yml .github/deploy-datasette-smoke.sh .github/selfhost-datasette/ \
             .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
-            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/)
+            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # deploy/compose.yaml pulls web on every up (pull_policy: always), so this commit's image goes through a
-      # registry on localhost, as the compose-image action does for an unpublished pin.
+      # Datasette: the pinned image, or this commit's build while that tag is unpublished.
+      - name: The Datasette image the stack names, or this commit's while that one is unpublished
+        if: steps.scope.outputs.run == 'true'
+        uses: ./.github/actions/compose-image
+      # Web always runs this commit's image here, since the profile needs a web that reads DATASETTE_MCP_URL.
+      # deploy/compose.yaml pulls web on every up (pull_policy: always), so it goes through the same registry
+      # on localhost the action uses, started here if the action needed none.
       - name: This commit's web image, in a registry on localhost
         if: steps.scope.outputs.run == 'true'
         run: |
-          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker start registry > /dev/null 2>&1 || docker run -d --restart always --name registry -p 5000:5000 registry:2
           docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
           docker push localhost:5000/alpha:this-commit
           echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"

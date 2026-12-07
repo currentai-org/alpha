@@ -10,9 +10,8 @@
 #
 #   .github/deploy-datasette-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
-# DATASETTE_IMAGE picks Datasette's image. Unset, the stack pulls the one compose.yaml pins, and while that
-# tag is unpublished (it is published with the release that bumps the pin) this builds
-# ../selfhost/datasette, the Dockerfile the release publishes, and runs that.
+# DATASETTE_IMAGE picks Datasette's image; unset, the stack pulls the one compose.yaml pins. In CI the
+# compose-image action sets it to this commit's ../selfhost/datasette while that tag is unpublished.
 #
 # Writes deploy/.env and deploy/data, and takes the stack down with its volumes at the end, so never run it
 # on a host whose deploy/ stack is real. Needs docker compose, openssl, awk, and web's dependencies with
@@ -48,15 +47,6 @@ grep -Eq '^COMPOSE_PROFILES=(.*,)?data(,|$)' .env || fail "setup.sh with data=lo
 grep -qx 'DATASETTE_MCP_URL=http://datasette:8001/-/mcp' .env || fail "setup.sh with data=local did not write DATASETTE_MCP_URL"
 [ -d data ] || fail "setup.sh with data=local did not make ./data"
 echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DATASETTE_MCP_URL)=' .env | tr '\n' ' ')" | tee -a "$summary"
-
-if [ -z "${DATASETTE_IMAGE:-}" ]; then
-	pinned=$(docker compose config --images | grep -m1 'alpha-datasette')
-	if ! docker pull -q "$pinned" > /dev/null 2>&1; then
-		echo "$pinned is not published yet; building ../selfhost/datasette for this run" | tee -a "$summary"
-		export DATASETTE_IMAGE=alpha-datasette:this-commit
-		docker build -q -t "$DATASETTE_IMAGE" ../selfhost/datasette > /dev/null
-	fi
-fi
 
 # The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env

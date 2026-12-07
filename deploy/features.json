@@ -399,7 +399,7 @@
 					"what": "Datasette with datasette-mcp, serving the SQLite files in ./data read-only; a turn may list them, read a schema and run one SELECT",
 					"ram_gb": 0.1,
 					"cpus": 0,
-					"measured_by": "tier1-deploy-data (docker stats after the questions: datasette under 100 MiB)",
+					"measured_by": "tier1-deploy-data (docker stats after the questions: datasette 72 MiB)",
 					"keys": [],
 					"money": "none",
 					"data": "your files stay on this machine; the rows a query returns go to your model provider with the question",
