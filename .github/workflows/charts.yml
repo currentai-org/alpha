@@ -2,11 +2,14 @@ name: Charts
 
 # The Helm charts: deploy/charts/alpha, sandbox/deploy/charts/sandbox and storage-backup/deploy/charts/storage-backup.
 # `lint` runs helm lint on each chart and checks every rendered manifest against the Kubernetes schemas (kubeconform),
-# with each chart's ci/ values. `rehearsal` installs the alpha and sandbox charts, External Secrets off, on a kind
-# cluster inside the runner beside Postgres, SeaweedFS and aimock (.github/charts-kind-deps.yaml), then sends one
-# guest chat turn (deploy/smoke.sh) and checks that web and the worker each reach the sandbox service with the token
-# signed for it. A long task is not rehearsed: kind has no E2B host and no Docker socket, a pod there cannot start
-# bubblewrap, and the sandbox service refuses to run code with no isolation (sandbox/api/app.py, _work_isolated).
+# with each chart's ci/ values. `rehearsal` installs the alpha and sandbox charts on a kind cluster inside the runner
+# beside Postgres, SeaweedFS and aimock (.github/charts-kind-deps.yaml), then sends one guest chat turn
+# (deploy/smoke.sh) and checks that web and the worker each reach the sandbox service with the token signed for it.
+# It runs twice: once with each chart's Secret from values, and once with External Secrets on, the way hosted gets
+# its secrets, where External Secrets Operator syncs each Secret from a fake-provider store
+# (.github/charts-kind-store.py) and the rehearsal checks each Secret holds exactly its chart's allowlist.
+# A long task is not rehearsed: kind has no E2B host and no Docker socket, a pod there cannot start bubblewrap, and the
+# sandbox service refuses to run code with no isolation (sandbox/api/app.py, _work_isolated).
 # Every credential is a CI dummy or made for the run; nothing leaves the runner but image pulls.
 on:
   push:
@@ -17,6 +20,7 @@ on:
       - "storage-backup/deploy/charts/**"
       - ".github/workflows/charts.yml"
       - ".github/charts-kind-deps.yaml"
+      - ".github/charts-kind-store.py"
       - "deploy/smoke.sh"
   pull_request:
     paths:
@@ -25,6 +29,7 @@ on:
       - "storage-backup/deploy/charts/**"
       - ".github/workflows/charts.yml"
       - ".github/charts-kind-deps.yaml"
+      - ".github/charts-kind-store.py"
       - "deploy/smoke.sh"
 
 permissions:
@@ -39,6 +44,9 @@ env:
   HELM_VERSION: v3.21.4
   KUBECONFORM_VERSION: v0.8.0
   KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  # External Secrets Operator's chart, with its CRDs, by version and by the digest its chart index lists.
+  ESO_CHART_VERSION: 2.15.0
+  ESO_CHART_SHA256: ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
   # The CRDs catalog at a fixed commit, for the ExternalSecret schema.
   CRDS_CATALOG: https://raw.githubusercontent.com/datreeio/CRDs-catalog/b47880ea17febcd167ee477066b2dee882a5c37a
 
@@ -75,15 +83,37 @@ jobs:
                 "$RUNNER_TEMP/rendered.yaml"
               echo "::endgroup::"
             done
+            # The rehearsal's External Secrets leg: ci/eso/ layered on the kind values.
+            for values in "$chart"/ci/eso/*.yaml; do
+              [ -e "$values" ] || continue
+              echo "::group::$chart with $chart/ci/kind-values.yaml and $values"
+              helm lint --strict "$chart" -f "$chart/ci/kind-values.yaml" -f "$values"
+              helm template ci "$chart" -f "$chart/ci/kind-values.yaml" -f "$values" > "$RUNNER_TEMP/rendered.yaml"
+              "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.33.0 \
+                -schema-location default \
+                -schema-location "${CRDS_CATALOG}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+                "$RUNNER_TEMP/rendered.yaml"
+              echo "::endgroup::"
+            done
           done
           "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.33.0 .github/charts-kind-deps.yaml
+          AGENT_SERVICE_TOKEN=ci WEBUI_SECRET_KEY=ci python3 -I .github/charts-kind-store.py > "$RUNNER_TEMP/store.json"
+          "$RUNNER_TEMP/kubeconform" -strict -summary \
+            -schema-location "${CRDS_CATALOG}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            "$RUNNER_TEMP/store.json"
 
+  # Each leg is its own runner with its own 20 minutes, so the External Secrets leg adds no time to the other.
   rehearsal:
-    name: the charts on kind answer a guest and reach the sandbox
+    name: the charts on kind answer a guest and reach the sandbox (secrets from ${{ matrix.secrets }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        secrets: [values, external-secrets]
     env:
       NS: alpha
+      SECRETS: ${{ matrix.secrets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -102,6 +132,15 @@ jobs:
           kubectl -n "$NS" create configmap aimock-fixtures --from-file=fixtures.json=web/e2e/mock-model/fixtures.json
           kubectl -n "$NS" apply -f .github/charts-kind-deps.yaml
           for d in postgres files aimock; do kubectl -n "$NS" rollout status "deploy/$d" --timeout=5m; done
+      - name: External Secrets Operator
+        if: matrix.secrets == 'external-secrets'
+        run: |
+          set -euo pipefail
+          chart="$RUNNER_TEMP/external-secrets-${ESO_CHART_VERSION}.tgz"
+          curl -fsSL -o "$chart" "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-${ESO_CHART_VERSION}/external-secrets-${ESO_CHART_VERSION}.tgz"
+          echo "${ESO_CHART_SHA256}  $chart" | sha256sum -c -
+          helm install external-secrets "$chart" -n external-secrets --create-namespace \
+            --set installCRDs=true --wait --timeout 5m
       # The sandbox's signing key and chat's token signed with it, made for this run as compose's agent-init makes
       # them: an HS256 JWT whose subject is alpha-web.
       - name: the sandbox and alpha charts
@@ -118,15 +157,46 @@ jobs:
           print((head + b"." + body + b"." + sig).decode())')
           echo "::add-mask::$token"
           started=$(date +%s)
+          if [ "$SECRETS" = external-secrets ]; then
+            # Both values go into the store; neither chart is given a secret value.
+            WEBUI_SECRET_KEY="$key" AGENT_SERVICE_TOKEN="$token" python3 -I .github/charts-kind-store.py | kubectl apply -f -
+            kubectl wait clustersecretstore/aws-secretsmanager --for=condition=Ready --timeout=2m
+            sandbox_secrets=(-f sandbox/deploy/charts/sandbox/ci/eso/kind-values.yaml)
+            alpha_secrets=(-f deploy/charts/alpha/ci/eso/kind-values.yaml)
+          else
+            sandbox_secrets=(--set-string "secretValues.WEBUI_SECRET_KEY=$key")
+            alpha_secrets=(--set-string "secretValues.AGENT_SERVICE_TOKEN=$token")
+          fi
           helm install sandbox sandbox/deploy/charts/sandbox -n "$NS" \
-            -f sandbox/deploy/charts/sandbox/ci/kind-values.yaml \
-            --set-string "secretValues.WEBUI_SECRET_KEY=$key" --wait --timeout 6m
+            -f sandbox/deploy/charts/sandbox/ci/kind-values.yaml "${sandbox_secrets[@]}" --wait --timeout 6m
           helm install alpha deploy/charts/alpha -n "$NS" \
-            -f deploy/charts/alpha/ci/kind-values.yaml \
-            --set-string "secretValues.AGENT_SERVICE_TOKEN=$token" --wait --timeout 8m
+            -f deploy/charts/alpha/ci/kind-values.yaml "${alpha_secrets[@]}" --wait --timeout 8m
           kubectl -n "$NS" rollout status deploy/alpha-worker --timeout=3m
+          if [ "$SECRETS" = external-secrets ]; then
+            kubectl -n "$NS" wait externalsecret/sandbox externalsecret/alpha --for=condition=Ready --timeout=2m
+          fi
           echo "charts installed and ready in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
           kubectl -n "$NS" get pods -o wide
+      # Each Secret was made by its ExternalSecret, not by Helm, and holds exactly the chart's allowlist: the store's
+      # key outside it never arrives. Key names only, never values.
+      - name: each Secret holds its allowlist and nothing else
+        if: matrix.secrets == 'external-secrets'
+        run: |
+          set -euo pipefail
+          check() { # <secret> <expected keys...>
+            local name=$1; shift
+            local got want owner helm
+            got=$(kubectl -n "$NS" get secret "$name" -o json | jq -r '.data | keys[]' | sort)
+            want=$(printf '%s\n' "$@" | sort)
+            echo "secret $name keys: $(tr '\n' ' ' <<<"$got")" | tee -a "$GITHUB_STEP_SUMMARY"
+            owner=$(kubectl -n "$NS" get secret "$name" -o jsonpath='{.metadata.ownerReferences[0].kind}')
+            helm=$(kubectl -n "$NS" get secret "$name" -o jsonpath='{.metadata.annotations.meta\.helm\.sh/release-name}')
+            [ "$owner" = ExternalSecret ] && [ -z "$helm" ] || { echo "::error::secret $name was not made by its ExternalSecret (owner: ${owner:-none}, helm release: ${helm:-none})"; exit 1; }
+            ! grep -qx CI_OUTSIDE_THE_ALLOWLIST <<<"$got" || { echo "::error::secret $name holds CI_OUTSIDE_THE_ALLOWLIST, which its chart's allowlist does not name"; exit 1; }
+            [ "$got" = "$want" ] || { echo "::error::secret $name keys differ from the allowlist: $(tr '\n' ' ' <<<"$want")"; exit 1; }
+          }
+          check alpha DATABASE_URL BETTER_AUTH_SECRET OPENAI_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AGENT_SERVICE_TOKEN
+          check sandbox WEBUI_SECRET_KEY
       - name: web over a port-forward
         run: |
           set -euo pipefail
@@ -164,6 +234,10 @@ jobs:
         if: failure()
         run: |
           kubectl -n "$NS" get pods,svc,networkpolicy -o wide || true
+          kubectl get clustersecretstore -o wide 2>/dev/null || true
+          kubectl -n "$NS" get externalsecret -o wide 2>/dev/null || true
+          kubectl -n "$NS" describe externalsecret 2>/dev/null | grep -A12 '^Status:\|^Events:' || true
+          kubectl -n external-secrets logs deploy/external-secrets --tail=40 2>/dev/null | cut -c1-400 || true
           kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -n 40 || true
           for d in alpha-web alpha-worker sandbox aimock; do
             echo "--- $d"

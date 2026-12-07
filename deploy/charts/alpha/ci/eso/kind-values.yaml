@@ -1,0 +1,7 @@
+# The kind rehearsal's External Secrets leg (.github/workflows/charts.yml), layered on ../kind-values.yaml: the Secret
+# comes only from the ExternalSecret, through the chart's default store, which the rehearsal backs with ESO's fake
+# provider (.github/charts-kind-store.py).
+externalSecrets:
+  enabled: true
+  remoteKey: ci/alpha
+secretValues: null
