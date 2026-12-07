@@ -450,3 +450,8 @@ test.describe.serial('Open WebUI install migrates onto the composed self-host st
 		}
 	});
 });
+
+// Probe for the lint ratchet: a second read of the model's wording in a file the suppressions allow one.
+test('probe: a new read of the assistant text', async ({ page }) => {
+	await expect(page.locator('[data-message-role="assistant"]').last()).toContainText('hello');
+});
