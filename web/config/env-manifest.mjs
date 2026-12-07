@@ -704,6 +704,9 @@ export const ENV_MANIFEST = {
 	GOOGLE_CONNECTOR_URL: {
 		desc: "Self-host only: the MCP endpoint of the Google connector the `google` compose profile runs (http://google:8000/mcp there). Each connected person's short-lived Google access token is sent to this origin and no other.",
 	},
+	DATASETTE_MCP_URL: {
+		desc: "Self-host: the datasette-mcp endpoint of a Datasette serving the operator's own SQLite files (http://datasette:8001/-/mcp with the `data` compose profile). Its read-only tools are offered to chat turns as the `datasette` MCP server while mcp-servers is on. An address on the operator's network, reached with no header.",
+	},
 	HF_RAG_EMBEDDINGS_TOKEN: {
 		secret: true,
 		desc: "Hugging Face token for retrieval embeddings. Falls back to HF_TOKEN.",

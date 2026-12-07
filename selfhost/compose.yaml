@@ -429,6 +429,25 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Only with --profile data: Datasette (Apache-2.0) with datasette-mcp (Apache-2.0), built from
+  # datasette/, serving every SQLite .db in DATASETTE_DIR (./data by default) read-only, with that folder's
+  # metadata.json for titles, sources and licences. With DATASETTE_MCP_URL in .env, chat turns get its three
+  # read-only tools (list the databases, read a schema, run one SELECT), so a question about your own data is
+  # answered from its rows (README.md, "Answer from your own data"). Not published: only web reaches it.
+  datasette:
+    profiles: [data]
+    build: ./datasette
+    image: alpha-selfhost-datasette
+    volumes:
+      - ${DATASETTE_DIR:-./data}:/data:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/-/versions.json')"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
   web:
     # Only ever this checkout's build. compose.release.yaml names the published image instead.
     image: alpha-selfhost-web
@@ -451,6 +470,7 @@ services:
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
       google: { condition: service_healthy, required: false }
+      datasette: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # On SIGTERM the server drains open chat streams and background work within this grace period.
     stop_grace_period: 30s
@@ -557,6 +577,9 @@ services:
       GOOGLE_CONNECT_CLIENT_ID: ${GOOGLE_CONNECT_CLIENT_ID:-}
       GOOGLE_CONNECT_CLIENT_SECRET: ${GOOGLE_CONNECT_CLIENT_SECRET:-}
       GOOGLE_CONNECTOR_URL: ${GOOGLE_CONNECTOR_URL:-http://google:8000/mcp}
+      # Your own data (--profile data): the bundled Datasette's MCP endpoint, http://datasette:8001/-/mcp.
+      # Unset, no turn reaches Datasette, with the profile running or not.
+      DATASETTE_MCP_URL: ${DATASETTE_MCP_URL:-}
       PUBLIC_APP_DESCRIPTION: ${PUBLIC_APP_DESCRIPTION:-An open AI chat, self-hosted}
       # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}

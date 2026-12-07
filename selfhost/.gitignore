@@ -3,3 +3,5 @@ backups/
 # The operator model list (ALPHA_MODELS_FILE). models.example.json is the committed template.
 config/models.json
 zim/
+# Your own data for --profile data (README "Answer from your own data"): a community's tables, never committed.
+data/

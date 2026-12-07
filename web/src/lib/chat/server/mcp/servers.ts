@@ -155,12 +155,43 @@ export function parseMcpServers(raw: string | undefined, deps: ParseDeps = {}): 
 	return out;
 }
 
-let cached: { raw: string | undefined; servers: McpServerConfig[] } | undefined;
+/** The prefix of the tools a Datasette named by DATASETTE_MCP_URL offers: `datasette__execute_sql`. */
+export const DATASETTE_SERVER_NAME = "datasette";
 
-/** The deployment's configured servers, parsed once per distinct `MCP_SERVERS` value. */
+/**
+ * The Datasette the operator names in `DATASETTE_MCP_URL`, as one more configured server: its
+ * datasette-mcp endpoint, whose tools list the databases, read a schema and run one read-only SELECT.
+ * The self-host `data` compose profile runs one at http://datasette:8001/-/mcp. The operator names this
+ * address on its own network, so a private http one, which MCP_SERVERS's https rule would refuse: it
+ * takes the plain fetch, held to its own origin across redirects, as the Google connector's does. No
+ * header is sent. Null when unset; a value that is not an http(s) URL is logged and left out.
+ */
+export function datasetteServer(raw: string | undefined, baseFetch: FetchLike = fetch): McpServerConfig | null {
+	const text = raw?.trim();
+	if (!text) return null;
+	const url = URL.canParse(text) ? new URL(text) : null;
+	if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) {
+		logger.error({ leg: "mcp-servers", server: DATASETTE_SERVER_NAME }, "[mcp-servers] DATASETTE_MCP_URL is not an http(s) URL; Datasette is not offered");
+		return null;
+	}
+	return { name: DATASETTE_SERVER_NAME, url: url.href, headers: {}, origin: url.origin, fetch: originScopedFetch(url.origin, baseFetch) };
+}
+
+let cached: { raw: string | undefined; datasette: string | undefined; servers: McpServerConfig[] } | undefined;
+
+/** The deployment's configured servers: `MCP_SERVERS`, then the Datasette `DATASETTE_MCP_URL` names.
+ *  Parsed once per distinct pair of values. */
 export function configuredMcpServers(): McpServerConfig[] {
 	const raw = Reflect.get(config, "MCP_SERVERS") as string | undefined;
-	if (cached && cached.raw === raw) return cached.servers;
-	cached = { raw, servers: parseMcpServers(raw) };
+	const datasette = Reflect.get(config, "DATASETTE_MCP_URL") as string | undefined;
+	if (cached && cached.raw === raw && cached.datasette === datasette) return cached.servers;
+	const servers = parseMcpServers(raw);
+	const data = datasetteServer(datasette);
+	if (data && servers.some((s) => s.name === data.name)) {
+		logger.error({ leg: "mcp-servers", server: data.name }, "[mcp-servers] MCP_SERVERS already names a server datasette; DATASETTE_MCP_URL is left out");
+	} else if (data) {
+		servers.push(data);
+	}
+	cached = { raw, datasette, servers };
 	return cached.servers;
 }
