@@ -93,5 +93,11 @@ pin 1.2.0
 resolve
 check "a fresh release pin after its previews is pending, not aged from the first preview" '[ "$rc" = 0 ] && [ "$state" = pending ]'
 check "the release's lines leave out its previews' lines" 'grep -q "^MISSING 1.2.0, .*(README.md:1 compose.yaml:1)$" "$dir/log"'
+# A fresh missing pin beside one missing since 2001: the old one decides.
+printf 'keep ghcr.io/currentai-org/alpha:1.2.0-preview.10 too\n' > "$dir/work/older.md"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "a long-missing pin left beside the fresh one"
+resolve
+check "a fresh missing pin does not hide one missing past the grace" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+check "missing names both tags" 'grep -q "^missing=1.2.0 1.2.0-preview.10$" "$dir/out"'
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; cat "$dir/log"; exit 1; }
 echo "all cases pass"

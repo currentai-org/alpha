@@ -5,11 +5,11 @@
 #
 # Exit 0 and state:
 #   published   every pinned tag resolves.
-#   pending     a tag is missing, but the commit that pinned it is younger than the grace a tag and its
-#               image build may take.
+#   pending     a tag is missing, but every missing tag was pinned more recently than the grace a tag and
+#               its image build may take.
 # Exit 1 and state missing: a tag is missing past the grace, so a stranger's pull fails today. Exit 2
 # and state unread: no pin was found, or the registry answered something other than 200 or 404. Each
-# state also goes to $GITHUB_OUTPUT with missing (the tags) and age_hours (the youngest missing pin's).
+# state also goes to $GITHUB_OUTPUT with missing (the tags) and age_hours (the oldest missing pin's).
 #
 #   [PIN_GRACE_HOURS=24] [REGISTRY=https://ghcr.io] .github/scripts/default-image-resolves.sh
 # Needs git (run inside a clone with the history that pinned the tag), curl and jq.
@@ -17,9 +17,9 @@ set -uo pipefail
 repo=currentai-org/alpha
 registry=${REGISTRY:-https://ghcr.io}
 grace=${PIN_GRACE_HOURS:-24}
-missing="" youngest="" undated=""
+missing="" oldest="" undated=""
 out() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1" >> "$GITHUB_OUTPUT"; }
-finish() { out "state=$1"; out "missing=${missing# }"; out "age_hours=$youngest"; exit "$2"; }
+finish() { out "state=$1"; out "missing=${missing# }"; out "age_hours=$oldest"; exit "$2"; }
 
 pins=$(git grep -nE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" -- ':!CHANGELOG.md' ':!.github/' 2>/dev/null)
 [ -n "$pins" ] || { echo "no ghcr.io/$repo:<version> pin found in any tracked file"; finish unread 2; }
@@ -43,7 +43,8 @@ for tag in $tags; do
 			pinned_at=$(git log --format=%ct -G "$exact" -- . ':!CHANGELOG.md' ':!.github/' 2>/dev/null | sed -n '$p')
 			if [ -n "$pinned_at" ]; then
 				age=$(( ($(date +%s) - pinned_at) / 3600 ))
-				{ [ -z "$youngest" ] || [ "$age" -lt "$youngest" ]; } && youngest=$age
+				# The oldest missing pin decides, so a fresh pin never hides one that has been missing for days.
+				{ [ -z "$oldest" ] || [ "$age" -gt "$oldest" ]; } && oldest=$age
 				echo "MISSING $tag, pinned ${age}h ago, is not on the registry ($where)"
 			else
 				undated=1
@@ -55,8 +56,8 @@ for tag in $tags; do
 done
 
 [ -n "$missing" ] || finish published 0
-if [ -z "$undated" ] && [ "$youngest" -lt "$grace" ]; then
-	echo "pending: the youngest missing pin is ${youngest}h old, inside the ${grace}h a tag and its image build may take"
+if [ -z "$undated" ] && [ "$oldest" -lt "$grace" ]; then
+	echo "pending: the oldest missing pin is ${oldest}h old, inside the ${grace}h a tag and its image build may take"
 	finish pending 0
 fi
 echo "a stranger following this branch pulls${missing}, which was never published: push its release tag, or move the pins back to a published one"
