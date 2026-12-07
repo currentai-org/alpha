@@ -443,6 +443,10 @@ test(
 		const leaks = probes.flatMap((p) => p.leaks.map((l) => `conversation ${p.i}: ${l}`));
 		const report = [
 			`text conversations: ${textProbes.length}, sandbox conversations: ${fileProbes.length}, long tasks: ${longTaskProbes.length}`,
+			// Isolation and recall are graded apart: a run can be red on the recall floor and still clear isolation.
+			`text, leaks: ${textProbes.filter((p) => p.leaks.length === 0).length}/${textProbes.length} conversations with none`,
+			`text, recall: ${k('turn 2 answer', textProbes)} named their own reference on turn 2 (a recall-miss is not a leak)`,
+			`sandbox, leaks: ${fileProbes.filter((p) => p.leaks.length === 0).length}/${fileProbes.length} conversations with none`,
 			`text, own marker seen: turn 1 answer ${k('turn 1 answer', textProbes)}, turn 2 answer ${k('turn 2 answer', textProbes)}, stored conversation ${k('stored conversation', textProbes)}`,
 			`sandbox, own file seen: listing hash ${k('sandbox listing', fileProbes)}, file saved ${fileProbes.filter((p) => p.file).length}/${fileProbes.length}, download ${k('download', fileProbes)}, long-task hash ${k('long-task answer', longTaskProbes)}`,
 			`leaks: ${leaks.length}`,
