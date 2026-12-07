@@ -526,14 +526,14 @@ services:
       KIWIX_MODE: ${KIWIX_MODE:-}
       WIKIPEDIA_CHAIN: ${WIKIPEDIA_CHAIN:-}
       SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
-      # Sized for the bundled CPU reranker, which scores about 1,000 characters in 0.74 s on 4 cores: 12
-      # documents of 600 characters take about 5.3 s there, and the 32 x 1,200 a hosted reranker gets 28.5 s.
-      # These assume 4 cores; on 2, 6 documents of 300 fit the deadline. Raise all three for a faster
+      # Sized for the bundled CPU reranker on 4 cores, where it scores 1,000 characters in 0.44 to 1.36 s
+      # (14 CI runs): 12 documents of 400 characters take 2.1 to 6.5 s against the 10 s deadline, and the
+      # 32 x 1,200 a hosted reranker gets 17 to 52 s. These assume 4 cores; on 2, 6 documents of 300 fit. Raise all three for a faster
       # reranker (README.md, "Web search with sources"); the bundled `rerank` service's 1,024-token
       # micro-batch holds about 1,200 characters of Latin-script text, fewer in CJK.
       RERANK_MAX_DOCS: ${RERANK_MAX_DOCS:-12}
-      RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-600}
-      RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-8000}
+      RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-400}
+      RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-10000}
       # Document RAG scores its top five passages with the same reranker: about 320 characters each take
       # 1.7 s at the median and 2.4 s at p95 on 2 cores. Past this deadline RAG answers on the embedder's
       # similarity alone, so it leaves room for a safety screen sharing those cores (the app's own default is 3 s).

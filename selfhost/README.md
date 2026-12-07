@@ -310,10 +310,11 @@ and to Firecrawl if you set `FIRECRAWL_API_KEY` (and `FIRECRAWL_BASE_URL` for yo
 under 0.02 is dropped, and when none is left the turn answers without sources. If the reranker
 is down or slower than `RERANK_TIMEOUT_MS`, the turn answers without sources, never with unscored ones.
 
-On CPU the reranker is the slow part, and compose's defaults assume 4 cores. On 4 cores it scores
-about 1,000 characters in 0.74 s, so compose gives it 12 documents of 600 characters a search (about
-5.3 s) and waits up to 8 s, where the hosted Alpha's reranker gets 32 of 1,200 (about 28.5 s on 4
-cores). `RERANK_MAX_DOCS`, `RERANK_DOC_CHARS` and `RERANK_TIMEOUT_MS` change the three; a search's
+On CPU the reranker is the slow part, and compose's defaults assume 4 cores. On 4-core CI runners it
+scored 1,000 characters in 0.44 to 1.36 s across 14 runs, a threefold spread between machines of the
+same size. So compose gives it 12 documents of 400 characters a search (2.1 to 6.5 s, about 4.3 s on a
+typical runner) and waits up to 10 s, where the hosted Alpha's reranker gets 32 of 1,200 (17 to 52 s on
+4 cores). `RERANK_MAX_DOCS`, `RERANK_DOC_CHARS` and `RERANK_TIMEOUT_MS` change the three; a search's
 whole retrieval stops at 15 s.
 
 On 2 cores the defaults take about 22 s, past the deadline, so every search answers without sources.
@@ -325,7 +326,7 @@ RERANK_DOC_CHARS=300
 ```
 
 On 2 cores that takes 3.7 to 5.6 s. Six shorter documents give the answer fewer sources to choose
-from, but it still cites them. On 2 cores, 1,000 characters take about 3.1 s, so 8 documents of 400 (9.9 s) or 6 of 400 (7.4 s) already miss or crowd the 8 s deadline. A
+from, but it still cites them. On 2 cores, 1,000 characters take about 3.1 s, so 8 documents of 400 (9.9 s) already miss the 10 s deadline and 6 of 400 (7.4 s) crowd it. A
 search that misses it logs `[rerank] timed out` with the three settings to change.
 
 Any other reranker that serves llama.cpp's or Hugging Face TEI's `/rerank` works at the same URL; leave

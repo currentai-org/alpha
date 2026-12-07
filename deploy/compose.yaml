@@ -445,7 +445,7 @@ services:
       CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
       # Web search with sources: the `search` and `rerank` profiles above, or hosts of your own. Each is
       # empty unless .env sets it, and setup.sh writes them with the profiles. RERANK_MAX_DOCS and RERANK_DOC_CHARS size the
-      # reranker's work to the CPU: setup.sh writes 6 and 300 below 4 cores, 12 and 600 otherwise.
+      # reranker's work to the CPU: setup.sh writes 6 and 300 below 4 cores, 12 and 400 otherwise.
       SEARXNG_URL: ${SEARXNG_URL:-}
       FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
       FIRECRAWL_BASE_URL: ${FIRECRAWL_BASE_URL:-}
@@ -456,8 +456,8 @@ services:
       RERANK_HF_TOKEN: ${RERANK_HF_TOKEN:-}
       RERANK_SCORES: ${RERANK_SCORES:-}
       RERANK_MAX_DOCS: ${RERANK_MAX_DOCS:-12}
-      RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-600}
-      RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-8000}
+      RERANK_DOC_CHARS: ${RERANK_DOC_CHARS:-400}
+      RERANK_TIMEOUT_MS: ${RERANK_TIMEOUT_MS:-10000}
       # Wikipedia from a kiwix-serve of your own (../selfhost/README.md, "Fully local" has one), in the order
       # WIKIPEDIA_CHAIN names; SEARCH_LOCAL_ONLY=true asks no public engine at all. Each is empty unless set.
       KIWIX_URL: ${KIWIX_URL:-}

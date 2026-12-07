@@ -358,9 +358,9 @@ if [ "$(choice search)" = searxng ]; then profiles+=(search); add "SEARXNG_URL=h
 if [ "$(choice search)" = local-only ]; then add "SEARCH_LOCAL_ONLY=true"; fi
 case "$(choice rerank)" in
 	local)
-		# The bundled reranker's batch, sized to the cores: on CPU it scores about 1,000 characters in 0.74 s
-		# on 4 cores, and a search waits at most RERANK_TIMEOUT_MS for it (README.md, "Web search").
-		if [ "$cpus" -lt 4 ]; then docs=6 chars=300; else docs=12 chars=600; fi
+		# The bundled reranker's batch, sized to the cores: on 4 cores it scores 1,000 characters in 0.44 to
+		# 1.36 s, and a search waits at most RERANK_TIMEOUT_MS for it (../selfhost/README.md, "Web search").
+		if [ "$cpus" -lt 4 ]; then docs=6 chars=300; else docs=12 chars=400; fi
 		profiles+=(rerank)
 		add "RERANK_MODEL=BAAI/bge-reranker-v2-m3" "RERANK_ENDPOINT_URL=http://rerank:8080" "RERANK_SCORES=logits" \
 			"RERANK_MAX_DOCS=$docs" "RERANK_DOC_CHARS=$chars"

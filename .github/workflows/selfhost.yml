@@ -149,8 +149,8 @@ jobs:
       # scores its page. A guest turn with web search "always" must reach the stand-in and cite its page
       # (.github/selfhost-web-search-smoke.sh). A fork that sets the repository variable
       # SELFHOST_SEARCH_BACKEND to `none` skips the step by name. Both containers are removed after, so
-      # the steps below run on the stack as the smoke left it. It warns and never fails the job until one
-      # run in this repo has gone through it.
+      # the steps below run on the stack as the smoke left it. Blocking: a citation that goes missing, or
+      # compose's rerank defaults missing their deadline on this runner, fails the job after the cleanup.
       - name: Web search cites the page the search backend returned
         if: steps.smoke.outcome == 'success'
         working-directory: selfhost
@@ -181,14 +181,14 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" != 0 ]; then
-            echo "::warning title=selfhost web search::the web-search step exited $code. Read this step's log."
+            echo "::error title=selfhost web search::the web-search step exited $code. Read this step's log."
             docker compose --profile firecrawl logs --no-color --tail 40 firecrawl || true
             docker compose --profile rerank logs --no-color --tail 40 rerank || true
           fi
           docker compose --profile firecrawl --profile rerank rm -sf firecrawl rerank || true
           unset COMPOSE_FILE
           docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web || true
-          exit 0
+          exit "$code"
 
       # Document RAG as selfhost/README.md ("Document RAG") sets it up, on the stack the smoke left up: the
       # `rag` profile's embedder and the `rerank` profile's reranker on this 2-core runner. The embedder must
