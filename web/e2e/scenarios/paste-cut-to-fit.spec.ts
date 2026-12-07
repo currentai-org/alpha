@@ -26,12 +26,15 @@ test('a paste cut to fit the prompt says under the answer how much of it the ans
 	const composer = page.getByLabel('Message AI Potluck');
 	await composer.click({ timeout: 30_000 });
 
-	const line = 'This line is filler from a long shipping manifest, row after row of the same crates. ';
+	const line =
+		'This line is filler from a long shipping manifest, row after row of the same crates. ';
 	const paste = line.repeat(Math.ceil(110_000 / line.length)).slice(0, 110_000);
 	await composer.evaluate((el, text) => {
 		const data = new DataTransfer();
 		data.setData('text/plain', text);
-		el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+		el.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+		);
 	}, paste);
 	await expect(
 		page.getByText('Pasted Content').first(),
@@ -43,11 +46,15 @@ test('a paste cut to fit the prompt says under the answer how much of it the ans
 
 	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 30_000 });
 	const answer = page.locator('[data-message-role="assistant"]').last();
-	await expect(turnDone(answer), 'no finished answer to the over-long paste' + warmupContext()).toBeVisible({
+	await expect(
+		turnDone(answer),
+		'no finished answer to the over-long paste' + warmupContext()
+	).toBeVisible({
 		timeout: 120_000
 	});
 
-	const notice = /Your paste was too long for one message, so the answer used only its first [\d,]+ of [\d,]+ characters\./;
+	const notice =
+		/Your paste was too long for one message, so the answer used only its first [\d,]+ of [\d,]+ characters\./;
 	await expect(
 		page.getByText(notice),
 		'the answer to a paste cut to fit the prompt did not say the paste was cut, so the person reads it as an answer about the whole paste'
