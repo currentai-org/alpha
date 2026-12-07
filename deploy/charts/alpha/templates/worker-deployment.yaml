@@ -1,0 +1,80 @@
+# Compose's `worker` service: web's image and environment running build/cli/worker.mjs, the scheduled jobs and the
+# long tasks from the pg-boss queue in Postgres. It serves nothing. Web's start applies the migrations, and nothing
+# here orders the two, so a worker that starts first may fail until web has migrated, and is restarted.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "alpha.fullname" . }}-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "alpha.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "alpha.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "alpha.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      annotations:
+        checksum/config: {{ toJson (list .Values.config .Values.extraEnv .Values.modelsFile .Values.secretValues) | sha256sum }}
+        {{- with .Values.worker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "alpha.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "alpha.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image's entrypoint is node; compose's `command` is its argument.
+          args: ["build/cli/worker.mjs"]
+          envFrom:
+            - secretRef:
+                name: {{ include "alpha.secretName" . }}
+          env:
+            {{- include "alpha.env" . | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          # Compose's check: healthy while the heartbeat file is under 150 s old. It is written at start and after
+          # every job, and the minute's probes make that once a minute.
+          livenessProbe:
+            exec:
+              command:
+                - /nodejs/bin/node
+                - -e
+                - "const f=process.env.WORKER_HEARTBEAT_FILE||'/tmp/alpha-worker-heartbeat';try{process.exit(Date.now()-require('fs').statSync(f).mtimeMs<150000?0:1)}catch{process.exit(1)}"
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            {{- include "alpha.volumeMounts" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+      volumes:
+        {{- include "alpha.volumes" . | nindent 8 }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

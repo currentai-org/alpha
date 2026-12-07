@@ -1,0 +1,86 @@
+# The sandbox service (sandbox/api), compose's `agent` service. Chat reaches it at this chart's Service as SANDBOX_URL.
+# Keep E2B endpoints, VPC CIDRs and secret paths in a private values overlay.
+
+image:
+  repository: ghcr.io/currentai-org/alpha-workspace
+  # The release tag sandbox-service-image.yml publishes. A digest (sha256:...) in `digest` wins over the tag.
+  tag: "0.3.0-preview.27" # x-release-please-version
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Where each conversation's code runs (AGENT_SANDBOX_BACKEND).
+#   e2b   — its own microVM on an E2B install: what the hosted service runs.
+#   bwrap — a child of the service process under bubblewrap. bwrap needs unprivileged user namespaces, seccomp and
+#           AppArmor that allow them, and an unmasked /proc, none of which this chart's pod has: the service boots and
+#           lists its tools, and every code call fails. The kind rehearsal uses it to test wiring only.
+# Compose's `docker` backend is not offered: it needs the node's Docker socket behind a socket proxy.
+backend: e2b
+
+e2b:
+  # The E2B host's API and sandbox endpoints, per environment.
+  apiUrl: ""
+  sandboxUrl: ""
+
+# Must stay 1 (values.schema.json): the SQLite task store and the in-memory concurrency cap are per pod.
+replicas: 1
+port: 8731
+pvcSize: 20Gi
+storageClassName: ""
+terminationGracePeriodSeconds: 120
+
+service:
+  port: 80
+
+# Any other variable the service reads (sandbox/api/app.py), by name. Never a secret.
+env: {}
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+
+# The one Secret the service reads with envFrom. Only the keys named here enter it, and E2B_API_KEY with the e2b
+# backend.
+secret:
+  name: ""
+  keys:
+    # The key chat's token is signed with: the alpha chart's AGENT_SERVICE_TOKEN (README.md).
+    - WEBUI_SECRET_KEY
+  # Every key named here must exist in the remote secret when External Secrets is on, e.g. AGENT_METRICS_TOKEN,
+  # AXIOM_TOKEN, E2B_TEMPLATE, E2B_SLOT_CAPACITY.
+  optionalKeys: []
+
+externalSecret:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secretsmanager
+    kind: ClusterSecretStore
+  # The remote secret's name, per environment.
+  remoteKey: ""
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+
+# Only with externalSecret.enabled false: each value by key. A key outside the allowlist refuses to render.
+secretValues: {}
+
+networkPolicy:
+  enabled: true
+  # Extra DNS resolver CIDRs for clusters without kube-dns pods (EKS Auto Mode's node-managed CoreDNS ClusterIP/32).
+  dnsCidrs: []
+  # The pods that may call the service: the alpha chart's web and worker. A namespaceSelector beside it reaches
+  # another namespace.
+  clientPodSelector:
+    matchLabels:
+      app.kubernetes.io/name: alpha
+  clientNamespaceSelector: {}
+  # The peered E2B VPC CIDR, opened on TCP 3000 and 3002 when the backend is e2b.
+  e2bCidr: ""
+  # Outbound HTTPS to public addresses only (no RFC1918 or link-local), for the Axiom log sink.
+  httpsEgress: true

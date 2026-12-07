@@ -15,6 +15,10 @@
         { "type": "json", "path": "web/package.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "selfhost/compose.release.yaml" },
         { "type": "generic", "path": "deploy/compose.yaml" },
+        { "type": "generic", "path": "deploy/charts/alpha/Chart.yaml" },
+        { "type": "generic", "path": "deploy/charts/alpha/values.yaml" },
+        { "type": "generic", "path": "sandbox/deploy/charts/sandbox/Chart.yaml" },
+        { "type": "generic", "path": "sandbox/deploy/charts/sandbox/values.yaml" },
         { "type": "generic", "path": "selfhost/README.md" },
         { "type": "generic", "path": "deploy/README.md" },
         { "type": "generic", "path": "README.md" }
