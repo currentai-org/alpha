@@ -339,6 +339,17 @@ def _listing(backend: SandboxBackend, h: Handle, limit: int = 50) -> list[str]:
     return out
 
 
+def _background_hint(backend_name: str) -> str:
+    """What a stopped command's reply tells the model to do instead: start the job in the background with its output in
+    a log, and read the log on a later call. A backgrounded job outlives its call on e2b and docker (the backend
+    contract's test_a_backgrounded_job_outlives_its_call_and_its_log_is_read_later); bwrap ends every process with
+    the call, so there the hint would send the model after a log that never fills."""
+    if backend_name == "bwrap":
+        return ""
+    return (" For a job that needs longer, start it in the background with its output in a log, as"
+            " `your-command > job.log 2>&1 &`, then read job.log on a later call to see how it is going.")
+
+
 def files_lifetime(idle_secs: int, backend_name: str) -> str:
     """What the model is told about how long its files last. Every backend's workspace goes once the conversation is
     unused for `idle_secs` (the service's idle sweep). The docker backend's also goes when the Docker daemon or its
@@ -467,7 +478,7 @@ def build_sandbox_server(
         res = backend.exec(h, argv, timeout, stdin=stdin)
         if res.timed_out:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="timeout", ms=res.ms)
-            return f"Stopped after {timeout:g} s without finishing.\n{_clip(res.stdout)}"
+            return f"Stopped after {timeout:g} s without finishing.{_background_hint(backend.name)}\n{_clip(res.stdout)}"
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
         written = [(rel, size) for rel, size in _files(backend, h, 501) if (rel, size) not in before]
         changed = [rel for rel, _ in written]

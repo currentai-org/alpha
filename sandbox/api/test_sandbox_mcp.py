@@ -531,6 +531,37 @@ def test_run_command_runs_with_the_timeout_its_caller_named(header, want, monkey
     assert seen == [want]
 
 
+@pytest.mark.parametrize(("backend_name", "hinted"), [("e2b", True), ("docker", True), ("bwrap", False)])
+def test_a_stopped_command_tells_the_model_to_background_a_long_job_where_one_outlives_its_call(backend_name, hinted):
+    from sandbox_backend import ExecResult, Handle
+
+    class TimingOut:
+        name = backend_name
+
+        def connect(self, principal, conversation, tier, *, on_wait=None, cancelled=None, tool=None):
+            return Handle(key="k", tier=tier)
+
+        def list(self, h, limit):
+            return []
+
+        def exec(self, h, argv, timeout, *, stdin=None):
+            return ExecResult("half done", "", -1, 7000, timed_out=True)
+
+    server = sandbox_mcp.build_sandbox_server(backend=TimingOut(), sandbox_on=lambda: True,
+                                              principal_for=lambda _a, _s: "alice", log_event=lambda *_a, **_k: None,
+                                              idle_secs=14400)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_):
+        async with server.session_manager.run():
+            yield
+    with TestClient(Starlette(routes=[Mount("/mcp", sandbox_mcp.sandbox_http_app(server))], lifespan=lifespan)) as tc:
+        _is_error, text = call(tc, "run_command", {"command": "make all"}, headers=HEADERS)
+    assert text.startswith("Stopped after ")
+    assert "half done" in text
+    assert ("`your-command > job.log 2>&1 &`, then read job.log on a later call" in text) is hinted
+
+
 def test_the_model_is_told_how_long_its_files_really_last_on_each_backend():
     """Every backend loses the workspace after the idle sweep's limit; only docker's also goes with its host."""
     assert sandbox_mcp.files_lifetime(14400, "e2b") == "Files you write stay until this conversation has gone 4 hours unused."

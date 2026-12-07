@@ -212,6 +212,18 @@ def test_a_command_past_its_timeout_is_stopped(backend):
     assert res.timed_out and res.ms < 10_000
 
 
+def test_a_backgrounded_job_outlives_its_call_and_its_log_is_read_later(backend):
+    """A long job the model starts in the background (`cmd > job.log 2>&1 &`) keeps running after the call that started it returns, and a
+    later call reads what it logged. The timeout message tells the model to work this way (sandbox_mcp.py)."""
+    if BACKEND == "bwrap":
+        pytest.skip("bwrap runs each call in its own PID namespace with --die-with-parent, so nothing outlives a call")
+    h = backend.connect("alice", "conv-1", Tier.RUN_CODE)
+    started = sh(backend, h, "sh -c 'sleep 3; echo finished > job.log' > /dev/null 2>&1 &", timeout=10)
+    assert not started.timed_out and started.ms < 3_000
+    waited = sh(backend, h, "for i in $(seq 1 20); do [ -s job.log ] && break; sleep 0.5; done; cat job.log", timeout=15)
+    assert "finished" in waited.stdout
+
+
 def test_files_survive_a_pause(backend):
     h = backend.connect("alice", "conv-1", Tier.RUN_CODE)
     backend.write(h, "kept.txt", b"kept")
