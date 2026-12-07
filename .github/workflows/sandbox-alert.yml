@@ -1,9 +1,8 @@
 name: Sandbox alert
 
 # Reads the sandbox service's Axiom dataset (sandbox/api/logsink.py writes it) every half hour and posts to
-# the alerts channel when a check trips: the E2B host near full or refusing sandboxes, the judge unreachable,
-# turns rejected or capped, tasks reaped as orphans, and the log sink dropping records
-# (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
+# the alerts channel when a check trips: the E2B host near full or refusing sandboxes, and the log sink
+# dropping records (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
 #
 # The sandbox-alert environment admits main alone and holds only AXIOM_QUERY_TOKEN, a query token for that
 # dataset, and SLACK_ALERT_WEBHOOK; its AGENT_HEALTHZ_URL variable turns on the log sink check. A run with

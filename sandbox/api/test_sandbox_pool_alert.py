@@ -228,3 +228,28 @@ def test_a_sink_alert_the_webhook_refused_is_posted_again_on_the_next_run(monkey
     posted, _ = _run_sink(monkeypatch, capsys, tmp_path, _ONE_FAILED)
     assert refused == []
     assert len(posted) == 1 and "1 failed POST(s)" in posted[0]
+
+
+def test_a_window_with_no_sandbox_calls_marks_every_check_untested_rather_than_clean(monkeypatch, capsys):
+    out = _run_alert(monkeypatch, capsys, {"sandbox_mcp.call": 0})
+    for line in [ln for ln in out.splitlines() if ln.startswith("sandbox-host-")]:
+        assert "[NO DATA — 0 sandbox calls in this window, so this is untested, not clean]" in line
+    assert "volume: 0 sandbox calls in 30m, 0 in 24h" in out
+
+
+def test_a_window_with_sandbox_calls_prints_their_count_and_no_untested_mark(monkeypatch, capsys):
+    out = _run_alert(monkeypatch, capsys, {"sandbox_mcp.call": 12})
+    assert "volume: 12 sandbox calls in 30m" in out
+    assert "NO DATA" not in out
+
+
+def test_every_check_and_the_volume_count_read_an_event_the_service_still_emits():
+    """A check on an event nothing writes reads ok forever: each event the script queries must be logged somewhere
+    in api/, so retiring an event without retiring its check fails here."""
+    import re
+    mod = _alert_module()
+    api = "\n".join(p.read_text() for p in (Path(__file__).resolve().parent).glob("*.py") if not p.name.startswith("test_"))
+    apls = [c["apl"] for c in mod.checks("agent-service", "30m")] + [mod.VOLUME_APL]
+    for apl in apls:
+        event = re.search(r"event == '([^']+)'", apl).group(1)
+        assert f'"{event}"' in api, f"{event} is queried but nothing in api/ logs it"
