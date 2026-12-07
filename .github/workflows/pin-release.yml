@@ -1,0 +1,86 @@
+name: Pin the published release
+
+# Points the compose defaults and the README commands at a release once its image is published. The
+# release pull request moves the version, the manifest and CHANGELOG.md, but not these pins: they name
+# an image a stranger pulls, which exists only after the tag's image.yml run has published, scanned,
+# smoked and signed it. So when that run succeeds, this opens a pull request moving the pins
+# (.github/scripts/move-pins.sh), and main never names an image that is not there.
+#
+# image.yml's last job starts it on main once the tag's digest is tagged and its signature checks, so
+# it can use the `release` environment, which admits only main, and its GitHub App: a pull request
+# opened with GITHUB_TOKEN runs no checks and could never pass the merge queue. Without the app it
+# posts a notice and opens nothing, as release.yml does. A maintainer can also run it by hand.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The published release to pin, such as 0.3.0-preview.27"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: pin-release
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    name: Pin the published release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Is a release app configured
+        id: configured
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$KEY" ]; then
+            echo "::notice title=pins not moved::RELEASE_APP_CLIENT_ID or RELEASE_APP_PRIVATE_KEY (release environment) is not set, so no pin pull request was opened. Run .github/scripts/move-pins.sh <version> and open one by hand."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.configured.outputs.run == 'true'
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Move the pins
+        id: move
+        if: steps.configured.outputs.run == 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: .github/scripts/move-pins.sh "$VERSION"
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app
+        if: steps.move.outputs.moved == 'true'
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or update the pin pull request
+        if: steps.move.outputs.moved == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app.outputs.token }}
+          branch: automation/pin-release
+          delete-branch: true
+          base: main
+          commit-message: "chore(release): pin the published ${{ inputs.version }}"
+          title: "chore(release): pin the published ${{ inputs.version }}"
+          body: |
+            Moves the compose defaults and the README commands from `${{ steps.move.outputs.from }}` to
+            `${{ inputs.version }}`, whose image is published and
+            resolves to an anonymous pull. Opened by pin-release.yml after the tag's image run succeeded.
+          add-paths: |
+            deploy/compose.yaml
+            deploy/README.md
+            selfhost/compose.release.yaml
+            selfhost/README.md

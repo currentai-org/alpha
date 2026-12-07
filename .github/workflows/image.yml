@@ -392,6 +392,7 @@ jobs:
     permissions:
       contents: read
       packages: write # add tags to the index
+      actions: write # start pin-release.yml on main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -455,3 +456,12 @@ jobs:
           got=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
           [ "$got" = "$DIGEST" ] || { echo "update.sh would pin $got for ${VERSION#v}, not the released $DIGEST" >&2; exit 1; }
           echo "update.sh's cosign check verifies $IMAGE:${VERSION#v} as $DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The image is published, tagged and verified, so main may now name it: pin-release.yml opens the
+      # pull request that moves the compose and README pins to this version.
+      - name: Start the pin pull request
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: gh workflow run pin-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${VERSION#v}"

@@ -21,6 +21,9 @@ The model is trunk-based:
   request open on `main` with the next version and `CHANGELOG.md`. Before merging it, add any database
   migration or breaking configuration change to its notes. Merging it tags `main`, and that cuts the
   release.
+- The release pull request does not move the image pins in `deploy/` and `selfhost/` (the compose
+  defaults and the README commands). Once the tag's image is published and signed, `pin-release.yml`
+  opens a pull request that moves them, so `main` never names an image a stranger cannot pull.
 - Until `v0.3.0`, releases are previews: each one is the next `v0.3.0-preview.N`, deployed and imaged
   like any release. At the feature freeze, set `prerelease-type` in `release-please-config.json` to
   `rc` and merge a commit whose message ends in a `Release-As: 0.3.0-rc.1` line. To cut `v0.3.0`
