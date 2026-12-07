@@ -136,7 +136,9 @@ function growthText(s: TierStanding, cfg: SandboxTierConfig): string {
 	const start = `New accounts start with ${plural(first.maxLive, "sandbox")} at a time and ${first.runsPerDay} runs a day, and the allowance grows with use.`;
 	if (s.held) return `${start} It stays at the starting allowance for now, because a recent message on this account was declined by the safety screen.`;
 	if (!s.next) return `This account is on the highest allowance: ${plural(s.tier.maxLive, "sandbox")} at a time and ${s.tier.runsPerDay} runs a day.`;
-	return `${start} After ${s.next.runsToReach} runs over ${plural(s.next.daysToReach, "day")}, this account moves up to ${plural(s.next.maxLive, "sandbox")} at a time and ${s.next.runsPerDay} runs a day.`;
+	// Name only what grows: a tier that keeps the same live sandboxes promises its runs alone.
+	const more = s.next.maxLive > s.tier.maxLive ? `${plural(s.next.maxLive, "sandbox")} at a time and ` : "";
+	return `${start} After ${s.next.runsToReach} runs over ${plural(s.next.daysToReach, "day")}, this account moves up to ${more}${s.next.runsPerDay} runs a day.`;
 }
 
 function liveText(s: TierStanding, live: number, secs: number, cfg: SandboxTierConfig): string {

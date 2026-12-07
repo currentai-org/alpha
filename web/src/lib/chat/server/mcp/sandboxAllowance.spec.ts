@@ -75,7 +75,24 @@ describe("decide", () => {
 		expect(third).toMatchObject({ ok: false, limit: "live", retryAfterSecs: 7 * 60 });
 		expect(third.ok === false && third.text).toContain("This account can have 2 code sandboxes running at a time");
 		expect(third.ok === false && third.text).toContain("frees up in 7 minutes");
-		expect(third.ok === false && third.text).toContain(`moves up to 2 sandboxes at a time and ${REGULAR.runsPerDay} runs a day`);
+		expect(third.ok === false && third.text).toContain(`moves up to ${REGULAR.runsPerDay} runs a day`);
+	});
+
+	it("a refusal never promises a sandbox count the account already has, and names a larger one when the next tier gives it", () => {
+		const regular = tierFor({ runs: REGULAR.runsToReach, firstRunAt: new Date(NOW - 3 * DAY), declined: false }, NOW);
+		for (const standing of [newAccount, regular]) {
+			expect(standing.next).toBeDefined();
+			const recent = Array.from({ length: standing.tier.maxLive }, (_, i) => run(MIN, `conv-${i}`));
+			const v = decide({ standing, recent, conversationId: "conv-new", now: NOW });
+			expect(v.ok).toBe(false);
+			const text = v.ok === false ? v.text : "";
+			expect(text).not.toMatch(new RegExp(`moves up to ${standing.tier.maxLive} sandbox`));
+			expect(text).toContain(`moves up to ${standing.next?.runsPerDay} runs a day`);
+		}
+		const one = { ...NEW, maxLive: 1 };
+		const growing = { tier: one, index: 0, next: REGULAR, held: false };
+		const v = decide({ standing: growing, recent: [run(MIN, "conv-a")], conversationId: "conv-b", now: NOW });
+		expect(v.ok === false && v.text).toContain(`moves up to 2 sandboxes at a time and ${REGULAR.runsPerDay} runs a day`);
 	});
 
 	it("frees a new account's one live sandbox within the configured window, which matches the sandbox service's 120 s run-code pause", () => {
