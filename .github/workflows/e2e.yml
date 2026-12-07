@@ -200,7 +200,6 @@ jobs:
         env:
           CHAT_MODEL_BASE_URL: https://api.mistral.ai/v1
           CHAT_MODEL_API_KEY: ${{ secrets.PROVIDER_CONTRACT_MISTRAL_KEY }}
-          CHAT_MODEL_ID: mistral-large-2512
           MOCK_E2E_GREP: "@provider-contract"
         run: ./scripts/mock-model-e2e.sh --output=test-results/provider-contract-playwright
 
