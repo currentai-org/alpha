@@ -500,7 +500,8 @@ services:
       READ_ALOUD_MODEL: ${READ_ALOUD_MODEL:-}
       READ_ALOUD_VOICE: ${READ_ALOUD_VOICE:-}
       # Dictation: a Whisper-style model on Hugging Face's router (HF_TOKEN above), or another host that
-      # takes raw audio in that format. MCP_SERVERS is a JSON array of MCP servers chat may call.
+      # takes raw audio in that format. MCP_SERVERS is a JSON array of MCP servers chat may call,
+      # for signed-in people only unless an entry says "guests": true (selfhost/README.md).
       TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-}
       TRANSCRIPTION_BASE_URL: ${TRANSCRIPTION_BASE_URL:-}
       TRANSCRIPTION_API: ${TRANSCRIPTION_API:-}

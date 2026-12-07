@@ -178,8 +178,12 @@ def sink_dropped(healthz_url: str) -> list[str]:
         out.append(f"logsink dropped {s['dropped']} record(s) on {healthz_url} — the queue "
                    f"(AXIOM_MAX_QUEUE) overran, so the dataset is missing events and every count "
                    f"above is a floor, not a total.")
-    if s.get("failed"):
-        out.append(f"logsink had {s['failed']} failed POST(s) on {healthz_url}, last error "
+    # `failed` is a lifetime counter: one transient error that the retry absorbed would keep this alert
+    # firing every run until the machine restarted. `failing` is the current run of failed POSTs, so the
+    # alert tracks the sink's state now. A build that predates `failing` only has the lifetime count.
+    failing = s["failing"] if "failing" in s else s.get("failed")
+    if failing:
+        out.append(f"logsink had {failing} failed POST(s) in a row on {healthz_url}, last error "
                    f"{s.get('last_error') or '?'} — an HTTP 401 here means the INGEST token is dead.")
     return out
 

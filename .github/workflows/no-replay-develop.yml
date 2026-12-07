@@ -16,7 +16,8 @@
 # The report (e2e/noReplayReport.mjs) gives one row per spec and splits each failure two ways: the
 # model host refused a turn (a 429, or a 504 where no lane answered, read off the turn stream), or the
 # failure is ours. Only ours, or a run where nothing passed, turns the job red.
-# The job's budget is 20 minutes wall, held by its timeout; a run that needs longer is a defect to fix here.
+# The job's budget is 20 minutes wall (40 for a run of the @on-demand specs), held by its timeout; a run that
+# needs longer is a defect to fix here.
 name: No-replay scenarios on develop
 
 on:
@@ -27,6 +28,11 @@ on:
   schedule:
     - cron: "41 5 * * *"
   workflow_dispatch:
+    inputs:
+      grep:
+        description: 'Run the specs this tag picks instead, such as "@on-demand" (the cross-conversation isolation check)'
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -45,11 +51,14 @@ jobs:
        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'))
     environment: agent-develop
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # An @on-demand run gets 40: the isolation check's own timeout is 32.
+    timeout-minutes: ${{ inputs.grep != '' && 40 || 20 }}
     env:
       SCENARIO_CHAT_SURFACE: "1"
       SCENARIO_WORKERS: "1"
-      GREP: "@no-replay"
+      GREP: ${{ inputs.grep || '@no-replay' }}
+      # An @on-demand spec runs only when asked for by name (playwright.config.ts).
+      SCENARIO_ON_DEMAND: ${{ inputs.grep != '' && '1' || '' }}
       EXPECTED_SPECS: "11"
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
       PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
@@ -81,7 +90,7 @@ jobs:
           cd web && pnpm exec playwright install --with-deps chromium
 
       - name: Assert the suite collected every @no-replay spec
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay'
         working-directory: web
         env:
           SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}

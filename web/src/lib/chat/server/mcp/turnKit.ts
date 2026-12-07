@@ -15,7 +15,7 @@ import type { FaultInjectionName } from "$lib/chat/server/textGeneration/faultIn
 import { collections } from "$lib/chat/server/database";
 import { authCondition } from "$lib/chat/server/auth";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
-import { configuredMcpServers, DATASETTE_SERVER_NAME, datasetteOpenTo, mcpServersEnabled, type McpServerConfig } from "./servers";
+import { configuredMcpServers, configuredServerOpenTo, DATASETTE_SERVER_NAME, mcpServersEnabled, type McpServerConfig } from "./servers";
 import { listServerTools } from "./serverTools";
 import { mcpServersKit, type McpServersKit } from "./serversKit";
 import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
@@ -146,12 +146,12 @@ export async function mcpServersKitForTurn(
 				: ctx.faultInjection === "sandbox_call_hangs"
 					? sandboxHangStubServer(offered)
 					: offered;
-	// The operator's Datasette (DATASETTE_MCP_URL, or an MCP_SERVERS entry named datasette) serves its own
-	// tables: a guest's turn goes without it unless DATASETTE_GUESTS opens it to them.
-	const isOperatorDatasette = (s: McpServerConfig) => s.name === DATASETTE_SERVER_NAME && configuredMcpServers().includes(s);
+	// A configured server (MCP_SERVERS, DATASETTE_MCP_URL) can hold the operator's own data or act on their
+	// account: a guest's turn goes without it unless the operator marked it for guests.
+	const isOperatorDatasette = (s: McpServerConfig) => s.name === DATASETTE_SERVER_NAME && s.operator === true;
 	const general = mcpServersEnabled()
 		? serversForRequest(ctx.faultInjection, await readOwn(ctx.locals, ctx.faultInjection)).filter(
-				(s) => !isOperatorDatasette(s) || datasetteOpenTo(ctx.locals)
+				(s) => s.operator !== true || configuredServerOpenTo(s, ctx.locals)
 			)
 		: [];
 	// The person's connected Google account, behind its own flag, so an operator can offer it without
