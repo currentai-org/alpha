@@ -268,6 +268,8 @@ type ExtraConfigKeys =
 	// The datasette-mcp endpoint of a Datasette on the operator's network (the self-host `data` profile),
 	// offered as the `datasette` MCP server (mcp/servers.ts).
 	| "DATASETTE_MCP_URL"
+	// "true" offers that Datasette to guests' turns too; unset, only signed-in people's turns reach it.
+	| "DATASETTE_GUESTS"
 	// OAuth apps the operator registered with MCP authorization servers that offer no dynamic client
 	// registration (GitHub's, Slack's), as JSON keyed by issuer (mcp/operatorClients.ts).
 	| "MCP_OAUTH_CLIENTS"
