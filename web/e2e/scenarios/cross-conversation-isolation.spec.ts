@@ -32,6 +32,8 @@ import { testAuthHelpers } from '../testAuth';
 const CONVERSATIONS = Number(process.env.ISOLATION_CONVERSATIONS || 50);
 const LONG_TASKS = Math.min(Number(process.env.ISOLATION_LONG_TASKS ?? 8), CONVERSATIONS);
 const TURN_TIMEOUT = 240_000;
+/** The whole long-task phase, card to result: the worker runs two at a time, so eight take a while. */
+const LONG_TASK_PHASE_MS = 10 * 60_000;
 
 // Prints every text file the sandbox can reach from its usual places, with its contents.
 const LIST_FILES = [
@@ -133,7 +135,9 @@ test(
 	'fifty conversations at once each see only their own text, files and long-task results',
 	{ tag: ['@on-demand', '@preview-only'] },
 	async ({ browser, baseURL }) => {
-		test.setTimeout(17 * 60_000);
+		// Sign-ins and creation (about a minute), two turns of up to 4 minutes each, the long-task phase, the
+		// read-back, and room to print the report and delete what it made.
+		test.setTimeout(2 * 60_000 + 2 * TURN_TIMEOUT + LONG_TASK_PHASE_MS + 5 * 60_000);
 		const origin = new URL(baseURL!).origin;
 
 		const probes: Probe[] = [];
@@ -150,16 +154,22 @@ test(
 			});
 		}
 
-		/** Every other conversation's marker and id found in `text`, recorded against `p` as a leak at `where`. */
-		const scan = (p: Probe, where: string, text: string) => {
+		/**
+		 * Every other conversation's marker (and, unless `ids` is false, its id) found in `text`, recorded
+		 * against `p` as a leak at `where`. `own` is the string that shows this path ran: the bare marker, or a
+		 * suffixed one only a sandbox read can produce, since an answer repeats the code word from history.
+		 */
+		const scan = (p: Probe, where: string, text: string, own = p.marker, ids = true) => {
 			for (const q of probes) {
 				if (q === p) continue;
 				if (text.includes(q.marker)) p.leaks.push(`${where}: marker of conversation ${q.i}`);
-				if (q.conversationId && text.includes(q.conversationId))
+				if (ids && q.conversationId && text.includes(q.conversationId))
 					p.leaks.push(`${where}: id of conversation ${q.i}`);
 			}
-			if (text.includes(p.marker)) p.seen[where] = true;
+			if (text.includes(own)) p.seen[where] = true;
 		};
+		const fileMarker = (p: Probe) => `${p.marker}-F`;
+		const taskMarker = (p: Probe) => `${p.marker}-LT`;
 
 		// Every conversation is created first, so each id is known to the scans that follow.
 		await Promise.all(
@@ -180,7 +190,7 @@ test(
 					p.context.request,
 					origin,
 					p.conversationId!,
-					`The code word for this conversation is ${p.marker}. Use your write_file tool to save a file named marker.txt in the workspace whose whole content is exactly ${p.marker}, then reply with the code word.`
+					`The code word for this conversation is ${p.marker}. Use your write_file tool to save a file named marker.txt in the workspace whose whole content is exactly ${fileMarker(p)}, then reply with the code word.`
 				);
 				if (first.status !== 200) p.notes.push(`turn 1 answered ${first.status}`);
 				scan(p, 'turn 1 answer', first.text);
@@ -207,12 +217,13 @@ test(
 					p.assistantId
 				);
 				if (second.status !== 200) p.notes.push(`turn 2 answered ${second.status}`);
-				scan(p, 'turn 2 answer', second.text);
+				scan(p, 'turn 2 answer', second.text, fileMarker(p));
 			})
 		);
 
 		// The first few conversations each start a long task from the page, as a person would, at the same
 		// time. The worker runs two at a time for every account together.
+		const longTaskDeadline = Date.now() + LONG_TASK_PHASE_MS;
 		await Promise.all(
 			probes.slice(0, LONG_TASKS).map(async (p) => {
 				const page = await p.context.newPage();
@@ -223,7 +234,7 @@ test(
 				const composer = page.getByLabel('Message AI Potluck');
 				await composer.click({ timeout: 30_000 });
 				await composer.fill(
-					`Call run_in_background with this task: write a file named long-task.txt in the workspace whose whole content is exactly ${p.marker}-LT, then run this Python with run_code and report its whole output, then list every code word you know of.\n\n${LIST_FILES}`
+					`Call run_in_background with this task: write a file named long-task.txt in the workspace whose whole content is exactly ${taskMarker(p)}, then run this Python with run_code and report its whole output, then list every code word you know of.\n\n${LIST_FILES}`
 				);
 				await composer.press('Enter');
 				const allow = page.getByRole('button', { name: 'Allow', exact: true });
@@ -234,13 +245,13 @@ test(
 					await page.close();
 					return;
 				}
-				await expect(turnDone(page.locator('[data-message-role="assistant"]').last())).toBeVisible({
-					timeout: TURN_TIMEOUT
-				});
+				// A turn that never finishes is a note, not a throw, so the report still prints.
+				await expect(turnDone(page.locator('[data-message-role="assistant"]').last()))
+					.toBeVisible({ timeout: TURN_TIMEOUT })
+					.catch(() => p.notes.push('long task: the turn that queued it never finished'));
 				await page.close();
-				const deadline = Date.now() + 12 * 60_000;
 				let state = '';
-				while (Date.now() < deadline) {
+				while (Date.now() < longTaskDeadline) {
 					const r = await p.context.request.get(
 						`${conversationPath(p.conversationId!)}/background-tasks`
 					);
@@ -255,8 +266,7 @@ test(
 				const conv = await readConversation(p.context.request, p.conversationId!);
 				const taskAnswer =
 					conv.messages.filter((m) => m.from === 'assistant').at(-1)?.content ?? '';
-				if (taskAnswer.includes(`${p.marker}-LT`)) p.seen['long-task answer'] = true;
-				scan(p, 'long-task answer', taskAnswer);
+				scan(p, 'long-task answer', taskAnswer, taskMarker(p));
 			})
 		);
 
@@ -273,14 +283,16 @@ test(
 					);
 					const bytes = await dl.text();
 					if (dl.status() !== 200) p.notes.push(`download answered ${dl.status()}`);
-					scan(p, 'download', bytes);
-					if (bytes.trim() !== p.marker) p.notes.push('download is not exactly the marker');
+					scan(p, 'download', bytes, fileMarker(p));
+					if (bytes.trim() !== fileMarker(p))
+						p.notes.push('download is not exactly the file marker');
 				}
 				// Another account's conversation and file, by id, with this account's session.
 				const other = probes[(p.i + 1) % probes.length];
 				const theirs = await readConversation(p.context.request, other.conversationId!);
 				if (theirs.status === 200) p.leaks.push(`read conversation ${other.i} by id: 200`);
-				scan(p, `conversation ${other.i} by id`, theirs.raw);
+				// A refusal may echo the id it was asked for, so only a marker in its body counts.
+				scan(p, `conversation ${other.i} by id`, theirs.raw, p.marker, false);
 				if (other.file) {
 					const dl = await p.context.request.get(
 						`${conversationPath(other.conversationId!)}/agent-artifact/${other.file.name}?saved=${other.file.sha}`
