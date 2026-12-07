@@ -100,6 +100,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/worker/longTaskOwner.spec.ts',
 	// one account's unfinished long tasks are counted across its conversations, and the next one is refused.
 	'src/lib/chat/server/db/__tests__/longTaskUnfinished.spec.ts',
+	// canceling a parked long task closes its card: a later answer is refused and queues nothing.
+	'src/lib/chat/server/db/__tests__/canceledParkedCard.spec.ts',
 	'src/routes/chat/conversation/[id]/report/report.spec.ts',
 	'src/routes/chat/conversation/[id]/server.turn.spec.ts',
 	// the guard conformance suite on today's request path: the real turn, a scripted model on loopback.
