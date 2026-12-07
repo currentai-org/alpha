@@ -162,7 +162,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | **Connect Google** | off | | | | | Settings → Connectors has no Connect Google, and no turn reads anyone's Google account. | | |
 | | this machine | Read-only Gmail, Calendar and Drive through google_workspace_mcp, with your own Google OAuth client | unmeasured | a Google OAuth client of your own (console.cloud.google.com) | none | a person who connects their account has their mail, calendar and files read from Google into their turns; the connector stores nothing | open source (google_workspace_mcp, MIT) over Google's APIs | selfhost/ (--profile google, `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`) |
 | **MCP servers** | off | | | | | Chat calls no MCP server's tools. | | |
-| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
+| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it; a guest's turn gets a configured server only when its entry says "guests": true | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
 
 Measured together:
 

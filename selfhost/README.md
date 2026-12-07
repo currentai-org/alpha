@@ -261,6 +261,21 @@ Gmail and Calendar, and Settings → Connectors offers them a reconnect for Driv
 - Our CI boots the connector and checks that it asks Google for nothing
   wider than read-only. A real connect needs a person at Google's consent screen, so CI does not walk it.
 
+## MCP servers you name (optional)
+
+`MCP_SERVERS` in `.env` is a JSON list of MCP servers whose tools chat may call, each with a `name` (its tools'
+prefix) and an https `url`. `headers` maps a header to the name of an env var holding its value, and `pins`
+maps a tool to the SHA-256 you approved, so a server that changes a tool's description loses that tool.
+
+Only signed-in people's turns get these tools: a guest's turn is offered none of them. A server can hold your
+own data or act on your own account, and what a call returns shows in the answer and in X-ray. Add
+`"guests": true` to an entry to offer it to anyone who can open the chat, only for a server whose every tool
+you would hand a stranger, such as public weather:
+
+```sh
+MCP_SERVERS=[{"name":"weather","url":"https://weather.example.org/mcp","guests":true},{"name":"notes","url":"https://notes.example.org/mcp","headers":{"Authorization":"NOTES_TOKEN"}}]
+```
+
 ## MCP servers that need an app of yours (optional)
 
 A signed-in person can add an MCP server of their own in Settings → Connectors. When the server signs
@@ -297,8 +312,8 @@ than a `SELECT` is refused, and no file in `./data` is ever written. Your data l
 the rows a query returns, sent to your model provider with the question; with the `local` profile it never
 leaves.
 
-Only signed-in people's turns can query it: a guest's turn is offered no Datasette tool. With
-`DATASETTE_GUESTS=true` in `.env`, anyone who can open the chat, guests included, can ask about any table in
+Only signed-in people's turns can query it, as for any server you name: a guest's turn is offered no
+Datasette tool. `DATASETTE_GUESTS=true` in `.env` is this server's `"guests": true`: with it, anyone who can open the chat, guests included, can ask about any table in
 `./data`, and X-ray shows them the rows that came back. Set it only when everything in `./data` may be read by
 anyone who can reach the chat: a tree survey, yes; a member list or a budget with names in it, no.
 

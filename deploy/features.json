@@ -591,7 +591,7 @@
 					"what": "MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors",
 					"keys": [],
 					"money": "whatever each server charges",
-					"data": "a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it",
+					"data": "a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it; a guest's turn gets a configured server only when its entry says \"guests\": true",
 					"open": "whatever each server is",
 					"setup": "MCP_SERVERS (a JSON array), or Settings → Connectors",
 					"measured_by": "unmeasured"

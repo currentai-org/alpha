@@ -36,6 +36,9 @@ export type McpServerConfig = {
 	progressIsSandboxWait?: boolean;
 	/** Most one call may take, past the SDK's 60 s default. The sandbox may wait about a minute for a slot. */
 	callTimeoutMs?: number;
+	/** A configured server's tools are offered to signed-in people's turns only, unless the operator sets
+	 *  `"guests": true` on its MCP_SERVERS entry (or DATASETTE_GUESTS=true for DATASETTE_MCP_URL's). */
+	guests?: boolean;
 };
 
 export type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -113,7 +116,7 @@ export function parseMcpServers(raw: string | undefined, deps: ParseDeps = {}): 
 		const drop = (reason: string) =>
 			logger.error({ leg: "mcp-servers", index, reason }, "[mcp-servers] server entry dropped");
 		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return drop("not an object");
-		const { name, url, headers, pins } = entry as Record<string, unknown>;
+		const { name, url, headers, pins, guests } = entry as Record<string, unknown>;
 		if (typeof name !== "string" || !NAME_RE.test(name)) return drop("name must match [a-z][a-z0-9-]{0,23}");
 		if (seen.has(name)) return drop(`duplicate name ${name}`);
 		if (typeof url !== "string" || !validUrl(url)) return drop(`${name}: url is not a safe https URL`);
@@ -141,6 +144,7 @@ export function parseMcpServers(raw: string | undefined, deps: ParseDeps = {}): 
 				pinned[tool] = sha;
 			}
 		}
+		if (guests !== undefined && typeof guests !== "boolean") return drop(`${name}: guests must be true or false`);
 		const origin = new URL(url).origin;
 		seen.add(name);
 		out.push({
@@ -150,6 +154,7 @@ export function parseMcpServers(raw: string | undefined, deps: ParseDeps = {}): 
 			origin,
 			fetch: originScopedFetch(origin, deps.baseFetch),
 			...(pinned ? { pins: pinned } : {}),
+			...(guests ? { guests: true } : {}),
 		});
 	});
 	return out;
@@ -164,9 +169,10 @@ export const DATASETTE_SERVER_NAME = "datasette";
  * The self-host `data` compose profile runs one at http://datasette:8001/-/mcp. The operator names this
  * address on its own network, so a private http one, which MCP_SERVERS's https rule would refuse: it
  * takes the plain fetch, held to its own origin across redirects, as the Google connector's does. No
- * header is sent. Null when unset; a value that is not an http(s) URL is logged and left out.
+ * header is sent. Null when unset; a value that is not an http(s) URL is logged and left out. `guests`
+ * comes from DATASETTE_GUESTS=true, this server's spelling of an MCP_SERVERS entry's `"guests": true`.
  */
-export function datasetteServer(raw: string | undefined, baseFetch: FetchLike = fetch): McpServerConfig | null {
+export function datasetteServer(raw: string | undefined, baseFetch: FetchLike = fetch, guests = false): McpServerConfig | null {
 	const text = raw?.trim();
 	if (!text) return null;
 	const url = URL.canParse(text) ? new URL(text) : null;
@@ -174,35 +180,45 @@ export function datasetteServer(raw: string | undefined, baseFetch: FetchLike = 
 		logger.error({ leg: "mcp-servers", server: DATASETTE_SERVER_NAME }, "[mcp-servers] DATASETTE_MCP_URL is not an http(s) URL; Datasette is not offered");
 		return null;
 	}
-	return { name: DATASETTE_SERVER_NAME, url: url.href, headers: {}, origin: url.origin, fetch: originScopedFetch(url.origin, baseFetch) };
+	return {
+		name: DATASETTE_SERVER_NAME,
+		url: url.href,
+		headers: {},
+		origin: url.origin,
+		fetch: originScopedFetch(url.origin, baseFetch),
+		...(guests ? { guests: true } : {}),
+	};
 }
 
 /**
- * Whether this turn may reach the operator's Datasette. It serves the operator's own tables, and a query's
- * rows come back in the answer and in X-ray, so a signed-in person's turn gets it and a guest's gets it
- * only when the operator sets DATASETTE_GUESTS=true, saying those tables are for anyone who can open the
+ * Whether this turn may reach a configured server. An operator's server can hold their own data or act on
+ * their own account, and what a call returns shows in the answer and in X-ray, so a signed-in person's turn
+ * gets it and a guest's only when the operator marked it `guests`, saying it is for anyone who can open the
  * chat.
  */
-export function datasetteOpenTo(locals: { user?: { _id?: unknown } } | undefined): boolean {
-	if (locals?.user?._id) return true;
-	return (Reflect.get(config, "DATASETTE_GUESTS") as string | undefined)?.trim() === "true";
+export function configuredServerOpenTo(server: McpServerConfig, locals: { user?: { _id?: unknown } } | undefined): boolean {
+	return Boolean(locals?.user?._id) || server.guests === true;
 }
 
-let cached: { raw: string | undefined; datasette: string | undefined; servers: McpServerConfig[] } | undefined;
+let cached:
+	| { raw: string | undefined; datasette: string | undefined; datasetteGuests: boolean; servers: McpServerConfig[] }
+	| undefined;
 
 /** The deployment's configured servers: `MCP_SERVERS`, then the Datasette `DATASETTE_MCP_URL` names.
- *  Parsed once per distinct pair of values. */
+ *  Parsed once per distinct set of values. */
 export function configuredMcpServers(): McpServerConfig[] {
 	const raw = Reflect.get(config, "MCP_SERVERS") as string | undefined;
 	const datasette = Reflect.get(config, "DATASETTE_MCP_URL") as string | undefined;
-	if (cached && cached.raw === raw && cached.datasette === datasette) return cached.servers;
+	const datasetteGuests = (Reflect.get(config, "DATASETTE_GUESTS") as string | undefined)?.trim() === "true";
+	if (cached && cached.raw === raw && cached.datasette === datasette && cached.datasetteGuests === datasetteGuests)
+		return cached.servers;
 	const servers = parseMcpServers(raw);
-	const data = datasetteServer(datasette);
+	const data = datasetteServer(datasette, fetch, datasetteGuests);
 	if (data && servers.some((s) => s.name === data.name)) {
 		logger.error({ leg: "mcp-servers", server: data.name }, "[mcp-servers] MCP_SERVERS already names a server datasette; DATASETTE_MCP_URL is left out");
 	} else if (data) {
 		servers.push(data);
 	}
-	cached = { raw, datasette, servers };
+	cached = { raw, datasette, datasetteGuests, servers };
 	return cached.servers;
 }

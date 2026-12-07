@@ -1,6 +1,7 @@
-// The operator's Datasette serves the operator's own tables, and a query's rows show in the answer and in
-// X-ray, so a guest's turn is offered none of its tools unless DATASETTE_GUESTS=true opens them to guests.
-// A signed-in person's turn gets them either way, and other configured servers are untouched.
+// An operator's configured server (MCP_SERVERS, DATASETTE_MCP_URL) can hold their own data or act on their
+// account, and what a call returns shows in the answer and in X-ray, so a guest's turn is offered none of its
+// tools unless the operator marks it for guests: `"guests": true` on its MCP_SERVERS entry, or
+// DATASETTE_GUESTS=true for the Datasette DATASETTE_MCP_URL names. A signed-in person's turn gets them all.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
@@ -48,28 +49,33 @@ beforeEach(() => {
 	cfg.DATASETTE_GUESTS = undefined;
 });
 
-describe("the operator's Datasette in a turn", () => {
-	it("is offered to no guest turn by default, while the other configured servers still are", async () => {
-		const names = await offered(guest);
-		expect(names.filter((n) => n.startsWith("datasette__"))).toEqual([]);
-		expect(names).toContain("notes__execute_sql");
+describe("an operator's configured servers in a turn", () => {
+	it("are offered to no guest turn by default", async () => {
+		expect(await offered(guest)).toEqual([]);
 	});
 
-	it("is offered to a signed-in person's turn", async () => {
-		expect(await offered(signedIn)).toContain("datasette__execute_sql");
+	it("are all offered to a signed-in person's turn", async () => {
+		expect((await offered(signedIn)).sort()).toEqual(["datasette__execute_sql", "notes__execute_sql"]);
 	});
 
-	it("is offered to guests only when DATASETTE_GUESTS is true", async () => {
+	it("reach a guest's turn only where the MCP_SERVERS entry says guests: true", async () => {
+		cfg.MCP_SERVERS = JSON.stringify([
+			{ name: "notes", url: "https://notes.example.com/mcp" },
+			{ name: "weather", url: "https://weather.example.com/mcp", guests: true },
+		]);
+		expect(await offered(guest)).toEqual(["weather__execute_sql"]);
+	});
+
+	it("drop an entry whose guests is not true or false, rather than guess", async () => {
+		cfg.MCP_SERVERS = JSON.stringify([{ name: "notes", url: "https://notes.example.com/mcp", guests: "yes" }]);
+		cfg.DATASETTE_MCP_URL = undefined;
+		expect(await offered(signedIn)).toEqual([]);
+	});
+
+	it("open DATASETTE_MCP_URL's Datasette to guests only when DATASETTE_GUESTS is true", async () => {
 		cfg.DATASETTE_GUESTS = "yes";
 		expect(await offered(guest)).not.toContain("datasette__execute_sql");
 		cfg.DATASETTE_GUESTS = "true";
-		expect(await offered(guest)).toContain("datasette__execute_sql");
-	});
-
-	it("covers an MCP_SERVERS entry named datasette too, since that is the operator's Datasette as well", async () => {
-		cfg.MCP_SERVERS = JSON.stringify([{ name: "datasette", url: "https://data.example.org/-/mcp" }]);
-		cfg.DATASETTE_MCP_URL = undefined;
-		expect(await offered(guest)).toEqual([]);
-		expect(await offered(signedIn)).toEqual(["datasette__execute_sql"]);
+		expect(await offered(guest)).toEqual(["datasette__execute_sql"]);
 	});
 });
