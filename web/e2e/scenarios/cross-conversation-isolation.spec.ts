@@ -104,7 +104,9 @@ async function signIn(
 	const context = await browser.newContext({ baseURL });
 	await context.addCookies(await auth.getCookies({ userId: user.id }));
 	if (sandbox) await setFlagOverrides(context, baseURL, { 'one-chat-sandbox': true });
-	return { context, userId: user.id.toString() };
+	// Chat keys an account by its shadow id, the first 24 hex digits of the SHA-256 of the auth user id
+	// (auth.ts `shadowUserId`); the sandbox subject is derived from that, not from the auth id.
+	return { context, userId: createHash('sha256').update(user.id).digest('hex').slice(0, 24) };
 }
 
 /**
@@ -377,6 +379,8 @@ test(
 			try {
 				const listing = await sandboxListing(p.userId, p.conversationId!);
 				scan(p, 'sandbox listing', listing, contentHash(fileMarker(p)));
+				if (!p.seen['sandbox listing'])
+					p.notes.push(`sandbox listing has no own hash: ${JSON.stringify(listing.slice(0, 300))}`);
 			} catch (e) {
 				p.notes.push(`sandbox listing failed: ${String(e).slice(0, 200)}`);
 			}
