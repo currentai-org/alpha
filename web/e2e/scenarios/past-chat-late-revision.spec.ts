@@ -7,8 +7,8 @@
 // returns the opening, so the answer is right only when the model reads on with read_chat_window, and
 // the note under it must say past chats were used.
 //
-// @no-replay: the seeded chats get new ids every run, so no recorded answer can match. Run it live
-// against a preview, several times, and read the k/n: `--grep "late revision" --repeat-each 2`.
+// @no-replay: the seeded chats get new ids every run, so no recorded answer can match. It runs live,
+// signed in, in no-replay-develop.yml; for a k/n run it with RECALL_LIVE_ALL=1 and --repeat-each.
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { test, expect } from './helpers/test';
@@ -22,7 +22,12 @@ import { startChattingPastWelcome } from './helpers/welcome';
 import { sslFor } from './helpers/db';
 import { QUESTIONS, buildCorpus, grade } from '../../evals/past-chats-recall/corpus';
 
-for (const q of QUESTIONS.filter((x) => x.kind === 'late')) {
+// The develop run asks three of the ten, the ones a model most often answers from the opening, so it
+// stays inside that job's 20-minute budget. RECALL_LIVE_ALL=1 asks all ten for a k/n.
+const SAMPLE = new Set(['late-marathon', 'late-laptop', 'late-kitten']);
+const late = QUESTIONS.filter((x) => x.kind === 'late' && (process.env.RECALL_LIVE_ALL === '1' || SAMPLE.has(x.id)));
+
+for (const q of late) {
 	test(
 		`a late revision in a long earlier chat is what the answer gives: ${q.id}`,
 		{ tag: ['@preview-only', '@no-replay', '@live-model'] },

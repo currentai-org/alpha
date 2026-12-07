@@ -76,5 +76,5 @@ asks for before naming a final choice. Large 3 still often trusts the opening pa
 16GB, Mochi) without reading on, and neither model searches for the Porto question, which never says
 "earlier chat".
 
-`e2e/scenarios/past-chat-late-revision.spec.ts` asks the ten late questions live on a preview, against
+`e2e/scenarios/past-chat-late-revision.spec.ts` asks the ten late questions live (three in the develop run, all ten with `RECALL_LIVE_ALL=1`), against
 the same history written into a fresh test account.
