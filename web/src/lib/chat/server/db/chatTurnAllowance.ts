@@ -14,8 +14,8 @@
  */
 import { allowanceRoom, recordEvent, type EventKey } from "$lib/chat/server/db/eventWindow";
 import { retryAfterWords } from "$lib/chat/server/retryAfterWords";
-import { STAFF_TIER, isTeamAccount } from "$lib/chat/server/teamAccount";
-import { CHAT_TURNS_PER_DAY } from "../../../../../config/chatTurns";
+import { isTeamAccount } from "$lib/chat/server/teamAccount";
+import { CHAT_TURNS_PER_DAY, STAFF_TIER } from "../../../../../config/usageLimits";
 import type { MessageEvent } from "$lib/chat/types/MessageEvent";
 
 const TYPE = "chatTurn";

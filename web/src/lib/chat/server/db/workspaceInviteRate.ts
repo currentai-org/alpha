@@ -13,18 +13,18 @@
  */
 import { config } from "$lib/chat/server/config";
 import { recordEvent, underEventLimit } from "$lib/chat/server/db/eventWindow";
+import {
+	WORKSPACE_INVITES_PER_DAY,
+	WORKSPACE_INVITES_PER_DAY_NEW_ACCOUNT,
+	WORKSPACE_INVITES_PER_DAY_SITE,
+} from "../../../../../config/usageLimits";
 
 const TYPE = "workspaceInvite";
 const LABEL = "workspace-invite";
 const WINDOW_MS = 24 * 60 * 60_000;
 
-// Optional deploy knobs (read via Reflect.get so they need no committed .env entry).
-// Default: 20 invites per 24h per user — generous for a real admin onboarding
-// a team, small enough to bound a spread-across-many-addresses spam run.
-//
-// An account younger than a week gets 5. At 20, two fresh accounts (an email code each)
-// spend the whole site-wide ceiling below and block every real admin's invites for the day; at 5 it
-// takes six verified inboxes, and an established account keeps its full allowance.
+// Optional deploy knobs, read via Reflect.get so they need no committed .env entry. Their defaults and
+// what each trades are in web/config/usageLimits.ts (WORKSPACE_INVITES_PER_DAY and the two after it).
 const NEW_ACCOUNT_MS = 7 * 24 * 60 * 60_000;
 
 function isNewAccount(accountCreatedAt?: Date | string | null): boolean {
@@ -33,9 +33,9 @@ function isNewAccount(accountCreatedAt?: Date | string | null): boolean {
 }
 
 export function maxInvitesPerDay(accountCreatedAt?: Date | string | null): number {
-	const full = Number(Reflect.get(config, "WORKSPACE_INVITE_MAX_PER_DAY")) || 20;
+	const full = Number(Reflect.get(config, "WORKSPACE_INVITE_MAX_PER_DAY")) || WORKSPACE_INVITES_PER_DAY;
 	if (!isNewAccount(accountCreatedAt)) return full;
-	const fresh = Number(Reflect.get(config, "WORKSPACE_INVITE_NEW_ACCOUNT_MAX_PER_DAY")) || 5;
+	const fresh = Number(Reflect.get(config, "WORKSPACE_INVITE_NEW_ACCOUNT_MAX_PER_DAY")) || WORKSPACE_INVITES_PER_DAY_NEW_ACCOUNT;
 	return Math.min(full, fresh);
 }
 
@@ -63,7 +63,7 @@ const SITE_TYPE = "workspaceInviteSite";
 const SITE_KEY = "site";
 
 function maxSiteInvitesPerDay(): number {
-	return Number(Reflect.get(config, "WORKSPACE_INVITE_SITE_MAX_PER_DAY")) || 500;
+	return Number(Reflect.get(config, "WORKSPACE_INVITE_SITE_MAX_PER_DAY")) || WORKSPACE_INVITES_PER_DAY_SITE;
 }
 
 // Accounts under a week old, which are an email code away, share half the site ceiling between

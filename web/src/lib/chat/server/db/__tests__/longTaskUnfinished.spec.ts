@@ -7,7 +7,7 @@ import { ObjectId } from "bson";
 import { collections } from "$lib/chat/server/database";
 import { createBackgroundTask, finishBackgroundTask, parkBackgroundTask, startBackgroundTask, unfinishedBackgroundTasksFor } from "../backgroundTasks";
 import { longTaskBudgetRoom } from "../longTaskTokenAllowance";
-import { LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../../config/longTasks";
+import { LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../../config/usageLimits";
 
 const first = new ObjectId();
 const second = new ObjectId();

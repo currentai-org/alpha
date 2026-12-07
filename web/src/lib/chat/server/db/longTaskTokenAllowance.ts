@@ -1,5 +1,5 @@
 /**
- * The daily token budget on long tasks, per account (web/config/longTasks.ts says what it trades).
+ * The daily token budget on long tasks, per account (LONG_TASK_TOKENS_PER_DAY in web/config/usageLimits.ts says what it trades).
  *
  * Each model round of a long task's turn inserts one `message_events` row carrying the tokens it spent
  * (prompt plus completion, from the provider's usage), and the budget is their sum over a sliding 24
@@ -21,8 +21,8 @@
 import { collections } from "$lib/chat/server/database";
 import { logger } from "$lib/chat/server/logger.js";
 import { retryAfterWords } from "$lib/chat/server/retryAfterWords";
-import { STAFF_TIER, isTeamAccount } from "$lib/chat/server/teamAccount";
-import { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../config/longTasks";
+import { isTeamAccount } from "$lib/chat/server/teamAccount";
+import { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT, STAFF_TIER } from "../../../../../config/usageLimits";
 import { unfinishedBackgroundTasksFor } from "./backgroundTasks";
 import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
 import { longTaskUsdCeiling, roundUsd, type ModelPrice } from "$lib/chat/server/modelPrice";
