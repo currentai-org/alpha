@@ -213,7 +213,7 @@ const lastAssistant = (messages: StoredMessage[]) =>
 
 test(
 	'fifty conversations at once each see only their own text, and sandbox conversations only their own files and long tasks',
-	{ tag: ['@on-demand', '@preview-only'] },
+	{ tag: ['@on-demand', '@preview-only', '@live-model'] },
 	async ({ browser, baseURL }) => {
 		// Sign-ins take about two minutes for 58. The sandbox lanes outlast the text turns: each lane takes
 		// FILES / LANES accounts at about a minute and a half of turns plus the hold, and a long task adds up to
