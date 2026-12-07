@@ -244,7 +244,7 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		await page.goto('/', { waitUntil: 'domcontentloaded' });
 		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
 		await composer.click({ timeout: 60_000 });
-		await composer.fill('LONGTASK-ASK: build the shapes package');
+		await composer.fill('LONGTASK-NOTIFY: build the shapes package');
 		await composer.press('Enter');
 		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
 		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
@@ -252,7 +252,9 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		await expect(
 			page.getByText('It is queued and runs as the next turn of this conversation')
 		).toBeVisible({ timeout: 60_000 });
-		// While the task is on its way, the notice offers to say when it needs the person, and they take it.
+		// While the task is on its way, the notice offers to say when it needs the person, and they take it. The
+		// offer goes once the task parks at its card (BackgroundTaskNotice.svelte), so LONGTASK-NOTIFY-RUN's first
+		// round answers 20 s late (fixtures.json): without that hold the worker could park before this click lands.
 		await page.getByTestId('background-task-notify').click({ timeout: 30_000 });
 		await expect(page.getByText("You'll get a notification if it needs you.")).toBeVisible();
 		await page.close();

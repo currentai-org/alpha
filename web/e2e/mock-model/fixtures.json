@@ -758,6 +758,76 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-NOTIFY-RUN: write shapes/circle.py with an area function and run it."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY-RUN",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(\"asked-step-\" + \"ran\")\n"
+						}
+					}
+				],
+				"content": "The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first."
+			},
+			"chaos": {
+				"latencyMs": 20000
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY-RUN",
+				"toolResultContains": "did not confirm in time"
+			},
+			"response": {
+				"content": "Nothing ran: the card was not answered in time."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY-RUN",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The asked-for step ran after the card."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-ALWAYS: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
