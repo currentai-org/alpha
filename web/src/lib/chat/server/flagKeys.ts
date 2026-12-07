@@ -744,6 +744,19 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-899",
 	},
 	{
+		key: "chatgpt-import",
+		scope: "account",
+		specs: { on: "chatgpt-import.spec.ts", off: "chatgpt-import.spec.ts" },
+		codeDefault: "off",
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"the account page's \"Bring your conversations from ChatGPT\" row and its upload route, routes/chat/api/v2/import/chatgpt (readChatGptExport.ts): a ChatGPT data export, with the conversations the person ticked and the details they removed, written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened",
+		whenAbsent: "no row and a 404 from the route. Off when PostHog is unreachable",
+		ticket: "CUR-5311",
+	},
+	{
 		key: "claude-import",
 		scope: "account",
 		specs: { on: "claude-import.spec.ts", off: "claude-import.spec.ts" },

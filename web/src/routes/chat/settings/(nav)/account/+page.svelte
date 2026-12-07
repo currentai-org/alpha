@@ -36,6 +36,7 @@
 	import { batchForUpload } from "$lib/chat/shared/openWebUiImport/exportUpload";
 	import { PLATFORM_BODY_BYTES } from "$lib/chat/constants/uploadLimits";
 	import RiLogoutBoxLine from "~icons/ri/logout-box-line";
+	import ChatGptImportRow from "$lib/chat/components/settings/ChatGptImportRow.svelte";
 
 	import type { PageData } from "./$types";
 	let { data }: { data: PageData } = $props();
@@ -943,6 +944,9 @@
 							/>
 						</label>
 					</div>
+				{/if}
+				{#if data.chatgptImportEnabled}
+					<ChatGptImportRow />
 				{/if}
 				<DangerRow
 					title={m.account_deleteTitle()}

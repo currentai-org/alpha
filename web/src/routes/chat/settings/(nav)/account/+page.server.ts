@@ -13,7 +13,7 @@
  */
 import type { PageServerLoad } from "./$types";
 import { config } from "$lib/chat/server/config";
-import { claudeImportEnabled, nextExportAt, thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
+import { chatgptImportEnabled, claudeImportEnabled, nextExportAt, thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { requireSignedInPage } from "$lib/chat/server/signedInPage";
 import { getAuth } from "$lib/chat/server/betterAuth";
 
@@ -63,6 +63,8 @@ export const load: PageServerLoad = async (event) => {
 		nextOpenWebUiExportAt: nextOpenWebUi ? nextOpenWebUi.toISOString() : null,
 		// The row that uploads a Claude.ai export (claude-import flag).
 		claudeImportEnabled: claudeImportEnabled(),
+		// The row that uploads a ChatGPT export (chatgpt-import flag).
+		chatgptImportEnabled: chatgptImportEnabled(),
 		initial: { accounts, passkeys, sessions, session },
 	};
 };

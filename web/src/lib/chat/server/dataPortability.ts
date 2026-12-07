@@ -49,6 +49,14 @@ export function claudeImportEnabled(): boolean {
 	return flagEnabledOr(CLAUDE_IMPORT_FLAG, () => false);
 }
 
+/** PostHog flag key. Owner: chat. The ChatGPT export upload on the account page. */
+export const CHATGPT_IMPORT_FLAG = "chatgpt-import";
+
+/** May this request upload a ChatGPT export into its own account? */
+export function chatgptImportEnabled(): boolean {
+	return flagEnabledOr(CHATGPT_IMPORT_FLAG, () => false);
+}
+
 /** PostHog flag key. Owner: chat. The Thunderbolt download beside the ZIP. */
 export const THUNDERBOLT_EXPORT_FLAG = "thunderbolt-export";
 
