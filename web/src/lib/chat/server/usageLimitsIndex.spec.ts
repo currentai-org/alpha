@@ -5,7 +5,9 @@
  * must change what is enforced. A limit whose code keeps its own number fails here.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ObjectId } from "bson";
 import * as limits from "../../../../config/usageLimits";
+import type { User } from "$lib/chat/types/User";
 
 const { cfg } = vi.hoisted(() => ({ cfg: {} as Record<string, string | undefined> }));
 vi.mock("$lib/chat/server/config", () => ({ config: cfg }));
@@ -20,8 +22,12 @@ vi.mock("$lib/chat/server/db/eventWindow", () => ({
 	allowanceRoom: vi.fn(),
 }));
 
-const visitor = { email: "someone@example.com", emailVerified: true };
-const team = { email: "someone@currentai.org", emailVerified: true };
+function signedIn(email: string): User {
+	const now = new Date();
+	return { _id: new ObjectId(), name: email, email, emailVerified: true, avatarUrl: undefined, createdAt: now, updatedAt: now };
+}
+const visitor = signedIn("someone@example.com");
+const team = signedIn("someone@currentai.org");
 
 beforeEach(() => {
 	counts.clear();
