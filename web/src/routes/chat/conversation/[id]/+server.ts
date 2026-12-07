@@ -254,6 +254,7 @@ import {
 import {
 	tryAcquireGenerationSlot,
 	releaseGenerationSlot,
+	noteTurnStarted,
 	generationInFlight,
 } from "$lib/chat/server/chat/generationGate";
 
@@ -419,6 +420,7 @@ function makeOutputFinalizer(
 }
 
 export async function POST({ request, locals, params, getClientAddress }) {
+	noteTurnStarted();
 	const id = z.string().parse(params.id);
 	const convId = new ObjectId(id);
 	const promptedAt = new Date();
