@@ -354,7 +354,7 @@ describe.sequential("wipeUserData", () => {
 	it("Forget everything and account deletion each leave no chat folder rows for the account, and a stranger keeps theirs", async () => {
 		const them = await createTestUser();
 		const theirId = them.locals.user!._id.toString();
-		const theirs = await createFolder(theirId, "Theirs");
+		const theirs = await createFolder(theirId, null, "Theirs");
 		const rows = (id: string) =>
 			getDb()
 				.select({ id: schema.conversationFolders.id })
@@ -364,8 +364,8 @@ describe.sequential("wipeUserData", () => {
 		for (const deleteAccount of [false, true]) {
 			const me = await createTestUser();
 			const userId = me.locals.user!._id.toString();
-			const top = await createFolder(userId, "Work");
-			await createFolder(userId, "Grants", top.id);
+			const top = await createFolder(userId, null, "Work");
+			await createFolder(userId, null, "Grants", top.id);
 			const chat = await createTestConversation(me.locals);
 			await setConversationFolder(userId, { _id: chat._id, userId: me.locals.user!._id }, top.id);
 			expect(await rows(userId)).toHaveLength(2);

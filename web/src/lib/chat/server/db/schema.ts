@@ -132,7 +132,9 @@ export const conversationTags = pgTable(
 // copy: `parent_id` nests one folder in another, and a chat names its folder in
 // conversations.folder_id. Personal, like tags: one owner, signed-in accounts only. The parent must be
 // a folder of the same person, which the (parent_id, user_id) foreign key holds in the database itself,
-// and deleting a folder deletes the folders under it. Cascades with the shadow users row; wipeUserData
+// and deleting a folder deletes the folders under it. A folder lives in the workspace it was made in
+// (organization_id, null for Personal) and lists only there, the same split the sidebar makes for
+// conversations; deleting the workspace deletes its folders, and their chats return to the plain list. Cascades with the shadow users row; wipeUserData
 // also deletes these rows on Forget everything. Same privacy note as conversations.tags: `name` is the
 // person's own text, to be sealed with titles in a later stage.
 export const conversationFolders = pgTable(
@@ -143,6 +145,7 @@ export const conversationFolders = pgTable(
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
 		parentId: text("parent_id"),
+		organizationId: text("organization_id").references(() => organization.id, { onDelete: "cascade" }),
 		name: text("name").notNull(),
 		meta: jsonb("meta").$type<Doc>(),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -156,7 +159,7 @@ export const conversationFolders = pgTable(
 			foreignColumns: [t.id, t.userId],
 			name: "conversation_folders_parent_fk",
 		}).onDelete("cascade"),
-		index("conversation_folders_user_parent_idx").on(t.userId, t.parentId),
+		index("conversation_folders_user_org_parent_idx").on(t.userId, t.organizationId, t.parentId),
 	]
 );
 

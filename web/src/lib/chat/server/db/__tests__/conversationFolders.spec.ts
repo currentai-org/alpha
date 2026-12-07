@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { collections } from "$lib/chat/server/database";
 import { getDb } from "$lib/chat/server/db/client";
 import * as schema from "$lib/chat/server/db/schema";
-import { FOLDER_DEPTH_MAX, listFolders } from "$lib/chat/server/db/conversationFolders";
+import { createFolder, FOLDER_DEPTH_MAX, listFolders } from "$lib/chat/server/db/conversationFolders";
 import { getLayoutConversations } from "$lib/chat/server/layoutData";
 import {
 	cleanupTestData,
@@ -99,7 +99,7 @@ describe.sequential("chat folders", () => {
 
 		await patchFolder(locals, a, { parentId: b });
 		await patchFolder(locals, c, { parentId: null });
-		expect(await listFolders(userId)).toEqual([
+		expect(await listFolders(userId, null)).toEqual([
 			{ id: a, parentId: b, name: "Alpha" },
 			{ id: b, parentId: null, name: "B" },
 			{ id: c, parentId: null, name: "C" },
@@ -115,7 +115,7 @@ describe.sequential("chat folders", () => {
 
 		expect(await refusalOf(patchFolder(locals, top, { parentId: top }))).toMatch(/inside itself/);
 		expect(await refusalOf(patchFolder(locals, top, { parentId: low }))).toMatch(/inside itself/);
-		expect((await listFolders(userId)).find((f) => f.id === top)?.parentId).toBeNull();
+		expect((await listFolders(userId, null)).find((f) => f.id === top)?.parentId).toBeNull();
 
 		// A chain FOLDER_DEPTH_MAX deep takes no further folder, by create or by move.
 		let deepest = low;
@@ -126,7 +126,7 @@ describe.sequential("chat folders", () => {
 		// Moving a two-level branch under a folder one level short of the limit is refused too.
 		const branch = await createId(locals, "Branch");
 		await createId(locals, "Leaf", branch);
-		const parentOfDeepest = (await listFolders(userId)).find((f) => f.id === deepest)!.parentId!;
+		const parentOfDeepest = (await listFolders(userId, null)).find((f) => f.id === deepest)!.parentId!;
 		expect(await statusOf(patchFolder(locals, branch, { parentId: parentOfDeepest }))).toBe(400);
 	});
 
@@ -153,7 +153,7 @@ describe.sequential("chat folders", () => {
 
 		const res = await deleteFolder(locals, parent);
 		expect(await parse(res)).toEqual({ success: true, folders: 2, conversations: 2 });
-		expect(await listFolders(userId)).toEqual([{ id: other, parentId: null, name: "Other" }]);
+		expect(await listFolders(userId, null)).toEqual([{ id: other, parentId: null, name: "Other" }]);
 
 		const plainAfter = await getLayoutConversations(locals);
 		expect(plainAfter.conversations.map((c) => c.title)).toEqual(["in parent", "in child", "loose"]);
@@ -195,7 +195,7 @@ describe.sequential("chat folders", () => {
 		// Their chat cannot be put in my folder either.
 		const theirChat = await createTestConversation(them.locals);
 		expect(await statusOf(moveChat(me.locals, theirChat._id.toString(), myFolder))).toBe(404);
-		expect(await listFolders(theirId)).toEqual([{ id: theirFolder, parentId: null, name: "Theirs" }]);
+		expect(await listFolders(theirId, null)).toEqual([{ id: theirFolder, parentId: null, name: "Theirs" }]);
 		// A folder id that is not the caller's lists none of the caller's chats.
 		await moveChat(them.locals, theirChat._id.toString(), theirFolder);
 		const peek = await getLayoutConversations(me.locals, 0, null, "active", undefined, undefined, theirFolder);
@@ -215,5 +215,36 @@ describe.sequential("chat folders", () => {
 			.from(schema.conversationFolders)
 			.where(eq(schema.conversationFolders.userId, theirId));
 		expect(rows).toHaveLength(1);
+	});
+
+	it("keeps a workspace's folders apart from Personal ones, files a chat only into its own workspace's folder, and drops them with the workspace", async () => {
+		const { locals } = await createTestUser();
+		const userId = locals.user!._id.toString();
+		const orgId = `test-folders-org-${crypto.randomUUID()}`;
+		await getDb().insert(schema.organization).values({ id: orgId, name: "Team", slug: orgId, createdAt: new Date() });
+		const personal = await createFolder(userId, null, "Personal notes");
+		const team = await createFolder(userId, orgId, "Team notes");
+		expect(await listFolders(userId, null)).toEqual([{ id: personal.id, parentId: null, name: "Personal notes" }]);
+		expect(await listFolders(userId, orgId)).toEqual([{ id: team.id, parentId: null, name: "Team notes" }]);
+		// A Personal folder is not there to nest in from the workspace.
+		await expect(createFolder(userId, orgId, "Nested", personal.id)).rejects.toMatchObject({ status: 404 });
+
+		const personalChat = await createTestConversation(locals, { title: "personal chat" });
+		const teamChat = await createTestConversation(locals, { title: "team chat" });
+		await collections.conversations.updateOne({ _id: teamChat._id }, { $set: { organizationId: orgId } });
+		expect(await refusalOf(moveChat(locals, personalChat._id.toString(), team.id))).toBe(
+			"A chat can go only into a folder of its own workspace"
+		);
+		expect(await statusOf(moveChat(locals, teamChat._id.toString(), personal.id))).toBe(400);
+		expect((await moveChat(locals, teamChat._id.toString(), team.id)).status).toBe(200);
+		expect((await getLayoutConversations(locals)).conversations.map((c) => c.title)).toEqual(["personal chat"]);
+
+		// Deleting the workspace deletes its folders, and the chat in one is back in the plain list.
+		await getDb().delete(schema.organization).where(eq(schema.organization.id, orgId));
+		expect(await listFolders(userId, orgId)).toEqual([]);
+		expect((await getLayoutConversations(locals)).conversations.map((c) => c.title).sort()).toEqual([
+			"personal chat",
+			"team chat",
+		]);
 	});
 });

@@ -6,6 +6,11 @@
  * `parent_id` naming the folder it sits in, and a chat naming its folder in `conversations.folder_id`.
  * Folders are typed by the person; no model writes them.
  *
+ * A folder lives in the workspace it was made in: `organization_id`, null for Personal. Every read and
+ * write here names that workspace (its `space`), so a team workspace's sidebar lists only the folders
+ * made there, as it lists only the chats made there. A chat goes only into a folder of its own
+ * workspace.
+ *
  * Signed-in accounts only, since the row is keyed on the shadow `users` id. Deleting a folder deletes
  * the folders under it and never a chat: the chats in any of them go back to the plain list.
  *
@@ -13,11 +18,12 @@
  * that would make a loop between them, or a chat moved into a folder being deleted) run one after the
  * other and each sees what the other did.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, withTransaction } from "./client";
 import { newId } from "./ids";
 import * as schema from "./schema";
 import { collections } from "$lib/chat/server/database";
+import type { WorkspaceScope } from "$lib/chat/server/currentWorkspace";
 import { cleanFolderName, FOLDER_DEPTH_MAX, FOLDER_NAME_MAX, type ChatFolder } from "$lib/chat/utils/chatFolders";
 
 export { FOLDER_DEPTH_MAX, FOLDER_NAME_MAX } from "$lib/chat/utils/chatFolders";
@@ -39,27 +45,41 @@ export const SIGN_IN_FOR_FOLDERS = "Sign in to use folders.";
 const f = schema.conversationFolders;
 const NOT_FOUND = "Folder not found";
 
-/** `userId`'s folders, by name: the sidebar draws the tree from this flat list. */
-export async function listFolders(userId: string): Promise<ConversationFolder[]> {
+/** The workspace whose folders a request sees: the one its sidebar lists chats from. Null is Personal. */
+export function folderSpace(scope: WorkspaceScope): string | null {
+	return scope?.current?.id ?? scope?.viewingFormer?.id ?? null;
+}
+
+/** Whether a new folder may be made where the sidebar is: not in a workspace the person left or that was
+ *  deleted, which they only look back at. */
+export function canAddFolderIn(scope: WorkspaceScope): boolean {
+	return !scope?.viewingFormer;
+}
+
+const inSpace = (space: string | null) => (space === null ? isNull(f.organizationId) : eq(f.organizationId, space));
+const mine = (userId: string, space: string | null) => and(eq(f.userId, userId), inSpace(space));
+
+/** `userId`'s folders in `space`, by name: the sidebar draws the tree from this flat list. */
+export async function listFolders(userId: string, space: string | null): Promise<ConversationFolder[]> {
 	return getDb()
 		.select({ id: f.id, parentId: f.parentId, name: f.name })
 		.from(f)
-		.where(eq(f.userId, userId))
+		.where(mine(userId, space))
 		.orderBy(sql`lower(${f.name})`, f.id);
 }
 
-/** Every folder `userId` has, id to name. Export reads this to write names rather than ids. */
+/** Every folder `userId` has in any workspace, id to name. Export reads this to write names rather than ids. */
 export async function folderNames(userId: string): Promise<Map<string, string>> {
 	const rows = await getDb().select({ id: f.id, name: f.name }).from(f).where(eq(f.userId, userId));
 	return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-/** The person's folders, locked until the transaction ends. Call inside withTransaction only. */
-async function lockedFolders(userId: string): Promise<ConversationFolder[]> {
+/** The person's folders in `space`, locked until the transaction ends. Call inside withTransaction only. */
+async function lockedFolders(userId: string, space: string | null): Promise<ConversationFolder[]> {
 	return getDb()
 		.select({ id: f.id, parentId: f.parentId, name: f.name })
 		.from(f)
-		.where(eq(f.userId, userId))
+		.where(mine(userId, space))
 		.for("update");
 }
 
@@ -101,44 +121,55 @@ function checkParent(byId: Map<string, ConversationFolder>, parentId: string, le
 	}
 }
 
-/** Creates a folder for `userId`, at the top or inside `parentId`, which must be one of theirs. */
+/** Creates a folder for `userId` in `space`, at the top or inside `parentId`, which must be one of theirs there. */
 export async function createFolder(
 	userId: string,
+	space: string | null,
 	rawName: unknown,
 	parentId: string | null = null
 ): Promise<ConversationFolder> {
 	const name = nameOrThrow(rawName);
 	return withTransaction(async () => {
 		if (parentId !== null) {
-			const folders = await lockedFolders(userId);
+			const folders = await lockedFolders(userId, space);
 			checkParent(new Map(folders.map((x) => [x.id, x])), parentId, 1);
 		}
 		const folder = { id: newId(), parentId, name };
-		await getDb().insert(f).values({ ...folder, userId });
+		await getDb().insert(f).values({ ...folder, userId, organizationId: space });
 		return folder;
 	});
 }
 
-/** Renames one of `userId`'s folders. */
-export async function renameFolder(userId: string, id: string, rawName: unknown): Promise<ConversationFolder> {
+/** Renames one of `userId`'s folders in `space`. */
+export async function renameFolder(
+	userId: string,
+	space: string | null,
+	id: string,
+	rawName: unknown
+): Promise<ConversationFolder> {
 	const name = nameOrThrow(rawName);
 	const [row] = await getDb()
 		.update(f)
 		.set({ name, updatedAt: new Date() })
-		.where(and(eq(f.id, id), eq(f.userId, userId)))
+		.where(and(eq(f.id, id), mine(userId, space)))
 		.returning({ id: f.id, parentId: f.parentId, name: f.name });
 	if (!row) throw new FolderError(404, NOT_FOUND);
 	return row;
 }
 
 /**
- * Moves one of `userId`'s folders, with everything under it, inside `parentId` (null for the top).
+ * Moves one of `userId`'s folders in `space`, with everything under it, inside `parentId` (null for the top).
  * A folder cannot go inside itself or a folder under it, and the move may not push anything past
  * {@link FOLDER_DEPTH_MAX}.
  */
-export async function moveFolder(userId: string, id: string, parentId: string | null): Promise<ConversationFolder> {
+export async function moveFolder(
+	userId: string,
+	space: string | null,
+	id: string,
+	parentId: string | null
+): Promise<ConversationFolder> {
 	return withTransaction(async () => {
-		const folders = await lockedFolders(userId);
+		const folders = await lockedFolders(userId, space);
 		const byId = new Map(folders.map((x) => [x.id, x]));
 		const folder = byId.get(id);
 		if (!folder) throw new FolderError(404, NOT_FOUND);
@@ -157,13 +188,17 @@ export async function moveFolder(userId: string, id: string, parentId: string | 
 }
 
 /**
- * Deletes one of `userId`'s folders and every folder under it, in one transaction. The chats in any of
+ * Deletes one of `userId`'s folders in `space` and every folder under it, in one transaction. The chats in any of
  * them stay, back in the plain list: their folder is cleared in the column and in the stored document
  * alike, and their place in the list (updated_at) is left as it was.
  */
-export async function deleteFolder(userId: string, id: string): Promise<{ folders: number; conversations: number }> {
+export async function deleteFolder(
+	userId: string,
+	space: string | null,
+	id: string
+): Promise<{ folders: number; conversations: number }> {
 	return withTransaction(async () => {
-		const folders = await lockedFolders(userId);
+		const folders = await lockedFolders(userId, space);
 		if (!folders.some((x) => x.id === id)) throw new FolderError(404, NOT_FOUND);
 		const ids = subtree(folders, id);
 		const c = schema.conversations;
@@ -182,9 +217,10 @@ export async function deleteFolder(userId: string, id: string): Promise<{ folder
 
 /**
  * Puts one of `userId`'s chats in `folderId`, one of their folders, or takes it out with null. `where`
- * is the caller's ownership filter for the chat (authCondition plus its id). False when no chat
- * matched. The folder's row stays locked until the chat is written, so a delete of the folder at the
- * same moment cannot leave the chat in a folder that is gone.
+ * is the caller's ownership filter for the chat (authCondition plus its id). A chat goes only into a
+ * folder of its own workspace (both Personal, or both the same team workspace); any other folder is
+ * refused. False when no chat matched. The folder's row stays locked until the chat is written, so a
+ * delete of the folder at the same moment cannot leave the chat in a folder that is gone.
  */
 export async function setConversationFolder(
 	userId: string,
@@ -192,16 +228,22 @@ export async function setConversationFolder(
 	folderId: string | null
 ): Promise<boolean> {
 	return withTransaction(async () => {
-		if (folderId !== null) {
-			const [own] = await getDb()
-				.select({ id: f.id })
-				.from(f)
-				.where(and(eq(f.id, folderId), eq(f.userId, userId)))
-				.for("update");
-			if (!own) throw new FolderError(404, NOT_FOUND);
+		if (folderId === null) {
+			const res = await collections.conversations.updateOne(where, { $unset: { folderId: 1 } });
+			return res.matchedCount > 0;
 		}
-		const update = folderId === null ? { $unset: { folderId: 1 } } : { $set: { folderId } };
-		const res = await collections.conversations.updateOne(where, update);
+		const [own] = await getDb()
+			.select({ organizationId: f.organizationId })
+			.from(f)
+			.where(and(eq(f.id, folderId), eq(f.userId, userId)))
+			.for("update");
+		if (!own) throw new FolderError(404, NOT_FOUND);
+		const chat = await collections.conversations.findOne(where);
+		if (!chat) return false;
+		if ((chat.organizationId ?? null) !== own.organizationId) {
+			throw new FolderError(400, "A chat can go only into a folder of its own workspace");
+		}
+		const res = await collections.conversations.updateOne(where, { $set: { folderId } });
 		return res.matchedCount > 0;
 	});
 }

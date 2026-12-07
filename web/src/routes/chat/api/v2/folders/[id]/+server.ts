@@ -1,8 +1,10 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { superjsonResponse } from "$lib/chat/server/api/utils/superjsonResponse";
 import { requireAuth } from "$lib/chat/server/api/utils/requireAuth";
+import { workspaceScopeFor } from "$lib/chat/server/currentWorkspace";
 import {
 	deleteFolder,
+	folderSpace,
 	FolderError,
 	moveFolder,
 	renameFolder,
@@ -28,8 +30,9 @@ async function answering<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * PATCH /chat/api/v2/folders/:id `{ name?, parentId? }`: renames one of the caller's folders, moves it
- * (with everything under it) inside another of theirs, or to the top with `parentId: null`.
+ * PATCH /chat/api/v2/folders/:id `{ name?, parentId? }`: renames one of the caller's folders in the
+ * workspace the sidebar shows, moves it (with everything under it) inside another of theirs there, or to
+ * the top with `parentId: null`.
  */
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	const userId = ownerOf(locals);
@@ -41,18 +44,22 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	if (parentId !== undefined && parentId !== null && typeof parentId !== "string") {
 		error(400, "parentId must be a folder id or null");
 	}
+	const space = folderSpace(await workspaceScopeFor(locals, request?.headers));
 	let folder: ConversationFolder | undefined;
-	if (parentId !== undefined) folder = await answering(() => moveFolder(userId, id, parentId as string | null));
-	if (name !== undefined) folder = await answering(() => renameFolder(userId, id, name));
+	if (parentId !== undefined) {
+		folder = await answering(() => moveFolder(userId, space, id, parentId as string | null));
+	}
+	if (name !== undefined) folder = await answering(() => renameFolder(userId, space, id, name));
 	return superjsonResponse({ folder });
 };
 
 /**
- * DELETE /chat/api/v2/folders/:id: deletes one of the caller's folders and every folder under it. No
- * chat is deleted; the chats in any of them go back to the plain list.
+ * DELETE /chat/api/v2/folders/:id: deletes one of the caller's folders in the workspace the sidebar
+ * shows, and every folder under it. No chat is deleted; the chats in any of them go back to the plain list.
  */
-export const DELETE: RequestHandler = async ({ locals, params }) => {
+export const DELETE: RequestHandler = async ({ locals, params, request }) => {
 	const userId = ownerOf(locals);
-	const removed = await answering(() => deleteFolder(userId, params.id ?? ""));
+	const space = folderSpace(await workspaceScopeFor(locals, request?.headers));
+	const removed = await answering(() => deleteFolder(userId, space, params.id ?? ""));
 	return superjsonResponse({ success: true, ...removed });
 };

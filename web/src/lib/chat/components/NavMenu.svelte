@@ -384,7 +384,10 @@ Modified by Current AI from huggingface/chat-ui.
 		}
 	}
 
+	// A folder lives in the workspace it was made in, so switching workspace asks for that one's folders.
+	const folderWorkspace = $derived(`${page.data.currentWorkspace?.id ?? ''}|${page.data.viewingFormer?.id ?? ''}`);
 	$effect(() => {
+		void folderWorkspace;
 		if (browser && foldersEnabled) untrack(() => void refreshFolders());
 	});
 
