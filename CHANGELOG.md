@@ -1,11 +1,19 @@
 # Changelog
 
-## [0.3.0-preview.26](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.24...v0.3.0-preview.26) (2026-12-06)
+## [0.3.0-preview.27](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.24...v0.3.0-preview.27) (2026-12-07)
 
-preview.25 was never tagged or published, so this release carries its changes too. Two database migrations (0052, 0053) add a long task's failure reason, a dismissed notice and a parked state; they run on start, and their `.down.sql` files are run by hand to go back. The `agent` compose profile is now `sandbox`, and `AGENT_SERVICE_URL` is now `SANDBOX_URL`: a host that set either for a sandbox of its own renames it. On a host whose `.env` names `agent`, the code sandbox comes back on `./update.sh`'s next run after the upgrade, within the hour on the timer; run `./update.sh` once by hand to do it at once. An update that changes the code sandbox rebuilds its image on the host, which takes a few minutes and some build cache, and this update is one of those rebuilds. `deploy/update.sh` upgrades to this release from preview.12 or later.
+preview.25 and preview.26 were never tagged or published, so this release carries their changes too. Two database migrations (0052, 0053) add a long task's failure reason, a dismissed notice and a parked state; they run on start, and their `.down.sql` files are run by hand to go back. The `agent` compose profile is now `sandbox`, and `AGENT_SERVICE_URL` is now `SANDBOX_URL`: a host that set either for a sandbox of its own renames it. On a host whose `.env` names `agent`, the code sandbox comes back on `./update.sh`'s next run after the upgrade, within the hour on the timer; run `./update.sh` once by hand to do it at once. An update that changes the code sandbox rebuilds its image on the host, which takes a few minutes and some build cache, and this update is one of those rebuilds. `deploy/update.sh` upgrades to this release from preview.12 or later.
 
 ### Features
 
+* **import:** bring a ChatGPT or Claude.ai export into Alpha from the account page, choosing conversations and removing details ([#487](https://github.com/currentai-org/alpha/pull/487), [#486](https://github.com/currentai-org/alpha/pull/486))
+* **chat:** personal chat folders in the side rail ([#403](https://github.com/currentai-org/alpha/pull/403))
+* **chat:** signed-in turns can list past chats and read one back (`list_chats`, `read_chat_window`), scored on a recall eval ([#463](https://github.com/currentai-org/alpha/pull/463), [#460](https://github.com/currentai-org/alpha/pull/460))
+* **chat:** an ordinary turn asks for medium reasoning effort by default ([#489](https://github.com/currentai-org/alpha/pull/489))
+* **chat:** a tool's confirmation card offers "always allow", and the rail marks and notifies a chat whose long task waits on a card ([#474](https://github.com/currentai-org/alpha/pull/474), [#472](https://github.com/currentai-org/alpha/pull/472))
+* **long-tasks:** a long task can stop at a dollar limit, and the model sees what it has spent each round ([#477](https://github.com/currentai-org/alpha/pull/477), [#451](https://github.com/currentai-org/alpha/pull/451))
+* **selfhost:** answer from a community's own data through Datasette ([#488](https://github.com/currentai-org/alpha/pull/488))
+* **sandbox:** the model is told to background a job that outlasts its command ([#452](https://github.com/currentai-org/alpha/pull/452))
 * **chat:** every turn runs on one loop; agent mode is gone, and long tasks run on the conversation's model ([#187](https://github.com/currentai-org/alpha/pull/187))
 * **chat:** the conversation sandbox is on by default for signed-in accounts ([#357](https://github.com/currentai-org/alpha/pull/357)), and files the model writes there reach the person as downloads, screened before they are stored ([#335](https://github.com/currentai-org/alpha/pull/335), [#337](https://github.com/currentai-org/alpha/pull/337), [#405](https://github.com/currentai-org/alpha/pull/405), [#410](https://github.com/currentai-org/alpha/pull/410))
 * **chat:** the live log shows each tool call while it runs, and a long task's steps show on a page opened mid-run ([#344](https://github.com/currentai-org/alpha/pull/344), [#360](https://github.com/currentai-org/alpha/pull/360))
@@ -23,6 +31,13 @@ preview.25 was never tagged or published, so this release carries its changes to
 
 ### Bug Fixes
 
+* **mcp:** only signed-in people's turns query the operator's Datasette ([#493](https://github.com/currentai-org/alpha/pull/493))
+* **web:** web and the worker share one image health check ([#490](https://github.com/currentai-org/alpha/pull/490))
+* **search:** a slow past-year half no longer cuts a latest search's sources ([#484](https://github.com/currentai-org/alpha/pull/484))
+* **chat:** a paste cut to fit the prompt says so under the answer, and only a tool, search or confirm step resets the model's silence ([#479](https://github.com/currentai-org/alpha/pull/479), [#482](https://github.com/currentai-org/alpha/pull/482))
+* **long-tasks:** canceling a parked task closes its card, and the round meter goes in the tool result ([#473](https://github.com/currentai-org/alpha/pull/473), [#453](https://github.com/currentai-org/alpha/pull/453))
+* **rag:** a self-host's own embedder re-embeds the catalog's product pages too ([#476](https://github.com/currentai-org/alpha/pull/476))
+* **selfhost:** the 4-core rerank batch fits slow runners, and a stack built from a checkout names its branch and commit ([#469](https://github.com/currentai-org/alpha/pull/469), [#461](https://github.com/currentai-org/alpha/pull/461))
 * **sandbox:** files a person attached are in the sandbox workspace, a self-host workspace survives a sandbox restart, and a long task's command may run 120 s (a chat turn's still 7 s) ([#363](https://github.com/currentai-org/alpha/pull/363), [#356](https://github.com/currentai-org/alpha/pull/356), [#339](https://github.com/currentai-org/alpha/pull/339))
 * **chat:** an approval card sits in the answer where the turn asked and ends the turn it parks; the round's other calls run once, after it is answered ([#433](https://github.com/currentai-org/alpha/pull/433), [#434](https://github.com/currentai-org/alpha/pull/434), [#441](https://github.com/currentai-org/alpha/pull/441), [#439](https://github.com/currentai-org/alpha/pull/439))
 * **chat:** an answer's file links open the saved file or are marked as not made, in the person's language ([#407](https://github.com/currentai-org/alpha/pull/407), [#438](https://github.com/currentai-org/alpha/pull/438)); money in files the sandbox writes has two decimals ([#402](https://github.com/currentai-org/alpha/pull/402), [#416](https://github.com/currentai-org/alpha/pull/416), [#420](https://github.com/currentai-org/alpha/pull/420))

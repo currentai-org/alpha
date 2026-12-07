@@ -39,7 +39,7 @@ Face's router.
 
 <!-- tier1-walk:start -->
 ```sh
-git clone https://github.com/currentai-org/alpha.git
+git clone --branch v0.3.0-preview.27 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/deploy
 ./setup.sh
 docker compose up -d --wait
@@ -187,7 +187,7 @@ You need:
 
 <!-- readme-walk:start -->
 ```sh
-git clone https://github.com/currentai-org/alpha.git
+git clone --branch v0.3.0-preview.27 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/selfhost
 sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
   -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env

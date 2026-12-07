@@ -40,7 +40,12 @@ answer=$(block "$name-answer")
 [ -n "$walk" ] || { echo "FAIL no $name block in $readme" >&2; exit 1; }
 [ -n "$answer" ] || { echo "FAIL no $name-answer block in $readme" >&2; exit 1; }
 grep -qF "$url" <<<"$walk" || { echo "FAIL the $name block does not clone $url" >&2; exit 1; }
-if [ -n "${WALK_SOURCE:-}" ]; then walk=${walk//"$url"/"$WALK_SOURCE"}; fi
+# The README clones the newest release tag. A pull request walks its own tree instead, which has no tags,
+# so the tag goes with the URL.
+if [ -n "${WALK_SOURCE:-}" ]; then
+	walk=$(sed -E "s#--branch [^ ]+ $url#$url#" <<<"$walk")
+	walk=${walk//"$url"/"$WALK_SOURCE"}
+fi
 
 # One shell runs every line, so a `cd` carries to the next; each line is timed on its own.
 script=$(mktemp)
