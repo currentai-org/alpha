@@ -261,6 +261,31 @@ Gmail and Calendar, and Settings → Connectors offers them a reconnect for Driv
 - Our CI boots the connector and checks that it asks Google for nothing
   wider than read-only. A real connect needs a person at Google's consent screen, so CI does not walk it.
 
+## MCP servers that need an app of yours (optional)
+
+A signed-in person can add an MCP server of their own in Settings → Connectors. When the server signs
+people in with OAuth, Alpha registers itself with that server's sign-in and sends the person there.
+Linear's (`https://mcp.linear.app/mcp`) and Notion's (`https://mcp.notion.com/mcp`) work this way with
+nothing to set.
+
+GitHub's (`https://api.githubcopilot.com/mcp/`) and Slack's (`https://mcp.slack.com/mcp`) hosted servers
+let in only apps registered with them, so Settings → Connectors says the server "only lets in apps
+registered with it" until you register one:
+
+1. Create the app. For GitHub, an OAuth app under your organisation (github.com → Settings → Developer
+   settings → OAuth Apps). For Slack, an app at api.slack.com/apps with the user scopes you want people to
+   grant.
+2. Set its callback (redirect) URL to `<PUBLIC_ORIGIN>/chat/api/connectors/mcp/callback`.
+3. List it in `.env`, one entry per sign-in issuer. `scope` is what Alpha asks for; leave it out and Alpha
+   asks for every scope the server lists, which for GitHub includes write access.
+
+   ```sh
+   MCP_OAUTH_CLIENTS=[{"issuer":"https://github.com/login/oauth","client_id":"…","client_secret":"…","scope":"read:user repo"},{"issuer":"https://mcp.slack.com","client_id":"…","client_secret":"…","scope":"channels:read channels:history"}]
+   ```
+
+The secret stays in the web service's environment and is never stored with anyone's server. Each person's
+tokens are sealed in Postgres, as for any server they add.
+
 ## Web search with sources (optional)
 
 A turn that searches the web cites a page only after a reranker has scored it as relevant to the
@@ -285,10 +310,11 @@ and to Firecrawl if you set `FIRECRAWL_API_KEY` (and `FIRECRAWL_BASE_URL` for yo
 under 0.02 is dropped, and when none is left the turn answers without sources. If the reranker
 is down or slower than `RERANK_TIMEOUT_MS`, the turn answers without sources, never with unscored ones.
 
-On CPU the reranker is the slow part, and compose's defaults assume 4 cores. On 4 cores it scores
-about 1,000 characters in 0.74 s, so compose gives it 12 documents of 600 characters a search (about
-5.3 s) and waits up to 8 s, where the hosted Alpha's reranker gets 32 of 1,200 (about 28.5 s on 4
-cores). `RERANK_MAX_DOCS`, `RERANK_DOC_CHARS` and `RERANK_TIMEOUT_MS` change the three; a search's
+On CPU the reranker is the slow part, and compose's defaults assume 4 cores. On 4-core CI runners it
+scored 1,000 characters in 0.44 to 1.36 s across 14 runs, a threefold spread between machines of the
+same size. So compose gives it 12 documents of 400 characters a search (2.1 to 6.5 s, about 4.3 s on a
+typical runner) and waits up to 10 s, where the hosted Alpha's reranker gets 32 of 1,200 (17 to 52 s on
+4 cores). `RERANK_MAX_DOCS`, `RERANK_DOC_CHARS` and `RERANK_TIMEOUT_MS` change the three; a search's
 whole retrieval stops at 15 s.
 
 On 2 cores the defaults take about 22 s, past the deadline, so every search answers without sources.
@@ -300,7 +326,7 @@ RERANK_DOC_CHARS=300
 ```
 
 On 2 cores that takes 3.7 to 5.6 s. Six shorter documents give the answer fewer sources to choose
-from, but it still cites them. On 2 cores, 1,000 characters take about 3.1 s, so 8 documents of 400 (9.9 s) or 6 of 400 (7.4 s) already miss or crowd the 8 s deadline. A
+from, but it still cites them. On 2 cores, 1,000 characters take about 3.1 s, so 8 documents of 400 (9.9 s) already miss the 10 s deadline and 6 of 400 (7.4 s) crowd it. A
 search that misses it logs `[rerank] timed out` with the three settings to change.
 
 Any other reranker that serves llama.cpp's or Hugging Face TEI's `/rerank` works at the same URL; leave
@@ -478,11 +504,13 @@ EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9@sha25
 
 Without it the embedder fails to pull, with "no matching manifest for linux/arm64". The built-in catalog was embedded with another model, so at boot
 the app re-embeds its 63 passages with this one, in about 3 s on 2 cores, and logs
-`local catalog re-embedded`. The catalog's product and organisation pages are left out of retrieval
-under this model. A plain `docker compose --profile local up` starts no embedder and pays none of this.
+`local catalog re-embedded`. Its 2,974 product and organisation pages follow in the background, 45 s
+of embedding on a 4-CPU amd64 CI runner and 108 s on arm64, in batches of 32 that pause while a turn
+runs so they never slow its safety screen or answer. Retrieval adds them once all are done and the app logs `catalog entity chunks
+re-embedded`; a restart re-embeds them again. A plain `docker compose --profile local up` starts no embedder and pays none of this.
 
 On 2 cores the reranker takes 1.7 s at the median and 2.4 s at p95 for a RAG question's five passages,
-inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000 even with Shieldstral screening the same turn on those cores. CI runs this setup on a 2-core runner and checks that
+inside compose's `RAG_RERANK_TIMEOUT_MS` of 6000 even with Shieldstral screening the same turn on those cores. CI runs this setup on a 4-CPU runner and checks that
 a catalog question and an uploaded document's question each ground on passages the reranker verified
 in time (`.github/selfhost-rag-smoke.sh`).
 
@@ -511,7 +539,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `LLAMA_ARG_N_GPU_LAYERS` | `all`, with `compose.gpu.yaml` only | How many of the model's layers llama.cpp puts on the GPU: a number, `auto` or `all`. |
 | `GUARD_SHADOW_URL` | none | A Shieldstral endpoint's base. Set, every turn is screened and a block stops it; with the `safety` profile, `http://shieldstral:8080`. |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
-| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.25` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
+| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.26` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
@@ -531,10 +559,12 @@ ones. To change one, edit the file and rebuild (`../selfhost/` builds from this 
 | --- | --- | --- |
 | Chat turns per account in any 24 hours | 200 | `web/config/chatTurns.ts` (`CHAT_TURNS_PER_DAY`) |
 | Model tokens per account's long tasks in any 24 hours | 8,000,000, about five heavy tasks | `web/config/longTasks.ts` (`LONG_TASK_TOKENS_PER_DAY`) |
+| Long tasks one account may have queued or running at once (one waiting on a card does not count) | 2 | `web/config/longTasks.ts` (`LONG_TASKS_UNFINISHED_PER_ACCOUNT`) |
 
 Once an account has spent its long-task tokens, a new long task is not queued, and one still running
 answers from what it has done instead of starting another round. Both tell the person when the budget
-comes back. Ordinary chat turns never count against it.
+comes back. Ordinary chat turns never count against it. An account that already has its most unfinished
+long tasks is told to ask again once one finishes, so one account cannot hold every worker slot.
 
 ### Your own model list
 
@@ -587,6 +617,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |
+| `claude-import` | off | none |
 | `clef-routing` | on when all of its env is set | `CLEF_BASE_URL`, `CLEF_API_KEY` |
 | `cms-snapshot-seed` | off | none |
 | `conversation-expiry` | off | none |
@@ -696,8 +727,8 @@ The `worker` service deletes expired data once a day, at 03:00 UTC: guest conver
 days, guest files 30 days after upload, and the other short-lived records `cleanupExpired` in
 `web/src/lib/chat/server/db/cleanup.ts` lists. It also runs the health probes every minute. It runs web's
 image with web's settings, keeps its schedule in the database (schema `pgboss`), and needs no cron and no
-`CRON_SECRET`. A server running on Vercel has none: Vercel crons call `/chat/api/cleanup` and
-`/chat/api/probes` there instead.
+`CRON_SECRET`. A web on Vercel has no worker of its own: run one beside it (`deploy/aws/README.md`, "A worker
+for a deployment that runs elsewhere"), since `web/vercel.json` registers no cron.
 
 The `deploy/compose.yaml` stack runs the same `worker` service. A stack without one (web alone, off
 Vercel) deletes nothing on its own, so run the worker beside web wherever it serves.

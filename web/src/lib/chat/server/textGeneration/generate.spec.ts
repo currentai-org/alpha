@@ -278,6 +278,23 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		]);
 	});
 
+	it("leaves the final answer's workspace links as the model wrote them, so it never outgrows what streamed", async () => {
+		// The honesty stream rebuilds the FinalAnswer from the streamed tokens and appends whatever runs past
+		// the streamed length: a link corrected here came back as its tail spliced onto the dead one. The
+		// correction runs on the composed answer instead (workspaceLinksStage).
+		const agentFile = { name: "note.pdf", sha: "a".repeat(64), mime: "application/pdf", agentPath: "note.pdf" };
+		const answer = "Here: [note](sandbox/note.pdf) and [deck](sandbox/deck.pdf).";
+		const updates = await collect(
+			testCtx({
+				endpoint: endpointYielding([
+					{ token: normalToken(""), generated_text: null, agentFile },
+					{ token: specialToken(), generated_text: answer },
+				]),
+			})
+		);
+		expect(updates.find((u) => u.type === MessageUpdateType.FinalAnswer)).toMatchObject({ text: answer });
+	});
+
 	it("saves an agent turn's files with the conversation as attachments, never as pastes", async () => {
 		const saved = [{ type: "hash", value: "a".repeat(64), name: "b.py", mime: "text/x-python" }];
 		storeChatAttachments.mockResolvedValueOnce(saved);
@@ -440,6 +457,30 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 			deadlineAt: 1_000,
 			channel: "mcp",
 		});
+	});
+
+	it("keeps a card's always-allow offer, so a tool the person's settings govern can be set to allow from its card", async () => {
+		const updates = await collect(
+			testCtx({
+				endpoint: endpointYielding([
+					{
+						token: normalToken(""),
+						generated_text: null,
+						agentConfirm: {
+							taskId: "",
+							confirmId: "e2",
+							kind: "mcp",
+							title: "run run_code on sandbox",
+							summary: '{"code":"print(1)"}',
+							channel: "mcp",
+							alwaysAllow: true,
+						},
+					},
+					{ token: specialToken(), generated_text: "done" },
+				]),
+			})
+		);
+		expect(updates).toContainEqual(expect.objectContaining({ type: MessageUpdateType.AgentConfirm, confirmId: "e2", alwaysAllow: true }));
 	});
 
 	it("forwards each MCP server call in a round as its own McpCall update, with a shown call's input and output and no empty keys on the rest", async () => {
@@ -963,6 +1004,23 @@ describe("generate — the native calculate tool", () => {
 		const notices = updates.filter((u) => u.type === MessageUpdateType.AttachmentNotice);
 		expect(notices).toHaveLength(1);
 		expect(notices[0]).toMatchObject({ kind: "unread", message: expect.stringContaining('"minutes.pdf"') });
+		const final = updates.findIndex((u) => u.type === MessageUpdateType.FinalAnswer);
+		expect(updates.indexOf(notices[0])).toBeLessThan(final);
+	});
+
+	it("sends an AttachmentNotice saying how much of a cut paste in the message just sent the answer used, before the answer", async () => {
+		const ctx = {
+			...testCtx({ endpoint: fittingEndpoint(0) }),
+			preparedMedia: {
+				olderMessagesCut: 0,
+				unreadFiles: [],
+				latestCut: [{ name: null, kept: 61230, total: 100154 }],
+			} as unknown as PreparedTurnMedia,
+		};
+		const updates = await collect(ctx);
+		const notices = updates.filter((u) => u.type === MessageUpdateType.AttachmentNotice);
+		expect(notices).toHaveLength(1);
+		expect(notices[0]).toMatchObject({ kind: "cut", message: expect.stringContaining("61,230 of 100,154") });
 		const final = updates.findIndex((u) => u.type === MessageUpdateType.FinalAnswer);
 		expect(updates.indexOf(notices[0])).toBeLessThan(final);
 	});

@@ -1,0 +1,55 @@
+name: Default image resolves
+
+# Can a stranger pull the image main tells them to? Every tracked file outside CHANGELOG.md and .github/ that names
+# ghcr.io/currentai-org/alpha:<version> is read, and each tag is asked for anonymously
+# (.github/scripts/default-image-resolves.sh). A tag missing past the grace a tag and its image build
+# may take means `docker compose pull` fails for anyone following main. The deploy smoke notices a
+# missing pin only in an annotation, and only when deploy/ changes; this runs on every push to main and once
+# a day. It reads only public things, so it needs no token.
+#
+# Warn-only for its first runs: a missing pin is a warning on the run, not a red one. Remove
+# continue-on-error once its runs on main have been read.
+
+on:
+  # Every push, not a paths list: a pin can move in any doc, and the job takes seconds.
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: default-image
+  cancel-in-progress: true
+
+jobs:
+  resolves:
+    name: Main's pinned image resolves
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # The grace counts from the commit that first pinned the tag, so the history is needed.
+          fetch-depth: 0
+      - name: Ask the registry for each pinned tag
+        id: resolve
+        continue-on-error: true
+        shell: bash
+        run: .github/scripts/default-image-resolves.sh
+      - name: Warn on a pin a stranger cannot pull
+        if: steps.resolve.outcome != 'success'
+        shell: bash
+        env:
+          STATE: ${{ steps.resolve.outputs.state }}
+          MISSING: ${{ steps.resolve.outputs.missing }}
+          AGE: ${{ steps.resolve.outputs.age_hours }}
+        run: |
+          case "$STATE" in
+            missing) echo "::warning title=pinned image missing::main pins ghcr.io/currentai-org/alpha:$MISSING${AGE:+, pinned ${AGE}h ago,} which was never published, so a stranger's pull fails. Push its release tag, or move the pins back to a published one." ;;
+            *) echo "::warning title=pinned image unread::the pins or the registry could not be read, so a missing image would go unseen. Read the previous step's log." ;;
+          esac

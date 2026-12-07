@@ -30,7 +30,7 @@ export type Placement = { path: string; base64: string; bytes: number };
 
 /** One safe path segment from the person's file name: the last segment, control characters dropped, or
  *  "attachment" when nothing usable is left. */
-function safeName(name: string): string {
+export function safeName(name: string): string {
 	const last = (name.split(/[\\/]/).pop() ?? "")
 		.split("")
 		.filter((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) !== 0x7f)

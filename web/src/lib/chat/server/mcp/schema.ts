@@ -15,6 +15,9 @@ export type McpTool = {
 		type?: string;
 		properties?: Record<string, unknown>;
 		required?: string[];
+		/** Named subschemas a property points at with `$ref` (pydantic and zod put nested types here). */
+		$defs?: Record<string, unknown>;
+		definitions?: Record<string, unknown>;
 	};
 	/** MCP tool annotations (spec 2025-03-26+). Hints from the server, never a guarantee: only
 	 *  `readOnlyHint: true` lets a tool run without the person confirming. */
@@ -72,8 +75,29 @@ export function ensureParamDescriptions(props: Record<string, unknown>): Record<
 	return out;
 }
 
+const LOCAL_REF = /^#\/(?:\$defs|definitions)\/([^/]+)$/;
+
+/** `node` with every local `$ref` ("#/$defs/X", "#/definitions/X") replaced by the subschema it names.
+ *  The converted schema keeps only `properties` and `required`, so a reference left in it points at
+ *  nothing, and the loop's argument check refuses every call to the tool ("unresolved reference"). A
+ *  reference that names nothing, or leads back into a type it is already inside, becomes `{}` (any
+ *  value), and the tool itself checks what it receives. */
+export function inlineRefs(node: unknown, defs: Record<string, unknown>, inside: readonly string[] = []): unknown {
+	if (Array.isArray(node)) return node.map((n) => inlineRefs(n, defs, inside));
+	if (!node || typeof node !== "object") return node;
+	const { $ref, ...rest } = node as Record<string, unknown>;
+	if (typeof $ref === "string") {
+		const name = LOCAL_REF.exec($ref)?.[1];
+		const target = name === undefined ? undefined : defs[name];
+		if (name === undefined || target === undefined || inside.includes(name)) return {};
+		const resolved = inlineRefs(target, defs, [...inside, name]);
+		return { ...(resolved && typeof resolved === "object" ? resolved : {}), ...inlineRefs(rest, defs, inside) as object };
+	}
+	return Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, inlineRefs(v, defs, inside)]));
+}
+
 /** MCP tool -> OpenAI function tool. No-param tools get one placeholder optional arg so the served
- *  model emits a parseable tool_call (see file header).
+ *  model emits a parseable tool_call (see file header). Local `$ref`s are inlined (inlineRefs).
  *
  *  Returns `ChatCompletionFunctionTool`, NOT `ChatCompletionTool`. the openai SDK defines the latter as a
  *  union — a function tool or a "custom" (freeform-grammar) tool — and every tool this codebase builds
@@ -91,7 +115,9 @@ export function mcpToolToOpenAITool(tool: McpTool): OpenAI.Chat.ChatCompletionFu
 			}
 		: {
 				type: "object",
-				properties: ensureParamDescriptions(tool.inputSchema?.properties ?? {}),
+				properties: ensureParamDescriptions(
+					inlineRefs(tool.inputSchema?.properties ?? {}, { ...tool.inputSchema?.definitions, ...tool.inputSchema?.$defs }) as Record<string, unknown>
+				),
 				...(tool.inputSchema?.required?.length ? { required: tool.inputSchema.required } : {}),
 			};
 	return {

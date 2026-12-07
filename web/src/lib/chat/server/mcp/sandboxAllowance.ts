@@ -3,7 +3,7 @@
 //
 //   live    conversations holding a running sandbox at once. A sandbox pauses after the idle window
 //           with no call, so a conversation with a call inside that window counts as live.
-//   daily   sandbox calls (run_code, run_command, write_file) in any 24 hours.
+//   daily   sandbox calls (run_code, run_command, write_file, write_table) in any 24 hours.
 //
 // A call past either is refused here, before it reaches the sandbox service, with a plain message saying when
 // it frees up and how the allowance grows. The model is told to pass that on, and step by step shows
@@ -36,7 +36,7 @@ import type { McpServersKit } from "./serversKit";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 /** Calls that start the conversation's sandbox when it has none. */
-const COUNTED_TOOLS = new Set(["run_code", "run_command", "write_file"]);
+const COUNTED_TOOLS = new Set(["run_code", "run_command", "write_file", "write_table"]);
 /** The key the shared test-account pool's rows are written under, in place of an account id. */
 const TEST_POOL_KEY = "sandbox-pool:e2e-accounts";
 
@@ -155,11 +155,13 @@ const UNAVAILABLE_TEXT =
 
 // The shapes the sandbox service and the MCP SDK give a sandbox that did not start or resume: SandboxBusy,
 // SandboxError's host and start texts (sandbox_e2b.py), the 503 `sandbox unavailable`, Embed's
-// "cannot map" capacity text, and the SDK's bare "Error executing tool" for an exception the sandbox service
-// did not wrap, which is what a failed resume of a paused sandbox gives.
-// A refusal about the person's own input (a path outside the workspace) matches none of them.
+// "cannot map" capacity text, and the SDK's "Error executing tool <name>" for an exception the sandbox service
+// did not wrap, which is what a failed resume of a paused sandbox gives: bare, or followed by the exception's
+// class ("SandboxException: failed to resume"). The SDK puts the same words, then a colon and a sentence, in
+// front of every refusal the sandbox gives on purpose, and a refusal about the person's own input (a path
+// outside the workspace, a row with the wrong number of cells) must reach the model as itself.
 const UNAVAILABLE_SHAPES =
-	/host is full|can't be reached right now|could not be started|sandbox unavailable|cannot map|Error executing tool/i;
+	/host is full|can't be reached right now|could not be started|sandbox unavailable|cannot map|^Error executing tool [\w.-]+(?:: [\w.]*(?:Exception|Error)\b.*)?\s*$/is;
 
 /** True when a counted call came back because the sandbox itself was not there to run it. */
 function sandboxUnavailable(res: NativeToolResult): boolean {
@@ -208,7 +210,7 @@ export function withSandboxAllowance(
 			"[sandbox-allowance] refused"
 		);
 		return {
-			content: `not run: ${verdict.text} Tell the person this in plain words, including when it frees up and how the allowance grows, and do not call this tool again in this answer.`,
+			content: `not run: ${verdict.text} Tell the person this in plain words, including when it frees up and how the allowance grows, and do not call this tool again in this answer. If the question needed an attached file read in code, say the whole file could not be read this time, and give no count, total or other result from the part of it shown in the message.`,
 			mcpCall: { server: opts.serverName, tool, outcome: "allowance", ms: 0, output: verdict.text },
 		};
 	}
@@ -225,7 +227,10 @@ export function withSandboxAllowance(
 			logger.warn({ leg: "sandbox-allowance", err: e instanceof Error ? e.message : String(e) }, "[sandbox-allowance] recent read failed; the call goes through");
 		}
 		if (recent && opts.testPool) {
-			const pool = await store.recent(TEST_POOL_KEY, new Date(now() - cfg.liveIdleMinutes * MINUTE_MS)).catch(() => null);
+			const pool = await store.recent(TEST_POOL_KEY, new Date(now() - cfg.liveIdleMinutes * MINUTE_MS)).catch((e) => {
+				logger.warn({ leg: "sandbox-allowance", err: e instanceof Error ? e.message : String(e) }, "[sandbox-allowance] test pool read failed; the call goes through");
+				return null;
+			});
 			const verdict = pool ? decidePool({ recent: pool, conversationId: opts.conversationId, now: now(), cfg }) : { ok: true as const };
 			if (!verdict.ok) return refuse(tool, verdict, "test-pool");
 		}
@@ -238,7 +243,7 @@ export function withSandboxAllowance(
 		if (unavailable) {
 			logger.info({ leg: "sandbox-allowance", tool, outcome: res.mcpCall?.outcome }, "[sandbox-allowance] sandbox could not start or resume");
 			return {
-				content: `not run: ${UNAVAILABLE_TEXT} Tell the person this in plain words, and do not call this tool again in this answer.`,
+				content: `not run: ${UNAVAILABLE_TEXT} Tell the person this in plain words, and do not call this tool again in this answer. If the question needed an attached file read in code, say the whole file could not be read this time, and give no count, total or other result from the part of it shown in the message.`,
 				mcpCall: { ...res.mcpCall!, output: UNAVAILABLE_TEXT },
 			};
 		}

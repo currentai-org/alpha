@@ -172,9 +172,8 @@ describe.skipIf(!SITE_CODE)('site-only: chat addresses on www move to alpha', ()
 });
 
 describe.skipIf(!SITE_CODE)("site-only: the scheduled jobs run on alpha's project alone", () => {
-	it('answers 404, not a 308, for every cron path vercel.json registers, so www runs none of them', async () => {
-		const { default: vercelConfig } = await import('../vercel.json');
-		const paths = vercelConfig.crons.map((cron) => cron.path);
+	it('answers 404, not a 308, for every scheduled job address, so www runs none of them', async () => {
+		const { SCHEDULED_JOB_PATHS: paths } = await import('$lib/scheduledJobPaths');
 		expect(paths).toEqual(expect.arrayContaining(['/chat/api/probes', '/chat/api/cleanup']));
 		for (const path of paths) {
 			const { response, resolve } = await answer(`https://www.example.test${path}`, {

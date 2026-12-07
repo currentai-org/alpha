@@ -45,7 +45,8 @@ export function isReadOnly(tool: Pick<ServerTool, "annotations">): boolean {
 	return tool.annotations?.readOnlyHint === true;
 }
 
-function namespacedName(server: string, tool: string): string {
+/** A tool's `server__tool` name, the key of its choice in `mcpToolPolicies`. */
+export function namespacedName(server: string, tool: string): string {
 	const safeServer = server.replace(/[^a-zA-Z0-9-]/g, "-");
 	const safeTool = tool.replace(/[^a-zA-Z0-9_-]/g, "_");
 	return `${safeServer}__${safeTool}`.slice(0, FN_NAME_MAX);

@@ -225,6 +225,18 @@ describe("withSandboxAllowance", () => {
 		expect(refused.content).toMatch(/^not run: /);
 	});
 
+	it("counts a write_table call, which starts a sandbox, and refuses it past a new account's one live sandbox", async () => {
+		const store = memoryStore();
+		const a = fakeKit();
+		const gatedA = withSandboxAllowance(a.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
+		expect((await gatedA.run(call("write_table"))).mcpCall?.outcome).toBe("ok");
+		expect(store.rows).toHaveLength(1);
+		const b = fakeKit();
+		const gatedB = withSandboxAllowance(b.kit, { userId: "u1", conversationId: "conv-b", serverName: "sandbox", store, now: () => NOW });
+		expect((await gatedB.run(call("write_table"))).mcpCall?.outcome).toBe("allowance");
+		expect(b.ran).toEqual([]);
+	});
+
 	it("never counts or refuses a read, which starts no sandbox", async () => {
 		const store = memoryStore([run(MIN, "conv-a")]);
 		const { kit, ran } = fakeKit();
@@ -260,6 +272,18 @@ describe("withSandboxAllowance", () => {
 		expect(store.rows).toHaveLength(0);
 	});
 
+	it("reads the SDK's bare crash text, with no reason after the tool's name, as the sandbox being unavailable", async () => {
+		const kit = {
+			...fakeKit().kit,
+			run: async () => ({
+				content: "x",
+				mcpCall: { server: "sandbox", tool: "run_code", outcome: "tool_error", ms: 9, output: "Error executing tool run_code" },
+			}),
+		} as unknown as McpServersKit;
+		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store: memoryStore(), now: () => NOW });
+		expect((await gated.run(call("run_code"))).mcpCall?.output).toContain("could not start or wake up just now");
+	});
+
 	it("passes a refusal about the person's own input through unchanged", async () => {
 		const kit = {
 			...fakeKit().kit,
@@ -270,6 +294,20 @@ describe("withSandboxAllowance", () => {
 		} as unknown as McpServersKit;
 		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store: memoryStore(), now: () => NOW });
 		expect((await gated.run(call("write_file"))).mcpCall?.output).toBe("'../etc' is outside the workspace");
+	});
+
+	it("passes a refusal the SDK prefixed with the tool's name through unchanged, rather than calling the sandbox busy", async () => {
+		const refusal = "Error executing tool write_table: row 1 has 0 cells for 2 columns";
+		const store = memoryStore();
+		const kit = {
+			...fakeKit().kit,
+			run: async () => ({
+				content: "x",
+				mcpCall: { server: "sandbox", tool: "write_table", outcome: "tool_error", ms: 3, output: refusal },
+			}),
+		} as unknown as McpServersKit;
+		const gated = withSandboxAllowance(kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
+		expect((await gated.run(call("write_table"))).mcpCall?.output).toBe(refusal);
 	});
 
 	it("a test account's run is refused when other test accounts hold the pool, though its own tier has room, and a run that goes through is counted in both", async () => {
@@ -294,6 +332,24 @@ describe("withSandboxAllowance", () => {
 		const ran = await withSandboxAllowance(b.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", testPool: true, store: pooled, now: () => NOW }).run(call("run_code"));
 		expect(ran.mcpCall?.outcome).toBe("ok");
 		expect(recorded).toEqual(["u1", "sandbox-pool:e2e-accounts"]);
+	});
+
+	it("a test pool read that fails lets the call through and says so in a warning, so the pool limit is never off silently", async () => {
+		const { logger } = await import("$lib/chat/server/logger");
+		vi.mocked(logger.warn).mockClear();
+		const store = memoryStore();
+		const failing: SandboxRunStore = {
+			history: store.history,
+			recent: async (key) => {
+				if (key.startsWith("sandbox-pool:")) throw new Error("bad row");
+				return store.rows;
+			},
+			record: store.record,
+		};
+		const k = fakeKit();
+		const res = await withSandboxAllowance(k.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", testPool: true, store: failing, now: () => NOW }).run(call("run_code"));
+		expect(res.mcpCall?.outcome).toBe("ok");
+		expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(expect.objectContaining({ err: "bad row" }), expect.stringContaining("test pool read failed"));
 	});
 
 	it("an account outside the test pool never reads or writes it", async () => {

@@ -3,7 +3,7 @@
  *
  * SINGLE SOURCE OF TRUTH for both halves of the promise:
  *   - the user-facing claim — /privacy-notice: "guest conversations are automatically deleted after N days"
- *   - the mechanism that makes it true — the TTL sweep in db/cleanup.ts (run by the daily Vercel cron)
+ *   - the mechanism that makes it true — the TTL sweep in db/cleanup.ts (run daily by the worker, worker/schedules.ts)
  * so the stated window and the actual deletion can never drift.
  *
  * A plain const (not env-sourced) so the client `/privacy-notice` page can import the same value the server

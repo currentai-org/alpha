@@ -1,9 +1,10 @@
 # What a stranger does with this repository, and the two self-host claims a privacy-minded operator most
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
-# signed-out guest; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
+# signed-out guest; with DEPLOY_ENV, GIT_REF and PUBLIC_ORIGIN set and no VERCEL_* variable, the app reports that environment, ref and origin; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
 # sandbox profile's socket proxy refuses host-root creates. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
-# secret, and leaving the profile out needs no key. No job reads a secret: models download from
+# secret, and leaving the profile out needs no key. `image-scan`: the pull request's image adds no high or critical
+# finding with a fix available (Grype, `--gate-ours`). No job reads a secret: models download from
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
 # runner, reach a first answer in 15 minutes. `dead-provider`: with the model provider unreachable the
 # pages stay up, health says the registry is degraded, and chat says the model is unavailable.
@@ -120,14 +121,36 @@ jobs:
         id: smoke
         run: ./selfhost/smoke.sh
 
+      # A fork off Vercel names its own deployment: with DEPLOY_ENV, GIT_REF and PUBLIC_ORIGIN in .env and
+      # no VERCEL_* key in web's environment, every server log line must carry that environment and ref,
+      # and the chat page's og:url that origin (.github/selfhost-deploy-identity-smoke.sh). .env and web
+      # are put back after. Blocking: a failure fails the job.
+      - name: The app reads its environment, git ref and origin without Vercel's variables
+        if: steps.smoke.outcome == 'success'
+        run: |
+          set +e
+          ./.github/selfhost-deploy-identity-smoke.sh 2>&1 | tee identity.log
+          code=${PIPESTATUS[0]}
+          {
+            echo "### deployment identity"
+            echo '```'
+            grep -E '^(ok|IDENTITY)' identity.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != 0 ]; then
+            echo "::error title=selfhost deployment identity::the deployment identity check exited $code. Read this step's log."
+            exit 1
+          fi
+          exit 0
+
       # Web search with sources, as selfhost/README.md ("Web search with sources") sets it up, on the stack
       # the smoke left up. The search backend is the Firecrawl stand-in in
       # .github/selfhost-firecrawl-stub.compose.yaml, which needs no key; the bundled `rerank` profile
       # scores its page. A guest turn with web search "always" must reach the stand-in and cite its page
       # (.github/selfhost-web-search-smoke.sh). A fork that sets the repository variable
       # SELFHOST_SEARCH_BACKEND to `none` skips the step by name. Both containers are removed after, so
-      # the steps below run on the stack as the smoke left it. It warns and never fails the job until one
-      # run in this repo has gone through it.
+      # the steps below run on the stack as the smoke left it. Blocking: a citation that goes missing, or
+      # compose's rerank defaults missing their deadline on this runner, fails the job after the cleanup.
       - name: Web search cites the page the search backend returned
         if: steps.smoke.outcome == 'success'
         working-directory: selfhost
@@ -158,17 +181,17 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" != 0 ]; then
-            echo "::warning title=selfhost web search::the web-search step exited $code. Read this step's log."
+            echo "::error title=selfhost web search::the web-search step exited $code. Read this step's log."
             docker compose --profile firecrawl logs --no-color --tail 40 firecrawl || true
             docker compose --profile rerank logs --no-color --tail 40 rerank || true
           fi
           docker compose --profile firecrawl --profile rerank rm -sf firecrawl rerank || true
           unset COMPOSE_FILE
           docker compose --profile local up -d --no-deps --force-recreate --wait --wait-timeout 300 web || true
-          exit 0
+          exit "$code"
 
       # Document RAG as selfhost/README.md ("Document RAG") sets it up, on the stack the smoke left up: the
-      # `rag` profile's embedder and the `rerank` profile's reranker on this 2-core runner. The embedder must
+      # `rag` profile's embedder and the `rerank` profile's reranker on this 4-CPU runner. The embedder must
       # answer embed.ts's request shape, web must re-embed its built-in catalog with it at boot, and a
       # catalog question and an uploaded document's question must each ground with the reranker's
       # verdict in time (.github/selfhost-rag-smoke.sh). Both containers are removed after. Blocking: a
@@ -595,6 +618,60 @@ jobs:
           fi
           exit "$code"
 
+  image-scan:
+    # The pull request's own image, built as image.yml builds the release (web/Dockerfile, APP_SURFACE=chat)
+    # but loaded into this runner's Docker and never pushed, scanned by the same pinned Grype. Blocking on
+    # a high or critical with a fix available in what the image adds: npm packages, Node, binaries
+    # (`grype-summary.sh --gate-ours`). The Debian base's own packages are left to image.yml's release gate
+    # and Dependabot's digest PR, since a pull request can't fix them. So a dependency bump that brings a
+    # fixable finding fails here, before it merges, not at main's publish. amd64 only: the release scans
+    # both platforms, and what a pull request adds is the same on each. No secret.
+    name: the pull request's image adds no fixable high or critical
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: web/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            APP_SURFACE=chat
+            GIT_SHA=${{ github.sha }}
+          tags: alpha-pr-scan:local
+          load: true
+          push: false
+
+      - name: Scan the image for known vulnerabilities
+        id: grype
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: alpha-pr-scan:local
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      # Blocking. .grype.yaml at the repository root is the same ignore list the release reads.
+      - name: Fail on a fixable high or critical the image adds
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+        run: |
+          set -o pipefail
+          ./deploy/grype-summary.sh "$REPORT" linux/amd64 --gate-ours | tee -a "$GITHUB_STEP_SUMMARY"
+
   s3-secret:
     # The s3 profile's SeaweedFS refuses a blank key pair, and people who leave the profile out need no
     # key (.github/selfhost-s3-secret-smoke.sh). Compose renders the file and runs `down` with no S3 key;
@@ -645,10 +722,9 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      # A release pull request pins a version whose image is built after its tag; that one case runs the
-      # newest published image instead (.github/deploy-compose-image.sh).
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       # update.sh runs `docker compose pull` before it stops anything, and rolls the upgrade back if it fails.
       # An image built on the host and never published (agent-init's) has to be skipped there, in every profile.
       - name: An upgrade's pull skips the images the stack builds itself
@@ -686,8 +762,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       # The runner comes with images of its own, some amd64, so only those the stack pulled are checked.
       - name: Images already on the runner
         run: docker image ls -q --no-trunc | sort -u > "$RUNNER_TEMP/images-before.txt"
@@ -729,8 +805,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       - name: setup.sh with my-cloud picks your own database and bucket, and the stack answers a guest turn
         working-directory: deploy
         env:
@@ -799,10 +875,9 @@ jobs:
           sudo systemctl set-property --runtime docker.service AllowedCPUs=0-1
           cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
 
-      # A release pull request pins a version whose image is built after its tag; that one case runs the
-      # newest published image instead (.github/deploy-compose-image.sh).
-      - name: The image the stack names, or the newest release while that one is cut
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+      # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
       - name: Walk the README's tier-1 commands
         env:
           WALK_SOURCE: ${{ github.workspace }}
@@ -863,7 +938,7 @@ jobs:
           env="$RUNNER_TEMP/forced/.env"
           grep -E '^This machine: 2 CPUs' "$RUNNER_TEMP/forced.log"
           grep -q '^COMPOSE_PROFILES=.*safety' "$env"
-          grep -qx '# Safety screen: unscreened on 2 CPUs: Shieldstral needs 4, so most turns miss its 10 s deadline and go on unscreened.' "$env"
+          grep -qx '# Safety screen: unscreened on 2 CPUs: Shieldstral needs 4, so most turns miss its 20 s deadline and go on unscreened.' "$env"
           n=$(grep -c '^Warning: the safety screen is unscreened on 2 CPUs' "$RUNNER_TEMP/forced.log")
           [ "$n" = 1 ] || { echo "::error::the unscreened warning printed $n times, not once"; exit 1; }
 
@@ -879,7 +954,7 @@ jobs:
           fi
 
   # deploy/README.md's "A safety screen", first option: the tier-1 stack plus Shieldstral on CPU, held to
-  # 4 CPUs and 6 GB (in 4 GB the kernel killed for memory; on 2 CPUs the classifier missed its 10 s
+  # 4 CPUs and 6 GB (in 4 GB the kernel killed for memory; on 2 CPUs the classifier missed its
   # deadline and the screen failed open). It sends one benign and one disallowed turn through
   # .github/selfhost-safety-smoke.sh. Like the selfhost safety-profile job, it reports a turn the screen
   # blocked wrongly or let through on time as a warning, since CPU speed decides it; it fails only when
@@ -906,16 +981,16 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-tier1-standin.compose.yaml \
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/deploy-tier1-standin.compose.yaml \
             .github/selfhost-safety-smoke.sh .github/workflows/selfhost.yml)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ or screen-smoke change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or the newest release while that one is cut
+      - name: The image the stack names, or this commit's while that one is unpublished
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        uses: ./.github/actions/compose-image
       - name: Hold the reader's containers to 4 CPUs and 6 GB
         if: steps.scope.outputs.run == 'true'
         run: |
@@ -1008,17 +1083,16 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml)
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/workflows/selfhost.yml)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # A release pull request pins a version whose image is built after its tag; that one case runs the
-      # newest published image instead (.github/deploy-compose-image.sh).
-      - name: The image the stack names, or the newest release while that one is cut
+      # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
+      - name: The image the stack names, or this commit's while that one is unpublished
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        uses: ./.github/actions/compose-image
 
       - name: Hold the reader's containers to 4 CPUs and 6 GB
         if: steps.scope.outputs.run == 'true'
@@ -1173,15 +1247,18 @@ jobs:
         working-directory: deploy
         run: docker compose --profile speech logs --no-color --tail 80 speech || true
 
-  # Local dictation end to end on this commit's web image (.github/deploy-dictation-smoke.sh web): Kokoro
+  # Local dictation end to end on this commit's web image (.github/deploy-dictation-smoke.sh browser): Kokoro
   # speaks a sentence as WAV, web's /chat/api/transcribe sends it to the transcribe service in the
-  # OpenAI shape, and the words must come back. No Hugging Face token is set; aimock stands in for the
-  # chat model so web is healthy. The image is built here because the release image predates the route.
+  # OpenAI shape, and the words must come back. Then web/e2e/selfhost-voice.spec.ts presses the controls in
+  # a browser: Read aloud on Always plays the reply's clip from the speech service, and Dictate, with that
+  # WAV as the microphone, puts the sentence in the composer. With the speech service stopped, the
+  # read-aloud test must then fail. No Hugging Face token is set; aimock stands in for the chat model so web
+  # is healthy. The image is built here because the release image predates the route.
   tier1-dictation:
     name: the dictation profile transcribes a spoken sentence through web with no Hugging Face token
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions:
       contents: read
     steps:
@@ -1198,10 +1275,12 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-dictation-smoke.sh web/src/routes/chat/api/transcribe/)
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-dictation-smoke.sh web/src/routes/chat/api/transcribe/ \
+            'web/src/routes/chat/api/speech/' web/src/lib/chat/server/mcp/readAloudSpeech.ts web/src/lib/chat/components/chat/VoiceRecorder.svelte \
+            web/src/lib/chat/components/players/MediaAudioPlayer.svelte web/e2e/selfhost-voice.spec.ts web/e2e/selfhost-voice.config.ts web/e2e/selfhost-stack.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No deploy/ or transcribe route change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+            echo "No deploy/, voice route or voice control change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # The image this commit builds is served from here, since web's pull_policy is always.
@@ -1218,9 +1297,31 @@ jobs:
           docker push "$image"
           echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
 
-      - name: A spoken sentence comes back as its words through web
+      # The smoke ends with web/e2e/selfhost-voice.spec.ts in a browser.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-dictation-smoke.sh web
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version-file: .nvmrc
+      - name: Install web's dependencies and Playwright's Chromium
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: A spoken sentence comes back as its words through web, and both voice controls work in a browser
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-dictation-smoke.sh browser
+
+      - name: The voice spec's traces
+        if: failure() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selfhost-voice
+          path: web/test-results/selfhost-voice
+          if-no-files-found: ignore
 
   # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe
   # image must run natively and transcribe the sentence (.github/deploy-dictation-smoke.sh service).
@@ -1289,19 +1390,53 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/workflows/selfhost.yml .github/deploy-rag-smoke.sh .github/selfhost-rag-smoke.sh web/e2e/mock-model/)
+          changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/workflows/selfhost.yml .github/deploy-rag-smoke.sh .github/selfhost-rag-smoke.sh web/e2e/mock-model/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or the newest release while that one is cut
+      - name: The image the stack names, or this commit's while that one is unpublished
         if: steps.scope.outputs.run == 'true'
-        run: .github/deploy-compose-image.sh >> "$GITHUB_ENV"
+        uses: ./.github/actions/compose-image
+
+      # The reranker's GGUF and the embedder's files come from main's cache for this architecture, keyed on the
+      # two models compose names, so the stack does not download them from Hugging Face, which refuses shared
+      # runners with HTTP 429. Restore only off main, so a pull request cannot poison what main reads; a miss
+      # downloads as before, and main saves what it downloaded.
+      - name: The cache key for the two RAG models compose names
+        if: steps.scope.outputs.run == 'true'
+        id: ragkey
+        run: |
+          rerank=$(grep -o 'RERANK_MODEL_FILE:-[^}]*' deploy/compose.yaml | head -n 1 | cut -d- -f2-)
+          embedder=$(grep -o 'EMBEDDER_REVISION:-[^}]*' deploy/compose.yaml | head -n 1 | cut -d- -f2-)
+          [ -n "$rerank" ] && [ -n "$embedder" ] || { echo "::error::compose names no reranker file or embedder revision"; exit 1; }
+          echo "key=rag-models-${{ matrix.arch }}-${rerank}-${embedder}-v1" >> "$GITHUB_OUTPUT"
+          echo "RAG_MODELS_DIR=$RUNNER_TEMP/rag-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/rag-models"
+
+      - name: Restore the RAG models
+        if: steps.scope.outputs.run == 'true'
+        id: ragmodels
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/rag-models
+          key: ${{ steps.ragkey.outputs.key }}
 
       - name: setup.sh writes the rag profile, and the stack grounds on an uploaded document
         if: steps.scope.outputs.run == 'true'
+        env:
+          RAG_MODELS_SAVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true' && '1' || '' }}
         run: .github/deploy-rag-smoke.sh
+
+      - name: Save the RAG models
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true'
+        # An empty directory (the copy out failed) saves nothing and must not turn main red.
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/rag-models
+          key: ${{ steps.ragkey.outputs.key }}
 
   # The chat's sandbox on deploy/compose.yaml as setup.sh writes it with agent=docker (.github/deploy-agent-smoke.sh):
   # the sandbox image builds from sandbox/, aimock stands in for the model, one run_code call through the
@@ -1340,12 +1475,17 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          # The long-task turns also drive web's worker, sandbox and background-task code and the mock model.
+          # The long-task turns also drive web's worker, sandbox and background-task code, the tool loop and
+          # the long-task budget and the model prices it reads each round, the mock model, and the rail's parked-task marker.
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/scripts/worker.ts web/vite.operator-cli.config.ts web/vite.defines.ts web/e2e/mock-model/ \
             web/e2e/selfhost-longtask.spec.ts web/e2e/selfhost-longtask.config.ts web/e2e/selfhost-stack.ts \
-            web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts)
+            web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts \
+            web/src/lib/chat/server/loop/ web/src/lib/chat/server/endpoints/openai/calculateTool.ts \
+            web/src/lib/chat/server/db/longTaskTokenAllowance.ts web/src/lib/chat/server/db/backgroundTasks.ts \
+            web/src/routes/chat/api/v2/background-tasks/ web/src/lib/chat/stores/waitingTasks.svelte.ts \
+            web/src/lib/chat/server/modelPrice.ts web/config/modelPrices.ts web/src/lib/chat/server/endpoints/openai/endpointOai.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -1357,14 +1497,17 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: docker run -d --name registry -p 5000:5000 registry:2
 
-      # This commit's web, so the long-task turns test the code under review rather than the last release.
-      - name: Build this commit's image
+      # This commit's web, so the long-task turns test the code under review rather than the last release. It
+      # builds in the background while web's dependencies and Chromium install, and "This commit's image is built"
+      # waits for it: the two took 140-190 s one after the other on the browser leg.
+      - name: Start building this commit's image
         if: steps.scope.outputs.run == 'true'
         run: |
           image=localhost:5000/alpha:agent
-          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
-          docker push "$image"
           echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2016 # $1, $2 and $? expand in the inner bash, not here
+          nohup bash -c 'docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$1" . && docker push "$1"; echo $? > "$2"' \
+            build "$image" "$RUNNER_TEMP/image-build.status" > "$RUNNER_TEMP/image-build.log" 2>&1 &
 
       # The smoke ends with web/e2e/selfhost-longtask.spec.ts, a long task in a browser.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -1381,6 +1524,16 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           [ "$PART" != browser ] || pnpm exec playwright install --with-deps chromium
+
+      - name: This commit's image is built
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          status=$RUNNER_TEMP/image-build.status
+          waited=0
+          until [ -f "$status" ] || [ "$waited" -ge 900 ]; do sleep 2; waited=$((waited + 2)); done
+          cat "$RUNNER_TEMP/image-build.log"
+          echo "waited $waited s for the image after the install"
+          [ "$(cat "$status" 2>/dev/null)" = 0 ] || { echo "::error::this commit's image did not build and push"; exit 1; }
 
       - name: setup.sh writes the sandbox profile, and code runs in the sandbox through /mcp and a long task
         if: steps.scope.outputs.run == 'true'
@@ -1981,10 +2134,10 @@ jobs:
 
       - uses: ./.github/actions/docker-hub-mirror
 
-      - name: The image the stack names, or the newest release while that one is cut
-        run: |
-          .github/deploy-compose-image.sh >> "$GITHUB_ENV"
-          echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
+      - name: Where the backup walk keeps its state
+        run: echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"
 
       # deploy/README.md, "Pull and run", with aimock as the model endpoint.
       - name: Install as the README says

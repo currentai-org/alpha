@@ -33,6 +33,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 AXIOM_API = "https://api.axiom.co/v1/datasets/_apl?format=legacy"
 
@@ -43,81 +44,24 @@ def _args():
     p.add_argument("--dry-run", action="store_true", help="print what would be posted; post nothing")
     p.add_argument("--force", action="append", default=[], metavar="CHECK",
                    help="post this check's alert as a test whatever its reading (repeatable)")
+    p.add_argument("--sink-state", metavar="FILE",
+                   help="where the last run's log sink problems are kept, so each is posted once (see main)")
     return p.parse_args()
 
 
 # Every threshold is deliberately above 1 where it can be. A single failure is noise, and an alert
 # that fires on noise gets muted — at which point the whole exercise is worse than nothing, because
 # now there is a muted channel that looks like coverage. Every check here is an "over" check; the
-# "under" branch in main() is machinery kept for a future one, and RUNS_APL below says why the only
+# "under" branch in main() is machinery kept for a future one, and VOLUME_APL below says why the only
 # under-check this file ever had was removed rather than retuned.
+#
+# Every check reads an event that code on this branch still emits: `sandbox.pool` and `sandbox.host_busy`
+# come from api/app.py and api/sandbox_e2b.py. The agent-mode run checks (judge, rejected, capped, orphaned)
+# went when agent mode did, since nothing writes `run.*` events any more and a check on a silent event
+# reads ok forever.
 def checks(dataset: str, window: str) -> list[dict]:
     d = f"['{dataset}']"
     return [
-        {
-            "key": "judge-unavailable",
-            "label": "judge calls that could not be made",
-            "mode": "over",
-            "threshold": 2,
-            "apl": f"{d} | where event == 'run.finished' and isnotempty(judge_error) | summarize count()",
-            "runbook": "This is a CREDENTIAL or GATEWAY fault, not a model fault — the judge was never "
-                       "reached. Read `judge_error` on those events: 'HTTP 401 (credential rejected)' "
-                       "means MODEL_VERIFIER_TOKEN is dead or has been scoped away from the judge model. "
-                       "The seat fails CLOSED, so every turn in this window finished unverified.",
-        },
-        {
-            "key": "rejected",
-            "label": "turns a verifier actively REJECTED",
-            "mode": "over",
-            "threshold": 3,
-            # Count, not rate. On low traffic a rate swings between 0% and 100% on two turns, and a
-            # jumpy alert is a muted alert. Once there is enough traffic for a rate to mean something,
-            # the change is a floor on total volume, not a smaller threshold here.
-            #
-            # `verify_method != 'none'` is the load-bearing filter. `may_judge` requires AGENT_BEST_OF
-            # > 1, so with BEST_OF at 1 the judge is off and every chat turn is unverified by design;
-            # counting every `verified == false` turn would fire on healthy traffic and tell a reader
-            # "the judge WAS reached and rejected" when no judge ran at all. Absence of a badge is not
-            # a rejection, so this alerts on a verifier that said NO, never on the absence of one.
-            "apl": f"{d} | where event == 'run.finished' and verified == false "
-                   f"and verify_method != 'none' | summarize count()",
-            "runbook": "A verifier RAN and said no. If judge-unavailable is quiet it was reached, so "
-                       "either the agent is genuinely failing tasks or the seat has regressed — the "
-                       "previous occupant rejected a third of correct answers, and the current one "
-                       "over-accepts (CUR-176). Check `attempt_rejections` before assuming the agent is "
-                       "at fault. NOTE: while AGENT_BEST_OF=1 the judge is off and every turn logs "
-                       "verify_method=none, so this check is inert BY DESIGN and its silence means "
-                       "'nothing is verifying', not 'everything passed'.",
-        },
-        {
-            "key": "capped",
-            "label": "attempts stopped by the step/spend ceiling",
-            "mode": "over",
-            "threshold": 3,
-            "apl": f"{d} | where event == 'run.attempt' and structural_kind == 'cap_reached' | summarize count()",
-            "runbook": "Reads to a user as 'the agent gave up mid-task' and to us as nothing at all. "
-                       "Either tasks got harder than AGENT_MAX_TOKENS/AGENT_MAX_STEPS allow, or "
-                       "something is looping. Compare model_calls on those runs against the ~5-6 a "
-                       "healthy turn takes.",
-        },
-        {
-            # `_reap_stuck_tasks` (api/app.py) marks these FAILED every 60s and /healthz's
-            # `tasks_stuck` reads 0 again on the very next sweep, so this event log is the only place a
-            # leak survives long enough to be seen. Threshold above 1 for the same reason as every other
-            # check here: a restart legitimately orphans whatever was in-flight at the time, and that is
-            # not itself a bug.
-            "key": "orphan-reaped",
-            "label": "tasks reaped as orphaned (worker thread exited, task never reached a terminal state)",
-            "mode": "over",
-            "threshold": 3,
-            "apl": f"{d} | where event == 'run.reaped_orphan' | summarize sum(count)",
-            "runbook": "Read `ids` on these events to find which tasks were hit — by the time anyone "
-                       "looks, /healthz's tasks_stuck has already read 0 again. Check deploy history "
-                       "first: a restart orphans whatever was in-flight, which is expected. With no "
-                       "restart in this window, a worker thread is exiting without reaching a terminal "
-                       "state — the invariant CUR-1310 relies on has broken, and it needs a real fix, "
-                       "not another reap.",
-        },
         {
             # `sandbox.pool` is one line per E2B slot per minute (api/app.py `_sandbox_pool_loop`), with the
             # slot's running sandboxes and E2B_SLOT_CAPACITY. A host past 80% has little room for a burst, and a full
@@ -156,7 +100,7 @@ def checks(dataset: str, window: str) -> list[dict]:
 
 # VOLUME IS A QUALIFIER, NOT AN ALERT.
 #
-# There is no "under" check for silence. On low-traffic deployments zero runs in a day is the ordinary
+# There is no "under" check for silence. On low-traffic deployments zero sandbox calls in a day is the ordinary
 # state rather than an incident, and this script runs every 30 minutes, so a 24h silence alarm would
 # post the same alert dozens of times for one quiet day: an alert that fires on noise gets muted.
 #
@@ -166,10 +110,13 @@ def checks(dataset: str, window: str) -> list[dict]:
 #
 # "The service or the ingest token is down" is covered by the sink check in main(), which reads /healthz
 # rather than the dataset and catches a disabled sink, failed POSTs and an unreachable app. What
-# genuinely cannot be detected at low volume is "the agent path broke and nobody noticed", because it is
+# genuinely cannot be detected at low volume is "the sandbox path broke and nobody noticed", because it is
 # indistinguishable from nobody having tried. Restoring an under-check needs a baseline where zero is
 # surprising; the trigger for that is a floor on expected volume, not a smaller threshold here.
-RUNS_APL = "| where event == 'run.submitted' | summarize count()"
+#
+# The count is `sandbox_mcp.call`, one line per tool call the chat makes into a code sandbox
+# (api/sandbox_mcp.py), because that is the traffic the checks above are about.
+VOLUME_APL = "| where event == 'sandbox_mcp.call' | summarize count()"
 
 
 def run_query(token: str, apl: str, window: str) -> int:
@@ -237,6 +184,16 @@ def sink_dropped(healthz_url: str) -> list[str]:
     return out
 
 
+def _read_sink_state(path: str | None) -> list[str]:
+    """The sink problems the last run reported, or none when there is no file yet or no path was given."""
+    if not path or not Path(path).is_file():
+        return []
+    try:
+        return [m for m in json.loads(Path(path).read_text()) if isinstance(m, str)]
+    except (ValueError, TypeError):
+        return []
+
+
 def post_slack(webhook: str, text: str, dry: bool) -> None:
     if dry:
         print(f"[dry-run] would post: {text}")
@@ -285,18 +242,18 @@ def main() -> int:
     alerts = failures = 0
 
     # Read volume BEFORE the checks, so every line below can say whether it tested anything. A failed
-    # volume query must not read as "0 runs" — that would print NO DATA over checks that may well have
+    # volume query must not read as "0 calls" — that would print NO DATA over checks that may well have
     # had data — so it is tracked as unknown and counted as a failure like any other broken query.
     try:
-        runs = run_query(token, f"['{dataset}'] {RUNS_APL}", a.window)
+        calls = run_query(token, f"['{dataset}'] {VOLUME_APL}", a.window)
     except Exception as e:                                              # noqa: BLE001
-        runs = None
+        calls = None
         failures += 1
         print(f"::error::volume failed: {e}", file=sys.stderr)
 
-    if runs == 0:
-        note = "  [NO DATA — 0 runs in this window, so this is untested, not clean]"
-    elif runs is None:
+    if calls == 0:
+        note = "  [NO DATA — 0 sandbox calls in this window, so this is untested, not clean]"
+    elif calls is None:
         note = "  [coverage unknown — the volume query failed]"
     else:
         note = ""
@@ -326,16 +283,16 @@ def main() -> int:
     # Volume, as a line in the log rather than a message in a channel. On a quiet window, widen to 24h
     # once — a quiet half hour and a quiet day are different facts about the same zero, and the second
     # query only runs when the first was empty, so it costs nothing on a busy day.
-    if runs == 0:
+    if calls == 0:
         try:
-            day = run_query(token, f"['{dataset}'] {RUNS_APL}", "24h")
-            print(f"volume: 0 runs in {a.window}, {day} in 24h — the checks above tested nothing in "
-                  f"this window. Not an alert: see RUNS_APL.")
+            day = run_query(token, f"['{dataset}'] {VOLUME_APL}", "24h")
+            print(f"volume: 0 sandbox calls in {a.window}, {day} in 24h — the checks above tested nothing in "
+                  f"this window. Not an alert: see VOLUME_APL.")
         except Exception as e:                                          # noqa: BLE001
             failures += 1
             print(f"::error::volume(24h) failed: {e}", file=sys.stderr)
-    elif runs is not None:
-        print(f"volume: {runs} runs in {a.window}")
+    elif calls is not None:
+        print(f"volume: {calls} sandbox calls in {a.window}")
 
     # Say whether this check RAN, not only what it found. `sink_dropped` returns [] on a healthy sink
     # and the loop below prints nothing, so without this line an unset AGENT_HEALTHZ_URL, which skips
@@ -346,10 +303,24 @@ def main() -> int:
               "records. Every count above is then a floor, not a total.")
     else:
         problems = sink_dropped(healthz)
-        print(f"sink: {len(problems)} problem(s) at {healthz}" if problems else f"sink: ok ({healthz})")
-        for msg in problems:
+        # The sink's counters only grow until the app restarts, so one failed POST reads the same on every
+        # run after it. With --sink-state, a problem the last run already reported is not posted again; a
+        # count that grows changes the message, and that posts. A dry run posts nothing, so it records nothing.
+        seen = _read_sink_state(a.sink_state)
+        fresh = [m for m in problems if m not in seen]
+        held = len(problems) - len(fresh)
+        print((f"sink: {len(problems)} problem(s) at {healthz}" if problems else f"sink: ok ({healthz})")
+              + (f", {held} already posted by an earlier run" if held else ""))
+        posted = [m for m in problems if m in seen]
+        for msg in fresh:
             alerts += 1
-            failures += not deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run)
+            if deliver(webhook, f"🔴 agent-service — log sink: {msg}", a.dry_run):
+                posted.append(msg)
+            else:
+                failures += 1
+        # Only what reached the channel counts as posted: a post the webhook refused is tried again next run.
+        if a.sink_state and not a.dry_run:
+            Path(a.sink_state).write_text(json.dumps(posted))
 
     print(f"done — {alerts} alert(s), {failures} failure(s)")
     return 1 if failures else 0

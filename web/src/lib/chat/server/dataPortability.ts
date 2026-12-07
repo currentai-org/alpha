@@ -41,6 +41,14 @@ export function requireExportUser<U>(user: U | undefined | null): U {
 	return user;
 }
 
+/** PostHog flag key. Owner: chat. The Claude.ai export upload on the account page. */
+export const CLAUDE_IMPORT_FLAG = "claude-import";
+
+/** May this request upload a Claude.ai export into its own account? */
+export function claudeImportEnabled(): boolean {
+	return flagEnabledOr(CLAUDE_IMPORT_FLAG, () => false);
+}
+
 /** PostHog flag key. Owner: chat. The Thunderbolt download beside the ZIP. */
 export const THUNDERBOLT_EXPORT_FLAG = "thunderbolt-export";
 

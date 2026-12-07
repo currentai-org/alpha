@@ -371,6 +371,9 @@ export type ToolRoundRetry = {
 	answerBy?: number;
 	/** Read when the loop closes: what the closing round tells the model to say first, if anything. */
 	closingNote?: string;
+	/** Read before each round after the first that may still call a tool: a line the round's request ends
+	 *  on, telling the model what it has spent so far (a long task's meter). Undefined adds nothing. */
+	roundNote?: (round: number, maxRounds: number) => string | undefined;
 	signal?: AbortSignal;
 	policy?: RetryPolicy;
 	/** How long a later round's request may go without response headers before a second one goes out
@@ -397,6 +400,18 @@ const CLOSING_ROUND_MESSAGE =
 export function closingRound(messages: ChatMessage[], choice: ToolChoice, note?: string): ChatMessage[] {
 	if (choice !== "none") return messages;
 	return [...messages, { role: "user", content: note ? `${note} ${CLOSING_ROUND_MESSAGE}` : CLOSING_ROUND_MESSAGE }];
+}
+
+/** A round that may still call a tool, with `note` added to the end of the tool result it follows. The
+ *  note rides on that result rather than a message of its own, so the person's request stays the last user
+ *  turn the model (or a mock matching on it) reads. It is sent with this round's request only and never
+ *  joins the transcript, so each round carries the newest meter. A round that does not follow a tool
+ *  result (the first) carries no note. */
+export function meteredRound(messages: ChatMessage[], note: string | undefined): ChatMessage[] {
+	const last = messages[messages.length - 1];
+	if (!note || last?.role !== "tool") return messages;
+	const content = typeof last.content === "string" ? `${last.content}\n\n${note}` : [...last.content, { type: "text" as const, text: note }];
+	return [...messages.slice(0, -1), { ...last, content }];
 }
 
 /** A later round that has not reached response headers after 12 s gets a second request. A round

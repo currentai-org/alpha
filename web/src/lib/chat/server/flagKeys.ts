@@ -744,6 +744,19 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-899",
 	},
 	{
+		key: "claude-import",
+		scope: "account",
+		specs: { on: "claude-import.spec.ts", off: "claude-import.spec.ts" },
+		codeDefault: "off",
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"the account page's \"Bring your conversations from Claude\" row and its upload route, routes/chat/api/v2/import/claude (readClaudeExport.ts): a Claude.ai data export written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened",
+		whenAbsent: "no row and a 404 from the route. Off when PostHog is unreachable",
+		ticket: "CUR-5483",
+	},
+	{
 		key: "thunderbolt-export",
 		scope: "account",
 		specs: { on: "thunderbolt-export.spec.ts", off: "thunderbolt-export.spec.ts" },
@@ -916,7 +929,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		selfHost: { onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"] },
 		owner: "chat",
 		gates:
-			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, list_files; mcp/sandboxServer.ts), served by the sandbox service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",
+			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, write_table, list_files; mcp/sandboxServer.ts), served by the sandbox service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",
 		whenAbsent:
 			"a signed-in account's native turn gets the sandbox tools when the deployment has an agent service; a guest never does",
 		ticket: "CUR-4232",

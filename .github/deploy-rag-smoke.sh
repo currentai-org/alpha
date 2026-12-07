@@ -9,6 +9,11 @@
 #
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host
 # whose deploy/ stack is real. Needs docker compose, curl, jq and openssl.
+#
+# RAG_MODELS_DIR (CI): a directory holding the `models` and `embeddings` volumes' files from an earlier run.
+# Each becomes its volume as a bind (no copy), so the reranker and the embedder load them instead of
+# downloading from Hugging Face, which refuses shared runners with HTTP 429. With RAG_MODELS_SAVE=1, a
+# passing run that started without them copies both volumes into that directory before the teardown.
 set -euo pipefail
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
@@ -24,6 +29,16 @@ cleanup() {
 		docker compose ps -a >&2 || true
 		docker compose logs --no-color --tail 60 embedder rerank >&2 || true
 		docker compose logs --no-color --no-log-prefix web 2>&1 | grep '\[rag\]\|\[rerank\]' | tail -n 30 >&2 || true
+	fi
+	if [ "$code" = 0 ] && [ "${RAG_MODELS_SAVE:-}" = 1 ] && [ -n "${RAG_MODELS_DIR:-}" ] && [ -z "${seeded:-}" ]; then
+		docker compose stop rerank embedder > /dev/null 2>&1 || true
+		for v in models embeddings; do
+			mkdir -p "$RAG_MODELS_DIR/$v"
+			# A partial copy must not become main's cache: on any failure, save nothing.
+			docker run --rm --entrypoint cp -v "alpha_$v:/src:ro" -v "$RAG_MODELS_DIR/$v:/dst" "${copier:?}" -a /src/. /dst/ ||
+				{ echo "::warning::could not copy the $v volume out; nothing is saved" >&2; rm -rf "${RAG_MODELS_DIR:?}"/*; break; }
+		done
+		echo "model volumes saved for the cache: $(du -sh "$RAG_MODELS_DIR" | cut -f1)" | tee -a "$summary"
 	fi
 	docker compose down -v > /dev/null 2>&1 || true
 	rm -f .env
@@ -42,6 +57,20 @@ case "$(docker info --format '{{.Architecture}}')" in
 	*) if grep -q '^EMBEDDER_IMAGE=' .env; then fail "setup.sh set EMBEDDER_IMAGE on $(uname -m)"; fi ;;
 esac
 echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|RAG_[A-Z_]+|EMBEDDER_IMAGE)=' .env | cut -c1-90 | tr '\n' ' ')" | tee -a "$summary"
+
+# Any image the stack already pulls will do to copy files in and out of its volumes.
+copier=$(docker compose config --images | grep -m1 'ggml-org/llama.cpp')
+seeded=
+if [ -n "${RAG_MODELS_DIR:-}" ] && [ -d "$RAG_MODELS_DIR/models" ] && [ -d "$RAG_MODELS_DIR/embeddings" ]; then
+	# The cached directories are the volumes: a local volume bound to each, so nothing is copied. `down -v`
+	# later removes the volumes and leaves the directories.
+	for v in models embeddings; do
+		docker volume create --driver local --opt type=none --opt o=bind --opt device="$RAG_MODELS_DIR/$v" \
+			"alpha_$v" > /dev/null
+	done
+	seeded=1
+	echo "model volumes bound to the cache: $(du -sh "$RAG_MODELS_DIR" | cut -f1)" | tee -a "$summary"
+fi
 
 # The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env

@@ -142,11 +142,12 @@ recovers (`.github/scripts/alert-on-change.sh`).
 | Check | How often | Where it tells |
 | --- | --- | --- |
 | The deploy smoke | every deploy | the run, the alerts channel on verdict 2 |
-| The app's scheduled job (`/chat/api/probes`, in `web/vercel.json`): the safety screen and the judge, each sent a probe through the real screening path | every 3 minutes, on production only | the alerts channel, after three failed probes in a row |
+| The app's scheduled job (`probes`, run by the worker: `web/src/lib/chat/server/worker/schedules.ts`): the safety screen and the judge, each sent a probe through the real screening path | every 3 minutes, on production only | the alerts channel, after three failed probes in a row |
 | A real guest chat turn against production (`synthetic-turn.yml`, the deploy smoke's turn) | scheduled every 30 minutes; GitHub delivers a schedule late under load, hours apart at worst | the alerts channel, on the first failed run |
 | The same turn against develop | scheduled hourly | the alerts channel |
 | `/chat/healthcheck` URL monitor | every 3 minutes | email |
 | Release drift (`release-drift.yml`): production's `/api/version` commit is the newest release tag's | scheduled every 30 minutes | the alerts channel and a red run, once it has drifted for over an hour |
+| Default image (`default-image.yml`): every `ghcr.io/currentai-org/alpha:<version>` pin on main (the compose defaults and the README commands) resolves anonymously, as a self-hoster's pull asks | on every push to main, and daily | a warning on the run, once a missing pin is over 24 hours old (warn-only for its first runs) |
 | Production config (`prod-config.yml`): production serves the search-trigger strategy `web/config/prod-config-expectations.json` names | scheduled hourly | the alerts channel, on the first failed run |
 | The sandbox service's Axiom dataset (`sandbox-alert.yml`): the E2B host near full or refusing sandboxes, the judge unreachable, turns rejected or capped, orphaned tasks, a log sink dropping records | scheduled every 30 minutes | the alerts channel, on every run a check trips |
 

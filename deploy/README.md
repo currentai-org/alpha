@@ -71,8 +71,8 @@ A turn that searches the web cites a page only once a reranker has scored it as 
 question; with no reranker the search still runs and the answer has no sources. `setup.sh` turns on the
 `search` and `rerank` profiles (`COMPOSE_PROFILES=search,rerank` in `.env`): SearXNG searches the open
 web with no key, and bge-reranker-v2-m3 (Apache-2.0) scores pages on CPU. Its GGUF, about 640 MB, downloads on the first start.
-On fewer than 4 cores `setup.sh` gives it 6 documents of 300 characters a search, otherwise 12 of 600,
-so it fits `RERANK_TIMEOUT_MS` (8 s). `ALPHA_SEARCH=off ./setup.sh` leaves both out.
+On fewer than 4 cores `setup.sh` gives it 6 documents of 300 characters a search, otherwise 12 of 400,
+so it fits `RERANK_TIMEOUT_MS` (10 s). `ALPHA_SEARCH=off ./setup.sh` leaves both out.
 
 To score pages somewhere other than this machine, drop `rerank` from `COMPOSE_PROFILES` and point the
 reranker elsewhere, keeping `RERANK_MODEL=BAAI/bge-reranker-v2-m3`:
@@ -91,7 +91,7 @@ reaches the model unscreened. You own screening. Two classifiers screen every tu
 
 - **Shieldstral on this machine.** Mistral's Shieldstral-1.0-3B (Apache-2.0) on CPU, the `safety`
   profile. It holds about 4.5 GB on its own, so a machine with 4 CPUs and 6 GB: in CI that size screened
-  each turn in 13 to 17 s. On 2 CPUs its checks miss their 10 s deadline and turns go on unscreened.
+  each turn in 13 to 17 s. On 2 CPUs its checks miss their 20 s deadline and turns go on unscreened.
   `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. In
   `.env`, set `COMPOSE_PROFILES=search,rerank,safety` and `GUARD_SHADOW_URL=http://shieldstral:8080`.
 - **An endpoint you run.** `GUARD_SHADOW_URL` takes any OpenAI-compatible server that serves
@@ -104,7 +104,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.25`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.26`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -156,6 +156,19 @@ constant, not an environment variable; that file's comment gives the measurement
 budget spent, a new long task is not queued, a running one answers with what it has instead of starting
 another round, and the chat says when the budget comes back. Ordinary chat turns never count against it.
 
+One account may also have only `LONG_TASKS_UNFINISHED_PER_ACCOUNT` long tasks (2) queued or running at
+once, across all its conversations (a task parked on a card holds no worker slot and is not counted), the same for a team account. The token budget counts
+only rounds already run, so without it one account could queue a task in many conversations and hold both
+worker slots (`WORKER_LONG_TASK_CONCURRENCY`) before spending a token. Past it, the chat says to ask again
+once one finishes.
+
+To cap what one task spends in money, set `LONG_TASK_USD_PER_TASK` (dollars) and price your model in
+`MODEL_PRICES_USD_PER_M`, a JSON object of input and output dollars per million tokens keyed by model id, such
+as `'{"your-model-id": {"input": 0.4, "output": 2}}'` with your provider's own rates. The task meter then
+shows the spend, and a task that reaches the limit stops calling tools and tells the person it reached its
+spending limit. On a model with no price the limit cannot be counted, so only the token budget bounds the task.
+The count is per run of a task: a task parked on a card starts counting again when it resumes.
+
 ## Without a browser
 
 `smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as
@@ -176,11 +189,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.25 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.26 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.25 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.26 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -188,7 +201,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.25 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.26 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->
@@ -205,9 +218,9 @@ Check a download before you unpack it:
 <!-- x-release-please-start-version -->
 
 ```sh
-gh release download v0.3.0-preview.25 --repo currentai-org/alpha
+gh release download v0.3.0-preview.26 --repo currentai-org/alpha
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.25 \
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.26 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS
 ```

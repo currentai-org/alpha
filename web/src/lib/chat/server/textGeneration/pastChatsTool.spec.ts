@@ -63,6 +63,8 @@ describe("search_past_chats tool", () => {
 		const pastChats = vi.fn(async () => pastHit);
 		const kit = nativeToolKit({ locals: signedIn, web: false, engines: { web: vi.fn(), catalog: vi.fn(), pastChats } });
 		expect(toolNames(kit)).not.toContain("search_past_chats");
+		expect(toolNames(kit)).not.toContain("list_chats");
+		expect(toolNames(kit)).not.toContain("read_chat_window");
 		const r = await kit.run({ id: "1", name: "search_past_chats", arguments: '{"query":"dog"}' });
 		expect(r.content).toMatch(/no tool named/i);
 		expect(pastChats).not.toHaveBeenCalled();
@@ -108,7 +110,7 @@ describe("accountClause with past-chat search", () => {
 	it("names the tool, and still forbids recalling what the search did not return, once it is on", () => {
 		const clause = accountClause({ ...base, pastChats: true });
 		expect(clause).toContain("search_past_chats");
-		expect(clause).toContain("that the search did not return");
+		expect(clause).toContain("that the tools did not return");
 		expect(clause).not.toContain("You see only the messages in this conversation");
 	});
 });

@@ -415,8 +415,10 @@ export const resolveTaskModel = (
 		);
 	}
 
+	// `configEnv`, not `env`: the logger stamps `env` (the deployment's environment) on every line, and a
+	// field of the same name here would overwrite it, with null wherever no committed config is declared.
 	logger.warn(
-		{ taskModelFallback: true, servedModel: modelList[0].id, env },
+		{ taskModelFallback: true, servedModel: modelList[0].id, configEnv: env },
 		"[models] TASK_MODEL is unset; side calls use the first registered model"
 	);
 	return modelList[0];

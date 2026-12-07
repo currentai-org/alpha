@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034 # the check strings expand later, where they run, and read rc and state
+# Checks default-image-resolves.sh against a local repository and a local stand-in for the registry's
+# anonymous token and manifest endpoints, for each state it can report. Run by ci.yml's workflow-lint job.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+dir=$(mktemp -d)
+# The stand-in answers 200 for a tag listed in $dir/published, 404 for any other, and $dir/code if set.
+python3 -I -c '
+import sys, http.server, pathlib
+d = pathlib.Path(sys.argv[2])
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path.startswith("/token"):
+            body = b"{\"token\":\"anonymous\"}"; code = 200
+        else:
+            tag = self.path.rsplit("/", 1)[-1]
+            published = (d / "published").read_text().split() if (d / "published").exists() else []
+            code = int((d / "code").read_text()) if (d / "code").exists() else (200 if tag in published else 404)
+            body = b"{}"
+        self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+' 18403 "$dir" &
+pid=$!
+trap 'kill $pid; rm -rf "$dir"' EXIT
+for _ in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:18403/token && break; sleep 0.1; done
+
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+export REGISTRY=http://127.0.0.1:18403 GITHUB_OUTPUT="$dir/out"
+git init -q "$dir/work"
+# pin TAG [DATE]: commit a compose default and a README line pinning TAG, dated DATE.
+pin() {
+	printf 'image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:%s} # x-release-please-version\n' "$1" > "$dir/work/compose.yaml"
+	printf 'cosign verify ghcr.io/currentai-org/alpha:%s\n' "$1" > "$dir/work/README.md"
+	git -C "$dir/work" add -A && GIT_COMMITTER_DATE=${2:-} GIT_AUTHOR_DATE=${2:-} git -C "$dir/work" commit -q -m "pin $1"
+}
+
+failures=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; failures=$((failures + 1)); fi; }
+resolve() {
+	: > "$dir/out"
+	(cd "$dir/work" && "$here/default-image-resolves.sh" > "$dir/log" 2>&1); rc=$?
+	state=$(sed -n 's/^state=//p' "$dir/out")
+}
+
+echo "first" > "$dir/work/notes.txt"; git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m start
+resolve
+check "no pin in any file is unread, exit 2" '[ "$rc" = 2 ] && [ "$state" = unread ]'
+
+pin 1.2.0-preview.9 "2001-01-01T00:00:00Z"
+echo 1.2.0-preview.9 > "$dir/published"
+resolve
+check "a published pin is published, exit 0" '[ "$rc" = 0 ] && [ "$state" = published ]'
+
+printf 'see ghcr.io/currentai-org/alpha:9.9.9-preview.1\n' > "$dir/work/CHANGELOG.md"
+mkdir -p "$dir/work/.github" && printf 'fake ghcr.io/currentai-org/alpha:9.9.9-preview.2\n' > "$dir/work/.github/a.test.sh"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m changelog
+resolve
+check "a tag named only in CHANGELOG.md or under .github/ is not a pin" '[ "$rc" = 0 ] && [ "$state" = published ]'
+
+pin 1.2.0-preview.10 "2001-01-02T00:00:00Z"
+resolve
+check "an unpublished pin past the grace is missing, exit 1" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+check "missing names the tag" 'grep -q "^missing=1.2.0-preview.10$" "$dir/out"'
+check "the log names each file and line that pins it" 'grep -q "README.md:1 compose.yaml:1" "$dir/log"'
+
+printf 'cosign verify ghcr.io/currentai-org/alpha:1.2.0-preview.10\nagain ghcr.io/currentai-org/alpha:1.2.0-preview.10\n' > "$dir/work/README.md"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "a fresh edit naming the tag again"
+resolve
+check "a later edit naming the tag again does not restart the grace" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+
+pin 1.2.0-preview.11
+resolve
+check "an unpublished pin inside the grace is pending, exit 0" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+PIN_GRACE_HOURS=0 resolve
+check "with no grace the same pin is missing" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+
+echo 500 > "$dir/code"
+resolve
+check "a registry error is unread, exit 2" '[ "$rc" = 2 ] && [ "$state" = unread ]'
+rm -f "$dir/code"
+
+echo 1.2.0-preview.11 >> "$dir/published"
+resolve
+check "once the tag is published the pin is published" '[ "$rc" = 0 ] && [ "$state" = published ]'
+
+# A release after weeks of its own previews: 1.2.0 is a prefix of every 1.2.0-preview.N pin before it.
+printf 'keep ghcr.io/currentai-org/alpha:1.2.0-preview.11 for the old stack\n' > "$dir/work/old.md"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "an old preview pin left in place"
+pin 1.2.0
+resolve
+check "a fresh release pin after its previews is pending, not aged from the first preview" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+check "the release's lines leave out its previews' lines" 'grep -q "^MISSING 1.2.0, .*(README.md:1 compose.yaml:1)$" "$dir/log"'
+# A fresh missing pin beside one missing since 2001: the old one decides.
+printf 'keep ghcr.io/currentai-org/alpha:1.2.0-preview.10 too\n' > "$dir/work/older.md"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "a long-missing pin left beside the fresh one"
+resolve
+check "a fresh missing pin does not hide one missing past the grace" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+check "missing names both tags" 'grep -q "^missing=1.2.0 1.2.0-preview.10$" "$dir/out"'
+[ "$failures" = 0 ] || { echo "$failures case(s) failed"; cat "$dir/log"; exit 1; }
+echo "all cases pass"

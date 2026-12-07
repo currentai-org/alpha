@@ -4,18 +4,22 @@
 #
 #   .github/deploy-dictation-smoke.sh web       # through web's /chat/api/transcribe, aimock as the chat model
 #   .github/deploy-dictation-smoke.sh service   # straight to the transcribe service, then again offline; no web
+#   .github/deploy-dictation-smoke.sh browser   # as web, then web/e2e/selfhost-voice.spec.ts presses Read aloud and
+#                                               # Dictate in a browser, then must fail with the speech service stopped
 #
 # The settings come from the lines deploy/.env.example says to uncomment, so the check fails if those lines
 # stop working. ALPHA_IMAGE picks web's image in `web` mode. It writes deploy/.env with fresh random keys and
 # takes the stack down with its volumes at the end, so never run it on a host whose deploy/ stack is real.
-# Needs docker compose, curl, jq and openssl. Run from the repository root.
+# Needs docker compose, curl, jq and openssl, and for `browser` web's dependencies and Playwright's Chromium.
+# Run from the repository root.
 set -euo pipefail
 mode=${1:?web or service}
-case "$mode" in web | service) ;; *) echo "mode is web or service, not $mode" >&2; exit 2 ;; esac
+case "$mode" in web | service | browser) ;; *) echo "mode is web, service or browser, not $mode" >&2; exit 2 ;; esac
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 sentence="Alpha writes down this sentence on this machine."
+wav="${RUNNER_TEMP:-$(mktemp -d)}/sentence.wav"
 
 fail() {
 	echo "::error title=dictation::$*" >&2
@@ -50,7 +54,7 @@ grep -q '^TRANSCRIPTION_MODEL=.' .env || fail ".env.example no longer offers a T
 if grep -q '^HF_TOKEN=.' .env; then fail ".env sets HF_TOKEN"; fi
 
 started=$(date +%s)
-if [ "$mode" = web ]; then
+if [ "$mode" != service ]; then
 	docker compose --profile speech --profile dictation up -d --wait --wait-timeout 900
 else
 	docker compose --profile speech --profile dictation up -d --no-deps --wait --wait-timeout 900 speech transcribe
@@ -64,17 +68,16 @@ inside=$(docker compose exec -T transcribe uname -m)
 # Kokoro speaks the sentence as WAV, it is transcribed (through web, or straight to the service), and the
 # words must come back.
 round_trip() {
-	local label=$1 model body wav out started text word
+	local label=$1 model body out started text word
 	model=$(sed -n 's/^READ_ALOUD_MODEL=//p' .env)
 	body=$(jq -nc --arg input "$sentence" --arg model "$model" '{input: $input, model: $model, voice: "af_heart", response_format: "wav"}')
 	docker compose exec -T speech curl -fsS -X POST http://127.0.0.1:8880/v1/audio/speech \
 		-H 'Content-Type: application/json' -d "$body" -o /tmp/sentence.wav
-	wav="${RUNNER_TEMP:-$(mktemp -d)}/sentence.wav"
 	docker compose cp speech:/tmp/sentence.wav "$wav"
 	[ "$(head -c 4 "$wav")" = RIFF ] || fail "$label: the speech service did not return a WAV"
 	out="$wav.json"
 	started=$(date +%s)
-	if [ "$mode" = web ]; then
+	if [ "$mode" != service ]; then
 		# Dictation needs no sign-in: a guest's session id keys the route's rate limit.
 		curl -fsS -X POST http://127.0.0.1:3000/chat/api/transcribe \
 			-H 'Content-Type: audio/wav' --data-binary @"$wav" -o "$out"
@@ -89,6 +92,28 @@ round_trip() {
 	done
 }
 round_trip online
+if [ "$mode" = browser ]; then
+	# The same two voice services pressed through the page: Read aloud on Always plays the reply's clip, and
+	# Dictate with the WAV above as the microphone puts the sentence in the composer. The page is on localhost,
+	# the stack's origin: chat refuses a POST whose referer is another host, 127.0.0.1 included.
+	(cd ../web && SELFHOST_BASE_URL=http://localhost:3000 SELFHOST_VOICE_WAV="$wav" \
+		pnpm exec playwright test --config=e2e/selfhost-voice.config.ts) ||
+		fail "in a browser, read-aloud did not play the local clip or dictation did not fill the composer"
+	echo "browser: Read aloud on Always played a clip from the local speech service, and Dictate put the sentence in the composer" | tee -a "$summary"
+	# The injury: with the speech service stopped, the read-aloud test must fail for want of audio, so a pass
+	# above cannot have come from anywhere but the local service.
+	docker compose stop speech > /dev/null
+	injured="${RUNNER_TEMP:-$(mktemp -d)}/voice-injured.log"
+	if (cd ../web && SELFHOST_BASE_URL=http://localhost:3000 SELFHOST_VOICE_WAV="$wav" \
+		pnpm exec playwright test --config=e2e/selfhost-voice.config.ts --grep 'read-aloud') > "$injured" 2>&1; then
+		fail "the read-aloud test passed with the speech service stopped, so it does not prove the clip is local"
+	fi
+	# The reply's clip is a signed URL that /chat/api/speech/<clip> synthesizes when fetched, so with the service
+	# stopped the turn still records a clip and fetching it fails.
+	grep -qE 'local speech service did not answer|no synthesis ran|fetching the clip returned 5[0-9][0-9]' "$injured" ||
+		{ tail -n 60 "$injured" >&2; fail "with the speech service stopped the read-aloud test failed, but not for want of audio"; }
+	echo "injury: with the speech service stopped, the read-aloud test failed for want of audio" | tee -a "$summary"
+fi
 if [ "$mode" = service ]; then
 	# A laptop at a workshop with no network: once both models are in their volumes, the voice services must
 	# restart and answer with every route out of Docker's networks cut (iptables DOCKER-USER, through sudo,

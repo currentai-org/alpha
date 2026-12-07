@@ -80,7 +80,7 @@ test(
 		await expect(first, 'the first card does not show the arguments it asks about').toContainText(
 			'orange'
 		);
-		await first.getByRole('button', { name: 'Allow' }).click();
+		await first.getByRole('button', { name: 'Allow', exact: true }).click();
 		await expect(first).toContainText('— Allowed.', { timeout: 15_000 });
 
 		// Second card, same tool and same call id, new arguments: it shows red, not the orange that was allowed.

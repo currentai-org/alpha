@@ -222,6 +222,8 @@ export type Message = Partial<Timestamps> & {
 		deadlineAt?: number;
 		// "mcp" when this asked before an MCP tool ran; its answer goes to the elicitation route.
 		channel?: "agent" | "mcp";
+		// True when the tool follows the person's Settings → Connectors choice, so the card offers "Always allow".
+		alwaysAllow?: boolean;
 	}[];
 
 	// Safety provenance: set when the proactive pre-screen (Coop content/child, or in-app
@@ -389,6 +391,10 @@ export type Message = Partial<Timestamps> & {
 	// Attached files this turn could not read back from storage, named, so the person knows the
 	// answer did not use them. Persisted so the note survives reload.
 	unreadFilesNotice?: string;
+
+	// Pastes or files of the message just sent that were cut to fit the prompt, named with how much the
+	// answer used. Persisted so the note survives reload.
+	cutFilesNotice?: string;
 
 	// How many of the chat's oldest exchanges were left out so the request fit the model's
 	// context. Absent when nothing was left out. Persisted so the note under the answer survives reload.

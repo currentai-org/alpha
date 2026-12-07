@@ -50,7 +50,7 @@ jobs:
       SCENARIO_CHAT_SURFACE: "1"
       SCENARIO_WORKERS: "1"
       GREP: "@no-replay"
-      EXPECTED_SPECS: "10"
+      EXPECTED_SPECS: "11"
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
       PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
     steps:
@@ -103,7 +103,17 @@ jobs:
         continue-on-error: true
         run: |
           pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --retries 0 \
-            --reporter=list,json,./e2e/reporters/quarantineOutcomes.ts
+            --reporter=list,json,./e2e/reporters/quarantineOutcomes.ts,./e2e/reporters/redactTraceSecrets.ts
+
+      # A CLI --reporter list replaces the config's, so the scrubber is named above; this proves it ran
+      # before anything below can publish test-results. A leak fails the job and skips the upload.
+      - name: No secret left in the test output
+        id: leaks
+        if: steps.secrets.outputs.ready == 'true' && !cancelled()
+        working-directory: web
+        env:
+          E2E_OTP_BYPASS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN }}
+        run: pnpm exec vite-node e2e/checkTraceArtifacts.ts test-results
 
       - name: Report per spec
         if: steps.secrets.outputs.ready == 'true' && !cancelled()
@@ -116,7 +126,7 @@ jobs:
           exit $status
 
       - name: Upload what the failures looked like
-        if: failure() && steps.secrets.outputs.ready == 'true'
+        if: failure() && steps.secrets.outputs.ready == 'true' && steps.leaks.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: no-replay-develop-${{ github.run_attempt }}

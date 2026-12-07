@@ -249,7 +249,7 @@ vi.mock("$lib/chat/server/multimodalMode", async (importOriginal) => ({
 import { POST } from "../../../../../routes/chat/conversation/[id]/+server";
 import { POST as answerElicitation } from "../../../../../routes/chat/conversation/[id]/elicitation/+server";
 import { collections } from "$lib/chat/server/database";
-import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
+import { MessageUpdateStatus, MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import { cleanupTestData, createTestConversation, createTestUser } from "$lib/chat/server/api/__tests__/testHelpers";
 import { defaultLongTaskDeps, runLongTask } from "$lib/chat/server/worker/longTask";
 import { createBackgroundTask, readBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
@@ -459,7 +459,6 @@ async function runTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult> {
 
 const todayAdapter: LoopAdapter = {
 	name: "today's loop, request path",
-	implemented: true,
 	runTurn,
 };
 
@@ -547,7 +546,6 @@ async function runWorkerTurn(input: TurnInput, fakes: Fakes): Promise<TurnResult
 
 defineGuardConformance({
 	name: "today's loop, background-worker path",
-	implemented: true,
 	unsupported: {
 		"csam-scan": "a long task carries only the text the person confirmed; any image was scanned on the turn that attached it",
 	},
@@ -598,6 +596,11 @@ describe("a long task's approval card", () => {
 		expect(question?.children).toEqual([answer?.id]);
 		expect(answer?.agentConfirmations?.map((c) => c.decision)).toEqual(["allow"]);
 		expect(answer?.content).toContain("Done.");
+		// The park ended its turn on an error status, which the page shows as a "couldn't answer" Retry banner;
+		// the finished answer carries none of it.
+		expect(
+			(answer?.updates ?? []).filter((u) => u.type === MessageUpdateType.Status && u.status === MessageUpdateStatus.Error)
+		).toEqual([]);
 	});
 
 	it("an unanswered card expires, the call is refused, and the task's answer is told so", async () => {

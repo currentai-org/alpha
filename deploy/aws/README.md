@@ -96,9 +96,8 @@ database (schema `pgboss`), so it needs the same config as the web it serves:
 150 seconds old. Run the release the web runs (`ALPHA_IMAGE`), since the web applies the migrations both read. Turn
 `WORKER_LONG_TASKS` on in the web's config only once `smoke` passes.
 
-The worker also runs the daily cleanup and the minute's probes (`web/src/lib/chat/server/worker/schedules.ts`). Vercel
-runs the same two from `web/vercel.json`'s crons on production deployments only, so a worker behind a preview adds
-them and one behind production doubles them: remove the crons in the change that points production at a worker.
+The worker also runs the daily cleanup and the minute's probes (`web/src/lib/chat/server/worker/schedules.ts`).
+`web/vercel.json` registers no cron, so a web on Vercel with no worker runs neither.
 
 ## Backups
 

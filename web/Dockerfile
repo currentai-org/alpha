@@ -22,6 +22,12 @@
 # nothing else, with no shell or package manager. Most of the base image's scan findings were in
 # packages the server never runs (util-linux, PAM, perl, ncurses).
 
+# The checkout's root, when a build passes it as the named context `gitmeta` (selfhost/compose.yaml
+# does), so an image built from a checkout names its branch and commit with no build argument. Empty
+# otherwise. The build stage copies only .git's HEAD, packed-refs and refs/heads from it, and BuildKit
+# sends only the paths a COPY names, so neither the objects nor the rest of the tree is transferred.
+FROM scratch AS gitmeta
+
 FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS build
 WORKDIR /app
 # The version in package.json's packageManager field.
@@ -37,6 +43,13 @@ RUN pnpm exec vite build
 # The operator CLIs (`node build/cli/import-open-webui.mjs`) as plain Node scripts, so the image runs
 # them with no dev dependency: vite.operator-cli.config.ts.
 RUN pnpm build:operator-cli
+# Last in this stage, so a new commit rebuilds only these two layers: build/git.json for serve.mjs,
+# from the gitmeta files when there are any (scripts/write-git-info.mjs).
+# The bracketed names are wildcards so a checkout with no .git directory (a tarball, or a worktree, whose
+# .git is a file) copies nothing instead of failing the build.
+COPY --from=gitmeta .gi[t]/HEAD* .gi[t]/packed-refs* /gitmeta/
+COPY --from=gitmeta .gi[t]/refs/head[s] /gitmeta/refs/heads/
+RUN node scripts/write-git-info.mjs /gitmeta
 
 # Production dependencies only, from the same lockfile: the runtime stage below copies this tree, not
 # the build's, so no dev dependency ships. drizzle-kit and vite's tooling bring esbuild's Go binaries,

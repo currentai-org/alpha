@@ -35,7 +35,11 @@ describe("localStore — model-identity guard", () => {
 	// The committed index was built with all-MiniLM-L6-v2. Under another active model (a self-host's own
 	// embedder) the catalog's chunk text is re-embedded once through that embedder, and queries rank
 	// against those vectors only, never against the index's.
-	function otherModel(embedTexts: ReturnType<typeof vi.fn>, query: number[]) {
+	type Entity = { id: string; source: string; title: string; url?: string; text: string; vector: number[] };
+	function otherModel(embedTexts: ReturnType<typeof vi.fn>, query: number[], entities: Entity[] = []) {
+		vi.doMock("./catalogEntitiesFile", () => ({
+			readCatalogEntities: async () => ({ model: "m", dim: 3, builtAt: "", publishedAt: null, chunks: entities }),
+		}));
 		vi.doMock("./env", async (importOriginal) => {
 			const actual = await importOriginal<typeof import("./env")>();
 			return { ...actual, embeddingModel: () => "some/other-embedding-model", localMinScore: () => 0.1, localTopK: () => 5, ragEnabled: () => true };
@@ -102,6 +106,139 @@ describe("localStore — model-identity guard", () => {
 		expect(embedTexts).toHaveBeenCalledTimes(1);
 		await queryLocalStore("first question");
 		expect(embedTexts).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("localStore — catalog entity chunks under another active model", () => {
+	// A product page the authored chunks know nothing about: under the index's model it is ranked from the
+	// file's vectors; under a self-host's own embedder it is re-embedded in the background, in batches.
+	const entities = Array.from({ length: 70 }, (_, i) => ({
+		id: `product:p${i}`,
+		source: "catalog",
+		title: `Product ${i}`,
+		url: `/product/p${i}`,
+		text: `product ${i}`,
+		vector: [0, 0, 1],
+	}));
+	function setUp(embedTexts: ReturnType<typeof vi.fn>) {
+		vi.doMock("./env", async (importOriginal) => {
+			const actual = await importOriginal<typeof import("./env")>();
+			return { ...actual, embeddingModel: () => "some/other-embedding-model", localMinScore: () => 0.1, localTopK: () => 5, ragEnabled: () => true };
+		});
+		vi.doMock("./data/rag-index.json", () => ({
+			default: {
+				model: "m",
+				dim: 3,
+				builtAt: "2026-01-01T00:00:00Z",
+				chunks: [{ id: "a", source: "project", title: "A", text: "alpha", vector: [1, 0, 0] }],
+			},
+		}));
+		vi.doMock("./catalogEntitiesFile", () => ({
+			readCatalogEntities: async () => ({ model: "m", dim: 3, builtAt: "", publishedAt: null, chunks: entities }),
+		}));
+		vi.doMock("$lib/chat/server/chat/generationGate", () => ({ turnActive }));
+		vi.doMock("./embed", async (importOriginal) => ({
+			...(await importOriginal<typeof import("./embed")>()),
+			// The query lands on product 42 in the new space; everything else points away from it.
+			embedText: vi.fn().mockResolvedValue([0, 1]),
+			embedTexts,
+		}));
+	}
+	let turnActive = vi.fn(() => false);
+	beforeEach(() => {
+		turnActive = vi.fn(() => false);
+		vi.doUnmock("$lib/chat/server/chat/generationGate");
+	});
+	const vectorsFor = async (texts: string[]) => texts.map((t) => (t === "product 42" ? [0, 1] : [1, 0]));
+	const settle = () => new Promise((r) => setTimeout(r, 0));
+
+	it("re-embeds the entity chunks after the catalog, one batch of 32 at a time, and then ranks a product question onto its page", async () => {
+		let inFlight = 0;
+		let most = 0;
+		const embedTexts = vi.fn(async (texts: string[]) => {
+			most = Math.max(most, ++inFlight);
+			await settle();
+			inFlight--;
+			return vectorsFor(texts);
+		});
+		setUp(embedTexts);
+		const { prepareLocalCatalog, queryLocalStore } = await import("./localStore");
+
+		prepareLocalCatalog();
+		await vi.waitFor(() =>
+			expect(logInfo).toHaveBeenCalledWith(
+				expect.objectContaining({ chunks: 70, activeModel: "some/other-embedding-model", dim: 2 }),
+				expect.stringMatching(/entity chunks re-embedded/)
+			)
+		);
+		const sizes = embedTexts.mock.calls.slice(1).map(([texts]) => texts.length);
+		expect(sizes).toEqual([32, 32, 6]);
+		expect(most).toBe(1);
+
+		const sources = await queryLocalStore("what is product 42?");
+		expect(sources[0]).toMatchObject({ title: "Product 42", url: "/product/p42" });
+	});
+
+	it("answers from the authored chunks alone while the entities are still being re-embedded", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const embedTexts = vi.fn(async (texts: string[]) => {
+			if (texts[0] !== "alpha") await gate;
+			return vectorsFor(texts);
+		});
+		setUp(embedTexts);
+		const { prepareLocalCatalog, queryLocalStore } = await import("./localStore");
+
+		prepareLocalCatalog();
+		await vi.waitFor(() => expect(embedTexts).toHaveBeenCalledTimes(2));
+		const sources = await queryLocalStore("what is product 42?");
+		expect(sources.map((s) => s.title)).not.toContain("Product 42");
+		release();
+	});
+
+	it("starts no entity batch while a turn is running, and goes on once it ends", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout"] });
+		try {
+			let busy = true;
+			turnActive = vi.fn(() => busy);
+			const embedTexts = vi.fn(vectorsFor);
+			setUp(embedTexts);
+			const { prepareLocalCatalog } = await import("./localStore");
+
+			prepareLocalCatalog();
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(embedTexts).toHaveBeenCalledTimes(1); // the 63 authored chunks only
+			busy = false;
+			await vi.advanceTimersByTimeAsync(1_000);
+			await vi.waitFor(() =>
+				expect(logInfo).toHaveBeenCalledWith(
+					expect.objectContaining({ chunks: 70, waitedForTurnsMs: expect.any(Number) }),
+					expect.stringMatching(/entity chunks re-embedded/)
+				)
+			);
+			expect(embedTexts).toHaveBeenCalledTimes(4);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("drops a failed attempt and starts again on the next retrieval", async () => {
+		const embedTexts = vi
+			.fn()
+			.mockImplementationOnce(vectorsFor)
+			.mockResolvedValueOnce(null)
+			.mockImplementation(vectorsFor);
+		setUp(embedTexts);
+		const { prepareLocalCatalog, queryLocalStore } = await import("./localStore");
+
+		prepareLocalCatalog();
+		await vi.waitFor(() =>
+			expect(logWarn).toHaveBeenCalledWith(expect.objectContaining({ done: 0, chunks: 70 }), expect.stringMatching(/entity chunks .* failed/))
+		);
+		await queryLocalStore("first");
+		await vi.waitFor(() => expect(logInfo).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/entity chunks re-embedded/)));
+		const [top] = await queryLocalStore("what is product 42?");
+		expect(top).toMatchObject({ url: "/product/p42" });
 	});
 });
 

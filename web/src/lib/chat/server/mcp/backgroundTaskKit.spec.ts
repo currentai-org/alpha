@@ -87,6 +87,17 @@ describe("run_in_background queues a long task only after the person says yes", 
 		expect(result.content).toContain(text);
 	});
 
+	it("with the account's most unfinished tasks already queued, no card opens and the model is told only what the gate said", async () => {
+		const confirm = confirmStore("allow");
+		const text = "This account already has 2 long tasks waiting or running, which is as many as it can have at once. Ask again once one of them finishes.";
+		const { k, queued } = kit("allow", { confirm, budgetRoom: async () => ({ ok: false, text }) });
+		const { result } = await confirmAndRun(k, call("a"));
+		expect(confirm.opened).toEqual([]);
+		expect(queued).toEqual([]);
+		expect(result.content).toContain(text);
+		expect(result.content).not.toMatch(/comes back/);
+	});
+
 	it("with budget left, the card opens and a yes queues the task", async () => {
 		const { k, queued } = kit("allow", { budgetRoom: async () => ({ ok: true }) });
 		const { result } = await confirmAndRun(k, call("a"));

@@ -105,6 +105,35 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "Set my accent_color to green with the stub tools and tell me before and after.",
+				"hasToolResult": false
+			},
+			"response": {
+				"content": "Your accent color sets the tint of links, buttons and the focus ring across every page you open, and it is saved on your account, so it follows you to another browser once you sign in there. Green reads well on both the light and the dark theme, and it keeps enough contrast against the paper background for small text, which is the main thing to check before changing it. The change goes through the settings tool, which asks you first.",
+				"toolCalls": [
+					{
+						"id": "call_place1",
+						"name": "stub__set_setting",
+						"arguments": {
+							"name": "accent_color",
+							"value": "green"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to green with the stub tools and tell me before and after.",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "accent_color is green now."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-SMOKE: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
@@ -375,6 +404,144 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-BUDGET-RUN: run the build and report its last line."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET-RUN",
+				"toolName": "sandbox__run_command",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_command",
+						"arguments": {
+							"command": "echo budget-step-ran"
+						}
+					}
+				],
+				"usage": {
+					"prompt_tokens": 9000000,
+					"completion_tokens": 10
+				}
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-BUDGET-RUN",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The long task kept calling tools after its budget was used up."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "Today's budget for long tasks on this account is used up."
+			},
+			"response": {
+				"content": "Today's budget for long tasks on this account is used up, so the task stopped after its first step."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-USD: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-USD-RUN: run the build and report its last line."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-USD: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-USD-RUN",
+				"toolName": "sandbox__run_command",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_command",
+						"arguments": {
+							"command": "echo usd-step-ran"
+						}
+					}
+				],
+				"usage": {
+					"prompt_tokens": 6000000,
+					"completion_tokens": 10
+				}
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-USD-RUN",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The long task kept calling tools after its spending limit."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "This task reached its spending limit of $0.50, so it stopped there."
+			},
+			"response": {
+				"content": "This task reached its spending limit of $0.50, so it stopped after its first step."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-BROWSER: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false
@@ -564,7 +731,8 @@
 							"code": "print(\"asked-step-\" + \"ran\")\n"
 						}
 					}
-				]
+				],
+				"content": "The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first."
 			}
 		},
 		{
@@ -585,6 +753,160 @@
 			},
 			"response": {
 				"content": "The asked-for step ran after the card."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-NOTIFY-RUN: write shapes/circle.py with an area function and run it."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY-RUN",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(\"asked-step-\" + \"ran\")\n"
+						}
+					}
+				],
+				"content": "The shapes package starts with one module, circle.py, which holds an area function that takes a radius and returns pi times the radius squared. It has no dependencies beyond the standard library, so it runs the same in the sandbox as on any machine with Python 3. The next step writes the file and runs it once to check that the function prints the area it should, and running code in the sandbox asks you first."
+			},
+			"chaos": {
+				"latencyMs": 8000
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY-RUN",
+				"toolResultContains": "did not confirm in time"
+			},
+			"response": {
+				"content": "Nothing ran: the card was not answered in time."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-NOTIFY-RUN",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The asked-for step ran after the card."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-ALWAYS-RUN: write shapes/circle.py and shapes/square.py, running each once."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolResultContains": "second-step-ran"
+			},
+			"response": {
+				"content": "Both steps ran."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolResultContains": "did not confirm in time"
+			},
+			"response": {
+				"content": "Nothing ran: the card was not answered in time."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolResultContains": "first-step-ran"
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(\"second-step-\" + \"ran\")\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(\"first-step-\" + \"ran\")\n"
+						}
+					}
+				],
+				"content": "The shapes package has two modules, circle.py and square.py, each with one area function. Each step writes one file and runs it once, and running code in the sandbox asks you first."
 			}
 		},
 		{

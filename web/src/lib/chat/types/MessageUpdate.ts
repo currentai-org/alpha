@@ -358,8 +358,9 @@ export interface MessageNameNoticeUpdate {
 interface MessageAttachmentNoticeUpdate {
 	type: MessageUpdateType.AttachmentNotice;
 	message: string;
-	/** A stored file this turn could not read back, rather than an upload refused. */
-	kind?: "unread";
+	/** A stored file this turn could not read back ("unread"), or a paste or file of the message just
+	 *  sent that the prompt's size limit cut ("cut"), rather than an upload refused. */
+	kind?: "unread" | "cut";
 	/** The files left out of the sent message, so its bubble marks them before the reload. */
 	leftOutFiles?: { name: string; mime: string }[];
 }
@@ -659,6 +660,9 @@ export interface MessageAgentConfirmUpdate {
 	/** "mcp" when this asks before an MCP tool runs; the answer goes to the elicitation route.
 	 *  Absent on a gate the sandbox service opened in a stored agent answer, which can no longer be answered. */
 	channel?: "agent" | "mcp";
+	/** True on a card for a tool the person's Settings → Connectors choice governs: the card offers
+	 *  "Always allow", which sets that choice. */
+	alwaysAllow?: boolean;
 }
 
 // Emitted when a pause opened by MessageAgentConfirmUpdate resolves — a real human answer, a timeout

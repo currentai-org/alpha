@@ -7,7 +7,11 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
 	testDir: '.',
 	testMatch: /selfhost-longtask\.spec\.ts$/,
-	workers: 1,
+	// Two tests at a time, so the parked-card test's 90 s wait overlaps the others. Each test signs up its own
+	// account, its mock-model fixtures match only its own tag, and the worker runs two tasks at once by default
+	// (WORKER_LONG_TASK_CONCURRENCY), so two at a time is what the stack is built to take.
+	fullyParallel: true,
+	workers: 2,
 	retries: 0,
 	timeout: 300_000,
 	reporter: [['list']],

@@ -14,6 +14,16 @@ import { runWebRetrieval, type WebSearchFailure } from "../search/runSearch";
 import { asksForTheLatest } from "$lib/chat/search/recency";
 import { maybeRagGrounding } from "../rag";
 import { searchPastChats } from "../rag/pastChats";
+import { readPastChats, type PastChat } from "../db/pastChats";
+import {
+	LIST_CHATS_TOOL,
+	READ_CHAT_WINDOW_TOOL,
+	NO_SUCH_CHAT,
+	chatWindow,
+	chatWindowSource,
+	listChats,
+	toolArgs,
+} from "../rag/pastChatBrowse";
 import { fetchLinkedPage, numberWebSources } from "../search/openSearch";
 import { linkedPageNote } from "../search/linkedUrl";
 import { SEARCH_RESULTS_ARE_NOT_THE_CONVERSATION } from "../search/webEvidence";
@@ -167,9 +177,11 @@ export function nativeToolKit(opts: {
 		web: typeof runWebRetrieval;
 		catalog: typeof maybeRagGrounding;
 		pastChats?: typeof searchPastChats;
+		/** The read list_chats and read_chat_window go through; it is called with the owner and nothing the model wrote. */
+		pastChatsRead?: typeof readPastChats;
 	};
-	/** The signed-in owner whose earlier chats search_past_chats reads, and the chat this turn is in,
-	 *  which it leaves out. Absent: the tool is not offered. */
+	/** The signed-in owner whose earlier chats search_past_chats, list_chats and read_chat_window read,
+	 *  and the chat this turn is in, which they leave out. Absent: none of the three is offered. */
 	pastChats?: { userId: string; currentConversationId: string };
 	/** The fetchable link in the person's latest message (extractLinkedUrl). With `web`, the first round
 	 *  opens it. */
@@ -197,6 +209,9 @@ export function nativeToolKit(opts: {
 	let languageSentBack = false;
 	const catalog = opts.engines?.catalog ?? maybeRagGrounding;
 	const pastChatSearch = opts.engines?.pastChats ?? searchPastChats;
+	const pastChatsRead = opts.engines?.pastChatsRead ?? readPastChats;
+	// The owner's chats, read once per turn on the first list_chats or read_chat_window call.
+	let pastChatsLoaded: Promise<PastChat[]> | undefined;
 	const readPage = opts.readPage ?? fetchLinkedPage;
 	const linkedUrl = opts.web ? opts.linkedUrl : undefined;
 	const offerSearch = opts.web && !opts.liveUnservable;
@@ -392,6 +407,38 @@ export function nativeToolKit(opts: {
 			};
 		});
 
+	// list_chats names the owner's chats by date; read_chat_window reads a numbered stretch of one, which
+	// joins the turn's sources like a search passage so the answer can cite it.
+	const browsePast = (call: StreamedToolCall) =>
+		serial(async (): Promise<NativeToolResult> => {
+			const owner = opts.pastChats;
+			if (!owner) return { content: NO_PAST_CHAT };
+			const zone = opts.locals?.timezone ?? "UTC";
+			const started = Date.now();
+			const chats = await (pastChatsLoaded ??= pastChatsRead(owner.userId, owner.currentConversationId)).catch((error: unknown) => {
+				logger.warn({ err: String(error) }, `[native] ${call.name} failed`);
+				return null;
+			});
+			// Counts and time only: the arguments and the messages are the person's own words.
+			logger.info({ ms: Date.now() - started, chats: chats?.length ?? 0 }, `[native] ${call.name} timing`);
+			if (!chats) return { content: "Their earlier chats could not be read just now. Say so, and do not guess what they said." };
+			const args = toolArgs(call);
+			if (call.name === LIST_CHATS_TOOL.function.name) return { content: listChats(chats, args, zone) };
+			const window = chatWindow(chats, args, zone);
+			if (!window) return { content: NO_SUCH_CHAT };
+			numbered += 1;
+			const source = { ...chatWindowSource(window), n: numbered };
+			const text = `[${numbered}] ${window.text}`;
+			evidence.push(text);
+			ragStamp = {
+				query: ragStamp?.query ?? source.title,
+				sources: [...(ragStamp?.sources ?? []), source],
+				asOf: ragStamp?.asOf ?? new Date().toISOString(),
+				...(ragStamp?.vaultSynthesis ? { vaultSynthesis: ragStamp.vaultSynthesis } : {}),
+			};
+			return { content: `${text}${citeNote([source])}`, webSearch: webStamp, rag: ragStamp };
+		});
+
 	const preSearchQuery = opts.preSearch?.query.trim().slice(0, PRE_SEARCH_MAX_CHARS);
 	const documentsQuery = linkedUrl ? undefined : opts.searchDocumentsFirst?.trim().slice(0, PRE_SEARCH_MAX_CHARS);
 	// Documents first. Their search holds the first numbering turn, so it starts at once, while the web
@@ -411,7 +458,9 @@ export function nativeToolKit(opts: {
 		...(offerSearch ? [WEB_SEARCH_TOOL as unknown as NativeToolKit["definitions"][number]] : []),
 		...(linkedUrl ? [READ_PAGE_TOOL as unknown as NativeToolKit["definitions"][number]] : []),
 		SEARCH_CATALOG_TOOL as unknown as NativeToolKit["definitions"][number],
-		...(opts.pastChats ? [SEARCH_PAST_CHATS_TOOL as unknown as NativeToolKit["definitions"][number]] : []),
+		...(opts.pastChats
+			? ([SEARCH_PAST_CHATS_TOOL, LIST_CHATS_TOOL, READ_CHAT_WINDOW_TOOL] as unknown as NativeToolKit["definitions"])
+			: []),
 		...(opts.calculateCounts ? CALCULATE_COUNTS_DEFINITIONS : CALCULATE_KIT.definitions),
 		DATETIME_TOOL as unknown as NativeToolKit["definitions"][number],
 	];
@@ -437,7 +486,8 @@ export function nativeToolKit(opts: {
 					(!!linkedUrl && names.has(READ_PAGE_TOOL.function.name)));
 			const documents =
 				names.has(SEARCH_CATALOG_TOOL.function.name) ||
-				(!!opts.pastChats && names.has(SEARCH_PAST_CHATS_TOOL.function.name));
+				(!!opts.pastChats &&
+					(names.has(SEARCH_PAST_CHATS_TOOL.function.name) || names.has(READ_CHAT_WINDOW_TOOL.function.name)));
 			if (webCall && documents) return "documents-web";
 			if (webCall) return "web";
 			if (documents) return "documents";
@@ -457,6 +507,8 @@ export function nativeToolKit(opts: {
 				const q = queryOf(call);
 				return q ? searchPast(q) : { content: "search_past_chats needs a non-empty query." };
 			}
+			if ((call.name === LIST_CHATS_TOOL.function.name || call.name === READ_CHAT_WINDOW_TOOL.function.name) && opts.pastChats)
+				return browsePast(call);
 			if (call.name === CALCULATE_KIT.definitions[0].function.name) {
 				calculated = true;
 				return CALCULATE_KIT.run(call);

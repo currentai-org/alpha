@@ -350,6 +350,194 @@ describe("a turn a card parked picks up where it stopped when the task runs agai
 		expect(saved.messages[1]?.tool_call_id).toBe("c1");
 	});
 
+	it("a card that parks the turn ends it even when the same round made other calls: no call after it runs and no further round is sent", async () => {
+		const ran: string[] = [];
+		let requests = 0;
+		const kit = writeKit(ran, {
+			async *beforeRun() {
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c1",
+		});
+		const both: Chunk = {
+			...call("c1"),
+			toolCalls: [
+				{ id: "c0", name: "set_note", arguments: '{"text":"sun"}' },
+				{ id: "c1", name: "set_note", arguments: '{"text":"tides"}' },
+				{ id: "c2", name: "set_note", arguments: '{"text":"moon"}' },
+			],
+		};
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () =>
+				requests++ === 0
+					? (async function* () {
+							yield both;
+						})()
+					: (async function* () {
+							yield text("The confirmation was declined, so nothing was written.");
+						})()) as never,
+			kit,
+			maxRounds: 10,
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		expect(requests, "a round was sent after the card parked the turn").toBe(1);
+		expect(chunks.some((c) => c.token.text.includes("declined")), "text after the card was written").toBe(false);
+		// A parallel round clears every call before any runs, so neither call beside the card runs here: the resumed
+		// turn makes them after the person answers, each exactly once.
+		expect(ran, "a call beside the parked one ran in the turn the card ended").toEqual([]);
+	});
+
+	it("a card that parks a round of several calls saves them all in order, with the result of each that ran before it", async () => {
+		const ran: string[] = [];
+		const parkedWith: unknown[] = [];
+		const kit = writeKit(ran, {
+			// One call at a time, so the call before the card has run when the card parks the turn.
+			sequentialTools: ["set_note"],
+			async *beforeRun(calls: StreamedToolCall[], paused?: () => unknown) {
+				if (calls[0]?.id === "c1") parkedWith.push(paused?.());
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c1",
+		});
+		const three: Chunk = {
+			...call("c1"),
+			toolCalls: [
+				{ id: "c0", name: "set_note", arguments: '{"text":"sun"}' },
+				{ id: "c1", name: "set_note", arguments: '{"text":"tides"}' },
+				{ id: "c2", name: "set_note", arguments: '{"text":"moon"}' },
+			],
+		};
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () => (async function* () { yield three; })()) as never,
+			kit,
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		expect(ran, "only the call before the card runs; the one after it waits for the answer").toEqual(["c0"]);
+		const saved = parkedWith[0] as { parkedRound?: { calls: { name: string; arguments: string; result?: string }[]; card: number } };
+		expect(saved.parkedRound).toEqual({
+			calls: [
+				{ name: "set_note", arguments: '{"text":"sun"}', result: "saved" },
+				{ name: "set_note", arguments: '{"text":"tides"}' },
+				{ name: "set_note", arguments: '{"text":"moon"}' },
+			],
+			card: 1,
+		});
+	});
+
+	it("the resumed turn makes the whole parked round: the card's call, the call after it, and the result of the call before it without running it again", async () => {
+		const ran: string[] = [];
+		const sent: { role: string; content?: unknown; tool_calls?: { function: { arguments: string } }[] }[][] = [];
+		const asked: string[] = [];
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async (msgs: never) => {
+				sent.push(msgs);
+				return rounds(text("All three notes are saved."));
+			}) as never,
+			kit: writeKit(ran, {
+				async *beforeRun(calls: StreamedToolCall[]) {
+					asked.push(...calls.map((c) => c.arguments));
+					yield* [];
+				},
+				firstRoundCalls: [{ id: "resume-1", name: "set_note", arguments: '{"text":"tides"}' }],
+				pausedRounds: {
+					messages: [],
+					round: 0,
+					parkedRound: {
+						calls: [
+							{ name: "set_note", arguments: '{"text":"sun"}', result: "saved earlier" },
+							{ name: "set_note", arguments: '{"text":"tides"}' },
+							{ name: "set_note", arguments: '{"text":"moon"}' },
+						],
+						card: 1,
+					},
+				},
+			}),
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		// The card's call and the call after it run once each; the call before it ran in the parked turn.
+		expect(ran.length).toBe(2);
+		expect(ran[0]).toBe("resume-1");
+		expect(ran[1]).toMatch(/^parked-2-/);
+		// Two server rounds: the card's call with the saved result of the call before it, then the call that never ran.
+		const replay = sent[0] ?? [];
+		expect(replay.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "assistant", "tool"]);
+		expect(replay[1]?.tool_calls?.map((c) => c.function.arguments)).toEqual(['{"text":"sun"}', '{"text":"tides"}']);
+		expect(replay[4]?.tool_calls?.map((c) => c.function.arguments)).toEqual(['{"text":"moon"}']);
+		expect(replay[2]?.content, "the call that ran before the card is answered from its saved result").toBe("saved earlier");
+		expect(asked, "the call that ran before the card was asked about again").not.toContain('{"text":"sun"}');
+	});
+
+	it("a call the resumed turn makes that parks on its own card saves the card's call and the earlier result as run, so a second resume runs neither again", async () => {
+		const ran: string[] = [];
+		const parkedWith: unknown[] = [];
+		const out = await runTurnLoop({
+			messages: [{ role: "user", content: "q" }],
+			attempt: (async () => rounds(text("Done."))) as never,
+			kit: writeKit(ran, {
+				async *beforeRun(calls: StreamedToolCall[], paused?: () => unknown) {
+					if (calls[0]?.arguments === '{"text":"moon"}') parkedWith.push(paused?.());
+					yield* [];
+				},
+				endsTurn: (id: string) => id.startsWith("parked-2-"),
+				firstRoundCalls: [{ id: "resume-1", name: "set_note", arguments: '{"text":"tides"}' }],
+				pausedRounds: {
+					messages: [],
+					round: 0,
+					parkedRound: {
+						calls: [
+							{ name: "set_note", arguments: '{"text":"sun"}', result: "saved earlier" },
+							{ name: "set_note", arguments: '{"text":"tides"}' },
+							{ name: "set_note", arguments: '{"text":"moon"}' },
+						],
+						card: 1,
+					},
+				},
+			}),
+			maxRounds: 10,
+		});
+		for await (const _ of out) void _;
+		expect(ran, "the card's call runs once; the call that parks waits").toEqual(["resume-1"]);
+		const saved = parkedWith[0] as { messages: { role: string; content?: unknown }[]; parkedRound?: { calls: { arguments: string; result?: string }[]; card: number } };
+		// The round before the new card, with both results, is in the saved turn; the new card's round is only itself.
+		expect(saved.messages.filter((m) => m.role === "tool").map((m) => m.content)).toEqual(["saved earlier", "saved"]);
+		expect(saved.parkedRound).toEqual({ calls: [{ name: "set_note", arguments: '{"text":"moon"}' }], card: 0 });
+	});
+
+	it("a turn parked after a round of only reasoning ends at the card: no answer is asked for again without tools", async () => {
+		let requests = 0;
+		const kit = writeKit([], {
+			async *beforeRun() {
+				yield* [];
+			},
+			endsTurn: (id: string) => id === "c1",
+		});
+		const out = await runTurnLoop({
+			messages: [{ role: "system", content: "sys" }, { role: "user", content: "q" }],
+			attempt: (async () =>
+				requests++ === 0
+					? (async function* () {
+							yield text("<think>I will save the note.</think>");
+							yield call("c1");
+						})()
+					: (async function* () {
+							yield text("The results don't include the note, so I can't report it.");
+						})()) as never,
+			kit,
+			maxRounds: 10,
+		});
+		const chunks: Chunk[] = [];
+		for await (const c of out) chunks.push(c);
+		// The resumed turn writes this answer; a second ask here writes one the resumed turn then has to race.
+		expect(requests, "an answer was asked for again after the card parked the turn").toBe(1);
+		expect(chunks.some((c) => (c.generated_text ?? c.token.text).includes("can't report")), "text after the card was written").toBe(false);
+	});
+
 	it("the resumed turn sends the saved rounds after the prompt, makes the card's call first, and counts rounds on from them", async () => {
 		const ran: string[] = [];
 		const sent: { role: string }[][] = [];

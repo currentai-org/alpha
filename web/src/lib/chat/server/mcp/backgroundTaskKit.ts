@@ -14,7 +14,10 @@ import { parseToolArgs } from "./schema";
 import { awaitConfirmation, CONFIRM_WINDOW_MS, type ConfirmDecision, type ConfirmStore } from "./confirm";
 
 export const RUN_IN_BACKGROUND_TOOL = "run_in_background";
-const SERVER = "worker";
+/** The server name a long task's own card is stored under. Its tool asks every time, whatever the person's
+ *  Settings → Connectors choices say, so its card offers no "always allow". */
+export const BACKGROUND_TASK_SERVER = "worker";
+const SERVER = BACKGROUND_TASK_SERVER;
 /** The longest task text kept: the person reads it on the card, and the next turn reads it as its message. */
 const MAX_TASK_CHARS = 8_000;
 
@@ -43,8 +46,11 @@ export function logLongTaskPostureAtBoot(
 	log.info({ longTasks: agent && worker, agentService: agent, worker }, msg);
 }
 
-/** What the model is told when the tool is offered. */
-export const RUN_IN_BACKGROUND_CLAUSE = `For a task too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop, call ${RUN_IN_BACKGROUND_TOOL} with the whole task. It asks the person first, then the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep short tasks, and anything you can finish in a few steps, in the sandbox.`;
+/** What the model is told when the tool is offered. Calling the tool shows the person a confirmation card,
+ *  so the call itself is the question: a model that asks in its reply instead leaves no card to answer.
+ *  A reply can also announce the hand-off and end without the call, which queues nothing, so the closing
+ *  sentence says the call is made in the same reply. */
+export const RUN_IN_BACKGROUND_CLAUSE = `Call ${RUN_IN_BACKGROUND_TOOL} with the whole task when the person asks for a background task, or when a task is too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop. Calling it is how you ask: the person gets a card with the task and a yes or no, and nothing runs until they say yes, so call it rather than asking in your reply. After a yes the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep other short tasks, ones you can finish in a few steps, in the sandbox. Saying you will hand a task off is not handing it off: make the call in the same reply, because a reply that ends without it leaves nothing queued and no card to answer.`;
 
 const definitions: NativeToolKit["definitions"] = [
 	{
@@ -52,7 +58,7 @@ const definitions: NativeToolKit["definitions"] = [
 		function: {
 			name: RUN_IN_BACKGROUND_TOOL,
 			description:
-				"Queue a long, multi-step task to run as this conversation's next turn, with more time and sandbox steps, after the person confirms. Use only when the task needs more steps than a few sandbox calls.",
+				"Queue a task to run as this conversation's next turn, with more time and sandbox steps. Calling it shows the person a card to confirm the task, so it is itself the question: call it instead of asking first. Use it when the person asks for a background task, or when the task needs more steps than a few sandbox calls.",
 			parameters: {
 				type: "object",
 				properties: {
@@ -97,7 +103,8 @@ type Confirm = NonNullable<NativeToolKit["beforeRun"]>;
 export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 	const now = deps.now ?? Date.now;
 	const decisions = new Map<string, ConfirmDecision>();
-	// Calls refused because the day's long-task budget is spent, with what to tell the person.
+	// Calls refused by the queue gate (the day's long-task budget spent, or the account's most unfinished
+	// tasks already queued), with what to tell the person.
 	const overBudget = new Map<string, string>();
 	// One task per turn: a second call would queue a turn behind a turn the person has not seen yet.
 	let queued: string | undefined;
@@ -153,7 +160,7 @@ export function backgroundTaskKit(deps: BackgroundTaskDeps): NativeToolKit {
 		if (c.name !== RUN_IN_BACKGROUND_TOOL) return done("unknown_tool", `error: there is no tool named "${c.name}"`);
 		const spent = overBudget.get(c.id);
 		if (spent !== undefined)
-			return done("over_budget", `not queued: ${spent} Tell the person so, with when it comes back, and offer to keep going here.`);
+			return done("over_budget", `not queued: ${spent} Tell the person what it says, and offer to keep going here.`);
 		const decision = decisions.get(c.id) ?? "deny";
 		if (decision === "timeout") return done("timeout", "not queued: the person did not confirm in time. Say so.");
 		if (decision !== "allow")

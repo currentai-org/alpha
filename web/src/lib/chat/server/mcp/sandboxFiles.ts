@@ -14,7 +14,9 @@ import { runMcpTool } from "./executor";
 import type { McpServerConfig } from "./servers";
 
 /** The sandbox tools that can leave a file behind. Reads never do. */
-const WRITING_TOOLS = new Set(["write_file", "run_code", "run_command"]);
+const WRITING_TOOLS = new Set(["write_file", "write_table", "run_code", "run_command"]);
+/** The writing tools that name their file in a `path` argument, so a same-size rewrite is still handed back. */
+const PATH_TOOLS = new Set(["write_file", "write_table"]);
 /** The most files one turn hands back: the sandbox service's own artifact cap (AGENT_ARTIFACT_MAX_FILES). */
 export const HAND_BACK_MAX_FILES = 20;
 /** The largest file handed back: the sandbox service's download cap (AGENT_ARTIFACT_DOWNLOAD_MAX_BYTES). */
@@ -47,7 +49,7 @@ function isHousekeeping(path: string): boolean {
 
 /**
  * The files the turn produced: in the second listing and not in the first, or there at another size, or
- * named by a write_file call (which may rewrite a file at the same size). In listing order, at most
+ * named by a write_file or write_table call (which may rewrite a file at the same size). In listing order, at most
  * HAND_BACK_MAX_FILES.
  */
 export function producedFiles(before: Listing, after: Listing, written: ReadonlySet<string>): string[] {
@@ -61,7 +63,7 @@ export function producedFiles(before: Listing, after: Listing, written: Readonly
 	return out;
 }
 
-/** The path a write_file call names, normalized the way the listing prints it. */
+/** The path a write_file or write_table call names, normalized the way the listing prints it. */
 function writtenPath(call: StreamedToolCall): string | undefined {
 	try {
 		const p = (JSON.parse(call.arguments || "{}") as { path?: unknown }).path;
@@ -122,7 +124,7 @@ export function withSandboxFiles<K extends NativeToolKit>(
 				// listing is taken before it starts.
 				before ??= list();
 				await before;
-				if (tool === "write_file") {
+				if (PATH_TOOLS.has(tool)) {
 					const p = writtenPath(call);
 					if (p) written.add(p);
 				}

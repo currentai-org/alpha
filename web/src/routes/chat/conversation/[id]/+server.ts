@@ -37,6 +37,7 @@ import {
 	groundcheckFaultCheck,
 } from "$lib/chat/server/groundcheck";
 import { groundcheckStage } from "$lib/chat/server/textGeneration/groundcheckStage";
+import { savedTurnFiles, workspaceLinksStage } from "$lib/chat/server/textGeneration/workspaceLinks";
 import { harnessForTurn } from "$lib/chat/server/harness";
 import { evalLayers, markEvalLayerApplied, appliedEvalLayers } from "$lib/chat/server/evalLayers";
 import { auditCitations } from "$lib/chat/server/citationAudit";
@@ -95,6 +96,7 @@ import { reasoningDefaultAllowed, resolveReasoningEffort } from "$lib/chat/serve
 import { appendTurnMessages } from "$lib/chat/server/chat/messageTree";
 import { createDetachedPersistGate } from "$lib/chat/server/chat/detachedPersist";
 import { applyMessageUpdate, createStreamState } from "$lib/chat/server/chat/streamUpdate";
+import { ModelGapTracker } from "$lib/chat/server/textGeneration/modelGap";
 import {
 	MessageUpdateStatus,
 	MessageUpdateType,
@@ -253,6 +255,7 @@ import {
 import {
 	tryAcquireGenerationSlot,
 	releaseGenerationSlot,
+	noteTurnStarted,
 	generationInFlight,
 } from "$lib/chat/server/chat/generationGate";
 
@@ -418,6 +421,7 @@ function makeOutputFinalizer(
 }
 
 export async function POST({ request, locals, params, getClientAddress }) {
+	noteTurnStarted();
 	const id = z.string().parse(params.id);
 	const convId = new ObjectId(id);
 	const promptedAt = new Date();
@@ -668,8 +672,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	}
 	if (resumeInPlace) {
 		// The parked turn's end no longer ends the answer: the page reads a finished message from its last
-		// FinalAnswer, so it is dropped while the turn writes on, and the new one replaces it.
-		messageToWriteTo.updates = (messageToWriteTo.updates ?? []).filter((u) => u.type !== MessageUpdateType.FinalAnswer);
+		// FinalAnswer, so it is dropped while the turn writes on, and the new one replaces it. The parked turn
+		// also ended on an error status, which the page shows as a "couldn't answer" Retry banner; that end is
+		// dropped with it, so a finished resumed answer carries no banner from its park.
+		messageToWriteTo.updates = (messageToWriteTo.updates ?? []).filter(
+			(u) =>
+				u.type !== MessageUpdateType.FinalAnswer &&
+				!(u.type === MessageUpdateType.Status && u.status === MessageUpdateStatus.Error)
+		);
 		delete messageToWriteTo.interrupted;
 		// The parked call's step never ran; the resumed turn's first call is that call, so its rows take the parked
 		// call's number and the turn's later calls follow on from it (see `stepBase` in update()).
@@ -1505,6 +1515,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			}, 300);
 
 			const state = createStreamState();
+			const modelGaps = new ModelGapTracker();
 			let abortedByUser = false;
 			let hasError = false;
 			// Declines are their own terminal outcome. Without that, a turn the safety gate
@@ -1599,7 +1610,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				if (ctrl.signal.aborted || state.finalAnswerReceived) return;
 				timedOut = true;
 				// whose stall it was, read before the abort by the rule the visitor's sentence uses.
-				failureCause = watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom)
+				failureCause = watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom, state)
 					? "watchdog-model-stalled"
 					: "watchdog-our-step";
 				// decided before the abort, which a visitor's Stop never reaches (the guard above).
@@ -2960,6 +2971,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						onModelOutput: () => {
 							state.lastModelOutputAt = new Date();
 						},
+						onLoopUpdate: (update) => modelGaps.observe(update, Date.now()),
 						faultInjection,
 						// The request's own origin, not PUBLIC_ORIGIN: on preview that names develop, and a PR
 						// preview adding the clip would point the player at a deployment that lacks it.
@@ -3270,7 +3282,28 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							if (beforeChars !== undefined && preGuardChars === null) preGuardChars = beforeChars;
 						},
 					});
-					for await (const event of answerSource) {
+					// Last text stage, on the composed answer: a workspace link points at the file this answer wrote,
+					// else at an earlier message's copy marked as that, else is unlinked and marked as not made, in
+					// the person's language. Earlier
+					// stages rebuild the FinalAnswer from the streamed tokens, so this cannot run inside generation
+					// (workspaceLinks.ts).
+					const linkedSource = workspaceLinksStage(answerSource, {
+						conversationId: convId.toString(),
+						// What this message already holds (a resumed turn's earlier rounds) counts as this answer's;
+						// other messages' files are earlier copies, newest first.
+						saved: savedTurnFiles(messageToWriteTo.files),
+						earlier: conv.messages
+							.filter((m) => m.id !== messageToWriteTo.id)
+							.reverse()
+							.flatMap((m) => savedTurnFiles(m.files)),
+						language: () => declineLanguagePromise,
+						onUnlinked: (paths, files) =>
+							logger.warn(
+								{ model: model.id, unlinked: paths.length, files },
+								"[workspace-links] the answer linked files this turn did not write; unlinked them"
+							),
+					});
+					for await (const event of linkedSource) {
 						// Terminal boundary: once finalization has begun, a late clear
 						// batch must not be applied — update() mutates the persisted answer even after the client
 						// check and detached updates still persist, so stop before update().
@@ -3681,7 +3714,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 				} else {
 					hasError = true;
 					// Normally the watchdog fired first and already named the stall; this covers it when not.
-					failureCause ??= watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom)
+					failureCause ??= watchdogBlamesModel(messageToWriteTo?.updates, generationUpdatesFrom, state)
 						? "watchdog-model-stalled"
 						: "watchdog-our-step";
 					logger.error(
@@ -3848,6 +3881,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// non-zero answer is report-only, and answerLength.ts has why a floor is not set yet.
 					...lengths,
 					firstTokenReached: state.firstTokenAt != null,
+					// The longest wait between two of the model's chunks with no tool step between them, and how long it
+					// had been quiet when the turn ended (null when a step was running). A timed-out turn with a large
+					// modelSilentMs stalled mid-stream; these set the deadline for that case (modelGap.ts).
+					modelGapMaxMs: modelGaps.maxGapMs,
+					modelSilentMs: modelGaps.silentMs(Date.now()),
 					// Whole-conversation saves this turn ran, and how many after the client detached. A detached turn
 					// writes at most every 2 s and never on a keepalive (detachedPersist.ts), so a large
 					// detachedWrites on a short turn means that gate broke.

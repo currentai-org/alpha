@@ -286,7 +286,7 @@
 					"data": "page text stays on this machine",
 					"open": "open weight (Apache-2.0)",
 					"setup": "setup.sh",
-					"short": "On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 600, to stay inside RERANK_TIMEOUT_MS."
+					"short": "On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 400, to stay inside RERANK_TIMEOUT_MS."
 				},
 				{
 					"id": "own-tei",
@@ -334,7 +334,7 @@
 					"data": "turns stay on this machine",
 					"open": "open weight (Apache-2.0), a community GGUF",
 					"setup": "setup.sh",
-					"short": "On 2 CPUs the classifier misses its 10 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
+					"short": "On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory."
 				},
 				{
 					"id": "own-endpoint",

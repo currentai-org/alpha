@@ -42,6 +42,9 @@ export const QUEUED_EXPIRE_MS = 60 * 60_000;
 /** How long a task waits for the turn that started it to end before posting its own. */
 const ORIGIN_WAIT_MS = 10 * 60_000;
 const ORIGIN_POLL_MS = 2_000;
+/** How long a resumed task waits for the turn its card parked to end. That turn ends right after the card, so
+ *  only a dead worker's turn, left marked in flight, ever runs this out. */
+const PARKED_TURN_WAIT_MS = 2 * 60_000;
 
 /** The conversation's owner, as the handler's `locals` needs them, and where the next turn hangs. */
 export type TaskTarget = { locals: App.Locals; parentId: string | undefined };
@@ -69,7 +72,7 @@ export interface LongTaskDeps {
 	/** Runs `fn` as the owner's request, so account-scoped flags read as they do for that person. */
 	asOwner<T>(locals: App.Locals, fn: () => Promise<T>): Promise<T>;
 	/** The model rounds and tokens of the turn just drained, read inside asOwner (the turn's long-task meter). */
-	turnTotals?: () => { rounds: number; tokens: number } | undefined;
+	turnTotals?: () => { rounds: number; tokens: number; usd?: number } | undefined;
 	/** Sends the run's long_task_finished event. PostHog in production (errorTracking.ts). */
 	report?: (properties: LongTaskFinished) => void;
 	/** Reports an exception the run caught, which no SvelteKit error hook sees on the worker. */
@@ -94,6 +97,8 @@ export type LongTaskFinished = {
 	ms: number;
 	rounds: number;
 	tokens: number;
+	/** Estimated dollars, present only when a round's model had a price (server/modelPrice.ts). */
+	usd?: number;
 };
 
 /** The tasks this process is running, so a stopping worker can end their turns. */
@@ -130,10 +135,10 @@ export async function runLongTask(taskId: string, deps: LongTaskDeps): Promise<L
 	// Set once the task's own turn is posted. Before that the origin turn keeps the conversation fresh.
 	const turn = { posted: false, ended: false };
 	const self: Running = { conversationId: task.conversationId, turn, stopped: false, deps };
-	const spent = { rounds: 0, tokens: 0 };
+	const spent: { rounds: number; tokens: number; usd?: number } = { rounds: 0, tokens: 0 };
 	const finished = (outcome: LongTaskFinished["outcome"], reason?: string) => {
 		try {
-			deps.report?.({ task_id: task.id, outcome, reason, ms: now() - started, rounds: spent.rounds, tokens: spent.tokens });
+			deps.report?.({ task_id: task.id, outcome, reason, ms: now() - started, rounds: spent.rounds, tokens: spent.tokens, ...(spent.usd !== undefined ? { usd: spent.usd } : {}) });
 		} catch (err) {
 			logger.warn({ err: err instanceof Error ? err.message : String(err), taskId }, "[long-task] could not send the finished event");
 		}
@@ -190,12 +195,18 @@ async function runTurn(
 	sleep: (ms: number) => Promise<void>,
 	turn: { posted: boolean; ended: boolean },
 	stopped: () => boolean,
-	spent: { rounds: number; tokens: number }
+	spent: { rounds: number; tokens: number; usd?: number }
 ): Promise<"done" | "parked" | BackgroundTaskFailure> {
 	// The turn that called the tool is still finishing its answer, and the next turn hangs under it.
 	if (task.originGenerationId) {
 		const until = now() + ORIGIN_WAIT_MS;
 		while (!stopped() && (await deps.generationStatus(task.originGenerationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
+	}
+	// A card answered while the turn it parked is still writing: the resumed turn writes in that same answer, so
+	// it waits for the parked turn to end, or the parked turn's last write lands over the resumed one.
+	if (task.confirmId && task.generationId) {
+		const until = now() + PARKED_TURN_WAIT_MS;
+		while (!stopped() && (await deps.generationStatus(task.generationId)) === "in_flight" && now() < until) await sleep(ORIGIN_POLL_MS);
 	}
 	if (stopped()) return "error";
 	// The person may have canceled it while it waited.
@@ -247,6 +258,7 @@ async function runTurn(
 				if (t) {
 					spent.rounds += t.rounds;
 					spent.tokens += t.tokens;
+					if (t.usd !== undefined) spent.usd = (spent.usd ?? 0) + t.usd;
 				}
 			}
 			return res.status;

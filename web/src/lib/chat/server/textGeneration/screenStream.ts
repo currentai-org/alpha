@@ -360,6 +360,12 @@ export async function* screenOutputStream(
 	// generate. Non-content events queue for prompt pass-through (they re-arm the client's first-token
 	// watchdog during a slow cold start).
 	const passthrough: MessageUpdate[] = [];
+	// An approval card sits in the answer where the turn stopped to ask (ChatMessage places it by its update's
+	// place among the text), so it waits here until the text received before it is released. `at` counts the
+	// text characters received when the card arrived. The turn waits on the person at a card, so tryTakeBatch
+	// screens that text as a batch at once rather than waiting for a sentence end that will not come.
+	const cards: { at: number; event: MessageUpdate }[] = [];
+	let receivedChars = 0;
 	// A read-aloud clip is synthesized from the model's whole answer, unscreened text
 	// included, and the client stores and plays whatever clip arrives. So clips wait here for the
 	// answer's verdict: released after a cleared answer's text, dropped on any other ending.
@@ -410,6 +416,7 @@ export async function* screenOutputStream(
 					// screened twice.
 					if (!anyTokenArrived && event.text.trim()) {
 						buffer += event.text;
+						receivedChars += event.text.length;
 						anyTokenArrived = true;
 						openWindow();
 					}
@@ -421,8 +428,11 @@ export async function* screenOutputStream(
 				}
 				if (event.type === MessageUpdateType.Stream) {
 					buffer += event.token;
+					receivedChars += event.token.length;
 					anyTokenArrived = true;
 					openWindow();
+				} else if (event.type === MessageUpdateType.AgentConfirm) {
+					cards.push({ at: receivedChars, event });
 				} else if (isClip(event) && clipVerdict !== "release") {
 					if (clipVerdict === "pending") heldClips.push(event);
 				} else {
@@ -450,6 +460,16 @@ export async function* screenOutputStream(
 	let firstBatchTaken = false;
 	let pendingBatch = ""; // primitive chunks accumulated but not yet flushed as a full batch
 	const tryTakeBatch = (): string | null => {
+		// A card is waiting on text not yet given to a batch: that text is the next batch, whole.
+		const card = cards.find((c) => c.at > rawTail.length);
+		if (card) {
+			const held = pendingBatch + buffer;
+			const take = card.at - rawTail.length;
+			pendingBatch = "";
+			buffer = held.slice(take);
+			firstBatchTaken = true;
+			return held.slice(0, take);
+		}
 		if (!firstBatchTaken) {
 			const c = nextChunk(buffer, FIRST_CHUNK_CHARS);
 			if (c === null) return null;
@@ -552,15 +572,20 @@ export async function* screenOutputStream(
 	// Drains the buffer (which holds only pre-abort, generated tokens); the abort check fires only once
 	// the pipeline is empty and no more work can be dispatched, so a batch already screened before the
 	// abort was noticed still streams. No unscreened tail is released.
+	// Queued updates, and each card whose text before it is already out (see `cards`).
+	function* flushQueued(): Generator<MessageUpdate> {
+		while (cards.length && cards[0].at <= released.length) yield cards.shift()!.event;
+		while (passthrough.length) {
+			const ev = passthrough.shift();
+			if (ev) yield ev;
+		}
+	}
 	try {
 		consume: for (;;) {
 			if (ledger?.stopped) break consume; // finalization is a terminal boundary
 			if (phaseDeadlineHit) break consume; // the phase itself ran out of its own budget — stop here
 			// Flush queued non-content events promptly (watchdog re-arm) before/while we screen.
-			while (passthrough.length) {
-				const ev = passthrough.shift();
-				if (ev) yield ev;
-			}
+			yield* flushQueued();
 
 			fireNext();
 			if (pipeline.length === 0) {
@@ -595,10 +620,7 @@ export async function* screenOutputStream(
 					res = settled.r;
 					break;
 				}
-				while (passthrough.length) {
-					const ev = passthrough.shift();
-					if (ev) yield ev;
-				}
+				yield* flushQueued();
 			}
 			if (res === undefined) break consume; // phase deadline won the race — nothing more to release
 			// Re-check AFTER the await: a verdict that settles while finalization runs is drained into the
@@ -616,10 +638,7 @@ export async function* screenOutputStream(
 			if (ledger) ledger.released = released;
 			yield { type: MessageUpdateType.Stream, token: head.text };
 			if (!phaseDeadlineHit) armPhaseDeadline("release"); // progress: restart the idle window
-			while (passthrough.length) {
-				const ev = passthrough.shift();
-				if (ev) yield ev;
-			}
+			yield* flushQueued();
 		}
 	} finally {
 		clearTimeout(phaseDeadlineTimer);
@@ -630,10 +649,7 @@ export async function* screenOutputStream(
 			contentDone && !sourceDone && !blocked && !phaseDeadlineHit && !ledger?.stopped && !signal?.aborted;
 		if (!deferCleanup) await cleanupSource();
 		// Any non-content events that arrived after we stopped screening still flush (watchdog/honesty).
-		while (passthrough.length) {
-			const ev = passthrough.shift();
-			if (ev) yield ev;
-		}
+		yield* flushQueued();
 	}
 
 	// re-throw a captured upstream failure now that cleanup (it.return, passthrough flush) has
@@ -670,6 +686,10 @@ export async function* screenOutputStream(
 			}
 		}
 	}
+
+	// A card whose text before it was blocked, cut short or aborted still goes out, after what was released:
+	// the person is asked either way.
+	while (cards.length) yield cards.shift()!.event;
 
 	// One summary line per answer. firstScreenMs ≈ the output-side TTFT tax (first batch can't show
 	// until its screen clears); screenPhaseMs is the wall-clock span of the whole screening phase (the

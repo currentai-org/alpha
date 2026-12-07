@@ -10,6 +10,7 @@ import {
 } from "$lib/chat/server/mcp/oauthConnect";
 import { getUserMcpServer } from "$lib/chat/server/db/userMcpServers";
 import { mcpOAuthFetchFor } from "$lib/chat/server/mcp/oauthE2eStub";
+import { isNoRegistrationError } from "$lib/chat/server/mcp/operatorClients";
 import { resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import { newState } from "$lib/chat/server/storage/locations/hfOAuth";
 import { CONNECT_TTL_SECONDS, sealConnectState } from "$lib/chat/server/storage/locations/connectState";
@@ -44,7 +45,9 @@ export const GET: RequestHandler = async ({ locals, cookies, params, request, ur
 			{ leg: "mcp-oauth", server: row.name, err: e instanceof Error ? e.message : String(e) },
 			"[mcp-oauth] starting a sign-in failed"
 		);
-		redirect(303, `${CONNECTORS}?mcp_error=failed`);
+		// A server that registers no clients itself (GitHub's, Slack's) can be reached only through an app
+		// the operator registered there, and retrying will not help until they do.
+		redirect(303, `${CONNECTORS}?mcp_error=${isNoRegistrationError(e) ? "needs_app" : "failed"}`);
 	}
 	if (started.kind === "authorized") redirect(303, `${CONNECTORS}?mcp=connected`);
 	cookies.set(MCP_CONNECT_COOKIE, sealConnectState({ state, verifier: "", accountId, serverId: row.id }, credentialSecret()), {

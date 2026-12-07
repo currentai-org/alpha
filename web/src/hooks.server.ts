@@ -20,7 +20,7 @@ import { deployEnvName } from '$lib/server/runtimeEnv';
 import { CSP_REPORT_GROUP, cspReportEndpoint } from '$lib/cspReportEndpoint';
 import { cdnCacheFor } from '$lib/cache/cdn';
 import { addVaryAccept, negotiateType } from '$lib/acceptNegotiation';
-import vercelConfig from '../vercel.json';
+import { SCHEDULED_JOB_PATHS } from '$lib/scheduledJobPaths';
 
 // ── Chat's modules, through a seam ───────────────────────────────────────────────────────────────
 //
@@ -137,10 +137,9 @@ async function logBootStage(stage: string, startMs: number, extra: Record<string
 // the chat host before anything below runs, and chat's server init, request chain and DB pool never load.
 const siteOnly = APP_SURFACE === 'site-only';
 
-// The scheduled jobs vercel.json registers. www and the alpha project build from the same web/, so
-// both register them; on a site-only www each answers 404 rather than 308, so www's copy of the cron
-// does no work and the alpha project's runs once.
-const CRON_PATHS: readonly string[] = (vercelConfig.crons ?? []).map((cron) => cron.path);
+// The scheduled jobs' addresses: on a site-only www each answers 404 rather than 308, so a scheduler
+// pointed at www does no work and the chat host's worker runs each once.
+const CRON_PATHS: readonly string[] = SCHEDULED_JOB_PATHS;
 
 // A request belongs to chat: the /chat root or anything under /chat/. On the chat surface
 // that is every path `reroute` maps into the /chat route tree, so it reads the mapped path.

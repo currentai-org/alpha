@@ -72,6 +72,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/chat/sealBackfill.spec.ts',
 	// two owners' history keys stay apart on the real key bucket and advisory lock.
 	'src/routes/chat/api/v2/keys/history/history-key.stateful.spec.ts',
+	// the second-opinion panel skips a seat marked busy under the request's scope, on real alert_state.
+	'src/routes/chat/api/second-opinion/busySeats.stateful.spec.ts',
 	'src/lib/chat/server/endpoints/openai/replayStore.spec.ts',
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
@@ -98,6 +100,13 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/worker/schedules.stateful.spec.ts',
 	// a long task's turn runs as the stored conversation's owner, with only the owner's connector.
 	'src/lib/chat/server/worker/longTaskOwner.spec.ts',
+	// one account's unfinished long tasks are counted across its conversations, and the next one is refused.
+	'src/lib/chat/server/db/__tests__/longTaskUnfinished.spec.ts',
+	// canceling a parked long task closes its card: a later answer is refused and queues nothing.
+	'src/lib/chat/server/db/__tests__/canceledParkedCard.spec.ts',
+	// always allow on a card sets the tool to allow in the person's settings, keeping their other choices.
+	'src/lib/chat/server/db/__tests__/alwaysAllowCard.spec.ts',
+	'src/lib/chat/server/db/__tests__/waitingTasks.spec.ts',
 	'src/routes/chat/conversation/[id]/report/report.spec.ts',
 	'src/routes/chat/conversation/[id]/server.turn.spec.ts',
 	// the guard conformance suite on today's request path: the real turn, a scripted model on loopback.

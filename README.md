@@ -131,11 +131,11 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | a provider | Firecrawl, hosted | nothing here | a Firecrawl API key | Firecrawl's plans | queries and fetched pages go to Firecrawl | open source service (AGPL-3.0), run by Firecrawl | `FIRECRAWL_API_KEY` |
 | | this machine | Local only (SEARCH_LOCAL_ONLY=true) | in the base | nothing | none | nothing leaves: no public engine or built-in source is asked, and a pasted link is fetched directly; a searched turn finds web results only in a local Wikipedia archive (KIWIX_URL), which this stack does not bundle | open source (this repository) | `setup.sh` |
 | **Search sources (reranker)** | off | | | | | Searched answers cite no sources. | | |
-| | this machine | bge-reranker-v2-m3 on CPU (llama.cpp) | 0.2 GB (`tier1-safety`) | nothing | none | page text stays on this machine. On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 600, to stay inside RERANK_TIMEOUT_MS. | open weight (Apache-2.0) | `setup.sh` |
+| | this machine | bge-reranker-v2-m3 on CPU (llama.cpp) | 0.2 GB (`tier1-safety`) | nothing | none | page text stays on this machine. On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 400, to stay inside RERANK_TIMEOUT_MS. | open weight (Apache-2.0) | `setup.sh` |
 | | your cloud | A text-embeddings-inference endpoint you run | nothing here | a text-embeddings-inference endpoint you run | your cloud's bill | page text goes to your endpoint | open source (Apache-2.0) | `RERANK_ENDPOINT_URL`, `RERANK_ENDPOINT_TOKEN` (deploy/`README`.md) |
 | | a provider | Hugging Face serverless inference | nothing here | a Hugging Face token | Hugging Face's inference pricing | page text goes to Hugging Face | open weight (Apache-2.0) | `setup.sh` |
 | **Safety screen** | off | | | | | Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN. | | |
-| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 10 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
+| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
 | | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
 | | a provider | none | | | | No public provider serves Shieldstral or S1 today. | | |
 | **Document search (RAG embedder)** | off | | | | | Answers don't search the built-in catalog or the documents an editor uploads. | | |
@@ -464,7 +464,7 @@ When a chat turn runs code, writes a file or lists a conversation's files, chat 
 `/mcp` endpoint, and the code runs in a sandbox of that conversation's own.
 
 - `sandbox/api/sandbox_mcp.py` serves the tools (`run_code`, `run_command`, `read_file`, `write_file`,
-  `list_files`), and `sandbox/api/app.py` the rest of the service's API.
+  `write_table`, `list_files`), and `sandbox/api/app.py` the rest of the service's API.
 - `AGENT_SANDBOX_BACKEND` picks the sandbox and defaults to `e2b`.
   `sandbox/api/sandbox_e2b.py` gives each conversation its own microVM on a self-hosted
   [E2B](https://github.com/e2b-dev/infra) install. `docker` runs each conversation's code in a container on the

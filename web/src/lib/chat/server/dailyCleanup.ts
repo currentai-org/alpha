@@ -1,8 +1,8 @@
 /**
  * The daily TTL cleanup: expired guest conversations, guest files, safety records, pairings and the
- * rest of what db/cleanup.ts deletes. Two callers run it. On Vercel, the cron in vercel.json calls
- * routes/chat/api/cleanup, which checks CRON_SECRET and then calls runDailyCleanup. Off Vercel, the
- * worker runs it from its queue once a day (worker/schedules.ts), with no HTTP and no secret. Every step
+ * rest of what db/cleanup.ts deletes. Two callers run it. The worker runs it from its queue once a day
+ * (worker/schedules.ts), with no HTTP and no secret. A deployment with no worker can point a scheduler at
+ * routes/chat/api/cleanup, which checks CRON_SECRET and then calls runDailyCleanup. Every step
  * deletes only what is already past its date, so a second run the same day deletes nothing more.
  */
 import { cleanupExpired } from "$lib/chat/server/db/cleanup";

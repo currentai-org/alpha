@@ -25,7 +25,9 @@ Modified by Current AI from huggingface/chat-ui.
 	import MediaAudioPlayer from '../players/MediaAudioPlayer.svelte';
 	import { page } from '$app/state';
 	import { get } from 'svelte/store';
+	import { on } from 'svelte/events';
 	import { refusedEdit } from '$lib/chat/stores/refusedEdit';
+	import { shownDecision } from '$lib/chat/stores/canceledCards.svelte';
 	import { sendHeldUntil } from '$lib/chat/stores/errors';
 	import WarmingIndicator from './WarmingIndicator.svelte';
 	import { synthesizingAudioFor } from '$lib/chat/stores/speakState';
@@ -89,6 +91,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { producedNoAnswer } from '$lib/chat/utils/producedNoAnswer';
 	import { hasAnswerToContinue } from '$lib/chat/utils/continueAnswer';
 	import { reconcileFinalAnswerText } from '$lib/chat/utils/finalAnswerReconciliation';
+	import { cardMarks, placeCards } from '$lib/chat/utils/confirmPlacement';
 	import { textDirection } from '$lib/chat/utils/textDirection';
 	import { m } from '$lib/paraglide/messages.js';
 	import { citationSourceList, parseVisitorSources } from '$lib/chat/utils/visitorSources';
@@ -219,12 +222,13 @@ Modified by Current AI from huggingface/chat-ui.
 	$effect(() => {
 		if (!quoteBtn) return;
 		const clear = () => (quoteBtn = null);
-		window.addEventListener('scroll', clear, true);
-		const t = setTimeout(() => window.addEventListener('mousedown', clear), 0);
+		const offScroll = on(window, 'scroll', clear, { capture: true });
+		let offMousedown: (() => void) | undefined;
+		const t = setTimeout(() => (offMousedown = on(window, 'mousedown', clear)), 0);
 		return () => {
 			clearTimeout(t);
-			window.removeEventListener('scroll', clear, true);
-			window.removeEventListener('mousedown', clear);
+			offScroll();
+			offMousedown?.();
 		};
 	});
 
@@ -393,14 +397,16 @@ Modified by Current AI from huggingface/chat-ui.
 	type Block =
 		| { type: 'text'; content: string }
 		| { type: 'think'; content: string; closed: boolean }
-		| { type: 'artifact'; op: ArtifactOperation; opIndex: number };
+		| { type: 'artifact'; op: ArtifactOperation; opIndex: number }
+		| { type: 'confirm'; confirmId: string };
 
 	type ProcessBlock = Extract<Block, { type: 'think' }>;
 
 	type RenderUnit =
 		| { kind: 'text'; content: string }
 		| { kind: 'group'; blocks: ProcessBlock[] }
-		| { kind: 'artifact'; op: ArtifactOperation; opIndex: number };
+		| { kind: 'artifact'; op: ArtifactOperation; opIndex: number }
+		| { kind: 'confirm'; confirmId: string };
 
 	// Expand any text block containing <think>…</think> into dedicated think blocks
 	// so reasoning can be grouped/collapsed separately from the answer text.
@@ -502,6 +508,11 @@ Modified by Current AI from huggingface/chat-ui.
 				const last = res.at(-1);
 				if (last?.type === 'text') last.content += chunk;
 				else res.push({ type: 'text' as const, content: chunk });
+			} else if (update.type === MessageUpdateType.AgentConfirm) {
+				// The turn stopped here to ask: its card goes here, between what was written before and after.
+				const confirmId = update.confirmId;
+				if (confirmId && !res.some((b) => b.type === 'confirm' && b.confirmId === confirmId))
+					res.push({ type: 'confirm' as const, confirmId });
 			} else if (update.type === MessageUpdateType.FinalAnswer) {
 				sawFinalAnswer = true;
 				const finalText = update.text ?? '';
@@ -531,12 +542,11 @@ Modified by Current AI from huggingface/chat-ui.
 					// what a reload renders), so REPLACE the accumulated text. This includes the
 					// suffix-shaped case where a guard removed a bad prefix; keeping the streamed
 					// text because it "ends with" the final answer leaks the very correction the
-					// guard made. `res` holds only text blocks at this point (think/artifact
-					// expansion happens below).
+					// guard made. `res` holds text and card blocks at this point (think/artifact
+					// expansion happens below); the cards keep their places in the replaced text.
+					const marks = cardMarks(res);
 					res.length = 0;
-					if (reconciliation.text) {
-						res.push({ type: 'text' as const, content: reconciliation.text });
-					}
+					res.push(...placeCards(reconciliation.text, marks));
 				}
 			}
 		}
@@ -688,6 +698,12 @@ Modified by Current AI from huggingface/chat-ui.
 					: undefined
 	);
 
+	// The cards the answer above already shows where the turn stopped; the rest render after it.
+	let unplacedConfirmations = $derived.by(() => {
+		const placed = new Set(blocks.flatMap((b) => (b.type === 'confirm' ? [b.confirmId] : [])));
+		return (message.agentConfirmations ?? []).filter((c) => !placed.has(c.confirmId));
+	});
+
 	// Coalesce consecutive thinking blocks into groups so they can collapse into a
 	// single "Thought" summary. Text passes through.
 	let renderUnits = $derived.by(() => {
@@ -705,6 +721,9 @@ Modified by Current AI from huggingface/chat-ui.
 			} else if (block.type === 'artifact') {
 				flush();
 				units.push({ kind: 'artifact', op: block.op, opIndex: block.opIndex });
+			} else if (block.type === 'confirm') {
+				flush();
+				units.push({ kind: 'confirm', confirmId: block.confirmId });
 			} else {
 				flush();
 				units.push({ kind: 'text', content: block.content });
@@ -836,6 +855,27 @@ Modified by Current AI from huggingface/chat-ui.
 				</div>
 			{/if}
 
+			{#snippet confirmCard(confirmId: string)}
+				{@const confirmation = message.agentConfirmations?.find((c) => c.confirmId === confirmId)}
+				{#if confirmation}
+					<div data-exclude-from-copy class="my-3">
+						<AgentConfirmPrompt
+							conversationId={page.params.id ?? ''}
+							confirmId={confirmation.confirmId}
+							kind={confirmation.kind}
+							title={confirmation.title}
+							summary={confirmation.summary}
+							plain={confirmation.plain}
+							decision={shownDecision(confirmation.confirmId, confirmation.decision)}
+							reason={confirmation.reason}
+							deadlineAt={confirmation.deadlineAt}
+							channel={confirmation.channel}
+							alwaysAllow={confirmation.alwaysAllow}
+						/>
+					</div>
+				{/if}
+			{/snippet}
+
 			<!-- This is a content region, not a widget: the handlers are progressive enhancements
 			     (copy, link clicks, text selection) over the answer; keyboard users operate the real
 			     controls inside it, so a static-interaction role would mislead AT users. The companion
@@ -864,6 +904,8 @@ Modified by Current AI from huggingface/chat-ui.
 							{/if}
 						{:else if block.type === 'artifact'}
 							<ArtifactCard op={block.op} messageId={message.id} opIndex={block.opIndex} />
+						{:else if block.type === 'confirm'}
+							{@render confirmCard(block.confirmId)}
 						{:else}
 							<div data-exclude-from-copy class="not-last:mb-1 has-[+.prose]:mb-2! [.prose+&]:mt-3">
 								<OpenReasoningResults
@@ -894,6 +936,8 @@ Modified by Current AI from huggingface/chat-ui.
 							{/if}
 						{:else if unit.kind === 'artifact'}
 							<ArtifactCard op={unit.op} messageId={message.id} opIndex={unit.opIndex} />
+						{:else if unit.kind === 'confirm'}
+							{@render confirmCard(unit.confirmId)}
 						{:else if unit.kind === 'group'}
 							<div data-exclude-from-copy class="not-last:mb-1 has-[+.prose]:mb-2! [.prose+&]:mt-3">
 								{#each unit.blocks as only, onlyIndex (`think-${onlyIndex}`)}
@@ -1149,6 +1193,11 @@ Modified by Current AI from huggingface/chat-ui.
 				<AttachmentNotice message={message.unreadFilesNotice} detail={null} />
 			{/if}
 
+			<!-- a paste or file of the message just sent was cut to fit, so the answer read only part of it. -->
+			{#if message.cutFilesNotice && !loading}
+				<AttachmentNotice message={message.cutFilesNotice} detail={null} />
+			{/if}
+
 			<!-- a web search ran and didn't finish, so the answer was written without web sources. -->
 			{#if message.searchAttempt?.failed && !message.webSearch && !loading}
 				<SearchUnfinishedNotice />
@@ -1193,9 +1242,11 @@ Modified by Current AI from huggingface/chat-ui.
 			<!-- Agent confirmation gate: deliberately NOT gated on `!loading` like every notice
 			     here — a paused tool call needs a real human answer inside the sandbox service's own timeout
 			     window, which is now, not after the turn finishes. Renders once per open/resolved entry
-			     (a turn can pause more than once). -->
-			{#if message.agentConfirmations?.length}
-				{#each message.agentConfirmations as confirmation (confirmation.confirmId)}
+			     (a turn can pause more than once). A card whose AgentConfirm update is among the message's
+			     updates renders in the answer, where the turn stopped to ask (see `blocks`); this block holds
+			     the rest, such as a sealed message's skeleton before it opens. -->
+			{#if unplacedConfirmations.length}
+				{#each unplacedConfirmations as confirmation (confirmation.confirmId)}
 					<AgentConfirmPrompt
 						conversationId={page.params.id ?? ''}
 						confirmId={confirmation.confirmId}
@@ -1207,6 +1258,7 @@ Modified by Current AI from huggingface/chat-ui.
 						reason={confirmation.reason}
 						deadlineAt={confirmation.deadlineAt}
 						channel={confirmation.channel}
+						alwaysAllow={confirmation.alwaysAllow}
 					/>
 				{/each}
 			{/if}

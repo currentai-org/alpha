@@ -1,15 +1,19 @@
 name: Sandbox alert
 
 # Reads the sandbox service's Axiom dataset (sandbox/api/logsink.py writes it) every half hour and posts to
-# the alerts channel when a check trips: the E2B host near full or refusing sandboxes, the judge unreachable,
-# turns rejected or capped, tasks reaped as orphans, and the log sink dropping records
-# (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
+# the alerts channel when a check trips: the E2B host near full or refusing sandboxes, and the log sink
+# dropping records (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
 #
 # The sandbox-alert environment admits main alone and holds only AXIOM_QUERY_TOKEN, a query token for that
 # dataset, and SLACK_ALERT_WEBHOOK; its AGENT_HEALTHZ_URL variable turns on the log sink check. A run with
 # either secret missing fails and names it, so a missing key shows as a red run and never as a quiet one.
 # To prove the alert reaches the channel, dispatch it with force_near_full: it posts the near-full alert
 # marked as a test, whatever the reading.
+#
+# The log sink's counters on /healthz only grow until the app restarts, so the script keeps the problems it
+# last reported in a state file (--sink-state) and posts each one once. The file rides from run to run as
+# an artifact: each run downloads the newest one and uploads its own. The Actions cache would not do: the
+# self-host model caches fill this repository's cache, and a small entry is evicted within the half hour.
 
 on:
   schedule:
@@ -30,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # to find and download the last run's sink-state artifact
 
 concurrency:
   group: sandbox-alert
@@ -48,6 +53,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Find the sink problems the last run reported
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=sandbox-alert-sink-state&per_page=1" \
+            --jq '.artifacts[] | select(.expired | not) | .workflow_run.id')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "last sink state: ${run:-none}"
+      - name: Download them
+        if: steps.last.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sandbox-alert-sink-state
+          path: .sink-state
+          run-id: ${{ steps.last.outputs.run }}
+          github-token: ${{ github.token }}
       # The script uses the standard library only, so the runner's Python runs it with nothing to install.
       - name: Run the checks
         shell: bash
@@ -67,4 +89,14 @@ jobs:
             echo "::error::The sandbox-alert environment has no${missing}, so no check ran."
             exit 1
           fi
-          python3 scripts/axiom_alert.py --window "$WINDOW" ${DRY_RUN:+--dry-run} ${FORCE:+--force "$FORCE"}
+          mkdir -p ../.sink-state
+          python3 scripts/axiom_alert.py --window "$WINDOW" --sink-state ../.sink-state/sink.json \
+            ${DRY_RUN:+--dry-run} ${FORCE:+--force "$FORCE"}
+      # Saved even when a check failed, so a problem that was posted is not posted again on the next run.
+      - name: Keep the sink problems this run reported
+        if: always() && hashFiles('.sink-state/sink.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-alert-sink-state
+          path: .sink-state/sink.json
+          retention-days: 3

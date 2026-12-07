@@ -68,6 +68,9 @@ export interface ImportOptions {
 	sealerFor?: (owner: { userId: ObjectId }) => Promise<((conversationId: string) => ConversationSealer) | null>;
 	/** Whether this deployment seals history. Defaults to the `history-seal-writes` flag. */
 	sealWritesOn?: () => boolean;
+	/** The signed-in account a person's own upload belongs to. Every chat in the source is written to it,
+	 *  and no account is looked up or created. */
+	owner?: ObjectId;
 }
 
 /** Why an owner's chats are not imported while this deployment seals history. */
@@ -260,6 +263,11 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		const r = emptyUserReport(u.id, u.email);
 		r.subjectId = sub !== null;
 		reports.set(u.id, r);
+		if (opts.owner) {
+			r.account = "the signed-in account";
+			owners.set(u.id, { shadow: opts.owner, how: r.account });
+			continue;
+		}
 		if (!u.email.trim()) {
 			r.account = "skipped";
 			r.accountNote = "the user has no email";

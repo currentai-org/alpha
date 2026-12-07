@@ -71,6 +71,7 @@ const BODY_SHAPES: Record<SealedMessageField, Shape> = {
 	attachmentNotice: 'object',
 	leftOutFiles: 'array',
 	unreadFilesNotice: 'string',
+	cutFilesNotice: 'string',
 	historyLeftOut: 'number',
 	agentRouteFailed: 'boolean',
 	urlNotice: 'object',
