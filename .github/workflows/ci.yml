@@ -263,6 +263,10 @@ jobs:
         run: .github/deploy-compose-image.test.sh
       - name: the no-replay job fails naming each sign-in secret it is missing
         run: .github/no-replay-secrets.test.sh
+      - name: the isolation verdict fails a leak or a check that never ran, and only warns on recall
+        run: .github/scripts/isolation-verdict.test.sh
+      - name: a release tags only after a green isolation check under 7 days old
+        run: .github/scripts/isolation-fresh.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data

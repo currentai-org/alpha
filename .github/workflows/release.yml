@@ -32,7 +32,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
+    # actions: read lets the isolation gate list no-replay-develop.yml's runs.
+    permissions:
+      actions: read
     steps:
+      # A merged release pull request tags only after a green cross-conversation isolation check under 7 days
+      # old (.github/scripts/isolation-fresh.sh). Until then the release pull request still updates; the merged
+      # one keeps its "autorelease: pending" label, and the first run after a green check tags it. Dispatch
+      # no-replay-develop.yml with grep "@on-demand" to run the check, then this workflow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Has isolation been checked this week
+        id: isolation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/isolation-fresh.sh >> "$GITHUB_OUTPUT"
       - name: Is a release app configured
         id: configured
         env:
@@ -61,6 +77,7 @@ jobs:
           token: ${{ steps.app.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-release: ${{ steps.isolation.outputs.ok != 'true' }}
       - name: Summary
         if: steps.release.outputs.release_created == 'true'
         env:

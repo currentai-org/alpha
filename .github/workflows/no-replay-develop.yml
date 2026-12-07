@@ -18,7 +18,21 @@
 # failure is ours. Only ours, or a run where nothing passed, turns the job red.
 # The job's budget is 20 minutes wall (40 for a run of the @on-demand specs), held by its timeout; a run that
 # needs longer is a defect to fix here.
+#
+# Every Monday the same job runs the cross-conversation isolation check instead (the @on-demand spec,
+# e2e/scenarios/cross-conversation-isolation.spec.ts), and so does a manual run with grep "@on-demand".
+# Such a run is titled "Isolation check on develop", which is how release.yml finds the newest one: a
+# release tags only after a green one under 7 days old (.github/scripts/isolation-fresh.sh).
+# .github/scripts/isolation-verdict.mjs grades it in place of the per-spec report: a leak, or a path that
+# never ran, fails it; recall under the spec's floor only warns. A leak also posts to the alerts channel
+# from the alert-leak job, which runs in web-develop because that environment holds SLACK_ALERT_WEBHOOK.
+# Its sandbox leg needs two more secrets in agent-develop, each set on its own from Doppler alpha-chat's
+# preview_alpha config, so rotating either there means setting it here again:
+#   SCENARIO_SANDBOX_URL          from SANDBOX_URL, develop's sandbox service
+#   SCENARIO_AGENT_SERVICE_TOKEN  from AGENT_SERVICE_TOKEN, which that service accepts
+# Without them the text leg runs alone and the summary says the sandbox leg was skipped.
 name: No-replay scenarios on develop
+run-name: ${{ (inputs.grep == '@on-demand' || inputs.prove_red == 'leak' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '' }}
 
 on:
   # zizmor: ignore[dangerous-triggers] Deploy runs only on a push to main, a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and runs only when that run deployed main
@@ -27,12 +41,20 @@ on:
     types: [completed]
   schedule:
     - cron: "41 5 * * *"
+    # The isolation check, Mondays at 06:17 UTC. isolation below names this string; change both together.
+    - cron: "17 6 * * 1"
   workflow_dispatch:
     inputs:
       grep:
         description: 'Run the specs this tag picks instead, such as "@on-demand" (the cross-conversation isolation check)'
         required: false
         default: ""
+      prove_red:
+        description: '"leak" grades a made-up isolation report holding one leak, to show the run fails and the alert fires (the alert goes to the summary, not the channel); runs no scenario'
+        required: false
+        default: none
+        type: choice
+        options: [none, leak]
 
 permissions:
   contents: read
@@ -52,13 +74,18 @@ jobs:
     environment: agent-develop
     runs-on: ubuntu-latest
     # An @on-demand run gets 40: the isolation check's own timeout is 32.
-    timeout-minutes: ${{ inputs.grep != '' && 40 || 20 }}
+    timeout-minutes: ${{ (inputs.grep != '' || github.event.schedule == '17 6 * * 1') && 40 || 20 }}
+    outputs:
+      leaks: ${{ steps.verdict.outputs.leaks }}
     env:
       SCENARIO_CHAT_SURFACE: "1"
       SCENARIO_WORKERS: "1"
-      GREP: ${{ inputs.grep || '@no-replay' }}
+      # "1" on an isolation run: the Monday schedule, or a manual run asking for it.
+      ISOLATION: ${{ (inputs.grep == '@on-demand' || inputs.prove_red == 'leak' || github.event.schedule == '17 6 * * 1') && '1' || '' }}
+      GREP: ${{ inputs.grep || (github.event.schedule == '17 6 * * 1' && '@on-demand') || '@no-replay' }}
       # An @on-demand spec runs only when asked for by name (playwright.config.ts).
-      SCENARIO_ON_DEMAND: ${{ inputs.grep != '' && '1' || '' }}
+      SCENARIO_ON_DEMAND: ${{ (inputs.grep != '' || github.event.schedule == '17 6 * * 1') && '1' || '' }}
+      PROVE_RED: ${{ inputs.prove_red || 'none' }}
       EXPECTED_SPECS: "11"
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
       PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
@@ -101,18 +128,33 @@ jobs:
           [ "$COUNT" = "$EXPECTED_SPECS" ] || { echo "::error::collected $COUNT @no-replay spec files, expected $EXPECTED_SPECS: a spec gained or lost the tag without updating EXPECTED_SPECS"; exit 1; }
 
       - name: Run the scenarios
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
         working-directory: web
         env:
           SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
           SCENARIO_DATABASE_URL: ${{ secrets.ALPHA_DEVELOP_DATABASE_URL }}
           BETTER_AUTH_SECRET: ${{ secrets.ALPHA_DEVELOP_BETTER_AUTH_SECRET }}
           E2E_OTP_BYPASS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN }}
-        # The report step below decides the job's colour, from the per-spec outcomes.
+          SCENARIO_SANDBOX_URL: ${{ secrets.SCENARIO_SANDBOX_URL }}
+          SCENARIO_AGENT_SERVICE_TOKEN: ${{ secrets.SCENARIO_AGENT_SERVICE_TOKEN }}
+          # Without both, the isolation check runs no sandbox conversation rather than refusing to start.
+          ISOLATION_FILES: ${{ (secrets.SCENARIO_SANDBOX_URL == '' || secrets.SCENARIO_AGENT_SERVICE_TOKEN == '') && '0' || '' }}
+        # The report or verdict step below decides the job's colour.
         continue-on-error: true
         run: |
           pnpm exec playwright test -c e2e/playwright.config.ts --project=chromium --grep "$GREP" --retries 0 \
             --reporter=list,json,./e2e/reporters/quarantineOutcomes.ts,./e2e/reporters/redactTraceSecrets.ts
+
+      - name: A made-up isolation report holding one leak (prove_red)
+        if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED == 'leak'
+        working-directory: web
+        run: |
+          mkdir -p test-results
+          report=$(printf '%s\n' 'text conversations: 2, sandbox conversations: 0, long tasks: 0' \
+            'text, recall: 2/2 named their own reference on turn 2 (a recall-miss is not a leak)' \
+            'leaks: 1' 'conversation 1: turn 2 answer: marker of conversation 0 (made up by prove_red)')
+          jq -n --arg d "$report" '{suites: [{specs: [{tests: [{annotations: [{type: "isolation", description: $d}]}]}]}]}' \
+            > test-results/report.json
 
       # A CLI --reporter list replaces the config's, so the scrubber is named above; this proves it ran
       # before anything below can publish test-results. A leak fails the job and skips the upload.
@@ -125,7 +167,7 @@ jobs:
         run: pnpm exec vite-node e2e/checkTraceArtifacts.ts test-results
 
       - name: Report per spec
-        if: steps.secrets.outputs.ready == 'true' && !cancelled()
+        if: steps.secrets.outputs.ready == 'true' && !cancelled() && env.ISOLATION != '1'
         working-directory: web
         run: |
           set +e
@@ -133,6 +175,13 @@ jobs:
           status=$?
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
           exit $status
+
+      # Isolation is graded on its own report, not the per-spec one: a model host's refusal there must not
+      # turn a leak into a pass, and a recall miss must not turn it red.
+      - name: Isolation verdict, leaks and recall apart
+        id: verdict
+        if: steps.secrets.outputs.ready == 'true' && !cancelled() && env.ISOLATION == '1'
+        run: node .github/scripts/isolation-verdict.mjs web/test-results/report.json
 
       - name: Upload what the failures looked like
         if: failure() && steps.secrets.outputs.ready == 'true' && steps.leaks.outcome == 'success'
@@ -142,3 +191,24 @@ jobs:
           path: web/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  alert-leak:
+    name: Alert the channel on an isolation leak
+    needs: no-replay
+    if: always() && needs.no-replay.outputs.leaks != '' && needs.no-replay.outputs.leaks != '0'
+    environment: web-develop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Tell the alerts channel
+        env:
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LEAKS: ${{ needs.no-replay.outputs.leaks }}
+          PROVE_RED: ${{ inputs.prove_red || 'none' }}
+        run: |
+          .github/scripts/tell-alerts.sh "🔴 cross-conversation isolation on develop: $LEAKS leak(s), one account's conversation saw another's marker, id or file."
