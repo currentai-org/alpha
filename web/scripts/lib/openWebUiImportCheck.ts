@@ -83,6 +83,7 @@ export function listMismatches(
 
 /** A chat as `POST /chats/import` returns it (`ChatResponse`), with only the fields the check reads. */
 export interface ImportedChat {
+	id: string;
 	title: string;
 	pinned?: boolean | null;
 	archived: boolean;
@@ -111,5 +112,47 @@ export function importMismatches(file: ChatFileEntry[], imported: ImportedChat[]
 		const have = Object.keys(got.chat.history?.messages ?? {}).length;
 		if (have !== want) out.push(`"${entry.title}": ${have} messages in the tree, written ${want}`);
 	}
+	return out;
+}
+
+/** A message as Open WebUI stores it in a chat's `history.messages`, with only the fields compared. */
+interface StoredMessage {
+	parentId?: string | null;
+	childrenIds?: string[];
+	role?: string;
+	content?: string;
+}
+
+/** A chat as `GET /chats/{id}` returns it after the import, with only the tree. */
+export interface StoredChat {
+	title: string;
+	chat: { history?: { messages?: Record<string, StoredMessage>; currentId?: string | null } };
+}
+
+/**
+ * Every way the stored chat's message tree differs from the one the file wrote: a message missing or
+ * added, a changed parent, children in another order, another role or text, or another current branch.
+ * Empty when Open WebUI kept every branch as written.
+ */
+export function treeMismatches(entry: ChatFileEntry, stored: StoredChat): string[] {
+	const out: string[] = [];
+	const want = entry.chat.history.messages;
+	const have = stored.chat.history?.messages ?? {};
+	for (const id of Object.keys(have)) if (!(id in want)) out.push(`"${entry.title}": message ${id} not in the file`);
+	for (const [id, w] of Object.entries(want)) {
+		const h = have[id];
+		if (!h) {
+			out.push(`"${entry.title}": message ${id} missing`);
+			continue;
+		}
+		if ((h.parentId ?? null) !== w.parentId) out.push(`"${entry.title}": message ${id} parent ${h.parentId}, written ${w.parentId}`);
+		if (JSON.stringify(h.childrenIds ?? []) !== JSON.stringify(w.childrenIds))
+			out.push(`"${entry.title}": message ${id} children ${JSON.stringify(h.childrenIds)}, written ${JSON.stringify(w.childrenIds)}`);
+		if (h.role !== w.role) out.push(`"${entry.title}": message ${id} role ${h.role}, written ${w.role}`);
+		if (h.content !== w.content) out.push(`"${entry.title}": message ${id} text changed`);
+	}
+	const current = stored.chat.history?.currentId ?? null;
+	if (current !== entry.chat.history.currentId)
+		out.push(`"${entry.title}": current branch ends at ${current}, written ${entry.chat.history.currentId}`);
 	return out;
 }
