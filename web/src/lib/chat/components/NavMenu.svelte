@@ -11,6 +11,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { page, navigating } from '$app/state';
 	import { browser } from '$app/env';
 	import { untrack } from 'svelte';
+	import { on } from 'svelte/events';
 
 	import RiChatNewLine from '~icons/ri/chat-new-line';
 	import RiSearchLine from '~icons/ri/search-line';
@@ -37,6 +38,8 @@ Modified by Current AI from huggingface/chat-ui.
 	import ChatSearchDialog from './ChatSearchDialog.svelte';
 	import type { ConvSidebar } from '$lib/chat/types/ConvSidebar';
 	import InfiniteScroll from './InfiniteScroll.svelte';
+	import { waitingTasks, type WaitingTasks } from '$lib/chat/stores/waitingTasks.svelte';
+	import { notifyTaskParked } from '$lib/chat/utils/taskParkedNotification';
 	import { CONV_NUM_PER_PAGE } from '$lib/chat/constants/pagination';
 	import { useAPIClient, handleResponse } from '$lib/chat/APIClient';
 	import { requireAuthUser } from '$lib/chat/utils/auth';
@@ -71,6 +74,30 @@ Modified by Current AI from huggingface/chat-ui.
 	}: Props = $props();
 
 	let hasMore = $state(true);
+
+	// Long tasks parked on a card, across every conversation: each one's row shows a needs-your-input marker
+	// (NavConversationItem), and a task that parks while this tab is open notifies the person where they allowed
+	// it. Signed in only, since long tasks are; looks again when the tab comes back into view.
+	const signedIn = $derived(!!page.data.user);
+	$effect(() => {
+		if (!browser || !signedIn) return;
+		// Untracked: starting reads and writes the store, which must not rerun this effect.
+		untrack(() => waitingTasks.start({
+			fetchTasks: async () => {
+				const r = await fetch(`${base}/api/v2/background-tasks`);
+				return r.ok ? ((await r.json()) as WaitingTasks) : undefined;
+			},
+			onParked: (t) =>
+				notifyTaskParked(t, conversations.find((c) => c.id.toString() === t.conversationId)?.title)
+		}));
+		const off = on(document, 'visibilitychange', () => {
+			if (document.visibilityState === 'visible') void waitingTasks.refresh();
+		});
+		return () => {
+			off();
+			waitingTasks.stop();
+		};
+	});
 
 	let searchOpen = $state(false);
 
