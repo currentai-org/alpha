@@ -102,6 +102,25 @@ commit "$old"
 cp deploy/update.sh "$dir/src/deploy/update.sh"
 echo "services: {web: {}}" > "$dir/src/deploy/compose.yaml"
 echo "new in $new" > "$dir/src/deploy/notes.txt"
+cat > "$dir/src/CHANGELOG.md" <<CHANGELOG
+# Changelog
+
+## [$new](https://example.org/compare) (2026-01-02)
+
+Rename OLD_SETTING to NEW_SETTING in .env.
+
+### ⚠ BREAKING CHANGES
+
+* **mcp:** guests lose the configured servers' tools
+
+### Features
+
+* **chat:** a feature with no upgrade step
+
+## [$old](https://example.org/compare) (2026-01-01)
+
+A note from before this host's release.
+CHANGELOG
 commit "$new"
 
 # host SERVING [ENV-LINE…]: a fresh host on the old release, with update.sh copied in untracked.
@@ -161,6 +180,8 @@ check "a service other than web still starting does not fail a release web serve
 host "$old"
 run --check
 check "--check names the update and changes nothing" '[ "$(rc)" = 0 ] && out "$old -> $new" && at "$old" && ! called backup'
+check "it prints the upgrade steps and breaking changes of the releases it moves past, and nothing else" \
+	'out "$new: Rename OLD_SETTING" && out "$new: \* \*\*mcp:\*\* guests lose" && ! out "no upgrade step" && ! out "before this host"'
 
 host "$old"
 touch "$FAKE/unsigned"
@@ -307,6 +328,23 @@ check "the stable channel ignores pre-releases" '[ "$(rc)" = 0 ] && out "no stab
 host ""
 run
 check "with nothing serving, it does not guess a version to move from" '[ "$(rc)" = 1 ] && out "nothing answers" && ! called backup'
+
+# The upgrade notes never stop an update. Last here: each adds a newer release to the origin.
+git -C "$dir/src" rm -q CHANGELOG.md && commit 0.3.0-preview.12
+host "$old"
+run
+check "a release with no CHANGELOG.md updates all the same" '[ "$(rc)" = 0 ] && [ "$(serving)" = 0.3.0-preview.12 ]'
+
+{
+	printf '# Changelog\n\n## [0.3.0-preview.13](x) (2026-01-03)\n\nA step for preview.13.\n\n'
+	printf '## [%s](x) (2026-01-01)\n\n' "$old"
+	for _ in $(seq 1 2000); do echo "* **chat:** a long line of an older release's notes, there to fill the pipe"; done
+} > "$dir/src/CHANGELOG.md"
+commit 0.3.0-preview.13
+host "$old"
+run
+check "a CHANGELOG.md past the pipe buffer, read only down to this host's release, updates all the same" \
+	'[ "$(rc)" = 0 ] && [ "$(serving)" = 0.3.0-preview.13 ] && out "A step for preview.13"'
 
 [ "$failures" = 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

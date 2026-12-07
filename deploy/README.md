@@ -95,8 +95,8 @@ Anything other than a `SELECT` is refused, and no file in `./data` is written. Y
 only as the rows a query returns, sent to your model provider with the question. It rides Datasette 1.0a47, a
 prerelease, since datasette-mcp needs Datasette 1.0.
 
-Only signed-in people's turns can query it: a guest's turn is offered no Datasette tool. With
-`DATASETTE_GUESTS=true` in `.env`, anyone who can open the chat, guests included, can ask about any table in
+Only signed-in people's turns can query it, as for any server in `MCP_SERVERS` (`../selfhost/README.md`, "MCP
+servers you name"): a guest's turn is offered no Datasette tool. With `DATASETTE_GUESTS=true` in `.env`, anyone who can open the chat, guests included, can ask about any table in
 `./data`, and X-ray shows them the rows that came back. Set it only when everything in `./data` may be read by
 anyone who can reach the chat: a tree survey, yes; a member list or a budget with names in it, no.
 
@@ -357,7 +357,9 @@ hours goes too (`ALPHA_UPDATE_BUILD_CACHE_HOURS`, `0` keeps it). Before it chang
 free for the new image (`ALPHA_UPDATE_MIN_FREE_GB`): short of that it removes old Alpha images first, and
 if that is not enough it stops with the old release serving and says what to free. Each step is
 recorded in `.update-state` before it starts, so a run cut off by a reboot or a full disk is finished or
-undone by the next one. It does not read the release notes, so read them.
+undone by the next one. Before it changes anything it prints what each release up to the new one asks of an
+operator, from the new tag's `CHANGELOG.md`: the paragraph under each version and its breaking changes. It
+updates all the same, so on the timer they are in `journalctl -u alpha-update`; `--check` shows them first.
 
 ```sh
 sudo ./update.sh --install-timer   # every hour, as the checkout's owner; journalctl -u alpha-update shows each run
