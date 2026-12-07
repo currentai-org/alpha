@@ -347,8 +347,8 @@ Say where the data came from and who may use it in `data/metadata.json`, which D
 - **Turned off:** comment out `DATASETTE_MCP_URL` and run `docker compose up -d web`, which starts web again
   with the new `.env`. No turn reaches Datasette while it is unset.
 
-Each answer's "How this answer was made" panel shows the query under Step by step, with the SQL it ran and
-the rows that came back. Our CI runs the block above on the example survey with a mock model, asks the tree
+X-ray, under the message box, shows each answer's query under Step by step, with the SQL it ran and the
+rows that came back. Our CI runs the block above on the example survey with a mock model, asks the tree
 question in a browser, and needs that step to show the query's row naming the tree and the answer using it.
 It then stops Datasette and needs no query and no tree, and runs the block again on a different CSV and asks
 about that file.

@@ -14,7 +14,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dismissWelcome } from './selfhost-stack';
 import { turnDone } from './scenarios/helpers/turn';
-import { openStepByStep } from './scenarios/helpers/xray';
 
 const COMPOSER = 'Message AI Potluck';
 const QUESTION =
@@ -39,10 +38,15 @@ async function ask(page: Page): Promise<void> {
 	await expect(turnDone(reply), 'the turn never finished').toBeVisible({ timeout: 150_000 });
 }
 
-/** The X-ray "Step by step" text for the last answer: each MCP call's step carries its input and output. */
+/** The X-ray "Step by step" text for the last answer: each MCP call's step carries its input and output.
+ *  Opened through the composer's X-ray pill, which opens on the latest answer: aimock reports no served
+ *  model, so the answer's own "How this answer was made" button (AnswerFooter) is not drawn. */
 async function stepByStep(page: Page): Promise<string> {
-	const reply = page.locator('[data-message-role="assistant"]').last();
-	await openStepByStep(page, reply, { disclosure: { timeout: 30_000 }, tab: { timeout: 10_000 } });
+	const pill = page.getByRole('button', { name: /^X-ray — see what happened/ });
+	if ((await pill.getAttribute('aria-expanded', { timeout: 15_000 })) !== 'true') {
+		await pill.click({ timeout: 15_000 });
+	}
+	await page.getByRole('tab', { name: 'Step by step' }).click({ timeout: 10_000 });
 	const steps = page.locator('[data-xray-steps]');
 	await expect(steps.locator('[data-step-by-step]')).toBeVisible({ timeout: 10_000 });
 	const text = await steps.innerText();
