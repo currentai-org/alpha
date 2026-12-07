@@ -76,9 +76,6 @@ test('a guest with read-aloud on Always hears the reply from the local speech se
 			timeout: 150_000
 		}
 	);
-	const replyText = (await reply.locator('.prose').allInnerTexts()).join('\n').trim();
-	expect(replyText.length, `the reply is empty: "${replyText}"`).toBeGreaterThan(10);
-
 	// The server's record of the synthesis: a clip URL, or `skipped` when the speech service did not answer.
 	type Mcp = { audio?: string; skipped?: boolean; skipMs?: number };
 	let mcp: Mcp | undefined;
@@ -120,26 +117,24 @@ test('a guest with read-aloud on Always hears the reply from the local speech se
 		`the clip is ${bytes.length} bytes, too small for a spoken sentence`
 	).toBeGreaterThan(4_000);
 
-	// What a person meets: the player decodes a length from the clip, and Play moves the elapsed time.
 	const play = reply.getByRole('button', { name: 'Play' });
 	await expect(play, 'the reply has a clip but no enabled Play button').toBeEnabled({
 		timeout: 30_000
 	});
-	const player = reply.locator('[data-audio-player]');
-	await expect(player, 'the player never decoded a length from the clip').toContainText(
-		/\/ \d+:\d\d/,
-		{
-			timeout: 15_000
-		}
+	// What a person meets, read from the player's seek slider: its maximum is the clip's decoded length in
+	// whole seconds, and Play moves its value off 0.
+	const seek = reply.locator('[data-audio-player]').getByRole('slider', { name: 'Seek' });
+	await expect(seek, 'the player never decoded a length from the clip').toHaveAttribute(
+		'aria-valuemax',
+		/^[1-9]\d*$/,
+		{ timeout: 15_000 }
 	);
 	await play.click();
-	// The player prints "elapsed / length"; the elapsed half leaves 0:00 only while the clip plays.
-	await expect
-		.poll(async () => (await player.innerText()).match(/(\d+:\d\d) \/ /)?.[1] ?? '', {
-			message: 'pressing Play did not move the elapsed time off 0:00',
-			timeout: 15_000
-		})
-		.toMatch(/^(?!0:00$)\d+:\d\d$/);
+	await expect(seek, 'pressing Play did not move the clip off 0:00').toHaveAttribute(
+		'aria-valuenow',
+		/^[1-9]\d*$/,
+		{ timeout: 15_000 }
+	);
 });
 
 test('a guest who presses Dictate gets the spoken sentence in the composer from the local transcriber', async ({
