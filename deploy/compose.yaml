@@ -494,6 +494,10 @@ services:
       ALLOW_INSECURE_COOKIES: ${ALLOW_INSECURE_COOKIES:-true}
       # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
+      # A dollar limit per long task, counted on models priced here as JSON per million tokens
+      # ({"<model id>": {"input": 0.4, "output": 2}}). Unset: the daily token budget alone bounds a task.
+      LONG_TASK_USD_PER_TASK: ${LONG_TASK_USD_PER_TASK:-}
+      MODEL_PRICES_USD_PER_M: ${MODEL_PRICES_USD_PER_M:-}
     # config/ holds the models file setup.sh writes when your own server's models call tools.
     volumes: &web-volumes ["agent-token:/agent-token:ro", "./config:/config:ro"]
     restart: unless-stopped

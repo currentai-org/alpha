@@ -162,6 +162,13 @@ only rounds already run, so without it one account could queue a task in many co
 worker slots (`WORKER_LONG_TASK_CONCURRENCY`) before spending a token. Past it, the chat says to ask again
 once one finishes.
 
+To cap what one task spends in money, set `LONG_TASK_USD_PER_TASK` (dollars) and price your model in
+`MODEL_PRICES_USD_PER_M`, a JSON object of input and output dollars per million tokens keyed by model id, such
+as `'{"your-model-id": {"input": 0.4, "output": 2}}'` with your provider's own rates. The task meter then
+shows the spend, and a task that reaches the limit stops calling tools and tells the person it reached its
+spending limit. On a model with no price the limit cannot be counted, so only the token budget bounds the task.
+The count is per run of a task: a task parked on a card starts counting again when it resumes.
+
 ## Without a browser
 
 `smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as

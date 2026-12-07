@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { NativeToolKit, StreamedToolCall, TextGenerationStreamOutputSimplified } from "$lib/chat/server/endpoints/types";
+import type { ModelPrice } from "$lib/chat/server/modelPrice";
 
 const { insertOne, find } = vi.hoisted(() => ({ insertOne: vi.fn(), find: vi.fn() }));
 vi.mock("$lib/chat/server/database", () => ({ collections: { messageEvents: { insertOne, find } } }));
@@ -180,10 +181,13 @@ describe("a running task stops calling tools at the next round once its account'
 		};
 	}
 
-	async function runTask(budgetLeft: number) {
+	// Each tool round spends 1,000 tokens: 800 prompt, 200 completion.
+	const roundUsage = { token: { id: 0, text: "", logprob: 0, special: true }, generated_text: null, details: null, usage: { promptTokens: 800, completionTokens: 200 } } as unknown as Chunk;
+
+	async function runTask(budgetLeft: number, opts: { price?: ModelPrice; usdCeiling?: number } = {}) {
 		const budget = await longTaskTurnBudget(
 			{ user: visitor, ...task },
-			{ now: () => NOW, spent: async () => ({ used: LONG_TASK_TOKENS_PER_DAY - budgetLeft }), record: async () => {} }
+			{ now: () => NOW, spent: async () => ({ used: LONG_TASK_TOKENS_PER_DAY - budgetLeft }), record: async () => {}, usdCeiling: opts.usdCeiling }
 		);
 		const sent: { choice: unknown; last: unknown; lastUser: unknown }[] = [];
 		const ran: string[] = [];
@@ -194,8 +198,10 @@ describe("a running task stops calling tools at the next round once its account'
 			const stream =
 				choice === "none"
 					? (async function* () { yield answer; })()
-					: (async function* () { yield usage(1000); yield toolCall(`c${round}`); })();
-			return meterRoundTokens(stream, budget);
+					: opts.price
+						? (async function* () { yield roundUsage; yield toolCall(`c${round}`); })()
+						: (async function* () { yield usage(1000); yield toolCall(`c${round}`); })();
+			return meterRoundTokens(stream, budget, opts.price);
 		};
 		// The endpoint's options for a sandbox kit: no time bound, only the round cap.
 		const retry = budgetedRetry({ answerBy: undefined as number | undefined }, budget);
@@ -232,6 +238,42 @@ describe("a running task stops calling tools at the next round once its account'
 		// The meter is never part of the transcript: the closing round ends on the closing message alone.
 		const closing = sent.find((s) => s.choice === "none");
 		expect(String(closing?.last)).not.toContain("Task meter");
+	});
+
+	// $10 in and $50 out per million: a round of 800 prompt and 200 completion tokens costs $0.018.
+	const price: ModelPrice = { inputUsdPerM: 10, outputUsdPerM: 50 };
+
+	it("on a priced model the meter states what the task has spent and its dollar limit", async () => {
+		const { sent } = await runTask(1_000_000, { price, usdCeiling: 1 });
+		const open = sent.filter((s) => s.choice !== "none");
+		expect(String(open[1].last)).toContain("Task meter: round 2 of 5, 1,000 tokens spent on this task (about $0.02 of its $1.00 limit), 999,000 of");
+		expect(String(open[4].last)).toContain("4,000 tokens spent on this task (about $0.07 of its $1.00 limit)");
+	});
+
+	it("a round that reaches the dollar limit is followed by the closing round, which names the limit", async () => {
+		// Two rounds cost $0.036, past a $0.03 limit; the account has tokens to spare.
+		const { sent, ran } = await runTask(1_000_000, { price, usdCeiling: 0.03 });
+		expect(sent.map((s) => s.choice)).toEqual(["auto", "auto", "none"]);
+		expect(ran).toEqual(["c0", "c1"]);
+		expect(String(sent[2].last)).toContain("This task reached its spending limit of $0.03, so it stopped there.");
+		expect(String(sent[2].last)).not.toContain("Today's budget");
+	});
+
+	it("on a model priced nowhere the dollar limit cannot trip and the meter states no spend", async () => {
+		const { sent } = await runTask(1_000_000, { usdCeiling: 0.000_001 });
+		const open = sent.filter((s) => s.choice !== "none");
+		expect(open).toHaveLength(5);
+		expect(String(open[1].last)).toContain("1,000 tokens spent on this task, 999,000 of");
+		expect(String(open[1].last)).not.toContain("$");
+	});
+
+	it("the task's finished totals carry its spend only when a round was priced", async () => {
+		const priced = (await longTaskTurnBudget({ user: visitor, ...task }, { spent: async () => ({ used: 0 }), record: async () => {}, usdCeiling: undefined }))!;
+		priced.spend(1000, 0.25);
+		expect(priced.totals()).toEqual({ rounds: 0, tokens: 1000, usd: 0.25 });
+		const unpriced = (await longTaskTurnBudget({ user: visitor, ...task }, { spent: async () => ({ used: 0 }), record: async () => {}, usdCeiling: undefined }))!;
+		unpriced.spend(1000);
+		expect(unpriced.totals()).toEqual({ rounds: 0, tokens: 1000 });
 	});
 
 	it("the meter counts the task's own clock", async () => {
