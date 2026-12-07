@@ -629,7 +629,7 @@ export type AccountFacts = {
 	loginOffered: boolean;
 	/** The request carries a signed-in user. */
 	signedIn: boolean;
-	/** This turn offers search_past_chats (signed in, the setting on, the flag on). Absent reads as off,
+	/** This turn offers search_past_chats, list_chats and read_chat_window (signed in, the setting on, the flag on). Absent reads as off,
 	 *  and the turn sees this conversation only. "sealed": the person switched it on, but their chats
 	 *  are sealed, so it is unavailable and the model is told so. */
 	pastChats?: boolean | "sealed";
@@ -667,10 +667,10 @@ function dataControlsSentence(facts: AccountFacts): string {
 const ONLY_THIS_CONVERSATION =
 	"You see only the messages in this conversation; any other conversation, earlier or saved, is never shown to you. Asked what they said before, say so, and never claim to recall, quote or summarize an earlier conversation.";
 
-// With past-chat search on, the tool is the one way an earlier chat reaches the answer, so the
-// clause names it and still forbids recalling anything the search did not return.
+// With past-chat search on, the tools are the one way an earlier chat reaches the answer, so the
+// clause names them and still forbids recalling anything they did not return.
 const PAST_CHATS_SEARCHABLE =
-	"You see the messages in this conversation. The person has switched on past-chat search in Settings, so the search_past_chats tool searches their own earlier conversations: when they refer to an earlier chat or ask what they told you before, call it, answer from what it returns, cite it, and say it came from an earlier chat. Never claim to recall, quote or summarize anything from an earlier conversation that the search did not return.";
+	"You see the messages in this conversation. The person has switched on past-chat search in Settings, so three tools read their own earlier conversations: search_past_chats finds passages by their words, list_chats lists the chats by date, and read_chat_window reads a stretch of one chat. When they refer to an earlier chat or ask what they told you before, use them, answer from what they return, cite it, and say it came from an earlier chat. Never claim to recall, quote or summarize anything from an earlier conversation that the tools did not return.";
 
 // Past-chat search switched on for an account whose chats are sealed: the server cannot read them, so
 // no tool is offered, and the model says the search is unavailable rather than that nothing was found.
