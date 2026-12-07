@@ -1,0 +1,116 @@
+# CI only (.github/workflows/charts.yml): what the alpha chart expects beside it, in the kind rehearsal's namespace.
+# Postgres and the file store are deploy/compose.yaml's own images; the model is aimock, pinned by the digest
+# deploy/loadtest/aimock.compose.yaml uses, answering from web/e2e/mock-model/fixtures.json (the aimock-fixtures
+# ConfigMap the workflow makes). Every credential is a CI dummy that matches ci/kind-values.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: { app.kubernetes.io/name: postgres }
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: mirror.gcr.io/library/postgres:17-alpine
+          env:
+            - { name: POSTGRES_USER, value: alpha }
+            - { name: POSTGRES_PASSWORD, value: ci-dummy-password }
+            - { name: POSTGRES_DB, value: alpha }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "alpha", "-d", "alpha"]
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: { app.kubernetes.io/name: postgres }
+  ports:
+    - { port: 5432, targetPort: 5432 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: files
+  labels: { app.kubernetes.io/name: files }
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: files }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: files }
+    spec:
+      containers:
+        - name: files
+          image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+          args: ["mini"]
+          env:
+            - { name: AWS_ACCESS_KEY_ID, value: cidummyaccesskey }
+            - { name: AWS_SECRET_ACCESS_KEY, value: ci-dummy-secret-access-key }
+            - { name: S3_BUCKET, value: alpha-files }
+          ports:
+            - containerPort: 8333
+          readinessProbe:
+            tcpSocket: { port: 8333 }
+            periodSeconds: 3
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: files
+spec:
+  selector: { app.kubernetes.io/name: files }
+  ports:
+    - { port: 8333, targetPort: 8333 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aimock
+  labels: { app.kubernetes.io/name: aimock }
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: aimock }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: aimock }
+    spec:
+      containers:
+        - name: aimock
+          # aimock 1.48.0, the digest mock-model-e2e.sh pins. Bump all three together.
+          image: ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d
+          args: ["--fixtures", "/fixtures/fixtures.json", "--host", "0.0.0.0", "--validate-on-load"]
+          ports:
+            - containerPort: 4010
+          readinessProbe:
+            tcpSocket: { port: 4010 }
+            periodSeconds: 3
+          volumeMounts:
+            - { name: fixtures, mountPath: /fixtures, readOnly: true }
+      volumes:
+        - name: fixtures
+          configMap:
+            name: aimock-fixtures
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aimock
+spec:
+  selector: { app.kubernetes.io/name: aimock }
+  ports:
+    - { port: 4010, targetPort: 4010 }

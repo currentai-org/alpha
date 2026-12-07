@@ -1,0 +1,157 @@
+name: Charts
+
+# The Helm charts: deploy/charts/alpha, sandbox/deploy/charts/sandbox and storage-backup/deploy/charts/storage-backup.
+# `lint` runs helm lint on each chart and checks every rendered manifest against the Kubernetes schemas (kubeconform),
+# with each chart's ci/ values. `rehearsal` installs the alpha and sandbox charts, External Secrets off, on a kind
+# cluster inside the runner beside Postgres, SeaweedFS and aimock (.github/charts-kind-deps.yaml), then sends one
+# guest chat turn (deploy/smoke.sh) and runs one long task through the worker (.github/charts-long-task-smoke.sh).
+# Every credential is a CI dummy or made for the run; nothing leaves the runner but image pulls.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/charts/**"
+      - "sandbox/deploy/charts/**"
+      - "storage-backup/deploy/charts/**"
+      - ".github/workflows/charts.yml"
+      - ".github/charts-kind-deps.yaml"
+      - ".github/charts-long-task-smoke.sh"
+      - "deploy/smoke.sh"
+  pull_request:
+    paths:
+      - "deploy/charts/**"
+      - "sandbox/deploy/charts/**"
+      - "storage-backup/deploy/charts/**"
+      - ".github/workflows/charts.yml"
+      - ".github/charts-kind-deps.yaml"
+      - ".github/charts-long-task-smoke.sh"
+      - "deploy/smoke.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Keyed on the sha for pushes, so one merge can't cancel another's run.
+  group: charts-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HELM_VERSION: v3.21.4
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  # The CRDs catalog at a fixed commit, for the ExternalSecret schema.
+  CRDS_CATALOG: https://raw.githubusercontent.com/datreeio/CRDs-catalog/b47880ea17febcd167ee477066b2dee882a5c37a
+
+jobs:
+  lint:
+    name: helm lint and kubeconform
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: kubeconform
+        run: |
+          tarball=kubeconform-linux-amd64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/$tarball"
+          echo "${KUBECONFORM_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" kubeconform
+      # Every values file under each chart's ci/: lint, render, and check each manifest strictly.
+      - name: lint and check each chart
+        run: |
+          set -euo pipefail
+          for chart in deploy/charts/alpha sandbox/deploy/charts/sandbox storage-backup/deploy/charts/storage-backup; do
+            for values in "$chart"/ci/*.yaml; do
+              echo "::group::$chart with $values"
+              helm lint --strict "$chart" -f "$values"
+              helm template ci "$chart" -f "$values" > "$RUNNER_TEMP/rendered.yaml"
+              "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.33.0 \
+                -schema-location default \
+                -schema-location "${CRDS_CATALOG}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+                "$RUNNER_TEMP/rendered.yaml"
+              echo "::endgroup::"
+            done
+          done
+          "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.33.0 .github/charts-kind-deps.yaml
+
+  rehearsal:
+    name: the charts on kind answer a guest and run a long task
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NS: alpha
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          cluster_name: alpha-charts
+      - name: Postgres, the file store and the mock model
+        run: |
+          set -euo pipefail
+          kubectl create namespace "$NS"
+          kubectl -n "$NS" create configmap aimock-fixtures --from-file=fixtures.json=web/e2e/mock-model/fixtures.json
+          kubectl -n "$NS" apply -f .github/charts-kind-deps.yaml
+          for d in postgres files aimock; do kubectl -n "$NS" rollout status "deploy/$d" --timeout=5m; done
+      # The sandbox's signing key and chat's token signed with it, made for this run as compose's agent-init makes
+      # them: an HS256 JWT whose subject is alpha-web.
+      - name: the sandbox and alpha charts
+        run: |
+          set -euo pipefail
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          token=$(KEY="$key" python3 -c '
+          import base64, hashlib, hmac, json, os
+          b = lambda d: base64.urlsafe_b64encode(d).rstrip(b"=")
+          head = b(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+          body = b(json.dumps({"sub": "alpha-web"}, separators=(",", ":")).encode())
+          sig = b(hmac.new(os.environ["KEY"].encode(), head + b"." + body, hashlib.sha256).digest())
+          print((head + b"." + body + b"." + sig).decode())')
+          echo "::add-mask::$token"
+          started=$(date +%s)
+          helm install sandbox sandbox/deploy/charts/sandbox -n "$NS" \
+            -f sandbox/deploy/charts/sandbox/ci/kind-values.yaml \
+            --set-string "secretValues.WEBUI_SECRET_KEY=$key" --wait --timeout 6m
+          helm install alpha deploy/charts/alpha -n "$NS" \
+            -f deploy/charts/alpha/ci/kind-values.yaml \
+            --set-string "secretValues.AGENT_SERVICE_TOKEN=$token" --wait --timeout 8m
+          kubectl -n "$NS" rollout status deploy/alpha-worker --timeout=3m
+          echo "charts installed and ready in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          kubectl -n "$NS" get pods -o wide
+      - name: web over a port-forward
+        run: |
+          set -euo pipefail
+          nohup kubectl -n "$NS" port-forward svc/alpha-web 3000:80 > "$RUNNER_TEMP/port-forward.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null --max-time 5 http://localhost:3000/healthcheck && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/port-forward.log" >&2
+          exit 1
+      # deploy/smoke.sh as .github/deploy-compose-smoke.sh runs it: one signed-out turn that must come back as the
+      # mock model's answer, not an error or a safety decline.
+      - name: a guest chat turn answers
+        run: SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" deploy/smoke.sh
+      - name: a long task finishes through the worker
+        run: BASE=http://localhost:3000 .github/charts-long-task-smoke.sh
+      - name: the cluster's state, on failure
+        if: failure()
+        run: |
+          kubectl -n "$NS" get pods,svc,networkpolicy -o wide || true
+          kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -n 40 || true
+          for d in alpha-web alpha-worker sandbox aimock; do
+            echo "--- $d"
+            kubectl -n "$NS" logs "deploy/$d" --all-containers --tail=80 2>&1 | cut -c1-600 || true
+          done
+      - name: tear the cluster down
+        if: always()
+        run: kind delete cluster --name alpha-charts
