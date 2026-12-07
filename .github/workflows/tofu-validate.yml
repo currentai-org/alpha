@@ -1,0 +1,60 @@
+name: OpenTofu roots validate
+
+# Does every OpenTofu root still validate? CI's deploys read `tofu output` and never plan, so a root left
+# with a dangling reference (a resource deleted in one file and still named in another) would otherwise
+# be found by whoever applies it, in the account. .github/scripts/tofu-validate.sh finds each directory
+# with a `terraform {` block and runs `tofu init -backend=false` and `tofu validate` there: no cloud
+# credentials and no state, only the providers' download. Its own test runs first, on two roots it
+# builds (one valid, one broken), so a check that stopped catching a broken root goes red.
+#
+# Blocking: validation is deterministic, and a red is a root someone would fail to apply. Not yet a
+# required check on main; it becomes one once its runs have been read.
+
+on:
+  pull_request:
+  # A required check must also report in the merge queue.
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tofu-validate-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: every OpenTofu root validates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/../tofu-plugins
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.1
+          tofu_wrapper: false
+      - name: The check catches a broken root and passes a sound one
+        run: .github/scripts/tofu-validate.test.sh
+      # The providers each lock file names, so a run downloads only what changed. Restore only on a pull
+      # request or in the queue: only main writes the cache, so a pull request cannot poison what main reads.
+      - name: Provider cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
+          key: tofu-plugins-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: tofu-plugins-
+      - name: Every root validates
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR" && .github/scripts/tofu-validate.sh
+      - name: Save the provider cache
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
+          key: tofu-plugins-${{ hashFiles('**/.terraform.lock.hcl') }}
