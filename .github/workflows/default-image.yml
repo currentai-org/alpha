@@ -1,6 +1,6 @@
 name: Default image resolves
 
-# Can a stranger pull the image main tells them to? Every tracked file outside CHANGELOG.md that names
+# Can a stranger pull the image main tells them to? Every tracked file outside CHANGELOG.md and .github/ that names
 # ghcr.io/currentai-org/alpha:<version> is read, and each tag is asked for anonymously
 # (.github/scripts/default-image-resolves.sh). A tag missing past the grace a tag and its image build
 # may take means `docker compose pull` fails for anyone following main. The deploy smoke notices a

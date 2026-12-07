@@ -55,9 +55,10 @@ resolve
 check "a published pin is published, exit 0" '[ "$rc" = 0 ] && [ "$state" = published ]'
 
 printf 'see ghcr.io/currentai-org/alpha:9.9.9-preview.1\n' > "$dir/work/CHANGELOG.md"
+mkdir -p "$dir/work/.github" && printf 'fake ghcr.io/currentai-org/alpha:9.9.9-preview.2\n' > "$dir/work/.github/a.test.sh"
 git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m changelog
 resolve
-check "a tag named only in CHANGELOG.md is not a pin" '[ "$rc" = 0 ] && [ "$state" = published ]'
+check "a tag named only in CHANGELOG.md or under .github/ is not a pin" '[ "$rc" = 0 ] && [ "$state" = published ]'
 
 pin 1.2.0-preview.10 "2001-01-02T00:00:00Z"
 resolve
@@ -84,5 +85,13 @@ rm -f "$dir/code"
 echo 1.2.0-preview.11 >> "$dir/published"
 resolve
 check "once the tag is published the pin is published" '[ "$rc" = 0 ] && [ "$state" = published ]'
+
+# A release after weeks of its own previews: 1.2.0 is a prefix of every 1.2.0-preview.N pin before it.
+printf 'keep ghcr.io/currentai-org/alpha:1.2.0-preview.11 for the old stack\n' > "$dir/work/old.md"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "an old preview pin left in place"
+pin 1.2.0
+resolve
+check "a fresh release pin after its previews is pending, not aged from the first preview" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+check "the release's lines leave out its previews' lines" 'grep -q "^MISSING 1.2.0, .*(README.md:1 compose.yaml:1)$" "$dir/log"'
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; cat "$dir/log"; exit 1; }
 echo "all cases pass"

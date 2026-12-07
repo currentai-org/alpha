@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Can a stranger pull the image this branch tells them to? Every tracked file outside CHANGELOG.md that
+# Can a stranger pull the image this branch tells them to? Every tracked file outside CHANGELOG.md and .github/ that
 # names ghcr.io/currentai-org/alpha:<version> (the compose defaults, the README tables and the verify
 # commands) is read, and each tag is asked for anonymously, the way `docker compose pull` asks.
 #
@@ -21,7 +21,7 @@ missing="" youngest="" undated=""
 out() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1" >> "$GITHUB_OUTPUT"; }
 finish() { out "state=$1"; out "missing=${missing# }"; out "age_hours=$youngest"; exit "$2"; }
 
-pins=$(git grep -nE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" -- ':!CHANGELOG.md' 2>/dev/null)
+pins=$(git grep -nE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" -- ':!CHANGELOG.md' ':!.github/' 2>/dev/null)
 [ -n "$pins" ] || { echo "no ghcr.io/$repo:<version> pin found in any tracked file"; finish unread 2; }
 tags=$(grep -oE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" <<<"$pins" | sed "s#.*:##" | sort -u)
 
@@ -32,13 +32,15 @@ for tag in $tags; do
 	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $token" \
 		-H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' \
 		"$registry/v2/$repo/manifests/$tag" 2>/dev/null) || code=000
-	where=$(grep -F ":$tag" <<<"$pins" | cut -d: -f1,2 | paste -sd' ')
+	# The tag ends at a character no version holds, so 1.2.0 never matches a 1.2.0-preview.N pin.
+	exact="ghcr\.io/$repo:${tag//./\\.}([^-.0-9a-z]|\$)"
+	where=$(grep -E "$exact" <<<"$pins" | cut -d: -f1,2 | paste -sd' ')
 	case "$code" in
 		200) echo "ok   $tag resolves ($where)" ;;
 		404)
 			missing="$missing $tag"
 			# The oldest commit that added the tag, so a later edit naming it again does not restart the grace.
-			pinned_at=$(git log --format=%ct -S "$repo:$tag" -- . 2>/dev/null | sed -n '$p')
+			pinned_at=$(git log --format=%ct -G "$exact" -- . ':!CHANGELOG.md' ':!.github/' 2>/dev/null | sed -n '$p')
 			if [ -n "$pinned_at" ]; then
 				age=$(( ($(date +%s) - pinned_at) / 3600 ))
 				{ [ -z "$youngest" ] || [ "$age" -lt "$youngest" ]; } && youngest=$age
