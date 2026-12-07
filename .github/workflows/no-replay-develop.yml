@@ -16,7 +16,7 @@
 # The report (e2e/noReplayReport.mjs) gives one row per spec and splits each failure two ways: the
 # model host refused a turn (a 429, or a 504 where no lane answered, read off the turn stream), or the
 # failure is ours. Only ours, or a run where nothing passed, turns the job red.
-# The job's budget is 20 minutes wall (35 for a run of the @on-demand specs), held by its timeout; a run that
+# The job's budget is 20 minutes wall (40 for a run of the @on-demand specs), held by its timeout; a run that
 # needs longer is a defect to fix here.
 name: No-replay scenarios on develop
 
@@ -51,8 +51,8 @@ jobs:
        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'))
     environment: agent-develop
     runs-on: ubuntu-latest
-    # An @on-demand run gets 35: the isolation check's own timeout is 25.
-    timeout-minutes: ${{ inputs.grep != '' && 35 || 20 }}
+    # An @on-demand run gets 40: the isolation check's own timeout is 32.
+    timeout-minutes: ${{ inputs.grep != '' && 40 || 20 }}
     env:
       SCENARIO_CHAT_SURFACE: "1"
       SCENARIO_WORKERS: "1"
