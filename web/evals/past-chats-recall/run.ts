@@ -27,6 +27,8 @@ import { searchPastChats } from "$lib/chat/server/rag/pastChats";
 import { fenceToolTurn } from "$lib/chat/server/textGeneration/grounding";
 import { todayLine } from "$lib/chat/server/textGeneration/datetimeTool";
 import { closingRound } from "$lib/chat/server/endpoints/openai/calculateTool";
+import { composeKits } from "$lib/chat/server/mcp/serversKit";
+import { pastChatBrowseKit } from "$lib/chat/server/rag/pastChatBrowse";
 import { QUESTIONS, buildCorpus, grade, type RecallQuestion } from "./corpus";
 
 const TOOL_ROUNDS = 3;
@@ -41,6 +43,9 @@ function arg(name: string, fallback: string): string {
 const models = arg("models", "mistral-medium-2604,mistral-large-2512").split(",");
 const trials = Number(arg("trials", "3"));
 const only = arg("only", "");
+/** "search": today's search_past_chats alone. "browse": with list_chats and read_chat_window beside it. */
+const variant = arg("variant", "search");
+if (variant !== "search" && variant !== "browse") throw new Error(`--variant is search or browse, not ${variant}`);
 const concurrency = Number(arg("concurrency", "3"));
 const outDir = arg("out", ".cache/past-chats-recall");
 const cacheDir = join(outDir, "cache");
@@ -167,7 +172,7 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 		account: { loginOffered: true, signedIn: true, pastChats: true },
 	});
 	const returned: string[] = [];
-	const kit = nativeToolKit({
+	const searchKit = nativeToolKit({
 		locals: undefined,
 		web: false,
 		pastChats: OWNER,
@@ -181,6 +186,7 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 			},
 		},
 	});
+	const kit = variant === "browse" ? composeKits(searchKit, pastChatBrowseKit(OWNER, { read: async () => corpus })) : searchKit;
 	const messages: Msg[] = [
 		{ role: "system", content: system },
 		{ role: "user", content: fenceToolTurn(q.question, fence, false) },
@@ -217,6 +223,10 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 				}
 			}
 			const r = await kit.run({ id: c.id, name: c.function.name, arguments: c.function.arguments });
+			if (c.function.name === "list_chats" || c.function.name === "read_chat_window") {
+				queries.push(`${c.function.name}(${c.function.arguments})`);
+				returned.push(r.content);
+			}
 			messages.push({ role: "tool", tool_call_id: c.id, content: r.content });
 		}
 	}
@@ -257,10 +267,10 @@ const wallS = Math.round((Date.now() - t0) / 1000);
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outFile = join(outDir, `run-${stamp}.json`);
-writeFileSync(outFile, JSON.stringify({ today: today.toISOString(), corpusHash, models, trials, runs }, null, 1));
+writeFileSync(outFile, JSON.stringify({ today: today.toISOString(), corpusHash, variant, models, trials, runs }, null, 1));
 
 const pct = (k: number, n: number) => `${k}/${n} (${Math.round((100 * k) / n)}%)`;
-console.log(`corpus ${corpusHash} · ${questions.length} questions × ${trials} trials · wall ${wallS}s`);
+console.log(`variant ${variant} · corpus ${corpusHash} · ${questions.length} questions × ${trials} trials · wall ${wallS}s`);
 for (const m of models) {
 	const mine = runs.filter((r) => r.model === m);
 	const line = ["late", "dated", "spread"]

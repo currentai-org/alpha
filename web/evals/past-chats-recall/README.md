@@ -54,3 +54,19 @@ What the failures show:
   connection), where the model asks for the times instead of searching.
 - Large 3 twice invented a quote that no passage held (a "Calacatta Nuovo" quartz countertop, a
   move on "Friday, 11 December").
+
+## With `list_chats` and `read_chat_window` (2026-12-06)
+
+`--variant browse` offers `pastChatBrowseKit` (`src/lib/chat/server/rag/pastChatBrowse.ts`) beside
+the search: a dated list of the person's chats, and a numbered stretch of one chat. Same 30 questions,
+three trials, the same three tool rounds a turn gets.
+
+| Model | All | late | dated | spread | Fails: search miss / reading miss |
+|-------|-----|------|-------|--------|-----------------------------------|
+| Mistral Medium 3.5 | 63/90 (70%) | 17/30 | 21/30 | 25/30 | 19 / 8 |
+| Mistral Large 3 | 62/90 (69%) | 18/30 | 22/30 | 22/30 | 24 / 4 |
+
+Both models gain on dated questions, where the list gives each chat's weekday and date, and on late
+ones once `read_chat_window`'s description says a later message can revise what search returned. A
+first version without that sentence scored 61 and 57: the models trusted the opening passage and
+rarely read on. Spread questions lose one or two, since reading spends a round the second search needed.
