@@ -578,10 +578,9 @@ function interleaveRecentFirst(
  *  the date filter can lift recent pages without hiding the right older one. Either half failing leaves
  *  the other; both failing throws.
  *
- *  The past-year half stops `FIRECRAWL_PAIR_HEADROOM_MS` before `capMs`, the cap the caller puts on the
- *  whole pair. The filtered search is the slow one: it made 34 of the 40 capped Firecrawl calls in
- *  production from 11-16 to 12-07, and when the pair waited for it, the cap cut both halves and threw away
- *  an unfiltered answer that had arrived seconds earlier. */
+ *  The past-year search is the slow half. It stops `FIRECRAWL_PAIR_HEADROOM_MS` before `capMs`, the cap
+ *  the caller puts on the whole pair, so the pair settles before that cap and the unfiltered answer
+ *  survives; waiting on a stalled past-year call would let the cap discard both halves. */
 async function searchFirecrawlForTurn(
 	query: string,
 	limit: number,

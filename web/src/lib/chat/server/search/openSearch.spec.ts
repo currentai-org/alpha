@@ -1004,9 +1004,8 @@ describe("a Firecrawl answer that arrives after the old 9s cap still counts", ()
 		);
 	});
 
-	// Production: the past-year half of a latest pair made 34 of the 40 capped Firecrawl calls between 11-16 and
-	// 12-07, and the cap cut the whole pair, so an unfiltered answer that came back in seconds was thrown away
-	// with it and the search ended with no sources.
+	// The past-year search is the slow half of a latest pair, and the cap covers the pair: a stalled
+	// past-year call must not take the unfiltered answer down with it.
 	it("keeps a latest search's unfiltered answer when its past-year half never answers", async () => {
 		const unfiltered = { url: "https://example.com/unfiltered", title: "Unfiltered", description: "Answered in 2 s." };
 		vi.stubGlobal(
