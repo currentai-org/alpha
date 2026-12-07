@@ -1,23 +1,44 @@
 #!/usr/bin/env bash
 # Can a stranger pull the image this branch tells them to? Every tracked file outside CHANGELOG.md and .github/ that
 # names ghcr.io/currentai-org/alpha:<version> (the compose defaults, the README tables and the verify
-# commands) is read, and each tag is asked for anonymously, the way `docker compose pull` asks.
+# commands) is read, and each tag is asked for anonymously, the way `docker compose pull` asks. Every other
+# ghcr.io image a compose file under deploy/ or selfhost/ pulls (the model servers, the embedder, the
+# connectors) is asked for the same way, by digest when it pins one, with no grace: nothing of ours
+# publishes it, so a missing one fails at once.
 #
 # Exit 0 and state:
 #   published   every pinned tag resolves.
-#   pending     a tag is missing, but every missing tag was pinned more recently than the grace a tag and
-#               its image build may take.
-# Exit 1 and state missing: a tag is missing past the grace, so a stranger's pull fails today. Exit 2
+#   pending     an alpha tag is missing, but every missing tag was pinned more recently than the grace a
+#               tag and its image build may take, and every other image resolves.
+# Exit 1 and state missing: an alpha tag is missing past the grace, or another pinned image is missing, so a
+# stranger's pull fails today. Exit 2
 # and state unread: no pin was found, or the registry answered something other than 200 or 404. Each
 # state also goes to $GITHUB_OUTPUT with missing (the tags) and age_hours (the oldest missing pin's).
 #
-#   [PIN_GRACE_HOURS=24] [REGISTRY=https://ghcr.io] .github/scripts/default-image-resolves.sh
+# The grace is two hours: an image build takes about ten minutes once its release tag is pushed, so a pin
+# still missing after two hours is a tag nobody pushed, not a build in progress.
+#
+#   [PIN_GRACE_HOURS=2] [REGISTRY=https://ghcr.io] .github/scripts/default-image-resolves.sh
 # Needs git (run inside a clone with the history that pinned the tag), curl and jq.
 set -uo pipefail
 repo=currentai-org/alpha
 registry=${REGISTRY:-https://ghcr.io}
-grace=${PIN_GRACE_HOURS:-24}
-missing="" oldest="" undated=""
+grace=${PIN_GRACE_HOURS:-2}
+missing="" oldest="" undated="" others_missing=""
+accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
+# manifest REPO REF: the registry's HTTP code for REPO's manifest REF (a tag or a digest), with an anonymous
+# pull token for REPO, as `docker pull` asks. When the token request itself is refused, its code (ghcr
+# refuses one for a private or deleted repository with 401 or 403); 000 when nothing answered.
+manifest() {
+	local body code t
+	body=$(curl -sS --max-time 20 -w '\n%{http_code}' "$registry/token?scope=repository:$1:pull" 2>/dev/null) || { echo 000; return; }
+	code=${body##*$'\n'}
+	[ "$code" = 200 ] || { echo "$code"; return; }
+	t=$(jq -r '.token // empty' <<<"${body%$'\n'*}" 2>/dev/null)
+	[ -n "$t" ] || { echo 000; return; }
+	curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $t" -H "Accept: $accept" \
+		"$registry/v2/$1/manifests/$2" 2>/dev/null || echo 000
+}
 out() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1" >> "$GITHUB_OUTPUT"; }
 finish() { out "state=$1"; out "missing=${missing# }"; out "age_hours=$oldest"; exit "$2"; }
 
@@ -25,13 +46,8 @@ pins=$(git grep -nE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" --
 [ -n "$pins" ] || { echo "no ghcr.io/$repo:<version> pin found in any tracked file"; finish unread 2; }
 tags=$(grep -oE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" <<<"$pins" | sed "s#.*:##" | sort -u)
 
-token=$(curl -sS --fail --max-time 20 "$registry/token?scope=repository:$repo:pull" 2>/dev/null | jq -r '.token // empty')
-[ -n "$token" ] || { echo "the registry gave no anonymous pull token for $repo"; finish unread 2; }
-
 for tag in $tags; do
-	code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $token" \
-		-H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' \
-		"$registry/v2/$repo/manifests/$tag" 2>/dev/null) || code=000
+	code=$(manifest "$repo" "$tag")
 	# The tag ends at a character no version holds, so 1.2.0 never matches a 1.2.0-preview.N pin.
 	exact="ghcr\.io/$repo:${tag//./\\.}([^-.0-9a-z]|\$)"
 	where=$(grep -E "$exact" <<<"$pins" | cut -d: -f1,2 | paste -sd' ')
@@ -55,8 +71,34 @@ for tag in $tags; do
 	esac
 done
 
+# Every other ghcr.io image the compose files pull. A digest decides what `docker pull` fetches, so it is
+# the reference asked for when the pin carries one; a ${VAR:-default} pin is read for its default.
+# Only a name with a tag or a digest is a pin; a bare name is prose, such as a comment naming the image.
+others=$(git grep -nhoE "ghcr\.io/[a-z0-9._-]+/[a-z0-9._/-]+(:[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})" \
+	-- 'deploy/*compose*.y*ml' 'selfhost/*compose*.y*ml' 2>/dev/null | cut -d: -f2- | grep -vE "^ghcr\.io/${repo}[:@]" | sort -u)
+for image in $others; do
+	path=${image#ghcr.io/}
+	case "$path" in
+		*@*) name=${path%%@*}; ref=${path#*@} ;;
+		*) name=${path%%:*}; ref=${path#*:} ;;
+	esac
+	name=${name%%:*}
+	where=$(git grep -nF "$image" -- 'deploy/*compose*.y*ml' 'selfhost/*compose*.y*ml' | cut -d: -f1,2 | paste -sd' ')
+	code=$(manifest "$name" "$ref")
+	case "$code" in
+		200) echo "ok   $image resolves ($where)" ;;
+		404 | 401 | 403)
+			# 401 and 403 come from the token request for a private or deleted repository: nobody pulls it either.
+			others_missing="$others_missing $image"
+			echo "MISSING $image is not on the registry, answered $code ($where)"
+			;;
+		*) echo "the registry answered $code for $image"; finish unread 2 ;;
+	esac
+done
+missing="$missing$others_missing"
+
 [ -n "$missing" ] || finish published 0
-if [ -z "$undated" ] && [ "$oldest" -lt "$grace" ]; then
+if [ -z "$undated" ] && [ -z "$others_missing" ] && [ "$oldest" -lt "$grace" ]; then
 	echo "pending: the oldest missing pin is ${oldest}h old, inside the ${grace}h a tag and its image build may take"
 	finish pending 0
 fi
