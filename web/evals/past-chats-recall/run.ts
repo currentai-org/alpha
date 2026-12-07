@@ -44,6 +44,10 @@ const trials = Number(arg("trials", "3"));
 const only = arg("only", "");
 const concurrency = Number(arg("concurrency", "3"));
 const outDir = arg("out", ".cache/past-chats-recall");
+// --web-first: the turn a signed-in person gets when the search gate sends their message to the web
+// before round 1. The server's web search takes round 0 and returns pages that say nothing about this
+// person (stubbed: no network, no cost).
+const webFirst = process.argv.includes("--web-first");
 const cacheDir = join(outDir, "cache");
 mkdirSync(cacheDir, { recursive: true });
 
@@ -166,17 +170,28 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 		modelId: model,
 		fence,
 		today: todayLine("UTC", new Date(today.getTime() + 12 * 3_600_000)),
-		web: false,
+		web: webFirst,
 		account: { loginOffered: true, signedIn: true, pastChats: true },
 	});
 	const returned: string[] = [];
 	const returnedChats = new Set<string>();
 	const kit = nativeToolKit({
 		locals: undefined,
-		web: false,
+		web: webFirst,
+		...(webFirst ? { preSearch: { query: q.question } } : {}),
 		pastChats: OWNER,
 		engines: {
-			web: (async () => null) as never,
+			web: (async (query: string) => ({
+				query,
+				asOf: today.toISOString(),
+				relevanceVerified: true,
+				merged: [1, 2, 3].map((i) => ({
+					title: `General guide ${i}`,
+					url: `https://guide.example/${i}`,
+					snippet: `General advice on the subject of "${query}": typical values and how people usually choose. It says nothing about any one person.`,
+					engine: "Wikipedia" as const,
+				})),
+			})) as never,
 			catalog: (async () => null) as never,
 			pastChats: async (query, owner, startAt) => {
 				const r = await searchPastChats(query, owner, startAt, async () => corpus);
@@ -197,7 +212,19 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 	let answer = "";
 	let finish = "";
 	let rounds = 0;
-	for (let round = 0; round <= TOOL_ROUNDS; round++) {
+	let startRound = 0;
+	if (kit.firstRoundCalls?.length) {
+		// The server's own round, as runTurnLoop runs it: its calls and results join the messages and it
+		// counts against the turn's rounds.
+		messages.push({
+			role: "assistant",
+			content: "",
+			tool_calls: kit.firstRoundCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
+		} as never);
+		for (const c of kit.firstRoundCalls) messages.push({ role: "tool", tool_call_id: c.id, content: (await kit.run(c)).content });
+		startRound = 1;
+	}
+	for (let round = startRound; round <= TOOL_ROUNDS; round++) {
 		rounds = round + 1;
 		const choice = round < TOOL_ROUNDS ? "auto" : "none";
 		const body = {

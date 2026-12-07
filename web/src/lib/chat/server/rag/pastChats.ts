@@ -13,6 +13,7 @@ import MiniSearch from "minisearch";
 import { base } from "$lib/chat/paths";
 import type { RagContext, RagSource } from "$lib/chat/types/Rag";
 import { readPastChats, type PastChat } from "../db/pastChats";
+import { WINDOW_MAX } from "./pastChatBrowse";
 import { mergeRagEvidence } from "./evidence";
 import { toSnippet } from "./parseDoc";
 
@@ -32,21 +33,24 @@ interface PastChatHit {
 	from: "user" | "assistant";
 	text: string;
 	score: number;
+	/** The message's place in its chat, counted from 1, and the chat's length. */
+	position: number;
+	total: number;
 }
 
 /** Rank one owner's messages against `query` by BM25. Pure: the caller decides whose chats these are. */
 export function rankPastChats(query: string, chats: readonly PastChat[], topK = PAST_CHAT_TOP_K): PastChatHit[] {
 	const q = query.trim();
 	if (!q || topK <= 0) return [];
-	type Doc = { id: string; text: string; title: string; chat: number; from: "user" | "assistant" };
+	type Doc = { id: string; text: string; title: string; chat: number; index: number; from: "user" | "assistant" };
 	const docs: Doc[] = [];
 	chats.forEach((chat, c) =>
-		chat.messages.forEach((m, i) => docs.push({ id: `${c}:${i}`, text: m.content, title: chat.title, chat: c, from: m.from }))
+		chat.messages.forEach((m, i) => docs.push({ id: `${c}:${i}`, text: m.content, title: chat.title, chat: c, index: i, from: m.from }))
 	);
 	if (!docs.length) return [];
 	const index = new MiniSearch<Doc>({
 		fields: ["text", "title"],
-		storeFields: ["chat", "from", "text"],
+		storeFields: ["chat", "index", "from", "text"],
 		searchOptions: { boost: { title: 0.5 }, combineWith: "OR" },
 	});
 	index.addAll(docs);
@@ -69,21 +73,44 @@ export function rankPastChats(query: string, chats: readonly PastChat[], topK = 
 			from: r.from as "user" | "assistant",
 			text: r.text as string,
 			score: r.score,
+			position: (r.index as number) + 1,
+			total: chat.messages.length,
 		});
 	}
 	return hits;
 }
 
 function sourceOf(hit: PastChatHit): Omit<RagSource, "n"> {
-	const who = hit.from === "user" ? "You wrote" : "Alpha answered";
 	return {
 		title: hit.title || "Untitled chat",
 		url: `${base}/conversation/${hit.conversationId}`,
-		snippet: `${who}: ${toSnippet(hit.text, SNIPPET_CHARS)}`,
+		snippet: passageText(hit),
 		engine: PAST_CHAT_ENGINE,
 		sourceDate: hit.updatedAt.toISOString(),
 		score: hit.score,
 	};
+}
+
+function passageText(hit: Pick<PastChatHit, "from" | "text">): string {
+	const who = hit.from === "user" ? "You wrote" : "Alpha answered";
+	return `${who}: ${toSnippet(hit.text, SNIPPET_CHARS)}`;
+}
+
+/**
+ * What the model reads for one passage: where it sits in its chat, and, when it sits before the chat's
+ * last messages, that one of them may have changed it. A search matches a value where it was first
+ * stated, so in a long chat it finds the opening and ranks a later revision below it; the model only reads
+ * on if the passage says so. A passage already among the last messages gets no such line, since reading
+ * them would show nothing new and spends a tool round. The person sees the plain snippet.
+ */
+export function passageForModel(hit: Pick<PastChatHit, "from" | "text" | "position" | "total">): string {
+	const later = hit.total - hit.position;
+	const place = `Message ${hit.position} of ${hit.total} in that chat.`;
+	const readOn =
+		later >= WINDOW_MAX
+			? ` ${later} later message${later === 1 ? "" : "s"} may have changed it: before saying what is current, final or decided, read the chat's last messages with read_chat_window.`
+			: "";
+	return `${place}${readOn}\n${passageText(hit)}`;
 }
 
 /**
@@ -99,5 +126,6 @@ export async function searchPastChats(
 	if (!owner.userId) return null;
 	const hits = rankPastChats(query, await read(owner.userId, owner.currentConversationId));
 	if (!hits.length) return null;
-	return mergeRagEvidence(query, hits.map(sourceOf), undefined, startAt);
+	const bodies = new Map(hits.map((hit, i) => [i, passageForModel(hit)]));
+	return mergeRagEvidence(query, hits.map(sourceOf), undefined, startAt, false, bodies);
 }

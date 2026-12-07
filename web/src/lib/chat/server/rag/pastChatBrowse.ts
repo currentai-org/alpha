@@ -15,7 +15,7 @@ import { toSnippet } from "./parseDoc";
 /** Chats one list_chats call names, newest first. */
 const LIST_LIMIT = 25;
 /** Messages one read_chat_window call returns. */
-const WINDOW_MAX = 20;
+export const WINDOW_MAX = 20;
 /** Characters of one message in a window; a pasted document's opening is enough to recognise it. */
 const WINDOW_MESSAGE_CHARS = 1500;
 
