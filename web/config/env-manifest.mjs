@@ -707,6 +707,9 @@ export const ENV_MANIFEST = {
 	DATASETTE_MCP_URL: {
 		desc: "Self-host: the datasette-mcp endpoint of a Datasette serving the operator's own SQLite files (http://datasette:8001/-/mcp with the `data` compose profile). Its read-only tools are offered to chat turns as the `datasette` MCP server while mcp-servers is on. An address on the operator's network, reached with no header.",
 	},
+	DATASETTE_GUESTS: {
+		desc: "Self-host: true offers the Datasette DATASETTE_MCP_URL names to guests' turns as well. Unset, only a signed-in person's turn reaches it, since its tables are the operator's own and a query's rows show in the answer and in X-ray. Set it only when everything that Datasette serves may be read by anyone who can open the chat.",
+	},
 	HF_RAG_EMBEDDINGS_TOKEN: {
 		secret: true,
 		desc: "Hugging Face token for retrieval embeddings. Falls back to HF_TOKEN.",

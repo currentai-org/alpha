@@ -580,6 +580,8 @@ services:
       # Your own data (--profile data): the bundled Datasette's MCP endpoint, http://datasette:8001/-/mcp.
       # Unset, no turn reaches Datasette, with the profile running or not.
       DATASETTE_MCP_URL: ${DATASETTE_MCP_URL:-}
+      # Unset, only signed-in people's turns reach Datasette; true lets guests' turns query it too.
+      DATASETTE_GUESTS: ${DATASETTE_GUESTS:-}
       PUBLIC_APP_DESCRIPTION: ${PUBLIC_APP_DESCRIPTION:-An open AI chat, self-hosted}
       # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
