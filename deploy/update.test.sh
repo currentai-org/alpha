@@ -102,6 +102,25 @@ commit "$old"
 cp deploy/update.sh "$dir/src/deploy/update.sh"
 echo "services: {web: {}}" > "$dir/src/deploy/compose.yaml"
 echo "new in $new" > "$dir/src/deploy/notes.txt"
+cat > "$dir/src/CHANGELOG.md" <<CHANGELOG
+# Changelog
+
+## [$new](https://example.org/compare) (2026-01-02)
+
+Rename OLD_SETTING to NEW_SETTING in .env.
+
+### ⚠ BREAKING CHANGES
+
+* **mcp:** guests lose the configured servers' tools
+
+### Features
+
+* **chat:** a feature with no upgrade step
+
+## [$old](https://example.org/compare) (2026-01-01)
+
+A note from before this host's release.
+CHANGELOG
 commit "$new"
 
 # host SERVING [ENV-LINE…]: a fresh host on the old release, with update.sh copied in untracked.
@@ -161,6 +180,8 @@ check "a service other than web still starting does not fail a release web serve
 host "$old"
 run --check
 check "--check names the update and changes nothing" '[ "$(rc)" = 0 ] && out "$old -> $new" && at "$old" && ! called backup'
+check "it prints the upgrade steps and breaking changes of the releases it moves past, and nothing else" \
+	'out "$new: Rename OLD_SETTING" && out "$new: \* \*\*mcp:\*\* guests lose" && ! out "no upgrade step" && ! out "before this host"'
 
 host "$old"
 touch "$FAKE/unsigned"

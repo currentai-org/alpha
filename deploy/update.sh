@@ -40,8 +40,10 @@
 # Each step is written to .update-state before it begins, so a run killed partway is finished or undone
 # by the next one. It refuses a checkout whose tracked files have local changes.
 #
-# Read the release notes all the same. A release that changes configuration in a breaking way says so
-# there, and this script does not read them.
+# Before step 3, and with --check, it prints what each release from here to the new one asks of an operator:
+# the paragraph under that version's heading in the new tag's CHANGELOG.md and its "BREAKING CHANGES" list,
+# where a release names a configuration change. It updates all the same, so a timer run leaves them in the
+# journal (journalctl -u alpha-update); the full notes are each release's page on GitHub.
 #
 # Needs git, curl, jq and docker compose on the host; cosign runs from its own image, pinned below.
 set -euo pipefail
@@ -161,6 +163,14 @@ identity='^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@
 serving() { curl -fsS --max-time 10 "$version_url" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 # sort -V puts 1.0.0-rc.1 after 1.0.0; with "-" as "~" it sorts before, as semver has it.
 newest_first() { tr - '~' | sort -rV | tr '~' -; }
+# upgrade_notes FROM TAG: TAG's CHANGELOG.md, newest first, read down to FROM's heading (at most 20 releases),
+# keeping each version's opening paragraph and its BREAKING CHANGES list, each line led by its version.
+upgrade_notes() {
+	git show "$2:CHANGELOG.md" 2> /dev/null | awk -v from="$1" '
+		/^## / { v = $0; sub(/^## \[?/, "", v); sub(/[] ].*/, "", v); if (v == from || ++n > 20) exit; keep = 1; next }
+		/^### / { keep = /BREAKING/; next }
+		keep && NF { print v ": " $0 }'
+}
 came_up() {
 	local _
 	for _ in $(seq 1 $((wait_s / 10))); do
@@ -310,6 +320,13 @@ verified=$(docker run --rm "$cosign" verify "$image_repo:$newest" \
 digest=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
 [[ "$digest" == sha256:* ]] || fail "cosign verified $newest but printed no digest"
 log "$current -> $newest ($image_repo@$digest, signature verified)"
+if git fetch -q --depth 1 origin tag "v$newest" 2> /dev/null; then
+	notes=$(upgrade_notes "$current" "v$newest")
+	if [ -n "$notes" ]; then
+		log "what the releases up to $newest ask of an operator (CHANGELOG.md):"
+		printf '%s\n' "$notes" | sed 's/^/update:   /'
+	fi
+fi
 [ "$mode" = update ] || exit 0
 
 # A database outside the stack cannot be in the backup, so a rollback could not undo a migration there.
