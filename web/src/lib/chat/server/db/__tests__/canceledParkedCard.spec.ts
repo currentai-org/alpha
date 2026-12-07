@@ -17,7 +17,7 @@ const queuedTask = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const locals = { user: { _id: owner }, sessionId: `${owner.toString()}-session` } as unknown as App.Locals;
 const params = { id: conv.toString() };
 
-async function statusOf(p: Promise<Response>): Promise<number> {
+async function statusOf(p: Response | Promise<Response>): Promise<number> {
 	try {
 		return (await p).status;
 	} catch (e) {
