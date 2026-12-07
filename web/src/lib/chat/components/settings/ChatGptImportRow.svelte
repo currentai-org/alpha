@@ -150,11 +150,11 @@
 				<li class="flex items-center gap-3 border-b border-line-surface px-3 py-2 last:border-b-0">
 					<Checkbox.Root
 						bind:checked={picking.ticked[row.id]}
-						aria-label={m.account_chatgptImportPickAria({ title: row.title })}
+						aria-label={m.account_chatgptImportPickAria({ title: row.title || m.account_chatgptImportUntitled() })}
 					>
 						<Checkbox.Indicator />
 					</Checkbox.Root>
-					<span class="min-w-0 flex-1 truncate type-body text-fg-1">{row.title}</span>
+					<span class="min-w-0 flex-1 truncate type-body text-fg-1">{row.title || m.account_chatgptImportUntitled()}</span>
 					<span class="flex-none type-caption text-fg-3">{m.account_chatgptImportMessages({ count: row.messages })}</span>
 				</li>
 			{/each}

@@ -90,7 +90,7 @@ function textParts(node: unknown): string[] {
 	return typeof content.text === "string" ? [content.text] : [];
 }
 
-/** What the picker lists for one conversation: its id, title, when it was last changed (ms) and how
+/** What the picker lists for one conversation: its id, title (empty when ChatGPT gave none; the page shows its own word), when it was last changed (ms) and how
  *  many messages hold any text. */
 export interface ChatGptSummary {
 	id: string;
@@ -104,7 +104,7 @@ export function summarizeChatGpt(c: ChatGptConversation): ChatGptSummary | null 
 	if (!id) return null;
 	const messages = Object.values(c.mapping).filter((n) => chatgptTurn(n) !== null).length;
 	const t = typeof c.update_time === "number" ? c.update_time : typeof c.create_time === "number" ? c.create_time : null;
-	return { id, title: typeof c.title === "string" && c.title !== "" ? c.title : "New Chat", updatedAt: t === null ? null : t * 1000, messages };
+	return { id, title: typeof c.title === "string" ? c.title : "", updatedAt: t === null ? null : t * 1000, messages };
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

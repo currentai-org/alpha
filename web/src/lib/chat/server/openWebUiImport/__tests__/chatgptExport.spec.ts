@@ -66,6 +66,23 @@ describe("a ChatGPT export read into Alpha conversations", () => {
 		for (const c of source.chats) expect(c.id.startsWith(CHATGPT_CHAT_PREFIX)).toBe(true);
 	});
 
+	it("reads a conversation whose chain is far deeper than the call stack", () => {
+		const depth = 50_000;
+		const mapping: Record<string, unknown> = {};
+		for (let i = 0; i < depth; i++) {
+			mapping[`n${i}`] = {
+				id: `n${i}`,
+				parent: i ? `n${i - 1}` : null,
+				children: i < depth - 1 ? [`n${i + 1}`] : [],
+				message: { author: { role: i % 2 ? "assistant" : "user" }, recipient: "all", content: { content_type: "text", parts: [`turn ${i}`] } },
+			};
+		}
+		const text = JSON.stringify([{ id: "deep", title: "Long", current_node: `n${depth - 1}`, mapping }]);
+		const blob = readChatGptExport(text, owner).chats[0].blob as { history: { messages: Record<string, unknown>; currentId: string } };
+		expect(Object.keys(blob.history.messages)).toHaveLength(depth);
+		expect(blob.history.currentId).toBe(`n${depth - 1}`);
+	});
+
 	it("refuses a file that is not a ChatGPT export", () => {
 		expect(() => readChatGptExport("not json", owner)).toThrow(UnsupportedSourceError);
 		expect(() => readChatGptExport(JSON.stringify([{ uuid: "x", chat_messages: [] }]), owner)).toThrow(UnsupportedSourceError);

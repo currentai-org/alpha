@@ -69,12 +69,18 @@ export function readChatGptExport(text: string, owner: { email: string; name?: s
 		// Children in ChatGPT's own order: walk the tree from each root and list kept nodes as they come.
 		const order: string[] = [];
 		const walked = new Set<string>();
-		const walk = (key: string) => {
-			if (walked.has(key)) return;
-			walked.add(key);
-			if (messages[key]) order.push(key);
-			const children = mapping[key]?.children;
-			for (const child of Array.isArray(children) ? children : []) if (typeof child === "string" && mapping[child]) walk(child);
+		// An explicit stack rather than recursion: a conversation can be a chain thousands of nodes long.
+		const walk = (root: string) => {
+			const stack = [root];
+			while (stack.length) {
+				const key = stack.pop()!;
+				if (walked.has(key)) continue;
+				walked.add(key);
+				if (messages[key]) order.push(key);
+				const children = mapping[key]?.children;
+				const next = (Array.isArray(children) ? children : []).filter((child): child is string => typeof child === "string" && Boolean(mapping[child]));
+				for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]);
+			}
 		};
 		for (const [key, node] of Object.entries(mapping)) if (typeof node?.parent !== "string" || !mapping[node.parent]) walk(key);
 		for (const key of kept) if (!walked.has(key)) order.push(key);

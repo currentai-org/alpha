@@ -1177,6 +1177,7 @@
 	"account_chatgptImportChoose": "Upload",
 	"account_chatgptImportPickTitle": "{count} conversations in this export. Untick any to leave behind.",
 	"account_chatgptImportPickAria": "Bring in {title}",
+	"account_chatgptImportUntitled": "Untitled conversation",
 	"account_chatgptImportMessages": "{count} messages",
 	"account_chatgptImportDetailLabel": "Remove a detail",
 	"account_chatgptImportDetailHelp": "A name, an address or anything else. It is replaced with [removed] in every conversation before anything is sent.",
