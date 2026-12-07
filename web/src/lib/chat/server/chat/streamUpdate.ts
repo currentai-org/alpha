@@ -298,6 +298,11 @@ export async function applyMessageUpdate(
 		message.unreadFilesNotice = event.message;
 	}
 
+	// A paste or file of the message just sent was cut to fit the prompt. Stamped so it survives reload.
+	else if (event.type === MessageUpdateType.AttachmentNotice && event.kind === "cut") {
+		message.cutFilesNotice = event.message;
+	}
+
 	// Older exchanges were left out so the chat fit the model's context. Stamped so the note
 	// under the answer survives reload.
 	else if (event.type === MessageUpdateType.HistoryNotice) {

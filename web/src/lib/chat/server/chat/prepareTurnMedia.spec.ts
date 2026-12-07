@@ -352,6 +352,30 @@ describe("prepareTurnMedia", () => {
 		expect(out.olderMessagesCut).toBe(0);
 	});
 
+	it("reports the newest message's cut paste with how much the model read, so the turn can tell the person", async () => {
+		const download = fakeDownload({
+			big: { mime: CLIPBOARD_MIME, value: b64("x".repeat(GUARD_CORPUS_CAP + 10)) },
+		});
+		const out = await prepareTurnMedia([userMsg("m1", "q", [ref("big")])], CONV, { downloadFile: download });
+		expect(out.latestCut).toHaveLength(1);
+		const [cut] = out.latestCut;
+		expect(cut.name).toBeNull();
+		expect(cut.total).toBe(GUARD_CORPUS_CAP + 10);
+		expect(cut.kept).toBeGreaterThan(0);
+		expect(cut.kept).toBeLessThan(cut.total);
+	});
+
+	it("leaves an older message's cut paste out of the newest message's cuts", async () => {
+		const download = fakeDownload({
+			big: { mime: CLIPBOARD_MIME, value: b64("x".repeat(GUARD_CORPUS_CAP + 10)) },
+		});
+		const out = await prepareTurnMedia([userMsg("m1", "q", [ref("big")]), userMsg("m2", "and now?")], CONV, {
+			downloadFile: download,
+		});
+		expect(out.olderMessagesCut).toBe(1);
+		expect(out.latestCut).toEqual([]);
+	});
+
 	it("an image yields a screenB64 rendition and a caption that is the source message's finalText prefix", async () => {
 		const download = fakeDownload({ i1: { mime: "image/png", value: b64("PNGDATA") } });
 		const out = await prepareTurnMedia([userMsg("m1", "look at this", [ref("i1")])], CONV, {

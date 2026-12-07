@@ -390,6 +390,10 @@ export type Message = Partial<Timestamps> & {
 	// answer did not use them. Persisted so the note survives reload.
 	unreadFilesNotice?: string;
 
+	// Pastes or files of the message just sent that were cut to fit the prompt, named with how much the
+	// answer used. Persisted so the note survives reload.
+	cutFilesNotice?: string;
+
 	// How many of the chat's oldest exchanges were left out so the request fit the model's
 	// context. Absent when nothing was left out. Persisted so the note under the answer survives reload.
 	historyLeftOut?: number;
