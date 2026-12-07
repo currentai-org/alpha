@@ -191,7 +191,7 @@ jobs:
           exit "$code"
 
       # Document RAG as selfhost/README.md ("Document RAG") sets it up, on the stack the smoke left up: the
-      # `rag` profile's embedder and the `rerank` profile's reranker on this 2-core runner. The embedder must
+      # `rag` profile's embedder and the `rerank` profile's reranker on this 4-CPU runner. The embedder must
       # answer embed.ts's request shape, web must re-embed its built-in catalog with it at boot, and a
       # catalog question and an uploaded document's question must each ground with the reranker's
       # verdict in time (.github/selfhost-rag-smoke.sh). Both containers are removed after. Blocking: a
