@@ -125,12 +125,23 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          prs=$(gh api "repos/$REPO/compare/$BASE...$HEAD_SHA" --paginate --jq '.commits[].sha' | while read -r sha; do
-            gh api "repos/$REPO/commits/$sha/pulls" --jq '.[] | select(.state == "open") | .number'
-            sleep 1
-          done | sort -u)
+          # The queue squashes each pull request into one commit GitHub writes, its first line ending in the
+          # pull request's number, "(#N)". Those commits link to no pull request (commits/{sha}/pulls is empty),
+          # so the number is read from that suffix, the last one on the line. A commit without one fails the batch.
+          subjects=$(gh api "repos/$REPO/compare/$BASE...$HEAD_SHA" --paginate --jq '.commits[].commit.message | split("\n")[0]')
+          prs=
+          while IFS= read -r subject; do
+            [ -n "$subject" ] || continue
+            pr=$(printf '%s\n' "$subject" | sed -nE 's/.*\(#([0-9]+)\)$/\1/p')
+            if [ -z "$pr" ]; then
+              echo "::error title=provider-contract did not run::a commit in this batch names no pull request (\"$subject\"), so its author could not be checked and no scenario ran against a real model."
+              exit 1
+            fi
+            prs="$prs$pr"$'\n'
+          done <<< "$subjects"
+          prs=$(printf '%s' "$prs" | sort -u)
           if [ -z "$prs" ]; then
-            echo "::error title=provider-contract did not run::no open pull request found in this batch, so its authors could not be checked and no scenario ran against a real model."
+            echo "::error title=provider-contract did not run::no pull request found in this batch, so its authors could not be checked and no scenario ran against a real model."
             exit 1
           fi
           ok=true
