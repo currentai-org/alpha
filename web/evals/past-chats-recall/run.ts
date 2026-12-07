@@ -28,7 +28,7 @@ import { fenceToolTurn } from "$lib/chat/server/textGeneration/grounding";
 import { todayLine } from "$lib/chat/server/textGeneration/datetimeTool";
 import { closingRound } from "$lib/chat/server/endpoints/openai/calculateTool";
 import { composeKits } from "$lib/chat/server/mcp/serversKit";
-import { pastChatBrowseKit } from "$lib/chat/server/rag/pastChatBrowse";
+import { NO_SUCH_CHAT, pastChatBrowseKit } from "$lib/chat/server/rag/pastChatBrowse";
 import { QUESTIONS, buildCorpus, grade, type RecallQuestion } from "./corpus";
 
 const TOOL_ROUNDS = 3;
@@ -154,8 +154,10 @@ interface Run {
 	answer: string;
 	finish: string;
 	queries: string[];
-	/** Whether the passages the searches returned, taken together, hold the answer. False with a
-	 *  failed answer is a search miss; true with a failed answer is a reading miss. */
+	/** Whether the answer reached the model: every chat the question needs came back from a search or
+	 *  a read_chat_window and, where the answer is a value written in a chat (late, dated), that value
+	 *  was in what came back. A spread answer is computed from two chats and appears in neither, so
+	 *  there the chats alone decide. False with a failed answer is a search miss; true is a reading miss. */
 	answerRetrieved: boolean;
 	rounds: number;
 	ms: number;
@@ -172,6 +174,7 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 		account: { loginOffered: true, signedIn: true, pastChats: true },
 	});
 	const returned: string[] = [];
+	const returnedChats = new Set<string>();
 	const searchKit = nativeToolKit({
 		locals: undefined,
 		web: false,
@@ -181,7 +184,10 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 			catalog: (async () => null) as never,
 			pastChats: async (query, owner, startAt) => {
 				const r = await searchPastChats(query, owner, startAt, async () => corpus);
-				for (const s of r?.sources ?? []) returned.push(s.snippet ?? "");
+				for (const s of r?.sources ?? []) {
+					returned.push(s.snippet ?? "");
+					returnedChats.add(s.url.split("/").pop() ?? "");
+				}
 				return r;
 			},
 		},
@@ -226,6 +232,13 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 			if (c.function.name === "list_chats" || c.function.name === "read_chat_window") {
 				queries.push(`${c.function.name}(${c.function.arguments})`);
 				returned.push(r.content);
+				if (c.function.name === "read_chat_window" && r.content !== NO_SUCH_CHAT) {
+					try {
+						returnedChats.add(String(JSON.parse(c.function.arguments).chat_id ?? "").split("/").pop() ?? "");
+					} catch {
+						// An unparsable call read nothing.
+					}
+				}
 			}
 			messages.push({ role: "tool", tool_call_id: c.id, content: r.content });
 		}
@@ -239,7 +252,7 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 		answer,
 		finish,
 		queries,
-		answerRetrieved: grade(q, returned.join("\n")),
+		answerRetrieved: q.goldChats.every((c) => returnedChats.has(c)) && (q.kind === "spread" || grade(q, returned.join("\n"))),
 		rounds,
 		ms: Date.now() - started,
 	};

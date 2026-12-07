@@ -12,9 +12,11 @@ chats the questions need, and twenty on other subjects that share some of their 
 | spread | 10 | The answer needs a fact from each of two chats. |
 
 Grading is a string match on each question's gold spellings (`grade` in `corpus.ts`), so a run needs
-no judge model. The runner also records whether the passages the searches returned held the answer,
-which splits a failed answer into a search miss (the answer never reached the model) and a reading
-miss (it did, and the model picked something else).
+no judge model. The runner also records whether the answer reached the model: every chat the
+question needs came back from a search or a read, and for late and dated questions the gold value was
+in what came back. A spread answer is computed from two chats and is written in neither, so there the
+chats alone count. That splits a failed answer into a search miss (the answer never reached the model)
+and a reading miss (it did, and the model got it wrong).
 
 ## Running it
 
@@ -40,7 +42,7 @@ question at temperature 0.
 | Model | All | late | dated | spread | Fails: search miss / reading miss |
 |-------|-----|------|-------|--------|-----------------------------------|
 | Mistral Medium 3.5 (`mistral-medium-2604`, the default) | 57/90 (63%) | 16/30 | 15/30 | 26/30 | 24 / 9 |
-| Mistral Large 3 (`mistral-large-2512`) | 52/90 (58%) | 12/30 | 16/30 | 24/30 | 33 / 5 |
+| Mistral Large 3 (`mistral-large-2512`) | 52/90 (58%) | 12/30 | 16/30 | 24/30 | 32 / 6 |
 
 What the failures show:
 
@@ -64,7 +66,7 @@ three trials, the same three tool rounds a turn gets.
 | Model | All | late | dated | spread | Fails: search miss / reading miss |
 |-------|-----|------|-------|--------|-----------------------------------|
 | Mistral Medium 3.5 | 63/90 (70%) | 17/30 | 21/30 | 25/30 | 19 / 8 |
-| Mistral Large 3 | 62/90 (69%) | 18/30 | 22/30 | 22/30 | 24 / 4 |
+| Mistral Large 3 | 62/90 (69%) | 18/30 | 22/30 | 22/30 | 23 / 5 |
 
 Both models gain on dated questions, where the list gives each chat's weekday and date, and on late
 ones once `read_chat_window`'s description says a later message can revise what search returned. A
