@@ -35,5 +35,8 @@ runs red-then-green "$I|failure|2026-12-08T06:17:00Z" "$I|success|2026-12-12T06:
 expect red-then-green true
 runs none "$N|success|2026-12-13T05:41:00Z"
 expect none false
+P="Isolation alert proof (prove_red, no scenario ran)"
+runs proof-after-green "$I|success|2026-12-10T06:17:00Z" "$P|failure|2026-12-13T09:00:00Z"
+expect proof-after-green true
 
 exit $bad

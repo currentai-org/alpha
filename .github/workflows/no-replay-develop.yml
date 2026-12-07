@@ -32,7 +32,9 @@
 #   SCENARIO_AGENT_SERVICE_TOKEN  from AGENT_SERVICE_TOKEN, which that service accepts
 # Without them the text leg runs alone and the summary says the sandbox leg was skipped.
 name: No-replay scenarios on develop
-run-name: ${{ (inputs.grep == '@on-demand' || inputs.prove_red == 'leak' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '' }}
+# A prove_red run gets its own title: it fails on purpose, and release.yml's gate reads the newest run titled
+# "Isolation check on develop", so a proof run must never hold a release.
+run-name: ${{ inputs.prove_red == 'leak' && 'Isolation alert proof (prove_red, no scenario ran)' || (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '' }}
 
 on:
   # zizmor: ignore[dangerous-triggers] Deploy runs only on a push to main, a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and runs only when that run deployed main
@@ -110,8 +112,9 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         with:
           node-version-file: .nvmrc
+      # A prove_red run grades a made-up report with node alone, so it skips the install and the secret scan.
       - name: Install
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
         run: |
           pnpm install --frozen-lockfile
           cd web && pnpm exec playwright install --with-deps chromium
@@ -162,7 +165,7 @@ jobs:
       # before anything below can publish test-results. A leak fails the job and skips the upload.
       - name: No secret left in the test output
         id: leaks
-        if: steps.secrets.outputs.ready == 'true' && !cancelled()
+        if: steps.secrets.outputs.ready == 'true' && !cancelled() && env.PROVE_RED != 'leak'
         working-directory: web
         env:
           E2E_OTP_BYPASS_TOKEN: ${{ secrets.ALPHA_DEVELOP_E2E_OTP_BYPASS_TOKEN }}
