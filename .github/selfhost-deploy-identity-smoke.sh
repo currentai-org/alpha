@@ -5,6 +5,8 @@
 #
 #   .github/selfhost-deploy-identity-smoke.sh     # a stack smoke.sh left up
 #
+# 0. As built, with nothing in .env: every log line's `commit` is the checkout's HEAD and its `branch`
+#    the checked-out branch (none on a detached HEAD), read from .git by the image build.
 # 1. DEPLOY_ENV, GIT_REF, GIT_SHA and a PUBLIC_ORIGIN that is not the address the check connects to go
 #    into selfhost/.env, as an operator sets them, and web is recreated.
 # 2. The web container's environment holds no VERCEL_* key (key names only are printed).
@@ -38,6 +40,27 @@ restore() {
 trap restore EXIT
 fail() { echo "IDENTITY FAIL: $*" >&2; exit 1; }
 
+# First, the stack as built, with no GIT_REF or GIT_SHA in .env: the image read them from the checkout's
+# .git (web/Dockerfile's gitmeta stage), so the log names this checkout's commit, and its branch when HEAD
+# is on one (a pull request's checkout is detached, so it names none).
+built_sha=$(git rev-parse HEAD)
+built_ref=$(git symbolic-ref --short -q HEAD || true)
+! grep -Eq '^(GIT_REF|GIT_SHA)=.' .env || fail "the stack's .env already sets GIT_REF or GIT_SHA, so it can't show the image's own"
+curl -s -o /dev/null --max-time 60 "$BASE/" || true
+curl -s -o /dev/null --max-time 30 "$BASE/healthcheck" || true
+docker compose logs --no-color --no-log-prefix web > "$work/built.log" 2>&1
+jq -cR 'fromjson? | select(type == "object" and has("level")) | {commit, branch}' "$work/built.log" > "$work/built-stamps"
+built_lines=$(wc -l < "$work/built-stamps")
+[ "$built_lines" -gt 0 ] || fail "web wrote no JSON log line as built"
+bad=$(jq -c --arg s "$built_sha" --arg r "$built_ref" 'select(.commit != $s or (.branch // "") != $r)' "$work/built-stamps")
+if [ -n "$bad" ]; then
+	echo "note $(wc -l <<< "$bad") of $built_lines log lines name another commit or branch; the first five:" >&2
+	head -n 5 <<< "$bad" | sed 's/^/note   /' >&2
+	fail "as built, log lines don't name the checkout (want commit=$built_sha branch=${built_ref:-none})"
+fi
+echo "ok   built from the checkout: all $built_lines log lines say commit=$built_sha branch=${built_ref:-none (detached HEAD)}, with no GIT_REF or GIT_SHA in .env"
+
+# Then what an operator sets in .env wins over what the image read.
 printf '%s\n' "DEPLOY_ENV=$want_env" "GIT_REF=$want_ref" "GIT_SHA=$want_sha" "PUBLIC_ORIGIN=$want_origin" >> .env
 docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 web
 echo "ok   web recreated with DEPLOY_ENV, GIT_REF, GIT_SHA and PUBLIC_ORIGIN in .env"
