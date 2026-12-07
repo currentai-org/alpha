@@ -253,6 +253,25 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `data` profile (setup.sh writes it when you choose data=local): Datasette (Apache-2.0) with
+  # datasette-mcp (Apache-2.0), serving every SQLite .db in DATASETTE_DIR (./data by default) read-only, with
+  # that folder's metadata.json for titles, sources and licences. setup.sh also writes DATASETTE_MCP_URL, so
+  # chat turns get its three read-only tools (list the databases, read a schema, run one SELECT) and a question
+  # about your own data is answered from its rows (README.md, "Answer from your own data"). The image is
+  # ../selfhost/datasette/Dockerfile, published and signed with each release. Not published: only web reaches it.
+  datasette:
+    profiles: [data]
+    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.26} # x-release-please-version
+    volumes:
+      - ${DATASETTE_DIR:-./data}:/data:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/-/versions.json')"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
   # Only with the `sandbox` profile (setup.sh writes it when you choose agent=docker): the code sandbox, which
   # lets chat run code and read and write files for the people signed in to this stack, each conversation in a
   # hardened container of its own with no network (sandbox/api/sandbox_docker.py) on this machine's
@@ -373,6 +392,7 @@ services:
       speech: { condition: service_healthy, required: false }
       embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
+      datasette: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
@@ -486,6 +506,8 @@ services:
       TRANSCRIPTION_API: ${TRANSCRIPTION_API:-}
       TRANSCRIPTION_API_KEY: ${TRANSCRIPTION_API_KEY:-}
       MCP_SERVERS: ${MCP_SERVERS:-}
+      # The data profile's Datasette (setup.sh writes it with the profile): http://datasette:8001/-/mcp.
+      DATASETTE_MCP_URL: ${DATASETTE_MCP_URL:-}
       # The code sandbox: with the `sandbox` profile the image's start (web/scripts/serve.mjs) reads agent-init's
       # token from the agent-token volume and calls http://agent:8731. Set both to use a sandbox service of your own.
       SANDBOX_URL: ${SANDBOX_URL:-}

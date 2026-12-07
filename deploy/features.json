@@ -388,6 +388,38 @@
 			"no_saas": "A hosted embedder has not been checked."
 		},
 		{
+			"id": "data",
+			"name": "Your own data (Datasette)",
+			"required": false,
+			"off": "Chat can't answer from a table of your own (a survey, a log, a budget).",
+			"placements": [
+				{
+					"id": "local",
+					"where": "local",
+					"what": "Datasette with datasette-mcp, serving the SQLite files in ./data read-only; a turn may list them, read a schema and run one SELECT",
+					"ram_gb": 0.1,
+					"cpus": 0,
+					"measured_by": "tier1-deploy-data (docker stats after the questions: datasette under 100 MiB)",
+					"keys": [],
+					"money": "none",
+					"data": "your files stay on this machine; the rows a query returns go to your model provider with the question",
+					"open": "open source (Datasette and datasette-mcp, Apache-2.0)",
+					"setup": "setup.sh, if chosen"
+				},
+				{
+					"id": "own-datasette",
+					"where": "cloud",
+					"what": "A Datasette you already run, with datasette-mcp installed",
+					"keys": [],
+					"money": "your cloud's bill",
+					"data": "the rows a query returns go from your Datasette to this machine",
+					"open": "open source (Apache-2.0)",
+					"setup": "DATASETTE_MCP_URL (its /-/mcp address)",
+					"measured_by": "unmeasured"
+				}
+			]
+		},
+		{
 			"id": "mail",
 			"name": "Sign-in mail",
 			"required": false,

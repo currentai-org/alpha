@@ -385,6 +385,13 @@ if [ "$(choice rag)" = local ]; then
 		;;
 	esac
 fi
+if [ "$(choice data)" = local ]; then
+	# Answers from your own tables: Datasette serves the SQLite files in ./data read-only, and chat calls its
+	# three read-only tools (README.md, "Answer from your own data").
+	profiles+=(data)
+	add "DATASETTE_MCP_URL=http://datasette:8001/-/mcp"
+	mkdir -p data
+fi
 if [ "$(choice agent)" = docker ]; then
 	# The code sandbox on this machine's Docker: sandboxes go through sockguard, which needs the socket's group.
 	profiles+=(sandbox)
@@ -471,4 +478,5 @@ case "$screen" in
 		say "  or a GPU you run and set GUARD_SHADOW_URL (deploy/README.md)."
 		;;
 esac
+[ "$(choice data)" != local ] || say "Your own data is on: put a CSV or SQLite file in deploy/data, as README.md, \"Answer from your own data\", shows, and chat answers questions about it from its rows."
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."

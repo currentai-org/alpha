@@ -14,7 +14,9 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: pip
-    directory: /sandbox
+    directories:
+      - /sandbox
+      - /selfhost/datasette
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
@@ -31,6 +33,7 @@ updates:
     directories:
       - /web
       - /sandbox/deploy
+      - /selfhost/datasette
       - /storage-backup
     schedule:
       interval: weekly
