@@ -2,9 +2,10 @@
 # pr-review.yml's merge queue step. A batch may hold several pull requests, so its diff matches no single
 # review: instead each pull request in the batch must carry a Code review check run that completed green on
 # its current head. A push without the `review` label is not reviewed, so a head with no review of its own
-# falls back to the newest review on an earlier head of the same pull request, but only when the author has
-# write access; anyone else's unreviewed head fails the batch. A head no review key could read fails too,
-# unless it is Dependabot's or someone with write access approved it.
+# falls back to the newest review on an earlier head of the same pull request, one a rebase or force-push
+# replaced included, but only when the author has write access; anyone else's unreviewed head fails the
+# batch. A head no review key could read fails too, unless it is Dependabot's or someone with write access
+# approved it.
 # As on the pull request, a failure is a warning unless PR_REVIEW_ENFORCE is true.
 # Env: GH_TOKEN, REPO, BASE_SHA, HEAD_SHA, ENFORCE.
 set -euo pipefail
@@ -49,7 +50,7 @@ review_at() {
 
 unreviewed=()
 for pr in $prs; do
-	read -r head author < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.head.sha) \(.user.login)"')
+	read -r head author head_ref < <(gh api "repos/$REPO/pulls/$pr" --jq '"\(.head.sha) \(.user.login) \(.head.ref)"')
 	sleep 1
 	read -r verdict run_id notes <<< "$(review_at "$head")"
 	# No review on this head: a push without the review label. For an author with write access, the newest
@@ -60,7 +61,12 @@ for pr in $prs; do
 		case "$(gh api "repos/$REPO/collaborators/$author/permission" --jq .permission 2> /dev/null || true)" in
 			admin | maintain | write)
 				sleep 1
-				for sha in $(gh api "repos/$REPO/pulls/$pr/commits" --paginate --jq '.[].sha' | tac | tail -n +2); do
+				# Earlier heads come from this pull request's own Code review workflow runs, newest first. The pull
+				# request's commit list would lose them: a rebase or force-push leaves only the new commits there.
+				earlier=$(gh api -X GET "repos/$REPO/actions/workflows/pr-review.yml/runs" -f event=pull_request -f branch="$head_ref" -f per_page=100 --paginate \
+					--jq "[.workflow_runs[] | select(any(.pull_requests[]; .number == $pr)) | .head_sha] | .[]" | awk -v h="$head" '$0 != h && !seen[$0]++')
+				sleep 1
+				for sha in $earlier; do
 					read -r verdict run_id notes <<< "$(review_at "$sha")"
 					if [ "$verdict" != none ]; then
 						from=" (reviewed at ${sha:0:12}; later pushes were not re-reviewed)"

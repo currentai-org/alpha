@@ -51,6 +51,7 @@ jobs:
       contents: read
       pull-requests: write
       checks: read # the queue step reads each batch pull request's Code review check run
+      actions: read # and lists a pull request's earlier Code review runs, to find a head a rebase replaced
     steps:
       # Each pull request in the batch is found from the batch's commits, as e2e.yml's provider-contract job
       # does, and needs a Code review check run that completed green: on its current head, or for an author
