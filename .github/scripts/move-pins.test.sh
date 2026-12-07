@@ -58,6 +58,13 @@ check "moving to the pinned version again changes nothing" '[ "$rc" = 0 ] && gre
 echo "0.0.1" >> "$dir/published"
 move 0.0.1
 check "an older version leaves the pins" '[ "$rc" = 0 ] && [ "$(pinned)" = "$next" ] && grep -q "^moved=false$" "$dir/out"'
+# From preview.N to preview.N0: the old tag is a prefix of the new one.
+fresh
+old=$(pinned)
+long="${old}0"
+echo "$long" > "$dir/published"
+move "$long"
+check "a new tag the old one is a prefix of still moves" '[ "$rc" = 0 ] && [ "$(pinned)" = "$long" ]'
 move not-a-version
 check "a tag that is not a release version fails" '[ "$rc" = 1 ]'
 [ "$failures" = 0 ] || { echo "$failures case(s) failed"; cat "$dir/log"; exit 1; }

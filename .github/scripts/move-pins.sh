@@ -50,7 +50,8 @@ for f in "${files[@]}"; do
 		{ print ((block || /x-release-please-version/) ? swap($0) : $0) }
 	' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 done
-left=$(grep -nF "$repo:$old" "${files[@]}" || true)
+# The old tag ends at a character no version holds, so moving preview.2 to preview.20 leaves no false match.
+left=$(grep -nE "$repo:${old//./\\.}([^-.0-9a-z]|\$)" "${files[@]}" || true)
 [ -z "$left" ] || { echo "a pin to $old is outside any marker, so it did not move:" >&2; echo "$left" >&2; exit 1; }
 echo "moved the pins from $old to $new"
 out moved=true
