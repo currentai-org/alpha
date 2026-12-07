@@ -27,8 +27,7 @@ import { searchPastChats } from "$lib/chat/server/rag/pastChats";
 import { fenceToolTurn } from "$lib/chat/server/textGeneration/grounding";
 import { todayLine } from "$lib/chat/server/textGeneration/datetimeTool";
 import { closingRound } from "$lib/chat/server/endpoints/openai/calculateTool";
-import { composeKits } from "$lib/chat/server/mcp/serversKit";
-import { NO_SUCH_CHAT, pastChatBrowseKit } from "$lib/chat/server/rag/pastChatBrowse";
+import { NO_SUCH_CHAT } from "$lib/chat/server/rag/pastChatBrowse";
 import { QUESTIONS, buildCorpus, grade, type RecallQuestion } from "./corpus";
 
 const TOOL_ROUNDS = 3;
@@ -43,9 +42,6 @@ function arg(name: string, fallback: string): string {
 const models = arg("models", "mistral-medium-2604,mistral-large-2512").split(",");
 const trials = Number(arg("trials", "3"));
 const only = arg("only", "");
-/** "search": today's search_past_chats alone. "browse": with list_chats and read_chat_window beside it. */
-const variant = arg("variant", "search");
-if (variant !== "search" && variant !== "browse") throw new Error(`--variant is search or browse, not ${variant}`);
 const concurrency = Number(arg("concurrency", "3"));
 const outDir = arg("out", ".cache/past-chats-recall");
 const cacheDir = join(outDir, "cache");
@@ -175,7 +171,7 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 	});
 	const returned: string[] = [];
 	const returnedChats = new Set<string>();
-	const searchKit = nativeToolKit({
+	const kit = nativeToolKit({
 		locals: undefined,
 		web: false,
 		pastChats: OWNER,
@@ -190,9 +186,9 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 				}
 				return r;
 			},
+			pastChatsRead: async () => corpus,
 		},
 	});
-	const kit = variant === "browse" ? composeKits(searchKit, pastChatBrowseKit(OWNER, { read: async () => corpus })) : searchKit;
 	const messages: Msg[] = [
 		{ role: "system", content: system },
 		{ role: "user", content: fenceToolTurn(q.question, fence, false) },
@@ -273,17 +269,28 @@ async function pool<T>(jobs: (() => Promise<T>)[], n: number): Promise<T[]> {
 }
 
 const questions = QUESTIONS.filter((q) => !only || only.split(",").includes(q.id));
-const jobs = models.flatMap((m) => questions.flatMap((q) => Array.from({ length: trials }, (_, t) => () => runOne(q, m, t))));
+// A request that errors or times out is a failed run with finish "error", so one slow reply cannot
+// abort the batch; a rerun retries it, since only completed requests are cached.
+const settle = (q: RecallQuestion, m: string, t: number) => async (): Promise<Run> => {
+	const started = Date.now();
+	try {
+		return await runOne(q, m, t);
+	} catch (error) {
+		console.error(`${m} ${q.id} trial ${t}: ${String(error)}`);
+		return { question: q.id, kind: q.kind, model: m, trial: t, pass: false, answer: "", finish: "error", queries: [], answerRetrieved: false, rounds: 0, ms: Date.now() - started };
+	}
+};
+const jobs = models.flatMap((m) => questions.flatMap((q) => Array.from({ length: trials }, (_, t) => settle(q, m, t))));
 const t0 = Date.now();
 const runs = await pool(jobs, concurrency);
 const wallS = Math.round((Date.now() - t0) / 1000);
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outFile = join(outDir, `run-${stamp}.json`);
-writeFileSync(outFile, JSON.stringify({ today: today.toISOString(), corpusHash, variant, models, trials, runs }, null, 1));
+writeFileSync(outFile, JSON.stringify({ today: today.toISOString(), corpusHash, models, trials, runs }, null, 1));
 
 const pct = (k: number, n: number) => `${k}/${n} (${Math.round((100 * k) / n)}%)`;
-console.log(`variant ${variant} · corpus ${corpusHash} · ${questions.length} questions × ${trials} trials · wall ${wallS}s`);
+console.log(`corpus ${corpusHash} · ${questions.length} questions × ${trials} trials · wall ${wallS}s`);
 for (const m of models) {
 	const mine = runs.filter((r) => r.model === m);
 	const line = ["late", "dated", "spread"]
@@ -297,8 +304,9 @@ for (const m of models) {
 	const searchMiss = failed.filter((r) => !r.answerRetrieved).length;
 	const noSearch = mine.filter((r) => !r.queries.length).length;
 	const cut = mine.filter((r) => r.finish === "length").length;
+	const errored = mine.filter((r) => r.finish === "error").length;
 	console.log(
-		`${m}: ${pct(mine.filter((r) => r.pass).length, mine.length)} · ${line} · of ${failed.length} fails, ${searchMiss} search misses and ${failed.length - searchMiss} reading misses · no search ${noSearch} · cut by max_tokens ${cut}`
+		`${m}: ${pct(mine.filter((r) => r.pass).length, mine.length)} · ${line} · of ${failed.length} fails, ${searchMiss} search misses and ${failed.length - searchMiss} reading misses · no search ${noSearch} · cut by max_tokens ${cut} · errored ${errored}`
 	);
 }
 for (const r of runs.filter((r) => !r.pass)) {

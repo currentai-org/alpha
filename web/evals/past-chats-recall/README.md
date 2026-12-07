@@ -57,18 +57,24 @@ What the failures show:
 - Large 3 twice invented a quote that no passage held (a "Calacatta Nuovo" quartz countertop, a
   move on "Friday, 11 December").
 
-## With `list_chats` and `read_chat_window` (2026-12-06)
+## With `list_chats` and `read_chat_window`
 
-`--variant browse` offers `pastChatBrowseKit` (`src/lib/chat/server/rag/pastChatBrowse.ts`) beside
-the search: a dated list of the person's chats, and a numbered stretch of one chat. Same 30 questions,
-three trials, the same three tool rounds a turn gets.
+A signed-in turn with past-chat search on is offered two more tools (`src/lib/chat/server/rag/pastChatBrowse.ts`):
+a dated list of the person's chats, and a numbered stretch of one chat, which becomes a numbered source the
+answer cites. The runner offers whatever the native kit offers a signed-in turn, so the numbers below are
+today's turn; the baseline above was measured before the two tools existed. Three trials, the same three
+tool rounds a turn gets.
 
 | Model | All | late | dated | spread | Fails: search miss / reading miss |
 |-------|-----|------|-------|--------|-----------------------------------|
-| Mistral Medium 3.5 | 63/90 (70%) | 17/30 | 21/30 | 25/30 | 19 / 8 |
-| Mistral Large 3 | 62/90 (69%) | 18/30 | 22/30 | 22/30 | 23 / 5 |
+| Mistral Medium 3.5 | 74/90 (82%) | 22/30 | 27/30 | 25/30 | 9 / 7 |
+| Mistral Large 3 | 63/90 (70%) | 17/30 | 24/30 | 22/30 | 24 / 3 |
 
-Both models gain on dated questions, where the list gives each chat's weekday and date, and on late
-ones once `read_chat_window`'s description says a later message can revise what search returned. A
-first version without that sentence scored 61 and 57: the models trusted the opening passage and
-rarely read on. Spread questions lose one or two, since reading spends a round the second search needed.
+Dated questions gain most, since the list gives each chat's weekday and date. Late ones gain once the
+model reads a long chat's last messages, which `read_chat_window` does by default and its description
+asks for before naming a final choice. Large 3 still often trusts the opening passage (5:30 per km,
+16GB, Mochi) without reading on, and neither model searches for the Porto question, which never says
+"earlier chat".
+
+`e2e/scenarios/past-chat-late-revision.spec.ts` asks the ten late questions live on a preview, against
+the same history written into a fresh test account.

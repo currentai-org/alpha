@@ -3,11 +3,14 @@
  * one. Keyword search alone cannot answer "what did we decide last Tuesday" (a passage carries no
  * date) or reach a revision deep in a long chat (the chat's opening outranks it).
  *
- * Both read through readPastChats for the signed-in owner, the same read search uses, so a chat id
- * that is not one of theirs is simply not found: no id the model writes reaches another account.
+ * The native tool kit offers them to the same signed-in owner search_past_chats serves, and reads
+ * through readPastChats for that owner, so a chat id that is not one of theirs is simply not found: no
+ * id the model writes reaches another account. Everything here is pure over chats already read.
  */
-import type { NativeToolKit, NativeToolResult, StreamedToolCall } from "../endpoints/types";
-import { readPastChats, type PastChat } from "../db/pastChats";
+import { base } from "$lib/chat/paths";
+import type { RagSource } from "$lib/chat/types/Rag";
+import type { PastChat } from "../db/pastChats";
+import { toSnippet } from "./parseDoc";
 
 /** Chats one list_chats call names, newest first. */
 const LIST_LIMIT = 25;
@@ -55,7 +58,7 @@ export const READ_CHAT_WINDOW_TOOL = {
 const dateIn = (d: Date, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const weekdayIn = (d: Date, zone: string) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long" }).format(d);
 
-function args(call: StreamedToolCall): Record<string, unknown> {
+export function toolArgs(call: { arguments: string }): Record<string, unknown> {
 	try {
 		const v: unknown = JSON.parse(call.arguments || "{}");
 		return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
@@ -86,11 +89,19 @@ export function listChats(chats: readonly PastChat[], a: Record<string, unknown>
 	return `The person's earlier chats, newest first, dated by their last message:\n${lines.join("\n")}${more}`;
 }
 
-/** read_chat_window over chats already read for one owner. Pure. */
-export function readChatWindow(chats: readonly PastChat[], a: Record<string, unknown>, zone = "UTC"): string {
+/** One read_chat_window call's answer: the chat, the clamped range and the numbered messages. */
+export interface ChatWindow {
+	chat: PastChat;
+	from: number;
+	to: number;
+	text: string;
+}
+
+/** read_chat_window's range over chats already read for one owner. Undefined for an id not among them. */
+export function chatWindow(chats: readonly PastChat[], a: Record<string, unknown>, zone = "UTC"): ChatWindow | undefined {
 	const id = str(a.chat_id).split("/").pop() ?? "";
 	const chat = chats.find((c) => c.id === id);
-	if (!chat) return "No earlier chat of theirs has that id. Use an id from list_chats.";
+	if (!chat) return undefined;
 	const total = chat.messages.length;
 	const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : undefined);
 	let from = num(a.from_message);
@@ -103,35 +114,26 @@ export function readChatWindow(chats: readonly PastChat[], a: Record<string, unk
 		const text = m.content.length > WINDOW_MESSAGE_CHARS ? `${m.content.slice(0, WINDOW_MESSAGE_CHARS)}…` : m.content;
 		return `#${from + i} ${who}: ${text}`;
 	});
-	return `"${chat.title || "Untitled chat"}" (${weekdayIn(chat.updatedAt, zone)} ${dateIn(chat.updatedAt, zone)}), messages ${from}-${to} of ${total}. What Alpha answered then may have been wrong.\n\n${lines.join("\n\n")}`;
+	const heading = `"${chat.title || "Untitled chat"}" (${weekdayIn(chat.updatedAt, zone)} ${dateIn(chat.updatedAt, zone)}), messages ${from}-${to} of ${total}. What Alpha answered then may have been wrong.`;
+	return { chat, from, to, text: `${heading}\n\n${lines.join("\n\n")}` };
 }
 
-/**
- * The two tools for one signed-in owner. The owner's chats are read once per turn, on the first call.
- * `read` is the test seam; it is called with the owner's id and nothing the model wrote.
- */
-export function pastChatBrowseKit(
-	owner: { userId: string; currentConversationId?: string },
-	opts: { zone?: string; read?: typeof readPastChats } = {}
-): NativeToolKit {
-	const read = opts.read ?? readPastChats;
-	const zone = opts.zone ?? "UTC";
-	let chats: Promise<PastChat[]> | undefined;
-	const load = () => (chats ??= read(owner.userId, owner.currentConversationId));
+export const NO_SUCH_CHAT = "No earlier chat of theirs has that id. Use an id from list_chats.";
+
+/** read_chat_window's text over chats already read for one owner. Pure. */
+export function readChatWindow(chats: readonly PastChat[], a: Record<string, unknown>, zone = "UTC"): string {
+	return chatWindow(chats, a, zone)?.text ?? NO_SUCH_CHAT;
+}
+
+/** A window as a numbered source under the answer, like a search_past_chats passage. */
+export function chatWindowSource(w: ChatWindow): Omit<RagSource, "n"> {
+	const last = w.chat.messages[w.to - 1];
+	const who = last?.from === "user" ? "You wrote" : "Alpha answered";
 	return {
-		label: "past-chats",
-		definitions: [
-			LIST_CHATS_TOOL as unknown as NativeToolKit["definitions"][number],
-			READ_CHAT_WINDOW_TOOL as unknown as NativeToolKit["definitions"][number],
-		],
-		run: async (call): Promise<NativeToolResult> => {
-			try {
-				if (call.name === LIST_CHATS_TOOL.function.name) return { content: listChats(await load(), args(call), zone) };
-				if (call.name === READ_CHAT_WINDOW_TOOL.function.name) return { content: readChatWindow(await load(), args(call), zone) };
-				return { content: `There is no tool named ${call.name}.` };
-			} catch {
-				return { content: "Their earlier chats could not be read just now. Say so, and do not guess what they said." };
-			}
-		},
+		title: w.chat.title || "Untitled chat",
+		url: `${base}/conversation/${w.chat.id}`,
+		snippet: `Messages ${w.from}-${w.to}. ${who}: ${toSnippet(last?.content ?? "", 600)}`,
+		engine: "PastChat",
+		sourceDate: w.chat.updatedAt.toISOString(),
 	};
 }
