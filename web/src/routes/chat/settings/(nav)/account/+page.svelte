@@ -32,7 +32,8 @@
 	import RiDownload2Line from "~icons/ri/download-2-line";
 	import RiUpload2Line from "~icons/ri/upload-2-line";
 	import { useConversationsStore } from "$lib/chat/stores/conversations.svelte";
-	import { batchClaudeConversations, claudeExportText, parseClaudeExport } from "$lib/chat/shared/openWebUiImport/claudeExport";
+	import { claudeExportText, parseClaudeExport } from "$lib/chat/shared/openWebUiImport/claudeExport";
+	import { batchForUpload } from "$lib/chat/shared/openWebUiImport/exportUpload";
 	import { PLATFORM_BODY_BYTES } from "$lib/chat/constants/uploadLimits";
 	import RiLogoutBoxLine from "~icons/ri/logout-box-line";
 
@@ -403,7 +404,7 @@
 		try {
 			const conversations = parseClaudeExport(claudeExportText(new Uint8Array(await file.arrayBuffer())));
 			// Under the platform cap with room for the request's own framing.
-			const { batches, tooLarge } = batchClaudeConversations(conversations, PLATFORM_BODY_BYTES - 100_000);
+			const { batches, tooLarge } = batchForUpload(conversations, PLATFORM_BODY_BYTES - 100_000);
 			const total = batches.reduce((n, b) => n + b.length, 0);
 			const sum = { imported: 0, updated: 0, unchanged: 0, skipped: 0 };
 			let done = 0;

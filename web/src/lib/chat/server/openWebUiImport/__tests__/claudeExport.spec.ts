@@ -3,7 +3,8 @@
 // browser's batches each fit one request and between them hold every conversation.
 import { describe, expect, it } from "vitest";
 import { zipSync, strToU8 } from "fflate";
-import { batchClaudeConversations, claudeExportText, parseClaudeExport } from "$lib/chat/shared/openWebUiImport/claudeExport";
+import { claudeExportText, parseClaudeExport } from "$lib/chat/shared/openWebUiImport/claudeExport";
+import { batchForUpload } from "$lib/chat/shared/openWebUiImport/exportUpload";
 import { claudeFixture, CLAUDE_FIXTURE_TITLES } from "$lib/chat/shared/openWebUiImport/claudeFixture";
 import { UnsupportedSourceError } from "$lib/chat/shared/openWebUiImport/sourceSchema";
 import { readClaudeExport } from "../readClaudeExport";
@@ -64,12 +65,12 @@ describe("a Claude export read into Alpha conversations", () => {
 		const all = claudeFixture();
 		const sizes = all.map((c) => new TextEncoder().encode(JSON.stringify(c)).length);
 		const max = Math.max(sizes[0], sizes[1]) + 10;
-		const { batches, tooLarge } = batchClaudeConversations(all, max);
+		const { batches, tooLarge } = batchForUpload(all, max);
 		for (const b of batches) expect(new TextEncoder().encode(JSON.stringify(b)).length).toBeLessThanOrEqual(max);
 		expect(batches.flat().map((c) => c.uuid)).toEqual(all.map((c) => c.uuid));
 		expect(tooLarge).toEqual([]);
 
-		const small = batchClaudeConversations(all, sizes[2] + 2);
+		const small = batchForUpload(all, sizes[2] + 2);
 		expect(small.tooLarge.map((c) => c.uuid)).toEqual([all[0].uuid, all[1].uuid]);
 		expect(small.batches.flat().map((c) => c.uuid)).toEqual([all[2].uuid]);
 	});
