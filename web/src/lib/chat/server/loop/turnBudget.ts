@@ -57,6 +57,10 @@ export const TURN_BUDGETS = {
 		searchedCeilingMs: MAX_SEARCHED_GENERATION_TIMEOUT_MS,
 		// The person is watching; 90 s fits inside the room an ordinary turn has under its ceiling (confirm.ts).
 		confirmWindowMs: CONFIRM_WINDOW_MS,
+		// Medium keeps a searched turn shorter on a model that reasons at length by default without losing
+		// the facts low drops (web/evals/reasoning-effort). As on a sandbox turn, only a model whose
+		// verified profile lists efforts sends it.
+		reasoningEffort: "medium",
 	},
 	/** A browser's turn with the conversation's sandbox offered. */
 	sandbox: {

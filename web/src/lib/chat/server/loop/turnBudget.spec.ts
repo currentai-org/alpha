@@ -10,13 +10,17 @@ const lowerSandbox = {
 };
 
 describe("the reasoning effort a turn sends", () => {
-	it("asks for low effort on a sandbox turn and none on the turn types no A/B has measured", () => {
+	it("asks for medium effort on an ordinary turn, low on a sandbox turn, and none on a long task, which no A/B has measured", () => {
+		expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType: "ordinary" })).toBe("medium");
 		expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType: "sandbox" })).toBe("low");
-		for (const turnType of ["ordinary", "longTask"] as const) {
-			const budget: TurnBudget = TURN_BUDGETS[turnType];
-			expect(budget.reasoningEffort).toBeUndefined();
-			expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType })).toBeUndefined();
-		}
+		const longTask: TurnBudget = TURN_BUDGETS.longTask;
+		expect(longTask.reasoningEffort).toBeUndefined();
+		expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: true, turnType: "longTask" })).toBeUndefined();
+	});
+
+	it("puts the person's own effort, and reasoning off, ahead of an ordinary turn's medium", () => {
+		expect(turnReasoningEffort({ chosen: "high", defaultAllowed: false, turnType: "ordinary" })).toBe("high");
+		expect(turnReasoningEffort({ chosen: undefined, defaultAllowed: false, turnType: "ordinary" })).toBeUndefined();
 	});
 
 	it("takes the turn type's effort when the person chose none and left reasoning on", () => {
