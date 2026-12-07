@@ -24,7 +24,7 @@ def test_one_failed_post_the_retry_absorbed_does_not_alert(monkeypatch):
 def test_posts_still_failing_alert_with_the_last_error(monkeypatch):
     _healthz(monkeypatch, {**BASE, "failed": 4, "failing": 3})
     out = axiom_alert.sink_dropped("https://x/healthz")
-    assert len(out) == 1 and "last 3 POST" in out[0] and "ConnectError" in out[0]
+    assert len(out) == 1 and "3 failed POST(s)" in out[0] and "ConnectError" in out[0]
 
 
 def test_a_build_without_failing_falls_back_to_the_lifetime_count(monkeypatch):
