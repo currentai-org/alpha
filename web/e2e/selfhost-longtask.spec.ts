@@ -287,13 +287,17 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		await expect.poll(() => taskState(conversationId), { timeout: 30_000 }).toBe('parked');
 
 		// From the new-chat page, the rail marks the conversation as waiting on the person once the task parks,
-		// without a reload.
+		// without a reload. The marker sits in the row's list item beside its link (Sidebar.Item), not inside it.
+		const railItem = (p: Page) =>
+			p
+				.locator('li')
+				.filter({ has: p.locator(`a[href$="/conversation/${conversationId}"]:visible`) });
 		await expect(
-			row.getByTestId('conversation-waiting-marker'),
+			railItem(again).getByTestId('conversation-waiting-marker'),
 			'the rail marks the conversation whose task parked, seen from the new-chat page'
 		).toBeVisible({ timeout: 30_000 });
 		await expect(
-			row.getByRole('img', { name: 'A long task here needs your answer' })
+			railItem(again).getByRole('img', { name: 'A long task here needs your answer' })
 		).toBeVisible();
 		// And the open tab notified them, once.
 		const notifications = () =>
@@ -342,10 +346,7 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		});
 		expect(taskState(conversationId)).toBe('done');
 		await expect(
-			again
-				.locator(`a[href$="/conversation/${conversationId}"]:visible`)
-				.first()
-				.getByTestId('conversation-waiting-marker'),
+			railItem(again).getByTestId('conversation-waiting-marker'),
 			'the rail marker goes once the card is answered'
 		).toHaveCount(0, { timeout: 30_000 });
 		// The answer carried on under its card: the finished answer still holds the card, now decided (no Allow
