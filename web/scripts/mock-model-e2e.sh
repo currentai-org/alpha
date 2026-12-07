@@ -105,11 +105,19 @@ export TASK_MODEL="$CHAT_ID"
 export SMTP_URL="smtp://127.0.0.1:$MAIL_PORT"
 # The committed boot snapshot lists the hosted gateway's models; this run lists the mock's.
 export MODELS_BOOT_SNAPSHOT=off
-# The same mock again as a direct model host (modelsCatalog.ts, withDirectModels): a model served
+# The same host again as a direct model host (modelsCatalog.ts, withDirectModels): a model served
 # from one is offered tools, where a model listed only by OPENAI_BASE_URL's /models is not unless its
-# harness profile declares tool calls. No MISTRAL_CHAT_MODEL_MAP, so the wire id is ours.
-export MISTRAL_CHAT_BASE_URL="$CHAT_BASE_URL"
-export MISTRAL_CHAT_API_KEY="$CHAT_API_KEY"
+# harness profile declares tool calls. La Plateforme names some models differently from ours, which the
+# app maps only on its own lane (mistralKey.ts, PLATEFORME_WIRE_IDS), so api.mistral.ai goes in as
+# MISTRAL_BASE_URL. Any other host goes in as the router lane with no MISTRAL_CHAT_MODEL_MAP, so the
+# wire id is ours, which is what the mock and the router both answer to.
+if [ "${CHAT_BASE_URL%/}" = https://api.mistral.ai/v1 ]; then
+	export MISTRAL_BASE_URL="$CHAT_BASE_URL"
+	export MISTRAL_API_KEY="$CHAT_API_KEY"
+else
+	export MISTRAL_CHAT_BASE_URL="$CHAT_BASE_URL"
+	export MISTRAL_CHAT_API_KEY="$CHAT_API_KEY"
+fi
 export MISTRAL_MODELS="$CHAT_ID"
 # Connect Google, configured as an operator would (selfhost/.env.example), which turns its flag on under
 # the self-host defaults. Nothing here reaches Google or a connector: google-drive-connect.spec.ts asks
