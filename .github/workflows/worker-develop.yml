@@ -47,11 +47,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # main's tip, through the API
+      actions: read # the Deploy run's jobs: did its develop job, which migrates, succeed
     outputs:
       go: ${{ steps.want.outputs.go }}
       sha: ${{ env.SHA }}
     steps:
-      - name: Configured, and this commit is main's tip
+      - name: Configured, Deploy migrated develop, and this commit is main's tip
         id: want
         env:
           ROLE: ${{ vars.WORKER_AWS_DEPLOY_ROLE_ARN }}
@@ -60,6 +61,7 @@ jobs:
           DOPPLER_CONFIG: ${{ vars.WORKER_DOPPLER_CONFIG }}
           HAVE_DOPPLER: ${{ secrets.DOPPLER_TOKEN_WORKER_DEVELOP != '' }}
           GH_TOKEN: ${{ github.token }}
+          DEPLOY_RUN: ${{ github.event.workflow_run.id }}
         run: |
           go=true
           if [ -z "$ROLE" ] || [ -z "$STATE_BUCKET" ] || [ -z "$DOPPLER_PROJECT" ] || [ -z "$DOPPLER_CONFIG" ] || [ "$HAVE_DOPPLER" != true ]; then
@@ -73,6 +75,15 @@ jobs:
             elif [ "$tip" != "$SHA" ]; then
               echo "::notice title=worker not released::$SHA is no longer main's tip ($tip); that commit's Deploy run releases the worker."
               go=false
+            elif [ -n "$DEPLOY_RUN" ]; then
+              # A Deploy run succeeds with its develop job skipped (a Dependabot push), and then no migration ran.
+              # The job's name is deploy.yml's `develop` job's name; a manual run of this workflow skips the check.
+              develop=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN/jobs" \
+                --jq '[.jobs[] | select(.name == "Deploy main to develop") | .conclusion] | first // "missing"')
+              if [ "$develop" != success ]; then
+                echo "::notice title=worker not released::Deploy run $DEPLOY_RUN's develop job concluded $develop, so develop was not migrated to $SHA."
+                go=false
+              fi
             fi
           fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
