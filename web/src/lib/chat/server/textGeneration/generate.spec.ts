@@ -1008,6 +1008,23 @@ describe("generate — the native calculate tool", () => {
 		expect(updates.indexOf(notices[0])).toBeLessThan(final);
 	});
 
+	it("sends an AttachmentNotice saying how much of a cut paste in the message just sent the answer used, before the answer", async () => {
+		const ctx = {
+			...testCtx({ endpoint: fittingEndpoint(0) }),
+			preparedMedia: {
+				olderMessagesCut: 0,
+				unreadFiles: [],
+				latestCut: [{ name: null, kept: 61230, total: 100154 }],
+			} as unknown as PreparedTurnMedia,
+		};
+		const updates = await collect(ctx);
+		const notices = updates.filter((u) => u.type === MessageUpdateType.AttachmentNotice);
+		expect(notices).toHaveLength(1);
+		expect(notices[0]).toMatchObject({ kind: "cut", message: expect.stringContaining("61,230 of 100,154") });
+		const final = updates.findIndex((u) => u.type === MessageUpdateType.FinalAnswer);
+		expect(updates.indexOf(notices[0])).toBeLessThan(final);
+	});
+
 	it("sends no AttachmentNotice when the turn read every file", async () => {
 		const ctx = {
 			...testCtx({ endpoint: fittingEndpoint(0) }),

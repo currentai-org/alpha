@@ -27,6 +27,7 @@ import { stripFenceTags, stripResponseTags } from "./grounding";
 import { visibleAnswerText } from "$lib/chat/utils/continueAnswer";
 import { logger } from "../logger";
 import { unreadFilesNotice } from "../chat/unreadFilesNotice";
+import { cutFilesNotice } from "../chat/cutFilesNotice";
 import { storeAgentFiles } from "../storage/agentFiles";
 import { region } from "$lib/server/runtimeEnv";
 import { createFootprintMeter } from "../turnFootprint";
@@ -178,6 +179,10 @@ async function* generateImpl(
 	// An attached file the turn could not read is named before the answer, which never saw it.
 	const unreadNotice = preparedMedia?.unreadFiles?.length ? unreadFilesNotice(preparedMedia.unreadFiles) : undefined;
 	if (unreadNotice) yield { type: MessageUpdateType.AttachmentNotice, kind: "unread", message: unreadNotice };
+	// A paste or file of the message just sent that the prompt's size limit cut is named too: the answer
+	// read only part of it.
+	const cutNotice = preparedMedia?.latestCut?.length ? cutFilesNotice(preparedMedia.latestCut) : undefined;
+	if (cutNotice) yield { type: MessageUpdateType.AttachmentNotice, kind: "cut", message: cutNotice };
 	let historyLeftOut = mediaCut;
 	let historyNoticeSent = false;
 	// A model-decoding turn keeps the model's sampling but not an unbounded answer. Without a

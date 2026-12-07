@@ -1193,6 +1193,11 @@ Modified by Current AI from huggingface/chat-ui.
 				<AttachmentNotice message={message.unreadFilesNotice} detail={null} />
 			{/if}
 
+			<!-- a paste or file of the message just sent was cut to fit, so the answer read only part of it. -->
+			{#if message.cutFilesNotice && !loading}
+				<AttachmentNotice message={message.cutFilesNotice} detail={null} />
+			{/if}
+
 			<!-- a web search ran and didn't finish, so the answer was written without web sources. -->
 			{#if message.searchAttempt?.failed && !message.webSearch && !loading}
 				<SearchUnfinishedNotice />

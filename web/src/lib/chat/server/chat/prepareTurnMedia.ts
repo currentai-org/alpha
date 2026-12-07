@@ -70,6 +70,9 @@ export type PreparedTurnMedia = {
 	 *  newest first. The model never reads what was cut, so the answer says older messages were
 	 *  left out, the same as when history fitting drops them. */
 	olderMessagesCut: number;
+	/** Pastes and files of the message just sent that the corpus budget cut, so the turn tells the
+	 *  person what the model did not read. `name` is null for a paste. */
+	latestCut: { name: string | null; kept: number; total: number }[];
 	droppedImages: number;
 	/** Attached files this turn could not read, by the name the person gave them. The model
 	 *  never saw them, so the turn says which ones; `unreadable` means the bucket errored and asking
@@ -200,6 +203,7 @@ export async function prepareTurnMedia(
 			},
 			truncatedFiles: [],
 			olderMessagesCut: 0,
+			latestCut: [],
 			droppedImages: 0,
 			unreadFiles: [],
 			attachments: [],
@@ -367,6 +371,8 @@ export async function prepareTurnMedia(
 	const truncatedFiles: { name: string; droppedBytes: number }[] = [];
 	const keptClipboard = new Map<MessageWork, string[]>();
 	const keptFileSegments = new Map<MessageWork, string[]>();
+	const latestCut: PreparedTurnMedia["latestCut"] = [];
+	let inLatest = false;
 
 	const takeFromBudget = (name: string, segment: string, file: boolean): string => {
 		const own = notesFit ? reserveOf(name, segment, file) : 0;
@@ -380,12 +386,14 @@ export async function prepareTurnMedia(
 		const kept = notesFit || budget >= note(segment.length, segment.length).length ? segment.slice(0, keep) + note(keep, segment.length) : "";
 		budget = notesFit ? 0 : budget - kept.length;
 		truncatedFiles.push({ name, droppedBytes: segment.length - (kept ? keep : 0) });
+		if (inLatest) latestCut.push({ name: file ? name : null, kept: kept ? keep : 0, total: segment.length });
 		return kept;
 	};
 
 	let olderMessagesCut = 0;
 	for (const w of [...work].reverse()) {
 		const cutBefore = truncatedFiles.length;
+		inLatest = w === work.at(-1);
 		// Allocation order is newest-first; clipboard before file segments; each keeps in-message order.
 		keptClipboard.set(
 			w,
@@ -483,6 +491,7 @@ export async function prepareTurnMedia(
 		},
 		truncatedFiles,
 		olderMessagesCut,
+		latestCut,
 		droppedImages,
 		unreadFiles,
 		attachments: uniqueBySha(work.flatMap((w) => w.attachments)),

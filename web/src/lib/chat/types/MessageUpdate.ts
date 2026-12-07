@@ -358,8 +358,9 @@ export interface MessageNameNoticeUpdate {
 interface MessageAttachmentNoticeUpdate {
 	type: MessageUpdateType.AttachmentNotice;
 	message: string;
-	/** A stored file this turn could not read back, rather than an upload refused. */
-	kind?: "unread";
+	/** A stored file this turn could not read back ("unread"), or a paste or file of the message just
+	 *  sent that the prompt's size limit cut ("cut"), rather than an upload refused. */
+	kind?: "unread" | "cut";
 	/** The files left out of the sent message, so its bubble marks them before the reload. */
 	leftOutFiles?: { name: string; mime: string }[];
 }

@@ -1355,6 +1355,9 @@ Modified by Current AI from huggingface/chat-ui.
 				} else if (update.type === MessageUpdateType.AttachmentNotice && update.kind === "unread") {
 					// A stored file this turn could not read back. Persists on reload.
 					messageToWriteTo.unreadFilesNotice = update.message;
+				} else if (update.type === MessageUpdateType.AttachmentNotice && update.kind === "cut") {
+					// A paste or file of the message just sent was cut to fit. Persists on reload.
+					messageToWriteTo.cutFilesNotice = update.message;
 				} else if (update.type === MessageUpdateType.AttachmentNotice) {
 					// This turn's files were refused because they could not be scanned; the
 					// answer still streams. Persists on reload, mirroring safetyNotice.
