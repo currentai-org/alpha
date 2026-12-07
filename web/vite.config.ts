@@ -48,6 +48,7 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/wipeScope.spec.ts',
 	'src/lib/chat/server/db/__tests__/nullByteSanitize.spec.ts',
 	'src/lib/chat/server/db/__tests__/concurrentWrites.spec.ts',
+	'src/lib/chat/server/db/__tests__/dateFromColumn.spec.ts',
 	'src/lib/chat/server/db/__tests__/eventWindow.spec.ts',
 	// the burn-rate windows' FILTER clauses, against real turn_outcomes rows.
 	'src/lib/chat/server/db/__tests__/turnOutcomeWindows.spec.ts',

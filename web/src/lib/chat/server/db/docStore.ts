@@ -321,6 +321,15 @@ export function docCollection<T = Doc>(spec: CollectionSpec): AdaptedCollection<
 	/** Reconstruct a Mongo-shaped document (with revived Date/ObjectId and identity) from a row. */
 	function reconstruct(row: Record<string, unknown>): Doc {
 		const doc = (fromStorage(row.doc) as Doc) ?? {};
+		// A date the doc lacks is read from its column, which every write sets and every sort already
+		// trusts. A row written outside this adapter (an older writer, a hand-made seed) can hold the date
+		// in the column alone, and a conversation reaching the sidebar with no `updatedAt` takes the whole
+		// page down. Dates only: an id column holds text where the doc holds an ObjectId.
+		for (const [field, { prop, kind }] of Object.entries(cols)) {
+			if (kind !== "date" || doc[field] !== undefined) continue;
+			const v = row[prop];
+			if (v !== null && v !== undefined) doc[field] = v instanceof Date ? v : new Date(v as string);
+		}
 		const id = row[idProp] as string;
 		if (emitObjectId) doc._id = new ObjectId(id);
 		else doc[idField] = id;
