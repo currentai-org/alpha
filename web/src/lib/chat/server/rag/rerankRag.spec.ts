@@ -18,10 +18,11 @@ vi.mock("./env", () => ({
 	ragRerankRelativeRatio: () => relRatio.v,
 	ragRerankTimeoutMs: () => 3000,
 	ragRerankSkipBelow: () => skipBelow.v,
+	localTopK: () => 2,
 }));
 
 vi.mock("$lib/chat/server/failOpen", () => ({ failOpenDeparture: vi.fn() }));
-import { rerankRagHits } from "./rerankRag";
+import { rerankRagHits, topBySimilarity } from "./rerankRag";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 
 const hit = (over: Partial<Omit<RagSource, "n">>): Omit<RagSource, "n"> => ({
@@ -197,5 +198,33 @@ describe("rerankRagHits — SyftHub is reranked like every other source (not kee
 		rerankByRelevance.mockResolvedValue({ items: [S], verified: true });
 		const res = await rerankRagHits("federated topic", [A, S]);
 		expect(res).toEqual({ hits: [S], relevanceVerified: true });
+	});
+});
+
+describe("the reranker scores only the RAG_TOP_K most similar hits, so its deadline covers the work", () => {
+	const lo = hit({ title: "lo", score: 0.3 });
+	const hi = hit({ title: "hi", score: 0.9 });
+	const mid = hit({ title: "mid", score: 0.6 });
+	const none = hit({ title: "none", engine: "SyftHub" });
+
+	it("sends the two highest-scoring of four hits, in merge order, to the reranker", async () => {
+		rerankEnabled.mockReturnValue(true);
+		rerankByRelevance.mockResolvedValue({ items: [hi], verified: true });
+		const res = await rerankRagHits("q", [lo, hi, none, mid]);
+		expect(rerankByRelevance.mock.calls[0][1]).toEqual([hi, mid]);
+		expect(res).toEqual({ hits: [hi], relevanceVerified: true });
+	});
+
+	it("a timed-out rerank still degrades to every input hit, not only the ones it was sent", async () => {
+		rerankEnabled.mockReturnValue(true);
+		rerankByRelevance.mockResolvedValue({ items: [], verified: false });
+		const res = await rerankRagHits("q", [lo, hi, none, mid]);
+		expect(res).toEqual({ hits: [lo, hi, none, mid], relevanceVerified: false });
+	});
+
+	it("a hit with no store score ranks after every scored one, and ties keep merge order", () => {
+		expect(topBySimilarity([none, lo, mid], 2)).toEqual([lo, mid]);
+		expect(topBySimilarity([A, B, C], 2)).toEqual([A, B]);
+		expect(topBySimilarity([lo, hi], 5)).toEqual([lo, hi]);
 	});
 });

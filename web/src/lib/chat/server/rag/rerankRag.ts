@@ -31,7 +31,7 @@
 
 import type { RagSource } from "$lib/chat/types/Rag";
 import { rerankByRelevance, rerankEnabled } from "$lib/chat/server/search/rerank";
-import { ragRerankMinScore, ragRerankRelativeRatio, ragRerankSkipBelow, ragRerankTimeoutMs } from "./env";
+import { localTopK, ragRerankMinScore, ragRerankRelativeRatio, ragRerankSkipBelow, ragRerankTimeoutMs } from "./env";
 import { logger } from "$lib/chat/server/logger";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 
@@ -40,6 +40,23 @@ export type RerankedRagHits = {
 	/** True IFF the cross-encoder actually scored this turn's hits (never on the disabled/degrade path). */
 	relevanceVerified: boolean;
 };
+
+/** Picks the RAG_TOP_K merged hits with the highest store similarity, kept in merge order, for the
+ *  reranker to score. RAG_RERANK_TIMEOUT_MS is sized for that many passages, while the stores together can
+ *  return three times as many (the catalog's chunks and entities plus the admin store), and a CPU
+ *  reranker's time grows with every passage. A hit with no store score ranks after every scored one. Hits
+ *  left out are never cited on a verified turn; an unverified turn still degrades to every input hit. */
+export function topBySimilarity<T extends { score?: number }>(hits: T[], k: number): T[] {
+	if (hits.length <= k) return hits;
+	const keep = new Set(
+		hits
+			.map((h, i) => ({ i, s: typeof h.score === "number" ? h.score : Number.NEGATIVE_INFINITY }))
+			.sort((a, b) => b.s - a.s || a.i - b.i)
+			.slice(0, k)
+			.map((x) => x.i)
+	);
+	return hits.filter((_, i) => keep.has(i));
+}
 
 /** Rerank the merged RAG hits by cross-encoder relevance and report whether relevance was VERIFIED.
  *  See the module header for the enabled/verified/degrade policy and why every source (SyftHub included)
@@ -75,7 +92,7 @@ export async function rerankRagHits(
 	}
 	try {
 		const ratio = ragRerankRelativeRatio();
-		const rr = await rerankByRelevance(query, hits, {
+		const rr = await rerankByRelevance(query, topBySimilarity(hits, localTopK()), {
 			minScore: ragRerankMinScore(),
 			// minTop 0: the cut applies on every verified call, since the absolute floor already decides
 			// whether anything is grounded at all.
