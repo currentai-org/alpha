@@ -76,7 +76,9 @@ test(
 			{ timeout: 60_000 }
 		);
 
-		// Both conversations are in the sidebar; the branched one opens on one answer and offers the other.
+		// Settings has its own navigation; "Back to app" returns to the chat, whose sidebar lists both
+		// conversations. The branched one opens on one answer and offers the other.
+		await page.getByRole('link', { name: 'Back to app' }).click();
 		await expect(page.getByRole('link', { name: CLAUDE_FIXTURE_TITLES.flat })).toBeVisible({
 			timeout: 20_000
 		});
