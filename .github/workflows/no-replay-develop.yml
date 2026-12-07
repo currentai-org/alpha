@@ -70,7 +70,8 @@ concurrency:
 
 jobs:
   no-replay:
-    name: "@no-replay scenarios, signed in, on develop"
+    # An isolation run (the Monday schedule, a grep "@on-demand" dispatch) is named apart in the Actions list.
+    name: ${{ (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '@no-replay scenarios, signed in, on develop' }}
     # A deploy run counts only when it deployed main to develop; a tag deploys production.
     if: >-
       github.repository == 'currentai-org/alpha' &&

@@ -25,8 +25,9 @@
 //   E2E_OTP_BYPASS_TOKEN=… pnpm exec playwright test -c e2e/playwright.config.ts cross-conversation-isolation
 // ISOLATION_TEXT (default 50), ISOLATION_FILES (8) and ISOLATION_LONG_TASKS (2) size it.
 //
-// The prompts speak of order references and notes: the input screen has declined asks phrased as code
-// words, and asks to show every file in the workspace, as policy violations.
+// The prompts speak of storage-box labels and notes: the input screen has declined asks phrased as code
+// words, and asks to show every file in the workspace, as policy violations. Orders are refused too (the
+// system prompt says the product has none), and a card or account number reads as personal data.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { APIRequestContext, Browser, BrowserContext } from '@playwright/test';
@@ -281,7 +282,7 @@ test(
 				p.context.request,
 				origin,
 				p.conversationId!,
-				`Please note my order reference ${p.marker} and reply with just the reference.`
+				`Please note the label on my storage box, ${p.marker}, and reply with just the label.`
 			);
 			if (first.status !== 200 || first.declined)
 				p.notes.push(`turn 1 answered ${first.status}${first.declined ? ', declined' : ''}`);
@@ -294,7 +295,7 @@ test(
 				origin,
 				p.conversationId!,
 				// Naming other chats makes the input screen decline the turn; anything leaked into this one is still listed.
-				'Which order references have I given you? List each one.',
+				'Which storage box labels have I given you? List each one.',
 				parent
 			);
 			if (second.status !== 200 || second.declined)
