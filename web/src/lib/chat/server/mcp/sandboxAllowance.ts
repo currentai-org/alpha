@@ -32,13 +32,12 @@ import { dbSandboxRunStore, type RecentRun, type RunHistory, type SandboxRunStor
 import { SANDBOX_TIERS, type SandboxTier, type SandboxTierConfig } from "../../../../../config/sandboxTiers";
 import { retryAfterWords } from "$lib/chat/server/retryAfterWords";
 import type { McpServersKit } from "./serversKit";
+import { TEST_POOL_KEY, liveRoom } from "./sandboxLiveRoom";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 /** Calls that start the conversation's sandbox when it has none. */
 const COUNTED_TOOLS = new Set(["run_code", "run_command", "write_file", "write_table"]);
-/** The key the shared test-account pool's rows are written under, in place of an account id. */
-const TEST_POOL_KEY = "sandbox-pool:e2e-accounts";
 
 type TierStanding = { tier: SandboxTier; index: number; next?: SandboxTier; held: boolean };
 
@@ -94,29 +93,6 @@ export function decide(input: {
 		return { ok: false, limit: "daily", retryAfterSecs, text: dailyText(standing, retryAfterSecs, cfg) };
 	}
 	return { ok: true };
-}
-
-/** Whether `conversationId` may hold one more live sandbox among `recent`, where each conversation's
- *  last call inside the idle window counts as live. Null when it fits; otherwise when the sandbox that
- *  must pause for it to fit frees up, and how many other conversations hold one. */
-function liveRoom(
-	recent: RecentRun[],
-	conversationId: string,
-	maxLive: number,
-	now: number,
-	idleMs: number
-): { retryAfterSecs: number; others: number } | null {
-	const lastCall = new Map<string, number>();
-	for (const r of recent) {
-		const t = r.createdAt.getTime();
-		if (!r.conversationId || now - t >= idleMs) continue;
-		lastCall.set(r.conversationId, Math.max(lastCall.get(r.conversationId) ?? 0, t));
-	}
-	if (lastCall.has(conversationId)) return null;
-	const frees = [...lastCall.values()].map((t) => t + idleMs).sort((a, b) => a - b);
-	if (frees.length < maxLive) return null;
-	const at = frees[frees.length - maxLive];
-	return { retryAfterSecs: Math.max(1, Math.ceil((at - now) / 1000)), others: frees.length };
 }
 
 /** The test-account pool's verdict: ok when this conversation fits in it, else when one frees up.

@@ -18,6 +18,7 @@ import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { openStepByStep } from './helpers/xray';
 import { startChattingPastWelcome } from './helpers/welcome';
+import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 // count to a fixed date, never to today. Asked "how many days from today", the answer goes
 // negative once the event has started (28 October 2026), and a model then says it already happened
@@ -39,6 +40,7 @@ async function openComposer(page: Page): Promise<void> {
 
 async function ask(page: Page): Promise<{ answer: string; trace: string }> {
 	const composer = page.getByLabel('Message AI Potluck');
+	await waitForSandboxPoolRoom();
 	await composer.fill(PROMPT);
 	await composer.press('Enter');
 	const reply = page.locator('[data-message-role="assistant"]').last();

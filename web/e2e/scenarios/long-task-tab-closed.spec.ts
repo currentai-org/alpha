@@ -24,6 +24,7 @@ import { composerHydrated } from './helpers/composer';
 import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
+import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 const SALT = `longtask-${randomBytes(4).toString('hex')}`;
 // What `echo SALT | sha256sum | cut -c1-12` prints: echo adds the newline.
@@ -75,6 +76,7 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(480_000);
 		const composer = await openComposer(page, context, baseURL!);
+		await waitForSandboxPoolRoom();
 		await composer.fill(PROMPT);
 		await composer.press('Enter');
 		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
@@ -163,6 +165,7 @@ test(
 			'the first turn never finished'
 		).toBeVisible({ timeout: 120_000 });
 
+		await waitForSandboxPoolRoom();
 		await composer.fill(
 			'Now start a background task with run_in_background, not in this turn: use run_code with pandas on the orders.csv I attached earlier, count its data rows and sum the amount column, and reply with one line exactly like ROWS=<n> SUM=<total>.'
 		);

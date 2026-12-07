@@ -15,7 +15,7 @@ import { getDb } from "./client";
 import * as schema from "./schema";
 import { AbortRegistry } from "../abortRegistry";
 import { deleteCustodialFolders } from "../storage/custodialStorage";
-import { SANDBOX_RUN_TYPE } from "./sandboxRuns";
+import { SANDBOX_RUN_TYPE } from "$lib/chat/server/mcp/sandboxLiveRoom";
 
 /**
  * @param ownerId the signed-in owner of every conversation named, whose My files copies of their

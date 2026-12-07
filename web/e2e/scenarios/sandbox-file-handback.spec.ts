@@ -18,6 +18,7 @@ import { composerHydrated } from './helpers/composer';
 import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
+import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 const CSV = 'day,height\nmon,1.2\ntue,1.4\n';
 const CSV_PROMPT = `Use your write_file tool to save a file named tides.csv in the workspace with exactly this content, then tell me it is saved:\n\n${CSV}`;
@@ -35,6 +36,7 @@ async function askInNewChat(page: Page, prompt: string, whileRunning?: () => Pro
 	await composerHydrated(page);
 	const composer = page.getByLabel('Message AI Potluck');
 	await composer.click({ timeout: 30_000 });
+	await waitForSandboxPoolRoom();
 	await composer.fill(prompt);
 	await composer.press('Enter');
 	await whileRunning?.();

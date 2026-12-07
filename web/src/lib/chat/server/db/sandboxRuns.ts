@@ -14,12 +14,9 @@
  */
 import { collections } from "$lib/chat/server/database";
 import { accountDeclinedSince } from "$lib/chat/server/db/safetyEvents";
+import { SANDBOX_RUN_TYPE as TYPE, type LiveRun } from "$lib/chat/server/mcp/sandboxLiveRoom";
 
-/** The `message_events` type a sandbox run is written under. */
-export const SANDBOX_RUN_TYPE = "sandboxRun";
-const TYPE = SANDBOX_RUN_TYPE;
-
-export type RecentRun = { createdAt: Date; conversationId?: string };
+export type RecentRun = LiveRun;
 export type RunHistory = { runs: number; firstRunAt: Date | null; declined: boolean };
 
 /** Where the gate reads and writes. Injected in the spec. */

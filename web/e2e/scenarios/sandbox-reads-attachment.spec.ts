@@ -16,6 +16,7 @@ import { composerHydrated } from './helpers/composer';
 import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
+import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 // 6,000 rows of about 27 characters: past the 100,000 characters of attached text the prompt carries
 // (GUARD_CORPUS_CAP in src/lib/chat/server/guardScreenTypes.ts, spent on attachments after typed text in
@@ -55,6 +56,7 @@ test(
 				.setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(CSV) });
 			await expect(page.getByText(name).first()).toBeVisible({ timeout: 5_000 });
 		}).toPass({ timeout: 45_000 });
+		await waitForSandboxPoolRoom();
 		await composer.fill(
 			'Use run_code with pandas on the attached orders.csv in your workspace. How many data rows does it have, and what is the sum of the amount column? Reply with one line exactly like ROWS=<n> SUM=<total>.'
 		);
