@@ -112,7 +112,8 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         with:
           node-version-file: .nvmrc
-      # A prove_red run grades a made-up report with node alone, so it skips the install and the secret scan.
+      # A prove_red run grades a made-up report with node alone, so it skips the install, the spec count and the
+      # secret scan.
       - name: Install
         if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
         run: |
@@ -120,7 +121,7 @@ jobs:
           cd web && pnpm exec playwright install --with-deps chromium
 
       - name: Assert the suite collected every @no-replay spec
-        if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay'
+        if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay' && env.PROVE_RED != 'leak'
         working-directory: web
         env:
           SCENARIO_BASE_URL: ${{ steps.secrets.outputs.base_url }}
