@@ -148,11 +148,10 @@ export async function mcpServersKitForTurn(
 					: offered;
 	// A configured server (MCP_SERVERS, DATASETTE_MCP_URL) can hold the operator's own data or act on their
 	// account: a guest's turn goes without it unless the operator marked it for guests.
-	const configured = configuredMcpServers();
-	const isOperatorDatasette = (s: McpServerConfig) => s.name === DATASETTE_SERVER_NAME && configured.includes(s);
+	const isOperatorDatasette = (s: McpServerConfig) => s.name === DATASETTE_SERVER_NAME && s.operator === true;
 	const general = mcpServersEnabled()
 		? serversForRequest(ctx.faultInjection, await readOwn(ctx.locals, ctx.faultInjection)).filter(
-				(s) => !configured.includes(s) || configuredServerOpenTo(s, ctx.locals)
+				(s) => s.operator !== true || configuredServerOpenTo(s, ctx.locals)
 			)
 		: [];
 	// The person's connected Google account, behind its own flag, so an operator can offer it without

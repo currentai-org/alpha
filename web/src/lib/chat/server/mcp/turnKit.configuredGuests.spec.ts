@@ -33,11 +33,11 @@ const { mcpServersKitForTurn } = await import("./turnKit");
 const guest = undefined;
 const signedIn = { user: { _id: "u1" } } as unknown as App.Locals;
 
-async function offered(locals: App.Locals | undefined): Promise<string[]> {
+async function offered(locals: App.Locals | undefined, readOwn: () => Promise<never[]> = async () => []): Promise<string[]> {
 	const kit = await mcpServersKitForTurn(
 		{ conv: { _id: { toString: () => "c1" } } as never, ...(locals ? { locals } : {}) },
 		async () => ({}),
-		async () => [],
+		readOwn,
 		{ googleFor: async () => null }
 	);
 	return (kit?.definitions ?? []).map((d) => d.function.name);
@@ -64,6 +64,14 @@ describe("an operator's configured servers in a turn", () => {
 			{ name: "weather", url: "https://weather.example.com/mcp", guests: true },
 		]);
 		expect(await offered(guest)).toEqual(["weather__execute_sql"]);
+	});
+
+	it("stay closed to a guest when the configuration changes while the turn is being built", async () => {
+		const changeMidTurn = async () => {
+			cfg.MCP_SERVERS = JSON.stringify([{ name: "notes", url: "https://notes.example.org/mcp" }]);
+			return [];
+		};
+		expect(await offered(guest, changeMidTurn)).toEqual([]);
 	});
 
 	it("drop an entry whose guests is not true or false, rather than guess", async () => {

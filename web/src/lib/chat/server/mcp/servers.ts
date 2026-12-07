@@ -39,6 +39,9 @@ export type McpServerConfig = {
 	/** A configured server's tools are offered to signed-in people's turns only, unless the operator sets
 	 *  `"guests": true` on its MCP_SERVERS entry (or DATASETTE_GUESTS=true for DATASETTE_MCP_URL's). */
 	guests?: boolean;
+	/** Set on every server configuredMcpServers returns: the operator's, which the guest rule covers. A mark
+	 *  rather than object identity, so a configuration re-read mid-turn cannot let one through. */
+	operator?: true;
 };
 
 export type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -219,6 +222,7 @@ export function configuredMcpServers(): McpServerConfig[] {
 	} else if (data) {
 		servers.push(data);
 	}
+	for (const s of servers) s.operator = true;
 	cached = { raw, datasette, datasetteGuests, servers };
 	return cached.servers;
 }
