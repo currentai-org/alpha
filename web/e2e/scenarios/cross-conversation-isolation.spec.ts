@@ -112,12 +112,16 @@ async function turn(
 	inputs: string,
 	parentId?: string
 ): Promise<{ text: string; raw: string; status: number; declined: boolean }> {
+	// A new conversation already holds its system message, and the server refuses a turn with no parent
+	// once any message exists. The page sends the last stored message as the parent; so does this.
+	const parent =
+		parentId ?? (await readConversation(request, conversationId)).messages.at(-1)?.id;
 	const res = await request.post(conversationPath(conversationId), {
 		headers: { origin },
 		multipart: {
 			data: JSON.stringify({
 				inputs,
-				...(parentId ? { id: parentId } : {}),
+				...(parent ? { id: parent } : {}),
 				is_retry: false,
 				webSearchMode: 'off'
 			})
