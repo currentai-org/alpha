@@ -27,6 +27,10 @@ names the models differently:
 pnpm eval:past-chats --trials 3
 ```
 
+`--web-first` runs each turn the way a live one goes when the search gate sends the message to the web
+before round 1: the server's web search takes round 0, with stubbed pages that say nothing about the
+person (no network, no cost). That is the path a live "What's my current target marathon pace?" took.
+
 `--models` takes our model ids, comma-separated (default `mistral-medium-2604,mistral-large-2512`), and
 `--only` a list of question ids. Each request is cached on disk under `--out` (default
 `web/.cache/past-chats-recall`), so a rerun pays only for requests that changed. A
@@ -78,3 +82,27 @@ asks for before naming a final choice. Large 3 still often trusts the opening pa
 
 `e2e/scenarios/past-chat-late-revision.spec.ts` asks the ten late questions live (three in the develop run, all ten with `RECALL_LIVE_ALL=1`), against
 the same history written into a fresh test account.
+
+## Passages that say where they sit
+
+A search passage now tells the model its place in its chat ("Message 1 of 36 in that chat."). When it
+sits before the chat's last 20 messages, it adds that a later message may have changed it and asks the
+model to read the chat's end with `read_chat_window` before saying what is current. The person's snippet
+is unchanged. Three trials, `mistral-large-2610` and `mistral-medium-2604`, before and after:
+
+| Mode | Model | All | late | dated | spread |
+|------|-------|-----|------|-------|--------|
+| no web | Large 2610 | 90/90 → 90/90 | 30 → 30 | 30 → 30 | 30 → 30 |
+| no web | Medium 3.5 | 73/90 → 77/90 | 22 → 27 | 27 → 25 | 24 → 25 |
+| web first | Large 2610 | 83/90 → 90/90 | 29 → 30 | 30 → 30 | 24 → 30 |
+| web first | Medium 3.5 | 46/90 → 62/90 | 10 → 26 | 15 → 15 | 21 → 21 |
+
+Where Medium still misses with the web first (28 of 90):
+
+- **spread, no past-chat call (9):** with web results already in hand, it asks the person for the
+  salary, the dog's weight or the flight times instead of searching their chats.
+- **dated (15):** it works out "last Tuesday" as the wrong day in `list_chats`, or answers from a passage
+  of the chat with the other date.
+- **late (4):** it read too short a window (messages 34-36 of a revision at 31), or filtered `list_chats`
+  by a title word the chat does not have.
+

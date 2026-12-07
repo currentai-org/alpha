@@ -66,6 +66,21 @@ describe("searchPastChats", () => {
 		expect(r?.evidence).toContain("[4] My new dog (your past chats)");
 	});
 
+	it("tells the model a passage from a long chat's opening may have been changed later, and the person sees the plain snippet", async () => {
+		const filler = Array.from({ length: 34 }, (_, i): [PastChat["messages"][number]["from"], string] => [i % 2 ? "assistant" : "user", `Week ${i} of the plan.`]);
+		const long = chat("c-run", "Marathon plan", ["user", "My target pace is 5:30 per km."], ["assistant", "Tempo runs at 5:30."], ...filler);
+		const r = await searchPastChats("target pace", { userId: "u-1" }, 0, async () => [long]);
+		expect(r?.sources[0].snippet).toBe("You wrote: My target pace is 5:30 per km.");
+		expect(r?.evidence).toContain("Message 1 of 36 in that chat. 35 later messages may have changed it");
+		expect(r?.evidence).toContain("read the chat's last messages with read_chat_window");
+	});
+
+	it("gives no read-on line for a passage already among a chat's last messages", async () => {
+		const r = await searchPastChats("beagle", { userId: "u-1" }, 0, async () => CHATS);
+		expect(r?.evidence).toContain("Message 1 of 2 in that chat.\nYou wrote: My dog is a beagle");
+		expect(r?.evidence).not.toContain("read_chat_window");
+	});
+
 	it("returns null when nothing matched, so the tool says it found nothing", async () => {
 		expect(await searchPastChats("zeppelin", { userId: "u-1" }, 0, async () => CHATS)).toBeNull();
 	});
