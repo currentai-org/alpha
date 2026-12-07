@@ -1,7 +1,7 @@
 # The @live scenarios, as a signed-out guest, against production and develop every four hours: a few
 # read-mostly journeys chosen on purpose (accessibility, the opening screen, a sent message, searched
-# citations, settings, where Alpha runs, the privacy and erase promises), so a deployment that breaks
-# one shows up without waiting for a pull request.
+# citations, settings, where Alpha runs, the privacy and erase promises, the legal links in the account
+# menu), so a deployment that breaks one shows up without waiting for a pull request.
 #
 # Guest only, with no secret. The one @live test that signs in (production-promises.spec.ts, "then sign
 # in from that conversation") reads the emailed code out of the target's own database, which needs a
@@ -47,7 +47,7 @@ jobs:
       matrix:
         target: [production, develop]
     env:
-      EXPECTED_TESTS: "9"
+      EXPECTED_TESTS: "10"
       SCENARIO_SKIP_AUTH_SETUP: "1"
       SCENARIO_CHAT_SURFACE: "1"
       GREP: "@live"
