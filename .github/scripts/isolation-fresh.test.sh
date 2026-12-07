@@ -39,4 +39,7 @@ P="Isolation alert proof (prove_red, no scenario ran)"
 runs proof-after-green "$I|success|2026-12-10T06:17:00Z" "$P|failure|2026-12-13T09:00:00Z"
 expect proof-after-green true
 
+runs cancelled-after-green "$I|success|2026-12-10T06:17:00Z" "$I|cancelled|2026-12-13T09:00:00Z"
+expect cancelled-after-green true
+
 exit $bad

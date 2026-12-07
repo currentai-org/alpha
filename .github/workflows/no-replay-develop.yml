@@ -61,8 +61,11 @@ on:
 permissions:
   contents: read
 
+# Runs wait for each other rather than overlap, but GitHub keeps one pending run per group and cancels the
+# older, so a deploy landing while an isolation run waits would cancel it. Isolation runs (the Monday schedule,
+# a grep "@on-demand" dispatch) therefore queue in a group of their own, and may overlap a default run.
 concurrency:
-  group: no-replay-develop
+  group: no-replay-develop${{ (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && '-isolation' || '' }}
   cancel-in-progress: false
 
 jobs:

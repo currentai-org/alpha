@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # release.yml's gate: may a release be tagged? Only when the newest finished run of the cross-conversation
 # isolation check (no-replay-develop.yml, titled "Isolation check on develop") passed within the last 7 days.
-# A failed run means a leak, or a check that never ran; either way nothing shows isolation holds.
+# A failed run means a leak, or a check that never ran; either way nothing shows isolation holds. A cancelled
+# or skipped run checked nothing either way, so the gate reads past it to the run before.
 # Prints ok=true or ok=false for $GITHUB_OUTPUT, and the reason, naming the run it read, on stderr and in
 # the step summary. Always exits 0, so the release pull request still updates while tagging waits.
 # Reads the runs from the API with GH_TOKEN (actions: read), or from RUNS_JSON (a file) in its test.
@@ -22,7 +23,7 @@ else
 		exit 0
 	}
 fi
-latest=$(jq -c --arg t "$title" '[.workflow_runs[] | select(.display_title == $t)] | sort_by(.created_at) | last // empty' <<< "$runs")
+latest=$(jq -c --arg t "$title" '[.workflow_runs[] | select(.display_title == $t and .conclusion != "cancelled" and .conclusion != "skipped")] | sort_by(.created_at) | last // empty' <<< "$runs")
 if [ -z "$latest" ]; then
 	say "::warning title=release held::no finished \"$title\" run yet; dispatch no-replay-develop.yml with grep @on-demand"
 	echo ok=false
