@@ -185,13 +185,15 @@ jobs:
           set -euo pipefail
           check() { # <secret> <expected keys...>
             local name=$1; shift
-            local got want owner helm
+            local got want owner helm_secrets
             got=$(kubectl -n "$NS" get secret "$name" -o json | jq -r '.data | keys[]' | sort)
             want=$(printf '%s\n' "$@" | sort)
             echo "secret $name keys: $(tr '\n' ' ' <<<"$got")" | tee -a "$GITHUB_STEP_SUMMARY"
             owner=$(kubectl -n "$NS" get secret "$name" -o jsonpath='{.metadata.ownerReferences[0].kind}')
-            helm=$(kubectl -n "$NS" get secret "$name" -o jsonpath='{.metadata.annotations.meta\.helm\.sh/release-name}')
-            [ "$owner" = ExternalSecret ] && [ -z "$helm" ] || { echo "::error::secret $name was not made by its ExternalSecret (owner: ${owner:-none}, helm release: ${helm:-none})"; exit 1; }
+            # The operator copies the ExternalSecret's Helm annotations onto the Secret, so whether Helm wrote it is read
+            # from the release's own manifest: it must render no Secret.
+            helm_secrets=$(helm -n "$NS" get manifest "$name" | grep -cx 'kind: Secret' || true)
+            [ "$owner" = ExternalSecret ] && [ "$helm_secrets" = 0 ] || { echo "::error::secret $name was not made by its ExternalSecret (owner: ${owner:-none}, Secrets in the Helm release: $helm_secrets)"; exit 1; }
             ! grep -qx CI_OUTSIDE_THE_ALLOWLIST <<<"$got" || { echo "::error::secret $name holds CI_OUTSIDE_THE_ALLOWLIST, which its chart's allowlist does not name"; exit 1; }
             [ "$got" = "$want" ] || { echo "::error::secret $name keys differ from the allowlist: $(tr '\n' ' ' <<<"$want")"; exit 1; }
           }
