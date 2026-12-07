@@ -1,9 +1,11 @@
 name: Open WebUI import
 
-# Alpha's "Move your conversations to Open WebUI" file has to import into the real app. This
-# starts Open WebUI 0.12.0 (the release the file is written for, CHAT_FILE_REVISION) in a throwaway
-# container, signs up its first user, imports a file written by toOpenWebUiChat from four fixture
-# conversations, and checks the chat lists show every title with pinned and archived as written.
+# Alpha's "Move your conversations to Open WebUI" file has to import into the real app. Each leg
+# starts one pinned Open WebUI release in a throwaway container: 0.12.0, the release the file is written
+# for (CHAT_FILE_REVISION), and 0.13.5, the newest a self-hoster would install. It signs up the first
+# user, imports a file written by toOpenWebUiChat from four branched fixture conversations, checks the
+# chat lists show every title with pinned and archived as written, and reads each stored chat back to
+# check its message tree: every branch, parent, child order, text and the branch it opens on.
 #
 # Blocking: a red here means the file Alpha writes no longer imports.
 # The container is started from a step rather than as a service so a failed start warns instead of
@@ -31,8 +33,16 @@ concurrency:
 
 jobs:
   open-webui-import:
-    name: Chat file imports into Open WebUI 0.12.0
+    name: Chat file imports into Open WebUI ${{ matrix.version }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "0.12.0"
+            image: ghcr.io/open-webui/open-webui:v0.12.0@sha256:1565038903151ced924b5a3226f73f40f16963df4b910441f6391f10144afdaa
+          - version: "0.13.5"
+            image: ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22
     timeout-minutes: 20
     defaults:
       run:
@@ -50,18 +60,20 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # v0.12.0 pinned by digest. OFFLINE_MODE keeps it from fetching embedding models on boot, and the
+      # Each release pinned by digest. OFFLINE_MODE keeps it from fetching embedding models on boot, and the
       # model connections are off because nothing here asks a model anything. The secret key exists only
       # for this container's life.
-      - name: Start Open WebUI 0.12.0
+      - name: Start Open WebUI ${{ matrix.version }}
         id: owui
+        env:
+          IMAGE: ${{ matrix.image }}
         run: |
           set +e
           secret=$(openssl rand -hex 32)
           docker run -d --name open-webui -p 8080:8080 \
             -e WEBUI_SECRET_KEY="$secret" -e OFFLINE_MODE=true \
             -e ENABLE_OLLAMA_API=false -e ENABLE_OPENAI_API=false -e ENABLE_VERSION_UPDATE_CHECK=false \
-            ghcr.io/open-webui/open-webui:v0.12.0@sha256:1565038903151ced924b5a3226f73f40f16963df4b910441f6391f10144afdaa
+            "$IMAGE"
           for _ in $(seq 1 120); do
             if curl -fsS "$OPEN_WEBUI_URL/health" > /dev/null 2>&1; then
               echo "Open WebUI answered /health"
@@ -92,14 +104,14 @@ jobs:
           UP: ${{ steps.owui.outputs.up }}
           CODE: ${{ steps.check.outputs.code }}
         run: |
-          echo "Open WebUI up: ${UP:-unknown} · import check exit: ${CODE:-not run}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open WebUI ${{ matrix.version }} up: ${UP:-unknown} · import check exit: ${CODE:-not run}" >> "$GITHUB_STEP_SUMMARY"
           docker logs open-webui > open-webui.log 2>&1 || true
       - name: Keep the container log
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: open-webui-import
+          name: open-webui-import-${{ matrix.version }}
           path: web/open-webui.log
           if-no-files-found: ignore
           retention-days: 7

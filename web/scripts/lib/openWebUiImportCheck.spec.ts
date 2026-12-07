@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { toOpenWebUiChat } from "../../src/lib/chat/shared/openWebUiImport/chatFile";
 import { branchedConversation } from "../../src/lib/chat/server/openWebUiImport/__tests__/alphaFixture";
-import { expectedLists, importMismatches, listMismatches, toImportBody } from "./openWebUiImportCheck";
+import { expectedLists, importMismatches, listMismatches, toImportBody, treeMismatches } from "./openWebUiImportCheck";
 
 const file = [
 	toOpenWebUiChat(branchedConversation({ title: "Plain" })),
@@ -15,6 +15,7 @@ const file = [
 
 const asImported = (entries = file) =>
 	entries.map((e) => ({
+		id: e.id,
 		title: e.title,
 		pinned: e.pinned,
 		archived: e.archived,
@@ -66,5 +67,37 @@ describe("Open WebUI import check", () => {
 		expect(importMismatches(file, unarchived)).toEqual([expect.stringContaining('"Archived": archived')]);
 		const flat = asImported().map((c) => (c.title === "Both" ? { ...c, chat: { history: { messages: {} } } } : c));
 		expect(importMismatches(file, flat)).toEqual([expect.stringContaining('"Both": 0 messages')]);
+	});
+
+	it("fails a stored chat whose tree lost a branch, moved a message, reordered children, changed text or opens another branch", () => {
+		const entry = file[0];
+		const stored = () => ({ title: entry.title, chat: { history: structuredClone(entry.chat.history) } });
+		expect(treeMismatches(entry, stored())).toEqual([]);
+		const fork = Object.values(entry.chat.history.messages).find((m) => m.childrenIds.length > 1);
+		expect(fork, "the fixture has a branch point").toBeDefined();
+		const [first, second] = fork!.childrenIds;
+
+		const lostBranch = stored();
+		delete lostBranch.chat.history.messages[second];
+		lostBranch.chat.history.messages[fork!.id].childrenIds = [first];
+		expect(treeMismatches(entry, lostBranch)).toEqual(
+			expect.arrayContaining([expect.stringContaining(`message ${second} missing`)])
+		);
+
+		const reordered = stored();
+		reordered.chat.history.messages[fork!.id].childrenIds = [...fork!.childrenIds].reverse();
+		expect(treeMismatches(entry, reordered)).toEqual([expect.stringContaining(`message ${fork!.id} children`)]);
+
+		const moved = stored();
+		moved.chat.history.messages[second].parentId = null;
+		expect(treeMismatches(entry, moved)).toEqual([expect.stringContaining(`message ${second} parent`)]);
+
+		const edited = stored();
+		edited.chat.history.messages[first].content += " (edited)";
+		expect(treeMismatches(entry, edited)).toEqual([expect.stringContaining(`message ${first} text changed`)]);
+
+		const otherBranch = stored();
+		otherBranch.chat.history.currentId = first;
+		expect(treeMismatches(entry, otherBranch)).toEqual([expect.stringContaining("current branch ends at")]);
 	});
 });

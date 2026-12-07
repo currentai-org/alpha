@@ -22,7 +22,9 @@ import {
 	importMismatches,
 	listMismatches,
 	toImportBody,
+	treeMismatches,
 	type ImportedChat,
+	type StoredChat,
 	type ListName,
 } from "./lib/openWebUiImportCheck";
 
@@ -78,13 +80,28 @@ async function main(): Promise<number> {
 		console.log(`${LIST_PATHS[name]} lists ${JSON.stringify(lists[name].map((c) => c.title).sort())}`);
 	}
 
-	const mismatches = [...importMismatches(file, imported), ...listMismatches(expectedLists(file), lists)];
+	// The stored chat, read back the way Open WebUI opens it, so a tree the import echoed but did not keep
+	// still fails.
+	const trees: string[] = [];
+	for (const entry of file) {
+		const got = imported.find((c) => c.title === entry.title);
+		if (!got) continue;
+		const stored = await call<StoredChat>(`/api/v1/chats/${got.id}`, { token });
+		const branches = Object.values(entry.chat.history.messages).filter((m) => m.childrenIds.length > 1).length;
+		const found = treeMismatches(entry, stored);
+		console.log(
+			`"${entry.title}": ${Object.keys(entry.chat.history.messages).length} messages, ${branches} branch points, ${found.length ? `${found.length} differences` : "tree kept"}`
+		);
+		trees.push(...found);
+	}
+
+	const mismatches = [...importMismatches(file, imported), ...listMismatches(expectedLists(file), lists), ...trees];
 	if (mismatches.length) {
 		for (const m of mismatches) console.error(`MISMATCH ${m}`);
 		return 1;
 	}
 	console.log(
-		`OK: Open WebUI imported all ${file.length} chats and lists every fixture title with pinned and archived as written`
+		`OK: Open WebUI imported all ${file.length} chats, lists every fixture title with pinned and archived as written, and keeps every message tree with its branches`
 	);
 	return 0;
 }
