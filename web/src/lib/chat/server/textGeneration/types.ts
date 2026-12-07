@@ -5,6 +5,7 @@ import type { ProcessedModel } from "../models";
 import type { Endpoint } from "../endpoints/types";
 import type { Conversation } from "$lib/chat/types/Conversation";
 import type { Message } from "$lib/chat/types/Message";
+import type { MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import type { RagContext } from "$lib/chat/types/Rag";
 import type { SpeakMode } from "$lib/chat/stores/speakMode";
 import type { TurnSpans } from "$lib/chat/types/MessageTimings";
@@ -100,6 +101,9 @@ export interface TextGenerationContext {
 	/** Called on every raw chunk generate() yields (answer or reasoning, visible or held), before
 	 *  any buffering, so the route's total cap can tell a model still writing from a stalled one. */
 	onModelOutput?: () => void;
+	/** Called on every update the model's loop yields, keepalives included, before any buffering: the
+	 *  route's ModelGapTracker reads it to time the model's silences between chunks. */
+	onLoopUpdate?: (update: MessageUpdate) => void;
 	/** Written by a native turn when its answer is finished: what its tool calls retrieved,
 	 *  for the route's groundcheck stage, which runs after the output screen. Absent on a scaffolded
 	 *  turn, whose retrieval the route already holds. */

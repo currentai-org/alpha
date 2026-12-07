@@ -96,6 +96,7 @@ import { reasoningDefaultAllowed, resolveReasoningEffort } from "$lib/chat/serve
 import { appendTurnMessages } from "$lib/chat/server/chat/messageTree";
 import { createDetachedPersistGate } from "$lib/chat/server/chat/detachedPersist";
 import { applyMessageUpdate, createStreamState } from "$lib/chat/server/chat/streamUpdate";
+import { ModelGapTracker } from "$lib/chat/server/textGeneration/modelGap";
 import {
 	MessageUpdateStatus,
 	MessageUpdateType,
@@ -1514,6 +1515,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			}, 300);
 
 			const state = createStreamState();
+			const modelGaps = new ModelGapTracker();
 			let abortedByUser = false;
 			let hasError = false;
 			// Declines are their own terminal outcome. Without that, a turn the safety gate
@@ -2969,6 +2971,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						onModelOutput: () => {
 							state.lastModelOutputAt = new Date();
 						},
+						onLoopUpdate: (update) => modelGaps.observe(update, Date.now()),
 						faultInjection,
 						// The request's own origin, not PUBLIC_ORIGIN: on preview that names develop, and a PR
 						// preview adding the clip would point the player at a deployment that lacks it.
@@ -3878,6 +3881,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// non-zero answer is report-only, and answerLength.ts has why a floor is not set yet.
 					...lengths,
 					firstTokenReached: state.firstTokenAt != null,
+					// The longest wait between two of the model's chunks with no tool step between them, and how long it
+					// had been quiet when the turn ended (null when a step was running). A timed-out turn with a large
+					// modelSilentMs stalled mid-stream; these set the deadline for that case (modelGap.ts).
+					modelGapMaxMs: modelGaps.maxGapMs,
+					modelSilentMs: modelGaps.silentMs(Date.now()),
 					// Whole-conversation saves this turn ran, and how many after the client detached. A detached turn
 					// writes at most every 2 s and never on a keepalive (detachedPersist.ts), so a large
 					// detachedWrites on a short turn means that gate broke.

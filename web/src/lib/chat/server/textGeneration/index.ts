@@ -1323,6 +1323,7 @@ export async function* textGenerationWithoutTitle(
 				update.subtype === MessageReasoningUpdateType.Stream)
 		)
 			ctx.onModelOutput?.();
+		ctx.onLoopUpdate?.(update);
 		// One-shot generation-phase timing: fires on the first real streamed token. preGenMs splits into the
 		// named pre-passes (worldModel/mcp/preprocess) so a regression points at the exact phase.
 		if (!genTimingLogged && update.type === MessageUpdateType.Stream && update.token !== '') {
