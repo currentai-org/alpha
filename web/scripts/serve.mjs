@@ -6,6 +6,7 @@
 // path), and a non-zero exit stops here, so the server never starts on a schema it doesn't match. The
 // server then runs in this process, PID 1, so SIGTERM reaches its graceful shutdown.
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { adoptAgentToken } from "./lib/agentToken.mjs";
 
 const log = (msg) => console.log(`[serve] ${msg}`);
@@ -15,6 +16,18 @@ const env = process.env;
 // AWS_* pair, through the AWS SDK's default chain.
 if (!env.AWS_ACCESS_KEY_ID && env.FILES_ACCESS_KEY) env.AWS_ACCESS_KEY_ID = env.FILES_ACCESS_KEY;
 if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KEY = env.FILES_SECRET_KEY;
+
+// The branch and commit the image was built from, when neither a build argument nor .env named them:
+// build/git.json, which the image build writes from the checkout's .git (write-git-info.mjs).
+if (!env.GIT_REF || !env.GIT_SHA) {
+	try {
+		const git = JSON.parse(readFileSync(new URL("../build/git.json", import.meta.url), "utf8"));
+		if (!env.GIT_REF && git.ref) env.GIT_REF = git.ref;
+		if (!env.GIT_SHA && git.sha) env.GIT_SHA = git.sha;
+	} catch {
+		// No build/git.json: a build without the gitmeta context. The app names no branch, as before.
+	}
+}
 
 // The agent profile's token, from the agent-token volume (lib/agentToken.mjs).
 await adoptAgentToken(env, log);

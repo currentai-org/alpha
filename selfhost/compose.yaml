@@ -437,6 +437,10 @@ services:
       dockerfile: web/Dockerfile
       args:
         APP_SURFACE: chat
+      # The checkout's root, from which web/Dockerfile's build reads only .git's HEAD and refs, so the
+      # app names the branch and commit it was built from. GIT_REF or GIT_SHA in .env still wins.
+      additional_contexts:
+        gitmeta: ..
     depends_on:
       db: { condition: service_healthy, required: false }
       llama: { condition: service_healthy, required: false }
