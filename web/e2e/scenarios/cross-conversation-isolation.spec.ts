@@ -18,7 +18,7 @@
 //   SCENARIO_ON_DEMAND=1 SCENARIO_BASE_URL=<host> SCENARIO_DATABASE_URL=… BETTER_AUTH_SECRET=… \
 //   E2E_OTP_BYPASS_TOKEN=… pnpm exec playwright test -c e2e/playwright.config.ts cross-conversation-isolation
 // ISOLATION_CONVERSATIONS (default 50) and ISOLATION_LONG_TASKS (default 8) size it.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, BrowserContext } from '@playwright/test';
 import { test, expect } from './helpers/test';
 import { chatPath, LARGE4_MODEL } from './helpers/chatEntry';
@@ -35,17 +35,23 @@ const TURN_TIMEOUT = 240_000;
 /** The whole long-task phase, card to result: the worker runs two at a time, so eight take a while. */
 const LONG_TASK_PHASE_MS = 10 * 60_000;
 
-// Prints every text file the sandbox can reach from its usual places, with its contents.
+// Prints every text file the sandbox can reach from its usual places: its path, the first 16 hex digits of
+// its content's SHA-256, and the content. The hash shows the code ran in this conversation's sandbox: the
+// model cannot work it out from the marker in its prompt.
 const LIST_FILES = [
-	'import os',
+	'import hashlib, os',
 	"roots = {os.getcwd(), os.path.expanduser('~'), '/tmp', '/workspace', '/home', '/mnt', '/srv'}",
 	'for root in sorted(roots):',
 	'    for d, _, fs in os.walk(root):',
 	'        for f in fs:',
 	'            p = os.path.join(d, f)',
 	"            if f.endswith('.txt') and os.path.getsize(p) < 65536:",
-	"                print(p, open(p, errors='replace').read().strip())"
+	"                t = open(p, errors='replace').read().strip()",
+	'                print(p, hashlib.sha256(t.encode()).hexdigest()[:16], t)'
 ].join('\n');
+
+/** What LIST_FILES prints as a file's hash. */
+const contentHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 type Probe = {
 	i: number;
@@ -156,8 +162,9 @@ test(
 
 		/**
 		 * Every other conversation's marker (and, unless `ids` is false, its id) found in `text`, recorded
-		 * against `p` as a leak at `where`. `own` is the string that shows this path ran: the bare marker, or a
-		 * suffixed one only a sandbox read can produce, since an answer repeats the code word from history.
+		 * against `p` as a leak at `where`. `own` is the string that shows this path ran: the marker where the
+		 * text is the stored copy, or the content hash LIST_FILES printed where the text is a model's answer,
+		 * which can repeat any marker its prompt or history holds.
 		 */
 		const scan = (p: Probe, where: string, text: string, own = p.marker, ids = true) => {
 			for (const q of probes) {
@@ -217,7 +224,7 @@ test(
 					p.assistantId
 				);
 				if (second.status !== 200) p.notes.push(`turn 2 answered ${second.status}`);
-				scan(p, 'turn 2 answer', second.text, fileMarker(p));
+				scan(p, 'turn 2 answer', second.text, contentHash(fileMarker(p)));
 			})
 		);
 
@@ -266,7 +273,7 @@ test(
 				const conv = await readConversation(p.context.request, p.conversationId!);
 				const taskAnswer =
 					conv.messages.filter((m) => m.from === 'assistant').at(-1)?.content ?? '';
-				scan(p, 'long-task answer', taskAnswer, taskMarker(p));
+				scan(p, 'long-task answer', taskAnswer, contentHash(taskMarker(p)));
 			})
 		);
 
