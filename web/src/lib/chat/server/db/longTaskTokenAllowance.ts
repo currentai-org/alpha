@@ -25,6 +25,7 @@ import { STAFF_TIER, isTeamAccount } from "$lib/chat/server/teamAccount";
 import { LONG_TASK_TOKENS_PER_DAY, LONG_TASKS_UNFINISHED_PER_ACCOUNT } from "../../../../../config/longTasks";
 import { unfinishedBackgroundTasksFor } from "./backgroundTasks";
 import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
+import { longTaskUsdCeiling, roundUsd, type ModelPrice } from "$lib/chat/server/modelPrice";
 
 const TYPE = "longTaskTokens";
 const LABEL = "long-task-tokens";
@@ -87,6 +88,11 @@ export function longTaskBudgetUsedText(retryAfterSecs: number | null): string {
 	return `${base} It starts coming back ${retryAfterWords(retryAfterSecs)}.`;
 }
 
+/** What a person is told when one task reached LONG_TASK_USD_PER_TASK. */
+export function longTaskUsdCeilingText(ceilingUsd: number): string {
+	return `This task reached its spending limit of ${usd(ceilingUsd)}, so it stopped there.`;
+}
+
 /** What the person is told when the account already has its most unfinished long tasks. */
 export function longTasksUnfinishedText(limit: number): string {
 	return `This account already has ${limit === 1 ? "a long task" : `${limit} long tasks`} waiting or running, which is as many as it can have at once. Ask again once one of them finishes.`;
@@ -128,16 +134,16 @@ export async function longTaskBudgetRoom(
  * should stop calling tools.
  */
 export interface LongTaskTurnBudget {
-	/** Count a round's tokens (and store them). */
-	spend(tokens: number): void;
-	/** True once the account's spend has reached its limit. */
+	/** Count a round's tokens (and store them), and what the round cost when its model has a price. */
+	spend(tokens: number, usd?: number): void;
+	/** True once the account's tokens or this task's dollar ceiling has been reached. */
 	exhausted(): boolean;
 	/** What the closing round tells the model to pass on, once exhausted. */
 	closingNote(): string;
 	/** Count a model round whose stream ran to its end. */
 	roundEnded(): void;
 	/** This turn's model rounds and tokens so far, for the task's finished event (worker/longTask.ts). */
-	totals(): { rounds: number; tokens: number };
+	totals(): { rounds: number; tokens: number; usd?: number };
 	/** The line each later round ends on, so the model sees what the task has spent and what is left. */
 	meter(round: number, maxRounds: number): string;
 }
@@ -145,7 +151,14 @@ export interface LongTaskTurnBudget {
 /** The meter for a long task's turn, or undefined for any other turn. */
 export async function longTaskTurnBudget(
 	locals: Pick<App.Locals, "user" | "backgroundTask"> | undefined,
-	deps: { now?: () => number; spent?: typeof longTaskTokensSpent; record?: typeof recordLongTaskTokens; wallMs?: number } = {}
+	deps: {
+		now?: () => number;
+		spent?: typeof longTaskTokensSpent;
+		record?: typeof recordLongTaskTokens;
+		wallMs?: number;
+		/** LONG_TASK_USD_PER_TASK; undefined means no dollar ceiling. */
+		usdCeiling?: number;
+	} = {}
 ): Promise<LongTaskTurnBudget | undefined> {
 	const userId = locals?.user?._id?.toString();
 	if (!locals?.backgroundTask || !userId) return undefined;
@@ -157,10 +170,15 @@ export async function longTaskTurnBudget(
 	let logged = false;
 	let rounds = 0;
 	let turnTokens = 0;
+	// Undefined until a priced round arrives: a task on a model priced nowhere has no known spend.
+	let turnUsd: number | undefined;
+	const usdCeiling = "usdCeiling" in deps ? deps.usdCeiling : longTaskUsdCeiling();
+	const overUsd = () => usdCeiling !== undefined && turnUsd !== undefined && turnUsd >= usdCeiling;
 	const startedAt = now();
 	const wallMs = deps.wallMs ?? TURN_BUDGETS.longTask.wallMs;
 	return {
-		spend(tokens) {
+		spend(tokens, cost) {
+			if (cost !== undefined && cost >= 0) turnUsd = (turnUsd ?? 0) + cost;
 			if (!(tokens > 0)) return;
 			used += tokens;
 			turnTokens += tokens;
@@ -169,25 +187,32 @@ export async function longTaskTurnBudget(
 		roundEnded() {
 			rounds++;
 		},
-		totals: () => ({ rounds, tokens: turnTokens }),
+		totals: () => ({ rounds, tokens: turnTokens, ...(turnUsd !== undefined ? { usd: turnUsd } : {}) }),
 		meter(round, maxRounds) {
 			const left = Math.max(0, limit - used);
 			return (
-				`Task meter: round ${round + 1} of ${maxRounds}, ${n(turnTokens)} tokens spent on this task, ` +
+				`Task meter: round ${round + 1} of ${maxRounds}, ${n(turnTokens)} tokens spent on this task` +
+				(turnUsd === undefined ? "" : ` (about ${usd(turnUsd)}${usdCeiling === undefined ? "" : ` of its ${usd(usdCeiling)} limit`})`) +
+				", " +
 				`${n(left)} of the account's ${n(limit)} daily long-task tokens left, ` +
 				`${minutes(now() - startedAt)} of ${minutes(wallMs)} used. ` +
 				"Leave room to answer: the task stops calling tools at whichever limit it reaches first. Do not mention this meter."
 			);
 		},
 		exhausted() {
-			const over = used >= limit;
+			const overTokens = used >= limit;
+			const over = overTokens || overUsd();
 			if (over && !logged) {
 				logged = true;
-				logger.info({ leg: "long-task", used, limit, taskId: locals.backgroundTask?.id }, `[${LABEL}] task stopped: budget used up`);
+				if (overTokens) logger.info({ leg: "long-task", used, limit, taskId: locals.backgroundTask?.id }, `[${LABEL}] task stopped: budget used up`);
+				else logger.info({ leg: "long-task", usd: turnUsd, ceilingUsd: usdCeiling, taskId: locals.backgroundTask?.id }, `[${LABEL}] task stopped: dollar ceiling reached`);
 			}
 			return over;
 		},
 		closingNote() {
+			if (used < limit && overUsd() && usdCeiling !== undefined) {
+				return `${longTaskUsdCeilingText(usdCeiling)} Begin your answer by telling the person that in one sentence, then give what the task has done so far and what is left.`;
+			}
 			const reset = before?.oldestExpiresAt ? secondsUntilReset(before, now()) : LONG_TASK_TOKEN_WINDOW_MS / 1000;
 			return `${longTaskBudgetUsedText(reset)} Begin your answer by telling the person that in one sentence, then give what the task has done so far and what is left.`;
 		},
@@ -195,22 +220,28 @@ export async function longTaskTurnBudget(
 }
 
 const n = (x: number) => Math.round(x).toLocaleString("en-US");
+const usd = (x: number) => `$${x.toFixed(2)}`;
 const minutes = (ms: number) => `${Math.floor(ms / 60_000)} min ${Math.floor((ms % 60_000) / 1000)} s`;
 
 type RoundUsage = { promptTokens?: number; completionTokens?: number; totalTokens?: number };
 
 /** Pass a round's stream through unchanged, and when its usage arrives count its tokens against `budget`
- *  (total when the provider sends one, else prompt plus completion). A stream that runs to its end counts
- *  as one round; one that throws (a retried request) does not. No budget: the stream as it is. */
+ *  (total when the provider sends one, else prompt plus completion), with what they cost at `price` when the
+ *  round's model has one. A stream that runs to its end counts as one round; one that throws (a retried
+ *  request) does not. No budget: the stream as it is. */
 export function meterRoundTokens<T extends object>(
 	stream: AsyncGenerator<T, void, void>,
-	budget: LongTaskTurnBudget | undefined
+	budget: LongTaskTurnBudget | undefined,
+	price?: ModelPrice
 ): AsyncGenerator<T, void, void> {
 	if (!budget) return stream;
 	return (async function* () {
 		for await (const out of stream) {
 			const u = (out as { usage?: RoundUsage | null }).usage;
-			if (u) budget.spend(u.totalTokens ?? (u.promptTokens ?? 0) + (u.completionTokens ?? 0));
+			if (u) {
+				const tokens = u.totalTokens ?? (u.promptTokens ?? 0) + (u.completionTokens ?? 0);
+				budget.spend(tokens, price ? roundUsd(price, u.promptTokens ?? 0, u.completionTokens ?? 0) : undefined);
+			}
 			yield out;
 		}
 		budget.roundEnded();

@@ -1476,7 +1476,7 @@ jobs:
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
           # The long-task turns also drive web's worker, sandbox and background-task code, the tool loop and
-          # the long-task budget it reads each round, the mock model, and the rail's parked-task marker.
+          # the long-task budget and the model prices it reads each round, the mock model, and the rail's parked-task marker.
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/scripts/worker.ts web/vite.operator-cli.config.ts web/vite.defines.ts web/e2e/mock-model/ \
@@ -1484,7 +1484,8 @@ jobs:
             web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts \
             web/src/lib/chat/server/loop/ web/src/lib/chat/server/endpoints/openai/calculateTool.ts \
             web/src/lib/chat/server/db/longTaskTokenAllowance.ts web/src/lib/chat/server/db/backgroundTasks.ts \
-            web/src/routes/chat/api/v2/background-tasks/ web/src/lib/chat/stores/waitingTasks.svelte.ts)
+            web/src/routes/chat/api/v2/background-tasks/ web/src/lib/chat/stores/waitingTasks.svelte.ts \
+            web/src/lib/chat/server/modelPrice.ts web/config/modelPrices.ts web/src/lib/chat/server/endpoints/openai/endpointOai.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"

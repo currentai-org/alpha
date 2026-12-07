@@ -32,6 +32,7 @@ import { isSameMistralModel, routerUpstreamFor } from "$lib/chat/server/mistralV
 import { MOCK_HEADER, replayOrRecord, type ReplayMode } from "./modelReplay";
 import { getRequestContext } from "$lib/chat/server/requestContext";
 import { budgetedRetry, meterRoundTokens } from "$lib/chat/server/db/longTaskTokenAllowance";
+import { modelPrice } from "$lib/chat/server/modelPrice";
 import { isDirectLane } from "./directLane";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { dropsReasoning, reasoningOffRequest } from "./thinkFilter";
@@ -1107,7 +1108,8 @@ export async function endpointOai(
 											if (!calledTools) recordAnswerRound(requestedModel, sample.completionTokens);
 										},
 									}),
-									longTaskBudget
+									longTaskBudget,
+									longTaskBudget ? modelPrice(requestedModel) : undefined
 								)
 							);
 						},

@@ -1294,6 +1294,12 @@ export const ENV_MANIFEST = {
 	WORKER_LONG_TASKS: {
 		desc: "Web only: \"on\" where a worker runs beside it (compose sets it), so a chat turn with the sandbox may queue a long task for the worker (run_in_background). Unset, the tool is not offered: a queued task with no worker would never run.",
 	},
+	LONG_TASK_USD_PER_TASK: {
+		desc: "Dollars one long task's turn may spend before it stops calling tools and answers with what it has, telling the person it reached its spending limit. Counted only on models with a price (MODEL_PRICES_USD_PER_M or config/modelPrices.ts). Unset or not a positive number: no dollar ceiling, and the daily token budget alone bounds a task.",
+	},
+	MODEL_PRICES_USD_PER_M: {
+		desc: 'Prices per million tokens as JSON, {"<model id>": {"input": 0.4, "output": 2}}. Wins over config/modelPrices.ts, which holds only public list prices, so a price agreed with a host lives here and never in the repo. An entry without two non-negative numbers is skipped with a warning.',
+	},
 	WORKER_LONG_TASK_CONCURRENCY: {
 		desc: "The worker (scripts/worker.ts) only: how many long tasks it runs at once. Each is a chat turn that may run code in the sandbox for up to 15 minutes. Default 2; anything but a whole number from 1 to 16 is 2.",
 	},

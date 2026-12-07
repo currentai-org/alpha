@@ -72,6 +72,12 @@ echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID|CSAM_SCAN)='
 
 # The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
+# A dollar limit per long task (web server/modelPrice.ts), at a price where only the LONGTASK-USD round's reported
+# usage reaches it: aimock's other rounds stay far under $0.50.
+cat >> .env <<'ENV'
+LONG_TASK_USD_PER_TASK=0.5
+MODEL_PRICES_USD_PER_M='{"mistral-large-2610": {"input": 0.1, "output": 0.1}}'
+ENV
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-agent.compose.yaml"
 
 started=$(date +%s)
@@ -308,6 +314,18 @@ a8=$(last_answer "$c8")
 grep -qF "Today's budget for long tasks on this account is used up, so the task stopped" <<< "$a8" ||
 	fail "the task past its token budget did not end on the budget's closing round (tokens counted: $used): $(cut -c1-300 <<< "$a8")"
 echo "long task: a task past the daily token budget ($used tokens counted) stopped calling tools and its answer said the budget is used up" | tee -a "$summary"
+# The dollar limit per task: the task's first round reports 6,000,010 tokens (LONGTASK-USD-RUN), under the day's token
+# budget, which at the $0.10 per million set above costs $0.60, past LONG_TASK_USD_PER_TASK's $0.50. The next round
+# is the closing one, and only a request ending on the spending-limit note gets the answer this checks for.
+c9=$(long_turn LONGTASK-USD)
+wait_state "$c9" "done" 120
+used=$(sql "select coalesce(sum((doc->>'tokens')::bigint), 0) from message_events where type = 'longTaskTokens'")
+sql "delete from message_events where type = 'longTaskTokens'" > /dev/null
+[ "$used" -ge 6000000 ] || fail "the dollar-limit task's first round counted $used tokens, not the 6,000,010 aimock reported"
+a9=$(last_answer "$c9")
+grep -qF 'This task reached its spending limit of $0.50, so it stopped' <<< "$a9" ||
+	fail "the task past its dollar limit did not end on the limit's closing round (tokens counted: $used): $(cut -c1-300 <<< "$a9")"
+echo "long task: a task past its \$0.50 limit ($used tokens at \$0.10 per million) stopped calling tools and its answer named the limit" | tee -a "$summary"
 fi
 # Parked cards (web worker/longTask.ts): a long task whose own turn reaches a card gives up its worker slot until
 # the card is answered or its deadline passes. A second account, so its sandbox allowance is its own, sets run_code to
