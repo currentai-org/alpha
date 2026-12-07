@@ -313,9 +313,11 @@ the rows a query returns, sent to your model provider with the question; with th
 leaves.
 
 Only signed-in people's turns can query it, as for any server you name: a guest's turn is offered no
-Datasette tool. `DATASETTE_GUESTS=true` in `.env` is this server's `"guests": true`: with it, anyone who can open the chat, guests included, can ask about any table in
-`./data`, and X-ray shows them the rows that came back. Set it only when everything in `./data` may be read by
-anyone who can reach the chat: a tree survey, yes; a member list or a budget with names in it, no.
+Datasette tool. `DATASETTE_GUESTS=true` in `.env` is the `"guests": true` of the Datasette `DATASETTE_MCP_URL`
+names: with it, anyone who can open the chat, guests included, can ask about any table in `./data`, and X-ray
+shows them the rows that came back. Set it only when everything in `./data` may be read by anyone who can
+reach the chat: a tree survey, yes; a member list or a budget with names in it, no. A Datasette you list in
+`MCP_SERVERS` instead is opened to guests by its own `"guests": true`, and `DATASETTE_GUESTS` leaves it alone.
 
 Put your data in `./data` as a CSV, named `town.csv` (a spreadsheet saves as one), and the block below
 makes it a SQLite table, `records` in `data/town.db`, with
