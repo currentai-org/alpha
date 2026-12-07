@@ -9,16 +9,18 @@
 //   (`E2B_RUN_CODE_IDLE_SECS`, sandbox/api/app.py; the sandbox service's /healthz reports it as
 //   `sandbox_run_code_idle_s`), so a conversation with a call in the last 2 minutes is one holding a live
 //   sandbox. Change both together. A paused sandbox resumes on the next call with its files and memory, so
-//   the short window costs a resume, and it is what lets one 56-slot host serve a room: a 10-minute window
-//   would hold 56 people per ten minutes and refuse a new account a second conversation for ten.
+//   the short window costs a resume, and it is what lets one 10-slot host serve a room: a 10-minute window
+//   would hold 10 people per ten minutes and refuse a new account a second conversation for ten.
 // - `maxLive` never above 2: the sandbox service refuses a third live sandbox for any account
 //   (`E2B_ACCOUNT_MAX_LIVE`). Raising a tier past it needs that raised first.
 // - `runsPerDay` 40 on the first tier: one sandbox turn may make 16 calls (`TURN_BUDGETS.sandbox.calls`) and the
 //   agent eval's multi-step tasks took about 12, so 40 is three heavy turns or ten light ones a day.
 // - `testAccountsMaxLive` 2: e2e suites sign in as disposable `e2e-…` accounts, and every one of
-//   them together may hold 2 live sandboxes. Develop's host fits 4, so a burst of CI runs leaves the
-//   other 2 for staff. A run on the in-process `sandbox_stub` touches no host and is not counted.
-// - The capacity math behind these for the 56-sandbox production host is.
+//   them together may hold 2 live sandboxes. Develop's host fits 10, so a burst of CI runs leaves the
+//   other 8 for staff. A run on the in-process `sandbox_stub` touches no host and is not counted.
+// - Host size: develop and production each run one m8i.xlarge E2B host with 10 running sandboxes
+//   (sandbox/deploy/aws/e2b/README.md, `E2B_SLOT_CAPACITY`), so the live limits here decide how many
+//   people one host serves at once.
 
 import { z } from "zod";
 
