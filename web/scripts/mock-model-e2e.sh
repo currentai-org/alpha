@@ -84,14 +84,14 @@ export CUSTODIAL_LOCAL_DIR=/tmp/mock-model-e2e-files
 export PUBLIC_ORIGIN="http://localhost:$APP_PORT"
 export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"
 MOCK_BASE_URL="http://127.0.0.1:$MOCK_PORT/v1"
-# Chat goes to the mock unless the caller names a real chat model with all three of
-# CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID, as persona-local does for the personas that
-# judge the answers (P2, P4). Read-aloud, dictation and every fault still go to the mock.
+# Chat goes to the mock unless the caller names a real chat host with CHAT_MODEL_BASE_URL and
+# CHAT_MODEL_API_KEY, as persona-local does for the personas that judge the answers (P2, P4) and e2e.yml's
+# provider-contract job does. The real host serves MOCK_MODEL_ID, the model the specs pin, unless
+# CHAT_MODEL_ID names another. Read-aloud, dictation and every fault still go to the mock.
 if [ -n "${CHAT_MODEL_BASE_URL:-}" ] || [ -n "${CHAT_MODEL_API_KEY:-}" ] || [ -n "${CHAT_MODEL_ID:-}" ]; then
-	: "${CHAT_MODEL_BASE_URL:?a real chat model needs CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID}"
-	: "${CHAT_MODEL_API_KEY:?a real chat model needs CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID}"
-	: "${CHAT_MODEL_ID:?a real chat model needs CHAT_MODEL_BASE_URL, CHAT_MODEL_API_KEY and CHAT_MODEL_ID}"
-	CHAT_BASE_URL=$CHAT_MODEL_BASE_URL CHAT_API_KEY=$CHAT_MODEL_API_KEY CHAT_ID=$CHAT_MODEL_ID
+	: "${CHAT_MODEL_BASE_URL:?a real chat model needs CHAT_MODEL_BASE_URL and CHAT_MODEL_API_KEY}"
+	: "${CHAT_MODEL_API_KEY:?a real chat model needs CHAT_MODEL_BASE_URL and CHAT_MODEL_API_KEY}"
+	CHAT_BASE_URL=$CHAT_MODEL_BASE_URL CHAT_API_KEY=$CHAT_MODEL_API_KEY CHAT_ID=${CHAT_MODEL_ID:-$MOCK_MODEL_ID}
 else
 	CHAT_BASE_URL=$MOCK_BASE_URL CHAT_API_KEY=mock-model-no-key CHAT_ID=$MOCK_MODEL_ID
 fi
