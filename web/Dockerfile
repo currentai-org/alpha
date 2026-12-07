@@ -93,10 +93,11 @@ ENV PATH=/nodejs/bin:/usr/local/bin:/usr/bin:/bin \
 	BODY_SIZE_LIMIT=4500000
 USER 1000:1000
 EXPOSE 3000
-# /chat/healthcheck answers 200 only when the model registry can serve a turn; a chat-surface build
-# serves it at /healthcheck. There is no curl, so Node's own fetch asks.
+# One check for web and the worker (scripts/healthcheck.mjs): the worker by the age of its heartbeat file, web by
+# /chat/healthcheck (/healthcheck on a chat-surface build), which answers 200 only when the model registry can
+# serve a turn. The compose files and the AWS host set none of their own.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=4 \
-	CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+(process.env.APP_SURFACE==='chat'?'':'/chat')+'/healthcheck').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+	CMD ["/nodejs/bin/node", "scripts/healthcheck.mjs"]
 # Migrations on every start, as Vercel's build runs them on every deploy (the migrator is idempotent and
 # records what it applied), then the server, in the one Node process the base image's entrypoint
 # starts, so SIGTERM reaches the server's graceful shutdown.

@@ -15,7 +15,8 @@
  *
  * It serves nothing, so its health is a heartbeat: WORKER_HEARTBEAT_FILE (/tmp/alpha-worker-heartbeat by
  * default) is written once the schedules are in place and again after every job, and the minute probes
- * make that once a minute. The compose files' healthcheck fails when the file is over 150 seconds old.
+ * make that once a minute. The image's health check (scripts/healthcheck.mjs) fails when the file is over
+ * 150 seconds old.
  */
 import { writeFileSync } from "node:fs";
 import { PgBoss } from "pg-boss";
