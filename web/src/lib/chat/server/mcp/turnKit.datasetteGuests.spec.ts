@@ -37,7 +37,7 @@ async function offered(locals: App.Locals | undefined): Promise<string[]> {
 		{ conv: { _id: { toString: () => "c1" } } as never, ...(locals ? { locals } : {}) },
 		async () => ({}),
 		async () => [],
-		{ googleFor: async () => undefined }
+		{ googleFor: async () => null }
 	);
 	return (kit?.definitions ?? []).map((d) => d.function.name);
 }
