@@ -7,6 +7,7 @@
 	import { UrlDependency } from '$lib/chat/types/UrlDependency';
 	import { addBackgroundGeneration, removeBackgroundGeneration } from '$lib/chat/stores/backgroundGenerations';
 	import { canceledCards } from '$lib/chat/stores/canceledCards.svelte';
+	import { waitingTasks } from '$lib/chat/stores/waitingTasks.svelte';
 	import { Button, ComposerAccessory } from '@aipotluck/alpha-ds';
 	import RiLoader from '~icons/ri/loader-line';
 	import RiPauseCircleLine from '~icons/ri/pause-circle-line';
@@ -35,6 +36,20 @@
 	let tasks = $state<Task[]>([]);
 	let busy = $state(false);
 	let errorText = $state('');
+
+	// "Notify me if it needs me": asked here, while a task is on its way, because that is when the reason for a
+	// notification is on screen. A task that parks later notifies from any open tab (taskParkedNotification.ts).
+	// Read in the browser after mount, so the server's render and the first client render agree.
+	let permission = $state<NotificationPermission | 'unsupported'>('unsupported');
+	$effect(() => {
+		if (typeof Notification !== 'undefined') permission = Notification.permission;
+	});
+	let justAllowed = $state(false);
+	async function askToNotify() {
+		if (typeof Notification === 'undefined') return;
+		permission = await Notification.requestPermission().catch(() => Notification.permission);
+		justAllowed = permission === 'granted';
+	}
 
 	// The newest task, while it is on its way, interrupted, or failed and not dismissed. A failed one whose
 	// conversation is gone never reaches a page.
@@ -66,8 +81,13 @@
 		const ended = (s: TaskState) => s === 'done' || s === 'failed' || s === 'canceled';
 		const onItsWay = (s: TaskState) => s === 'queued' || s === 'running' || s === 'parked';
 		const finished = tasks.some((t) => onItsWay(t.state) && next.find((n) => n.id === t.id && ended(n.state)));
+		// The sidebar's needs-your-input markers read every conversation's tasks on their own clock; a change seen
+		// here (a task queued, parked, or answered) is news to them now.
+		const key = (ts: Task[]) => ts.map((t) => `${t.id}:${t.state}`).join(',');
+		const changed = key(tasks) !== key(next);
 		tasks = next;
 		for (const t of next) if (t.cardId) canceledCards.add(t.cardId);
+		if (changed) void waitingTasks.refresh();
 		if (finished) void invalidate(UrlDependency.Conversation);
 	}
 
@@ -157,6 +177,13 @@
 	{:else}
 		<ComposerAccessory.Notice icon={RiLoader} data-testid="background-task-notice" data-state={task.state}>
 			{task.state === 'parked' ? m.chat_backgroundTaskParked() : m.chat_backgroundTaskRunning()}
+			{#if task.state !== 'parked' && permission === 'default'}
+				<button type="button" class="block text-fg-2 underline underline-offset-2 hover:text-fg-1" onclick={askToNotify} data-testid="background-task-notify"
+					>{m.chat_backgroundTaskNotifyMe()}</button
+				>
+			{:else if justAllowed}
+				<span class="block text-fg-2">{m.chat_backgroundTaskNotifyOn()}</span>
+			{/if}
 			{#if errorText}<span class="block text-fg-2" role="alert">{errorText}</span>{/if}
 			{#snippet action()}
 				<Button variant="secondary" size="sm" casing="sentence" disabled={busy} onclick={() => act(task.id, 'cancel', m.chat_backgroundTaskCancelFailed)}

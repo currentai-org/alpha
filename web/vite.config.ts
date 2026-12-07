@@ -104,6 +104,7 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/canceledParkedCard.spec.ts',
 	// always allow on a card sets the tool to allow in the person's settings, keeping their other choices.
 	'src/lib/chat/server/db/__tests__/alwaysAllowCard.spec.ts',
+	'src/lib/chat/server/db/__tests__/waitingTasks.spec.ts',
 	'src/routes/chat/conversation/[id]/report/report.spec.ts',
 	'src/routes/chat/conversation/[id]/server.turn.spec.ts',
 	// the guard conformance suite on today's request path: the real turn, a scripted model on loopback.

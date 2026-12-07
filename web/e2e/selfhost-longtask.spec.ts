@@ -182,7 +182,9 @@ async function reopen(context: BrowserContext, conversationId: string): Promise<
 
 // The person has set the sandbox's run_code to ask first (Settings → Connectors), so the task's own turn
 // stops at a card on the worker, and the task parks there, holding no worker slot. They close the tab before it
-// opens and come back to it later: the reopened conversation shows the card and says the task waits on it. They
+// opens and wait on the new-chat page: once the task parks, the rail marks its conversation and a notification
+// (they asked for one on the notice) says it needs them. Opening the notification lands on the card, and the
+// conversation says the task waits on it. They
 // answer after a browser turn's 90 s window has passed, because a parked card stays open for hours, and the task
 // finishes.
 test('a long task parked at its own card shows the card on a reopened page, and a yes after 90 s finishes it', async ({
@@ -194,10 +196,134 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		viewport: { width: 1280, height: 900 }
 	});
 	try {
-		const { conversationId, cardOpenedAt } = await parkATask(context);
+		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: {
+				email: `longtask-ask-${randomUUID()}@example.org`,
+				password: 'deploy-longtask-password',
+				name: ''
+			}
+		});
+		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+		const asked = await context.request.post('/settings', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
+		});
+		expect(asked.status(), 'saving run_code as ask-first answers 200').toBe(200);
+		// A stand-in for the browser's Notification, since headless Chromium shows none: it starts unasked, keeps
+		// the person's yes across pages as a browser does, and records each notification so the walk can read and
+		// click it.
+		await context.addInitScript(() => {
+			const w = window as unknown as { __notifications: unknown[]; Notification: unknown };
+			w.__notifications = [];
+			class RecordedNotification {
+				title: string;
+				body?: string;
+				tag?: string;
+				onclick: (() => void) | null = null;
+				constructor(title: string, opts?: { body?: string; tag?: string }) {
+					this.title = title;
+					this.body = opts?.body;
+					this.tag = opts?.tag;
+					w.__notifications.push(this);
+				}
+				close() {}
+				static get permission() {
+					return localStorage.getItem('__notify') === 'granted' ? 'granted' : 'default';
+				}
+				static async requestPermission() {
+					localStorage.setItem('__notify', 'granted');
+					return 'granted';
+				}
+			}
+			w.Notification = RecordedNotification;
+		});
 
-		// Coming back: from `/`, through the rail.
-		const again = await reopen(context, conversationId);
+		const page = await context.newPage();
+		await dismissWelcome(page);
+		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+		await composer.click({ timeout: 60_000 });
+		await composer.fill('LONGTASK-ASK: build the shapes package');
+		await composer.press('Enter');
+		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+		await page.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 90_000 });
+		await expect(
+			page.getByText('It is queued and runs as the next turn of this conversation')
+		).toBeVisible({ timeout: 60_000 });
+		// While the task is on its way, the notice offers to say when it needs the person, and they take it.
+		await page.getByTestId('background-task-notify').click({ timeout: 30_000 });
+		await expect(page.getByText("You'll get a notification if it needs you.")).toBeVisible();
+		await page.close();
+
+		// They wait elsewhere: the new-chat page, open while the task runs on with no tab on its conversation.
+		const again = await context.newPage();
+		await dismissWelcome(again);
+		await again.goto('/', { waitUntil: 'load' });
+		const row = again.locator(`a[href$="/conversation/${conversationId}"]:visible`).first();
+		await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
+
+		// The task's turn reaches its card on the worker. Read from the saved conversation, as a page would.
+		const openCard = async () => {
+			const r = await context.request.get(`/api/v2/conversations/${conversationId}`);
+			if (!r.ok()) return false;
+			const conv = (await r.json()) as {
+				json?: {
+					messages?: Array<{ from: string; agentConfirmations?: Array<{ decision?: string }> }>;
+				};
+			};
+			const last = conv.json?.messages?.filter((m) => m.from === 'assistant').at(-1);
+			return Boolean(last?.agentConfirmations?.some((c) => !c.decision));
+		};
+		await expect
+			.poll(openCard, {
+				timeout: 120_000,
+				intervals: [1_000],
+				message: "the task's turn opens its card on the worker"
+			})
+			.toBe(true);
+		const cardOpenedAt = Date.now();
+		await expect.poll(() => taskState(conversationId), { timeout: 30_000 }).toBe('parked');
+
+		// From the new-chat page, the rail marks the conversation as waiting on the person once the task parks,
+		// without a reload. The marker sits in the row's list item beside its link (Sidebar.Item), not inside it.
+		const railItem = (p: Page) =>
+			p
+				.locator('li')
+				.filter({ has: p.locator(`a[href$="/conversation/${conversationId}"]:visible`) });
+		await expect(
+			railItem(again).getByTestId('conversation-waiting-marker'),
+			'the rail marks the conversation whose task parked, seen from the new-chat page'
+		).toBeVisible({ timeout: 30_000 });
+		await expect(
+			railItem(again).getByRole('img', { name: 'A long task here needs your answer' })
+		).toBeVisible();
+		// And the open tab notified them, once.
+		const notifications = () =>
+			again.evaluate(() =>
+				(
+					window as unknown as { __notifications: { title: string; body?: string }[] }
+				).__notifications.map((n) => ({ title: n.title, body: n.body }))
+			);
+		await expect
+			.poll(notifications, {
+				timeout: 30_000,
+				message: 'a notification says the task needs an answer'
+			})
+			.toEqual([
+				{
+					title: 'A long task needs your answer',
+					body: expect.stringContaining('waiting on a question')
+				}
+			]);
+		// Opening the notification lands on the conversation, where the card is.
+		await again.evaluate(() =>
+			(
+				window as unknown as { __notifications: { onclick: (() => void) | null }[] }
+			).__notifications[0].onclick?.()
+		);
+		await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
 		const allow = again.getByRole('button', { name: 'Allow', exact: true });
 		await expect(allow, "the reopened conversation shows the task's card").toBeVisible({
 			timeout: 30_000
@@ -219,6 +345,10 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 			timeout: 90_000
 		});
 		expect(taskState(conversationId)).toBe('done');
+		await expect(
+			railItem(again).getByTestId('conversation-waiting-marker'),
+			'the rail marker goes once the card is answered'
+		).toHaveCount(0, { timeout: 30_000 });
 		// The answer carried on under its card: the finished answer still holds the card, now decided (no Allow
 		// left on it), and there is no second answer to page to.
 		const answer = again.locator('[data-message-role="assistant"]').last();
