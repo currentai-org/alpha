@@ -31,6 +31,34 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "3 workshops of 14 people at 18 euros each",
+				"toolName": "calculate",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "calculate",
+						"arguments": {
+							"counts": "workshops: 3\npeople per workshop: 14",
+							"expression": "3 * 14 * 18"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "3 workshops of 14 people at 18 euros each",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "3 × 14 × €18 = €756, so the total cost is €756."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "What does the allotment rota in my Drive say about plot 7?",
 				"toolName": "google__search_drive_files",
 				"hasToolResult": false
