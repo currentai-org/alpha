@@ -1497,14 +1497,17 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: docker run -d --name registry -p 5000:5000 registry:2
 
-      # This commit's web, so the long-task turns test the code under review rather than the last release.
-      - name: Build this commit's image
+      # This commit's web, so the long-task turns test the code under review rather than the last release. It
+      # builds in the background while web's dependencies and Chromium install, and "This commit's image is built"
+      # waits for it: the two took 140-190 s one after the other on the browser leg.
+      - name: Start building this commit's image
         if: steps.scope.outputs.run == 'true'
         run: |
           image=localhost:5000/alpha:agent
-          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$image" .
-          docker push "$image"
           echo "ALPHA_IMAGE=$image" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2016 # $1, $2 and $? expand in the inner bash, not here
+          nohup bash -c 'docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t "$1" . && docker push "$1"; echo $? > "$2"' \
+            build "$image" "$RUNNER_TEMP/image-build.status" > "$RUNNER_TEMP/image-build.log" 2>&1 &
 
       # The smoke ends with web/e2e/selfhost-longtask.spec.ts, a long task in a browser.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -1521,6 +1524,16 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           [ "$PART" != browser ] || pnpm exec playwright install --with-deps chromium
+
+      - name: This commit's image is built
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          status=$RUNNER_TEMP/image-build.status
+          waited=0
+          until [ -f "$status" ] || [ "$waited" -ge 900 ]; do sleep 2; waited=$((waited + 2)); done
+          cat "$RUNNER_TEMP/image-build.log"
+          echo "waited $waited s for the image after the install"
+          [ "$(cat "$status" 2>/dev/null)" = 0 ] || { echo "::error::this commit's image did not build and push"; exit 1; }
 
       - name: setup.sh writes the sandbox profile, and code runs in the sandbox through /mcp and a long task
         if: steps.scope.outputs.run == 'true'
