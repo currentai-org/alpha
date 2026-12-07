@@ -1,0 +1,9 @@
+# Lint and schema check only (.github/workflows/charts.yml): the e2b backend as a platform overlay renders it,
+# External Secrets on. Every value is a placeholder.
+e2b:
+  apiUrl: http://e2b.example.internal:3000
+  sandboxUrl: http://e2b.example.internal:3002
+externalSecret:
+  remoteKey: ci/sandbox
+networkPolicy:
+  e2bCidr: 10.99.0.0/16
