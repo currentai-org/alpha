@@ -146,6 +146,18 @@ export async function unfinishedBackgroundTasksFor(userId: string): Promise<numb
 	return row?.n ?? 0;
 }
 
+/** This account's tasks still on their way (queued, running, or parked on a card), across all its
+ *  conversations, for the sidebar: a parked one marks its conversation as waiting on the person. Joined to the
+ *  conversation's owner, as unfinishedBackgroundTasksFor is. */
+export async function liveBackgroundTasksFor(userId: string): Promise<{ id: string; conversationId: string; state: "queued" | "running" | "parked" }[]> {
+	const rows = await getDb()
+		.select({ id: schema.backgroundTasks.id, conversationId: schema.backgroundTasks.conversationId, state: schema.backgroundTasks.state })
+		.from(schema.backgroundTasks)
+		.innerJoin(schema.conversations, eq(schema.conversations.id, schema.backgroundTasks.conversationId))
+		.where(and(eq(schema.conversations.userId, userId), inArray(schema.backgroundTasks.state, ["queued", "running", "parked"])));
+	return rows as { id: string; conversationId: string; state: "queued" | "running" | "parked" }[];
+}
+
 /** Puts an interrupted task back in the queue, for "resume?". False when it was not interrupted. */
 export async function requeueBackgroundTask(id: string, conversationId: string): Promise<boolean> {
 	const rows = await getDb()

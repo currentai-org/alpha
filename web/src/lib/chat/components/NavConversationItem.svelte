@@ -18,6 +18,8 @@ Modified by Current AI from huggingface/chat-ui.
 	import RiArchiveLine from '~icons/ri/archive-line';
 	import RiSpyLine from '~icons/ri/spy-line';
 	import RiPriceTag3Line from '~icons/ri/price-tag-3-line';
+	import RiQuestionAnswerLine from '~icons/ri/question-answer-line';
+	import { waitingTasks } from '$lib/chat/stores/waitingTasks.svelte';
 	import type { ConvSidebar } from '$lib/chat/types/ConvSidebar';
 	import type { ChatTag } from '$lib/chat/utils/chatTags';
 
@@ -77,6 +79,9 @@ Modified by Current AI from huggingface/chat-ui.
 	// A sealed title opens in the browser with the unlocked history key; shownTitle is the one
 	// place every surface reads the title from.
 	const title = $derived(shownTitle(conv));
+
+	// A long task in this chat is parked on its card, waiting for the person (stores/waitingTasks).
+	const waiting = $derived(waitingTasks.isWaiting(conv.id.toString()));
 </script>
 
 {#snippet rowMenu()}
@@ -146,6 +151,27 @@ Modified by Current AI from huggingface/chat-ui.
 	</span>
 {/snippet}
 
+<!-- A long task here waits on the person's answer. A filled accent dot with the question glyph, so it reads
+     at a glance from another chat; named on the element itself, as the local chip is. -->
+{#snippet waitingTag()}
+	<span
+		class="inline-flex size-5 items-center justify-center rounded-pill bg-accent-1 text-fg-on-accent [&_svg]:size-3"
+		title={m.chat_taskWaitingMarker()}
+		role="img"
+		aria-label={m.chat_taskWaitingMarker()}
+		data-testid="conversation-waiting-marker"
+	>
+		<RiQuestionAnswerLine aria-hidden="true" />
+	</span>
+{/snippet}
+
+{#snippet markers()}
+	<span class="inline-flex items-center gap-1">
+		{#if waiting}{@render waitingTag()}{/if}
+		{#if isLocal}{@render localTag()}{/if}
+	</span>
+{/snippet}
+
 <Sidebar.Item
 	current={isActive}
 	label={title}
@@ -153,7 +179,8 @@ Modified by Current AI from huggingface/chat-ui.
 	data-sveltekit-noscroll
 	data-sveltekit-preload-data="tap"
 	data-title-source={conv.titleSource ?? undefined}
-	marker={isLocal ? localTag : undefined}
+	marker={waiting || isLocal ? markers : undefined}
+	data-waiting={waiting ? 'true' : undefined}
 	trailing={readOnly ? undefined : rowMenu}
 >
 	{title}

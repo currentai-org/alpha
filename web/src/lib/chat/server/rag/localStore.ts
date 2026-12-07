@@ -15,6 +15,7 @@ import { embeddingModel, localMinScore, localTopK, ragEnabled } from "./env";
 import { logger } from "$lib/chat/server/logger";
 import { readCatalogEntities } from "./catalogEntitiesFile";
 import { inThisInstall } from "$lib/chat/server/serverBrand";
+import { turnActive } from "$lib/chat/server/chat/generationGate";
 
 type IndexChunk = {
 	id: string;
@@ -80,10 +81,13 @@ function catalogChunks(): Promise<IndexChunk[] | null> {
 }
 
 /** Re-embed the catalog at boot when the active embedding model is not the one it was built with, so
- *  the first document question does not pay for it. Does nothing otherwise. */
+ *  the first document question does not pay for it, then start on the entity chunks behind it. Does
+ *  nothing otherwise. */
 export function prepareLocalCatalog(): void {
 	if (!ragEnabled() || !localStoreReady() || index.model === embeddingModel()) return;
-	void catalogChunks();
+	void catalogChunks().then((chunks) => {
+		if (chunks) reembedEntities();
+	});
 }
 
 // Catalog products and organizations, one chunk each with its page url. The file runs to
@@ -118,6 +122,68 @@ function loadEntityChunks(): Promise<IndexChunk[]> {
 		}
 	})();
 	return entityChunks;
+}
+
+// Under another active model the entity chunks are re-embedded too, in the background and never inside a
+// turn: about 3,000 chunks is some 90 requests, 45 to 110 s of embedding on a 4-CPU CI runner. That work
+// takes the cores a self-host's guard and model need, so no batch starts while a turn is running or
+// arrived in the last 30 s (`turnActive`): a turn's safety screen timed out at its 25 s deadline when they
+// overlapped in CI. A batch already under way when a turn arrives still finishes.
+// Retrieval ranks the entities only once every batch is in; until then turns use the authored chunks
+// alone, as they did before. A failed batch drops the attempt, and the next retrieval starts it again.
+// The result lives for the life of the process, so a restart pays for it once more.
+const ENTITY_BATCH = 32;
+const ENTITY_BATCH_TIMEOUT_MS = 60_000;
+const TURN_POLL_MS = 1_000;
+let reembeddedEntities: IndexChunk[] | undefined;
+let entityReembed: Promise<void> | undefined;
+
+function reembedEntities(): void {
+	if (reembeddedEntities) return;
+	entityReembed ??= (async () => {
+		const source = await loadEntityChunks();
+		const started = performance.now();
+		const out: IndexChunk[] = [];
+		let waitedMs = 0;
+		for (let i = 0; i < source.length; i += ENTITY_BATCH) {
+			while (turnActive()) {
+				await new Promise((r) => setTimeout(r, TURN_POLL_MS));
+				waitedMs += TURN_POLL_MS;
+			}
+			const batch = source.slice(i, i + ENTITY_BATCH);
+			const vectors = await embedTexts(
+				batch.map((c) => c.text),
+				ENTITY_BATCH_TIMEOUT_MS
+			);
+			if (!vectors) {
+				entityReembed = undefined;
+				logger.warn(
+					{ done: i, chunks: source.length, ms: Math.round(performance.now() - started) },
+					"[rag] re-embedding the catalog entity chunks with the active embedding model failed; retrieval goes on without them and the next turn starts again"
+				);
+				return;
+			}
+			batch.forEach((c, j) => out.push({ ...c, vector: vectors[j] }));
+		}
+		reembeddedEntities = out;
+		logger.info(
+			{
+				chunks: out.length,
+				activeModel: embeddingModel(),
+				dim: out[0]?.vector.length,
+				ms: Math.round(performance.now() - started),
+				waitedForTurnsMs: waitedMs,
+			},
+			"[rag] catalog entity chunks re-embedded with the active embedding model"
+		);
+	})();
+}
+
+/** The entity chunks in the active model's space, or none yet while they are being re-embedded. */
+async function activeEntityChunks(): Promise<IndexChunk[]> {
+	if (index.model === embeddingModel()) return loadEntityChunks();
+	reembedEntities();
+	return reembeddedEntities ?? [];
 }
 
 /** How many catalog entity chunks retrieval ranks, loading them on first call; 0 when they failed. */
@@ -163,8 +229,7 @@ export async function queryLocalStore(query: string): Promise<Omit<RagSource, "n
 	// far more numerous entity chunks would fill all five slots for "Who runs Current AI?", the
 	// entity-scope guard would drop all five, and the about-us chunk that answers it would never reach
 	// the reranker. The reranker orders the merged list, so at most 2×K candidates reach it.
-	// The entity chunks are not re-embedded (about 3,000 of them): under another model they are skipped.
-	const entities = index.model === embeddingModel() ? await loadEntityChunks() : [];
+	const entities = await activeEntityChunks();
 	const scored = [
 		...rankByCosine(qv, chunks, localMinScore(), localTopK()),
 		...(entities.length ? rankByCosine(qv, entities, localMinScore(), localTopK()) : []),

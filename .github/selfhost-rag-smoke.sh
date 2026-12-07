@@ -8,7 +8,10 @@
 #      URL, headers and body, for one input and for a batch, with one vector per input.
 #   2. web re-embedded its built-in catalog with the embedder's model at boot (localStore.ts).
 #   3. A guest's question the catalog answers grounds on it, and the reranker verified the passages in
-#      time: web logs "[rag] relevance gate applied" with relevanceVerified true.
+#      time: web logs "[rag] relevance gate applied" with relevanceVerified true. This turn arrives while
+#      web is still re-embedding the catalog's ~3,000 product and organisation chunks in the background,
+#      which pauses for it, so it also shows that work does not push a first turn past its deadline.
+#   3b. Once those chunks are re-embedded, a guest's question about one catalog product cites its page.
 #   4. An editor uploads a document and activates it; a guest's question only it answers grounds on it,
 #      verified the same way.
 # Exits non-zero on any failure.
@@ -93,8 +96,26 @@ verified() { # LABEL GATE_LINE
 }
 
 # ── 3. a catalog question ────────────────────────────────────────────────────────────────────────
+entities_done() { web_logs | grep 'catalog entity chunks re-embedded' | tail -n 1 || true; }
+[ -n "$(entities_done)" ] && echo "note the entity chunks were re-embedded before the first turn, so it did not overlap that work" ||
+	echo "note the first turn runs while the entity chunks are still being re-embedded"
+started=$(date +%s)
 gate=$(ask "$tmp/guest1" "What is AI Potluck and who runs it?")
+echo "note the first catalog turn took $(( $(date +%s) - started )) s"
 verified "catalog question" "$gate"
+
+# ── 3b. a catalog product's question, once the entity chunks are in the embedder's space ────────
+for _ in $(seq 1 300); do
+	line=$(entities_done)
+	[ -n "$line" ] && break
+	sleep 2
+done
+[ -n "$line" ] || { web_logs | grep '\[rag\]' | tail -n 20 >&2 || true; fail "web never logged that it re-embedded the catalog entity chunks"; }
+echo "ok   entity chunks re-embedded: $(jq -c '{chunks, dim, ms}' <<<"$line" 2>/dev/null || echo "$line")"
+gate=$(ask "$tmp/guest3" "What is faster-whisper and what is it used for?")
+verified "catalog product question" "$gate"
+grep -q '/product/faster-whisper' "$tmp/turn" || fail "the product question did not cite /product/faster-whisper"
+echo "ok   the product question cites /product/faster-whisper"
 
 # ── 4. an uploaded document's question ───────────────────────────────────────────────────────────
 # A made-up fact no model knows and the catalog does not hold, so only the uploaded document answers it.
