@@ -56,6 +56,8 @@ export type ExportedConversation = {
 	readable: string;
 	/** The names of the tags the person put on this chat, when it has any. */
 	tags?: string[];
+	/** The name of the folder the person put this chat in, when it is in one. */
+	folder?: string;
 	messages: ExportedMessage[];
 };
 
@@ -167,7 +169,9 @@ export function exportedConversation(
 	conversation: Conversation,
 	filesByMessage: Map<string, string[]> = new Map(),
 	/** The account's tags, id to name: a chat stores ids, and the export says names. */
-	tagNames: Map<string, string> = new Map()
+	tagNames: Map<string, string> = new Map(),
+	/** The account's folders, id to name, likewise. */
+	folderNames: Map<string, string> = new Map()
 ): ExportedConversation {
 	return {
 		id: conversation._id.toString(),
@@ -177,6 +181,9 @@ export function exportedConversation(
 		updatedAt: iso(conversation.updatedAt),
 		readable: readableName(conversation),
 		...(conversation.tags?.length ? { tags: conversation.tags.map((id) => tagNames.get(id) ?? id) } : {}),
+		...(conversation.folderId && folderNames.has(conversation.folderId)
+			? { folder: folderNames.get(conversation.folderId) }
+			: {}),
 		messages: conversation.messages
 			.filter((m) => m.from !== "system")
 			.map((m) => ({

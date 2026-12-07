@@ -155,6 +155,12 @@ export function useAPIClient({
 		export: endpoint(fetcher, `${baseUrl}/export`),
 		// The tags on the caller's sidebar chats.
 		tags: endpoint(fetcher, `${baseUrl}/tags`),
+		// The caller's chat folders: client.folders.get()/.post(body), or
+		// client.folders({ id }).patch(body)/.delete() for one folder.
+		folders: Object.assign(
+			(params: { id: string }) => endpoint(fetcher, `${baseUrl}/folders/${params.id}`),
+			endpoint(fetcher, `${baseUrl}/folders`)
+		),
 	};
 }
 

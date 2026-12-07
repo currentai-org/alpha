@@ -18,6 +18,11 @@ Modified by Current AI from huggingface/chat-ui.
 	import RiFolder3Line from '~icons/ri/folder-3-line';
 	import RiArrowLeftLine from '~icons/ri/arrow-left-line';
 	import RiArrowRightUpLine from '~icons/ri/arrow-right-up-line';
+	import RiFolderAddLine from '~icons/ri/folder-add-line';
+	import RiFolderOpenLine from '~icons/ri/folder-open-line';
+	import RiMore from '~icons/ri/more-line';
+	import RiPencilLine from '~icons/ri/pencil-line';
+	import RiDeleteBinFill from '~icons/ri/delete-bin-fill';
 	import {
 		groupSettingsSections,
 		settingsNavInputs,
@@ -41,11 +46,15 @@ Modified by Current AI from huggingface/chat-ui.
 	import { waitingTasks, type WaitingTasks } from '$lib/chat/stores/waitingTasks.svelte';
 	import { notifyTaskParked } from '$lib/chat/utils/taskParkedNotification';
 	import { CONV_NUM_PER_PAGE } from '$lib/chat/constants/pagination';
-	import { useAPIClient, handleResponse } from '$lib/chat/APIClient';
+	import { useAPIClient, handleResponse, apiErrorMessage } from '$lib/chat/APIClient';
 	import { requireAuthUser } from '$lib/chat/utils/auth';
 	import { authClient } from '$lib/chat/authClient';
-	import { Badge, Inline, Kbd, Sidebar, Toggle } from '@aipotluck/alpha-ds';
+	import { AlertDialog, Badge, Button, Inline, Kbd, Menu, Sidebar, Toggle } from '@aipotluck/alpha-ds'; // leakguard:allow (this repo's own design-system package)
 	import type { ChatTag } from '$lib/chat/utils/chatTags';
+	import { folderTree, type ChatFolder } from '$lib/chat/utils/chatFolders';
+	import { useConversationsStore } from '$lib/chat/stores/conversations.svelte';
+	import FolderNameDialog from './FolderNameDialog.svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	const localizedTitles = $derived({ today: m.product_today(), yesterday: m.product_yesterday(), lastWeek: m.product_lastWeek(), lastMonth: m.product_lastMonth(), older: m.product_older() });
 	const client = useAPIClient();
 
@@ -245,13 +254,22 @@ Modified by Current AI from huggingface/chat-ui.
 	let taggedHasMore = $state(false);
 	const activeTagName = $derived(tags.find((t) => t.id === activeTag)?.name ?? activeTag ?? '');
 
-	type ListRow = { _id: { toString(): string }; title: string; updatedAt: Date | string; model?: string; pinned?: boolean; tags?: string[] };
+	type ListRow = {
+		_id: { toString(): string };
+		title: string;
+		updatedAt: Date | string;
+		model?: string;
+		pinned?: boolean;
+		tags?: string[];
+		folderId?: string;
+	};
 	const toSidebar = (c: ListRow): ConvSidebar => ({
 		id: c._id.toString(),
 		title: c.title.trim(),
 		model: c.model,
 		pinned: c.pinned === true,
 		tags: c.tags ?? [],
+		...(c.folderId ? { folderId: c.folderId } : {}),
 		updatedAt: new Date(c.updatedAt)
 	});
 
@@ -295,6 +313,7 @@ Modified by Current AI from huggingface/chat-ui.
 			activeTag = null;
 			return;
 		}
+		activeFolder = null;
 		activeTag = id;
 		tagged = [];
 		taggedHasMore = false;
@@ -316,13 +335,164 @@ Modified by Current AI from huggingface/chat-ui.
 		if (!(await ontagConversation?.(id, names))) return;
 		await refreshTags();
 		if (activeTag) await loadTagged(activeTag, 0).catch(() => undefined);
+		if (activeFolder) await loadFolder(activeFolder, 0).catch(() => undefined);
 	}
 
-	// A chat that leaves the rail leaves the filtered list too, and may take its last use of a tag with it.
+	// A chat that leaves the rail leaves the filtered lists too, and may take its last use of a tag with it.
 	async function leaveFiltered(id: string, act?: (id: string) => unknown) {
 		await act?.(id);
 		tagged = tagged.filter((c) => String(c.id) !== id);
+		foldered = foldered.filter((c) => String(c.id) !== id);
 		if (tagsEnabled) await refreshTags();
+	}
+
+	// ── Folders ────────────────────────────────────────────────────────────────────────
+	// The person's folders head the list as a tree. Choosing one shows the chats in it, read from the
+	// server, in place of the date groups; choosing it again clears it. A chat in a folder is out of the
+	// plain list, and deleting a folder puts its chats, and those of the folders under it, back there.
+	const foldersEnabled = $derived(page.data.chatFoldersEnabled === true);
+	const convsStore = useConversationsStore();
+	let folders = $state<ChatFolder[]>([]);
+	const tree = $derived(folderTree(folders));
+	// The folders whose subfolders show. Choosing a folder opens it.
+	const expanded = new SvelteSet<string>();
+	let activeFolder = $state<string | null>(null);
+	let foldered = $state<ConvSidebar[]>([]);
+	let folderPage = 0;
+	let folderHasMore = $state(false);
+	const activeFolderName = $derived(folders.find((f) => f.id === activeFolder)?.name ?? '');
+	const hasChildren = $derived(new Set(folders.map((f) => f.parentId).filter((id) => id !== null)));
+	// A folder shows while every folder above it is open.
+	const folderById = $derived(new Map(folders.map((f) => [f.id, f])));
+	const shownTree = $derived(
+		tree.filter(({ folder }) => {
+			const byId = folderById;
+			for (let up = folder.parentId; up; up = byId.get(up)?.parentId ?? null) if (!expanded.has(up)) return false;
+			return true;
+		})
+	);
+	// Each level of the tree indents its row.
+	const indent = ['', 'pl-5', 'pl-8', 'pl-11', 'pl-14', 'pl-17'];
+
+	async function refreshFolders() {
+		try {
+			const res = (await client.folders.get().then(handleResponse)) as { folders: ChatFolder[] };
+			folders = res.folders;
+			if (activeFolder && !folders.some((f) => f.id === activeFolder)) activeFolder = null;
+		} catch {
+			// Keep the tree the person has; the next change asks again.
+		}
+	}
+
+	// A folder lives in the workspace it was made in, so switching workspace asks for that one's folders.
+	const folderWorkspace = $derived(`${page.data.currentWorkspace?.id ?? ''}|${page.data.viewingFormer?.id ?? ''}`);
+	$effect(() => {
+		void folderWorkspace;
+		if (browser && foldersEnabled) untrack(() => void refreshFolders());
+	});
+
+	async function loadFolder(folder: string, from: number) {
+		const res = (await client.conversations.get({ query: { p: from, folder } }).then(handleResponse)) as {
+			conversations: ListRow[];
+			hasMore: boolean;
+		};
+		if (activeFolder !== folder) return;
+		const rows = res.conversations.map(toSidebar);
+		foldered = from === 0 ? rows : [...foldered, ...rows];
+		folderPage = from;
+		folderHasMore = res.hasMore;
+	}
+
+	let folderLoading = false;
+	async function moreInFolder() {
+		if (!activeFolder || folderLoading) return;
+		folderLoading = true;
+		await loadFolder(activeFolder, folderPage + 1).catch(() => (folderHasMore = false));
+		folderLoading = false;
+	}
+
+	async function chooseFolder(id: string) {
+		if (activeFolder === id) {
+			activeFolder = null;
+			expanded.delete(id);
+			return;
+		}
+		activeTag = null;
+		activeFolder = id;
+		expanded.add(id);
+		foldered = [];
+		folderHasMore = false;
+		await loadFolder(id, 0).catch(() => {
+			error.set("Couldn't load the chats in that folder. Please try again.");
+		});
+	}
+
+	// One dialog at a time for the folder menus: name a new folder (at the top or inside `parentId`),
+	// rename one, or confirm a delete.
+	type FolderDialog =
+		| { kind: 'create'; parentId: string | null }
+		| { kind: 'rename'; folder: ChatFolder }
+		| { kind: 'delete'; folder: ChatFolder };
+	let folderDialog = $state<FolderDialog | null>(null);
+	let nameOpen = $state(false);
+	let deleteFolderOpen = $state(false);
+	function openFolderDialog(d: FolderDialog) {
+		folderDialog = d;
+		if (d.kind === 'delete') deleteFolderOpen = true;
+		else nameOpen = true;
+	}
+
+	async function saveFolderName(name: string) {
+		const d = folderDialog;
+		if (!d || d.kind === 'delete') return;
+		try {
+			if (d.kind === 'create') {
+				await client.folders.post({ name, parentId: d.parentId }).then(handleResponse);
+				if (d.parentId) expanded.add(d.parentId);
+			} else {
+				await client.folders({ id: d.folder.id }).patch({ name }).then(handleResponse);
+			}
+		} catch (err) {
+			error.set(apiErrorMessage(err, "Couldn't save that folder. Please try again."));
+		}
+		await refreshFolders();
+	}
+
+	async function deleteFolder(folder: ChatFolder) {
+		deleteFolderOpen = false;
+		try {
+			await client.folders({ id: folder.id }).delete().then(handleResponse);
+		} catch (err) {
+			error.set(apiErrorMessage(err, "Couldn't delete that folder. Please try again."));
+			return;
+		}
+		await refreshFolders();
+		// Its chats, and those of the folders under it, are back in the plain list.
+		await convsStore?.refresh();
+	}
+
+	async function moveConversation(id: string, folderId: string | null) {
+		try {
+			await client.conversations({ id }).patch({ folderId }).then(handleResponse);
+		} catch (err) {
+			error.set(apiErrorMessage(err, "Couldn't move that chat. Please try again."));
+			return;
+		}
+		// Into a folder leaves the plain list; out of one comes back to it.
+		if (folderId) convsStore?.remove(id);
+		else await convsStore?.refresh();
+		if (activeFolder) await loadFolder(activeFolder, 0).catch(() => undefined);
+	}
+
+	// A chat shown under its folder is not in the rail's own list, so a rename or pin there changes the
+	// folder's copy as well.
+	function renameRow(id: string, title: string) {
+		foldered = foldered.map((c) => (String(c.id) === id ? { ...c, title } : c));
+		onrenameConversation?.(id, title);
+	}
+	function pinRow(id: string, pinned: boolean) {
+		foldered = foldered.map((c) => (String(c.id) === id ? { ...c, pinned } : c));
+		onpinConversation?.(id, pinned);
 	}
 	const deleteRow = (id: string) => void leaveFiltered(id, ondeleteConversation);
 	const archiveRow = (id: string) => void leaveFiltered(id, onarchiveConversation);
@@ -450,6 +620,25 @@ Modified by Current AI from huggingface/chat-ui.
 			{/each}
 		</Inline>
 	{/if}
+	{#if foldersEnabled && !loading}
+		<Sidebar.Section label={m.product_folders()} action={newFolderAction}>
+			{#each shownTree as { folder, depth } (folder.id)}
+				{#snippet rowMenu()}{@render folderMenu(folder)}{/snippet}
+				<Sidebar.Item
+					icon={activeFolder === folder.id ? RiFolderOpenLine : RiFolder3Line}
+					current={activeFolder === folder.id}
+					label={folder.name}
+					class={indent[Math.min(depth, indent.length) - 1]}
+					aria-expanded={hasChildren.has(folder.id) ? expanded.has(folder.id) : undefined}
+					onclick={() => chooseFolder(folder.id)}
+					trailing={rowMenu}
+					data-folder={folder.id}
+				>
+					{folder.name}
+				</Sidebar.Item>
+			{/each}
+		</Sidebar.Section>
+	{/if}
 	{#if activeTag}
 		<Sidebar.Section label={activeTagName}>
 			{#each taggedShown as conv (conv.id)}
@@ -461,11 +650,34 @@ Modified by Current AI from huggingface/chat-ui.
 					onarchiveConversation={archiveRow}
 					ontagConversation={tagConversation}
 					knownTags={tags}
+					onmoveConversation={foldersEnabled ? moveConversation : undefined}
+					folders={tree}
 				/>
 			{/each}
 		</Sidebar.Section>
 		{#if taggedHasMore}
 			<InfiniteScroll onvisible={moreTagged} />
+		{/if}
+	{:else if activeFolder}
+		<Sidebar.Section label={activeFolderName}>
+			{#each foldered as conv (conv.id)}
+				<NavConversationItem
+					{conv}
+					ondeleteConversation={deleteRow}
+					onrenameConversation={renameRow}
+					onpinConversation={pinRow}
+					onarchiveConversation={archiveRow}
+					ontagConversation={tagConversation}
+					knownTags={tags}
+					onmoveConversation={moveConversation}
+					folders={tree}
+				/>
+			{:else}
+				<p class="px-2 pt-1 type-caption text-fg-3">{m.product_folderEmpty()}</p>
+			{/each}
+		</Sidebar.Section>
+		{#if folderHasMore}
+			<InfiniteScroll onvisible={moreInFolder} />
 		{/if}
 	{:else if loading}
 		<NavConversationsSkeleton />
@@ -481,6 +693,8 @@ Modified by Current AI from huggingface/chat-ui.
 						onarchiveConversation={archiveRow}
 						ontagConversation={tagConversation}
 						knownTags={tags}
+						onmoveConversation={foldersEnabled ? moveConversation : undefined}
+						folders={tree}
 					/>
 				{/each}
 			</Sidebar.Section>
@@ -497,6 +711,8 @@ Modified by Current AI from huggingface/chat-ui.
 							onarchiveConversation={archiveRow}
 							ontagConversation={tagConversation}
 							knownTags={tags}
+							onmoveConversation={foldersEnabled ? moveConversation : undefined}
+							folders={tree}
 						/>
 					{/each}
 				</Sidebar.Section>
@@ -511,6 +727,75 @@ Modified by Current AI from huggingface/chat-ui.
 		</p>
 	{/if}
 </Sidebar.Content>
+{/if}
+
+{#snippet newFolderAction()}
+	<Button
+		size="icon-xs"
+		variant="ghost"
+		aria-label={m.product_newFolder()}
+		title={m.product_newFolder()}
+		onclick={() => openFolderDialog({ kind: 'create', parentId: null })}
+		data-new-folder
+	>
+		<RiFolderAddLine aria-hidden="true" />
+	</Button>
+{/snippet}
+
+{#snippet folderMenu(folder: ChatFolder)}
+	<Menu.Root>
+		<Menu.Trigger size="icon-xs" aria-label={m.product_folderActions()} title={m.product_folderActions()}>
+			<RiMore aria-hidden="true" />
+		</Menu.Trigger>
+		<Menu.Portal>
+			<Menu.Positioner side="bottom" align="end" sideOffset={4}>
+				<Menu.Popup onCloseAutoFocus={(e) => e.preventDefault()}>
+					<Menu.Item onSelect={() => openFolderDialog({ kind: 'rename', folder })}>
+						<RiPencilLine aria-hidden="true" /> {m.product_renameFolder()}
+					</Menu.Item>
+					<Menu.Item onSelect={() => openFolderDialog({ kind: 'create', parentId: folder.id })}>
+						<RiFolderAddLine aria-hidden="true" /> {m.product_newSubfolder()}
+					</Menu.Item>
+					<Menu.Item tone="destructive" onSelect={() => openFolderDialog({ kind: 'delete', folder })}>
+						<RiDeleteBinFill aria-hidden="true" /> {m.product_deleteFolder()}
+					</Menu.Item>
+				</Menu.Popup>
+			</Menu.Positioner>
+		</Menu.Portal>
+	</Menu.Root>
+{/snippet}
+
+{#if foldersEnabled}
+	<FolderNameDialog
+		bind:open={nameOpen}
+		heading={folderDialog?.kind === 'rename'
+			? m.product_renameFolder()
+			: folderDialog?.kind === 'create' && folderDialog.parentId
+				? m.product_newSubfolder()
+				: m.product_newFolder()}
+		name={folderDialog?.kind === 'rename' ? folderDialog.folder.name : ''}
+		onsave={saveFolderName}
+	/>
+	<AlertDialog.Root bind:open={deleteFolderOpen}>
+		<AlertDialog.Portal>
+			<AlertDialog.Backdrop />
+			<AlertDialog.Popup data-testid="delete-folder-dialog">
+				<AlertDialog.Title>
+					{m.product_deleteFolderTitle({ name: folderDialog?.kind === 'delete' ? folderDialog.folder.name : '' })}
+				</AlertDialog.Title>
+				<AlertDialog.Description>{m.product_deleteFolderBody()}</AlertDialog.Description>
+				<Inline justify="end" gap="2">
+					<AlertDialog.Close>{m.product_folderCancel()}</AlertDialog.Close>
+					<AlertDialog.Action
+						variant="destructive"
+						onclick={() => folderDialog?.kind === 'delete' && deleteFolder(folderDialog.folder)}
+					>
+						<RiDeleteBinFill aria-hidden="true" /> {m.product_deleteFolder()}
+					</AlertDialog.Action>
+				</Inline>
+			</AlertDialog.Popup>
+		</AlertDialog.Portal>
+	</AlertDialog.Root>
 {/if}
 
 <!-- Above the account row: the dismissible "Get involved" card (not in settings). -->

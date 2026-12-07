@@ -379,6 +379,13 @@
       "when": 1796487637742,
       "tag": "0053_background_task_parked",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796651124101,
+      "tag": "0054_conversation_folders",
+      "breakpoints": true
     }
   ]
 }

@@ -44,6 +44,7 @@ export const collections = {
 			pinned: bool("pinned"),
 			archived: bool("archived"),
 			tags: textArray("tags"),
+			folderId: text("folderId"),
 		},
 	}),
 	users: docCollection<User>({

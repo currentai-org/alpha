@@ -31,6 +31,8 @@ export interface WipeSummary {
 	shareLinks?: number;
 	/** Chat tags deleted: every tag name the account had typed. Signed in only. */
 	tags?: number;
+	/** Chat folders deleted: every folder the account had made. Signed in only. */
+	folders?: number;
 	/** Safety reports detached + RETAINED (not deleted) for legal compliance — disclosed to the user. */
 	reportsRetained: number;
 	/** The account itself (Better Auth's account/passkey/session/user rows, plus the shadow

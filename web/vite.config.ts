@@ -54,6 +54,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/searchConversations.spec.ts',
 	// chat tags, their PATCH, the filter list and the sidebar filter, against the real schema.
 	'src/lib/chat/server/db/__tests__/conversationTags.spec.ts',
+	// chat folders, their routes, the PATCH that files a chat, and the sidebar's folder list, against the real schema.
+	'src/lib/chat/server/db/__tests__/conversationFolders.spec.ts',
 	// past-chat search never reads another account's chats, against the real schema.
 	'src/lib/chat/server/db/__tests__/pastChats.spec.ts',
 	// share links, their revoke, and every wipe path ending them, against real Postgres.

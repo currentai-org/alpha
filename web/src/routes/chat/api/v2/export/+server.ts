@@ -31,6 +31,7 @@ import { listMemoryNotes } from "$lib/chat/server/db/memoryNotes";
 import { memoryNotesFile } from "$lib/chat/shared/memoryNotesFile";
 import { resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import { tagNames } from "$lib/chat/server/db/conversationTags";
+import { folderNames } from "$lib/chat/server/db/conversationFolders";
 import { generationEventsForConversations } from "$lib/chat/server/db/generationEvents";
 
 // The ZIP is written for the person who asked for it: README.md, one readable markdown
@@ -92,6 +93,7 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 
 		const conversations = await collections.conversations.find({ ...authCondition(locals) }).toArray();
 		const tags = await tagNames(accountId);
+		const folders = await folderNames(accountId);
 		const exported = [];
 		for (const conversation of conversations) {
 			stats.nConversations++;
@@ -130,7 +132,7 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 			}
 
 			zipfile.addBuffer(Buffer.from(conversationMarkdown(conversation, filesByMessage)), readableName(conversation));
-			exported.push(exportedConversation(conversation, filesByMessage, tags));
+			exported.push(exportedConversation(conversation, filesByMessage, tags, folders));
 		}
 		zipfile.addBuffer(Buffer.from(JSON.stringify(exportEnvelope(accountId, exported), null, 2)), "conversations.json");
 

@@ -187,6 +187,10 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "CUR-4789: the tag names a person typed on their chats. wipeUserData (step 1a') deletes every row under the account, so Forget everything, which keeps the account, leaves none; the FK to users cascades as a backstop.",
 	},
+	conversation_folders: {
+		verdict: "wiped",
+		why: "The folder names a person typed and how they nested them. wipeUserData (step 1a'') deletes every row under the account, so Forget everything, which keeps the account, leaves none; the FK to users cascades as a backstop.",
+	},
 	shared_conversations: {
 		verdict: "wiped",
 		why: "CUR-2632: read-only share links, each holding a snapshot of a conversation. deleteConversationsCascade deletes a chat's link with it, and wipeUserData (step 1a) deletes every link left under the account; both FKs cascade as a backstop.",

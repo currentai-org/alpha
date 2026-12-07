@@ -45,6 +45,7 @@ import { hashIp } from "$lib/chat/server/db/ipHash";
 import { saveReport } from "$lib/chat/server/db/reports";
 import { wipeUserData } from "$lib/chat/server/db/wipeUserData";
 import { setConversationTags } from "$lib/chat/server/db/conversationTags";
+import { createFolder, setConversationFolder } from "$lib/chat/server/db/conversationFolders";
 import {
 	deleteUserGoogleConnection,
 	getUserGoogleConnection,
@@ -348,6 +349,34 @@ describe.sequential("wipeUserData", () => {
 		expect(summary.accountDeleted).toBe(false);
 		expect(await rows(userId)).toEqual([]);
 		expect(await rows(theirId)).toEqual([{ id: "grant" }]);
+	});
+
+	it("Forget everything and account deletion each leave no chat folder rows for the account, and a stranger keeps theirs", async () => {
+		const them = await createTestUser();
+		const theirId = them.locals.user!._id.toString();
+		const theirs = await createFolder(theirId, null, "Theirs");
+		const rows = (id: string) =>
+			getDb()
+				.select({ id: schema.conversationFolders.id })
+				.from(schema.conversationFolders)
+				.where(eq(schema.conversationFolders.userId, id));
+
+		for (const deleteAccount of [false, true]) {
+			const me = await createTestUser();
+			const userId = me.locals.user!._id.toString();
+			const top = await createFolder(userId, null, "Work");
+			await createFolder(userId, null, "Grants", top.id);
+			const chat = await createTestConversation(me.locals);
+			await setConversationFolder(userId, { _id: chat._id, userId: me.locals.user!._id }, top.id);
+			expect(await rows(userId)).toHaveLength(2);
+
+			const summary = await wipeUserData({ userId, deleteAccount });
+
+			expect(summary.folders).toBe(2);
+			expect(summary.accountDeleted).toBe(deleteAccount);
+			expect(await rows(userId)).toEqual([]);
+		}
+		expect(await rows(theirId)).toEqual([{ id: theirs.id }]);
 	});
 
 	it("Forget everything removes the account's sealed Google token, without deleting the account, and a stranger keeps theirs", async () => {

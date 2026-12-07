@@ -52,6 +52,7 @@ export function wipeScope(keys: WipeScopeKeys) {
 		storageLocations: uid ? eq(schema.storageLocations.userId, uid) : undefined,
 		shareLinks: uid ? eq(schema.sharedConversations.userId, uid) : undefined,
 		tags: uid ? eq(schema.conversationTags.userId, uid) : undefined,
+		folders: uid ? eq(schema.conversationFolders.userId, uid) : undefined,
 		humanEvalRatings: uid ? eq(schema.humanEvalRatings.userId, uid) : undefined,
 		humanEvalProfiles: uid ? eq(schema.humanEvalProfiles.userId, uid) : undefined,
 	};

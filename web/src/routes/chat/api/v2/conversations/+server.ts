@@ -32,7 +32,10 @@ export const GET: RequestHandler = async ({ locals, url, request }) => {
 			: undefined;
 	// `?tag=<id>` is the sidebar's tag filter.
 	const tag = url.searchParams.get("tag") || undefined;
-	return superjsonResponse(await getLayoutConversations(locals, p, scope, view, before, tag));
+	// `?folder=<id>` is the sidebar's chosen folder. A folder id that is not the caller's matches none of
+	// the caller's chats, since the list is scoped to them first.
+	const folder = url.searchParams.get("folder") || undefined;
+	return superjsonResponse(await getLayoutConversations(locals, p, scope, view, before, tag, folder));
 };
 
 export const DELETE: RequestHandler = async ({ locals, url, request }) => {
