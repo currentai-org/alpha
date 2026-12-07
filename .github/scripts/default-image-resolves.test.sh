@@ -5,7 +5,8 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
-# The stand-in answers 200 for a tag listed in $dir/published, 404 for any other, and $dir/code if set.
+# The stand-in answers 200 for a tag or digest listed in $dir/published, 404 for any other, and $dir/code if
+# set. Its token endpoint refuses (401) a repository listed in $dir/refused, as ghcr does a private one.
 python3 -I -c '
 import sys, http.server, pathlib
 d = pathlib.Path(sys.argv[2])
@@ -13,7 +14,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         if self.path.startswith("/token"):
-            body = b"{\"token\":\"anonymous\"}"; code = 200
+            refused = (d / "refused").read_text().split() if (d / "refused").exists() else []
+            code = 401 if any(("repository:" + r + ":") in self.path for r in refused) else 200
+            body = b"{\"token\":\"anonymous\"}" if code == 200 else b"{}"
         else:
             tag = self.path.rsplit("/", 1)[-1]
             published = (d / "published").read_text().split() if (d / "published").exists() else []
@@ -85,6 +88,30 @@ rm -f "$dir/code"
 echo 1.2.0-preview.11 >> "$dir/published"
 resolve
 check "once the tag is published the pin is published" '[ "$rc" = 0 ] && [ "$state" = published ]'
+
+# Another project's image a compose file under deploy/ pulls, pinned by tag and digest: the digest is asked for.
+d1=sha256:$(printf '1%.0s' $(seq 64)) d2=sha256:$(printf '2%.0s' $(seq 64))
+mkdir -p "$dir/work/deploy"
+printf '    image: ${LLAMACPP_IMAGE:-ghcr.io/example/server:1.0@%s}\n# the image ghcr.io/example/server, named in prose\n' "$d1" > "$dir/work/deploy/compose.yaml"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "a third-party pin"
+echo "$d1" >> "$dir/published"
+resolve
+check "a published third-party digest pin is published" '[ "$rc" = 0 ] && [ "$state" = published ]'
+check "a bare image name in prose is not a pin" '! grep -q "ghcr.io/example/server is not" "$dir/log"'
+
+printf '    image: ghcr.io/example/server:1.0@%s\n' "$d2" > "$dir/work/deploy/compose.yaml"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "a third-party pin nobody published"
+resolve
+check "a missing third-party pin is missing at once, with no grace" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+check "the log names the image, file and line" 'grep -q "^MISSING ghcr.io/example/server:1.0@$d2 .*(deploy/compose.yaml:1)$" "$dir/log"'
+
+printf '    image: ghcr.io/example/private:2.0\n' > "$dir/work/deploy/compose.yaml"
+git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "a pin on a repository nobody may pull"
+echo example/private > "$dir/refused"
+resolve
+check "an image whose repository refuses a pull token is missing" '[ "$rc" = 1 ] && grep -q "answered 401" "$dir/log"'
+rm -f "$dir/refused"
+git -C "$dir/work" rm -q deploy/compose.yaml && git -C "$dir/work" commit -q -m "third-party pins gone"
 
 # A release after weeks of its own previews: 1.2.0 is a prefix of every 1.2.0-preview.N pin before it.
 printf 'keep ghcr.io/currentai-org/alpha:1.2.0-preview.11 for the old stack\n' > "$dir/work/old.md"

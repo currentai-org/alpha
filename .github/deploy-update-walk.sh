@@ -122,7 +122,8 @@ install)
 		ALPHA_UPLOADS=off ALPHA_PICK=$pick ./setup.sh < /dev/null > "$work/setup.log" 2>&1 ||
 		{ cat "$work/setup.log" >&2; fail "setup.sh at $from failed"; }
 	if [ "$stack" = agent ]; then
-		grep -q '^COMPOSE_PROFILES=.*\bagent\b' .env || fail "setup.sh at $from did not add the agent profile"
+		# Older releases name the code sandbox's profile agent; newer ones name it sandbox.
+		grep -Eq '^COMPOSE_PROFILES=.*\b(agent|sandbox)\b' .env || fail "setup.sh at $from did not add the code sandbox's profile"
 	fi
 	sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 	# update.sh takes pre-releases only on the preview channel (deploy/README.md, "Upgrade by itself").
