@@ -1426,12 +1426,15 @@ jobs:
         run: |
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
-          # The long-task turns also drive web's worker, sandbox and background-task code and the mock model.
+          # The long-task turns also drive web's worker, sandbox and background-task code, the tool loop and
+          # the long-task budget it reads each round, and the mock model.
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/scripts/worker.ts web/vite.operator-cli.config.ts web/vite.defines.ts web/e2e/mock-model/ \
             web/e2e/selfhost-longtask.spec.ts web/e2e/selfhost-longtask.config.ts web/e2e/selfhost-stack.ts \
-            web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts)
+            web/e2e/selfhost-spine.spec.ts web/e2e/selfhost-spine.config.ts \
+            web/src/lib/chat/server/loop/ web/src/lib/chat/server/endpoints/openai/calculateTool.ts \
+            web/src/lib/chat/server/db/longTaskTokenAllowance.ts web/src/lib/chat/server/db/backgroundTasks.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"

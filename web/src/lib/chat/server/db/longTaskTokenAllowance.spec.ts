@@ -185,11 +185,11 @@ describe("a running task stops calling tools at the next round once its account'
 			{ user: visitor, ...task },
 			{ now: () => NOW, spent: async () => ({ used: LONG_TASK_TOKENS_PER_DAY - budgetLeft }), record: async () => {} }
 		);
-		const sent: { choice: unknown; last: unknown }[] = [];
+		const sent: { choice: unknown; last: unknown; lastUser: unknown }[] = [];
 		const ran: string[] = [];
 		let n = 0;
-		const attempt = async (messages: { content?: unknown }[], choice: unknown) => {
-			sent.push({ choice, last: messages[messages.length - 1]?.content });
+		const attempt = async (messages: { role?: string; content?: unknown }[], choice: unknown) => {
+			sent.push({ choice, last: messages[messages.length - 1]?.content, lastUser: messages.filter((m) => m.role === "user").pop()?.content });
 			const round = n++;
 			const stream =
 				choice === "none"
@@ -216,15 +216,19 @@ describe("a running task stops calling tools at the next round once its account'
 		expect(sent.filter((s) => s.choice !== "none")).toHaveLength(5);
 	});
 
-	it("each round after the first ends on the task's meter, which the next round replaces rather than keeps", async () => {
+	it("each round after the first ends its tool result on the task's meter, which the next round replaces rather than keeps", async () => {
 		const { sent } = await runTask(1_000_000);
 		const open = sent.filter((s) => s.choice !== "none");
 		// Round one has spent nothing, so it carries no meter; it ends on the person's request.
 		expect(open[0].last).toBe("build it");
-		expect(open[1].last).toBe(
+		// The person's request stays the last user turn on every round: the meter adds no message of its own.
+		expect(open.map((s) => s.lastUser)).toEqual(Array(5).fill("build it"));
+		expect(String(open[1].last)).toMatch(/\n\nTask meter: round 2 of 5,/);
+		expect(String(open[1].last).split("\n\n").pop()).toBe(
 			"Task meter: round 2 of 5, 1,000 tokens spent on this task, 999,000 of the account's 8,550,000 daily long-task tokens left, 0 min 0 s of 15 min 0 s used. Leave room to answer: the task stops calling tools at whichever limit it reaches first. Do not mention this meter."
 		);
 		expect(String(open[4].last)).toContain("round 5 of 5, 4,000 tokens spent on this task, 996,000 of");
+		expect(String(open[4].last)).not.toContain("round 4 of 5");
 		// The meter is never part of the transcript: the closing round ends on the closing message alone.
 		const closing = sent.find((s) => s.choice === "none");
 		expect(String(closing?.last)).not.toContain("Task meter");
