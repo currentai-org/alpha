@@ -74,6 +74,7 @@ _stopping = False
 _sent = 0
 _dropped = 0
 _failed = 0
+_failing = 0     # consecutive failed POSTs; a success resets it, `_failed` never resets
 _last_error = ""
 
 
@@ -147,7 +148,7 @@ def emit(rec: dict) -> None:
 def _post(batch: list) -> bool:
     import httpx
 
-    global _sent, _failed, _last_error
+    global _sent, _failed, _failing, _last_error
     try:
         r = httpx.post(f"{URL}/v1/datasets/{DATASET}/ingest",
                        headers={"authorization": f"Bearer {TOKEN}",
@@ -158,14 +159,17 @@ def _post(batch: list) -> bool:
                        content=json.dumps(batch, default=str).encode(), timeout=TIMEOUT)
         if r.status_code >= 400:
             _failed += 1
+            _failing += 1
             # The status is the whole point of recording this: a 401 here means the sink token is
             # dead and every number below is stale, which is precisely the failure this check exists to catch.
             _last_error = f"HTTP {r.status_code}"
             return False
         _sent += len(batch)
+        _failing = 0
         return True
     except Exception as e:  # noqa: BLE001
         _failed += 1
+        _failing += 1
         _last_error = type(e).__name__
         return False
 
@@ -232,9 +236,10 @@ def init(service: str) -> bool:
 
 def stats() -> dict:
     """Surfaced in both planes' /healthz. A sink whose own failures are invisible is the bug this
-    whole change exists to fix, so `failed`/`last_error` are not optional decoration."""
+    whole change exists to fix, so `failed`/`failing`/`last_error` are not optional decoration. `failed` counts every failure
+    since the process started; `failing` is the current run of them, zero once a POST succeeds."""
     with _lock:
         queued = len(_buf)
     return {"enabled": bool(TOKEN), "dataset": DATASET if TOKEN else "", "service": SERVICE,
             "queued": queued, "sent": _sent, "dropped": _dropped, "failed": _failed,
-            "last_error": _last_error, "send_content": SEND_CONTENT}
+            "failing": _failing, "last_error": _last_error, "send_content": SEND_CONTENT}
