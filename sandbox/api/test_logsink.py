@@ -225,6 +225,24 @@ def test_transport_exception_is_caught_and_named(sink, monkeypatch):
     assert sink.stats()["last_error"] == "ConnectTimeout"
 
 
+def test_a_success_after_a_failed_post_clears_the_current_failure_run(sink, monkeypatch):
+    """The alert reads `failing`, not the lifetime `failed`: one transient error the retry absorbed
+    must not keep paging until the machine restarts."""
+    import httpx
+
+    class Resp:
+        def __init__(self, code):
+            self.status_code = code
+
+    answers = iter([Resp(500), Resp(204)])
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: next(answers))
+    monkeypatch.setattr(sink.time, "sleep", lambda _s: None)
+    sink.emit({"ts": 1.0, "event": "run.started", "id": "t1"})
+    sink._drain_once()
+    st = sink.stats()
+    assert st["failed"] == 1 and st["failing"] == 0 and st["sent"] == 1
+
+
 # ---- the wire shape -------------------------------------------------------------------------
 
 def test_event_time_comes_from_ts_not_ingest(sink, monkeypatch):
