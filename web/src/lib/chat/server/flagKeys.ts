@@ -744,6 +744,19 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-899",
 	},
 	{
+		key: "claude-import",
+		scope: "account",
+		specs: { on: "claude-import.spec.ts", off: "claude-import.spec.ts" },
+		codeDefault: "off",
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"the account page's \"Bring your conversations from Claude\" row and its upload route, routes/chat/api/v2/import/claude (readClaudeExport.ts): a Claude.ai data export written into the signed-in account through the Open WebUI importer. Imported history is stored unscreened, so this stays off in production until imported history is screened",
+		whenAbsent: "no row and a 404 from the route. Off when PostHog is unreachable",
+		ticket: "CUR-5483",
+	},
+	{
 		key: "thunderbolt-export",
 		scope: "account",
 		specs: { on: "thunderbolt-export.spec.ts", off: "thunderbolt-export.spec.ts" },

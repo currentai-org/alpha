@@ -12,6 +12,7 @@ const { thunderboltEnabled, nextExportAt } = vi.hoisted(() => ({
 }));
 vi.mock("$lib/chat/server/dataPortability", () => ({
 	thunderboltExportEnabled: thunderboltEnabled,
+	claudeImportEnabled: () => false,
 	nextExportAt,
 }));
 

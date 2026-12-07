@@ -30,6 +30,8 @@ import { addChat, applyOpenWebUi013Shapes, attachment, buildFixture, FIXTURE_FIL
 import { KNOWN_REVISIONS } from "../../../shared/openWebUiImport/sourceSchema";
 import { toOpenWebUiChat } from "../../../shared/openWebUiImport/chatFile";
 import { readOpenWebUiChatFile } from "../readChatFile";
+import { readClaudeExport } from "../readClaudeExport";
+import { claudeFixture } from "../../../shared/openWebUiImport/claudeFixture";
 import { branchedConversation, treeShape } from "./alphaFixture";
 import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { recipientSealer } from "$lib/chat/server/chat/sealedTurn";
@@ -506,5 +508,20 @@ describe.sequential("Open WebUI import where history is sealed", () => {
 		expect(reportSealRefused(report)).toBe(true);
 		expect(formatReport(report)).toContain("REFUSED");
 		expect(await collections.conversations.countDocuments({})).toBe(0);
+	});
+	it("a person's own upload is written to their signed-in account, even one with no email, and makes no other person", async () => {
+		const { user } = await createTestUser();
+		const before = (await getDb().select({ id: schema.user.id }).from(schema.user)).length;
+		const source = readClaudeExport(JSON.stringify(claudeFixture()), { email: "" });
+		const report = await runImport(source, { model: "fixture-model", owner: user._id, sealWritesOn: () => false });
+
+		expect(report.users[0]).toMatchObject({ account: "the signed-in account", conversations: { in: 2, imported: 2, skipped: [] } });
+		expect(report.users[0].messages).toEqual({ in: 8, skipped: 0, stored: 8 });
+		expect((await getDb().select({ id: schema.user.id }).from(schema.user)).length).toBe(before);
+		const mine = await collections.conversations.find({ userId: user._id, syncOrigin: IMPORT_ORIGIN }).toArray();
+		expect(mine.map((c) => c.title).sort()).toEqual(["Bread starter", "Planning the garden"]);
+
+		const again = await runImport(readClaudeExport(JSON.stringify(claudeFixture()), { email: "" }), { model: "fixture-model", owner: user._id, sealWritesOn: () => false });
+		expect(again.users[0].conversations).toMatchObject({ imported: 0, unchanged: 2 });
 	});
 });
