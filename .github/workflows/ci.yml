@@ -257,6 +257,8 @@ jobs:
         run: .github/scripts/alert-on-change.test.sh
       - name: release drift reads each state
         run: .github/scripts/release-drift.test.sh
+      - name: the default image check reads each state
+        run: .github/scripts/default-image-resolves.test.sh
       - name: the deploy smoke's image while a release is cut
         run: .github/deploy-compose-image.test.sh
       - name: the no-replay job fails naming each sign-in secret it is missing
