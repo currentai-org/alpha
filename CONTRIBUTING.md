@@ -30,6 +30,9 @@ The model is trunk-based:
   attestation. The `main` tag is the edge build.
 - The hosted instance deploys the way a self-hoster would: every merge to `main` deploys to its develop
   host, and a release tag deploys production (`.github/workflows/deploy.yml`).
+- That deploy does not release the hosted worker. After a release tag deploys production, release it
+  by hand with `STACK=worker deploy/aws/stack.sh release` (`deploy/aws/README.md`). Drop this step
+  once the worker is deployed with the rest of the release.
 - If you run Alpha yourself, pin a tag or a digest, not `main`.
 
 ## The merge bar
