@@ -41,20 +41,23 @@ export type RerankedRagHits = {
 	relevanceVerified: boolean;
 };
 
-/** Picks the RAG_TOP_K merged hits with the highest store similarity, kept in merge order, for the
- *  reranker to score. RAG_RERANK_TIMEOUT_MS is sized for that many passages, while the stores together can
- *  return three times as many (the catalog's chunks and entities plus the admin store), and a CPU
- *  reranker's time grows with every passage. A hit with no store score ranks after every scored one. Hits
- *  left out are never cited on a verified turn; an unverified turn still degrades to every input hit. */
-export function topBySimilarity<T extends { score?: number }>(hits: T[], k: number): T[] {
+/** Picks RAG_TOP_K of the merged hits for the reranker to score, kept in merge order, taking each store's
+ *  best hit in turn (by store similarity) so one store's passages never crowd out another's: the catalog
+ *  returns chunks and entities, and an uploaded document's passages still get their share.
+ *  RAG_RERANK_TIMEOUT_MS is sized for that many passages, while the stores together can return three times
+ *  as many, and a CPU reranker's time grows with every passage. A hit with no store score ranks last in
+ *  its store. Hits left out are never cited on a verified turn; an unverified turn still degrades to every
+ *  input hit. */
+export function topPerStore<T extends { score?: number; engine: string }>(hits: T[], k: number): T[] {
 	if (hits.length <= k) return hits;
-	const keep = new Set(
-		hits
-			.map((h, i) => ({ i, s: typeof h.score === "number" ? h.score : Number.NEGATIVE_INFINITY }))
-			.sort((a, b) => b.s - a.s || a.i - b.i)
-			.slice(0, k)
-			.map((x) => x.i)
-	);
+	const byStore = new Map<string, number[]>();
+	hits.forEach((h, i) => byStore.set(h.engine, [...(byStore.get(h.engine) ?? []), i]));
+	const s = (i: number) => (typeof hits[i].score === "number" ? (hits[i].score as number) : Number.NEGATIVE_INFINITY);
+	const queues = [...byStore.values()].map((q) => q.sort((a, b) => s(b) - s(a) || a - b));
+	const keep = new Set<number>();
+	for (let round = 0; keep.size < k; round++) {
+		for (const q of queues) if (round < q.length && keep.size < k) keep.add(q[round]);
+	}
 	return hits.filter((_, i) => keep.has(i));
 }
 
@@ -92,7 +95,7 @@ export async function rerankRagHits(
 	}
 	try {
 		const ratio = ragRerankRelativeRatio();
-		const rr = await rerankByRelevance(query, topBySimilarity(hits, localTopK()), {
+		const rr = await rerankByRelevance(query, topPerStore(hits, localTopK()), {
 			minScore: ragRerankMinScore(),
 			// minTop 0: the cut applies on every verified call, since the absolute floor already decides
 			// whether anything is grounded at all.
