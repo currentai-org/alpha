@@ -125,6 +125,9 @@ const EXCLUDED_TAGS = [
 	// to the apex, so a run against a commit's *.vercel.app URL sets SCENARIO_SKIP_APEX_RP=1 to leave
 	// it out. No workflow in this repository sets it today.
 	process.env.SCENARIO_SKIP_APEX_RP === '1' ? 'apex-rp' : null,
+	// @on-demand specs are too large for any scheduled run (fifty accounts, a hundred live turns), so every
+	// run leaves them out unless SCENARIO_ON_DEMAND=1 asks for them (no-replay-develop.yml's `grep` input).
+	process.env.SCENARIO_ON_DEMAND === '1' ? null : 'on-demand',
 	// @no-replay specs need a live model answer every run, so a PR's run leaves them out and
 	// replays the rest. no-replay-develop.yml runs them live, signed in, against develop.
 	// Not `@live-…`: every www filter matches `@live` unanchored, so such a tag would join the www set.
