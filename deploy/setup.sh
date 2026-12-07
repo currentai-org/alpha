@@ -478,5 +478,5 @@ case "$screen" in
 		say "  or a GPU you run and set GUARD_SHADOW_URL (deploy/README.md)."
 		;;
 esac
-[ "$(choice data)" != local ] || say "Your own data is on: put a CSV or SQLite file in deploy/data, as README.md, \"Answer from your own data\", shows, and chat answers questions about it from its rows."
+[ "$(choice data)" != local ] || say "Your own data is on: put a CSV or SQLite file in deploy/data, as README.md, \"Answer from your own data\", shows, and chat answers signed-in people's questions about it from its rows."
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."

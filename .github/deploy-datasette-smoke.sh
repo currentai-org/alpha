@@ -56,7 +56,7 @@ export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml"
 awk '/<!-- data-recipe:end -->/{on=0} on && !/^```/{print} /<!-- data-recipe:start -->/{on=1}' README.md > "$recipe"
 grep -q 'sqlite-utils' "$recipe" || fail "README.md's data-recipe block is missing or no longer converts the CSV"
 ask() {
-	(cd "$root/web" && "$@" pnpm exec playwright test --config=e2e/selfhost-datasette.config.ts)
+	(cd "$root/web" && SELFHOST_DIR="$root/deploy" SELFHOST_COMPOSE_PROFILE=data "$@" pnpm exec playwright test --config=e2e/selfhost-datasette.config.ts)
 }
 
 # 2. The example survey, through the README's commands.

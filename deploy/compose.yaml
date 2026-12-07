@@ -508,6 +508,8 @@ services:
       MCP_SERVERS: ${MCP_SERVERS:-}
       # The data profile's Datasette (setup.sh writes it with the profile): http://datasette:8001/-/mcp.
       DATASETTE_MCP_URL: ${DATASETTE_MCP_URL:-}
+      # Unset, only signed-in people's turns reach Datasette; true lets guests' turns query it too.
+      DATASETTE_GUESTS: ${DATASETTE_GUESTS:-}
       # The code sandbox: with the `sandbox` profile the image's start (web/scripts/serve.mjs) reads agent-init's
       # token from the agent-token volume and calls http://agent:8731. Set both to use a sandbox service of your own.
       SANDBOX_URL: ${SANDBOX_URL:-}

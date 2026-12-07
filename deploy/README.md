@@ -95,6 +95,11 @@ Anything other than a `SELECT` is refused, and no file in `./data` is written. Y
 only as the rows a query returns, sent to your model provider with the question. It rides Datasette 1.0a47, a
 prerelease, since datasette-mcp needs Datasette 1.0.
 
+Only signed-in people's turns can query it: a guest's turn is offered no Datasette tool. With
+`DATASETTE_GUESTS=true` in `.env`, anyone who can open the chat, guests included, can ask about any table in
+`./data`, and X-ray shows them the rows that came back. Set it only when everything in `./data` may be read by
+anyone who can reach the chat: a tree survey, yes; a member list or a budget with names in it, no.
+
 `setup.sh` leaves it off unless you choose it: `c` at its prompt, or `ALPHA_PICK=data=local`. It then adds
 `data` to `COMPOSE_PROFILES`, writes `DATASETTE_MCP_URL=http://datasette:8001/-/mcp` and makes `./data`. On a
 stack set up without it, add those two lines to `.env` and make the folder yourself.
@@ -121,7 +126,7 @@ docker compose up -d --wait --force-recreate datasette
 ```
 <!-- data-recipe:end -->
 
-Ask in plain words, such as "Which tree was planted on Quillfeather Lane in 2019?" for the example. X-ray,
+Signed in, ask in plain words, such as "Which tree was planted on Quillfeather Lane in 2019?" for the example. X-ray,
 under the message box, shows each answer's query under Step by step, with the SQL it ran and the rows that
 came back. Datasette reads the folder when it starts, so run the last line again after adding or changing a
 file. Say where the data came from and who may use it in `data/metadata.json`, as the example does.
