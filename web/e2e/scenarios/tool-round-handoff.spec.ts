@@ -31,7 +31,14 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await signInWithEmailOtp(page, databaseUrl, freshTestEmail());
-		await installFaultInjectionHeader(page, 'tool_round_rate_limited_sustained');
+		// mock-model-e2e.sh hands its token over only as MOCK_E2E_FAULT_TOKEN.
+		await installFaultInjectionHeader(
+			page,
+			'tool_round_rate_limited_sustained',
+			undefined,
+			undefined,
+			process.env.E2E_FAULT_INJECT_TOKEN ?? process.env.MOCK_E2E_FAULT_TOKEN
+		);
 		await page.goto(pinnedChatEntry(LARGE4), { waitUntil: 'commit' });
 
 		const composer = page.getByLabel('Message AI Potluck');

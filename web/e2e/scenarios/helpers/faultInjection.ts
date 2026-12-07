@@ -129,9 +129,11 @@ export async function installFaultInjectionHeader(
 	page: Page,
 	fault: FaultInjectionName,
 	path: RegExp = CONVERSATION_SEND_PATH,
-	method: 'POST' | 'DELETE' | 'GET' = 'POST'
+	method: 'POST' | 'DELETE' | 'GET' = 'POST',
+	/** A spec that also runs under mock-model-e2e.sh passes MOCK_E2E_FAULT_TOKEN as the fallback. */
+	token: string | undefined = process.env.E2E_FAULT_INJECT_TOKEN
 ): Promise<{ disarm: () => void }> {
-	const faultHeaders = faultInjectionHeaders(fault);
+	const faultHeaders = faultInjectionHeaders(fault, token);
 	const base = process.env.SCENARIO_BASE_URL;
 	let armed = true;
 	await page.route(
