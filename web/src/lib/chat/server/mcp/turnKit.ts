@@ -15,7 +15,7 @@ import type { FaultInjectionName } from "$lib/chat/server/textGeneration/faultIn
 import { collections } from "$lib/chat/server/database";
 import { authCondition } from "$lib/chat/server/auth";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
-import { configuredMcpServers, mcpServersEnabled, type McpServerConfig } from "./servers";
+import { configuredMcpServers, DATASETTE_SERVER_NAME, mcpServersEnabled, type McpServerConfig } from "./servers";
 import { listServerTools } from "./serverTools";
 import { mcpServersKit, type McpServersKit } from "./serversKit";
 import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
@@ -159,13 +159,17 @@ export async function mcpServersKitForTurn(
 	const [tools, chosen] = await Promise.all([listServerTools(servers), readPolicies(ctx.locals)]);
 	if (tools.length === 0) return undefined;
 	const policies = sandbox ? withSandboxDefaults(chosen, tools) : chosen;
+	// The operator's Datasette shows its work as the sandbox does: the SQL it ran on the operator's own
+	// tables and the rows that came back are how a person checks the answer against the data.
+	const datasette = servers.find((s) => s.name === DATASETTE_SERVER_NAME && configuredMcpServers().includes(s));
+	const shownServers = [...(sandbox ? [sandbox.name] : []), ...(datasette ? [datasette.name] : [])];
 	const built = mcpServersKit({
 		tools,
 		servers,
 		policies,
+		...(shownServers.length ? { shownServers } : {}),
 		...(sandbox
 			? {
-					shownServers: [sandbox.name],
 					...(ctx.locals?.backgroundTask
 						? {
 								maxCalls: TURN_BUDGETS.longTask.calls,

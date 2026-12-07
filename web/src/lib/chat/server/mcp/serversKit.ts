@@ -93,12 +93,12 @@ export function fenceResult(server: string, tool: string, text: string): string 
 	].join("\n");
 }
 
-/** What the trace shows of one call: the code or command it ran (or the path it named), and what came
- *  back, each clipped. */
+/** What the trace shows of one call: the code, command or SQL it ran (or the path it named), and what
+ *  came back, each clipped. */
 const SHOWN_MAX_CHARS = 2_000;
 function shownWork(rawArgs: string, output: string | undefined): { input?: string; output?: string } {
 	const args = parseToolArgs(rawArgs);
-	const first = [args.code, args.command, args.path].find((v): v is string => typeof v === "string");
+	const first = [args.code, args.command, args.sql, args.path].find((v): v is string => typeof v === "string");
 	const clip = (s: string) => (s.length > SHOWN_MAX_CHARS ? `${s.slice(0, SHOWN_MAX_CHARS)}…` : s);
 	return {
 		...(first ? { input: clip(first) } : {}),
@@ -118,8 +118,9 @@ export function mcpServersKit(opts: {
 	signal?: AbortSignal;
 	/** The person's per-tool choices (Settings → Connectors), keyed by `server__tool`. Absent: ask. */
 	policies?: Readonly<Record<string, McpToolPolicy>>;
-	/** Servers whose call input and result the person sees in the trace (the conversation's
-	 *  own sandbox, where both are the model's code and its output). Every other server's stay here. */
+	/** Servers whose call input and result the person sees in the trace: the conversation's own sandbox,
+	 *  where both are the model's code and its output, and the operator's Datasette, where they are the
+	 *  SQL it ran and the rows that came back. Every other server's stay here. */
 	shownServers?: readonly string[];
 	/** Calls this turn may make, and the rounds its answer may run. Absent: the ordinary turn's budget
 	 *  (loop/turnBudget.ts). */
