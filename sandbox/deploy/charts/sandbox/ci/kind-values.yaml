@@ -1,10 +1,7 @@
-# The kind rehearsal (.github/workflows/charts.yml). A kind cluster has no E2B host and no Docker socket, so code runs
-# under the bwrap backend with no isolation: a stand-in that proves chat, the worker and this service talk, never the
-# isolation itself. The workflow sets WEBUI_SECRET_KEY per run.
+# The kind rehearsal (.github/workflows/charts.yml). A kind cluster has no E2B host and no Docker socket, and its pods
+# cannot start bubblewrap, so the service boots under the bwrap backend and runs no code: the rehearsal checks that
+# chat's web and worker reach it, never a code call. The workflow sets WEBUI_SECRET_KEY per run.
 backend: bwrap
-bwrap:
-  profile: "off"
-  unisolatedForTestsOnly: true
 pvcSize: 1Gi
 resources:
   requests: { cpu: 100m, memory: 256Mi }

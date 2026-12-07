@@ -10,11 +10,6 @@ config:
   TASK_MODEL: mistral-large-2610
   CUSTODIAL_S3_ENDPOINT: http://files:8333
   ALLOW_INSECURE_COOKIES: "true"
-  # Uploads on with no scan, as setup.sh writes for uploads=unscanned, so the long task can carry a CSV.
-  CSAM_SCAN: "off"
-extraEnv:
-  # Open sign-up, so the rehearsal can make the account a long task needs.
-  ALPHA_OPEN_SIGNUP: "true"
 externalSecrets:
   enabled: false
 secretValues:

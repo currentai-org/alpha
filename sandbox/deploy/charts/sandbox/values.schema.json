@@ -24,13 +24,6 @@
         "sandboxUrl": { "type": "string" }
       }
     },
-    "bwrap": {
-      "type": "object",
-      "properties": {
-        "profile": { "type": "string", "enum": ["bwrap", "off"] },
-        "unisolatedForTestsOnly": { "type": "boolean" }
-      }
-    },
     "replicas": { "type": "integer", "minimum": 1, "maximum": 1 },
     "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
     "pvcSize": { "type": "string", "minLength": 1 },

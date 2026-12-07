@@ -4,7 +4,9 @@ name: Charts
 # `lint` runs helm lint on each chart and checks every rendered manifest against the Kubernetes schemas (kubeconform),
 # with each chart's ci/ values. `rehearsal` installs the alpha and sandbox charts, External Secrets off, on a kind
 # cluster inside the runner beside Postgres, SeaweedFS and aimock (.github/charts-kind-deps.yaml), then sends one
-# guest chat turn (deploy/smoke.sh) and runs one long task through the worker (.github/charts-long-task-smoke.sh).
+# guest chat turn (deploy/smoke.sh) and checks that web and the worker each reach the sandbox service with the token
+# signed for it. A long task is not rehearsed: kind has no E2B host and no Docker socket, a pod there cannot start
+# bubblewrap, and the sandbox service refuses to run code with no isolation (sandbox/api/app.py, _work_isolated).
 # Every credential is a CI dummy or made for the run; nothing leaves the runner but image pulls.
 on:
   push:
@@ -15,7 +17,6 @@ on:
       - "storage-backup/deploy/charts/**"
       - ".github/workflows/charts.yml"
       - ".github/charts-kind-deps.yaml"
-      - ".github/charts-long-task-smoke.sh"
       - "deploy/smoke.sh"
   pull_request:
     paths:
@@ -24,7 +25,6 @@ on:
       - "storage-backup/deploy/charts/**"
       - ".github/workflows/charts.yml"
       - ".github/charts-kind-deps.yaml"
-      - ".github/charts-long-task-smoke.sh"
       - "deploy/smoke.sh"
 
 permissions:
@@ -79,7 +79,7 @@ jobs:
           "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.33.0 .github/charts-kind-deps.yaml
 
   rehearsal:
-    name: the charts on kind answer a guest and run a long task
+    name: the charts on kind answer a guest and reach the sandbox
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -141,8 +141,25 @@ jobs:
       # mock model's answer, not an error or a safety decline.
       - name: a guest chat turn answers
         run: SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" deploy/smoke.sh
-      - name: a long task finishes through the worker
-        run: BASE=http://localhost:3000 .github/charts-long-task-smoke.sh
+      # From inside each pod, with its own SANDBOX_URL and AGENT_SERVICE_TOKEN: an authenticated call that changes
+      # nothing must answer 200 through the NetworkPolicies, and the same call with a wrong token 401.
+      - name: web and the worker reach the sandbox service with their token
+        run: |
+          set -euo pipefail
+          for d in alpha-web alpha-worker; do
+            kubectl -n "$NS" exec "deploy/$d" -- /nodejs/bin/node -e '
+              const call = (token) => fetch(process.env.SANDBOX_URL + "/sessions/delete", {
+                method: "POST",
+                headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+                body: JSON.stringify({ session_ids: [] }),
+                signal: AbortSignal.timeout(10000),
+              }).then((r) => r.status);
+              Promise.all([call(process.env.AGENT_SERVICE_TOKEN), call("not-the-token")]).then(([good, bad]) => {
+                console.log("with its token " + good + ", with a wrong one " + bad);
+                process.exit(good === 200 && bad === 401 ? 0 : 1);
+              }, (e) => { console.error(String(e)); process.exit(1); });'
+            echo "$d reaches the sandbox service with its token" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: the cluster's state, on failure
         if: failure()
         run: |

@@ -11,9 +11,10 @@ as `sandboxUrl` (`http://<release>` in the same namespace).
 - **The backend** (`backend`):
   - `e2b` (the default, what the hosted service runs): each conversation in its own microVM on a peered E2B
     host, at `e2b.apiUrl` and `e2b.sandboxUrl`, with `E2B_API_KEY` from the Secret.
-  - `bwrap`: code as a child of the service process. `bwrap.profile: bwrap` needs unprivileged user namespaces
-    in the pod, which most clusters refuse. `bwrap.profile: off` runs code with no isolation and refuses to
-    render without `bwrap.unisolatedForTestsOnly: true`; the CI rehearsal on kind is its only use.
+  - `bwrap`: code as a child of the service process under bubblewrap. It needs unprivileged user namespaces,
+    seccomp and AppArmor that allow them, and an unmasked `/proc`, and this chart's pod has none of them: the
+    service boots and lists its tools, and every code call fails. The kind rehearsal uses it to test wiring only.
+    The service never runs code without isolation: with no bwrap profile it refuses every call.
   - Compose's `docker` backend is not offered: it creates a container per conversation through the node's
     Docker socket (behind the sockguard proxy), and a cluster gives a pod no such socket.
 - **The Secret:** one Secret from an explicit key allowlist (`secret.keys` and `secret.optionalKeys`, plus
@@ -31,4 +32,4 @@ helm install sandbox sandbox/deploy/charts/sandbox -f my-values.yaml
 ```
 
 A platform overlay sets `e2b.apiUrl`, `e2b.sandboxUrl`, `externalSecret.remoteKey` and `networkPolicy.e2bCidr`.
-`ci/kind-values.yaml` is the rehearsal's set: the bwrap backend with no isolation and External Secrets off.
+`ci/kind-values.yaml` is the rehearsal's set: the bwrap backend and External Secrets off.

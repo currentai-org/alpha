@@ -12,8 +12,9 @@ imagePullSecrets: []
 
 # Where each conversation's code runs (AGENT_SANDBOX_BACKEND).
 #   e2b   — its own microVM on an E2B install: what the hosted service runs.
-#   bwrap — a child of the service process, under bubblewrap (bwrap.profile: bwrap) or with no isolation at all
-#           (bwrap.profile: off, which refuses to render unless bwrap.unisolatedForTestsOnly is true).
+#   bwrap — a child of the service process under bubblewrap. bwrap needs unprivileged user namespaces, seccomp and
+#           AppArmor that allow them, and an unmasked /proc, none of which this chart's pod has: the service boots and
+#           lists its tools, and every code call fails. The kind rehearsal uses it to test wiring only.
 # Compose's `docker` backend is not offered: it needs the node's Docker socket behind a socket proxy.
 backend: e2b
 
@@ -21,11 +22,6 @@ e2b:
   # The E2B host's API and sandbox endpoints, per environment.
   apiUrl: ""
   sandboxUrl: ""
-
-bwrap:
-  profile: bwrap
-  # Runs model-written code beside the service with nothing between them. For a throwaway CI cluster only.
-  unisolatedForTestsOnly: false
 
 # Must stay 1 (values.schema.json): the SQLite task store and the in-memory concurrency cap are per pod.
 replicas: 1

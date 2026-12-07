@@ -1,9 +1,6 @@
 # Compose's `agent` service: the image's own entrypoint and command (entrypoint.sh, then python serve.py), with the
 # per-task SQLite store on a volume. Run as uid 10001 from the start, entrypoint.sh installs no packet filter and
 # hands straight to the server; the NetworkPolicy in this chart is the egress wall instead.
-{{- if and (eq .Values.backend "bwrap") (eq .Values.bwrap.profile "off") (not .Values.bwrap.unisolatedForTestsOnly) }}
-{{- fail "bwrap.profile off runs code with no isolation; set bwrap.unisolatedForTestsOnly only in a throwaway cluster" }}
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +21,7 @@ spec:
       labels:
         {{- include "sandbox.selectorLabels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ toJson (list .Values.env .Values.secretValues .Values.backend .Values.e2b .Values.bwrap) | sha256sum }}
+        checksum/config: {{ toJson (list .Values.env .Values.secretValues .Values.backend .Values.e2b) | sha256sum }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
@@ -66,7 +63,7 @@ spec:
             {{- end }}
             {{- else }}
             - name: AGENT_SANDBOX
-              value: {{ .Values.bwrap.profile | quote }}
+              value: bwrap
             {{- end }}
             {{- range $key, $value := .Values.env }}
             {{- if and (ne $value nil) (ne (toString $value) "") }}
