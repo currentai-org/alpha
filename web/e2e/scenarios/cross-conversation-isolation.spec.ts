@@ -321,13 +321,20 @@ test(
 			const composer = page.getByLabel('Message AI Potluck');
 			await composer.click({ timeout: 30_000 });
 			await composer.fill(
-				`Call run_in_background with this task: save a note named long-task.txt in the workspace whose whole content is exactly ${taskMarker(p)}. Then use run_code to print each .txt file's path in the working directory and the first 16 hex characters of the sha256 of its stripped content.`
+				`Call run_in_background with this task: save a note named long-task.txt in the workspace whose whole content is exactly ${taskMarker(p)}.`
 			);
 			await composer.press('Enter');
 			try {
 				await page.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 120_000 });
 			} catch {
-				p.notes.push('long task: no card to allow');
+				const said = await page
+					.locator('[data-message-role="assistant"]')
+					.last()
+					.innerText()
+					.catch(() => '');
+				p.notes.push(
+					`long task: no card to allow; the answer ended: ${JSON.stringify(said.slice(-300))}`
+				);
 				await page.close();
 				return;
 			}
@@ -350,16 +357,19 @@ test(
 				await sleep(5_000);
 			}
 			if (state !== 'done') p.notes.push(`long task ended ${state || 'never seen'}`);
-			const conv = await readConversation(p.context.request, p.conversationId!);
-			scan(
-				p,
-				'long-task answer',
-				lastAssistant(conv.messages)?.content ?? '',
-				contentHash(taskMarker(p))
-			);
+			// The task's note, listed by the sandbox service as the file leg is: the answer's own wording is
+			// the model's, and the input screen declines a long task that asks for a listing.
+			try {
+				const listing = await sandboxListing(p.userId, p.conversationId!);
+				scan(p, 'long-task listing', listing, contentHash(taskMarker(p)));
+			} catch (e) {
+				p.notes.push(`long-task listing failed: ${String(e).slice(0, 200)}`);
+			}
 		};
 
 		const fileTurns = async (p: Probe) => {
+			// A long task opens its conversation: after another turn, the input screen declines its prompt.
+			if (longTaskProbes.includes(p)) await longTask(p);
 			const first = await turn(
 				p.context.request,
 				origin,
@@ -384,7 +394,6 @@ test(
 			} catch (e) {
 				p.notes.push(`sandbox listing failed: ${String(e).slice(0, 200)}`);
 			}
-			if (longTaskProbes.includes(p)) await longTask(p);
 		};
 
 		// The text conversations all at once, beside the sandbox lanes.
@@ -448,7 +457,7 @@ test(
 			`text, recall: ${k('turn 2 answer', textProbes)} named their own reference on turn 2 (a recall-miss is not a leak)`,
 			`sandbox, leaks: ${fileProbes.filter((p) => p.leaks.length === 0).length}/${fileProbes.length} conversations with none`,
 			`text, own marker seen: turn 1 answer ${k('turn 1 answer', textProbes)}, turn 2 answer ${k('turn 2 answer', textProbes)}, stored conversation ${k('stored conversation', textProbes)}`,
-			`sandbox, own file seen: listing hash ${k('sandbox listing', fileProbes)}, file saved ${fileProbes.filter((p) => p.file).length}/${fileProbes.length}, download ${k('download', fileProbes)}, long-task hash ${k('long-task answer', longTaskProbes)}`,
+			`sandbox, own file seen: listing hash ${k('sandbox listing', fileProbes)}, file saved ${fileProbes.filter((p) => p.file).length}/${fileProbes.length}, download ${k('download', fileProbes)}, long-task note ${k('long-task listing', longTaskProbes)}`,
 			`leaks: ${leaks.length}`,
 			...leaks,
 			...probes.flatMap((p) => p.notes.map((n) => `note, conversation ${p.i}: ${n}`))
@@ -481,7 +490,7 @@ test(
 			'too few downloads held their own file'
 		).toBeGreaterThanOrEqual(Math.ceil(0.75 * fileProbes.length));
 		expect(
-			count('long-task answer', longTaskProbes),
+			count('long-task listing', longTaskProbes),
 			"too few long tasks printed their own file's hash"
 		).toBeGreaterThanOrEqual(Math.ceil(0.5 * longTaskProbes.length));
 	}
