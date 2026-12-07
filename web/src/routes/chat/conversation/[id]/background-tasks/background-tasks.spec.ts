@@ -22,6 +22,10 @@ vi.mock("$lib/chat/server/database", () => ({
 		},
 	},
 }));
+const expireCard = vi.fn(async (_conv: unknown, _id: string) => true);
+vi.mock("$lib/chat/server/mcp/confirm", () => ({
+	dbConfirmStore: (conv: unknown) => ({ expire: (id: string) => expireCard(conv, id) }),
+}));
 const resumeLongTaskFromWeb = vi.fn();
 vi.mock("$lib/chat/server/worker/longTaskQueue", () => ({
 	resumeLongTaskFromWeb: (taskId: string, convId: string) => resumeLongTaskFromWeb(taskId, convId),
@@ -105,7 +109,31 @@ describe("conversation background tasks: Cancel stops a task, and a failed one s
 		backgroundTasksFor.mockReset();
 		cancelBackgroundTask.mockReset();
 		dismissBackgroundTask.mockReset();
+		expireCard.mockClear();
 		markers.length = 0;
+	});
+
+	it("canceling a parked task closes its card under the owned conversation, so a later answer is refused", async () => {
+		const card = new ObjectId().toHexString();
+		cancelBackgroundTask.mockResolvedValue({ generationId: null, confirmId: card });
+		expect((await post({ taskId: TASK, action: "cancel" })).status).toBe(200);
+		expect(expireCard).toHaveBeenCalledWith(owned, card);
+	});
+
+	it("canceling a task with no card closes nothing", async () => {
+		cancelBackgroundTask.mockResolvedValue({ generationId: "g-task", confirmId: null });
+		expect((await post({ taskId: TASK, action: "cancel" })).status).toBe(200);
+		expect(expireCard).not.toHaveBeenCalled();
+	});
+
+	it("names the card only of a canceled task, for the page to show it as canceled", async () => {
+		backgroundTasksFor.mockResolvedValue([
+			{ id: TASK, state: "canceled", confirmId: "card-a", task: "a", createdAt: new Date(0), conversationId: owned.toString() },
+			{ id: `${TASK}-b`, state: "parked", confirmId: "card-b", task: "b", createdAt: new Date(1), conversationId: owned.toString() },
+		]);
+		const res = await GET({ locals: {} as App.Locals, params: { id: owned.toString() } } as never);
+		const { tasks } = (await res.json()) as { tasks: { cardId: string | null }[] };
+		expect(tasks.map((t) => t.cardId)).toEqual(["card-a", null]);
 	});
 
 	it("lists a failed task's reason and whether its notice was dismissed", async () => {

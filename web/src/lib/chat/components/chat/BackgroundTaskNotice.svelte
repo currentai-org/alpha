@@ -6,6 +6,7 @@
 	import { base } from '$lib/chat/paths';
 	import { UrlDependency } from '$lib/chat/types/UrlDependency';
 	import { addBackgroundGeneration, removeBackgroundGeneration } from '$lib/chat/stores/backgroundGenerations';
+	import { canceledCards } from '$lib/chat/stores/canceledCards.svelte';
 	import { Button, ComposerAccessory } from '@aipotluck/alpha-ds';
 	import RiLoader from '~icons/ri/loader-line';
 	import RiPauseCircleLine from '~icons/ri/pause-circle-line';
@@ -17,7 +18,14 @@
 	// and offers Resume. One that failed says why until the person dismisses it.
 
 	type TaskState = 'queued' | 'running' | 'parked' | 'interrupted' | 'done' | 'failed' | 'canceled';
-	type Task = { id: string; state: TaskState; reason?: 'refused' | 'error' | 'gone' | 'expired' | null; dismissed?: boolean };
+	type Task = {
+		id: string;
+		state: TaskState;
+		reason?: 'refused' | 'error' | 'gone' | 'expired' | null;
+		dismissed?: boolean;
+		/** The card a canceled task was waiting on, which the page then shows as canceled. */
+		cardId?: string | null;
+	};
 
 	let { conversationId }: { conversationId: string } = $props();
 
@@ -59,6 +67,7 @@
 		const onItsWay = (s: TaskState) => s === 'queued' || s === 'running' || s === 'parked';
 		const finished = tasks.some((t) => onItsWay(t.state) && next.find((n) => n.id === t.id && ended(n.state)));
 		tasks = next;
+		for (const t of next) if (t.cardId) canceledCards.add(t.cardId);
 		if (finished) void invalidate(UrlDependency.Conversation);
 	}
 

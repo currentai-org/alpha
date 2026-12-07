@@ -8,7 +8,7 @@
 //   cd web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE= pnpm exec playwright test \
 //     --config=e2e/selfhost-longtask.config.ts
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000) and selfhost-stack.ts's.
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dismissWelcome, psql } from './selfhost-stack';
@@ -101,6 +101,85 @@ test('a long task started in chat finishes after the tab is closed, and reopenin
 	}
 });
 
+/**
+ * Signs up a fresh account with the sandbox's run_code set to ask first, asks for a long task, allows its start,
+ * and closes the tab. Resolves once the task's own turn has opened its card on the worker and the task parked
+ * there, with the conversation, the card's id and when the card opened.
+ */
+async function parkATask(
+	context: BrowserContext
+): Promise<{ conversationId: string; confirmId: string; cardOpenedAt: number }> {
+	const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+		headers: { 'Content-Type': 'application/json', Origin: base },
+		data: {
+			email: `longtask-ask-${randomUUID()}@example.org`,
+			password: 'deploy-longtask-password',
+			name: ''
+		}
+	});
+	expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+	const asked = await context.request.post('/settings', {
+		headers: { 'Content-Type': 'application/json', Origin: base },
+		data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
+	});
+	expect(asked.status(), 'saving run_code as ask-first answers 200').toBe(200);
+
+	const page = await context.newPage();
+	await dismissWelcome(page);
+	await page.goto('/', { waitUntil: 'domcontentloaded' });
+	const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+	await composer.click({ timeout: 60_000 });
+	await composer.fill('LONGTASK-ASK: build the shapes package');
+	await composer.press('Enter');
+	await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+	const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+	await page.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 90_000 });
+	await expect(
+		page.getByText('It is queued and runs as the next turn of this conversation')
+	).toBeVisible({ timeout: 60_000 });
+	await page.close();
+
+	// The task's turn reaches its card on the worker. Read from the saved conversation, as a page would.
+	let confirmId = '';
+	const openCard = async () => {
+		const r = await context.request.get(`/api/v2/conversations/${conversationId}`);
+		if (!r.ok()) return false;
+		const conv = (await r.json()) as {
+			json?: {
+				messages?: Array<{
+					from: string;
+					agentConfirmations?: Array<{ decision?: string; confirmId: string }>;
+				}>;
+			};
+		};
+		const last = conv.json?.messages?.filter((m) => m.from === 'assistant').at(-1);
+		confirmId = last?.agentConfirmations?.find((c) => !c.decision)?.confirmId ?? '';
+		return Boolean(confirmId);
+	};
+	await expect
+		.poll(openCard, {
+			timeout: 120_000,
+			intervals: [1_000],
+			message: "the task's turn opens its card on the worker"
+		})
+		.toBe(true);
+	const cardOpenedAt = Date.now();
+	await expect.poll(() => taskState(conversationId), { timeout: 30_000 }).toBe('parked');
+	return { conversationId, confirmId, cardOpenedAt };
+}
+
+/** Opens the conversation from `/`, through the rail, as a person coming back to it would. */
+async function reopen(context: BrowserContext, conversationId: string): Promise<Page> {
+	const again = await context.newPage();
+	await dismissWelcome(again);
+	await again.goto('/', { waitUntil: 'load' });
+	const row = again.locator(`a[href$="/conversation/${conversationId}"]:visible`).first();
+	await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
+	await row.click();
+	await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
+	return again;
+}
+
 // The person has set the sandbox's run_code to ask first (Settings → Connectors), so the task's own turn
 // stops at a card on the worker, and the task parks there, holding no worker slot. They close the tab before it
 // opens and come back to it later: the reopened conversation shows the card and says the task waits on it. They
@@ -115,66 +194,10 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		viewport: { width: 1280, height: 900 }
 	});
 	try {
-		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: {
-				email: `longtask-ask-${randomUUID()}@example.org`,
-				password: 'deploy-longtask-password',
-				name: ''
-			}
-		});
-		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
-		const asked = await context.request.post('/settings', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
-			data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
-		});
-		expect(asked.status(), 'saving run_code as ask-first answers 200').toBe(200);
-
-		const page = await context.newPage();
-		await dismissWelcome(page);
-		await page.goto('/', { waitUntil: 'domcontentloaded' });
-		const composer = page.getByRole('textbox', { name: /^Message/ }).first();
-		await composer.click({ timeout: 60_000 });
-		await composer.fill('LONGTASK-ASK: build the shapes package');
-		await composer.press('Enter');
-		await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
-		const conversationId = new URL(page.url()).pathname.split('/').pop()!;
-		await page.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 90_000 });
-		await expect(
-			page.getByText('It is queued and runs as the next turn of this conversation')
-		).toBeVisible({ timeout: 60_000 });
-		await page.close();
-
-		// The task's turn reaches its card on the worker. Read from the saved conversation, as a page would.
-		const openCard = async () => {
-			const r = await context.request.get(`/api/v2/conversations/${conversationId}`);
-			if (!r.ok()) return false;
-			const conv = (await r.json()) as {
-				json?: {
-					messages?: Array<{ from: string; agentConfirmations?: Array<{ decision?: string }> }>;
-				};
-			};
-			const last = conv.json?.messages?.filter((m) => m.from === 'assistant').at(-1);
-			return Boolean(last?.agentConfirmations?.some((c) => !c.decision));
-		};
-		await expect
-			.poll(openCard, {
-				timeout: 120_000,
-				intervals: [1_000],
-				message: "the task's turn opens its card on the worker"
-			})
-			.toBe(true);
-		const cardOpenedAt = Date.now();
-		await expect.poll(() => taskState(conversationId), { timeout: 30_000 }).toBe('parked');
+		const { conversationId, cardOpenedAt } = await parkATask(context);
 
 		// Coming back: from `/`, through the rail.
-		const again = await context.newPage();
-		await dismissWelcome(again);
-		await again.goto('/', { waitUntil: 'load' });
-		const row = again.locator(`a[href$="/conversation/${conversationId}"]:visible`).first();
-		await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
-		await row.click();
-		await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
+		const again = await reopen(context, conversationId);
 		const allow = again.getByRole('button', { name: 'Allow', exact: true });
 		await expect(allow, "the reopened conversation shows the task's card").toBeVisible({
 			timeout: 30_000
@@ -240,6 +263,66 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 		await inOrder('live');
 		await again.reload();
 		await inOrder('after a reload');
+	} finally {
+		await context.close();
+	}
+});
+
+// The person cancels a long task while it waits on its card. The card closes with it: it reads as canceled and
+// offers no Allow or Deny, also after a reload, which reads the stored conversation. An Allow sent anyway, from a
+// tab that still showed the card, is refused, and the task stays canceled without running its step.
+test('canceling a long task parked at its card closes the card, and a late yes runs nothing', async ({
+	browser
+}) => {
+	test.setTimeout(240_000);
+	const context = await browser.newContext({
+		baseURL: base,
+		viewport: { width: 1280, height: 900 }
+	});
+	try {
+		const { conversationId, confirmId } = await parkATask(context);
+		const again = await reopen(context, conversationId);
+		const card = again.locator('[data-agent-confirm-card]').last();
+		await expect(
+			card.getByRole('button', { name: 'Allow', exact: true }),
+			"the reopened page shows the task's card"
+		).toBeVisible({
+			timeout: 30_000
+		});
+		const notice = again.locator('[data-testid="background-task-notice"][data-state="parked"]');
+		await notice.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect.poll(() => taskState(conversationId), { timeout: 30_000 }).toBe('canceled');
+
+		const closed = async (when: string) => {
+			const shown = again.locator('[data-agent-confirm-card]').last();
+			await expect(shown, `${when}: the card reads as canceled`).toContainText('Canceled.', {
+				timeout: 30_000
+			});
+			await expect(
+				shown.getByRole('button', { name: 'Allow', exact: true }),
+				`${when}: no Allow is offered`
+			).toHaveCount(0);
+			await expect(
+				shown.getByRole('button', { name: 'Deny', exact: true }),
+				`${when}: no Deny is offered`
+			).toHaveCount(0);
+		};
+		await closed('live');
+		await again.reload();
+		await closed('after a reload');
+
+		// A tab that still showed the card sends its Allow: refused as already answered, and nothing is queued.
+		const late = await context.request.post(`/conversation/${conversationId}/elicitation`, {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: { elicitationId: confirmId, action: 'accept' }
+		});
+		expect(late.status(), 'an Allow sent after the cancel is refused').toBe(409);
+		await again.waitForTimeout(5_000);
+		expect(taskState(conversationId), 'the task stays canceled').toBe('canceled');
+		await expect(
+			again.getByText('The asked-for step ran after the card.'),
+			'the step never ran'
+		).toHaveCount(0);
 	} finally {
 		await context.close();
 	}

@@ -27,6 +27,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { get } from 'svelte/store';
 	import { on } from 'svelte/events';
 	import { refusedEdit } from '$lib/chat/stores/refusedEdit';
+	import { shownDecision } from '$lib/chat/stores/canceledCards.svelte';
 	import { sendHeldUntil } from '$lib/chat/stores/errors';
 	import WarmingIndicator from './WarmingIndicator.svelte';
 	import { synthesizingAudioFor } from '$lib/chat/stores/speakState';
@@ -865,7 +866,7 @@ Modified by Current AI from huggingface/chat-ui.
 							title={confirmation.title}
 							summary={confirmation.summary}
 							plain={confirmation.plain}
-							decision={confirmation.decision}
+							decision={shownDecision(confirmation.confirmId, confirmation.decision)}
 							reason={confirmation.reason}
 							deadlineAt={confirmation.deadlineAt}
 							channel={confirmation.channel}

@@ -57,9 +57,13 @@ export async function finishBackgroundTask(id: string, state: "done" | "failed",
 
 /**
  * Cancels a task the person no longer wants, from queued, running, parked or interrupted. Returns the turn a running
- * task had started, for the caller to stop, or null when the task was not one of those (already ended).
+ * task had started, for the caller to stop, and the card a parked task waits on, for the caller to close; null when
+ * the task was not one of those (already ended). The card stays on the row, so the page can show it as canceled.
  */
-export async function cancelBackgroundTask(id: string, conversationId: string): Promise<{ generationId: string | null } | null> {
+export async function cancelBackgroundTask(
+	id: string,
+	conversationId: string
+): Promise<{ generationId: string | null; confirmId: string | null } | null> {
 	const rows = await getDb()
 		.update(schema.backgroundTasks)
 		.set({ state: "canceled", updatedAt: new Date() })
@@ -70,7 +74,7 @@ export async function cancelBackgroundTask(id: string, conversationId: string): 
 				inArray(schema.backgroundTasks.state, ["queued", "running", "parked", "interrupted"])
 			)
 		)
-		.returning({ generationId: schema.backgroundTasks.generationId });
+		.returning({ generationId: schema.backgroundTasks.generationId, confirmId: schema.backgroundTasks.confirmId });
 	return rows[0] ?? null;
 }
 
