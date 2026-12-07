@@ -12,7 +12,9 @@ vi.mock("$lib/chat/server/flags", () => ({
 vi.mock("$lib/chat/server/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-const findOne = vi.hoisted(() => vi.fn(async () => ({ mcpToolPolicies: { stub__set_setting: "allow" } })));
+const findOne = vi.hoisted(() =>
+	vi.fn(async (): Promise<{ mcpToolPolicies: Record<string, string> }> => ({ mcpToolPolicies: { stub__set_setting: "allow" } }))
+);
 vi.mock("$lib/chat/server/database", () => ({ collections: { settings: { findOne } } }));
 // The stub server is listed for a request that carries its fault; the fault gate itself is
 // faultInjection.spec.ts's.
@@ -74,6 +76,15 @@ vi.mock("$lib/chat/server/connectors/google", async (importOriginal) => ({
 	googleServerFor: async () => null,
 }));
 
+// The conversation's sandbox, offered to a signed-in person where their turns get it. A stand-in that lists
+// run_code, so the page can show its choice; which accounts get the sandbox is sandboxServer.spec.ts's.
+const sandbox = vi.hoisted(() => ({ on: false }));
+vi.mock("$lib/chat/server/mcp/sandboxServer", async (importOriginal) => {
+	const real = await importOriginal<typeof import("$lib/chat/server/mcp/sandboxServer")>();
+	const { stubSandboxServer } = await import("$lib/chat/server/mcp/e2eStub");
+	return { ...real, sandboxServerFor: () => (sandbox.on ? stubSandboxServer(real.SANDBOX_SERVER_NAME) : undefined) };
+});
+
 const { load, actions } = await import("./+page.server");
 const { resetServerToolsCache } = await import("$lib/chat/server/mcp/serverTools");
 
@@ -111,6 +122,25 @@ describe("Settings → Connectors load", () => {
 		expect(data.policies).toEqual({ stub__set_setting: "allow" });
 		// A guest's choices are read by session, like the rest of their settings.
 		expect(findOne).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "guest-session" }));
+	});
+
+	it("lists the sandbox's tools where the person's turns get it, each allowed unless they chose otherwise", async () => {
+		flag.on = true;
+		sandbox.on = true;
+		try {
+			findOne.mockResolvedValueOnce({ mcpToolPolicies: { stub__set_setting: "allow" } });
+			const allowed = (await load(event())) as { servers: { name: string; tools: { fnName: string }[] }[]; policies: Record<string, string> };
+			expect(allowed.servers.map((s) => s.name)).toEqual(["sandbox", "stub"]);
+			expect(allowed.servers[0].tools.map((t) => t.fnName)).toContain("sandbox__run_code");
+			expect(allowed.policies.sandbox__run_code, "the default a turn applies").toBe("allow");
+
+			// Set to ask first (on this page, or by a card's choice changed back), the page shows that.
+			findOne.mockResolvedValueOnce({ mcpToolPolicies: { sandbox__run_code: "ask" } });
+			const asked = (await load(event())) as { policies: Record<string, string> };
+			expect(asked.policies.sandbox__run_code).toBe("ask");
+		} finally {
+			sandbox.on = false;
+		}
 	});
 });
 

@@ -117,7 +117,7 @@ test(
 		await page.waitForTimeout(25_000);
 		await expect(card, 'the card closed while the person was still reading it').toBeVisible();
 		await expect(turnDone(reply), 'the turn ended while the card was still open').toBeHidden();
-		await reply.getByRole('button', { name: 'Allow' }).click();
+		await reply.getByRole('button', { name: 'Allow', exact: true }).click();
 		await expect(reply.getByText(/run set_setting on stub — Allowed\./)).toBeVisible({
 			timeout: 15_000
 		});
@@ -197,7 +197,7 @@ test(
 		});
 
 		await journeyStep(page, 'F1', 2, async () => {
-			await reply.getByRole('button', { name: 'Allow' }).click();
+			await reply.getByRole('button', { name: 'Allow', exact: true }).click();
 			await expect(reply.getByText(/run set_setting on stub — Allowed\./)).toBeVisible({
 				timeout: 15_000
 			});

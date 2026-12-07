@@ -411,6 +411,7 @@ async function* generateImpl(
 				deadlineAt?: number;
 				channel?: "agent" | "mcp";
 				plain?: string;
+				alwaysAllow?: boolean;
 			};
 			yield {
 				type: MessageUpdateType.AgentConfirm,
@@ -422,6 +423,7 @@ async function* generateImpl(
 				...(ac.plain ? { plain: ac.plain } : {}),
 				...(ac.deadlineAt !== undefined ? { deadlineAt: ac.deadlineAt } : {}),
 				...(ac.channel ? { channel: ac.channel } : {}),
+				...(ac.alwaysAllow ? { alwaysAllow: true } : {}),
 			};
 			continue;
 		}

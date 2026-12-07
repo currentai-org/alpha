@@ -689,6 +689,90 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "LONGTASK-ALWAYS-RUN: write shapes/circle.py and shapes/square.py, running each once."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolResultContains": "second-step-ran"
+			},
+			"response": {
+				"content": "Both steps ran."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolResultContains": "did not confirm in time"
+			},
+			"response": {
+				"content": "Nothing ran: the card was not answered in time."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolResultContains": "first-step-ran"
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(\"second-step-\" + \"ran\")\n"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "LONGTASK-ALWAYS-RUN",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(\"first-step-\" + \"ran\")\n"
+						}
+					}
+				],
+				"content": "The shapes package has two modules, circle.py and square.py, each with one area function. Each step writes one file and runs it once, and running code in the sandbox asks you first."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "What is AI Potluck and who runs it?",
 				"toolName": "search_catalog",
 				"hasToolResult": false

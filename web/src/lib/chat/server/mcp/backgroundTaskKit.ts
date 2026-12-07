@@ -14,7 +14,10 @@ import { parseToolArgs } from "./schema";
 import { awaitConfirmation, CONFIRM_WINDOW_MS, type ConfirmDecision, type ConfirmStore } from "./confirm";
 
 export const RUN_IN_BACKGROUND_TOOL = "run_in_background";
-const SERVER = "worker";
+/** The server name a long task's own card is stored under. Its tool asks every time, whatever the person's
+ *  Settings → Connectors choices say, so its card offers no "always allow". */
+export const BACKGROUND_TASK_SERVER = "worker";
+const SERVER = BACKGROUND_TASK_SERVER;
 /** The longest task text kept: the person reads it on the card, and the next turn reads it as its message. */
 const MAX_TASK_CHARS = 8_000;
 

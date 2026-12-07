@@ -76,7 +76,7 @@ test(
 				timeout: 90_000
 			}
 		);
-		await card.getByRole('button', { name: 'Allow' }).click();
+		await card.getByRole('button', { name: 'Allow', exact: true }).click();
 		await expect(turnDone(reply), 'the turn never finished after the yes').toBeVisible({
 			timeout: 90_000
 		});

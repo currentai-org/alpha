@@ -269,7 +269,8 @@ export function mcpServersKit(opts: {
 				parkedCalls.add(call.id);
 			}
 			yield {
-				agentConfirm: { taskId: "", confirmId, kind: "mcp", title, summary, deadlineAt, channel: "mcp" },
+				// The tool follows the person's choice in Settings → Connectors, so the card may set it.
+				agentConfirm: { taskId: "", confirmId, kind: "mcp", title, summary, deadlineAt, channel: "mcp", alwaysAllow: true },
 			};
 			if (parkedCalls.has(call.id)) continue;
 			const started = now();
