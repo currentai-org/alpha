@@ -41,8 +41,8 @@ jobs:
           tofu_wrapper: false
       - name: The check catches a broken root and passes a sound one
         run: .github/scripts/tofu-validate.test.sh
-      # The providers each lock file names, so a run downloads only what changed. Restore only on a pull
-      # request or in the queue: only main writes the cache, so a pull request cannot poison what main reads.
+      # The providers each lock file names, so a run downloads only what changed. Every run restores it,
+      # and only a push to main saves it, so a pull request cannot poison what main reads.
       - name: Provider cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

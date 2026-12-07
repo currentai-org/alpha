@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034 # the check strings expand later, where they run, and read rc
 # Checks tofu-validate.sh on two roots it builds itself: one that validates and one whose output names a
-# resource no file declares. Neither needs a provider, so this runs with no network. Run by ci.yml's
-# workflow-lint job.
+# resource no file declares. Neither needs a provider, so this runs with no network. Run by
+# tofu-validate.yml before it validates the real roots.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
