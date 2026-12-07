@@ -870,6 +870,7 @@ Modified by Current AI from huggingface/chat-ui.
 							reason={confirmation.reason}
 							deadlineAt={confirmation.deadlineAt}
 							channel={confirmation.channel}
+							alwaysAllow={confirmation.alwaysAllow}
 						/>
 					</div>
 				{/if}
@@ -1252,6 +1253,7 @@ Modified by Current AI from huggingface/chat-ui.
 						reason={confirmation.reason}
 						deadlineAt={confirmation.deadlineAt}
 						channel={confirmation.channel}
+						alwaysAllow={confirmation.alwaysAllow}
 					/>
 				{/each}
 			{/if}

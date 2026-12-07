@@ -390,3 +390,110 @@ test('a file the model writes in the Docker sandbox shows on the answer and down
 		await context.close();
 	}
 });
+
+// A task that runs the same tool twice. The person has run_code on ask first, so the task parks at its first
+// call. They choose "Always allow" on the card: that call runs, the second runs with no card, and Settings →
+// Connectors shows run_code as always allowed. Set back to ask first there, the next task parks at its card again.
+test('always allow on a long task card runs the call and the next one without a card, and ask first in settings brings the card back', async ({
+	browser
+}) => {
+	test.setTimeout(300_000);
+	const context = await browser.newContext({
+		baseURL: base,
+		viewport: { width: 1280, height: 900 }
+	});
+	try {
+		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: {
+				email: `longtask-always-${randomUUID()}@example.org`,
+				password: 'deploy-longtask-password',
+				name: ''
+			}
+		});
+		expect(signedUp.status(), 'sign-up answers 200').toBe(200);
+		const asked = await context.request.post('/settings', {
+			headers: { 'Content-Type': 'application/json', Origin: base },
+			data: { mcpToolPolicies: { sandbox__run_code: 'ask' } }
+		});
+		expect(asked.status(), 'saving run_code as ask-first answers 200').toBe(200);
+
+		const page = await context.newPage();
+		await dismissWelcome(page);
+
+		/** Starts the two-step task from `/` and returns its conversation once it has parked at its card. */
+		const startTask = async () => {
+			await page.goto('/', { waitUntil: 'domcontentloaded' });
+			const composer = page.getByRole('textbox', { name: /^Message/ }).first();
+			await composer.click({ timeout: 60_000 });
+			await composer.fill('LONGTASK-ALWAYS: build the shapes package');
+			await composer.press('Enter');
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+			await page.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 90_000 });
+			await expect(
+				page.getByText('It is queued and runs as the next turn of this conversation')
+			).toBeVisible({ timeout: 60_000 });
+			await expect
+				.poll(() => taskState(conversationId), {
+					timeout: 120_000,
+					intervals: [1_000],
+					message: 'the task parks at its first run_code card'
+				})
+				.toBe('parked');
+			// The card was written on the worker; the page shows it once loaded again.
+			await page.reload({ waitUntil: 'load' });
+			return conversationId;
+		};
+
+		const first = await startTask();
+		const always = page.getByRole('button', { name: 'Always allow', exact: true });
+		await expect(always, "the task's card offers always allow").toBeVisible({ timeout: 30_000 });
+		await always.click();
+		await expect(
+			page.locator('[data-always-allow-note]'),
+			'the card says the choice holds for later chats and where to change it'
+		).toContainText('Settings → Connectors', { timeout: 15_000 });
+		await expect
+			.poll(() => taskState(first), {
+				timeout: 180_000,
+				intervals: [2_000],
+				message: 'the task runs both steps and finishes, never parking at a second card'
+			})
+			.toBe('done');
+		// Each step prints its joined text only when its code ran, never from the call's arguments.
+		const conv = await (await context.request.get(`/api/v2/conversations/${first}`)).text();
+		expect(conv, 'the call allowed on the card ran').toContain('first-step-ran');
+		expect(conv, 'the next call to run_code ran with no card').toContain('second-step-ran');
+
+		// Settings → Connectors, reached from the card's own link, shows run_code as always allowed.
+		await page.locator('[data-always-allow-note] a').click();
+		await page.waitForURL(/\/settings\/connectors$/, { timeout: 30_000 });
+		const runCode = page.locator('[data-connector-tool="sandbox__run_code"]');
+		await expect(
+			runCode.getByRole('radio', { name: 'Always allow' }),
+			'settings show run_code allowed'
+		).toBeChecked({
+			timeout: 30_000
+		});
+		await runCode.getByRole('radio', { name: 'Ask first' }).click();
+		await expect(runCode.getByRole('radio', { name: 'Ask first' })).toBeChecked();
+		await page.reload({ waitUntil: 'load' });
+		await expect(
+			page
+				.locator('[data-connector-tool="sandbox__run_code"]')
+				.getByRole('radio', { name: 'Ask first' }),
+			'ask first is saved'
+		).toBeChecked({ timeout: 30_000 });
+
+		// Back on ask first, the next task's run_code call waits at its card again.
+		const second = await startTask();
+		await expect(
+			page.getByRole('button', { name: 'Always allow', exact: true }),
+			'the card is back on the next task'
+		).toBeVisible({ timeout: 30_000 });
+		expect(taskState(second)).toBe('parked');
+	} finally {
+		await context.close();
+	}
+});

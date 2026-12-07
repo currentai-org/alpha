@@ -16,6 +16,7 @@
 	import { base } from '$lib/chat/paths';
 	import RiCheckLine from '~icons/ri/check-line';
 	import RiCloseLine from '~icons/ri/close-line';
+	import RiCheckDoubleLine from '~icons/ri/check-double-line';
 	import { pendingConfirm } from '$lib/chat/stores/pendingConfirm.svelte';
 	import { revealIfFollowing } from '$lib/chat/actions/snapScrollToBottom';
 	import { tick } from 'svelte';
@@ -36,6 +37,8 @@
 		/** "mcp" when this asks before an MCP tool runs. Its answer goes to the elicitation
 		 *  route, which the confirming turn polls. Any other card is from a stored agent answer. */
 		channel?: 'agent' | 'mcp';
+		/** Offers "Always allow": the tool follows the person's Settings → Connectors choice, which it sets. */
+		alwaysAllow?: boolean;
 	}
 	let {
 		conversationId,
@@ -48,13 +51,17 @@
 		reason,
 		deadlineAt,
 		channel,
+		alwaysAllow = false,
 	}: Props = $props();
 
 	// Only an MCP confirmation can still be answered, through the elicitation route. A gate
 	// the sandbox service opened on a stored answer belongs to a task chat no longer runs, so it reads as canceled.
 	const decision = $derived(givenDecision ?? (channel === 'mcp' ? undefined : 'canceled'));
 
-	let sending: 'allow' | 'deny' | null = $state(null);
+	let sending: 'allow' | 'always' | 'deny' | null = $state(null);
+	// What the server said about "Always allow": true once the tool is set to allow for later turns, false
+	// when the yes went through and the choice was not kept. Unset until that answer.
+	let kept: boolean | undefined = $state();
 	let card: HTMLDivElement | undefined = $state();
 
 	// a card can open below the fold (a long answer pinned to the top doesn't follow its growth),
@@ -107,7 +114,7 @@
 		service_unreachable: 'The agent service is unreachable right now.',
 	};
 
-	async function answer(choice: 'allow' | 'deny') {
+	async function answer(choice: 'allow' | 'always' | 'deny') {
 		if (sending || decision) return;
 		sending = choice;
 		sendError = null;
@@ -117,10 +124,17 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					elicitationId: confirmId,
-					action: choice === 'allow' ? 'accept' : 'decline',
+					action: choice === 'deny' ? 'decline' : 'accept',
+					...(choice === 'always' ? { always: true } : {}),
 				}),
 			});
-			if (res.ok) return;
+			if (res.ok) {
+				if (choice === 'always') {
+					const body: { always?: boolean } = await res.json().catch(() => ({}));
+					kept = body.always === true;
+				}
+				return;
+			}
 			// 409 (already resolved) is not a failure to report — the confirm_result frame already
 			// carries, or is about to carry, the real outcome. Leave the buttons disabled; the SSE
 			// frame replaces this whole branch with the resolved view shortly.
@@ -193,6 +207,17 @@
 				<RiCheckLine class="size-3.5" />
 				{sending === 'allow' ? 'Allowing…' : 'Allow'}
 			</button>
+			{#if channel === 'mcp' && alwaysAllow}
+				<button
+					type="button"
+					disabled={sending !== null}
+					onclick={() => answer('always')}
+					class="flex h-7 shrink-0 items-center gap-1.5 rounded-pill border border-line-2 bg-bg-2 px-2.5 text-small text-fg-1 transition-colors hover:bg-surface-2 disabled:opacity-50"
+				>
+					<RiCheckDoubleLine class="size-3.5" />
+					{sending === 'always' ? 'Allowing…' : 'Always allow'}
+				</button>
+			{/if}
 			<button
 				type="button"
 				disabled={sending !== null}
@@ -211,5 +236,16 @@
 		{#if sendError}
 			<span class="text-[length:var(--ap-text-2)] text-[color:var(--ap-ink-3)]">{sendError}</span>
 		{/if}
+	{/if}
+	{#if kept !== undefined}
+		<span data-always-allow-note class="text-small text-fg-3">
+			{#if kept}
+				This tool now runs without asking, here and in later chats. To be asked again, change it in
+				<a class="underline" href="{base}/settings/connectors">Settings → Connectors</a>.
+			{:else}
+				Allowed this once. The always-allow choice couldn't be saved; you can set it in
+				<a class="underline" href="{base}/settings/connectors">Settings → Connectors</a>.
+			{/if}
+		</span>
 	{/if}
 </div>

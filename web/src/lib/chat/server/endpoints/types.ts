@@ -383,6 +383,9 @@ export type TextGenerationStreamOutputSimplified = TextGenerationStreamOutput & 
 		/** "mcp" when the question is an MCP tool confirmation, answered through the
 		 *  elicitation route; absent for the sandbox service's own gates. */
 		channel?: "agent" | "mcp";
+		/** True on a card for a tool the person's Settings → Connectors choice governs: the card offers
+		 *  "Always allow", which sets that choice. */
+		alwaysAllow?: boolean;
 		/** Auto mode's one plain sentence about the call; the card leads with it. */
 		plain?: string;
 	};

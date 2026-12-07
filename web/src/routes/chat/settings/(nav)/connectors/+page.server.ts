@@ -31,6 +31,7 @@ import {
 	googleGrantLacksDrive,
 	googleServerFor,
 } from "$lib/chat/server/connectors/google";
+import { sandboxServerFor, withSandboxDefaults } from "$lib/chat/server/mcp/sandboxServer";
 import { deleteUserGoogleConnection, getUserGoogleConnection } from "$lib/chat/server/db/userGoogleConnections";
 
 const accountOf = (locals: App.Locals): string | undefined => locals.user?._id?.toString();
@@ -52,7 +53,12 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 		: [];
 	// Listed with its tools when connected, so the page shows what a turn would offer and each tool's choice.
 	const googleServer = googleOn ? await googleServerFor(locals, {}, faultInjection) : null;
-	const servers = googleServer ? [...general.filter((s) => s.name !== GOOGLE_SERVER_NAME), googleServer] : general;
+	const withGoogle = googleServer ? [...general.filter((s) => s.name !== GOOGLE_SERVER_NAME), googleServer] : general;
+	// The code sandbox, where this person's turns get it, so a choice made on a card (always allow) or here
+	// shows and can be changed. Listing its tools opens no workspace: the session header names only this
+	// listing, and only a call starts a box. Its name is reserved, as in the turn (turnKit.ts).
+	const sandbox = sandboxServerFor("settings-listing", locals);
+	const servers = sandbox ? [sandbox, ...withGoogle.filter((s) => s.name !== sandbox.name)] : withGoogle;
 	const googleRow = googleOn && accountId ? await getUserGoogleConnection(accountId) : null;
 	const ownIdByName = new Map(ownRows.map((r) => [r.name, r.id]));
 	// An OAuth server with no tokens yet offers Connect; one whose sign-in stopped working offers
@@ -66,7 +72,9 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	// that time. Under the OAuth stand-in's faults the page asks every server again, so a spec sees the
 	// provider's answer on the next load. Everywhere else the cached listing stands.
 	const fresh = isMcpOAuthStubFault(faultInjection);
-	const [tools, policies] = await Promise.all([listServerTools(servers, { fresh }), readMcpToolPolicies(locals)]);
+	const [tools, chosen] = await Promise.all([listServerTools(servers, { fresh }), readMcpToolPolicies(locals)]);
+	// The sandbox's tools run without asking unless the person chose otherwise; the page shows that default.
+	const policies = sandbox ? withSandboxDefaults(chosen, tools) : chosen;
 	const listed = new Set(servers.map((s) => s.name));
 	const signInRows = ownRows.filter((r) => (!listed.has(r.name) || leftOut.has(r.id)) && signInOf(r) !== null);
 	const reachable = servers.filter((s) => !signInRows.some((r) => r.name === s.name));

@@ -241,6 +241,7 @@ export function agentConfirmOpened(
 			...(update.plain ? { plain: update.plain } : {}),
 			...(update.deadlineAt !== undefined ? { deadlineAt: update.deadlineAt } : {}),
 			...(update.channel ? { channel: update.channel } : {}),
+			...(update.alwaysAllow ? { alwaysAllow: true } : {}),
 		},
 	];
 }

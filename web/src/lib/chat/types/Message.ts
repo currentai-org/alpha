@@ -222,6 +222,8 @@ export type Message = Partial<Timestamps> & {
 		deadlineAt?: number;
 		// "mcp" when this asked before an MCP tool ran; its answer goes to the elicitation route.
 		channel?: "agent" | "mcp";
+		// True when the tool follows the person's Settings → Connectors choice, so the card offers "Always allow".
+		alwaysAllow?: boolean;
 	}[];
 
 	// Safety provenance: set when the proactive pre-screen (Coop content/child, or in-app

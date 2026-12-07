@@ -659,6 +659,9 @@ export interface MessageAgentConfirmUpdate {
 	/** "mcp" when this asks before an MCP tool runs; the answer goes to the elicitation route.
 	 *  Absent on a gate the sandbox service opened in a stored agent answer, which can no longer be answered. */
 	channel?: "agent" | "mcp";
+	/** True on a card for a tool the person's Settings → Connectors choice governs: the card offers
+	 *  "Always allow", which sets that choice. */
+	alwaysAllow?: boolean;
 }
 
 // Emitted when a pause opened by MessageAgentConfirmUpdate resolves — a real human answer, a timeout
