@@ -125,10 +125,10 @@ function loadEntityChunks(): Promise<IndexChunk[]> {
 }
 
 // Under another active model the entity chunks are re-embedded too, in the background and never inside a
-// turn: about 3,000 chunks is some 90 requests, two minutes on a 2-core embedder. That work takes the
-// cores a self-host's guard and model need, so no batch starts while a turn is running or arrived in the
-// last 30 s (`turnActive`): a turn's safety screen timed out at its 25 s deadline when they overlapped on
-// a 2-core runner. One batch already under way when a turn arrives finishes, about 1.3 s.
+// turn: about 3,000 chunks is some 90 requests, 45 to 110 s of embedding on a 4-CPU CI runner. That work
+// takes the cores a self-host's guard and model need, so no batch starts while a turn is running or
+// arrived in the last 30 s (`turnActive`): a turn's safety screen timed out at its 25 s deadline when they
+// overlapped in CI. A batch already under way when a turn arrives still finishes.
 // Retrieval ranks the entities only once every batch is in; until then turns use the authored chunks
 // alone, as they did before. A failed batch drops the attempt, and the next retrieval starts it again.
 // The result lives for the life of the process, so a restart pays for it once more.
