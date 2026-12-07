@@ -32,7 +32,13 @@ for dir in "${roots[@]}"; do
 	# init, which is removed after so the checkout is left as it was.
 	lock=() made_lock=""
 	if [ -f "$dir/.terraform.lock.hcl" ]; then lock=(-lockfile=readonly); else made_lock="$dir/.terraform.lock.hcl"; fi
-	if out=$(TF_DATA_DIR="$data" tofu -chdir="$dir" init -backend=false -input=false -no-color "${lock[@]}" 2>&1) &&
+	# init downloads providers, so a registry hiccup gets two more tries; validate is offline and gets one.
+	inited=""
+	for try in 1 2 3; do
+		out=$(TF_DATA_DIR="$data" tofu -chdir="$dir" init -backend=false -input=false -no-color "${lock[@]}" 2>&1) && { inited=1; break; }
+		[ "$try" = 3 ] || sleep $((try * 10))
+	done
+	if [ -n "$inited" ] &&
 		out=$(TF_DATA_DIR="$data" tofu -chdir="$dir" validate -no-color 2>&1); then
 		echo "ok   $dir"
 	else
