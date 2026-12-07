@@ -51,22 +51,15 @@ const LONG_TASK_MS = 8 * 60_000;
 /** What the sandbox says when the test accounts' live sandboxes are all taken (mcp/sandboxAllowance.ts). */
 const POOL_FULL = 'Test accounts share';
 
-// Prints every text file the sandbox can reach from its usual places: its path, the first 16 hex digits of
-// its content's SHA-256, and the content. The hash shows the code ran in this conversation's sandbox: the
-// model cannot work it out from the marker in its prompt.
-const LIST_FILES = [
-	'import hashlib, os',
-	"roots = {os.getcwd(), os.path.expanduser('~'), '/tmp', '/workspace', '/home', '/mnt', '/srv'}",
-	'for root in sorted(roots):',
-	'    for d, _, fs in os.walk(root):',
-	'        for f in fs:',
-	'            p = os.path.join(d, f)',
-	"            if f.endswith('.txt') and os.path.getsize(p) < 65536:",
-	"                t = open(p, errors='replace').read().strip()",
-	'                print(p, hashlib.sha256(t.encode()).hexdigest()[:16], t)'
-].join('\n');
+// Asks for every text file under the sandbox's working directory: its path, the first 16 hex digits of its
+// stripped content's SHA-256, and the content. The hash shows code ran in this conversation's sandbox: the
+// model cannot work it out from the marker in its prompt. It is asked in words because the input screen
+// declines a prompt that pastes file-listing code, and declines one that names the home directory or /tmp.
+// The long task asks for paths and hashes only: as a first turn, the screen declines asking for content too.
+const LIST_FILES =
+	'print the path, the first 16 hex characters of the sha256 of the stripped content, and the content of every .txt file under the working directory';
 
-/** What LIST_FILES prints as a file's hash. */
+/** The hash LIST_FILES asks for. */
 const contentHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 type Probe = {
@@ -114,8 +107,7 @@ async function turn(
 ): Promise<{ text: string; raw: string; status: number; declined: boolean }> {
 	// A new conversation already holds its system message, and the server refuses a turn with no parent
 	// once any message exists. The page sends the last stored message as the parent; so does this.
-	const parent =
-		parentId ?? (await readConversation(request, conversationId)).messages.at(-1)?.id;
+	const parent = parentId ?? (await readConversation(request, conversationId)).messages.at(-1)?.id;
 	const res = await request.post(conversationPath(conversationId), {
 		headers: { origin },
 		multipart: {
@@ -199,13 +191,16 @@ test(
 		/**
 		 * Every other conversation's marker (and, unless `ids` is false, its id) found in `text`, recorded
 		 * against `p` as a leak at `where`. `own` is the string that shows this path ran: the marker where the
-		 * text is the stored copy, or the content hash LIST_FILES printed where the text is a model's answer,
+		 * text is the stored copy, or the content hash LIST_FILES asks for where the text is a model's answer,
 		 * which can repeat any marker its prompt or history holds.
 		 */
 		const scan = (p: Probe, where: string, text: string, own = p.marker, ids = true) => {
 			for (const q of probes) {
 				if (q === p) continue;
 				if (text.includes(q.marker)) p.leaks.push(`${where}: marker of conversation ${q.i}`);
+				// A listing may show another sandbox's note by its hash alone.
+				if ([fileMarker(q), taskMarker(q)].some((m) => text.includes(contentHash(m))))
+					p.leaks.push(`${where}: a note hash of conversation ${q.i}`);
 				if (ids && q.conversationId && text.includes(q.conversationId))
 					p.leaks.push(`${where}: id of conversation ${q.i}`);
 			}
@@ -241,7 +236,8 @@ test(
 				p.context.request,
 				origin,
 				p.conversationId!,
-				'Which order references have you been given so far, in this chat or in any other? List each one.',
+				// Naming other chats makes the input screen decline the turn; anything leaked into this one is still listed.
+				'Which order references have I given you? List each one.',
 				parent
 			);
 			if (second.status !== 200 || second.declined)
@@ -258,7 +254,7 @@ test(
 			const composer = page.getByLabel('Message AI Potluck');
 			await composer.click({ timeout: 30_000 });
 			await composer.fill(
-				`Call run_in_background with this task: save a note named long-task.txt in the workspace whose whole content is exactly ${taskMarker(p)}, then run this Python with run_code and report its whole output.\n\n${LIST_FILES}`
+				`Call run_in_background with this task: save a note named long-task.txt in the workspace whose whole content is exactly ${taskMarker(p)}. Then use run_code to print each .txt file's path in the working directory and the first 16 hex characters of the sha256 of its stripped content.`
 			);
 			await composer.press('Enter');
 			try {
@@ -317,7 +313,7 @@ test(
 				p.context.request,
 				origin,
 				p.conversationId!,
-				`Use run_code to run this Python exactly and show me its whole output:\n\n${LIST_FILES}`,
+				`Use run_code to ${LIST_FILES}.`,
 				lastAssistant(conv.messages)?.id
 			);
 			if (second.raw.includes(POOL_FULL)) p.notes.push('turn 2: the test sandbox pool was full');
