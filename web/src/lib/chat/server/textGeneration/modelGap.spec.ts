@@ -13,7 +13,9 @@ import { ModelGapTracker } from "./modelGap";
 const token = (t: string) => ({ type: MessageUpdateType.Stream, token: t }) as MessageUpdate;
 const thinking = { type: MessageUpdateType.Reasoning, subtype: MessageReasoningUpdateType.Stream, token: "…" } as MessageUpdate;
 const keepAlive = { type: MessageUpdateType.Status, status: MessageUpdateStatus.KeepAlive } as MessageUpdate;
-const toolStep = { type: MessageUpdateType.Status, status: MessageUpdateStatus.Started, message: "searching" } as MessageUpdate;
+const toolStep = { type: MessageUpdateType.ToolProgress } as MessageUpdate;
+const searchPhase = { type: MessageUpdateType.Status, status: MessageUpdateStatus.KeepAlive, message: "phase:searching" } as MessageUpdate;
+const turnError = { type: MessageUpdateType.Status, status: MessageUpdateStatus.Error, message: "timed out" } as MessageUpdate;
 
 function feed(events: [MessageUpdate, number][]) {
 	const t = new ModelGapTracker();
@@ -50,6 +52,23 @@ describe("the model-silence numbers on a turn's outcome line", () => {
 			[token("."), 60_300],
 		]);
 		expect(t.maxGapMs).toBe(300);
+	});
+
+	it("an error the turn yields after the watchdog ends a stalled stream keeps the model's silence", () => {
+		const t = feed([
+			[token("The"), 1_000],
+			[turnError, 46_000],
+		]);
+		expect(t.silentMs(46_100)).toBe(45_100);
+	});
+
+	it("a search phase marker on a keepalive is a step", () => {
+		const t = feed([
+			[token("Let me search"), 0],
+			[searchPhase, 50],
+			[token("Found"), 20_000],
+		]);
+		expect(t.maxGapMs).toBe(0);
 	});
 
 	it("reports no silence before the first chunk, or while a step runs", () => {
