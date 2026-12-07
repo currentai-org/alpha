@@ -1,0 +1,45 @@
+# The kind rehearsal (.github/workflows/charts.yml): External Secrets off, Postgres, SeaweedFS and aimock in the same
+# namespace, the chat model mocked. Every secret here is a CI dummy; the workflow sets AGENT_SERVICE_TOKEN per run.
+publicOrigin: http://localhost:3000
+sandboxUrl: http://sandbox
+image:
+  pullPolicy: IfNotPresent
+config:
+  OPENAI_BASE_URL: http://aimock:4010/v1
+  MODEL_ALLOWLIST: mistral-large-2610
+  TASK_MODEL: mistral-large-2610
+  CUSTODIAL_S3_ENDPOINT: http://files:8333
+  ALLOW_INSECURE_COOKIES: "true"
+externalSecrets:
+  enabled: false
+secretValues:
+  DATABASE_URL: postgres://alpha:ci-dummy-password@postgres:5432/alpha
+  BETTER_AUTH_SECRET: ci-dummy-auth-secret-not-for-use
+  OPENAI_API_KEY: mock-model-no-key
+  AWS_ACCESS_KEY_ID: cidummyaccesskey
+  AWS_SECRET_ACCESS_KEY: ci-dummy-secret-access-key
+  AGENT_SERVICE_TOKEN: set-by-the-workflow
+web:
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "2", memory: 1536Mi }
+worker:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+networkPolicy:
+  egress:
+    database:
+      to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: postgres } }
+    bucket:
+      to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: files } }
+      ports:
+        - { protocol: TCP, port: 8333 }
+    modelProvider:
+      to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: aimock } }
+      ports:
+        - { protocol: TCP, port: 4010 }

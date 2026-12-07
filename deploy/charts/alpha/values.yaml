@@ -1,0 +1,216 @@
+# Alpha's web app and its worker. deploy/compose.yaml is the source for every image, command, variable name and
+# health check here; README.md next to this file maps each compose service to what this chart renders.
+# Keep hostnames, endpoints, role ARNs and secret paths in a private values overlay, never in this file.
+
+image:
+  repository: ghcr.io/currentai-org/alpha
+  # The release tag deploy/compose.yaml pins. A digest (sha256:...) in `digest` wins over the tag.
+  tag: "0.3.0-preview.27" # x-release-please-version
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# The https origin people reach chat at. It becomes PUBLIC_ORIGIN and ORIGIN, as in compose.
+publicOrigin: ""
+
+# The sandbox service's address (SANDBOX_URL). Empty: chat runs no code and offers no long tasks. On the self-host
+# edition a plain-http address must be a single-label service name (the sandbox chart's Service in this namespace).
+sandboxUrl: ""
+
+# Non-secret settings, by compose's names, with compose's defaults. An empty value is left unset, as compose's
+# `${NAME:-}` leaves it, so the app takes its own default.
+config:
+  # Unset, the image runs as the hosted edition, which declines every turn when no safety classifier is configured.
+  ALPHA_EDITION: selfhost
+  OPENAI_BASE_URL: ""
+  MODEL_ALLOWLIST: "*"
+  TASK_MODEL: ""
+  LOCAL_MODEL_ALIAS: ""
+  GENERATION_TIMEOUT_MS: ""
+  SILENCE_TIMEOUT_MS: ""
+  RATE_LIMIT: ""
+  RATE_LIMIT_IP_MULTIPLIER: ""
+  PG_POOL_MAX: ""
+  CUSTODIAL_STORAGE_BACKEND: s3
+  CUSTODIAL_S3_ENDPOINT: ""
+  CUSTODIAL_S3_BUCKET: alpha-files
+  CUSTODIAL_S3_REGION: us-east-1
+  MULTIMODAL_ENABLED: ""
+  CSAM_SCAN: ""
+  CSAM_SCAN_PROVIDER: ""
+  CSAM_SCAN_BASE_URL: ""
+  RAG_ENABLED: ""
+  RAG_ADMIN_ENABLED: ""
+  RAG_EMBEDDING_MODEL: ""
+  RAG_EMBEDDING_ENDPOINT_URL: ""
+  RAG_RERANK_TIMEOUT_MS: "6000"
+  RAG_RERANK_MIN_SCORE: "0.005"
+  RAG_RERANK_RELATIVE_RATIO: "0.05"
+  SEARXNG_URL: ""
+  FIRECRAWL_BASE_URL: ""
+  RERANK_MODEL: ""
+  RERANK_KIND: ""
+  RERANK_ENDPOINT_URL: ""
+  RERANK_SCORES: ""
+  RERANK_MAX_DOCS: "12"
+  RERANK_DOC_CHARS: "400"
+  RERANK_TIMEOUT_MS: "10000"
+  KIWIX_URL: ""
+  KIWIX_BOOK: ""
+  KIWIX_PUBLIC_URL: ""
+  KIWIX_MODE: ""
+  WIKIPEDIA_CHAIN: ""
+  SEARCH_LOCAL_ONLY: ""
+  GUARD_SHADOW_URL: ""
+  ZENTROPI_S1_ENDPOINT_URL: ""
+  SMTP_FROM: ""
+  READ_ALOUD_BASE_URL: ""
+  READ_ALOUD_MODEL: ""
+  READ_ALOUD_VOICE: ""
+  TRANSCRIPTION_MODEL: ""
+  TRANSCRIPTION_BASE_URL: ""
+  TRANSCRIPTION_API: ""
+  DATASETTE_MCP_URL: ""
+  DATASETTE_GUESTS: ""
+  # Behind TLS a Secure cookie comes back, so this stays false; compose sets true for plain http on localhost.
+  ALLOW_INSECURE_COOKIES: "false"
+  # The worker below runs long tasks, so chat may offer to queue one (run_in_background).
+  WORKER_LONG_TASKS: "on"
+  LONG_TASK_USD_PER_TASK: ""
+  MODEL_PRICES_USD_PER_M: ""
+
+# Any other variable the app reads, by name. Never a secret: those go through the Secret below.
+extraEnv: {}
+
+# A models file (selfhost/config/models.example.json's shape), mounted at /config/models.json and named by
+# ALPHA_MODELS_FILE. It replaces OPENAI_BASE_URL, OPENAI_API_KEY and MODEL_ALLOWLIST. Empty: no file.
+modelsFile: ""
+
+# The one Secret web and the worker read with envFrom. Only the keys named in `keys` and `optionalKeys` enter it,
+# from External Secrets (externalSecrets.enabled) or from `secretValues` (when it is off).
+secret:
+  name: ""
+  keys:
+    - DATABASE_URL
+    - BETTER_AUTH_SECRET
+    - OPENAI_API_KEY
+    # The S3 key pair. Drop both under IRSA or Pod Identity: the app reads them through the AWS SDK's default
+    # chain, which then takes the service account's role.
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
+  # Every key named here must exist in the remote secret when External Secrets is on. Compose's other secret
+  # variables: AGENT_SERVICE_TOKEN, CONTRIBUTION_IP_PEPPER, CSAM_SCAN_TOKEN, FIRECRAWL_API_KEY,
+  # RERANK_ENDPOINT_TOKEN, RERANK_HF_TOKEN, HF_TOKEN, SMTP_URL, READ_ALOUD_API_KEY, TRANSCRIPTION_API_KEY, MCP_SERVERS.
+  optionalKeys: []
+
+externalSecrets:
+  enabled: true
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secretsmanager
+    kind: ClusterSecretStore
+  # The remote secret's name, per environment.
+  remoteKey: ""
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+
+# Only with externalSecrets.enabled false: each value by key. A key outside the allowlist above refuses to render.
+secretValues: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  # IRSA: the role the pods assume. EKS Pod Identity needs no annotation; associate the role with this account.
+  irsaRoleArn: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+web:
+  replicas: 2
+  port: 3000
+  # Compose's stop_grace_period: the server drains open chat streams and background work on SIGTERM.
+  terminationGracePeriodSeconds: 30
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 1536Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  # pg-boss shares its queue across workers, so more than one is safe.
+  replicas: 1
+  # Compose's stop_grace_period: a running job gets this long to end after SIGTERM.
+  terminationGracePeriodSeconds: 30
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+networkPolicy:
+  enabled: true
+  # Who may reach web's port. Empty: any source, on that port only. Set the load balancer's or the ingress
+  # controller's peers here.
+  webIngressFrom: []
+  # Extra DNS resolver CIDRs for clusters whose resolver is not a kube-dns pod (EKS Auto Mode's node-local one).
+  dnsCidrs: []
+  # Each egress below is NetworkPolicyPeer entries plus ports. An empty `to` opens nothing: it never means "anywhere".
+  egress:
+    database:
+      to: []
+      ports:
+        - { protocol: TCP, port: 5432 }
+    bucket:
+      # S3 answers on public addresses; a private store goes in by its pod or CIDR.
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
+    sandbox:
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sandbox
+      ports:
+        - { protocol: TCP, port: 8731 }
+    modelProvider:
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
+  # Raw NetworkPolicyEgressRule entries for anything else web and the worker call (a reranker, SearXNG, SMTP).
+  extraEgress: []
