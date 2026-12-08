@@ -60,6 +60,7 @@ newid() { cat /proc/sys/kernel/random/uuid; }
 model=$(curl -sf --max-time 20 "$WEB/api/models" | jq -r '.[0].id // .[0].name // empty')
 [ -n "$model" ] || fail "web lists no model through Otari"
 echo "ok   web lists $model through Otari"
+echo "ok   web sees MODEL_GATEWAY_SENDS_USER=$(docker compose exec -T web printenv MODEL_GATEWAY_SENDS_USER || echo '<unset>')"
 
 # Every POST carries the public origin, the edge's, whichever address it is sent to.
 # conv BASE JAR: a new conversation for the jar's guest (minting one when the jar is empty); prints its id.
@@ -101,16 +102,18 @@ else
 fi
 
 # --- rate-burst: one guest, turns back to back through the edge, until one is refused or 12 are answered.
+# Its id is minted at web, as a guest from another address would be: the flood above spent this address's
+# mint budget at the edge, and a cookie holder's turns never meet it.
 burst="$work/burst"
 before429=$(otari429)
-bcid=$(conv "$EDGE" "$burst")
+bcid=$(conv "$WEB" "$burst")
 answered=0 refusal=""
 for i in $(seq 1 12); do
 	r=$(turn "$EDGE" "$burst" "$bcid")
 	if [ "$r" = answered ]; then answered=$((answered + 1)); else refusal="turn $i: $r"; break; fi
 done
 other="$work/other"
-ocid=$(conv "$EDGE" "$other")
+ocid=$(conv "$WEB" "$other")
 second=$(turn "$EDGE" "$other" "$ocid")
 got429=$(( $(otari429) - before429 ))
 if [ -n "$refusal" ] && [ "$got429" -gt 0 ] && [ "$second" = answered ]; then
