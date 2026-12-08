@@ -301,8 +301,9 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/admin`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/api/auth`)
 				) {
-					// To get the same CSRF token after callback
-					refreshSessionCookie(event.cookies, auth.secretSessionId);
+					// To get the same CSRF token after callback. A visitor refused a guest session gets no
+					// cookie here: the sign-in pages mint their own (auth.ts, guestSessionRefused).
+					if (!auth.guestRefused) refreshSessionCookie(event.cookies, auth.secretSessionId);
 					return await redirectUnauthenticated(event);
 				}
 			}
@@ -372,7 +373,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			//
 			// Except on api/fetch-url: that route refuses a request that just minted, so it answers with no
 			// Set-Cookie and its responses never carry a session.
-			if (auth.mintedSession && routePath !== `${CHAT_ROUTE_ROOT}/api/fetch-url`) {
+			if (auth.mintedSession && !auth.guestRefused && routePath !== `${CHAT_ROUTE_ROOT}/api/fetch-url`) {
 				refreshSessionCookie(event.cookies, auth.secretSessionId);
 			}
 
@@ -381,8 +382,9 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				routePath.startsWith(`${CHAT_ROUTE_ROOT}/login`) ||
 				routePath.startsWith(`${CHAT_ROUTE_ROOT}/login/callback`)
 			) {
-				// if the request is a POST request or login-related we refresh the cookie
-				refreshSessionCookie(event.cookies, auth.secretSessionId);
+				// if the request is a POST request or login-related we refresh the cookie; a visitor refused a
+				// guest session has none, and the sign-in gate below answers their POST with 401
+				if (!auth.guestRefused) refreshSessionCookie(event.cookies, auth.secretSessionId);
 
 				await collections.sessions.updateOne(
 					{ sessionId: auth.sessionId },
