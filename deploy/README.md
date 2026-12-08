@@ -297,7 +297,8 @@ guest by their session, so a guest who clears their cookies starts a new budget:
 allowance, so keep `MONEY_CAP_USD` well above one long answer's price (a few cents on Mistral Large): a
 request that costs more than the whole cap is refused at once. Alpha then tells the person the cap has no
 room for the request, and web logs `money-cap-no-room` for you. `docker compose logs
-money-cap` shows each refusal.
+money-cap` shows each refusal. A workspace admin sees what each member has spent this period, and how many
+tokens, on the workspace page; Alpha reads it from Otari with the key it already holds.
 
 ## Without a browser
 

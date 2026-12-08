@@ -99,4 +99,15 @@ else
 	echo "PROBE money-cap fail · $answered turn(s) answered, then: ${refusal:-no refusal in 8 turns}; budget_exceeded in Otari's log: $spent"
 	exit 1
 fi
+# The workspace page's spend line reads Otari's end-user API with web's own key (web/src/lib/chat/server/
+# gatewaySpend.ts). From inside web, with web's env, that read must return the guest with a spend above 0.
+read_spend='fetch(process.env.OPENAI_BASE_URL.replace(/\/+$/, "") + "/end-users?limit=1000", { headers: { authorization: "Bearer " + process.env.OPENAI_API_KEY } }).then(async (r) => { const rows = r.ok ? await r.json() : []; const top = rows.reduce((m, u) => Math.max(m, Number(u.spend) || 0), 0); console.log(r.status + " " + rows.length + " " + top); })'
+seen=$(docker compose exec -T web node -e "$read_spend" 2>&1 || true)
+read -r status people top <<< "$seen"
+if [ "$status" = 200 ] && [ "${people:-0}" -ge 1 ] && awk "BEGIN { exit !(${top:-0} > 0) }"; then
+	echo "PROBE money-cap spend-read pass · web's key reads $people end user(s) from Otari, the most spent \$$top"
+else
+	echo "PROBE money-cap spend-read fail · web's key read: ${seen:-nothing}"
+	exit 1
+fi
 echo "MONEY CAP PASS"
