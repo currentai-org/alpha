@@ -1,6 +1,6 @@
 # Human evaluation — how it works today
 
-What "Evaluate language" in Settings does, in plain terms, as built in October 2026. The code
+What "Evaluate language" in Settings does, in plain terms. The code
 comments stay the source of truth for details. The answer generator and its nightly workflow are run
 by the hosted deployment's operators, outside this repository.
 
@@ -62,12 +62,12 @@ does" checklist and the practice example.
 
 **A language opens only when a native speaker has checked its version.** Today:
 
-|                                               | Languages                                                   |
-| --------------------------------------------- | ----------------------------------------------------------- |
-| Checked by a speaker                          | French, Italian, Portuguese (Brazil), Portuguese (Portugal) |
-| Partly reviewed                               | Urdu, Spanish (Latin America)                               |
-| Draft, written or adapted by AI on 2026-10-14 | the other 20 launch languages                               |
-| Drafts from before                            | English, Spanish (Spain)                                    |
+|                                 | Languages                                                   |
+| ------------------------------- | ----------------------------------------------------------- |
+| Checked by a speaker            | French, Italian, Portuguese (Brazil), Portuguese (Portugal) |
+| Partly reviewed                 | Urdu, Spanish (Latin America)                               |
+| Draft, written or adapted by AI | the other 20 launch languages                               |
+| Drafts from before              | English, Spanish (Spain)                                    |
 
 Portuguese (Portugal) (`por-PT`) and Spanish (Spain) (`spa-ES`) are their own entries next to
 `por` (Brazil) and `spa` (Latin America): each has its own requests, answers, ratings and results.
@@ -91,12 +91,12 @@ rating a language judges exactly the same text, and the page never waits on a mo
   nothing. The job is capped at 20 attempts per run and 100 a day.
 - The job then loads the answers into the **preview database** (`import-eval-runs.mjs`). Answers that
   were replaced, or whose model left the list, stop being shown but are kept, so ratings stay attached
-  to what was rated. Loading into **production's** database happens only when someone runs the workflow
+  to what was rated. Loading into **production's** database happens only when an operator runs the job
   by hand with `import_production` checked. That decision is the project lead's.
 
-**Develop's list is not production's.** On 2026-10-14 develop offered one model production doesn't:
-`mistral-large-2610`. On develop that model is actually served by the Mistral Large 3 fallback, so its
-answers are thrown away. Develop also reaches models through the staging router, which production
+**Develop's list is not production's.** Develop can offer models production doesn't, and a model
+develop serves through a fallback has its answers thrown away, since a different model answered.
+Develop also reaches models through the staging router, which production
 doesn't use, so a result describes a model as develop served it.
 
 ## Quality checks
@@ -153,9 +153,8 @@ Spelled out to the rater in the consent text (`consent-c1.json`):
 - **Speaker checks** for the languages not checked yet. A language's draft is reviewed by a
   speaker before it is used.
 - **The flag.** `human-eval` has to be on in PostHog. Turning it on in production is a separate decision.
-- **The first nightly run.** The workflow only runs on schedule or by hand once it is on `main`. Its
-  first run is started by hand with `initialize_ledger` checked, and its import steps have never run in
-  CI yet. On 2026-10-14 the dev and preview databases held no answers or ratings.
+- **The first nightly run.** The operators' job has not run yet. Its first run is started by hand
+  with `initialize_ledger` checked, and until then the import has loaded no answers.
 - **Which models production results cover.** Answers come from develop's list. Importing into production
   doesn't yet leave out models production doesn't offer.
 
