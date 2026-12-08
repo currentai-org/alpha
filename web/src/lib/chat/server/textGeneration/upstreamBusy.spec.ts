@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { upstreamBusyMessage } from "./upstreamBusy";
+import { gatewayLimitMessage, gatewayNewUsersPausedMessage, upstreamBusyMessage } from "./upstreamBusy";
 import { isRateLimitMessage } from "$lib/chat/stores/errors";
 
 // The shape the openai SDK's RateLimitError carries.
@@ -25,5 +25,30 @@ describe("upstreamBusyMessage", () => {
 		expect(upstreamBusyMessage(Object.assign(new Error("boom"), { status: 500 }), "X")).toBeNull();
 		expect(upstreamBusyMessage(new Error("no status"), "X")).toBeNull();
 		expect(upstreamBusyMessage(null, "X")).toBeNull();
+	});
+});
+
+// What the operator's gateway (Otari) sends: its code in the Otari-Error-Code header.
+const gatewayRefusal = (status: number, code: string) =>
+	Object.assign(new Error(`${status}`), { status, headers: new Headers({ "otari-error-code": code }) });
+
+describe("the operator's gateway refusing one person", () => {
+	it("a guest over the gateway's own rule gets the composer's limit copy with the wait, never busy copy", () => {
+		const err = gatewayRefusal(429, "rate_limited");
+		expect(upstreamBusyMessage(err, "Mistral Large 4")).toBeNull();
+		const copy = gatewayLimitMessage(err, 40) ?? "";
+		expect(copy).toMatch(/Send will work again in 1 minute/);
+		expect(isRateLimitMessage(copy), "the page holds Send and keeps the text only for limit copy").toBe(true);
+	});
+
+	it("a provider's 429 the gateway passes on is still the model being busy", () => {
+		const err = gatewayRefusal(429, "upstream_rate_limited");
+		expect(gatewayLimitMessage(err, 40)).toBeNull();
+		expect(upstreamBusyMessage(err, "Mistral Large 4")).toMatch(/^Mistral Large 4 is busy/);
+	});
+
+	it("a new guest refused at the gateway's end-user cap is told new guests are paused", () => {
+		expect(gatewayNewUsersPausedMessage(gatewayRefusal(403, "end_user_limit_reached"))).toMatch(/isn't taking new guests/);
+		expect(gatewayNewUsersPausedMessage(gatewayRefusal(429, "rate_limited"))).toBeNull();
 	});
 });

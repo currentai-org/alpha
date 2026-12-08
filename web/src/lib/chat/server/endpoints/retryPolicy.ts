@@ -45,6 +45,40 @@ export function isRateLimited(err: unknown): boolean {
 	return statusOf(err) === 429;
 }
 
+/** The header an operator's model gateway (Otari) names each refusal by: its own `rate_limited` for one of
+ *  its rate_limits rules, such as a guest's per-user limit, `upstream_rate_limited` for a provider's 429 it
+ *  passes on, `end_user_limit_reached` when a service key holds as many end users as it may (Otari
+ *  src/gateway/core/error_codes.py). */
+export const GATEWAY_ERROR_CODE_HEADER = "otari-error-code";
+
+/** The code the gateway named this refusal by, or undefined when it named none (a provider called
+ *  directly, or a gateway that does not send the header). */
+export function gatewayErrorCode(err: unknown): string | undefined {
+	return header(err, GATEWAY_ERROR_CODE_HEADER) ?? undefined;
+}
+
+/**
+ * A 429 the operator's own gateway sent under its own rule, such as one guest over their per-user
+ * limit. The model answered other people meanwhile, so this never counts toward its busy mark, and a
+ * retry inside the turn meets the same rule, so it is never retried. A provider's 429 the gateway
+ * passes on carries `upstream_rate_limited` instead and is still the model being busy.
+ */
+export function isGatewayPolicyLimit(err: unknown): boolean {
+	return isRateLimited(err) && gatewayErrorCode(err) === "rate_limited";
+}
+
+/** The gateway refused a new end user because its service key holds as many as it may: new guests
+ *  are paused, while everyone it already counts is still answered. */
+export function isGatewayNewUsersPaused(err: unknown): boolean {
+	return gatewayErrorCode(err) === "end_user_limit_reached";
+}
+
+/** The whole seconds the host asked us to wait, or undefined when it named no wait. */
+export function retryAfterSeconds(err: unknown): number | undefined {
+	const ms = retryAfterMs(err);
+	return ms === undefined ? undefined : Math.max(1, Math.ceil(ms / 1000));
+}
+
 /** An upstream gateway timeout (504): the host gave up waiting on the model, so the model did not answer. */
 export function isUpstreamTimeout(err: unknown): boolean {
 	return statusOf(err) === 504;
@@ -83,7 +117,7 @@ function isAbort(err: unknown): boolean {
 
 /** Whether the same request could succeed if sent again, by the SDK's rules. */
 function isRetryable(err: unknown): boolean {
-	if (isAbort(err)) return false;
+	if (isAbort(err) || isGatewayPolicyLimit(err)) return false;
 	const status = statusOf(err);
 	if (status === undefined) {
 		const name = typeof err === "object" && err !== null ? (err as Failed).name : undefined;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WATCHDOG_TIMEOUT_REASON } from '$lib/chat/types/MessageUpdate';
+import { GATEWAY_LIMIT_REASON, WATCHDOG_TIMEOUT_REASON } from '$lib/chat/types/MessageUpdate';
 import { failureMarksModelBusy, modelAnsweredNobody, repickedNote, shouldRepick, slowToStartLine, type FailedTurn } from './repick';
 
 const autoRoute = { model: 'alia-40b', reasons: ['Basque', 'Medium task'], explanation: 'ALIA is the strongest at Basque.' };
@@ -120,6 +120,11 @@ describe('failureMarksModelBusy', () => {
 		expect(failureMarksModelBusy({ statusCode: 429, modelSilent: false, route: 'direct' })).toBe(true);
 		expect(failureMarksModelBusy({ statusCode: 504, modelSilent: true, route: undefined })).toBe(true);
 		expect(failureMarksModelBusy({ statusCode: 503, modelSilent: false, route: undefined })).toBe(true);
+	});
+
+	it("the operator's gateway refusing this person under its own rule marks nothing and never re-picks", () => {
+		expect(failureMarksModelBusy({ statusCode: 429, modelSilent: false, route: 'direct', reason: GATEWAY_LIMIT_REASON })).toBe(false);
+		expect(shouldRepick({ ...silentAutoTurn, statusCode: 429, modelSilent: false, reason: GATEWAY_LIMIT_REASON })).toBe(false);
 	});
 
 	it('a failure that is about our request (400) marks nothing, agent or not', () => {

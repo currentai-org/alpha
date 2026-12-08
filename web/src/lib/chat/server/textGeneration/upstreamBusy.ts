@@ -8,11 +8,31 @@
 // (stores/errors.ts) keys on, because that one means "you sent too many messages", which is not what
 // happened here.
 
-import { isRateLimited } from "../endpoints/retryPolicy";
+//
+// The one 429 that is about the person: the operator's own gateway (such as Otari, on a public deploy)
+// refusing them under its per-person rule. That gets the composer's own limit copy instead, which
+// does contain "too many messages", so the page holds Send and counts down as for our own limit.
+
+import { retryAfterWords } from "../retryAfterWords";
+import { isGatewayNewUsersPaused, isGatewayPolicyLimit, isRateLimited } from "../endpoints/retryPolicy";
 
 /** The visitor-facing message for a generation error, or null when the error is not a model host
  *  refusing on rate. */
 export function upstreamBusyMessage(err: unknown, modelName: string): string | null {
-	if (!isRateLimited(err)) return null;
+	if (!isRateLimited(err) || isGatewayPolicyLimit(err)) return null;
 	return `${modelName} is busy right now, so this reply didn't get through. Wait a minute, then press Retry.`;
+}
+
+/** The message for the operator's gateway refusing this person under its own rate rule, or null for
+ *  any other error. `waitSeconds` is the gateway's Retry-After, when it named one. */
+export function gatewayLimitMessage(err: unknown, waitSeconds: number | undefined): string | null {
+	if (!isGatewayPolicyLimit(err)) return null;
+	const when = waitSeconds ? `Send will work again ${retryAfterWords(waitSeconds)}.` : "Send will work again in a moment.";
+	return `Too many messages: this service limits how often each person can send. ${when}`;
+}
+
+/** The message for a gateway that has paused new guests, or null for any other error. */
+export function gatewayNewUsersPausedMessage(err: unknown): string | null {
+	if (!isGatewayNewUsersPaused(err)) return null;
+	return "This service isn't taking new guests right now. Sign in, or try again later.";
 }

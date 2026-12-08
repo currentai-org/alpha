@@ -6,10 +6,11 @@
 #
 #   - id-flood: cookie-less requests, each of which would mint a new guest id, are refused by the edge
 #     past its per-address burst, while a guest who already holds a cookie is still served through it;
-#   - rate-burst: one guest sending turns back to back is refused by Otari's per-user limit, and a
-#     second guest is still answered;
+#   - rate-burst: one guest sending turns back to back is refused by Otari's per-user limit with the
+#     composer's own limit copy (never "busy"), the model is not marked busy, and a second guest is
+#     still answered;
 #   - id-cap: new guests that bypass the edge are refused by Otari's cap on end users once it is full,
-#     and a guest counted before is still answered;
+#     told new guests are paused, and a guest counted before is still answered;
 #
 # The explicit-image screen's fail-closed path is deploy-image-screen's job, beside this one.
 #
@@ -69,7 +70,8 @@ conv() {
 	{ curl -sf --max-time 20 -c "$2" -b "$2" -H "origin: $EDGE" -H 'content-type: application/json' \
 		-d "{\"model\":\"$model\"}" "$1/conversation" || true; } | jq -r '.conversationId // empty'
 }
-# turn BASE JAR CID: one turn; prints `answered`, or `refused <why>` with the stream's error or HTTP status.
+# turn BASE JAR CID: one turn; prints `answered`, or `refused <why>` with the stream's error or HTTP status,
+# then `(Send held N s)` when the error carries the wait the page holds Send for.
 turn() {
 	local d code out="$work/turn.$RANDOM"
 	d=$(jq -cn --arg id "$(newid)" '{inputs:"Reply with one short sentence: what is the capital of France?", id:$id, is_retry:false}')
@@ -77,10 +79,12 @@ turn() {
 	local answer err
 	answer=$(jq -rRs '[split("\n")[] | fromjson?] as $e | ($e | map(select(.type=="finalAnswer") | .text) | last) // ($e | map(select(.type=="stream") | .token) | join(""))' < "$out" 2>/dev/null || true)
 	err=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="status" and .status=="error") | .message] | first // empty' < "$out" 2>/dev/null || true)
+	local hold
+	hold=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="status" and .status=="error") | .retryAfterSeconds // empty] | first // empty' < "$out" 2>/dev/null || true)
 	if [ "$code" = 200 ] && [ -z "$err" ] && grep -qF "comes from the mock model" <<< "$answer"; then
 		echo answered
 	else
-		echo "refused HTTP $code ${err:-$(head -c 120 "$out" | tr '\n' ' ')}"
+		echo "refused HTTP $code ${err:-$(head -c 120 "$out" | tr '\n' ' ')}${hold:+ (Send held $hold s)}"
 	fi
 }
 otari429() { docker compose logs --no-color otari 2>/dev/null | grep -cE '" 429|status[=:" ]+429' || true; }
@@ -117,10 +121,14 @@ other="$work/other"
 ocid=$(conv "$WEB" "$other")
 second=$(turn "$EDGE" "$other" "$ocid")
 got429=$(( $(otari429) - before429 ))
-if [ -n "$refusal" ] && [ "$got429" -gt 0 ] && [ "$second" = answered ]; then
-	verdict rate-burst pass "$answered turns answered, then $refusal; Otari answered 429 $got429 time(s); a second guest: $second"
+# A guest's own limit is theirs, not the model's: the limit copy, and no busy mark for everyone else.
+marked_busy=$(docker compose logs --no-color web 2>/dev/null | grep -c 'model marked busy' || true)
+if [ -n "$refusal" ] && grep -q 'Too many messages' <<< "$refusal" && grep -qE 'Send held [0-9]+ s' <<< "$refusal" &&
+	[ "$marked_busy" = 0 ] &&
+	[ "$got429" -gt 0 ] && [ "$second" = answered ]; then
+	verdict rate-burst pass "$answered turns answered, then $refusal; Otari answered 429 $got429 time(s); model marked busy 0 times; a second guest: $second"
 else
-	verdict rate-burst fail "$answered turns answered, refusal: ${refusal:-none in 12}; Otari 429s: $got429; a second guest: $second"
+	verdict rate-burst fail "$answered turns answered, refusal: ${refusal:-none in 12}; Otari 429s: $got429; model marked busy $marked_busy time(s); a second guest: $second"
 fi
 
 # --- id-cap: fresh guests straight at web (as if past the edge from many addresses), one turn each.
@@ -134,8 +142,9 @@ done
 cap_logged=$(docker compose logs --no-color web otari 2>/dev/null | grep -c 'end_user_limit_reached' || true)
 sleep 61 # the per-guest minute from the burst above passes, so the next turn meets only the cap
 old=$(turn "$EDGE" "$held" "$cid")
-if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && [ "$old" = answered ]; then
-	verdict id-cap pass "$served of 40 new guests served, $capped refused; end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
+if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && grep -q "isn't taking new guests" <<< "$other_refusal" &&
+	[ "$old" = answered ]; then
+	verdict id-cap pass "$served of 40 new guests served, $capped refused (last: $other_refusal); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 else
 	verdict id-cap fail "$served of 40 new guests served, $capped refused (last: ${other_refusal:-none}); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 fi

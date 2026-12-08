@@ -114,6 +114,10 @@ export const SANDBOX_READY_PHASE = "sandbox-ready";
 /** `reason` on the 504 the route's generation watchdog or hard deadline ends a turn with. */
 export const WATCHDOG_TIMEOUT_REASON = "watchdog";
 
+/** `reason` on a turn the operator's model gateway refused under its own per-person rule: the model
+ *  answered others meanwhile, so the page marks nothing busy and holds Send for `retryAfterSeconds`. */
+export const GATEWAY_LIMIT_REASON = "gateway_limit";
+
 // Status
 export enum MessageUpdateStatus {
 	Started = "started",
