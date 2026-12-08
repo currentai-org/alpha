@@ -1070,18 +1070,9 @@
 			}
 		},
 		{
-			"match": {},
-			"response": {
-				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."
-			}
-		},
-		{
 			"match": {
 				"userMessage": "/meeting-notes We agreed to ship Friday",
-				"systemMessage": [
-					"Kestrel-skill-7f3a",
-					"## Decisions (from the template)"
-				]
+				"systemMessage": ["Kestrel-skill-7f3a", "## Decisions (from the template)"]
 			},
 			"response": {
 				"content": "## Decisions (from the template)\n- Ship on Friday. Kestrel-skill-7f3a"
@@ -1093,6 +1084,12 @@
 			},
 			"response": {
 				"content": "No skill reached me for this message."
+			}
+		},
+		{
+			"match": {},
+			"response": {
+				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."
 			}
 		}
 	]
