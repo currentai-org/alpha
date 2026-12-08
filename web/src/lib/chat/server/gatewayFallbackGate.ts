@@ -134,3 +134,26 @@ export function gatewayRetryDelayMs(
 	if (m) return Math.min(Math.round(Number(m[1]) * 1000), capMs);
 	return null;
 }
+
+/**
+ * The OpenAI `user` field naming who a model call is for, sent only when the operator turns it on with
+ * MODEL_GATEWAY_SENDS_USER=true and only to OPENAI_BASE_URL.
+ *
+ * @remarks
+ * A gateway such as Otari counts its per-user rate limits and end-user caps by this field, so without
+ * it every guest shares one count. The value is the account id when signed in, else the guest's
+ * session id (a hash of the cookie, never the cookie). It goes only to the operator's own gateway: a
+ * provider called directly, or a person's own endpoint, gets nothing.
+ */
+export function gatewayEndUser(
+	enabled: string | undefined,
+	baseURL: string | undefined,
+	gatewayBaseURL: string | undefined,
+	who: { userId?: string; sessionId?: string }
+): { user?: string } {
+	if (enabled !== "true" || !baseURL || !gatewayBaseURL?.trim()) return {};
+	const norm = (u: string) => u.trim().replace(/\/+$/, "");
+	if (norm(baseURL) !== norm(gatewayBaseURL)) return {};
+	const user = who.userId || who.sessionId;
+	return user ? { user } : {};
+}

@@ -1,0 +1,46 @@
+# CI only (.github/deploy-public-service.sh): deploy/compose.yaml as a public, guest-open service. Added
+# through COMPOSE_FILE after .github/deploy-aimock.compose.yaml, so the rest of deploy/compose.yaml is what
+# runs. Web reaches the model only through Otari, and guests reach web through the edge.
+services:
+  otari:
+    # Otari at f1cc877 (2026-12-08), the commit the public-service note was read at.
+    image: docker.io/mzdotai/otari@sha256:96ce4526f0ae8d977125436947d0a115549c48e552efb809421fe29997ae7f33
+    command: ["otari", "serve", "--config", "/app/config.yml"]
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/public-service/otari.yml:/app/config.yml:ro"]
+    environment:
+      OTARI_ALPHA_KEY: ${OTARI_ALPHA_KEY:?set OTARI_ALPHA_KEY}
+      OTARI_MASTER_KEY: ${OTARI_MASTER_KEY:?set OTARI_MASTER_KEY}
+      OTARI_PROVIDER_USER_IDENTIFIER_KEY: ${OTARI_PROVIDER_USER_IDENTIFIER_KEY:?set OTARI_PROVIDER_USER_IDENTIFIER_KEY}
+    depends_on:
+      otari-db: { condition: service_healthy }
+      otari-redis: { condition: service_started }
+      aimock: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  otari-db:
+    image: docker.io/library/postgres:16-alpine@sha256:5f667e716d3899b935aa34bea216fafc64aab6aa26636dae2db76881b526e614
+    environment: { POSTGRES_USER: otari, POSTGRES_PASSWORD: otari, POSTGRES_DB: otari }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U otari"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  otari-redis:
+    image: docker.io/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+  edge:
+    image: docker.io/library/nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/public-service/edge.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on:
+      web: { condition: service_started }
+  # The job builds this commit's image, since the stack needs web to send each guest's id; deploy/compose.yaml
+  # pulls a published one always.
+  web:
+    pull_policy: never
+    depends_on:
+      otari: { condition: service_healthy }
+  worker:
+    pull_policy: never

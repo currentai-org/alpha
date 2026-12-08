@@ -788,6 +788,9 @@ export const ENV_MANIFEST = {
 	MODEL_ALLOWLIST: {
 		desc: "Off a Vercel deployment only (local dev, CI, evals): comma-separated model ids the picker offers, the first being the default, or * for all. Default swiss-ai/apertus-v1.5-70b. On Vercel the picker comes from config/inference.ts and this is ignored.",
 	},
+	MODEL_GATEWAY_SENDS_USER: {
+		desc: "\"true\" sends the account id, or a guest's session id (a hash of the cookie), as `user` on calls to OPENAI_BASE_URL, so a gateway the operator runs can limit each guest. Pseudonymous but stable per person: pointed at a provider, it leaves the stack. Unset sends nothing.",
+	},
 	MULTILINGUAL_EMBEDDING_ENDPOINT_URL: {
 		desc: "Dedicated endpoint for the multilingual embedding model the self-identity check uses. Unset, calls go to Hugging Face serverless, which can queue for many seconds under load.",
 	},
