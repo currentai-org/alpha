@@ -319,7 +319,8 @@ LITELLM_MASTER_KEY=sk-<openssl rand -hex 32>
 `litellm.yml` routes setup.sh's two Mistral models; add a `model_list` entry for each other model, whatever
 its provider. LiteLLM keeps its budgets in its database, so `money-cap-litellm-init` writes the per-person
 budget and Alpha's key there on each `up`. It names no reset time when it refuses a person, so Alpha says the
-budget is used up without saying when it resets. A person's spend reaches the check on LiteLLM's next write to
+budget is used up without saying when it resets. LiteLLM shows a person's spend only to an admin key, so
+the workspace page has no spend line on this profile. A person's spend reaches the check on LiteLLM's next write to
 its database, every 10 seconds by default, so a quick burst can run a little past the cap.
 
 ## Without a browser
