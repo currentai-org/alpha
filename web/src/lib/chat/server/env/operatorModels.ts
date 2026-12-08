@@ -6,8 +6,11 @@
 // It is validated where the env is read, at boot: a role naming a model the file does not list, or any
 // other schema problem, throws with the file's path in the message, and the server does not start.
 //
-// The model layer serves ONE OpenAI-compatible endpoint, so every model the picker or a role uses must sit
-// on one provider. Routing across several is separate work.
+// The default chat model's provider becomes the primary endpoint. A picker model on another provider is
+// served by that provider: each one is filed as an extra endpoint under the names the Open WebUI path uses
+// (extraEndpointEnv), so models.ts lists its /models and sends its models there with its own key. The role
+// models (task, arithmetic_route, compare_panel, aggregator) are side calls on the primary endpoint, so
+// they must sit on the default chat model's provider.
 
 import { readFileSync } from "node:fs";
 import {
@@ -17,6 +20,10 @@ import {
 	type InferenceConfig,
 } from "../../../../../config/inference";
 import { deployEnvName } from "../../../server/runtimeEnv.js";
+import { extraEndpointEnv } from "./openWebUiAliases";
+
+/** The highest extra-endpoint number models.ts reads (filedExtraEndpoints). */
+const LAST_EXTRA_ENDPOINT = 64;
 
 const MODELS_FILE_ENV = "ALPHA_MODELS_FILE";
 
@@ -115,21 +122,47 @@ function loadOperatorModels(
 	}
 
 	const provider = models.get(roles.default_chat)!.litellm_params.provider;
-	const used = new Set([
-		...picker,
-		...[roles.task, roles.arithmetic_route, roles.aggregator, ...roles.compare_panel].filter((id): id is string => !!id),
-	]);
-	for (const id of used) {
+	const roleModels = [
+		...[roles.task, roles.arithmetic_route, roles.aggregator].filter((id): id is string => !!id),
+		...roles.compare_panel,
+	];
+	for (const id of roleModels) {
 		const p = models.get(id)!.litellm_params.provider;
 		if (p !== provider) {
-			fail(path, `model ${id} is on provider ${p}, but the default chat model is on ${provider}. Alpha serves one endpoint, so every model it offers or gives a role must be on one provider.`);
+			fail(path, `model ${id} has a role but is on provider ${p}, while the default chat model is on ${provider}. Side calls go to the default chat model's provider, so every model with a role must be on it. A model on another provider can be offered in the picker.`);
 		}
 	}
 
-	const prov = config.providers.find((p) => p.name === provider)!;
-	const key = (env[prov.api_key_env] ?? "").trim();
-	if (!key) {
-		fail(path, `provider ${provider} reads its key from ${prov.api_key_env}, which is not set. For a server that takes no key, set it to any value, such as none.`);
+	const keyOf = (name: string) => {
+		const prov = config.providers.find((p) => p.name === name)!;
+		const key = (env[prov.api_key_env] ?? "").trim();
+		if (!key) {
+			fail(path, `provider ${name} reads its key from ${prov.api_key_env}, which is not set. For a server that takes no key, set it to any value, such as none.`);
+		}
+		return { prov, key };
+	};
+	const { prov, key } = keyOf(provider);
+
+	// Every other provider a picker model sits on, in the file's provider order, as an extra endpoint.
+	const pickerProviders = new Set(picker.map((id) => models.get(id)!.litellm_params.provider));
+	const extras = config.providers.filter((p) => p.name !== provider && pickerProviders.has(p.name));
+	if (extras.length > LAST_EXTRA_ENDPOINT - 1) {
+		fail(path, `the picker uses ${extras.length + 1} providers; Alpha serves at most ${LAST_EXTRA_ENDPOINT}.`);
+	}
+	const extraEnv: Record<string, string> = {};
+	// Clear every numbered endpoint first, so one left in .env cannot add models the file does not offer.
+	for (let n = 2; n <= LAST_EXTRA_ENDPOINT; n++) {
+		const names = extraEndpointEnv(n);
+		if ((env[names.urlEnv] ?? "").trim()) extraEnv[names.urlEnv] = "";
+		if ((env[names.keyEnv] ?? "").trim()) extraEnv[names.keyEnv] = "";
+	}
+	for (const [i, p] of extras.entries()) {
+		if (!p.lists_models) {
+			fail(path, `provider ${p.name} has lists_models false, but a picker model on a second provider is offered only when that provider's GET /models lists it. Set lists_models to true if it does, or move the model to provider ${provider}.`);
+		}
+		const names = extraEndpointEnv(i + 2);
+		extraEnv[names.urlEnv] = p.api_base.replace(/\/$/, "");
+		extraEnv[names.keyEnv] = keyOf(p.name).key;
 	}
 
 	const out: Record<string, string> = {
@@ -144,6 +177,7 @@ function loadOperatorModels(
 		[ROLE_ENV.arithmetic_route]: roles.arithmetic_route ?? "",
 		[ROLE_ENV.compare_panel]: roles.compare_panel.join(","),
 		[ROLE_ENV.aggregator]: roles.aggregator ?? "",
+		...extraEnv,
 	};
 	const replaced = REPLACED_ENV.filter((k) => (env[k] ?? "").trim() && env[k] !== out[k]);
 	const toolModels = config.model_list.filter((m) => m.model_info.supports_function_calling === true).map((m) => m.model_name);

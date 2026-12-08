@@ -28,6 +28,12 @@ function applyOperatorModelsFile(env: Record<string, string | undefined>) {
 	console.info(
 		`[config] model list from ${loaded.path} (ALPHA_MODELS_FILE): ${loaded.env.MODEL_ALLOWLIST.split(",").length} model(s) offered, endpoint ${new URL(loaded.env.OPENAI_BASE_URL).host}`
 	);
+	const extraHosts = Object.entries(loaded.env)
+		.filter(([k, v]) => /^OWUI_ENDPOINT_\d+_URL$/.test(k) && v)
+		.map(([, v]) => new URL(v).host);
+	if (extraHosts.length) {
+		console.info(`[config] the picker also offers models from ${extraHosts.length} more provider(s): ${extraHosts.join(", ")}`);
+	}
 	if (loaded.replaced.length) {
 		console.warn(`[config] ALPHA_MODELS_FILE replaces these settings, which are ignored: ${loaded.replaced.join(", ")}`);
 	}

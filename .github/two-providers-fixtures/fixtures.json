@@ -1,0 +1,8 @@
+{
+  "fixtures": [
+    {
+      "match": { "model": "second-provider-model" },
+      "response": { "content": "This answer comes from the second provider." }
+    }
+  ]
+}

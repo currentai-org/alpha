@@ -59,9 +59,54 @@ describe("operator model list file (ALPHA_MODELS_FILE)", () => {
 		expect(loadOperatorModels(PATH, selfhost, reader(f)).env.MODEL_ALLOWLIST).toBe("large,small");
 	});
 
-	it("refuses a picker model on a second provider, since Alpha serves one endpoint", () => {
+	// A second provider that lists its models, as Mistral's API and any OpenAI-compatible server do.
+	const listing = (over: Record<string, unknown> = {}) =>
+		file({
+			providers: [file().providers[0], { ...file().providers[1], lists_models: true }],
+			roles: { default_chat: "large", task: "small", picker: ["large", "far"] },
+			...over,
+		});
+
+	it("serves a picker model from its own provider, filed as an extra endpoint with that provider's key", () => {
+		const env: Record<string, string | undefined> = { ...selfhost, ALPHA_MODELS_FILE: PATH, OTHER_KEY: "sk-other" };
+		applyOperatorModels(env, reader(listing()));
+		expect(env.OPENAI_BASE_URL).toBe("http://llama:8080/v1");
+		expect(env.MODEL_ALLOWLIST).toBe("large,far");
+		expect(env.OWUI_ENDPOINT_2_URL).toBe("https://other.example/v1");
+		expect(env.OWUI_ENDPOINT_2_KEY).toBe("sk-other");
+	});
+
+	it("clears a numbered endpoint left in the env, so it cannot add models the file does not offer", () => {
+		const env: Record<string, string | undefined> = {
+			...selfhost,
+			ALPHA_MODELS_FILE: PATH,
+			OWUI_ENDPOINT_3_URL: "http://stale.example/v1",
+			OWUI_ENDPOINT_3_KEY: "stale",
+		};
+		applyOperatorModels(env, reader(file()));
+		expect(env.OWUI_ENDPOINT_3_URL).toBe("");
+		expect(env.OWUI_ENDPOINT_3_KEY).toBe("");
+		expect(env.OWUI_ENDPOINT_2_URL).toBeUndefined();
+	});
+
+	it("refuses a role model on a second provider, since side calls go to the default chat model's provider", () => {
+		const f = listing({ roles: { default_chat: "large", task: "far", picker: ["large", "far"] } });
+		expect(() => loadOperatorModels(PATH, { ...selfhost, OTHER_KEY: "k" }, reader(f))).toThrow(
+			/model far has a role but is on provider other/
+		);
+	});
+
+	it("refuses a second provider that does not list its models, which the picker could never offer", () => {
 		const f = file({ roles: { default_chat: "large", picker: ["large", "far"] } });
-		expect(() => loadOperatorModels(PATH, selfhost, reader(f))).toThrow(/model far is on provider other/);
+		expect(() => loadOperatorModels(PATH, { ...selfhost, OTHER_KEY: "k" }, reader(f))).toThrow(
+			/provider other has lists_models false/
+		);
+	});
+
+	it("refuses a second provider whose key variable is unset", () => {
+		expect(() => loadOperatorModels(PATH, selfhost, reader(listing()))).toThrow(
+			/provider other reads its key from OTHER_KEY, which is not set/
+		);
 	});
 
 	it("refuses a provider whose key variable is unset", () => {
