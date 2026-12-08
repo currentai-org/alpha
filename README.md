@@ -514,6 +514,12 @@ issues and pull requests are welcome.
 - `AGENTS.md` is a map of the code for a coding agent working in a fork.
 - `docs/operating-alpha.md` is the maintainers' runbook for the hosted install: rollback, database restore,
   and what watches it.
+- `docs/guides/` holds reference guides for operators and developers:
+  - `docs/guides/safety-screening-matrix.md` lists what is screened, by what, and which settings control it.
+  - `docs/guides/workspace-scoping-matrix.md` lists what a workspace owns and what stays personal.
+  - `docs/guides/upload-file-type-matrix.md` lists what each attached file type goes through.
+  - `docs/guides/auto-model-routing.md` explains how Auto picks a model.
+  - `docs/guides/local-client-downloads.md` explains the desktop app download links.
 - `web/UPSTREAM.md` records the chat-ui commit Alpha forked from and which directories descend from it.
 
 `.github/workflows/` holds the CI that checks every pull request, builds and signs the images, cuts
