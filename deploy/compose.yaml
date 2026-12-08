@@ -417,7 +417,14 @@ services:
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
+    # Every variable in .env reaches the app, the ones not listed below too: org sign-in (OIDC_*, or Open
+    # WebUI's OPENID_PROVIDER_URL and OAUTH_*), ALPHA_FLAGS, ALPHA_OPEN_SIGNUP, MCP_OAUTH_CLIENTS, the
+    # GOOGLE_CONNECT_* keys. A key under `environment:` wins over the same key here.
+    env_file: [.env]
     environment: &web-environment
+      # The port inside the container, which the image sets. PORT in .env is the host port above, and
+      # env_file would otherwise hand it to the server as its own.
+      PORT: "3000"
       # The bundled Postgres, or yours (with BUNDLED_DB=0).
       DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}
       # The self-host edition. Unset, the image runs as the hosted service, which fails closed on every
@@ -559,6 +566,7 @@ services:
       web: { condition: service_healthy }
     # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
     stop_grace_period: 30s
+    env_file: [.env]
     environment: *web-environment
     volumes: *web-volumes
     # Healthy while its heartbeat file is under 150 s old: written at start and after every job, and the

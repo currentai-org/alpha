@@ -79,7 +79,9 @@ const GITHUB_EMAILS = Object.freeze([
 
 const providerOf = (req) => new URL(req.url ?? "/", "http://localhost").searchParams.get("provider");
 
-const server = new OAuth2Server();
+// MOCK_OIDC_TLS_KEY and MOCK_OIDC_TLS_CERT (file paths) serve it over https, for a stack whose app
+// refuses a plain-http issuer anywhere but localhost (the deploy stack's org sign-in check).
+const server = new OAuth2Server(process.env.MOCK_OIDC_TLS_KEY, process.env.MOCK_OIDC_TLS_CERT);
 await server.issuer.keys.generate("RS256");
 server.issuer.url = ISSUER;
 

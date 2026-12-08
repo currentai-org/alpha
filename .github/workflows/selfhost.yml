@@ -22,6 +22,7 @@
 # `tier1-data`: README's "Answer from your own data" block, run as written, puts a CSV behind the `data`
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
+# `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
 name: Self-host smoke
 
 on:
@@ -750,6 +751,37 @@ jobs:
             exit 1
           fi
           echo "the smoke failed on the hosted edition's decline, as it should"
+
+  deploy-org-sign-in:
+    # deploy/compose.yaml with only the OIDC_* values added to .env signs a person in through an https
+    # OpenID Connect provider (.github/deploy-org-sign-in.sh): the button shows, the provider's code comes
+    # back, and the session is the provider's identity.
+    name: deploy compose stack signs in through an organisation's login
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
+      - name: A person signs in through the organisation's provider
+        env:
+          DEPLOY_ORG_SIGN_IN_LOG: ${{ runner.temp }}/org-sign-in.log
+        run: |
+          set +e
+          ./.github/deploy-org-sign-in.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy org sign-in::the org sign-in check exited $code. The web and idp logs follow."
+            cat "$DEPLOY_ORG_SIGN_IN_LOG"
+          fi
+          exit "$code"
 
   deploy-compose-arm64:
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,

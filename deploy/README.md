@@ -68,6 +68,32 @@ it changes.
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
 TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
 
+Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,
+"Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`,
+`MCP_OAUTH_CLIENTS` and the `GOOGLE_CONNECT_*` keys. `deploy/env-parity.test.sh` fails when one doesn't.
+
+## Sign in with your organisation's login
+
+Keycloak, Authentik, Cognito, Entra or any OpenID Connect provider, set from `.env` alone:
+
+1. At your provider, register a confidential client with the redirect URI
+   `<PUBLIC_ORIGIN>/chat/api/auth/callback/org-oidc`. The path keeps its `/chat` prefix on this
+   build too.
+2. In `.env`, set `OIDC_ISSUER` (the issuer URL, or its `/.well-known/openid-configuration` URL),
+   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. `OIDC_PROVIDER_NAME` names the button (default `SSO`) and
+   `OIDC_SCOPES` sets the scopes (default `openid email profile`).
+3. `docker compose up -d`. The sign-in page shows a button with that name.
+
+The issuer must be `https`. Plain `http` is accepted only on localhost, and inside this stack's
+containers a provider on another host or service is never localhost, so put your provider behind TLS
+too. An Open WebUI install's names work as they are: `OPENID_PROVIDER_URL` with `OAUTH_CLIENT_ID`,
+`OAUTH_CLIENT_SECRET`, `OAUTH_PROVIDER_NAME` and `OAUTH_SCOPES`; where both are set, the `OIDC_*` names
+win. `../selfhost/README.md`, "Configuration", has the details.
+
+Web reads the provider's discovery document once, at start. If the provider can't be reached then,
+web logs it, leaves the button off, and keeps every other sign-in method; run
+`docker compose restart web worker` once the provider is back.
+
 ## Web search with sources
 
 A turn that searches the web cites a page only once a reranker has scored it as relevant to the
