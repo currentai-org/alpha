@@ -320,7 +320,8 @@ export const FLAG_KEYS = defineFlagKeys([
 		codeDefault: "off",
 		selfHost: {
 			// CSAM_SCAN_TOKEN is not required: the local explicit-image screen takes none, and a scanner that
-			// needs one and lacks it answers 401, which refuses the upload (csamScan.ts fails closed).
+			// needs one and lacks it answers 401, which each provider (csamScanHma.ts, csamScanNsfwjs.ts)
+			// throws as CsamScannerUnreachableError, so the upload is refused.
 			onWhenEnv: ["MULTIMODAL_ENABLED", "CSAM_SCAN_BASE_URL"],
 			// CSAM_SCAN=off on a self-host edition replaces the scanner (csamScan.ts, csamScanOptedOut).
 			// ALPHA_EDITION=selfhost stands in for MULTIMODAL_ENABLED unless it is set (multimodalConfigured,
