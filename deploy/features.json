@@ -180,6 +180,19 @@
 			"off": "No pictures, audio or files in chat, and My files is off. setup.sh writes MULTIMODAL_ENABLED=false unless you choose otherwise.",
 			"placements": [
 				{
+					"id": "screen",
+					"where": "local",
+					"what": "Uploads checked on this machine by an explicit-image screen (nsfwjs on CPU), amd64 and arm64; it holds no known-CSAM hash bank",
+					"ram_gb": 0.2,
+					"cpus": 1,
+					"measured_by": "unmeasured",
+					"keys": [],
+					"money": "none",
+					"data": "each uploaded picture is classified on this machine and an explicit one is refused; an upload is refused when the screen cannot answer",
+					"open": "open source and open weight (nsfwjs-docker and nsfwjs, MIT)",
+					"setup": "setup.sh"
+				},
+				{
 					"id": "hma",
 					"where": "cloud",
 					"what": "Uploads checked by a hash-matching scanner you run (HMA, Meta's Hasher-Matcher-Actioner)",
