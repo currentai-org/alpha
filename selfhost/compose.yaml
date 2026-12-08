@@ -448,6 +448,25 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Writes the sealing master key to keys/master.json beside this file on the first start, and never
+  # replaces it; web/scripts/lib/masterKey.mjs reads it. The writer is ../deploy/master-key.mjs, the one
+  # deploy/compose.yaml runs too. keys/ is a directory on this host, not a volume: `down -v` leaves it, and
+  # backup.sh does not copy it, so back it up yourself, somewhere apart from the backups (README.md, "What
+  # to keep safe"). Web and the worker seal every new file to it, on the `files` volume or in a bucket,
+  # unless .env names its own master or sets CUSTODIAL_SEAL_WRITES=false. It runs as root only to hand the
+  # file to the app's user.
+  master-key:
+    image: alpha-selfhost-web
+    # web's build makes this image; compose.release.yaml names the published one instead.
+    pull_policy: never
+    user: "0:0"
+    command: ["/app/web/master-key.mjs"]
+    configs:
+      - source: master_key_writer
+        target: /app/web/master-key.mjs
+    volumes: ["./keys:/keys"]
+    restart: "no"
+
   web:
     # Only ever this checkout's build. compose.release.yaml names the published image instead.
     image: alpha-selfhost-web
@@ -462,6 +481,7 @@ services:
         gitmeta: ..
     depends_on:
       db: { condition: service_healthy, required: false }
+      master-key: { condition: service_completed_successfully }
       llama: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
@@ -592,7 +612,7 @@ services:
     # start (web/scripts/serve.mjs) takes it while the sandbox runs. Set AGENT_SERVICE_TOKEN and
     # SANDBOX_URL in .env instead to point web at a sandbox service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.
-    volumes: &web-volumes [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
+    volumes: &web-volumes [files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro", "./keys:/keys:ro"]
     restart: unless-stopped
 
   # The background worker (web/scripts/worker.ts): the daily cleanup of expired data at 03:00 UTC, the
@@ -617,6 +637,9 @@ services:
     restart: unless-stopped
 
 configs:
+  # The master-key service's writer, shared with deploy/compose.yaml.
+  master_key_writer:
+    file: ../deploy/master-key.mjs
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot
   # limiter and image proxy off. Its default web engines are DuckDuckGo and Google CSE only, and both
   # answer a cloud host's address with a CAPTCHA or "too many requests", which empties every search.

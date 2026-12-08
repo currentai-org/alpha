@@ -5,3 +5,6 @@ config/models.json
 zim/
 # Your own data for --profile data (README "Answer from your own data"): a community's tables, never committed.
 data/
+# The master-key service writes the sealing key here on the first start. Never committed; back it up apart
+# from backups/ (README.md, "What to keep safe").
+keys/

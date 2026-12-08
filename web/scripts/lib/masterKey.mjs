@@ -1,6 +1,6 @@
-// deploy/compose.yaml's one-shot master-key service seals the stack's files from the first start. It runs
-// as root on every start: it writes an age post-quantum identity to /keys/master.json the first time and
-// never overwrites it. /keys is the stack's keys/ directory on the
+// The one-shot master-key service of deploy/compose.yaml and selfhost/compose.yaml seals the stack's files
+// from the first start. It runs deploy/master-key.mjs as root on every start: it writes an age post-quantum
+// identity to /keys/master.json the first time and never overwrites it. /keys is the stack's keys/ directory on the
 // host, a bind mount, so `docker compose down -v` leaves it and backup.sh never copies it into a backup
 // beside the files it seals. Web's start (scripts/serve.mjs) and the worker (scripts/worker.ts) then take
 // it from there, unless .env names its own master. The log names the key by its kid and a sha256 prefix
