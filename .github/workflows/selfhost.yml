@@ -2,7 +2,8 @@
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
 # signed-out guest; with DEPLOY_ENV, GIT_REF and PUBLIC_ORIGIN set and no VERCEL_* variable, the app reports that environment, ref and origin; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
-# sandbox profile's socket proxy refuses host-root creates. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
+# sandbox profile's socket proxy refuses host-root creates. `heal`: on both stacks, a service whose health check fails is restarted
+# by the watcher through its own socket proxy, which refuses a create, and every container's log is capped. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
 # secret, and leaving the profile out needs no key. `image-scan`: the pull request's image adds no high or critical
 # finding with a fix available (Grype, `--gate-ours`). No job reads a secret: models download from
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
@@ -636,6 +637,45 @@ jobs:
               echo "::error title=selfhost socket proxy::a setup step failed before any create reached the proxy (the SOCKET PROXY SMOKE SETUP FAIL line names it), so this says nothing about the proxy. Rerun once the cause, often a registry limit, clears."
             else
               echo "::error title=selfhost socket proxy::the socket-proxy check exited $code. A FAIL line on a host-root create means the proxy let it through. Read socket-proxy.log in the job log."
+            fi
+          fi
+          exit "$code"
+
+  heal:
+    # The `heal` watcher on both stacks (.github/selfhost-heal-smoke.sh): every service caps its json-file log,
+    # heal-proxy refuses a container create, and with db's health check wedged (its socket file removed, the
+    # container left running) heal restarts db through heal-proxy and db comes back healthy. Only db, heal-proxy
+    # and heal start, from images pulled by digest; no secret, no model, no web image. Budget: 10 minutes, most
+    # of it db's own health check reaching unhealthy on each stack. Blocking: a FAIL line fails the job.
+    name: an unhealthy service is restarted by the watcher, and every log is capped
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Wedge db and find it restarted by heal, on both stacks
+        run: |
+          set +e
+          ./.github/selfhost-heal-smoke.sh 2>&1 | tee heal.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### heal"
+            echo '```'
+            grep -E '^(ok|FAIL|log|container|took|HEAL)|restart' heal.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ne 0 ]; then
+            if [ "$code" -eq 2 ]; then
+              echo "::error title=selfhost heal::a setup step failed before db was wedged (the HEAL SMOKE SETUP FAIL line names it), so this says nothing about the watcher."
+            else
+              echo "::error title=selfhost heal::the heal check exited $code. Read the FAIL lines and the heal log in this step."
             fi
           fi
           exit "$code"

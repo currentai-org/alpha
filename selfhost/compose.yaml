@@ -21,14 +21,32 @@
 # and set PUBLIC_ORIGIN to its https origin before anyone else uses it.
 name: alpha
 
+# Every service's log is Docker's json-file, capped at LOG_MAX_SIZE per file and LOG_MAX_FILE files (20m and 5,
+# so at most 100 MB a container). Docker's own default keeps one file that grows until the disk fills. Set
+# either in .env and run `docker compose up -d`, which recreates each container with the new cap.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-20m}
+    max-file: ${LOG_MAX_FILE:-5}
+
+# The label the `heal` service below restarts a container by once its health check fails. A service whose
+# check reads only its own process carries it. web does not: its check also fails while the model provider is
+# down, and a restart would take the pages down with it and fix nothing.
+x-heal: &heal
+  deunhealth.restart.on.unhealthy: "true"
+
 services:
   # Every long-running service has `restart: unless-stopped`: after a crash, an out-of-memory kill or a
   # reboot, Docker starts it again by itself, and only `docker compose stop` or `down` keeps it down. A
-  # service that is up but unhealthy is not restarted (README.md, "When a service crashes").
+  # service labelled by x-heal whose health check fails is restarted by the `heal` service below
+  # (README.md, "When a service crashes").
   db:
+    logging: *logging
+    labels: *heal
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
     # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
     environment:
       POSTGRES_USER: alpha
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alpha}
@@ -50,6 +68,8 @@ services:
   # the model id /v1/models reports, so it is what MODEL_ALLOWLIST names. Pinned by digest so a new
   # upstream build can't change what a smoke run measures; LLAMACPP_IMAGE picks another.
   llama:
+    logging: *logging
+    labels: *heal
     profiles: [local]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
@@ -86,6 +106,8 @@ services:
   # Q4_K_M, sha256 c76cb8e1...33b3), text only: no vision projector is loaded, so a picture is not screened
   # and its turn fails closed. The alias is the model id the app asks for, which its health probe expects back.
   shieldstral:
+    logging: *logging
+    labels: *heal
     profiles: [safety]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
@@ -131,6 +153,8 @@ services:
   # and keeps the right passage as often in English, French, Spanish and German
   # (web/evals/embedder-compare.mjs rerank).
   rerank:
+    logging: *logging
+    labels: *heal
     profiles: [rerank]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
@@ -176,6 +200,8 @@ services:
   # (1.4 GiB in docker stats), peaks near 1.6 GiB while loading, and embeds a question in about 15 ms
   # (README "Document RAG").
   embedder:
+    logging: *logging
+    labels: *heal
     profiles: [rag]
     image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
     command:
@@ -203,6 +229,8 @@ services:
   # published. With no SEARXNG_SECRET in .env each start picks a random secret, which signs only SearXNG's
   # own preference cookies, which the app never sends.
   searxng:
+    logging: *logging
+    labels: *heal
     profiles: [searxng]
     # searxng/searxng:2026.11.20-cd6d28091, the multi-arch index, pinned by digest.
     image: searxng/searxng@sha256:b513f1ad02c1b0a985d801190eafc3cbcacdf661de8b1fe7b54fa67bafe97a7e
@@ -234,6 +262,8 @@ services:
   # loopback only by default (KIWIX_BIND), so a citation link opens the archived article in a browser on this
   # machine; README.md says what a shared install sets instead.
   kiwix:
+    logging: *logging
+    labels: *heal
     profiles: [kiwix]
     image: ${KIWIX_IMAGE:-ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:e478554a9920412eeb5ce1d73f24e4b28445ebed233187cdd03c623c32be46a5}
     # start.sh runs kiwix-serve from /data with its arguments unquoted, so the shell expands the glob there.
@@ -262,6 +292,8 @@ services:
   # not in a `${VAR:?}`, because compose interpolates the whole file for every command, so a `:?` would
   # fail `down` and `pull` for everyone who never uses this profile.
   seaweedfs:
+    logging: *logging
+    labels: *heal
     profiles: [s3]
     image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860}
     environment:
@@ -308,6 +340,8 @@ services:
   # is not published.
   # DOCKER_SOCK_GID is the numeric group of the Docker socket: `stat -c %g /var/run/docker.sock` on Linux.
   sockguard:
+    logging: *logging
+    labels: *heal
     profiles: [sandbox]
     image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
@@ -344,6 +378,7 @@ services:
   # signed with it). Nothing is checked in or defaulted. The token goes to the agent-token volume, the only one
   # web reads. Delete both volumes (docker volume rm alpha_agent-secrets alpha_agent-token) to rotate it.
   agent-init:
+    logging: *logging
     profiles: [sandbox]
     build:
       context: ../sandbox
@@ -371,6 +406,8 @@ services:
   # The sandbox service (sandbox/). Never published to the host: web reaches it at http://agent:8731 with
   # the token agent-init made, and every other caller gets a 401. Nothing in this directory switches its auth off.
   agent:
+    logging: *logging
+    labels: *heal
     profiles: [sandbox]
     image: alpha-selfhost-agent
     pull_policy: never   # agent-init builds it, and this waits for agent-init
@@ -407,6 +444,8 @@ services:
   # Its signing key is for its own OAuth server, which external-provider mode never uses; a fresh one is
   # made at each start so no secret sits in .env. README.md's Connect Google section has the setup.
   google:
+    logging: *logging
+    labels: *heal
     profiles: [google]
     image: ${GOOGLE_CONNECTOR_IMAGE:-ghcr.io/taylorwilsdon/google_workspace_mcp:2.7.0@sha256:02d62876993f24de7e2268edd1bae8aef34d1bbd3991eeeca4d32ee8046b3cc6}
     # The image's entrypoint is `sh -c`, so this is the script it runs.
@@ -435,6 +474,8 @@ services:
   # read-only tools (list the databases, read a schema, run one SELECT), so a question about your own data is
   # answered from its rows (README.md, "Answer from your own data"). Not published: only web reaches it.
   datasette:
+    logging: *logging
+    labels: *heal
     profiles: [data]
     build: ./datasette
     image: alpha-selfhost-datasette
@@ -449,6 +490,7 @@ services:
     restart: unless-stopped
 
   web:
+    logging: *logging
     # Only ever this checkout's build. compose.release.yaml names the published image instead.
     image: alpha-selfhost-web
     build:
@@ -604,6 +646,8 @@ services:
   # web stays unhealthy while the model provider is down, and the cleanup must still run. A job that runs
   # before the migrations finish logs its failure and the next one goes ahead.
   worker:
+    logging: *logging
+    labels: *heal
     image: alpha-selfhost-web
     # web's build makes this image; compose.release.yaml names the published one instead.
     pull_policy: never
@@ -617,6 +661,58 @@ services:
     environment: *web-environment
     volumes: *web-volumes
     restart: unless-stopped
+
+  # Restarts a service whose health check fails, so a hung process comes back without anyone running a
+  # command (README.md, "When a service crashes"). deunhealth (MIT) follows the daemon's health events and
+  # restarts only containers labelled by x-heal above. It never sees the Docker socket: it talks to
+  # heal-proxy, a second sockguard whose policy (./sockguard-heal.yaml) allows listing containers, reading events and
+  # a restart, and refuses everything else. Both sit alone on the internal `heal` network. heal-proxy runs as
+  # root with every capability dropped so it can open the socket whatever group owns it on this host.
+  heal-proxy:
+    logging: *logging
+    image: docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f
+    command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./sockguard-heal.yaml:/etc/sockguard/sockguard.yaml:ro
+    environment:
+      # Plain TCP on the internal heal network, never published; both acknowledgements are sockguard's own.
+      SOCKGUARD_LISTEN_ADDRESS: ":2375"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    networks: [heal]
+    healthcheck:
+      test: ["CMD", "/sockguard", "verify"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  heal:
+    logging: *logging
+    # The image built from deunhealth's main branch, pinned by digest: its last tagged release (v0.3.0, 2021)
+    # predates the Docker API versions current daemons require.
+    image: docker.io/qmcgaw/deunhealth:latest@sha256:db1e4fcd3aceeb0da34a83f7a8a5432df586e6d0388ddb6ad8dd7b479e4aa25d
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      heal-proxy: { condition: service_healthy }
+    environment:
+      DOCKER_HOST: tcp://heal-proxy:2375
+      TZ: UTC
+    networks: [heal]
+    restart: unless-stopped
+
+networks:
+  # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out.
+  heal:
+    internal: true
 
 configs:
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot

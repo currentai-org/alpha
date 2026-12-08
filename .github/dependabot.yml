@@ -1,5 +1,5 @@
-# Security updates only. Each ecosystem below allows no version-update pull requests, so Dependabot opens
-# one only for a dependency with a published advisory. "Dependabot security updates" must also be on in
+# Security updates only, but for the compose files' images. Every other ecosystem below allows no
+# version-update pull requests, so Dependabot opens one only for a dependency with a published advisory. "Dependabot security updates" must also be on in
 # the repository's Code security settings, or nothing opens at all.
 #
 # The cooldown sits on every entry so a version update, if a limit is ever raised above zero, waits a week
@@ -40,3 +40,19 @@ updates:
     open-pull-requests-limit: 0
     cooldown:
       default-days: 7
+  # The images selfhost/ and deploy/ pull, each pinned by digest, the default of a `${NAME_IMAGE:-...}` setting
+  # included. An image carries no advisory, so a security-only entry would never move a pin; this one opens
+  # version updates, a new digest for the same tag among them, and each goes through the self-host CI like
+  # any pull request. Postgres stays on its major: a new major cannot read the old one's data volume.
+  - package-ecosystem: docker-compose
+    directories:
+      - /selfhost
+      - /deploy
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

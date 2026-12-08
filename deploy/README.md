@@ -321,6 +321,29 @@ sha256sum -c SHA256SUMS
 The first check passes only if `SHA256SUMS` was signed by that workflow for that tag; the second checks
 each file against it.
 
+## When a service crashes
+
+Every long-running service has `restart: unless-stopped`, so after a crash, an out-of-memory kill or a reboot
+Docker starts it again by itself, as long as the Docker daemon starts at boot. A service that still runs but
+fails its healthcheck is restarted too: the `heal` service ([deunhealth](https://github.com/qdm12/deunhealth),
+MIT) restarts any container that turns `unhealthy` and carries the `deunhealth.restart.on.unhealthy` label
+(`x-heal` at the top of `compose.yaml`). The database, the model and search servers, the sandbox and its
+proxy, Datasette, the image screen and the worker carry it. web does not: its healthcheck also fails while
+the model provider is down, and a restart would only take the pages down. `heal` reaches Docker only through
+`heal-proxy`, a sockguard whose policy (`../selfhost/sockguard-heal.yaml`) allows listing containers, reading
+events and a restart, and nothing else. `docker compose logs heal` names each restart, and
+`docker compose stop heal` pauses it until the next `up -d`.
+
+Every image of another project this file pulls is pinned by digest, Postgres (`postgres:17-alpine@sha256:...`)
+included; Alpha's own images follow the release tag, and `./update.sh` pins the digest it verified.
+Dependabot opens a pull request when a pinned tag's image changes, Postgres within its major only, and the
+next release's `compose.yaml` carries the merged pin, which `./update.sh` checks out. A `*_IMAGE` setting in
+`.env`, `POSTGRES_IMAGE` for one, replaces a default.
+
+Each container's log is Docker's json-file, capped at five files of 20 MB. Set `LOG_MAX_SIZE` (one file,
+`50m` say) or `LOG_MAX_FILE` (how many) in `.env`, then `docker compose up -d` recreates each container with
+the new cap.
+
 ## Back up and restore
 
 `../selfhost/backup.sh` backs this stack up too. Run it from here:
