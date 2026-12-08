@@ -1041,16 +1041,54 @@ export const backgroundTasks = pgTable(
 		/** The rounds the parked turn ran before its card: the messages the resumed turn sends again after the
 		 *  prompt and the round it reached, so the answer picks up where it stopped. Cleared with the card. */
 		pausedRounds: jsonb("paused_rounds").$type<PausedRounds>(),
+		/** The schedule that queued the task, for a scheduled run; null for one asked for in chat. */
+		scheduleId: text("schedule_id").references(() => userSchedules.id, { onDelete: "set null" }),
 		/** Set when the person dismissed a failed task's notice. */
 		dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
 		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 	},
-	(t) => [index("background_tasks_conversation_idx").on(t.conversationId), index("background_tasks_state_idx").on(t.state, t.updatedAt)]
+	(t) => [
+		index("background_tasks_conversation_idx").on(t.conversationId),
+		index("background_tasks_state_idx").on(t.state, t.updatedAt),
+		index("background_tasks_schedule_idx").on(t.scheduleId, t.createdAt),
+	]
 );
 
 export type BackgroundTaskRow = typeof backgroundTasks.$inferSelect;
+
+// ── user_schedules (a person's recurring run) ───────────────────────────────────────────
+// A prompt the worker queues as a long task on a cron, in the person's timezone, into one of their
+// conversations (worker/userSchedules.ts). pg-boss keeps the timing, keyed on this row's id; this row is
+// whose it is, what it runs and whether it was stopped, and it is what survives a restore, since
+// pg-boss's schema is left out of backups. Its runs are the background_tasks rows naming it.
+export const userSchedules = pgTable(
+	"user_schedules",
+	{
+		id: text("id").primaryKey(),
+		/** The shadow `users.id`, as on conversations. */
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		conversationId: text("conversation_id")
+			.notNull()
+			.references(() => conversations.id, { onDelete: "cascade" }),
+		/** Five-field cron, read in `tz`. */
+		cron: text("cron").notNull(),
+		/** IANA timezone, e.g. Europe/Paris. */
+		tz: text("tz").notNull(),
+		prompt: text("prompt").notNull(),
+		/** The search setting the runs keep, as a long task does. */
+		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
+		/** Set when the person stopped it; no run is queued after. */
+		stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index("user_schedules_user_idx").on(t.userId, t.createdAt)]
+);
+
+export type UserScheduleRow = typeof userSchedules.$inferSelect;
 
 // ── rag_documents (admin RAG upload — parent item) ───────────────────────────────
 // First-class normalized table (NOT the Mongo-shaped doc-store): the admin-authored
