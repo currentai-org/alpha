@@ -55,6 +55,7 @@ import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
+import { grantConfiguredAdmin } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
 import { runInBackground } from "$lib/chat/server/vercelBackground";
 import {
@@ -869,6 +870,17 @@ function buildAuth() {
 						// account is hashed by the logger; the network is hashed here, in the same domain as
 						// the per-IP rate limit so the two can be matched.
 						after: async (session, ctx) => {
+							// ALPHA_ADMIN_EMAILS on a self-host: a listed account gets admin as it signs in
+							// (configuredAdmins.ts). Awaited, so the first request after sign-in sees the role.
+							try {
+								if (await grantConfiguredAdmin(session.userId))
+									securityLogger.info(
+										{ event: "configured-admin", user: session.userId },
+										"[security] ALPHA_ADMIN_EMAILS granted admin"
+									);
+							} catch (err) {
+								logger.warn({ err }, "[configured-admin] granting admin failed — the sign-in stands");
+							}
 							securityLogger.info(
 								{
 									event: "sign-in",

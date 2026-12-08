@@ -2,7 +2,7 @@
 # Document RAG on the self-host stack with its own embedder (selfhost/README.md, "Document RAG").
 # Run from selfhost/ by the public repo's selfhost.yml smoke job once the `rag` and `rerank` profiles
 # are up and web is recreated with the rag lines from .env.example, the RERANK_* lines, and
-# RAG_ADMIN_ENABLED=true.
+# RAG_ADMIN_ENABLED=true, and ALPHA_ADMIN_EMAILS naming the address step 4 signs up with.
 #
 #   1. The embedder answers the request embed.ts sends (web/src/lib/chat/server/rag/embed.ts): the same
 #      URL, headers and body, for one input and for a batch, with one vector per input.
@@ -12,8 +12,8 @@
 #      web is still re-embedding the catalog's ~3,000 product and organisation chunks in the background,
 #      which pauses for it, so it also shows that work does not push a first turn past its deadline.
 #   3b. Once those chunks are re-embedded, a guest's question about one catalog product cites its page.
-#   4. An editor uploads a document and activates it; a guest's question only it answers grounds on it,
-#      verified the same way.
+#   4. The first account, made an admin by ALPHA_ADMIN_EMAILS alone, uploads a document and activates it;
+#      a guest's question only it answers grounds on it, verified the same way.
 # Exits non-zero on any failure.
 set -euo pipefail
 
@@ -119,7 +119,10 @@ echo "ok   the product question cites /product/faster-whisper"
 
 # ── 4. an uploaded document's question ───────────────────────────────────────────────────────────
 # A made-up fact no model knows and the catalog does not hold, so only the uploaded document answers it.
-email="rag-editor-$(date +%s)@example.org"
+# The account's staff role comes from ALPHA_ADMIN_EMAILS in .env, as selfhost/README.md ("Sign-in") tells a
+# self-hoster to make their first admin: no SQL. The workflow writes that line before recreating web.
+email=$(sed -n 's/^ALPHA_ADMIN_EMAILS=//p' .env 2>/dev/null | tail -n 1 | cut -d, -f1 | tr -d '[:space:]')
+[ -n "$email" ] || fail ".env has no ALPHA_ADMIN_EMAILS line to make the uploading account an admin"
 password="selfhost-rag-smoke-$(cat /proc/sys/kernel/random/uuid)"
 ejar="$tmp/editor"
 # Better Auth answers only under its own base path (AUTH_BASE_PATH in web/src/lib/chat/paths.ts), which the
@@ -130,12 +133,14 @@ auth() { # PATH BODY
 		-H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
 	[ "$code" = 200 ] || fail "$1 answered HTTP $code: $(head -c 300 "$tmp/auth")"
 }
-auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG editor"}')"
-docker compose --profile local exec -T db psql -v ON_ERROR_STOP=1 -qtA -U alpha -d alpha \
-	-c "UPDATE \"user\" SET role = 'editor' WHERE email = '$email'" > /dev/null || fail "could not give the new account the editor role"
+auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG admin"}')"
 : > "$ejar"
 auth sign-in/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p}')"
-echo "ok   signed in as an editor"
+# Read back, never written: the role the sign-in gave the account.
+role=$(docker compose --profile local exec -T db psql -qtA -U alpha -d alpha \
+	-c "SELECT role FROM \"user\" WHERE email = '$email'" | tr -d '[:space:]')
+[ "$role" = admin ] || fail "ALPHA_ADMIN_EMAILS did not make $email an admin at sign-in (role: ${role:-none})"
+echo "ok   ALPHA_ADMIN_EMAILS made the first account an admin at sign-in, with no SQL"
 
 # ── 4a. the admin's Features page shows what setup.sh recorded ──────────────────────────────────
 # Each piece's data-state on /admin/features must match ALPHA_PLACEMENTS in this stack's .env (a choice

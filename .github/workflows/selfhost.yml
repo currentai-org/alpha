@@ -229,7 +229,7 @@ jobs:
             docker compose --profile local --profile rerank up -d --no-deps --wait --wait-timeout 600 rerank
             # The RAG_* lines reach web only through .env (env_file), as they do for a self-hoster.
             cp .env ../env.before-rag
-            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
+            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true ALPHA_ADMIN_EMAILS=rag-admin@example.org \
               RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
               RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 >> .env
             RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits \
@@ -2719,7 +2719,7 @@ jobs:
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
           if [ "$OFFLINE_RAG" = 1 ]; then
-            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true \
+            printf '%s\n' RAG_ENABLED=true RAG_ADMIN_ENABLED=true ALPHA_ADMIN_EMAILS=rag-admin@example.org \
               RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
               RAG_EMBEDDING_ENDPOINT_URL=http://embedder:8080 \
               RERANK_MODEL=BAAI/bge-reranker-v2-m3 RERANK_ENDPOINT_URL=http://rerank:8080 RERANK_SCORES=logits >> .env

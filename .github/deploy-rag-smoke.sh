@@ -72,7 +72,9 @@ if [ -n "${RAG_MODELS_DIR:-}" ] && [ -d "$RAG_MODELS_DIR/models" ] && [ -d "$RAG
 	echo "model volumes bound to the cache: $(du -sh "$RAG_MODELS_DIR" | cut -f1)" | tee -a "$summary"
 fi
 
-# The chat model becomes aimock; everything else is what setup.sh wrote.
+# The chat model becomes aimock, and the document-uploading account is made an admin by ALPHA_ADMIN_EMAILS
+# as deploy/README.md says; everything else is what setup.sh wrote.
+echo ALPHA_ADMIN_EMAILS=rag-admin@example.org >> .env
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml"
 

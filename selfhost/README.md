@@ -640,6 +640,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `AUTOMATIC_LOGIN` | unset: guests can chat | `true` turns guest chat off for a members-only group: a visitor who isn't signed in is sent to sign-in and gets no guest session. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
+| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the one password account of a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Users page. |
 | `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` | `20`, `200` | Messages a minute per session, and the ceiling from one address as a multiple of it: 4,000 a minute, enough for a room on shared Wi-Fi. On an instance open to the public, lower the multiplier (`25` gives 500 a minute) so one address can't take the model's whole capacity. |
 | `LOCAL_INFERENCE_INTERNAL_ADDRESSES` | unset: refused | `allow` lets people add a local model endpoint (Settings, `local-inference`) at a private address, such as an Ollama on `localhost` or your LAN. Unset, only public addresses are accepted, whatever `DEPLOY_ENV` says, because on a shared install a private address reaches this host's network: its databases, and on a cloud VM the instance credentials. Set it only when everyone who can sign in may reach that network, as on a single-user install. Cloud-metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`) stay refused either way. |
 
@@ -1103,6 +1104,12 @@ throwaway container in its namespaces:
      any address. Keep the stack private then, or set up mail.
      Accounts made this way keep working after you add mail only through an email code, which then
      replaces the password form.
+
+  To make yourself an admin, put your address in `.env` as `ALPHA_ADMIN_EMAILS=you@example.org`, run
+  `docker compose up -d`, then sign up or sign in with that address: the account gets the admin role as it
+  signs in, and /admin opens. No SQL is needed. With no mailer, this works for the first password account
+  while sign-up is closed; with `ALPHA_OPEN_SIGNUP=true` nobody checks a typed address, so an unverified
+  account is not made an admin.
 
   Google, GitHub and Hugging Face sign-in need OAuth clients registered against your origin.
 
