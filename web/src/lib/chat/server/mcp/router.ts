@@ -20,7 +20,7 @@ export function isReadAloudIntent(text: string): boolean {
 	return !!text && READ_ALOUD_INTENT.test(text);
 }
 
-/** The router's lane: dedicated MCP_ROUTER_* first, then the chat lane, host, key and wire id resolved
+/** The router's lane: the chat lane, its host, key and wire id resolved
  *  together. Shared with the configured servers' router loop. */
 export async function routerLane(): Promise<{
 	client: Awaited<ReturnType<typeof createOpenAIClient>>;
@@ -32,10 +32,10 @@ export async function routerLane(): Promise<{
 		return typeof v === "string" && v.trim() ? v.trim() : undefined;
 	};
 	const lane = resolveClassifierLane(defaultModel, cfg("OPENAI_BASE_URL"), cfg("OPENAI_PROVIDER"));
-	const baseURL = cfg("MCP_ROUTER_BASE_URL") ?? lane.baseURL ?? "";
+	const baseURL = lane.baseURL ?? "";
 	const apiKey =
-		cfg("MCP_ROUTER_API_KEY") ?? lane.apiKey ?? cfg("OPENAI_API_KEY") ?? cfg("HF_TOKEN") ?? "sk-";
-	const model = cfg("MCP_ROUTER_MODEL") ?? lane.modelId;
+		lane.apiKey ?? cfg("OPENAI_API_KEY") ?? cfg("HF_TOKEN") ?? "sk-";
+	const model = lane.modelId;
 	const client = await createOpenAIClient({
 		baseURL,
 		apiKey,
