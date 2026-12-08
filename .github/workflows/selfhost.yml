@@ -31,6 +31,7 @@
 # `selfhost-sealed-by-default`: the same on selfhost/, built from this checkout; neither backup.sh archive holds the key.
 # `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
 # `deploy-public-service`: deploy/ behind an edge and Otari refuses an id flood, a guest's burst and guests past the cap.
+# `deploy-money-cap`: deploy/'s money-cap profile refuses a guest past a $0.0001 cap, in Alpha's words with the reset time.
 name: Self-host smoke
 
 on:
@@ -797,6 +798,8 @@ jobs:
           env "${stubs[@]}" docker compose --profile '*' pull --dry-run
       - name: The stack answers a guest turn
         run: ./.github/deploy-compose-smoke.sh
+      - name: A models file offers two providers, and each answers a turn
+        run: ./.github/deploy-two-providers.sh
       - name: The hosted edition's declines fail the check
         run: |
           set +e
@@ -1018,6 +1021,40 @@ jobs:
           if [ "$code" -ne 0 ]; then
             echo "::error title=deploy public service::the public-service probe exited $code. The web, otari and edge logs follow."
             cat "$DEPLOY_PUBLIC_SERVICE_LOG"
+          fi
+          exit "$code"
+
+  deploy-money-cap:
+    # deploy/compose.yaml with its money-cap profile (Otari, deploy/otari.yml) between web and aimock, a
+    # $0.0001 cap per person (.github/deploy-money-cap.sh): a guest's turn past the cap is refused and the
+    # guest reads that the budget is used up and when it resets. Runs this commit's web image, since the
+    # message is this commit's.
+    name: the money-cap profile refuses a person past their cap and says when it resets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's web image
+        run: |
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t alpha-money-cap:this-commit .
+          echo "ALPHA_IMAGE=alpha-money-cap:this-commit" >> "$GITHUB_ENV"
+      - name: A person past the cap is refused in Alpha's words
+        env:
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap.log
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap::the money-cap probe exited $code. The web and money-cap logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
           fi
           exit "$code"
 
@@ -2246,6 +2283,8 @@ jobs:
         working-directory: selfhost
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          # The default network first (db sits on it alone), so the restore below can make heal first.
+          docker compose --profile local up -d --wait db
           docker compose --profile local up --build --wait
 
       - name: Two conversations and an uploaded document
@@ -2264,6 +2303,9 @@ jobs:
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose --profile local down -v
+          # The heal network first, where the install made default first, so the guest's address hash
+          # holds only if default's subnet does not depend on which network Docker made first.
+          docker compose --profile local up -d --wait heal-proxy
           docker compose --profile local up -d --wait
           ./restore.sh "$backup"
 
@@ -2669,6 +2711,8 @@ jobs:
           echo "COMPOSE_FILE=compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml" >> "$GITHUB_ENV"
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml"
           docker compose pull
+          # The default network first (db sits on it alone), so the restore below can make heal first.
+          docker compose up -d --wait db
           docker compose up -d
           SMOKE_CHAT_PATH="" ./smoke.sh
 
@@ -2688,6 +2732,8 @@ jobs:
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose down -v
+          # The heal network first, where the install made default first (see backup-selfhost).
+          docker compose up -d --wait heal-proxy
           docker compose up -d --wait
           ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh "$backup"
 

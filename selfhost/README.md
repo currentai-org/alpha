@@ -683,6 +683,15 @@ never the key), `model_list` (each model's id and provider) and `roles`: `defaul
 `task` (titles and other side calls), `arithmetic_route`, `compare_panel` and `aggregator`. The shape is
 the one hosted Alpha's own `web/config/inference.ts` validates, which follows LiteLLM's `model_list`.
 
+To offer models from a second provider, such as Mistral beside your own server, add it to `providers`
+with its own `api_key_env`, put the key in `.env` under that name, give its models `"provider"` set to
+its name, and list them in `roles.picker`. Each model is sent to its own provider with that provider's
+key. The provider of `default_chat` serves the side calls, so a model with a role (`task`,
+`arithmetic_route`, `compare_panel`, `aggregator`) must be on it. A second provider's models are
+offered only when its `GET /models` lists them, so it needs `"lists_models": true`. If two providers
+list the same id, the `default_chat` provider serves it. CI runs this with two mock providers
+(`.github/deploy-two-providers.sh`).
+
 A model gets its own tool loop (connected tools, the sandbox, long tasks, `calculate`) only when Alpha
 knows it calls tools. Alpha knows this for the Mistral models it ships with, but an OpenAI-compatible
 server's model list doesn't say. For a model of your own that calls tools, set
@@ -692,9 +701,10 @@ connected tools run before the answer instead, picked by the router.
 With the file set, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, the Open WebUI names, `MODEL_ALLOWLIST`, `TASK_MODEL`
 and the other role settings in `.env` are ignored, and the log names any that held a value. `OPENAI_BASE_URL` may then be left unset. The web
 service refuses to start, with the file's path in the error, when the file is not valid JSON, when a role
-names a model the file does not list, when the models it offers sit on more than one provider (Alpha
-serves one endpoint), when `model_name` differs from the id the server reports, or when the provider's
-key variable is unset (set `OPENAI_API_KEY=none` for a keyless server).
+names a model the file does not list, when a model with a role is on a provider other than
+`default_chat`'s, when a second provider has `"lists_models": false`, when `model_name` differs from the
+id the server reports, or when a provider's key variable is unset (set `OPENAI_API_KEY=none` for a
+keyless server).
 
 ### Feature flags
 
