@@ -15,6 +15,8 @@
 # `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
+# `files-selfhost`: a signed-in upload lands in My files and in the store, on the volume and on the s3
+# profile's SeaweedFS.
 # `move-model-selfhost`: after selfhost/move-model.sh moves chat from the local model to a provider, both
 # conversations read back and take a further answered turn.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
@@ -63,6 +65,12 @@ on:
         default: none
         type: choice
         options: [none, drop-object]
+      files_injure:
+        description: "Files job: leave block S out of .env, so the s3 upload step must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, skip-block-s]
       move_model_injure:
         description: "Model move job: name a model the provider does not list, which must fail"
         required: false
@@ -2235,6 +2243,100 @@ jobs:
         if: failure()
         working-directory: selfhost
         run: docker compose --profile local --profile s3 logs --no-color --tail 150 web || true
+
+  # Uploads and My files on the stack a forker composes (web/e2e/selfhost-files.spec.ts): selfhost/.env from
+  # .env.example, the local profile, and a signed-in person attaches a text file in a chat, then finds it in
+  # My files and reads its bytes back from the store itself. First on the `files` volume, then with block S of
+  # .env.example uncommented as an operator would, SeaweedFS started and web recreated on it. Both steps fail
+  # the job. The dispatch input files_injure=skip-block-s leaves block S out of .env, so web stays on the
+  # volume and the s3 step must fail. Budget: 30 minutes wall, most of it building web.
+  files-selfhost:
+    name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      FILES_INJURE: ${{ inputs.files_injure || 'none' }}
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says, files in the volume
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install web's dependencies and Playwright's Chromium
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: A signed-in upload lands in My files on the volume
+        working-directory: web
+        env:
+          SELFHOST_FILES_BACKEND: local
+        run: pnpm exec playwright test --config=e2e/selfhost-files.config.ts
+
+      - name: A signed-in upload lands in My files on the s3 profile's SeaweedFS
+        if: success() || failure()
+        working-directory: selfhost
+        env:
+          SELFHOST_COMPOSE_PROFILE: local,s3
+          SELFHOST_FILES_BACKEND: s3
+        run: |
+          if [ "$FILES_INJURE" = skip-block-s ]; then
+            echo "::warning title=injured files::block S is left out of .env, so web stays on the volume; this job must fail"
+          else
+            # Block S, uncommented as an operator would, with a secret made for this run.
+            sed -n '/^# S\. /,/^$/p' .env.example | grep -E '^# [A-Z][A-Z0-9_]*=' | sed 's/^# //' \
+              | sed "s/^AWS_SECRET_ACCESS_KEY=.*/AWS_SECRET_ACCESS_KEY=$(openssl rand -hex 32)/" >> .env
+            # All six lines, or the step would test a half-configured store. Names only: the secret stays unprinted.
+            [ "$(grep -cE '^(CUSTODIAL_STORAGE_BACKEND|CUSTODIAL_S3_BUCKET|CUSTODIAL_S3_ENDPOINT|CUSTODIAL_S3_REGION|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY)=.' .env)" = 6 ] \
+              || { echo "::error title=block S::block S did not reach .env whole"; exit 1; }
+            docker compose --profile local --profile s3 up -d --wait --wait-timeout 300 seaweedfs
+          fi
+          docker compose --profile local --profile s3 up -d --no-deps --force-recreate --wait --wait-timeout 300 web
+          cd ../web
+          pnpm exec playwright test --config=e2e/selfhost-files.config.ts
+
+      - name: The files spec's traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selfhost-files
+          path: web/test-results/selfhost-files-*
+          if-no-files-found: ignore
+
+      - name: Web's and SeaweedFS's logs on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local --profile s3 logs --no-color --tail 150 web seaweedfs || true
 
   # selfhost/README.md, "Move your install": a stack answering from the local model, holding a guest's and
   # an account's conversation, moves chat to a provider with selfhost/move-model.sh. The provider is
