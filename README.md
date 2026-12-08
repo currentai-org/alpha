@@ -374,6 +374,10 @@ model. They need Docker, Playwright's Chromium, and a migrated Postgres the run 
 DATABASE_URL=postgres://... web/scripts/mock-model-e2e.sh
 ```
 
+The script refuses to start while `web/.env.local` exists, because `web/sveltekit.config.js` would load that
+file over the mock model's settings. Move it aside for the run (`mv web/.env.local web/.env.local.off`) and
+back afterwards.
+
 The `@provider-contract` scenarios need real models and a deployed preview, so they do not run from a fresh
 clone.
 
