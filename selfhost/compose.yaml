@@ -497,6 +497,7 @@ services:
   # unless .env names its own master or sets CUSTODIAL_SEAL_WRITES=false. It runs as root only to hand the
   # file to the app's user.
   master-key:
+    logging: *logging
     image: alpha-selfhost-web
     # web's build makes this image; compose.release.yaml names the published one instead.
     pull_policy: never
