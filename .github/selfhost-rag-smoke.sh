@@ -141,23 +141,17 @@ echo "ok   signed in as an editor"
 # Each piece's data-state on /admin/features must match ALPHA_PLACEMENTS in this stack's .env (a choice
 # reads on, `off` reads off); a stack with no such line, as selfhost/ has, must read "not recorded" for all.
 code=$(curl -s -o "$tmp/features" -w '%{http_code}' --max-time 30 -b "$ejar" "$BASE/admin/features")
-# The deploy/ stack runs the image deploy/compose.yaml pins unless .github/deploy-compose-image.sh set ALPHA_IMAGE
-# to this commit's build. A pinned release older than the page answers 404; only this commit's image must have it.
-if [ "$code" = 404 ] && [ -f compose.yaml ] && grep -q 'ghcr.io/currentai-org/alpha:' compose.yaml && [ -z "${ALPHA_IMAGE:-}" ]; then
-	echo "note /admin/features is not in the pinned image ($(grep -o 'ghcr.io/currentai-org/alpha:[^}]*' compose.yaml | head -n 1)); checked once a release has it"
+[ "$code" = 200 ] || fail "/admin/features answered HTTP $code"
+grep -o 'data-feature="[^"]*" data-state="[^"]*"' "$tmp/features" | sed -E 's/data-feature="([^"]*)" data-state="([^"]*)"/\1=\2/' > "$tmp/shown"
+[ -s "$tmp/shown" ] || fail "/admin/features listed no pieces"
+placements=$(sed -n 's/^ALPHA_PLACEMENTS=//p' .env 2>/dev/null | tail -n 1)
+if [ -n "$placements" ]; then
+	tr ',' '\n' <<<"$placements" | awk -F= '{ print $1 "=" ($2 == "off" ? "off" : "on") }' > "$tmp/want"
 else
-	[ "$code" = 200 ] || fail "/admin/features answered HTTP $code"
-	grep -o 'data-feature="[^"]*" data-state="[^"]*"' "$tmp/features" | sed -E 's/data-feature="([^"]*)" data-state="([^"]*)"/\1=\2/' > "$tmp/shown"
-	[ -s "$tmp/shown" ] || fail "/admin/features listed no pieces"
-	placements=$(sed -n 's/^ALPHA_PLACEMENTS=//p' .env 2>/dev/null | tail -n 1)
-	if [ -n "$placements" ]; then
-		tr ',' '\n' <<<"$placements" | awk -F= '{ print $1 "=" ($2 == "off" ? "off" : "on") }' > "$tmp/want"
-	else
-		sed -E 's/=.*$/=not recorded/' "$tmp/shown" > "$tmp/want"
-	fi
-	diff "$tmp/want" "$tmp/shown" > "$tmp/features.diff" || fail "/admin/features does not match ALPHA_PLACEMENTS: $(tr '\n' ' ' < "$tmp/features.diff")"
-	echo "ok   /admin/features shows $(grep -c '=on$' "$tmp/shown") pieces on, $(grep -c '=off$' "$tmp/shown") off, $(grep -c '=not recorded$' "$tmp/shown") not recorded, as .env records"
+	sed -E 's/=.*$/=not recorded/' "$tmp/shown" > "$tmp/want"
 fi
+diff "$tmp/want" "$tmp/shown" > "$tmp/features.diff" || fail "/admin/features does not match ALPHA_PLACEMENTS: $(tr '\n' ' ' < "$tmp/features.diff")"
+echo "ok   /admin/features shows $(grep -c '=on$' "$tmp/shown") pieces on, $(grep -c '=off$' "$tmp/shown") off, $(grep -c '=not recorded$' "$tmp/shown") not recorded, as .env records"
 
 cat > "$tmp/harbour.md" <<'DOC'
 # Lantern Harbour ferry timetable
