@@ -375,13 +375,18 @@ describe("POST /conversation/[id] — pre-stream overlap", () => {
 						updates.push({ update: JSON.parse(String(value)), at: Date.now() });
 					}
 				})();
-				await vi.waitFor(() =>
-					expect(
-						updates.some(
-							({ update }) =>
-								update.type === MessageUpdateType.Status && update.message === PRESTREAM_ACCEPTED_PHASE
-						)
-					).toBe(true)
+				// vi.waitFor gives up after 1 s of real time by default, which a loaded runner can spend before
+				// the handler reaches its accepted phase; the heartbeat is measured from acceptedAt, so a longer
+				// wait here changes nothing the test asserts.
+				await vi.waitFor(
+					() =>
+						expect(
+							updates.some(
+								({ update }) =>
+									update.type === MessageUpdateType.Status && update.message === PRESTREAM_ACCEPTED_PHASE
+							)
+						).toBe(true),
+					{ timeout: 10_000 }
 				);
 				const acceptedAt = updates.find(
 					({ update }) =>
