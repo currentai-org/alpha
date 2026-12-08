@@ -154,12 +154,12 @@ if [ "$cpus" = 0 ] || [ "$ram_mb" = 0 ]; then
 fi
 
 # --- The manifest, one row per choice ---------------------------------------------------------------
-F=() N=() REQ=() NEEDS=() OFF=() P=() WHERE=() WHAT=() RAM=() CPU=() KEYS=() ACCT=() LEAVES=() MONEY=() DATA=() OPEN=() SETUP=() SHORT=()
-while IFS=$'\t' read -r f n req needs off p where what ram cpu k acct lv money data open setup short; do
+F=() N=() REQ=() NEEDS=() OFF=() P=() WHERE=() WHAT=() RAM=() CPU=() KEYS=() ACCT=() LEAVES=() MONEY=() DATA=() OPEN=() SETUP=() SHORT=() CONTRACT=() REACHED=()
+while IFS=$'\t' read -r f n req needs off p where what ram cpu k acct lv money data open setup short contract reached; do
 	case "$f" in "#"* | "") continue ;; esac
 	F+=("$f") N+=("$n") REQ+=("$req") NEEDS+=("$needs") OFF+=("$off") P+=("$p") WHERE+=("$where") WHAT+=("$what")
 	RAM+=("$ram") CPU+=("$cpu") KEYS+=("$k") ACCT+=("$acct") LEAVES+=("$lv") MONEY+=("$money") DATA+=("$data") OPEN+=("$open")
-	SETUP+=("$setup") SHORT+=("$short")
+	SETUP+=("$setup") SHORT+=("$short") CONTRACT+=("$contract") REACHED+=("$reached")
 done <features.tsv
 features=() # the pieces, in the manifest's order (its rows come grouped by piece)
 for f in "${F[@]}"; do [ "${#features[@]}" -gt 0 ] && [ "${features[${#features[@]} - 1]}" = "$f" ] || features+=("$f"); done
@@ -229,7 +229,7 @@ show() {
 		for k in "${!F[@]}"; do [ "${F[$k]}" = "${features[$j]}" ] && { first=$k; break; }; done
 		if [ -n "$i" ]; then
 			say "$(printf '%-28s' "${N[$i]}") ${WHAT[$i]}"
-			say "$(printf '%-28s' '') data: ${DATA[$i]}; costs: ${MONEY[$i]}; ${OPEN[$i]}"
+			say "$(printf '%-28s' '') data: ${DATA[$i]}; costs: ${MONEY[$i]}; ${OPEN[$i]}; reached by ${REACHED[$i]}"
 		else
 			say "$(printf '%-28s' "${N[$first]}") off: ${OFF[$first]}"
 		fi
@@ -253,7 +253,7 @@ if [ "$tty" = 1 ]; then
 				say "${N[${opts[0]}]}:"
 				for k in "${!opts[@]}"; do
 					i=${opts[$k]}
-					if [ -n "$i" ]; then say "  $((k + 1))) ${WHAT[$i]} (${WHERE[$i]}; ${MONEY[$i]})"; else say "  $((k + 1))) off"; fi
+					if [ -n "$i" ]; then say "  $((k + 1))) ${WHAT[$i]} (${WHERE[$i]}; ${MONEY[$i]}; reached by ${REACHED[$i]})"; else say "  $((k + 1))) off"; fi
 				done
 				cur=1
 				for k in "${!opts[@]}"; do [ "${opts[$k]}" = "${chosen[$j]}" ] && cur=$((k + 1)); done
