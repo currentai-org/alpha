@@ -396,7 +396,8 @@ services:
   # app's user.
   master-key:
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
-    pull_policy: always
+    # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
+    pull_policy: missing
     user: "0:0"
     # Inline, so a compose file ahead of its image still starts: age-encryption is a dependency of every
     # release. "wx" refuses to write over a key that is already there.
