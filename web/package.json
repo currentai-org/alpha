@@ -70,6 +70,7 @@
 		"warm-cache": "node scripts/warm-cache.mjs",
 		"check:node-pin": "node scripts/check-node-pin.mjs",
 		"check:guard-policy": "node scripts/check-guard-policy.mjs",
+		"env:audit": "node scripts/env-audit.mjs --self-test && node scripts/env-audit.mjs",
 		"i18n:compile": "node scripts/compile-i18n.mjs",
 		"i18n:check": "node scripts/i18n.mjs check",
 		"i18n:translate": "node scripts/i18n.mjs translate"

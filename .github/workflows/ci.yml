@@ -36,6 +36,11 @@ jobs:
       - name: Lint
         working-directory: web
         run: pnpm lint
+      # SvelteKit exposes only the env keys web/config/env-manifest.mjs declares (web/src/env.ts), so a key
+      # web/src reads that the manifest lacks reads undefined at runtime. Declare it in the manifest.
+      - name: Every env key web/src reads is declared
+        working-directory: web
+        run: pnpm env:audit
       # selfhost/README.md's flag table is generated from flagKeys.ts; a stale table fails here.
       # Fix it with `pnpm selfhost:flag-table:write` in web/ and commit the result.
       - name: Self-host flag table is current
