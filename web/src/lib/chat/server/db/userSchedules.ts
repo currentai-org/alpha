@@ -80,3 +80,8 @@ export async function scheduleHasUnfinishedRun(id: string): Promise<boolean> {
 		.where(and(eq(backgroundTasks.scheduleId, id), inArray(backgroundTasks.state, ["queued", "running", "parked"])));
 	return (row?.n ?? 0) > 0;
 }
+
+/** Records a firing that queued nothing, for Settings to show. */
+export async function recordScheduleSkip(id: string, reason: NonNullable<UserScheduleRow["lastSkipReason"]>): Promise<void> {
+	await getDb().update(userSchedules).set({ lastSkippedAt: sql`now()`, lastSkipReason: reason }).where(eq(userSchedules.id, id));
+}

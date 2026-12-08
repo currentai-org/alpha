@@ -25,6 +25,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			prompt: s.prompt,
 			stoppedAt: s.stoppedAt?.toISOString() ?? null,
 			createdAt: s.createdAt.toISOString(),
+			lastSkip: s.lastSkippedAt ? { at: s.lastSkippedAt.toISOString(), reason: s.lastSkipReason } : null,
 			runs: s.runs.map((r) => ({ taskId: r.taskId, state: r.state, at: r.createdAt.toISOString() })),
 		})),
 	};

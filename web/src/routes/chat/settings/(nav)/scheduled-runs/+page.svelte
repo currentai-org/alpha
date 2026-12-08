@@ -25,6 +25,11 @@
 		interrupted: "interrupted",
 		canceled: "canceled",
 	};
+	// Why a firing queued nothing.
+	const SKIP_REASON: Record<string, string> = {
+		busy: "the run before it was still going",
+		refused: "your daily budget or limit for background tasks was reached",
+	};
 	const fmt = (iso: string, tz?: string) =>
 		new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", ...(tz ? { timeZone: tz } : {}) }).format(new Date(iso));
 	const active = $derived(data.schedules.filter((s) => !s.stoppedAt));
@@ -37,7 +42,7 @@
 		<p class="type-caption text-fg-2">
 			Ask in chat for something to run on a schedule, such as "every weekday at 9, summarise yesterday's issues", and confirm
 			the card. Each run is a background task in that conversation, with the same limits as one you start yourself, and its
-			answer appears there. Stop a schedule here and it runs no more. Only you can see your schedules.
+			answer appears there. A run due while the server was restarting comes once it is back. Stop a schedule here and it runs no more. Only you can see your schedules.
 		</p>
 	</section>
 
@@ -52,6 +57,11 @@
 						<div class="flex min-w-0 flex-col gap-1">
 							<span class="type-body break-words text-fg-1">{s.prompt}</span>
 							<span class="type-caption text-fg-2"><code>{s.cron}</code> · {s.tz} · <a class="underline" href={`${base}/conversation/${s.conversationId}`}>its conversation</a></span>
+							{#if s.lastSkip}
+								<span class="type-caption text-fg-2" data-testid="schedule-skipped">
+									Skipped {fmt(s.lastSkip.at, s.tz)}: {SKIP_REASON[s.lastSkip.reason ?? ""] ?? "it could not run"}.
+								</span>
+							{/if}
 							{#if s.runs.length}
 								<ul class="flex flex-col type-caption text-fg-2" data-testid="schedule-runs">
 									{#each s.runs as r (r.taskId)}

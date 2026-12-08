@@ -5,6 +5,7 @@ const db = vi.hoisted(() => ({
 	activeUserSchedulesFor: vi.fn(async (): Promise<number> => 0),
 	allActiveUserSchedules: vi.fn(async (): Promise<unknown[]> => []),
 	insertUserSchedule: vi.fn(async () => {}),
+	recordScheduleSkip: vi.fn(async () => {}),
 	readUserSchedule: vi.fn(async (): Promise<unknown> => null),
 	scheduleHasUnfinishedRun: vi.fn(async () => false),
 	stopUserScheduleRow: vi.fn(async () => true),
@@ -88,11 +89,11 @@ describe("which schedules are accepted", () => {
 });
 
 describe("creating and stopping a schedule", () => {
-	it("stores it for its owner, then puts it in pg-boss keyed on its id, in its timezone, carrying only the id", async () => {
+	it("stores it for its owner, then puts it in pg-boss keyed on its id, in its timezone, carrying only the id, a missed firing sent once", async () => {
 		const b = fakeBoss();
 		await createUserSchedule(b, { id: "s1", userId: "u1", conversationId: "c1", cron: " 0 9 * * 1-5 ", tz: "Europe/Paris", prompt: " go " }, {});
 		expect(db.insertUserSchedule).toHaveBeenCalledWith(expect.objectContaining({ id: "s1", userId: "u1", cron: "0 9 * * 1-5", prompt: "go" }));
-		expect(b.schedule).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, "0 9 * * 1-5", { scheduleId: "s1" }, { tz: "Europe/Paris", key: "s1", missed: "skip" });
+		expect(b.schedule).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, "0 9 * * 1-5", { scheduleId: "s1" }, { tz: "Europe/Paris", key: "s1", missed: "once" });
 	});
 
 	it("refuses one past the per-account limit before storing anything", async () => {
@@ -157,12 +158,14 @@ describe("a firing", () => {
 		db.scheduleHasUnfinishedRun.mockResolvedValue(true);
 		expect(await fireUserSchedule(fakeBoss(), "s1", room)).toBe("busy");
 		expect(queue.enqueueLongTask).not.toHaveBeenCalled();
+		expect(db.recordScheduleSkip).toHaveBeenCalledWith("s1", "busy");
 	});
 
 	it("skips when the owner's long-task budget or task limit refuses, as a chat request would be", async () => {
 		const refusing = { budgetRoom: vi.fn(async () => ({ ok: false as const, text: "budget used up" })) };
 		expect(await fireUserSchedule(fakeBoss(), "s1", refusing)).toBe("refused");
 		expect(queue.enqueueLongTask).not.toHaveBeenCalled();
+		expect(db.recordScheduleSkip).toHaveBeenCalledWith("s1", "refused");
 	});
 });
 
@@ -172,8 +175,8 @@ describe("the worker's start", () => {
 		const b = fakeBoss();
 		await startUserSchedules(b, { budgetRoom: async () => ({ ok: true }) });
 		expect(b.createQueue).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, expect.objectContaining({ retryLimit: 0 }));
-		expect(b.schedule).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, "0 9 * * 1-5", { scheduleId: "s1" }, { tz: "Europe/Paris", key: "s1", missed: "skip" });
-		expect(b.schedule).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, "30 7 * * *", { scheduleId: "s2" }, { tz: "UTC", key: "s2", missed: "skip" });
+		expect(b.schedule).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, "0 9 * * 1-5", { scheduleId: "s1" }, { tz: "Europe/Paris", key: "s1", missed: "once" });
+		expect(b.schedule).toHaveBeenCalledWith(USER_SCHEDULE_QUEUE, "30 7 * * *", { scheduleId: "s2" }, { tz: "UTC", key: "s2", missed: "once" });
 	});
 
 	it("starts with no table yet (a first boot before web's migrations) instead of failing", async () => {
