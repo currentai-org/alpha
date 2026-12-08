@@ -13,6 +13,7 @@ import {
 	loginEnabled,
 	refreshSessionCookie,
 } from "$lib/chat/server/auth";
+import { GuestSessionMintRefused } from "$lib/chat/server/db/guestSessionMintAllowance";
 import { ERROR_MESSAGES } from "$lib/chat/stores/errors";
 import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
@@ -251,12 +252,16 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			}
 
 			const isApi = routePath.startsWith(`${CHAT_ROUTE_ROOT}/api/`);
-			const auth = await authenticateRequest(
-				event.request.headers,
-				event.cookies,
-				event.url,
-				isApi
-			);
+			let auth: Awaited<ReturnType<typeof authenticateRequest>>;
+			try {
+				auth = await authenticateRequest(event.request.headers, event.cookies, event.url, isApi);
+			} catch (e) {
+				// Only a request with no usable session gets here: one holding a cookie never mints.
+				if (!(e instanceof GuestSessionMintRefused)) throw e;
+				const refused = errorResponse(429, e.message);
+				refused.headers.set("retry-after", String(e.retryAfterSeconds));
+				return refused;
+			}
 			markStage("authDoneMs");
 			if (timeStages) {
 				logger.info(

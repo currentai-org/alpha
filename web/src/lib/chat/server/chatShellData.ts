@@ -1,6 +1,7 @@
 import { localeCookieName } from '$lib/i18n/locales';
-import type { Cookies } from '@sveltejs/kit';
+import { error, type Cookies } from '@sveltejs/kit';
 import { authenticateRequest } from '$lib/chat/server/auth';
+import { GuestSessionMintRefused } from '$lib/chat/server/db/guestSessionMintAllowance';
 import { config } from '$lib/chat/server/config';
 import { defaultModel, registryCanServe } from '$lib/chat/server/models';
 import { servingFor } from '$lib/chat/server/serving';
@@ -59,7 +60,10 @@ export async function ensureChatLocalsResolved(
 	request: Request | undefined
 ): Promise<void> {
 	if (locals.sessionId || !request) return;
-	const auth = await authenticateRequest(request.headers, cookies, new URL(request.url), false);
+	const auth = await authenticateRequest(request.headers, cookies, new URL(request.url), false).catch((e) => {
+		if (e instanceof GuestSessionMintRefused) error(429, e.message, { retryAfterSeconds: e.retryAfterSeconds });
+		throw e;
+	});
 	locals.sessionId = auth.sessionId;
 	locals.user = auth.user ?? undefined;
 	locals.token = auth.token;

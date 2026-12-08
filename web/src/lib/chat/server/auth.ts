@@ -42,6 +42,8 @@ import { acquireLock, isDBLocked, releaseLock } from "$lib/chat/server/dbLock";
 import { Semaphores } from "$lib/chat/types/Semaphore";
 import { isMintedGuestToken, mintGuestToken } from "./guestSession";
 import { sessionCookieName } from "./sessionCookieName";
+import { getRequestEvent } from "$app/server";
+import { spendGuestSessionMint } from "./db/guestSessionMintAllowance";
 
 export interface OIDCSettings {
 	redirectURI: string;
@@ -167,6 +169,10 @@ type MintedAnonSession = { sessionId: string; secretSessionId: string };
  * sha256 of the same value. The sweep can go once the table is confirmed empty on every deployment.
  */
 async function mintAnonymousSession(): Promise<MintedAnonSession> {
+	// A new guest session starts every per-session allowance over, so the address pays for each one.
+	// Throws GuestSessionMintRefused over the hourly limit; hooks/handle.ts turns that into a 429.
+	await spendGuestSessionMint(requestClientAddress());
+
 	await collections.semaphores
 		.deleteMany({ secretSessionId: { $exists: true } } as never)
 		.catch(() => {});
@@ -182,6 +188,15 @@ async function mintAnonymousSession(): Promise<MintedAnonSession> {
 	}
 
 	return { sessionId, secretSessionId };
+}
+
+/** The requesting client's address, or null outside a request (a script, a unit test). */
+function requestClientAddress(): string | null {
+	try {
+		return getRequestEvent().getClientAddress();
+	} catch {
+		return null;
+	}
 }
 
 let warnedUnsigned = false;
