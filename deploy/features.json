@@ -596,7 +596,7 @@
 			"id": "mcp",
 			"name": "MCP servers",
 			"required": false,
-			"off": "Chat calls no MCP server's tools.",
+			"off": "No MCP server is set up for everyone, and guests get none; a signed-in person can still add one in Settings → Connectors.",
 			"placements": [
 				{
 					"id": "servers",
