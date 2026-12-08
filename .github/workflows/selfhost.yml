@@ -23,6 +23,7 @@
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
+# `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
 name: Self-host smoke
 
 on:
@@ -780,6 +781,37 @@ jobs:
           if [ "$code" -ne 0 ]; then
             echo "::error title=deploy org sign-in::the org sign-in check exited $code. The web and idp logs follow."
             cat "$DEPLOY_ORG_SIGN_IN_LOG"
+          fi
+          exit "$code"
+
+  deploy-image-screen:
+    # deploy/compose.yaml with the `screen` profile as setup.sh writes it for uploads=screen
+    # (.github/deploy-image-screen.sh): a signed-in person's benign picture is stored, and with the screen
+    # stopped the picture is left out rather than stored unscanned.
+    name: the explicit-image screen passes a benign picture and fails closed when stopped
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
+      - name: Pictures through the screen, and with it stopped
+        env:
+          DEPLOY_IMAGE_SCREEN_LOG: ${{ runner.temp }}/image-screen.log
+        run: |
+          set +e
+          ./.github/deploy-image-screen.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=image screen::the image screen check exited $code. The web and image-screen logs follow."
+            cat "$DEPLOY_IMAGE_SCREEN_LOG"
           fi
           exit "$code"
 
