@@ -36,12 +36,18 @@ budgets:
   guests:
     max_budget: 100
     reset_alignment: calendar_day
+  # The sweep probe's own: one request a day, so the probe can spend an end user's budget, sweep it, and
+  # show the same id is still refused when it comes back (Otari keeps a deleted end user's counters).
+  spent-probe:
+    request_limit: 1
+    reset_alignment: calendar_day
 
 api_keys:
   alpha:
     secret: ${OTARI_ALPHA_KEY}
     user_id: alpha
     is_service_key: true
+    end_user_budget_ids: [guests, spent-probe]
     end_user_budget_id: guests
     # A flood of new ids that gets past the edge fills this and stops there: new guests are refused,
     # guests already counted keep being served. Low here so the probe reaches it.
