@@ -116,10 +116,15 @@ test(
 		await expect(row, 'the conversation is in the rail').toBeVisible({ timeout: 30_000 });
 		await row.click();
 		await again.waitForURL(new RegExp(`/conversation/${conversationId}$`), { timeout: 30_000 });
-		await expect(
-			again.locator('[data-message-role="assistant"]').getByText(HASH12).first(),
-			"the task's answer quotes the hash its command printed"
-		).toBeVisible({ timeout: 30_000 });
+		// Compared as text, so a miss prints what the answers do say: the worker's own record is not reachable
+		// from CI, and "element not found" cannot tell a command that never ran from an answer that dropped it.
+		await expect
+			.poll(
+				async () =>
+					(await again.locator('[data-message-role="assistant"]').allInnerTexts()).join('\n---\n'),
+				{ timeout: 30_000, message: "the task's answer quotes the hash its command printed" }
+			)
+			.toContain(HASH12);
 		await expect(
 			again.getByTestId('background-task-notice'),
 			'a finished task leaves no notice above the composer'
