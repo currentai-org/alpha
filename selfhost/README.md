@@ -805,13 +805,19 @@ My files and chat uploads are on by default. My files needs only a store, any va
 `CUSTODIAL_STORAGE_BACKEND` (compose sets `local`). Uploads need the CSAM scan decision that
 `.env.example` makes explicit (see File uploads below), because every upload is refused without one.
 
-**Files are stored in plaintext unless you turn sealing on.** Writes are sealed to their owner's age key
-only when `CUSTODIAL_SEAL_WRITES=true` (`sealWritesOn` in `web/src/lib/chat/server/storage/custodialStorage.ts`), and
-sealing needs a master key (`masterSet` in `web/src/lib/chat/server/storage/custodialCrypto.ts`). This
-directory's compose sets neither. `deploy/`'s does both on its first start: its `master-key` service writes
-`deploy/keys/master.json`, and web seals with it unless `.env` names its own master or sets
-`CUSTODIAL_SEAL_WRITES=false`. To seal new files here, generate an age identity, name it in `.env`, and make
-it the active one:
+**Files are sealed from the first start.** Writes are sealed to their owner's age key only when
+`CUSTODIAL_SEAL_WRITES=true` (`sealWritesOn` in `web/src/lib/chat/server/storage/custodialStorage.ts`), and
+sealing needs a master key (`masterSet` in `web/src/lib/chat/server/storage/custodialCrypto.ts`). Compose
+does both on the first start, here and in `deploy/`: its `master-key` service writes an age post-quantum
+identity to `keys/master.json` beside `compose.yaml` and never replaces it, and web and the worker seal every
+new file to it, on the `files` volume or in a bucket. **Back up `keys/` yourself**, apart from the backups
+(What to keep safe, below): `down -v` leaves it and `backup.sh` does not copy it, and without it no sealed
+file opens. Files written before an upgrade that brought the key stay plaintext and readable.
+
+To keep files in plaintext, set `CUSTODIAL_SEAL_WRITES=false` in `.env`. To use a master of your own
+instead, generate an age identity, name it in `.env`, and make it the active one. `keys/master.json` is then
+ignored, so do it before the first upload, or keep that file's identity in `CUSTODIAL_MASTER_IDENTITIES`
+beside yours: the files already sealed to it open only with it.
 
 ```sh
 age-keygen -pq        # prints AGE-SECRET-KEY-PQ-1...; keep it somewhere safe, losing it loses the files
@@ -917,13 +923,13 @@ pepper must come back too, so per-address limits carry over (`.github/selfhost-b
 | --- | --- | --- |
 | The database | `db.sql.gz` from `backup.sh` | Every account, conversation, setting and workspace. |
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
-| The master key | `CUSTODIAL_MASTER_IDENTITIES` in `.env`, or `keys/master.json` on `deploy/`, which writes one on its first start; `backup.sh` copies neither | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
+| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 
 Keep `.env` in a password manager or another place apart from the backups. A copy of the backups plus
 `.env` is everything: whoever holds both can read every file, sealed or not. The same goes for
-`deploy/keys/`: **a backup job that copies the master key and the database or files to the same place
+`keys/`: **a backup job that copies the master key and the database or files to the same place
 undoes the sealing**, so send them to separate destinations.
 
 ## Upgrade

@@ -9,9 +9,11 @@
 # The database dump is loaded in one transaction that stops at the first error, so a failed restore
 # leaves the database as it was. Each volume tarball in the directory replaces that volume's contents.
 # The services that use those volumes are stopped first and started again at the end; web applies any
-# migration newer than the dump when it starts. Use the same .env the backup was taken under: its
-# BETTER_AUTH_SECRET and CUSTODIAL_MASTER_IDENTITIES are what open the restored sessions, linked
-# credentials and sealed files.
+# migration newer than the dump when it starts. Use the same .env the backup was taken under, and the same
+# keys/ directory: its BETTER_AUTH_SECRET opens the restored sessions and linked credentials, and the sealed
+# files open only with the master key they were sealed to, CUSTODIAL_MASTER_IDENTITIES in .env or
+# keys/master.json. On a new machine, put keys/ back beside compose.yaml before the first start, or the
+# master-key service makes a new key that opens none of them.
 #
 #   ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh <dir>   # the stack in the current directory (deploy/)
 set -euo pipefail
