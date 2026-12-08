@@ -73,8 +73,10 @@ jobs:
         working-directory: web
         run: ./scripts/mock-model-e2e.sh --output=test-results/mock-model-playwright
 
+      # Also when a test passed only on its retry: the run is green, and app.log is the record of what
+      # its failed attempt's turn did.
       - name: Upload the report and logs
-        if: failure()
+        if: failure() || hashFiles('web/test-results/flaky.jsonl') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mock-model-e2e
@@ -243,8 +245,10 @@ jobs:
           RERANK_TIMEOUT_MS: "10000"
         run: ./scripts/mock-model-e2e.sh --output=test-results/provider-contract-playwright
 
+      # Also when a test passed only on its retry: the run is green, and app.log is the record of what
+      # its failed attempt's turn did.
       - name: Upload the report and logs
-        if: failure()
+        if: failure() || hashFiles('web/test-results/flaky.jsonl') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: provider-contract-e2e
