@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Gives a repository this repository's `Code review` check: creates its `review` label and opens a pull
+# request that adds a caller of pr-review.yml, pinned to the commit of pr-review.yml on main here. The
+# check then reads `Code review / Code review` on that repository's pull requests into main.
+# usage: .github/add-code-review.sh <owner>/<repo>
+# Needs gh signed in with write access to the repository. It changes no secret and no ruleset: it ends by
+# printing the two commands an admin runs for those (docs/guides/code-review-check.md).
+set -euo pipefail
+repo="${1:-}"
+[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "usage: $0 <owner>/<repo>" >&2; exit 2; }
+SELF=currentai-org/alpha
+WF=.github/workflows/code-review.yml
+BRANCH=ci/code-review-check
+
+sha=$(gh api "repos/$SELF/commits?path=.github/workflows/pr-review.yml&sha=main&per_page=1" --jq '.[0].sha')
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not read the commit of pr-review.yml on $SELF main" >&2; exit 1; }
+base=$(gh api "repos/$repo" --jq .default_branch)
+
+gh label create review --repo "$repo" --force --color 5319e7 \
+	--description "Runs the Code review check on this pull request and on each later push" >/dev/null
+echo "label: review on $repo"
+
+if gh api "repos/$repo/contents/$WF?ref=$base" >/dev/null 2>&1; then
+	echo "$WF is already on $base of $repo; nothing to open"
+else
+	body=$(cat <<EOF
+# A model reviews each pull request into $base; its verdict is the check \`Code review / Code review\`.
+# The review itself is ${SELF}'s .github/workflows/pr-review.yml, pinned below (Dependabot moves the pin).
+# It needs the DOPPLER_TOKEN_REVIEW secret: a Doppler token that reads REVIEW_ANTHROPIC_API_KEY alone.
+name: Code review
+
+on:
+  pull_request:
+    branches: [$base]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+permissions: {}
+
+jobs:
+  review:
+    name: Code review
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+      actions: read
+    uses: $SELF/.github/workflows/pr-review.yml@$sha
+    with:
+      enforce: \${{ vars.PR_REVIEW_ENFORCE }}
+    secrets:
+      DOPPLER_TOKEN_REVIEW: \${{ secrets.DOPPLER_TOKEN_REVIEW }}
+EOF
+)
+	head=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha)
+	gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$head" >/dev/null
+	gh api -X PUT "repos/$repo/contents/$WF" -f branch="$BRANCH" \
+		-f message="ci: run the shared Code review check on pull requests" \
+		-f content="$(printf '%s\n' "$body" | base64 -w0)" >/dev/null
+	gh pr create --repo "$repo" --base "$base" --head "$BRANCH" --label review \
+		--title "ci: run the shared Code review check on pull requests" \
+		--body "Adds a caller of $SELF's Code review workflow, pinned to $sha. Set the DOPPLER_TOKEN_REVIEW secret before merging: without it the check reports that nothing was reviewed."
+fi
+
+cat <<EOF
+
+An admin of $repo finishes it:
+  1. Set the secret DOPPLER_TOKEN_REVIEW on $repo to a new read-only service token of the Doppler config
+     that holds REVIEW_ANTHROPIC_API_KEY and nothing else (one token per repository, so one can be revoked
+     alone), piped from \`doppler configs tokens create ... --access read --plain\` into \`gh secret set\`.
+  2. Add the required status check "Code review / Code review" to the ruleset on $base.
+EOF

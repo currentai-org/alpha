@@ -1,0 +1,50 @@
+# The Code review check in another repository
+
+`.github/workflows/pr-review.yml` reviews every pull request into `main` here: a model reads the change,
+posts its findings in one comment, and its verdict is the `Code review` check. Any repository in the
+organization gets the same check by calling that workflow.
+
+## Adding it to a repository
+
+```
+.github/add-code-review.sh <owner>/<repo>
+```
+
+It creates the repository's `review` label and opens a pull request that adds
+`.github/workflows/code-review.yml`, a caller of about twenty lines pinned to the commit of
+`pr-review.yml` on `main`. Dependabot's `github-actions` updates move that pin like any action's.
+
+An admin then does two things the script leaves alone, because each changes who can do what:
+
+1. Sets the repository secret `DOPPLER_TOKEN_REVIEW` to a new read-only service token of the Doppler
+   config that holds `REVIEW_ANTHROPIC_API_KEY` and nothing else. One token per repository, so one can be
+   revoked without the others. Set it before the caller merges: without it the check says no review ran.
+2. Adds `Code review / Code review` to the required status checks of the ruleset on the default branch.
+
+In the calling repository the check is named `Code review / Code review`, the caller's job and then the
+called one. Set the repository variable `PR_REVIEW_ENFORCE` to `true` to make a blocking or unfinished
+review fail the check; unset, it warns and stays green.
+
+The caller runs on pull requests only. A repository with a merge queue needs the `merge_group` step too,
+whose check (`.github/pr-review-queue-check.sh`) looks for checks named `Code review`; no caller uses a
+queue yet.
+
+## How it works
+
+The reviewer runs from the commit that defines the job (`job.workflow_repository` at `job.workflow_sha`),
+checked out sparsely into `.reviewer/`. Here that is this repository's own commit. From a caller it is
+the pinned commit, so a caller runs exactly the reviewer it pinned, whatever `main` holds now. The change
+under review is the caller's own checkout.
+
+## Why a called workflow
+
+Three ways were compared for giving every repository this check:
+
+- **A called workflow (chosen).** One reviewer, a twenty-line caller per repository, a pin Dependabot
+  moves, and a check that works on the organization's current GitHub plan.
+- **An organization ruleset that requires a workflow.** It would need no file in each repository, but the
+  "Require workflows to pass before merging" rule is documented for GitHub Enterprise Cloud only, and the
+  organization is on the Team plan.
+- **A bootstrap script that copies the whole workflow, or a template repository.** Each copy is two hundred
+  lines that drift from this one the day after they are made, and a template only reaches repositories
+  created from it. The script above keeps the one-command setup and copies only the caller.
