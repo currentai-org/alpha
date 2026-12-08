@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { genericOAuth, type GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
-import { orgOidcProvider } from "./orgOidc";
+import { orgClaimRole, orgOidcProvider, orgRoleMapping } from "./orgOidc";
 
 const ORG_OIDC_PROVIDER_ID = "org-oidc";
 
@@ -136,5 +136,52 @@ describe("an unreachable organisation issuer costs only its own button", () => {
 		expect(ids(r)).not.toContain(ORG_OIDC_PROVIDER_ID);
 		expect(ids(r)).toContain("other");
 		expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`"${ORG_OIDC_PROVIDER_ID}"`));
+	});
+});
+
+describe("orgRoleMapping: the organisation login decides admin only when asked to", () => {
+	it("is off with nothing set, and with Open WebUI's role names but no ENABLE_OAUTH_ROLE_MANAGEMENT", () => {
+		expect(orgRoleMapping({})).toBeNull();
+		expect(orgRoleMapping({ OAUTH_ADMIN_ROLES: "admin", OAUTH_ROLES_CLAIM: "groups" })).toBeNull();
+	});
+
+	it("reads ours, defaulting the claim to roles", () => {
+		const m = orgRoleMapping({ OIDC_ADMIN_ROLES: "alpha-admins, ops" });
+		expect(m?.claim).toBe("roles");
+		expect([...(m?.adminValues ?? [])]).toEqual(["alpha-admins", "ops"]);
+	});
+
+	it("reads Open WebUI's, with its admin default, and ours win field by field", () => {
+		const owui = orgRoleMapping({ ENABLE_OAUTH_ROLE_MANAGEMENT: "true", OAUTH_ROLES_CLAIM: "groups" });
+		expect(owui?.claim).toBe("groups");
+		expect([...(owui?.adminValues ?? [])]).toEqual(["admin"]);
+		const both = orgRoleMapping({
+			ENABLE_OAUTH_ROLE_MANAGEMENT: "true",
+			OAUTH_ROLES_CLAIM: "groups",
+			OAUTH_ADMIN_ROLES: "owui-admins",
+			OIDC_ROLES_CLAIM: "realm_access.roles",
+			OIDC_ADMIN_ROLES: "alpha-admins",
+		});
+		expect(both?.claim).toBe("realm_access.roles");
+		expect([...(both?.adminValues ?? [])]).toEqual(["alpha-admins"]);
+	});
+});
+
+describe("orgClaimRole: admin when the claim carries an admin value, member otherwise", () => {
+	const m = { claim: "groups", adminValues: new Set(["alpha-admins"]) };
+	it.each([
+		["a list carrying the value", { groups: ["staff", "alpha-admins"] }, "admin"],
+		["a string carrying it", { groups: "staff alpha-admins" }, "admin"],
+		["a list without it", { groups: ["staff"] }, "member"],
+		["no claim at all", {}, "member"],
+		["a value only differing in case", { groups: ["Alpha-Admins"] }, "member"],
+	])("%s -> %s", (_name, profile, want) => {
+		expect(orgClaimRole(m, profile)).toBe(want);
+	});
+
+	it("follows a dotted path into a nested claim", () => {
+		const nested = { claim: "realm_access.roles", adminValues: new Set(["admin"]) };
+		expect(orgClaimRole(nested, { realm_access: { roles: ["admin"] } })).toBe("admin");
+		expect(orgClaimRole(nested, { realm_access: "admin" })).toBe("member");
 	});
 });

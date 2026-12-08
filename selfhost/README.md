@@ -1125,6 +1125,16 @@ throwaway container in its namespaces:
   | `OIDC_CLIENT_SECRET` | `OAUTH_CLIENT_SECRET` | That client's secret. |
   | `OIDC_PROVIDER_NAME` | `OAUTH_PROVIDER_NAME` | The name on the sign-in button. Default `SSO`. |
   | `OIDC_SCOPES` | `OAUTH_SCOPES` | Space- or comma-separated scopes. Default `openid email profile`. |
+  | `OIDC_ADMIN_ROLES` | `OAUTH_ADMIN_ROLES`, with `ENABLE_OAUTH_ROLE_MANAGEMENT=true` | The claim values that make someone an admin, comma-separated, such as a group name. Unset, the login decides no roles. Open WebUI's names take effect only with `ENABLE_OAUTH_ROLE_MANAGEMENT=true`, and then default to `admin`. |
+  | `OIDC_ROLES_CLAIM` | `OAUTH_ROLES_CLAIM` | The claim that carries them, a list or a space-separated string. Default `roles`. A dotted path such as `realm_access.roles` reads a nested claim. |
+
+  With `OIDC_ADMIN_ROLES` set, each sign-in through your login sets the admin role from the claim: a
+  person whose claim carries one of the values becomes an admin, and one whose claim does not (or who has
+  no such claim) loses admin at that sign-in. So removing someone from the group takes effect the next
+  time they sign in. Ask your provider to put the claim in the ID token (Keycloak and Authentik have a
+  "groups" mapper). An address on `ALPHA_ADMIN_EMAILS` stays an admin whatever the claim says, so you
+  cannot lock yourself out by a group change. Only the admin role moves; operator and editor roles given
+  on the Users page stay.
 
   The aliases let an Open WebUI install move over with its env file; where both names are set, ours win
   field by field. `OPENID_PROVIDER_URL` counts as the issuer only beside `OAUTH_CLIENT_ID`, because the

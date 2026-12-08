@@ -45,7 +45,7 @@ import { getRequestEvent } from "$app/server";
 import { dev } from "$app/env";
 import { deployEnv, isTestDeployment, type DeployEnv } from "$lib/chat/server/deployEnv";
 import { mockOidcProvider } from "$lib/chat/server/mockOidc";
-import { ORG_OIDC_ENV_KEYS, orgOidcProvider } from "$lib/chat/server/orgOidc";
+import { ORG_OIDC_ENV_KEYS, orgClaimRole, orgOidcProvider, orgRoleMapping } from "$lib/chat/server/orgOidc";
 import { huggingFaceOAuthConfig, memoizeAuthUntilRejected } from "$lib/chat/server/authStartup";
 import { authBaseURL, authOrigins } from "$lib/chat/server/authOrigins";
 import { deploymentInstance, isEventInstance } from "$lib/chat/server/instance";
@@ -55,7 +55,7 @@ import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
-import { grantConfiguredAdmin } from "$lib/chat/server/configuredAdmins";
+import { applySignInAdmin, noteOrgClaimRole, orgClaimRoleFor } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
 import { runInBackground } from "$lib/chat/server/vercelBackground";
 import {
@@ -279,12 +279,38 @@ if (!mockOidc.register && mockOidc.reason === "not-loopback") {
 }
 
 // The organisation's own sign-in provider, for a self-hosted Alpha, read from env (orgOidc.ts).
-const orgOidc = orgOidcProvider(Object.fromEntries(ORG_OIDC_ENV_KEYS.map((k) => [k, config[k]])));
+const orgOidcEnv = Object.fromEntries(ORG_OIDC_ENV_KEYS.map((k) => [k, config[k]]));
+const orgOidc = orgOidcProvider(orgOidcEnv);
+// Its claim-to-admin mapping, if any: the verified profile's claim is read as Better Auth maps it, and
+// the decision is applied when this request's session is created (configuredAdmins.ts).
+const orgRoles = orgOidc.register ? orgRoleMapping(orgOidcEnv) : null;
+const orgOidcConfig = orgOidc.register
+	? {
+			...orgOidc.config,
+			...(orgRoles && {
+				mapProfileToUser: (profile: object) => {
+					let request: Request | undefined;
+					try {
+						request = getRequestEvent().request;
+					} catch {
+						// no request in scope: nothing to apply the decision to
+					}
+					if (request) noteOrgClaimRole(request, orgClaimRole(orgRoles, profile as Record<string, unknown>));
+					return {};
+				},
+			}),
+		}
+	: null;
 if (orgOidc.register) {
 	logger.info(
 		{ provider: orgOidc.config.providerId, name: orgOidc.name, names: orgOidc.names },
 		"[auth] organisation sign-in provider registered from env"
 	);
+	if (orgRoles)
+		logger.info(
+			{ claim: orgRoles.claim, adminValues: [...orgRoles.adminValues] },
+			"[auth] organisation sign-in decides admin from a claim"
+		);
 } else if (orgOidc.reason !== "unset") {
 	logger.error(
 		{ reason: orgOidc.reason, detail: orgOidc.detail },
@@ -870,16 +896,23 @@ function buildAuth() {
 						// account is hashed by the logger; the network is hashed here, in the same domain as
 						// the per-IP rate limit so the two can be matched.
 						after: async (session, ctx) => {
-							// ALPHA_ADMIN_EMAILS on a self-host: a listed account gets admin as it signs in
-							// (configuredAdmins.ts). Awaited, so the first request after sign-in sees the role.
+							// Admin from ALPHA_ADMIN_EMAILS and the organisation login's claim (configuredAdmins.ts).
+							// Awaited, so the first request after sign-in sees the role.
 							try {
-								if (await grantConfiguredAdmin(session.userId))
+								let request: Request | undefined;
+								try {
+									request = getRequestEvent().request;
+								} catch {
+									// no request in scope (a direct call in a test): no claim to apply
+								}
+								const changed = await applySignInAdmin(session.userId, orgClaimRoleFor(request));
+								if (changed)
 									securityLogger.info(
-										{ event: "configured-admin", user: session.userId },
-										"[security] ALPHA_ADMIN_EMAILS granted admin"
+										{ event: "sign-in-admin", change: changed, user: session.userId },
+										`[security] sign-in ${changed === "granted" ? "granted" : "removed"} admin`
 									);
 							} catch (err) {
-								logger.warn({ err }, "[configured-admin] granting admin failed — the sign-in stands");
+								logger.warn({ err }, "[sign-in-admin] setting admin failed — the sign-in stands");
 							}
 							securityLogger.info(
 								{
@@ -1001,7 +1034,7 @@ function buildAuth() {
 								]
 							: []),
 						...(mockOidc.register ? [mockOidc.config] : []),
-						...(orgOidc.register ? [orgOidc.config] : []),
+						...(orgOidcConfig ? [orgOidcConfig] : []),
 					],
 				}),
 				// A workspace IS a Better Auth "organization" — see the schema.ts header comment
