@@ -323,6 +323,7 @@ used=$(sql "select coalesce(sum((doc->>'tokens')::bigint), 0) from message_event
 sql "delete from message_events where type = 'longTaskTokens'" > /dev/null
 [ "$used" -ge 6000000 ] || fail "the dollar-limit task's first round counted $used tokens, not the 6,000,010 aimock reported"
 a9=$(last_answer "$c9")
+# shellcheck disable=SC2016 # a literal dollar amount in the answer, not a shell expansion
 grep -qF 'This task reached its spending limit of $0.50, so it stopped' <<< "$a9" ||
 	fail "the task past its dollar limit did not end on the limit's closing round (tokens counted: $used): $(cut -c1-300 <<< "$a9")"
 echo "long task: a task past its \$0.50 limit ($used tokens at \$0.10 per million) stopped calling tools and its answer named the limit" | tee -a "$summary"
