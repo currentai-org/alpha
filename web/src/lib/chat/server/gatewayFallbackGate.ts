@@ -27,6 +27,23 @@
 // point, which is the turn the user reads.
 
 /**
+ * Hosts that validate a request body strictly and answer 422 `extra_forbidden` on a field they do not
+ * know. A LiteLLM field never goes to one, even when it is the URL a self-host names as
+ * OPENAI_BASE_URL: setup.sh points that variable straight at the provider, so on a self-host the
+ * "gateway" URL is the provider itself.
+ */
+const STRICT_HOSTS: ReadonlySet<string> = new Set(["api.mistral.ai"]);
+
+function strictHost(url: string | undefined): boolean {
+	if (!url?.trim()) return false;
+	try {
+		return STRICT_HOSTS.has(new URL(url.trim()).hostname.toLowerCase());
+	} catch {
+		return false;
+	}
+}
+
+/**
  * The body fields to merge into an outgoing completion request, `{}` when this call is not the one
  * the user reads.
  *
@@ -52,6 +69,8 @@ export function gatewayFallbackOverride(
 	const gateways = (typeof gatewayBaseURLs === "string" ? [gatewayBaseURLs] : (gatewayBaseURLs ?? []))
 		.filter((u): u is string => Boolean(u?.trim()))
 		.map(norm);
+	if (strictHost(baseURL)) return {};
+	if (!baseURL && gateways.length > 0 && gateways.every(strictHost)) return {};
 	if (baseURL && gateways.length > 0 && !gateways.includes(norm(baseURL))) return {};
 	return { disable_fallbacks: true };
 }
@@ -71,7 +90,7 @@ export function gatewayNoCache(
 	baseURL: string | undefined,
 	gatewayBaseURLs: readonly (string | undefined)[]
 ): Record<string, unknown> {
-	if (!skipCache || !baseURL) return {};
+	if (!skipCache || !baseURL || strictHost(baseURL)) return {};
 	const norm = (u: string) => u.trim().replace(/\/+$/, "");
 	const gateways = gatewayBaseURLs.filter((u): u is string => Boolean(u?.trim())).map(norm);
 	return gateways.includes(norm(baseURL)) ? { cache: { "no-cache": true } } : {};

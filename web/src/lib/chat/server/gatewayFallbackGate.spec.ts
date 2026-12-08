@@ -44,6 +44,14 @@ describe("gatewayFallbackOverride — which calls are allowed to make the gatewa
 	it("ignores an unset backup URL in the list rather than treating every host as the gateway", () => {
 		expect(gatewayFallbackOverride(true, "https://api.mistral.ai/v1", [GATEWAY, undefined, ""])).toEqual({});
 	});
+	// setup.sh writes OPENAI_BASE_URL=https://api.mistral.ai/v1 for a self-host with a Mistral key, so
+	// the URL in the gateway's slot is La Plateforme itself, which rejects the field with a 422.
+	it("sends nothing to La Plateforme when a self-host names it as OPENAI_BASE_URL", () => {
+		const MISTRAL = "https://api.mistral.ai/v1";
+		expect(gatewayFallbackOverride(true, MISTRAL, [MISTRAL, undefined])).toEqual({});
+		expect(gatewayFallbackOverride(true, `${MISTRAL}/`, MISTRAL)).toEqual({});
+		expect(gatewayFallbackOverride(true, undefined, [MISTRAL, undefined])).toEqual({});
+	});
 });
 
 describe("gatewayRetryDelayMs — how long we honour a cooldown before failing honestly", () => {
@@ -106,5 +114,6 @@ describe("gatewayNoCache", () => {
 	it("returns nothing for a host that is not the gateway, or when no gateway is known", () => {
 		expect(gatewayNoCache(true, "https://api.mistral.ai/v1", [GW])).toEqual({});
 		expect(gatewayNoCache(true, GW, [undefined, ""])).toEqual({});
+		expect(gatewayNoCache(true, "https://api.mistral.ai/v1", ["https://api.mistral.ai/v1"])).toEqual({});
 	});
 });
