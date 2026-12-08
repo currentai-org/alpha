@@ -261,6 +261,36 @@ shows the spend, and a task that reaches the limit stops calling tools and tells
 spending limit. On a model with no price the limit cannot be counted, so only the token budget bounds the task.
 The count is per run of a task: a task parked on a card starts counting again when it resumes.
 
+## A spending cap per person
+
+The limits above count messages and tokens, not money. For a hard cap on what each person can spend in a
+period, turn on the `money-cap` profile: [Otari](https://github.com/mozilla-ai/otari) (Apache-2.0) runs
+between Alpha and your provider, with its own Postgres, and refuses a person's model calls once they have
+spent their budget. Alpha then tells them the budget is used up and the UTC time it resets at. Add to `.env`:
+
+```sh
+COMPOSE_PROFILES=money-cap            # beside any profiles already listed
+OPENAI_BASE_URL=http://money-cap:8000/api/v1
+OPENAI_API_KEY=<a long random key>    # the same value as MONEY_CAP_ALPHA_KEY
+MODEL_GATEWAY_SENDS_USER=true         # each person's id reaches Otari as `user`
+MONEY_CAP_ALPHA_KEY=<the same key>
+MONEY_CAP_PROVIDER_KEY=<your Mistral API key>
+MONEY_CAP_USD=5                       # dollars per person per period
+MONEY_CAP_RESET=calendar_month        # or calendar_week, calendar_day
+OTARI_MASTER_KEY=<openssl rand -hex 32>
+OTARI_PROVIDER_USER_IDENTIFIER_KEY=<openssl rand -hex 32>
+```
+
+then `docker compose up -d`. `otari.yml` routes setup.sh's two Mistral models; for another provider or other
+models, change its `providers` and `aliases` to match `MODEL_ALLOWLIST`. Otari prices known models from its
+bundled catalogue and refuses a model it has no price for rather than serve it outside the cap; add a
+`pricing` entry to `otari.yml` for one it does not know. Each person is counted by their account id, or a
+guest by their session, so a guest who clears their cookies starts a new budget: cap guests further with
+`RATE_LIMIT` above. Before each call Otari holds the call's worst case, its input plus the full output
+allowance, so keep `MONEY_CAP_USD` well above one long answer's price (a few cents on Mistral Large): a
+request that costs more than the whole cap is refused at once, with no reset time. `docker compose logs
+money-cap` shows each refusal.
+
 ## Without a browser
 
 `smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as

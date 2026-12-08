@@ -1,0 +1,39 @@
+# Otari (Apache-2.0, github.com/mozilla-ai/otari) under the `money-cap` profile: a gateway between Alpha and
+# the model provider that holds a hard spending cap for each person. Alpha sends each person's account id, or
+# a guest's session id, as `user` (MODEL_GATEWAY_SENDS_USER=true), and Otari counts each one as an end user
+# with its own budget. Once a person has spent MONEY_CAP_USD in the period, Otari refuses their calls with 403
+# `budget_exceeded` and the time left until the reset, and Alpha tells them the budget is used up and when it
+# resets. README.md, "A spending cap per person", has the .env lines.
+#
+# Values in ${...} come from .env through compose.yaml; keys are read as written. The provider and the two
+# aliases below are setup.sh's Mistral defaults: for another provider or other models, change `providers` and
+# `aliases` to match MODEL_ALLOWLIST.
+database_url: "postgresql://otari:${MONEY_CAP_DB_PASSWORD}@money-cap-db:5432/otari"
+host: "0.0.0.0"
+port: 8000
+# Prices come from Otari's bundled models.dev snapshot unless set below. A model with no price is refused
+# (402) rather than served outside the cap.
+default_pricing: true
+require_pricing: true
+
+providers:
+  mistral:
+    api_key: "${MONEY_CAP_PROVIDER_KEY}"
+
+# Alpha asks for each model by its MODEL_ALLOWLIST name.
+aliases:
+  mistral-large-2512: mistral:mistral-large-2512
+  mistral-small-2603: mistral:mistral-small-2603
+
+budgets:
+  per-person:
+    max_budget: "${MONEY_CAP_USD}"
+    reset_alignment: "${MONEY_CAP_RESET}"
+
+api_keys:
+  alpha:
+    secret: "${MONEY_CAP_ALPHA_KEY}"
+    user_id: alpha
+    is_service_key: true
+    end_user_budget_ids: [per-person]
+    end_user_budget_id: per-person
