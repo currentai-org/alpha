@@ -3,6 +3,7 @@
 // Modified by Current AI from huggingface/chat-ui.
 import { turnReasoningEffort } from '$lib/chat/server/loop/turnBudget';
 import { memoryForTurn, withMemory } from "../memory/forTurn";
+import { skillForTurn, withSkill } from "../skills/forTurn";
 import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
 import { detectContentFreeChallenge, buildRecomputeMessages } from '../challengeGuard';
@@ -524,8 +525,11 @@ async function pipelinePrompt(ctx: TextGenerationContext, turnPrefs: TurnPrefere
 	// The person's Personalization text is read for this turn, not copied at creation.
 	const extra = effectivePreprompt(ctx.conv.preprompt, turnPrefs);
 	// The person's memory notes that fit this message, the same ones the native turn loads.
-	const memory = await memoryForTurn(ctx.locals, ctx.messages.findLast((m) => m.from === "user")?.content ?? "");
-	const basePreprompt = withMemory(extra?.trim() ? `${persona}\n\n${extra}` : persona, memory);
+	const typedMessage = ctx.messages.findLast((m) => m.from === "user")?.content ?? "";
+	const memory = await memoryForTurn(ctx.locals, typedMessage);
+	// The skill a leading /name runs, after the notes so its instructions are the last the person wrote.
+	const skill = await skillForTurn(ctx.locals, typedMessage);
+	const basePreprompt = withSkill(withMemory(extra?.trim() ? `${persona}\n\n${extra}` : persona, memory), skill);
 
 	// Artifacts are opt-in per model (supportsArtifacts in the MODELS overrides), with a per-model user
 	// override from the model settings page.

@@ -43,8 +43,20 @@ export function withClientInstructions(
 	instructions: string | undefined
 ): GuardScreenInput {
 	if (!instructions) return screen;
-	const bounded = instructions.slice(0, CLIENT_INSTRUCTIONS_MAX_CHARS);
-	const append = (text: string) => (text ? `${text}\n\n${bounded}` : bounded);
+	return appendToScreen(screen, instructions.slice(0, CLIENT_INSTRUCTIONS_MAX_CHARS));
+}
+
+/**
+ * Add the skill a leading /name runs (skills/forTurn.ts) to the guard's corpus, at the end for the same
+ * reason. It is the person's own system text too, already bounded by SKILL_CHARS_PER_TURN when built,
+ * so the screen reads all of what the turn will carry.
+ */
+export function withInvokedSkill(screen: GuardScreenInput, skillText: string | undefined): GuardScreenInput {
+	return skillText ? appendToScreen(screen, skillText) : screen;
+}
+
+function appendToScreen(screen: GuardScreenInput, extra: string): GuardScreenInput {
+	const append = (text: string) => (text ? `${text}\n\n${extra}` : extra);
 	return {
 		...screen,
 		corpus: append(screen.corpus),

@@ -163,6 +163,14 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "memory notes a person wrote in Settings → Memory. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
 	},
+	skills: {
+		verdict: "wiped",
+		why: "skills a person uploaded in Settings → Skills. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
+	},
+	skill_files: {
+		verdict: "wiped",
+		why: "the files inside a person's skills. Cascades from skills, which wipeUserData deletes (step 2d).",
+	},
 	oauth_client: {
 		verdict: "wiped",
 		why: "CUR-4312: an OAuth client a person registered. Nothing creates one since Thunderbolt sync was removed, and the seeded Thunderbolt client had no user_id; any that did is deleted by wipeUserData's account step and cascades from `user`.",
