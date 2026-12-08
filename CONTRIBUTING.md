@@ -35,6 +35,30 @@ The model is trunk-based:
   once the worker is deployed with the rest of the release.
 - If you run Alpha yourself, pin a tag or a digest, not `main`.
 
+## How a pull request is reviewed and merged
+
+- **Checks.** CI runs on every pull request. For a pull request from someone outside the repository's
+  collaborators, GitHub holds the workflows until a maintainer approves running them.
+- **Code review.** A model reviews the pull request when it opens, reopens or leaves draft, and when the
+  `review` label is added; while the label is on, every push is reviewed again (`pr-review.yml`). Its
+  findings arrive as one comment, and its verdict is a check on the head it read. A pull request from a
+  fork gets no model review, because the review key is a repository secret, so a maintainer reads it and
+  approves the head instead.
+- **Merging.** `main` takes squash merges only, through GitHub's merge queue. A maintainer adds a pull
+  request to the queue, and it merges once every required check passes on the queued commit. The rules on
+  `main` list no one who may bypass them, maintainers included.
+- **Maintainers** are the `@currentai-org/current-ai` team (`.github/CODEOWNERS`). `GOVERNANCE.md` says
+  who decides what.
+- No contributor licence agreement or sign-off line is asked for.
+
+## How this project uses AI
+
+Coding agents write much of Alpha's code, under the same rules as anyone else's change: a pull request, the
+model review above, every required check, and the merge bar below.
+
+If you use an AI tool for a pull request, you answer for it as if you wrote it by hand. Run the change
+before you open the pull request, and say in it how you checked it.
+
 ## The merge bar
 
 A change counts as done when it clears three checks, two of them after the merge:

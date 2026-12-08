@@ -509,7 +509,8 @@ from environment variables.
 Alpha is developed in this repository. Work lands on `main` through short-lived pull request branches, and
 issues and pull requests are welcome.
 
-- `CONTRIBUTING.md` says how to contribute.
+- `CONTRIBUTING.md` says how to contribute, and how pull requests are reviewed and merged.
+- `GOVERNANCE.md` says who decides what merges and what you can do with the code without asking.
 - `SECURITY.md` says how to report a vulnerability.
 - `AGENTS.md` is a map of the code for a coding agent working in a fork.
 - `docs/operating-alpha.md` is the maintainers' runbook for the hosted install: rollback, database restore,
