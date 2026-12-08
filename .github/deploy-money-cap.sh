@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# deploy/compose.yaml with its `money-cap` profile on: Otari between web and the model (aimock), holding a
+# spending cap for each person. With the cap at $0.0001 and one turn costing more, a guest's turns are refused
+# once their budget is spent, and the probe checks the refusal reaches the guest as Alpha's own words: the
+# budget is used up and the UTC time it resets at, never "busy" or a bare error. Prints
+# `PROBE money-cap pass|fail · <detail>`.
+#
+#   .github/deploy-money-cap.sh   # from the repository root; ALPHA_IMAGE picks web's image
+#
+# MONEY_CAP_INJURE=no-user leaves MODEL_GATEWAY_SENDS_USER unset, so Otari sees no person to cap and the probe
+# must fail. Never run it on a host whose deploy/ stack is real: it writes deploy/.env and removes the stack's
+# volumes at the end.
+set -euo pipefail
+root=$PWD
+cd deploy
+[ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
+work=$(mktemp -d)
+key="tk-$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+{
+	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
+	echo "COMPOSE_PROFILES=money-cap"
+	echo "OPENAI_BASE_URL=http://money-cap:8000/api/v1"
+	echo "OPENAI_API_KEY=$key"
+	[ "${MONEY_CAP_INJURE:-none}" = no-user ] || echo "MODEL_GATEWAY_SENDS_USER=true"
+	echo "MONEY_CAP_ALPHA_KEY=$key"
+	echo "MONEY_CAP_USD=0.0001"
+	echo "MONEY_CAP_RESET=calendar_day"
+	echo "OTARI_MASTER_KEY=$(openssl rand -hex 32)"
+	echo "OTARI_PROVIDER_USER_IDENTIFIER_KEY=$(openssl rand -hex 32)"
+	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
+	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
+} > .env
+export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/money-cap.compose.yaml"
+cleanup() {
+	docker compose logs --no-color web money-cap > "${DEPLOY_MONEY_CAP_LOG:-/dev/null}" 2>&1 || true
+	docker compose down -v > /dev/null 2>&1 || true
+	rm -f .env
+	rm -rf "$work"
+}
+trap cleanup EXIT
+fail() { echo "MONEY CAP FAIL: $*" >&2; exit 1; }
+
+t0=$SECONDS
+docker compose up -d --wait --wait-timeout 900
+echo "ok   stack up in $((SECONDS - t0)) s: $(docker compose ps --services | sort | tr '\n' ' ')"
+WEB=http://localhost:3000
+model=$(curl -sf --max-time 20 "$WEB/api/models" | jq -r '.[0].id // .[0].name // empty')
+[ -n "$model" ] || fail "web lists no model through Otari"
+echo "ok   web lists $model through Otari"
+
+newid() { cat /proc/sys/kernel/random/uuid; }
+# conv JAR: a new conversation for the jar's guest (minting one when the jar is empty); prints its id.
+conv() {
+	{ curl -sf --max-time 20 -c "$1" -b "$1" -H "origin: $WEB" -H 'content-type: application/json' \
+		-d "{\"model\":\"$model\"}" "$WEB/conversation" || true; } | jq -r '.conversationId // empty'
+}
+# turn JAR CID: one turn; prints `answered`, or `refused <the stream's error, or the HTTP status>`.
+turn() {
+	local d code out="$work/turn.$RANDOM" answer err
+	d=$(jq -cn --arg id "$(newid)" '{inputs:"Reply with one short sentence: what is the capital of France?", id:$id, is_retry:false}')
+	code=$(curl -sN -o "$out" -w '%{http_code}' --max-time 200 -c "$1" -b "$1" -H "origin: $WEB" -F "data=$d" "$WEB/conversation/$2" || true)
+	answer=$(jq -rRs '[split("\n")[] | fromjson?] as $e | ($e | map(select(.type=="finalAnswer") | .text) | last) // ($e | map(select(.type=="stream") | .token) | join(""))' < "$out" 2>/dev/null || true)
+	err=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="status" and .status=="error") | .message] | first // empty' < "$out" 2>/dev/null || true)
+	if [ "$code" = 200 ] && [ -z "$err" ] && grep -qF "comes from the mock model" <<< "$answer"; then
+		echo answered
+	else
+		echo "refused HTTP $code ${err:-$(head -c 160 "$out" | tr '\n' ' ')}"
+	fi
+}
+
+# --- money-cap: one guest's turns until one is refused, at most four.
+jar="$work/guest"
+cid=$(conv "$jar")
+[ -n "$cid" ] || fail "the guest could not open a conversation"
+answered=0 refusal=""
+for _ in 1 2 3 4; do
+	r=$(turn "$jar" "$cid")
+	if [ "$r" = answered ]; then answered=$((answered + 1)); else refusal=$r; break; fi
+done
+spent=$(docker compose logs --no-color money-cap 2>/dev/null | grep -c 'budget_exceeded' || true)
+if grep -qE 'Budget used up: .* resets at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' <<< "$refusal" && ! grep -qi busy <<< "$refusal"; then
+	echo "PROBE money-cap pass · $answered turn(s) answered under a \$0.0001 cap, then: $refusal"
+else
+	echo "PROBE money-cap fail · $answered turn(s) answered, then: ${refusal:-no refusal in 4 turns}; budget_exceeded in Otari's log: $spent"
+	exit 1
+fi
+echo "MONEY CAP PASS"

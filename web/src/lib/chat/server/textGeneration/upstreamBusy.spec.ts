@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { gatewayLimitMessage, gatewayNewUsersPausedMessage, upstreamBusyMessage } from "./upstreamBusy";
+import {
+	gatewayBudgetSpentMessage,
+	gatewayLimitMessage,
+	gatewayNewUsersPausedMessage,
+	upstreamBusyMessage,
+} from "./upstreamBusy";
 import { isRateLimitMessage } from "$lib/chat/stores/errors";
 
 // The shape the openai SDK's RateLimitError carries.
@@ -50,5 +55,31 @@ describe("the operator's gateway refusing one person", () => {
 	it("a new guest refused at the gateway's end-user cap is told new guests are paused", () => {
 		expect(gatewayNewUsersPausedMessage(gatewayRefusal(403, "end_user_limit_reached"))).toMatch(/isn't taking new guests/);
 		expect(gatewayNewUsersPausedMessage(gatewayRefusal(429, "rate_limited"))).toBeNull();
+	});
+});
+
+describe("the operator's gateway refusing one person whose spend budget is used up", () => {
+	const spent = gatewayRefusal(403, "budget_exceeded");
+	const now = new Date("2026-12-08T15:30:00Z");
+
+	it("says the budget is used up and names the UTC clock time it resets at, with the time left", () => {
+		const copy = gatewayBudgetSpentMessage(spent, 30_600, now) ?? "";
+		expect(copy).toMatch(/^Budget used up/);
+		expect(copy).toContain("resets at 2026-12-09 00:00 UTC, in about 9 hours");
+	});
+
+	it("still says the budget is used up when the gateway named no reset time", () => {
+		expect(gatewayBudgetSpentMessage(spent, undefined, now)).toMatch(/^Budget used up/);
+	});
+
+	it("is never the model being busy, nor the composer's own send limit", () => {
+		expect(upstreamBusyMessage(spent, "Mistral Large 4")).toBeNull();
+		expect(gatewayLimitMessage(spent, 60)).toBeNull();
+		expect(isRateLimitMessage(gatewayBudgetSpentMessage(spent, 60, now) ?? "")).toBe(false);
+	});
+
+	it("returns null for another gateway code or a provider's own 403", () => {
+		expect(gatewayBudgetSpentMessage(gatewayRefusal(403, "end_user_limit_reached"), 60, now)).toBeNull();
+		expect(gatewayBudgetSpentMessage(Object.assign(new Error("403"), { status: 403 }), 60, now)).toBeNull();
 	});
 });

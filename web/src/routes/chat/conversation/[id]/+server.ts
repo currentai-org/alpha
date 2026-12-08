@@ -57,6 +57,7 @@ import {
 	watchdogDeadlineMs,
 } from "$lib/chat/server/textGeneration/faultInjection";
 import {
+	gatewayBudgetSpentMessage,
 	gatewayLimitMessage,
 	gatewayNewUsersPausedMessage,
 	upstreamBusyMessage,
@@ -3477,6 +3478,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						message:
 							messageTooLongMessage(err, model.displayName ?? model.name) ??
 							gatewayLimitMessage(err, waitSeconds) ??
+							gatewayBudgetSpentMessage(err, retryAfterSeconds(err)) ??
 							gatewayNewUsersPausedMessage(err) ??
 							upstreamSilentMessage(err, model.displayName ?? model.name) ??
 							upstreamBusyMessage(err, model.displayName ?? model.name) ??

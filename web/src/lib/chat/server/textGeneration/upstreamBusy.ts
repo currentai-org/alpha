@@ -14,7 +14,12 @@
 // does contain "too many messages", so the page holds Send and counts down as for our own limit.
 
 import { retryAfterWords } from "../retryAfterWords";
-import { isGatewayNewUsersPaused, isGatewayPolicyLimit, isRateLimited } from "../endpoints/retryPolicy";
+import {
+	isGatewayBudgetSpent,
+	isGatewayNewUsersPaused,
+	isGatewayPolicyLimit,
+	isRateLimited,
+} from "../endpoints/retryPolicy";
 
 /** The visitor-facing message for a generation error, or null when the error is not a model host
  *  refusing on rate. */
@@ -35,4 +40,18 @@ export function gatewayLimitMessage(err: unknown, waitSeconds: number | undefine
 export function gatewayNewUsersPausedMessage(err: unknown): string | null {
 	if (!isGatewayNewUsersPaused(err)) return null;
 	return "This service isn't taking new guests right now. Sign in, or try again later.";
+}
+
+/** The message for the operator's gateway refusing this person because their spend budget is used up,
+ *  or null for any other error. `resetSeconds` is the gateway's Retry-After, the time left until the
+ *  budget resets; the clock time is given in UTC, since the server does not know the reader's zone. */
+export function gatewayBudgetSpentMessage(
+	err: unknown,
+	resetSeconds: number | undefined,
+	now: Date = new Date()
+): string | null {
+	if (!isGatewayBudgetSpent(err)) return null;
+	if (!resetSeconds) return "Budget used up: this service caps what each person can spend, and yours is spent for now.";
+	const at = new Date(now.getTime() + resetSeconds * 1000).toISOString().slice(0, 16).replace("T", " ");
+	return `Budget used up: this service caps what each person can spend. It resets at ${at} UTC, ${retryAfterWords(resetSeconds)}.`;
 }
