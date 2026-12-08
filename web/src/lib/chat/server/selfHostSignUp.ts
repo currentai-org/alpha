@@ -39,7 +39,7 @@ export function signUpGate(input: {
 }
 
 /** Does this deployment limit password sign-up to the first account? */
-function signUpLimited(): boolean {
+export function signUpLimited(): boolean {
 	return emailPasswordSignIn() && !openSignUpSetting(Reflect.get(config, "ALPHA_OPEN_SIGNUP"));
 }
 

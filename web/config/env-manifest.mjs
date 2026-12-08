@@ -117,6 +117,9 @@ export const ENV_MANIFEST = {
 	ALLOW_INSECURE_COOKIES: {
 		desc: "\"true\" sends session cookies without the Secure attribute. For local HTTP only.",
 	},
+	ALPHA_ADMIN_EMAILS: {
+		desc: "Self-host only. Addresses (comma- or space-separated) whose account gets the admin role each time it signs in, so a fresh stack gets its first admin without SQL. Counted only when the address is the account's own: verified by a mailed code or the login provider, or the one password account of a mailless stack with closed sign-up. Taking an address off the list removes nothing. A hosted deployment ignores it.",
+	},
 	ALPHA_EDITION: {
 		req: true,
 		bootReq: "production",

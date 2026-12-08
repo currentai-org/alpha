@@ -69,8 +69,12 @@ Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone els
 TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
 
 Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,
-"Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`,
+"Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`, `ALPHA_ADMIN_EMAILS`,
 `MCP_OAUTH_CLIENTS` and the `GOOGLE_CONNECT_*` keys. `deploy/env-parity.test.sh` fails when one doesn't.
+
+To make yourself the first admin, add `ALPHA_ADMIN_EMAILS=you@example.org` to `.env`, run
+`docker compose up -d`, and sign in (or sign up) with that address: the account gets the admin role as it
+signs in, with no SQL. `../selfhost/README.md`, "Sign-in", says when an address counts.
 
 ## Sign in with your organisation's login
 
