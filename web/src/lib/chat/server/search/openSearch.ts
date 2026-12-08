@@ -135,7 +135,7 @@ export function searchUserAgent(): string {
  * applies while it waits. Scenario runs that replay recordings skip the wait.
  */
 export const ARXIV_INTERVAL_MS = 3_000;
-const newArxivTurn = () => pThrottle({ limit: 1, interval: ARXIV_INTERVAL_MS })(() => undefined);
+const newArxivTurn = () => pThrottle({ limit: 1, interval: ARXIV_INTERVAL_MS })(() => Promise.resolve());
 let arxivTurn = newArxivTurn();
 /** Forgets when arXiv was last asked, so each spec starts with an open window. */
 export function resetArxivPacing(): void {
