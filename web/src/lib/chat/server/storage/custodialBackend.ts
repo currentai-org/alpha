@@ -16,7 +16,7 @@
 // feature switch: the custodial-storage-view flag still decides who sees the surface.
 import path from "node:path";
 import { listFiles, uploadFile, downloadFile, deleteFile } from "@huggingface/hub";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { config } from "$lib/chat/server/config";
 import { deployEnv } from "$lib/chat/server/deployEnv";
@@ -260,6 +260,20 @@ async function s3Backend(): Promise<CustodialBackend> {
 /** A write in progress: `<target>.<uuid>.custodial-partial`, never listed. */
 const PARTIAL_SUFFIX = ".custodial-partial";
 const PARTIAL_FILE = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.custodial-partial$/;
+/** A partial older than this was left by a crash, not by a write still in progress. */
+const STALE_PARTIAL_MS = 60 * 60 * 1000;
+
+/** Removes the partials in one folder that a crashed write left behind. */
+async function removeStalePartials(folder: string): Promise<void> {
+	const names = await readdir(folder).catch(() => [] as string[]);
+	const cutoff = Date.now() - STALE_PARTIAL_MS;
+	for (const name of names) {
+		if (!PARTIAL_FILE.test(name)) continue;
+		const full = path.join(folder, name);
+		const info = await stat(full).catch(() => null);
+		if (info && info.mtimeMs < cutoff) await rm(full, { force: true });
+	}
+}
 
 const isMissingFile = (e: unknown) => ["ENOENT", "ENOTDIR"].includes((e as { code?: string } | null)?.code ?? "");
 
@@ -291,10 +305,25 @@ function localBackend(root: string): CustodialBackend {
 		async put(objectPath, content) {
 			const file = at(objectPath);
 			await mkdir(path.dirname(file), { recursive: true });
-			// Written beside the target and renamed over it, so a reader never sees half a file.
+			// Written beside the target, flushed to disk, and renamed over it, then the folder is flushed too:
+			// a reader never sees half a file, and a crash leaves either the old file or the whole new one.
+			// A partial left by a crash before the rename is removed on the next write to the same folder.
 			const partial = `${file}.${randomUUID()}${PARTIAL_SUFFIX}`;
-			await writeFile(partial, new Uint8Array(await content.arrayBuffer()));
+			const handle = await open(partial, "w");
+			try {
+				await handle.writeFile(new Uint8Array(await content.arrayBuffer()));
+				await handle.sync();
+			} finally {
+				await handle.close();
+			}
 			await rename(partial, file);
+			const folder = await open(path.dirname(file), "r");
+			try {
+				await folder.sync();
+			} finally {
+				await folder.close();
+			}
+			await removeStalePartials(path.dirname(file));
 		},
 		async delete(objectPath) {
 			await rm(at(objectPath), { force: true });
