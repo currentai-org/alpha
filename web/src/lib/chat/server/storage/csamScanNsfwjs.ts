@@ -8,7 +8,7 @@
 // What POST /classify answers: `{"prediction":[{"className":"Porn","probability":0.97}, ...]}` over five
 // classes (Neutral, Drawing, Sexy, Hentai, Porn); `400 {"error":"invalid image"}` for bytes it cannot
 // decode; 500 for anything else. Every answer that is not a readable prediction fails closed: the file
-// is refused as unscanned, never taken.
+// is refused as unscanned, never taken. For an animated GIF, /classify decodes only the first frame.
 
 import { CsamScannerUnreachableError, type CsamScanProvider } from "./csamScan";
 import { SCAN_TIMEOUT_MS, scanRequest } from "./csamScanFetch";
@@ -19,17 +19,30 @@ const EXPLICIT_CLASSES = new Set(["porn", "hentai"]);
 /** A picture is explicit when its explicit classes together reach this probability. */
 export const EXPLICIT_THRESHOLD = 0.5;
 
-/** The summed probability of the explicit classes, or undefined when `body` is not a prediction. */
+/** The summed probability of the explicit classes, or undefined when `body` is not a valid prediction. */
 export function explicitScore(body: unknown): number | undefined {
 	const prediction = (body as { prediction?: unknown })?.prediction;
 	if (!Array.isArray(prediction) || prediction.length === 0) return undefined;
+	const seen = new Set<string>();
 	let score = 0;
 	for (const entry of prediction) {
 		const { className, probability } = (entry ?? {}) as { className?: unknown; probability?: unknown };
-		if (typeof className !== "string" || typeof probability !== "number" || !Number.isFinite(probability)) {
+		if (
+			typeof className !== "string" ||
+			typeof probability !== "number" ||
+			!Number.isFinite(probability) ||
+			probability < 0 ||
+			probability > 1
+		) {
 			return undefined;
 		}
-		if (EXPLICIT_CLASSES.has(className.toLowerCase())) score += probability;
+		const key = className.toLowerCase();
+		if (seen.has(key)) return undefined;
+		seen.add(key);
+		if (EXPLICIT_CLASSES.has(key)) score += probability;
+	}
+	for (const required of EXPLICIT_CLASSES) {
+		if (!seen.has(required)) return undefined;
 	}
 	return score;
 }

@@ -520,6 +520,21 @@ describe("uploadCustodialFile — CSAM scan ( fail closed per )", () => {
 		expect(reportCsamMatchToCoop).not.toHaveBeenCalled();
 	});
 
+	it("explicit + child-safety block: still runs the child-safety screen, quarantines and reports", async () => {
+		const { ImageScreenBlockedError } = await import("./uploadImageGuard");
+		const hits = [{ key: "chat-block-child-sexual-content", action: "block" as const, tier: "child" as const }];
+		scanCsamHash.mockResolvedValue({ status: "explicit", provider: "nsfwjs", score: 0.9 });
+		screenStoredImages.mockRejectedValue(new ImageScreenBlockedError("chat-block-child-sexual-content", hits));
+		const { uploadCustodialFile, CsamMatchError } = await import("./custodialStorage");
+		await expect(uploadCustodialFile(ME, "photos/cat.png", new Blob([PNG_BYTES]))).rejects.toBeInstanceOf(
+			CsamMatchError
+		);
+		expect(screenStoredImages).toHaveBeenCalledTimes(1);
+		expect(uploadFile).toHaveBeenCalledTimes(1);
+		expect(uploadFile.mock.calls[0][0].file.path).toContain("/quarantine/");
+		expect(reportHitToCoop).toHaveBeenCalledTimes(1);
+	});
+
 	it("sends a photo to the scanner, and a PDF by each picture inside it, never skipping one", async () => {
 		scanCsamHash.mockResolvedValue({ status: "clean" });
 		listFiles.mockReturnValue(asyncGen([]));
