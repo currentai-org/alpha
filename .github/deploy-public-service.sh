@@ -142,7 +142,7 @@ otari_call() {
 	docker compose exec -T otari python - "$1" "$model" <<'PY' 2>&1 || true
 import json, os, sys, urllib.error, urllib.request
 body = json.dumps({"model": sys.argv[2], "user": sys.argv[1], "messages": [{"role": "user", "content": "hi"}]}).encode()
-req = urllib.request.Request("http://localhost:8000/v1/chat/completions", data=body, method="POST", headers={
+req = urllib.request.Request("http://localhost:8000/api/v1/chat/completions", data=body, method="POST", headers={
     "Authorization": "Bearer " + os.environ["OTARI_ALPHA_KEY"], "Content-Type": "application/json",
     "Otari-End-User-Budget": "spent-probe"})
 try:
