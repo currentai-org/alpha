@@ -480,6 +480,18 @@ describe("parseChatRequest", () => {
 		});
 	});
 
+	it("throws 422 and never uploads when the explicit-image screen flags an attachment, and records or reports no CSAM match", async () => {
+		multimodal.enabled = true;
+		scanCsamHash.mockResolvedValue({ status: "explicit", provider: "nsfwjs", score: 0.9 });
+		const image = new File(["aGVsbG8="], "base64;photo.png", { type: "image/png" });
+		await expect(
+			parseChatRequest({ request: makeRequest({ inputs: "hi" }, [image]), conv, locals: makeLocals() })
+		).rejects.toMatchObject({ status: 422 });
+		expect(uploadFile).not.toHaveBeenCalled();
+		expect(recordCsamMatch).not.toHaveBeenCalled();
+		expect(reportCsamMatchToCoop).not.toHaveBeenCalled();
+	});
+
 	it("scans a b64 upload by its real bytes, not its declared Content-Type — a PNG labeled application/octet-stream must still reach scanCsamHash", async () => {
 		multimodal.enabled = true;
 		// A real (if trivial) 1x1 transparent PNG — the bare 8-byte PNG signature

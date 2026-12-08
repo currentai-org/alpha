@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import type sharp from "sharp";
 import { MAX_PDF_PAGES } from "$lib/chat/constants/ragUpload";
 import { logger as defaultLogger } from "$lib/chat/server/logger";
-import { csamScanSkipped, scanCsamHash, unscannedResult, type CsamScanResult } from "./csamScan";
+import { csamScanSkipped, scanCsamHash, scanRefuses, unscannedResult, type CsamScanResult } from "./csamScan";
 
 /** Chat's line for a PDF or DOCX from an account `document-attachments` does not select. */
 export const DOCUMENTS_NOT_ACCEPTED_MESSAGE = "PDF and Word files can't be added here yet, so this one wasn't added.";
@@ -146,7 +146,7 @@ export async function scanFileForCsam(
 			const i = next++;
 			checkDeadline(ctx);
 			const result = await scan(new Blob([new Uint8Array(ctx.images[i])], { type: "image/png" }), `${name}#${i + 1}.png`);
-			if (result.status === "match") match ??= result;
+			if (scanRefuses(result)) match ??= result;
 		}
 	};
 	await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, ctx.images.length) }, worker));

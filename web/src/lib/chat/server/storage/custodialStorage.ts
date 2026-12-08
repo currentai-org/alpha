@@ -120,6 +120,15 @@ export class CsamMatchError extends Error {
 	}
 }
 
+// The explicit-image screen (csamScanNsfwjs.ts) judged a picture explicit. Nothing is stored or
+// quarantined, and nothing is reported: a classifier hit is not a known-CSAM match.
+export class ExplicitImageError extends Error {
+	constructor() {
+		super("upload rejected: explicit picture");
+		this.name = "ExplicitImageError";
+	}
+}
+
 // Per-instance, in-memory, best-effort — the same shape and the same caveat as betterAuth.ts's OTP
 // limiter. A serverless fan-out gives each instance its own empty Map, so this bounds one runaway
 // client, not a distributed attack. It is a civility limit; the quota checks below are the ones that
@@ -457,6 +466,7 @@ async function screenUpload(owner: Owner, relativePath: string, content: Blob, o
 		);
 		throw new CsamMatchError();
 	}
+	if (scanResult.status === "explicit") throw new ExplicitImageError();
 
 	// The hash check above only knows pictures already in a bank. Shieldstral's child-tier
 	// rules judge what a new picture shows. ImageScreenUnavailableError and TooManyImagesToScreenError

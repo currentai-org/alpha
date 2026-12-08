@@ -42,6 +42,15 @@ describe("storeAgentFiles", () => {
 		expect(reportCsamMatchToCoop).toHaveBeenCalledWith(expect.objectContaining({ reportedItemId: conv._id.toString() }));
 	});
 
+	it("a picture the explicit-image screen flags is not stored, and nothing is alerted or reported as a CSAM match", async () => {
+		const scan = vi.fn(async () => ({ status: "explicit" as const, provider: "nsfwjs", score: 0.9 }));
+		const out = await storeAgentFiles(conv, [png("photo.png")], {}, { scan, scanAllowed: () => true, store });
+		expect(out, "an explicit file was handed back").toEqual([undefined]);
+		expect(store, "an explicit file reached storage").not.toHaveBeenCalled();
+		expect(recordCsamMatch).not.toHaveBeenCalled();
+		expect(reportCsamMatchToCoop).not.toHaveBeenCalled();
+	});
+
 	it("keeps each reference beside its own file when one in the middle is refused", async () => {
 		const scan = vi.fn(async () => match);
 		const out = await storeAgentFiles(conv, [csv("a.csv"), png("b.png"), csv("c.csv")], { agentTurn: "t1" }, { scan, scanAllowed: () => true, store });
