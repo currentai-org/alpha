@@ -346,13 +346,12 @@ Start Postgres, create the tables, and start the server:
 ```sh
 cd web
 pnpm db:start                                     # Postgres in Docker, at the DATABASE_URL above
-node --env-file=.env.local scripts/db-migrate.mjs # create the tables
+pnpm db:migrate                                   # create the tables
 pnpm exec vite dev
 ```
 
-The migration script reads only `process.env`, so `pnpm db:migrate` on its own finds no connection string.
-Pass the file with `--env-file` as above, or export the variables in your shell first. `pnpm dev` is plain
-`vite dev`.
+`pnpm db:migrate` reads `web/.env` and then `web/.env.local`, and a variable already set in your shell wins
+over both. `pnpm dev` is plain `vite dev`.
 
 ### Run the tests
 
