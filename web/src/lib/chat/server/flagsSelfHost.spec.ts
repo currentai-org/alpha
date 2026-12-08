@@ -76,6 +76,16 @@ describe("self-host defaults, PostHog not configured", () => {
 		expect(flagEnabledOr("multimodal", () => false)).toBe(true);
 	});
 
+	it("with PostHog unset, multimodal on a selfhost edition reads on with the local screen's base URL and no token, as setup.sh writes uploads=screen", () => {
+		cfg.ALPHA_EDITION = "selfhost";
+		cfg.CSAM_SCAN_PROVIDER = "nsfwjs";
+		cfg.CSAM_SCAN_BASE_URL = "http://image-screen:3333";
+		expect(cfg.CSAM_SCAN_TOKEN).toBeUndefined();
+		expect(flagEnabledOr("multimodal", () => false)).toBe(true);
+		delete cfg.CSAM_SCAN_BASE_URL;
+		expect(flagEnabledOr("multimodal", () => false)).toBe(false); // a provider with nowhere to send pictures
+	});
+
 	it("with PostHog unset, custodial-storage-view reads on for any chosen backend with no Hugging Face token, and off with none chosen", () => {
 		expect(flagEnabledOr("custodial-storage-view", () => false)).toBe(false);
 		for (const backend of ["local", "s3", "hf"]) {
