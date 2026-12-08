@@ -1,0 +1,46 @@
+# DO NOT MERGE. One run of the README commands no other job walks, verbatim and in README order, from a
+# fresh clone of currentai-org/alpha main, each block's exit code recorded. The pull request carrying this
+# file is closed after the run.
+name: README commands, once
+on:
+  pull_request:
+    paths: [.github/workflows/readme-commands-once.yml]
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: What a reader brings (the README's stated prerequisites)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Fresh clone of main
+        run: git clone --depth 1 https://github.com/currentai-org/alpha.git "$RUNNER_TEMP/alpha"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: ${{ runner.temp }}/alpha/.nvmrc
+      - name: pnpm, as package.json's packageManager names it
+        run: corepack enable && cd "$RUNNER_TEMP/alpha" && pnpm --version
+      - name: Run the blocks
+        working-directory: ${{ runner.temp }}/alpha
+        run: |
+          set -uo pipefail
+          root=$PWD
+          res=()
+          blk() { local name=$1; shift; local t0=$SECONDS; echo "::group::$name"; ( set -e; cd "$root"; eval "$*" ); local rc=$?; echo "::endgroup::"; echo "BLOCK $name exit=$rc secs=$((SECONDS-t0))"; res+=("$name exit=$rc secs=$((SECONDS-t0))"); }
+          blk "preset box-provider mistral (README line 77)" 'cd deploy && ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh < /dev/null; rc=$?; echo ".env keys: $(cut -d= -f1 .env 2>/dev/null | tr "\n" " ")"; rm -f .env; exit $rc'
+          blk "preset box-provider own-model-server (README line 84)" 'cd deploy && ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=https://your-server/v1 ALPHA_API_KEY=... ./setup.sh < /dev/null; rc=$?; echo ".env keys: $(cut -d= -f1 .env 2>/dev/null | tr "\n" " ")"; rm -f .env; exit $rc'
+          printf '%s\n' 'OPENAI_BASE_URL=https://your-endpoint.example/v1' 'OPENAI_API_KEY=...' 'MODEL_ALLOWLIST=your-model-id' 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/aipotluck_test' 'PUBLIC_ORIGIN=http://localhost:5173' 'PUBLIC_CMS_PAYLOAD_URL=http://localhost:3000' > web/.env.local
+          blk "dev server, as written, before any install (README line 348)" 'cd web && pnpm db:start && pnpm db:migrate && (pnpm exec vite dev > "$RUNNER_TEMP/vite.log" 2>&1 & echo $! > "$RUNNER_TEMP/vite.pid"; for i in $(seq 90); do c=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/ || true); [ "$c" = 000 ] || break; sleep 2; done; echo "GET / -> $c"; echo "GET /chat -> $(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/chat)"; kill $(cat "$RUNNER_TEMP/vite.pid"); [ "$c" != 000 ])'
+          blk "unit tests (README line 365)" 'cd web && pnpm install --frozen-lockfile && pnpm test:ci:fast'
+          blk "dev server again, after the install the tests block ran" 'cd web && pnpm db:start && pnpm db:migrate && (pnpm exec vite dev > "$RUNNER_TEMP/vite2.log" 2>&1 & echo $! > "$RUNNER_TEMP/vite.pid"; for i in $(seq 90); do c=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/ || true); [ "$c" = 000 ] || break; sleep 2; done; echo "GET / -> $c"; echo "GET /chat -> $(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/chat)"; kill $(cat "$RUNNER_TEMP/vite.pid"); [ "$c" != 000 ])'
+          (cd web && pnpm exec playwright install --with-deps chromium > "$RUNNER_TEMP/pw.log" 2>&1) || echo "playwright chromium install failed"
+          blk "mock-model browser scenarios (README line 374)" 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/aipotluck_test web/scripts/mock-model-e2e.sh'
+          blk "sandbox unit suite (README line 385)" 'cd sandbox && make venv && make test'
+          blk "Node build (README line 396)" 'cd web && ADAPTER=node pnpm build'
+          echo "== summary"; printf '%s\n' "${res[@]}"
+          tail -20 "$RUNNER_TEMP/vite.log" 2>/dev/null | sed 's/^/vite(first): /'
