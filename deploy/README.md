@@ -241,6 +241,13 @@ a refused one too. A send past the limit gets HTTP 429 with a JSON body whose `m
 for example `Too many messages: this chat allows 5 a minute. Send will work again in a moment.`, and
 `retryAfterSeconds`. The counts live in Postgres, so they hold across web processes.
 
+A visitor who drops their cookie starts a new guest session, and with it a new allowance, so one address
+may start only `GUEST_SESSIONS_PER_HOUR_PER_IP` new guest sessions in an hour (600 by default, 0 is no
+limit). A guest who keeps their cookie never meets it. People at an event share the venue's address, and
+each starts a session on arrival, so for an event with more than a few hundred people behind one address,
+raise it in `.env` and restart web: `GUEST_SESSIONS_PER_HOUR_PER_IP=3000` covers a large room with room for
+reloads. A refused request gets HTTP 429 with the wait in `Retry-After`.
+
 Long tasks have a daily token budget per account on top of that: `LONG_TASK_TOKENS_PER_DAY` in
 `web/config/usageLimits.ts`, with a higher one for a team account (`STAFF_TIER`, same file). It is a
 committed constant, not an environment variable; that file gives the number and the measurement behind it,

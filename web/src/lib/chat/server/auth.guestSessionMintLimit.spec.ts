@@ -29,6 +29,19 @@ vi.mock("$lib/chat/server/database", () => ({
 	},
 }));
 
+// The real config, with GUEST_SESSIONS_PER_HOUR_PER_IP settable per test; unset is the real value.
+const configOverride = vi.hoisted(() => ({}) as Record<string, string>);
+vi.mock("$lib/chat/server/config", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("$lib/chat/server/config")>();
+	return {
+		...actual,
+		config: new Proxy(actual.config, {
+			get: (target, key, receiver) =>
+				typeof key === "string" && key in configOverride ? configOverride[key] : Reflect.get(target, key, receiver),
+		}),
+	};
+});
+
 vi.mock("$lib/chat/server/db/ipHash", () => ({
 	hashIp: (ip: string | null) => (ip ? `hash(${ip})` : null),
 }));
@@ -43,7 +56,7 @@ vi.mock("$lib/chat/server/betterAuth", () => ({
 }));
 
 import { authenticateRequest } from "./auth";
-import { GuestSessionMintRefused } from "./db/guestSessionMintAllowance";
+import { GuestSessionMintRefused, guestSessionsPerHourFrom } from "./db/guestSessionMintAllowance";
 import { GUEST_SESSIONS_PER_HOUR_PER_IP } from "../../../../config/usageLimits";
 import { collections } from "$lib/chat/server/database";
 
@@ -69,6 +82,7 @@ function priorMints(ip: string, n: number, oldestExpiresInSec: number) {
 describe("guest session mints are limited per address, and only mints are counted", () => {
 	beforeEach(() => {
 		rows.length = 0;
+		for (const k of Object.keys(configOverride)) delete configOverride[k];
 		getClientAddress.mockReset().mockReturnValue("203.0.113.5");
 		sessionsFindOne.mockReset().mockResolvedValue(null);
 	});
@@ -86,6 +100,46 @@ describe("guest session mints are limited per address, and only mints are counte
 		expect((refused as GuestSessionMintRefused).retryAfterSeconds).toBeLessThanOrEqual(91);
 		// A refused request is not counted, so a room at the limit gets room back on time.
 		expect(rows.filter((r) => r.ipHash === "hash(203.0.113.5)")).toHaveLength(GUEST_SESSIONS_PER_HOUR_PER_IP);
+	});
+
+	it("with GUEST_SESSIONS_PER_HOUR_PER_IP unset, the cap is the index's 600", () => {
+		expect(GUEST_SESSIONS_PER_HOUR_PER_IP).toBe(600);
+		expect(guestSessionsPerHourFrom(undefined)).toBe(600);
+		expect(guestSessionsPerHourFrom("")).toBe(600);
+	});
+
+	it("GUEST_SESSIONS_PER_HOUR_PER_IP changes the cap an address is refused at, without a rebuild", async () => {
+		configOverride.GUEST_SESSIONS_PER_HOUR_PER_IP = "2";
+
+		expect((await authenticateRequest(new Headers(), noCookies, url)).mintedSession).toBe(true);
+		expect((await authenticateRequest(new Headers(), noCookies, url)).mintedSession).toBe(true);
+		const refused = await authenticateRequest(new Headers(), noCookies, url).catch((e: unknown) => e);
+
+		expect(refused).toBeInstanceOf(GuestSessionMintRefused);
+	});
+
+	it("GUEST_SESSIONS_PER_HOUR_PER_IP raised lets an address past the default 600", async () => {
+		priorMints("203.0.113.5", GUEST_SESSIONS_PER_HOUR_PER_IP, 90);
+		configOverride.GUEST_SESSIONS_PER_HOUR_PER_IP = "3000";
+
+		const result = await authenticateRequest(new Headers(), noCookies, url);
+
+		expect(result.mintedSession).toBe(true);
+	});
+
+	it("GUEST_SESSIONS_PER_HOUR_PER_IP=0 turns the limit off", async () => {
+		priorMints("203.0.113.5", GUEST_SESSIONS_PER_HOUR_PER_IP, 90);
+		configOverride.GUEST_SESSIONS_PER_HOUR_PER_IP = "0";
+
+		const result = await authenticateRequest(new Headers(), noCookies, url);
+
+		expect(result.mintedSession).toBe(true);
+	});
+
+	it("an invalid GUEST_SESSIONS_PER_HOUR_PER_IP keeps the default rather than turning the limit off", () => {
+		expect(guestSessionsPerHourFrom("lots")).toBe(GUEST_SESSIONS_PER_HOUR_PER_IP);
+		expect(guestSessionsPerHourFrom("-5")).toBe(GUEST_SESSIONS_PER_HOUR_PER_IP);
+		expect(guestSessionsPerHourFrom("2.5")).toBe(GUEST_SESSIONS_PER_HOUR_PER_IP);
 	});
 
 	it("still mints for another address while one is over the limit", async () => {
