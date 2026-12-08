@@ -323,6 +323,7 @@ used=$(sql "select coalesce(sum((doc->>'tokens')::bigint), 0) from message_event
 sql "delete from message_events where type = 'longTaskTokens'" > /dev/null
 [ "$used" -ge 6000000 ] || fail "the dollar-limit task's first round counted $used tokens, not the 6,000,010 aimock reported"
 a9=$(last_answer "$c9")
+# shellcheck disable=SC2016 # a literal dollar amount in the answer, not a shell expansion
 grep -qF 'This task reached its spending limit of $0.50, so it stopped' <<< "$a9" ||
 	fail "the task past its dollar limit did not end on the limit's closing round (tokens counted: $used): $(cut -c1-300 <<< "$a9")"
 echo "long task: a task past its \$0.50 limit ($used tokens at \$0.10 per million) stopped calling tools and its answer named the limit" | tee -a "$summary"
@@ -418,16 +419,24 @@ if in_part browser; then
 # parks at its own card on the worker: the reopened page shows the card and says the task waits on it, and a yes
 # given after 90 s still finishes the task. The third: a file the model writes in the Docker sandbox in an ordinary
 # chat turn shows on the answer and downloads with the bytes it wrote.
-(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
-	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
-	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its parked card, or a file the model wrote did not download"
-echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task parked at its own card showed the card on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
-
+#
 # The spine, as one path (web/e2e/selfhost-spine.spec.ts): attach a CSV, see the step that reads it, allow the
 # long task that cleans and charts it, close the tab, and find the answer from `/` with the cleaned CSV as a
 # download that passed the upload screen and the chart as a picture.
+# The spine runs beside the long-task specs, since the parked-card spec spends most of its time waiting with
+# its slot given up. Each spec signs up its own account, so at most two tasks hold the worker's two slots.
 (cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
-	pnpm exec playwright test --config=e2e/selfhost-spine.config.ts) ||
+	pnpm exec playwright test --config=e2e/selfhost-spine.config.ts) > "$work/spine.log" 2>&1 &
+spine_pid=$!
+(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
+	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) || longtask_failed=1
+spine_status=0
+wait "$spine_pid" || spine_status=$?
+echo "--- the spine spec" && cat "$work/spine.log"
+[ -z "${longtask_failed:-}" ] ||
+	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its parked card, or a file the model wrote did not download"
+echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task parked at its own card showed the card on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
+[ "$spine_status" = 0 ] ||
 	fail "the spine broke: an attached CSV, its step, the long task with the tab closed, or the reopened answer's cleaned CSV and chart"
 echo "spine: an attached CSV was read in a visible step, a long task cleaned and charted it with the tab closed, and the reopened answer had the cleaned CSV as a download and the chart as a picture" | tee -a "$summary"
 fi
