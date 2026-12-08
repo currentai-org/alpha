@@ -46,7 +46,7 @@
 		"db:stop": "docker stop aipotluck-dev-pg",
 		"db:drift": "./scripts/drizzle-kit.sh generate && git diff --exit-code -- drizzle/",
 		"db:generate": "./scripts/drizzle-kit.sh generate",
-		"db:migrate": "node scripts/db-migrate.mjs",
+		"db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-migrate.mjs",
 		"db:prod-read": "node scripts/prod-db-read.mjs",
 		"db:push": "./scripts/drizzle-kit.sh push",
 		"env:check": "node scripts/check-prod-env.mjs",

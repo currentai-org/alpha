@@ -93,8 +93,8 @@ request or touch a release.
 - `routerMetadata` keeps chat-ui's name though Alpha fills it on every turn, router or not.
 - `web/src/lib/chat/server/rules.json` is the screening policy, not a detector. It is enforced only by the
   Shieldstral guard (`guard-primary` flag and `GUARD_SHADOW_URL`); by default Coop is the screen.
-- `pnpm dev` is plain `vite dev` and reads `web/.env.local`. `pnpm db:migrate` reads only `process.env`: run
-  `node --env-file=.env.local scripts/db-migrate.mjs` instead.
+- `pnpm dev` is plain `vite dev` and reads `web/.env.local`. `pnpm db:migrate` reads `web/.env`, then
+  `web/.env.local`; a variable already in the environment wins over both.
 
 ## Swapping out a hosted service
 
