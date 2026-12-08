@@ -18,10 +18,7 @@ import { composerHydrated } from './helpers/composer';
 import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
-<<<<<<< HEAD
-=======
 import { openStepByStep } from './helpers/xray';
->>>>>>> origin/main
 import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 const CSV = 'day,height\nmon,1.2\ntue,1.4\n';
