@@ -11,7 +11,7 @@
 #   - id-cap: new guests that bypass the edge are refused by Otari's cap on end users once it is full,
 #     and a guest counted before is still answered;
 #   - image-screen-down: with the explicit-image screen stopped, a signed-in person's picture is left
-#     out, never stored unscanned. No explicit picture is sent; that case waits on a fixture decision.
+#     out, never stored unscanned. No explicit picture is ever sent; unit tests cover the explicit verdict.
 #
 #   .github/deploy-public-service.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -28,7 +28,7 @@ OTARI_PROVIDER_USER_IDENTIFIER_KEY="$(openssl rand -hex 32)"
 export OTARI_ALPHA_KEY OTARI_MASTER_KEY OTARI_PROVIDER_USER_IDENTIFIER_KEY
 {
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
-	echo "OPENAI_BASE_URL=http://otari:8000/v1"
+	echo "OPENAI_BASE_URL=http://otari:8000/api/v1"
 	echo "OPENAI_API_KEY=$OTARI_ALPHA_KEY"
 	echo "MODEL_GATEWAY_SENDS_USER=true"
 	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
@@ -160,7 +160,7 @@ code=$(curl -sN -o "$work/img.turn" -w '%{http_code}' --max-time 200 -b "$jar" -
 got=$(curl -sf --max-time 20 -b "$jar" "$WEB/api/v2/conversations/$icid" |
 	jq -c '[.json.messages[] | select(.from=="user")] | last | {files: (.files // [] | length), leftOut: (.leftOutFiles // [] | length)}' || echo '{}')
 if [ "$code" = 200 ] && [ "$(jq -r .files <<< "$got")" = 0 ] && [ "$(jq -r .leftOut <<< "$got")" = 1 ]; then
-	verdict image-screen-down pass "turn HTTP $code, picture left out, not stored ($got); explicit picture pending a fixture decision"
+	verdict image-screen-down pass "turn HTTP $code, picture left out, not stored ($got)"
 else
 	verdict image-screen-down fail "turn HTTP $code, stored $got"
 fi
