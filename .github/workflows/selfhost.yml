@@ -810,9 +810,12 @@ jobs:
 
       - uses: ./.github/actions/docker-hub-mirror
       - name: This commit's image
+        # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
         run: |
-          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t alpha-guest-chat-off:this-commit .
-          echo "ALPHA_IMAGE=alpha-guest-chat-off:this-commit" >> "$GITHUB_ENV"
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
       - name: Guest chat is off and members still chat
         env:
           DEPLOY_GUEST_CHAT_OFF_LOG: ${{ runner.temp }}/guest-chat-off.log
