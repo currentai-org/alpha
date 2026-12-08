@@ -650,3 +650,43 @@ describe("ChatMessage — search found nothing notice", () => {
 		await expect.element(page.getByText(emptyNote)).not.toBeInTheDocument();
 	});
 });
+
+// Two files with the same bytes carry the same content hash in `value`: an agent run that writes two
+// empty `__init__.py` files, or a person who attaches one file twice. Both stay listed, and the
+// message renders instead of throwing on a repeated key.
+describe("ChatMessage — files with identical content", () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+	it("lists both of an answer's files that share a content hash", async () => {
+		const message: Message = {
+			...baseMessage,
+			content: "All 3 tests passed.",
+			files: [
+				{ type: "hash", mime: "application/octet-stream", name: "__init__.py", value: EMPTY_SHA256, agentPath: "shapes/__init__.py" },
+				{ type: "hash", mime: "application/octet-stream", name: "__init__.py", value: EMPTY_SHA256, agentPath: "shapes/tests/__init__.py" },
+			],
+		};
+		await render(ChatMessage, { message, loading: false });
+		await expect.element(page.getByText("All 3 tests passed.")).toBeInTheDocument();
+		await expect.poll(() => document.querySelector("[aria-label=\"Attached files\"]")?.children.length).toBe(2);
+	});
+
+	it("lists both copies of a file a person attached twice", async () => {
+		const message: Message = {
+			from: "user",
+			id: "22222222-2222-4222-8222-222222222222",
+			content: "Compare these",
+			files: [
+				{ type: "hash", mime: "text/plain", name: "notes.txt", value: EMPTY_SHA256 },
+				{ type: "hash", mime: "text/plain", name: "notes.txt", value: EMPTY_SHA256 },
+			],
+		};
+		await render(ChatMessage, { message, loading: false });
+		await expect.element(page.getByText("Compare these")).toBeInTheDocument();
+		await expect.poll(() => document.querySelector("[aria-label=\"Attached files\"]")?.children.length).toBe(2);
+	});
+});

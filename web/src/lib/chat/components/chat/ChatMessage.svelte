@@ -836,7 +836,7 @@ Modified by Current AI from huggingface/chat-ui.
 			{/if}
 			{#if message.files?.length}
 				<Attachment.Row aria-label="Attached files">
-					{#each message.files as file (file.value)}
+					{#each message.files as file, i (i)}
 						<UploadedFile {file} canClose={false} />
 					{/each}
 				</Attachment.Row>
@@ -1380,7 +1380,7 @@ Modified by Current AI from huggingface/chat-ui.
 		<div class="flex w-full flex-col items-end gap-2">
 			{#if message.files?.length}
 				<Attachment.Row aria-label="Attached files" class="w-auto max-w-full">
-					{#each message.files as file (file.value)}
+					{#each message.files as file, i (i)}
 						<UploadedFile {file} canClose={false} />
 					{/each}
 				</Attachment.Row>
