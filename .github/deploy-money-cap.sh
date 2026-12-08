@@ -134,6 +134,11 @@ else
 fi
 # The workspace page's spend line reads Otari's end-user API with web's own key (web/src/lib/chat/server/
 # gatewaySpend.ts). From inside web, with web's env, that read must return the guest with a spend above 0.
+# LiteLLM has no such API: the page shows no spend line there, so the read is checked for Otari only.
+if [ "$gateway" != otari ]; then
+	echo "MONEY CAP PASS"
+	exit 0
+fi
 read_spend='fetch(process.env.OPENAI_BASE_URL.replace(/\/+$/, "") + "/end-users?limit=1000", { headers: { authorization: "Bearer " + process.env.OPENAI_API_KEY } }).then(async (r) => { const rows = r.ok ? await r.json() : []; const top = rows.reduce((m, u) => Math.max(m, Number(u.spend) || 0), 0); console.log(r.status + " " + rows.length + " " + top); })'
 seen=$(docker compose exec -T web node -e "$read_spend" 2>&1 || true)
 read -r status people top <<< "$seen"
