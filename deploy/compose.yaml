@@ -388,6 +388,38 @@ services:
     pull_policy: never
     entrypoint: ["true"]
 
+  # Writes the sealing master key to keys/master.json beside this file on the first start, and never
+  # replaces it; web/scripts/lib/masterKey.mjs reads it. keys/ is a directory on this host, not a volume: `down -v`
+  # leaves it, and backup.sh does not copy it, so back it up yourself, somewhere apart from the backups
+  # (../selfhost/README.md, "What to keep safe"). Web and the worker seal every new file to it unless .env
+  # names its own master or sets CUSTODIAL_SEAL_WRITES=false. It runs as root only to hand the file to the
+  # app's user.
+  master-key:
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
+    # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
+    pull_policy: missing
+    user: "0:0"
+    # Inline, so a compose file ahead of its image still starts: age-encryption is a dependency of every
+    # release. "wx" refuses to write over a key that is already there.
+    command:
+      - --input-type=module
+      - -e
+      - |
+        import fs from "node:fs";
+        const path = "/keys/master.json";
+        if (fs.existsSync(path)) {
+          console.log("master key: " + path + " already exists; left as it is");
+        } else {
+          const { generateHybridIdentity } = await import("age-encryption");
+          const kid = "k" + new Date().toISOString().slice(0, 10).replaceAll("-", "");
+          const identities = { [kid]: await generateHybridIdentity() };
+          fs.writeFileSync(path, JSON.stringify({ active: kid, identities }) + "\n", { flag: "wx", mode: 0o400 });
+          fs.chownSync(path, 1000, 1000);
+          console.log("master key: wrote " + path + " (kid " + kid + "). Back it up apart from your backups.");
+        }
+    volumes: ["./keys:/keys"]
+    restart: "no"
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
@@ -396,6 +428,7 @@ services:
     pull_policy: always
     depends_on:
       db: { condition: service_healthy, required: false }
+      master-key: { condition: service_completed_successfully }
       llama: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
@@ -546,7 +579,7 @@ services:
       LONG_TASK_USD_PER_TASK: ${LONG_TASK_USD_PER_TASK:-}
       MODEL_PRICES_USD_PER_M: ${MODEL_PRICES_USD_PER_M:-}
     # config/ holds the models file setup.sh writes when your own server's models call tools.
-    volumes: &web-volumes [local-files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
+    volumes: &web-volumes [local-files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro", "./keys:/keys:ro"]
     restart: unless-stopped
 
   # Web's image and settings, running its background jobs from a queue in the database (schema pgboss):

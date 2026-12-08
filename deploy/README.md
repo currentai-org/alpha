@@ -369,8 +369,9 @@ docker compose up -d --wait
 ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 ```
 
-Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session, and
-`../selfhost/README.md` ("What to keep safe") lists what each piece protects.
+Keep `.env` and `keys/` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session,
+`keys/master.json` opens every sealed file (the `master-key` service writes it on the first start, and
+`down -v` leaves it), and `../selfhost/README.md` ("What to keep safe") lists what each piece protects.
 
 **If `COMPOSE_PROFILES` in `.env` names `agent`:** that profile is now `sandbox`. After the upgrade, run
 `./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
