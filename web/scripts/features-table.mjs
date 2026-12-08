@@ -53,6 +53,13 @@ function problems() {
 			if (!WHERE[p.where]) out.push(`${where}: where is local, cloud or saas`);
 			for (const k of ["what", "money", "data", "open", "setup"]) if (!p[k]) out.push(`${where} has no ${k}`);
 			for (const k of p.keys ?? []) if (!m.accounts[k]) out.push(`${where}: account "${k}" is not in accounts`);
+			// mcp, skill, v1 and oidc are the open contracts a plugin attaches through, and an admin can add more
+			// mcp, skill and v1 by URL. The rest name what a piece already speaks: http for a service's own API,
+			// postgres, s3 and smtp for the database, bucket and mail, none for what runs inside the app.
+			if (!m.contracts?.[p.contract])
+				out.push(
+					`${where}: contract is one of ${Object.keys(m.contracts ?? {}).join(", ")}. Pick v1, mcp, skill or oidc when the app reaches it that way (an admin can add more mcp, skill and v1 by URL); http for a service's own API; postgres, s3 or smtp for a database, bucket or mail server; none when it runs inside the app`
+				);
 			if (p.ram_gb !== undefined || p.cpus !== undefined || p.where === "local") cite(where, p.measured_by);
 			if (/[\t\n]/.test(JSON.stringify(p))) out.push(`${where} holds a tab or newline`);
 		}
@@ -94,17 +101,17 @@ function renderTable() {
 	const rows = [
 		`The base, ${m.base.what.toLowerCase()}, needs ${m.base.ram_gb} GB, ${m.base.cpus} CPUs and about ${m.base.disk_gb} GB of disk (\`${m.base.measured_by.split(" ")[0]}\`). Each choice below adds what its column says; a number names the CI job in \`.github/workflows/selfhost.yml\` that measures it.`,
 		"",
-		"| Piece | Where | Choice | Adds here | Needs | Costs | Your data | Openness | Set by |",
-		"| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+		"| Piece | Where | Choice | Reached by | Adds here | Needs | Costs | Your data | Openness | Set by |",
+		"| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 	];
 	for (const f of m.features) {
-		rows.push(`| **${f.name}** | off | | | | | ${f.required ? "required" : f.off} | | |`);
+		rows.push(`| **${f.name}** | off | | | | | | ${f.required ? "required" : f.off} | | |`);
 		for (const p of f.placements) {
 			const data = p.short ? `${p.data}. ${p.short}` : p.data;
-			rows.push(`| | ${WHERE[p.where]} | ${p.what} | ${adds(p)} | ${needs(p)} | ${p.money} | ${data} | ${p.open} | ${setup(p)} |`);
+			rows.push(`| | ${WHERE[p.where]} | ${p.what} | ${m.contracts[p.contract]} | ${adds(p)} | ${needs(p)} | ${p.money} | ${data} | ${p.open} | ${setup(p)} |`);
 		}
 		for (const [k, w] of [["no_local", "this machine"], ["no_saas", "a provider"]])
-			if (f[k]) rows.push(`| | ${w} | none | | | | ${f[k]} | | |`);
+			if (f[k]) rows.push(`| | ${w} | none | | | | | ${f[k]} | | |`);
 	}
 	rows.push("", "Measured together:", "");
 	for (const b of m.boxes) rows.push(`- ${b.what} fit ${b.fits} (\`${b.measured_by.split(" ")[0]}\`).`);
@@ -112,7 +119,7 @@ function renderTable() {
 }
 
 function renderTsv() {
-	const cols = ["feature", "name", "required", "needs", "off", "placement", "where", "what", "ram_mb", "cpus", "keys", "accounts", "leaves", "money", "data", "open", "setup", "short"];
+	const cols = ["feature", "name", "required", "needs", "off", "placement", "where", "what", "ram_mb", "cpus", "keys", "accounts", "leaves", "money", "data", "open", "setup", "short", "contract", "reached"];
 	const lines = [`# GENERATED from deploy/features.json by web/scripts/features-table.mjs; do not edit. ${cols.join(" ")}`];
 	for (const f of m.features)
 		for (const p of f.placements) {
@@ -120,7 +127,7 @@ function renderTsv() {
 			lines.push(
 				[f.id, f.name, f.required ? 1 : 0, f.needs ?? "-", f.off, p.id, p.where, p.what,
 					Math.round((p.ram_gb ?? 0) * 1024), p.cpus ?? 0, (p.keys ?? []).join(",") || "-", needs(p), leaves,
-					p.money, p.data, p.open, p.setup, p.short ?? "-"].join("\t")
+					p.money, p.data, p.open, p.setup, p.short ?? "-", p.contract, m.contracts[p.contract]].join("\t")
 			);
 		}
 	return `${lines.join("\n")}\n`;
