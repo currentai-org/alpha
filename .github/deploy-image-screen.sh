@@ -113,6 +113,8 @@ code=$(turn down "$work/grey.png" image/png)
 got=$(stored down)
 [ "$(jq -r .files <<< "$got")" = 0 ] || fail "with the screen stopped the picture was stored unscanned: $got"
 [ "$(jq -r .leftOut <<< "$got")" = 1 ] || fail "with the screen stopped the message does not list the picture as left out: $got"
-docker compose logs --no-color web | grep -q 'scanner unreachable' || fail "web did not log that the scanner was unreachable"
+# Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
+docker compose logs --no-color web > "$work/web.log" 2>&1
+grep -q 'scanner unreachable' "$work/web.log" || fail "web did not log that the scanner was unreachable"
 echo "ok   with the screen stopped the picture is left out, not stored ($got)"
 echo "IMAGE SCREEN PASS"
