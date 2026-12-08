@@ -241,8 +241,7 @@ export async function mcpServersKitForTurn(
 			...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
 		})
 	);
-	// A recurring run belongs to an account, so a guest is not offered one.
-	const userId = ctx.locals?.user?._id?.toString();
+	// A recurring run belongs to an account (userId, above), so a guest is not offered one.
 	if (!userId) return withLongTask;
 	const owner = { userId, conversationId: ctx.conv._id.toString(), ...(ctx.webSearchMode ? { webSearchMode: ctx.webSearchMode } : {}) };
 	return withNativeKit(
