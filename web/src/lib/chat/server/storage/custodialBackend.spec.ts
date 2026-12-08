@@ -1,7 +1,7 @@
 // The backend seam under the custodial store. The local-disk backend runs for real against a
 // temporary directory; the S3 backend runs against an in-memory stand-in for the S3 SDK.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, readdir, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -165,6 +165,23 @@ describe("custodialBackend — the local-disk backend keeps each object at its p
 		await store.delete("users/abc/documents/a.txt");
 		expect(await store.get("users/abc/documents/a.txt")).toBeNull();
 		expect(await collect(store.list("users/abc/"))).toEqual([{ path: "users/abc/conversations/c1/b.bin", size: 3 }]);
+	});
+
+	it("removes a partial a crashed write left over an hour ago on the next write to its folder, and keeps a fresh one", async () => {
+		const { custodialBackend } = await load();
+		const store = await custodialBackend();
+		const folder = path.join(dir, "users/abc/documents");
+		await mkdir(folder, { recursive: true });
+		const stale = "a.txt.0c6b2c2e-6c3e-4c4a-9d7e-2f1a3b4c5d6e.custodial-partial";
+		const fresh = "a.txt.1d7c3d3f-7d4f-4d5b-8e8f-3a2b4c5d6e7f.custodial-partial";
+		await writeFile(path.join(folder, stale), "half");
+		await writeFile(path.join(folder, fresh), "in progress");
+		const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+		await utimes(path.join(folder, stale), twoHoursAgo, twoHoursAgo);
+
+		await store.put("users/abc/documents/b.txt", new Blob(["b"]));
+
+		expect((await readdir(folder)).sort()).toEqual(["b.txt", fresh].sort());
 	});
 
 	it("answers a missing object or prefix with null and an empty listing, the contract the Hub SDK had", async () => {
