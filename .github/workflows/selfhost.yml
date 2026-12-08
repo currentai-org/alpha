@@ -2283,6 +2283,8 @@ jobs:
         working-directory: selfhost
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          # The default network first (db sits on it alone), so the restore below can make heal first.
+          docker compose --profile local up -d --wait db
           docker compose --profile local up --build --wait
 
       - name: Two conversations and an uploaded document
@@ -2301,6 +2303,9 @@ jobs:
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose --profile local down -v
+          # The heal network first, where the install made default first, so the guest's address hash
+          # holds only if default's subnet does not depend on which network Docker made first.
+          docker compose --profile local up -d --wait heal-proxy
           docker compose --profile local up -d --wait
           ./restore.sh "$backup"
 
@@ -2706,6 +2711,8 @@ jobs:
           echo "COMPOSE_FILE=compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml" >> "$GITHUB_ENV"
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml"
           docker compose pull
+          # The default network first (db sits on it alone), so the restore below can make heal first.
+          docker compose up -d --wait db
           docker compose up -d
           SMOKE_CHAT_PATH="" ./smoke.sh
 
@@ -2725,6 +2732,8 @@ jobs:
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose down -v
+          # The heal network first, where the install made default first (see backup-selfhost).
+          docker compose up -d --wait heal-proxy
           docker compose up -d --wait
           ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh "$backup"
 
