@@ -52,11 +52,6 @@ test(
 			turnDone(message),
 			'the budget answer never finished within 60s' + warmupContext()
 		).toBeVisible({ timeout: 60_000 });
-		// THROWAWAY INJURY, reverted before merge: the first attempt times out after its turn, so the run's
-		// flaky path prints this turn's app.log lines.
-		if (test.info().retry === 0) {
-			await expect(page.getByText('injury: text that never appears'), 'injury: forced first-attempt timeout').toBeVisible({ timeout: 8_000 });
-		}
 
 		const calculations = message.getByTestId('calculation');
 		await expect(
