@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0-preview.28](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.27...v0.3.0-preview.28) (2026-12-08)
+
+A self-host whose model is Mistral's La Plateforme answers again: preview.27 sent it LiteLLM-only request fields, which it refused, so no turn got an answer. This release adds no database migrations and no new `.env` keys. `deploy/update.sh` upgrades to it from preview.12 or later.
+
+### Features
+
+* **deploy:** Helm charts for the web app and worker, the sandbox service and storage backup, installed on a kind cluster in CI with and without External Secrets ([#503](https://github.com/currentai-org/alpha/pull/503), [#508](https://github.com/currentai-org/alpha/pull/508))
+
+### Bug Fixes
+
+* **chat:** a self-host never sends LiteLLM fields to La Plateforme ([#516](https://github.com/currentai-org/alpha/pull/516))
+* **rag:** the reranker scores `RAG_TOP_K` passages, each store's best in turn, so a slower CPU verifies document answers within `RAG_RERANK_TIMEOUT_MS` ([#513](https://github.com/currentai-org/alpha/pull/513))
+* **sandbox:** a new account may hold two live sandboxes ([#457](https://github.com/currentai-org/alpha/pull/457))
+* **chat:** a past-chat passage tells the model where it sits in its chat, and a conversation's dates fall back to their columns ([#510](https://github.com/currentai-org/alpha/pull/510), [#506](https://github.com/currentai-org/alpha/pull/506))
+
+### Documentation
+
+* **selfhost:** the README says `setup.sh` asks four questions, and that a 2 GB machine is the size to rent ([#517](https://github.com/currentai-org/alpha/pull/517))
+
 ## [0.3.0-preview.27](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.24...v0.3.0-preview.27) (2026-12-07)
 
 preview.25 and preview.26 were never tagged or published, so this release carries their changes too. Two database migrations (0052, 0053) add a long task's failure reason, a dismissed notice and a parked state; they run on start, and their `.down.sql` files are run by hand to go back. The `agent` compose profile is now `sandbox`, and `AGENT_SERVICE_URL` is now `SANDBOX_URL`: a host that set either for a sandbox of its own renames it. On a host whose `.env` names `agent`, the code sandbox comes back on `./update.sh`'s next run after the upgrade, within the hour on the timer; run `./update.sh` once by hand to do it at once. An update that changes the code sandbox rebuilds its image on the host, which takes a few minutes and some build cache, and this update is one of those rebuilds. `deploy/update.sh` upgrades to this release from preview.12 or later.
