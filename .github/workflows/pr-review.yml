@@ -212,6 +212,15 @@ jobs:
           done
           echo "::warning::GitHub refused the review comment three times; the findings are in this job's summary."
           echo "posted=0" >> "$GITHUB_OUTPUT"
+      # A caller that enforces has no merge queue to catch a head nobody reviewed, so a missing key fails
+      # here. A fork's pull request and Dependabot's get no secrets by design and keep the notice alone.
+      - name: An enforcing caller's own pull request had no review key
+        if: >-
+          github.event_name == 'pull_request' && steps.key.outputs.has != '1' && inputs.enforce == 'true' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        run: |
+          echo "::error::Code review did not run: this repository's DOPPLER_TOKEN_REVIEW secret is empty, so this head is unreviewed. Set the secret (docs/guides/code-review-check.md in currentai-org/alpha) and re-run this job."
+          exit 1
       - name: Verdict
         if: ${{ !cancelled() && steps.key.outputs.has == '1' }}
         env:

@@ -48,7 +48,7 @@ jobs:
       actions: read
     uses: $SELF/.github/workflows/pr-review.yml@$sha
     with:
-      enforce: \${{ vars.PR_REVIEW_ENFORCE }}
+      enforce: "true"
     secrets:
       DOPPLER_TOKEN_REVIEW: \${{ secrets.DOPPLER_TOKEN_REVIEW }}
 EOF
