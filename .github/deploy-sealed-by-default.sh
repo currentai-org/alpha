@@ -45,7 +45,9 @@ perm=$(sudo stat -c '%u %a' keys/master.json)
 [ "$perm" = "1000 400" ] || fail "keys/master.json is owner and mode '$perm', not web's user alone (1000 400)"
 key_sha=$(sudo sha256sum keys/master.json | cut -d' ' -f1)
 echo "ok   the master-key service wrote keys/master.json for web's user alone ($perm)"
-docker compose logs --no-color web | grep -q 'master key: kid .* sealing on' || fail "web did not say it took the key and turned sealing on"
+# Read the logs whole first: under pipefail, grep -q's early exit makes `logs | grep -q` fail on a match.
+docker compose logs --no-color web > "$work/web.log"
+grep -q 'master key: kid .* sealing on' "$work/web.log" || fail "web did not say it took the key and turned sealing on"
 echo "ok   web took the key and turned sealing on"
 
 # A member uploads a document to My files, the way the page does.
@@ -90,7 +92,8 @@ echo "ok   the store holds the document only as age ciphertext"
 docker compose down -v > /dev/null
 sudo test -f keys/master.json || fail "down -v deleted keys/master.json"
 docker compose up -d --wait --wait-timeout 600
-docker compose logs --no-color master-key | grep -q 'already exists; left as it is' || fail "the second start did not keep the key"
+docker compose logs --no-color master-key > "$work/master-key.log"
+grep -q 'already exists; left as it is' "$work/master-key.log" || fail "the second start did not keep the key"
 after=$(sudo sha256sum keys/master.json | cut -d' ' -f1)
 [ "$after" = "$key_sha" ] || fail "keys/master.json changed across down -v and up"
 echo "ok   down -v leaves keys/master.json, and the next start keeps it"
