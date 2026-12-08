@@ -33,7 +33,11 @@ const TIMEOUT_MS = 3_000;
 /** Spend per doc-store user id, for those the gateway knows. Empty when the gateway is not counting people. */
 export async function gatewaySpendByUser(
 	docStoreUserIds: string[],
-	env: { MODEL_GATEWAY_SENDS_USER?: string; OPENAI_BASE_URL?: string; OPENAI_API_KEY?: string } = config,
+	env: { MODEL_GATEWAY_SENDS_USER?: string; OPENAI_BASE_URL?: string; OPENAI_API_KEY?: string } = {
+		MODEL_GATEWAY_SENDS_USER: config.MODEL_GATEWAY_SENDS_USER,
+		OPENAI_BASE_URL: config.OPENAI_BASE_URL,
+		OPENAI_API_KEY: config.OPENAI_API_KEY,
+	},
 	fetchImpl: typeof fetch = fetch
 ): Promise<Map<string, MemberSpend>> {
 	const out = new Map<string, MemberSpend>();
