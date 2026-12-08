@@ -195,6 +195,8 @@
 		"@mozilla/readability": "^0.6.0",
 		"@payloadcms/live-preview": "3.90.2",
 		"@resvg/resvg-js": "^2.6.2",
+		"@secretlint/core": "^14.1.0",
+		"@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
 		"@simplewebauthn/browser": "^13.3.0",
 		"@syfthub/sdk": "^0.3.1",
 		"@tanstack/svelte-query": "^6.1.48",

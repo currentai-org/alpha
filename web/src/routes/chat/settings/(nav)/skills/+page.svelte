@@ -8,6 +8,8 @@
 	let busy = $state(false);
 	const refused = $derived(form && "message" in form ? form.message : undefined);
 	const saved = $derived(form && "saved" in form ? form.saved : undefined);
+	const findings = $derived(form && "findings" in form ? form.findings : undefined);
+	const needsConfirm = $derived(Boolean(form && "needsConfirm" in form && form.needsConfirm));
 	const full = $derived(data.skills.length >= data.limits.skills);
 
 	// A folder's files arrive with only their own names, so each one's path inside the folder goes
@@ -48,6 +50,22 @@
 	{#if refused}
 		<p class="m-0 type-body text-fg-1" role="alert" data-testid="skills-refused">{refused}</p>
 	{/if}
+	{#if findings?.length}
+		<ul class="flex flex-col gap-2" data-testid="skills-findings">
+			{#each findings as f, i (i)}
+				<li class="flex flex-col gap-0.5" data-testid="skills-finding" data-level={f.level} data-rule={f.rule}>
+					<span class="type-body text-fg-1">
+						{f.level === "block" ? "Refused" : "Warning"}: <code>{f.file}</code> line {f.line} {f.why}.
+					</span>
+					<code class="type-caption whitespace-pre-wrap break-words text-fg-2">{f.excerpt}</code>
+				</li>
+			{/each}
+		</ul>
+		<p class="type-caption text-fg-3">
+			This check looks for hidden characters, keys and risky commands. It can't promise a skill is safe, so read a skill from
+			someone you don't know before you use it. Nothing in a skill is ever run.
+		</p>
+	{/if}
 
 	<section class="flex flex-col gap-3" aria-labelledby="skills-add">
 		<h2 id="skills-add" class="type-label text-fg-1">Add a skill</h2>
@@ -60,6 +78,12 @@
 					Folder
 					<input type="file" name="files" webkitdirectory multiple class="type-caption text-fg-2" data-testid="skills-folder" />
 				</label>
+				{#if needsConfirm}
+					<label class="flex items-center gap-2 type-caption text-fg-1">
+						<input type="checkbox" name="confirmed" data-testid="skills-confirm" />
+						I've read the warnings; add it anyway
+					</label>
+				{/if}
 				<Button type="submit" variant="secondary" size="sm" disabled={busy}>Upload folder</Button>
 			</form>
 			<form method="POST" action="?/upload" enctype="multipart/form-data" use:enhance={upload} class="flex flex-wrap items-center gap-2">
@@ -67,6 +91,12 @@
 					Or a file
 					<input type="file" name="files" accept=".zip,.skill,.md,application/zip" class="type-caption text-fg-2" data-testid="skills-file" />
 				</label>
+				{#if needsConfirm}
+					<label class="flex items-center gap-2 type-caption text-fg-1">
+						<input type="checkbox" name="confirmed" />
+						I've read the warnings; add it anyway
+					</label>
+				{/if}
 				<Button type="submit" variant="secondary" size="sm" disabled={busy}>Upload file</Button>
 			</form>
 		{/if}

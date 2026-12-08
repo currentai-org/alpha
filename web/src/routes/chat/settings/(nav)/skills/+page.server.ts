@@ -2,6 +2,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { base } from "$lib/chat/paths";
 import { deleteSkill, listSkills, MAX_SKILLS, saveSkill, SkillStoreRefused } from "$lib/chat/server/db/skills";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
+import { checkSkill } from "$lib/chat/server/skills/importCheck";
 import { MAX_SKILL_BUNDLE_BYTES, readSkillBundle, SkillRefused, type SkillFile } from "$lib/chat/shared/skillBundle";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -33,7 +34,15 @@ export const actions: Actions = {
 		if (uploads.reduce((n, f) => n + f.size, 0) > MAX_SKILL_BUNDLE_BYTES) return fail(400, { message: `A skill can be at most ${MAX_SKILL_BUNDLE_BYTES / 1024 / 1024} MB.` });
 		const files: SkillFile[] = await Promise.all(uploads.map(async (f, i) => ({ path: paths[i] || f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
 		try {
-			const { skill, replaced } = await saveSkill(userId, readSkillBundle(files));
+			const bundle = readSkillBundle(files);
+			// The import check (skills/importCheck.ts): anything that blocks refuses the upload; warnings
+			// hold it until the person ticks that they read them and uploads again.
+			const findings = await checkSkill(bundle);
+			if (findings.some((f) => f.level === "block"))
+				return fail(400, { message: `/${bundle.name} was not added. Fix what is listed below and upload it again.`, findings });
+			if (findings.length && form.get("confirmed") !== "on")
+				return fail(400, { message: `Check /${bundle.name} before adding it. Tick the box and upload again to add it anyway.`, findings, needsConfirm: true });
+			const { skill, replaced } = await saveSkill(userId, bundle);
 			return { saved: { name: skill.name, replaced } };
 		} catch (err) {
 			if (err instanceof SkillRefused || err instanceof SkillStoreRefused) return fail(400, { message: err.message });
