@@ -498,6 +498,67 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # The same cap with the LiteLLM proxy instead of Otari, under the `money-cap-litellm` profile, configured in
+  # litellm.yml, with its own Postgres. money-cap-litellm-init writes the budget and Alpha's key into its
+  # database. Point OPENAI_BASE_URL at it and set MODEL_GATEWAY_SENDS_USER=true (README.md, "A spending cap
+  # per person"). Neither port is published.
+  money-cap-litellm:
+    logging: *logging
+    labels: *heal
+    profiles: [money-cap-litellm]
+    # BerriAI/litellm v1.112.3 (2026-12-07), pinned by digest.
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799}
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    configs:
+      - source: litellm_config
+        target: /app/config.yaml
+    environment:
+      DATABASE_URL: postgresql://litellm:${MONEY_CAP_DB_PASSWORD:-litellm}@money-cap-litellm-db:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      MONEY_CAP_PROVIDER_KEY: ${MONEY_CAP_PROVIDER_KEY:-}
+    depends_on:
+      money-cap-litellm-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  money-cap-litellm-db:
+    logging: *logging
+    labels: *heal
+    profiles: [money-cap-litellm]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-litellm}
+      POSTGRES_DB: litellm
+    volumes: [money-cap-litellm-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  money-cap-litellm-init:
+    logging: *logging
+    profiles: [money-cap-litellm]
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799}
+    entrypoint: ["python", "/app/litellm-init.py"]
+    configs:
+      - source: litellm_init
+        target: /app/litellm-init.py
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      MONEY_CAP_ALPHA_KEY: ${MONEY_CAP_ALPHA_KEY:-}
+      MONEY_CAP_USD: ${MONEY_CAP_USD:-5}
+      MONEY_CAP_LITELLM_PERIOD: ${MONEY_CAP_LITELLM_PERIOD:-30d}
+    depends_on:
+      money-cap-litellm: { condition: service_healthy }
+    restart: "no"
+
   web:
     logging: *logging
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
@@ -519,6 +580,7 @@ services:
       image-screen: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
+      money-cap-litellm-init: { condition: service_completed_successfully, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
@@ -754,6 +816,11 @@ configs:
   # The money-cap profile's Otari settings.
   otari_config:
     file: ./otari.yml
+  # The money-cap-litellm profile's LiteLLM settings and its one-shot setup.
+  litellm_config:
+    file: ./litellm.yml
+  litellm_init:
+    file: ./litellm-init.py
   # The master-key service's writer (master-key.mjs).
   master_key_writer:
     file: ./master-key.mjs
@@ -784,6 +851,7 @@ configs:
 volumes:
   db:
   money-cap-db:
+  money-cap-litellm-db:
   local-files:
   models:
   speech:

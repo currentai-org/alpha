@@ -300,6 +300,28 @@ room for the request, and web logs `money-cap-no-room` for you. `docker compose 
 money-cap` shows each refusal. A workspace admin sees what each member has spent this period, and how many
 tokens, on the workspace page; Alpha reads it from Otari with the key it already holds.
 
+The `money-cap-litellm` profile does the same job with the [LiteLLM proxy](https://github.com/BerriAI/litellm)
+(MIT outside its `enterprise/` directory) in place of Otari. Use one profile or the other, never both. Its
+`.env` lines:
+
+```sh
+COMPOSE_PROFILES=money-cap-litellm
+OPENAI_BASE_URL=http://money-cap-litellm:4000/v1
+OPENAI_API_KEY=sk-<a long random key> # LiteLLM keys start with sk-; the same value as MONEY_CAP_ALPHA_KEY
+MODEL_GATEWAY_SENDS_USER=true
+MONEY_CAP_ALPHA_KEY=sk-<the same key>
+MONEY_CAP_PROVIDER_KEY=<your Mistral API key>
+MONEY_CAP_USD=5
+MONEY_CAP_LITELLM_PERIOD=30d          # a duration: 1d, 7d, 30d
+LITELLM_MASTER_KEY=sk-<openssl rand -hex 32>
+```
+
+`litellm.yml` routes setup.sh's two Mistral models; add a `model_list` entry for each other model, whatever
+its provider. LiteLLM keeps its budgets in its database, so `money-cap-litellm-init` writes the per-person
+budget and Alpha's key there on each `up`. It names no reset time when it refuses a person, so Alpha says the
+budget is used up without saying when it resets. A person's spend reaches the check on LiteLLM's next write to
+its database, every 10 seconds by default, so a quick burst can run a little past the cap.
+
 ## Without a browser
 
 `smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as

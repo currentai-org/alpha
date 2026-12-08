@@ -1,0 +1,29 @@
+# The LiteLLM proxy (MIT outside its enterprise/ directory, github.com/BerriAI/litellm) under the
+# `money-cap-litellm` profile: the same job as otari.yml under `money-cap`, a gateway between Alpha and the
+# model providers that holds a spending cap for each person. Alpha sends each person's account id, or a guest's
+# session id, as `user` (MODEL_GATEWAY_SENDS_USER=true), and LiteLLM counts each one as an end user under the
+# `per-person` budget, which the money-cap-litellm-init service creates from MONEY_CAP_USD and
+# MONEY_CAP_LITELLM_PERIOD. A person past it is refused with HTTP 422 `budget_exceeded`, and Alpha tells them
+# their budget is used up. README.md, "A spending cap per person", has the .env lines.
+#
+# Values written os.environ/NAME come from .env through compose.yaml. The models below are setup.sh's Mistral
+# defaults; for another provider or other models, add entries whose model_name matches MODEL_ALLOWLIST.
+model_list:
+  - model_name: mistral-large-2512
+    litellm_params:
+      model: mistral/mistral-large-2512
+      api_key: os.environ/MONEY_CAP_PROVIDER_KEY
+  - model_name: mistral-small-2603
+    litellm_params:
+      model: mistral/mistral-small-2603
+      api_key: os.environ/MONEY_CAP_PROVIDER_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+
+litellm_settings:
+  # Every end user with no budget of their own falls under this one.
+  max_end_user_budget_id: per-person
+  # Never send request or answer text to a logging callback.
+  turn_off_message_logging: true
