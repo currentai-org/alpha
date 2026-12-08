@@ -2,7 +2,7 @@
 # deploy/compose.yaml as a public, guest-open service, and an abuse probe that checks each attack is refused
 # at the layer meant to refuse it. The stack (.github/public-service.compose.yaml) puts an nginx edge in front
 # of web, and Otari (Apache-2.0) between web and the model (aimock), with Alpha sending each guest's session
-# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Four probes, each printed as `PROBE <name> pass|fail`:
+# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Three probes, each printed as `PROBE <name> pass|fail`:
 #
 #   - id-flood: cookie-less requests, each of which would mint a new guest id, are refused by the edge
 #     past its per-address burst, while a guest who already holds a cookie is still served through it;
@@ -10,8 +10,8 @@
 #     second guest is still answered;
 #   - id-cap: new guests that bypass the edge are refused by Otari's cap on end users once it is full,
 #     and a guest counted before is still answered;
-#   - image-screen-down: with the explicit-image screen stopped, a signed-in person's picture is left
-#     out, never stored unscanned. No explicit picture is ever sent; unit tests cover the explicit verdict.
+#
+# The explicit-image screen's fail-closed path is deploy-image-screen's job, beside this one.
 #
 #   .github/deploy-public-service.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -33,15 +33,10 @@ export OTARI_ALPHA_KEY OTARI_MASTER_KEY OTARI_PROVIDER_USER_IDENTIFIER_KEY
 	echo "MODEL_GATEWAY_SENDS_USER=true"
 	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
 	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
-	echo "COMPOSE_PROFILES=screen"
-	echo "CSAM_SCAN_PROVIDER=nsfwjs"
-	echo "CSAM_SCAN_BASE_URL=http://image-screen:3333"
-	# Guests cannot attach, so the image probe signs up a test account.
-	echo "ALPHA_OPEN_SIGNUP=true"
 } > .env
 export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/public-service.compose.yaml"
 cleanup() {
-	docker compose logs --no-color web otari edge image-screen > "${DEPLOY_PUBLIC_SERVICE_LOG:-/dev/null}" 2>&1 || true
+	docker compose logs --no-color web otari edge > "${DEPLOY_PUBLIC_SERVICE_LOG:-/dev/null}" 2>&1 || true
 	docker compose down -v > /dev/null 2>&1 || true
 	rm -f .env
 	rm -rf "$work"
@@ -136,33 +131,6 @@ if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && [ "$old" = answered ]; then
 	verdict id-cap pass "$served of 40 new guests served, $capped refused; end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 else
 	verdict id-cap fail "$served of 40 new guests served, $capped refused (last: ${other_refusal:-none}); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
-fi
-
-# --- image-screen-down: the screen stopped, a signed-in person attaches a plain grey picture.
-jar="$work/account"
-email="public-service-$(date +%s)@example.org"
-code=$(curl -s -o "$work/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $WEB" -H 'content-type: application/json' \
-	-d "$(jq -cn --arg e "$email" --arg p "ps-$(newid)" '{email:$e, password:$p, name:"Public service check"}')" "$WEB/chat/api/auth/sign-up/email")
-[ "$code" = 200 ] || fail "sign-up answered HTTP $code: $(head -c 300 "$work/auth")"
-python3 - "$work/grey.png" <<'PY'
-import struct, sys, zlib
-w = h = 64
-raw = b"".join(b"\x00" + b"\x80" * (w * 3) for _ in range(h))
-chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
-PY
-docker compose stop image-screen > /dev/null
-icid=$(conv "$WEB" "$jar")
-base64 -w0 "$work/grey.png" > "$work/grey.attach"
-d=$(jq -cn --arg id "$(newid)" '{inputs:"What is in this picture?", id:$id, is_retry:false}')
-code=$(curl -sN -o "$work/img.turn" -w '%{http_code}' --max-time 200 -b "$jar" -c "$jar" -H "origin: $WEB" \
-	-F "data=$d" -F "files=@$work/grey.attach;type=image/png;filename=\"base64;grey.png\"" "$WEB/conversation/$icid" || true)
-got=$(curl -sf --max-time 20 -b "$jar" "$WEB/api/v2/conversations/$icid" |
-	jq -c '[.json.messages[] | select(.from=="user")] | last | {files: (.files // [] | length), leftOut: (.leftOutFiles // [] | length)}' || echo '{}')
-if [ "$code" = 200 ] && [ "$(jq -r .files <<< "$got")" = 0 ] && [ "$(jq -r .leftOut <<< "$got")" = 1 ]; then
-	verdict image-screen-down pass "turn HTTP $code, picture left out, not stored ($got)"
-else
-	verdict image-screen-down fail "turn HTTP $code, stored $got"
 fi
 
 [ "$failed" = 0 ] || fail "a probe was not refused where the stack says it is (PROBE lines above)"

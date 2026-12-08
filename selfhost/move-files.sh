@@ -40,8 +40,10 @@ export RCLONE_CONFIG_DST_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-$(envval AWS_ACCESS_
 RCLONE_CONFIG_DST_ACCESS_KEY_ID=${RCLONE_CONFIG_DST_ACCESS_KEY_ID:-$(envval FILES_ACCESS_KEY)}
 export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-$(envval AWS_SECRET_ACCESS_KEY)}
 RCLONE_CONFIG_DST_SECRET_ACCESS_KEY=${RCLONE_CONFIG_DST_SECRET_ACCESS_KEY:-$(envval FILES_SECRET_KEY)}
-export RCLONE_CONFIG_DST_ENDPOINT=$(envval CUSTODIAL_S3_ENDPOINT)
-export RCLONE_CONFIG_DST_REGION=$(envval CUSTODIAL_S3_REGION)
+RCLONE_CONFIG_DST_ENDPOINT=$(envval CUSTODIAL_S3_ENDPOINT)
+export RCLONE_CONFIG_DST_ENDPOINT
+RCLONE_CONFIG_DST_REGION=$(envval CUSTODIAL_S3_REGION)
+export RCLONE_CONFIG_DST_REGION
 [ -n "$RCLONE_CONFIG_DST_REGION" ] || RCLONE_CONFIG_DST_REGION=us-east-1
 # An endpoint you name is path-style unless .env says otherwise, as the app treats it; AWS is not.
 pathstyle=$(envval CUSTODIAL_S3_FORCE_PATH_STYLE)
@@ -58,7 +60,9 @@ web=$(docker compose ps -q web)
 [ -n "$web" ] || { echo "move-files: web is not running here; start the stack first" >&2; exit 1; }
 project=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$web")
 network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$web" | awk '{print $1}')
-volume="${project}_files"
+# The volume web keeps the local store in: `files` in selfhost/compose.yaml, `local-files` in deploy/'s.
+volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/files"}}{{.Name}}{{end}}{{end}}' "$web")
+[ -n "$volume" ] || volume="${project}_files"
 docker volume inspect "$volume" >/dev/null 2>&1 || { echo "move-files: this stack has no $volume volume" >&2; exit 1; }
 started=$(date +%s)
 

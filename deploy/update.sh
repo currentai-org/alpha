@@ -127,6 +127,10 @@ if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox
 	docker compose up -d --remove-orphans || true
 fi
 
+# The bundled SeaweedFS (`files`) is retired: a container an earlier release left running is removed. Its
+# volume stays.
+docker compose rm -fs files > /dev/null 2>&1 || true
+
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
 # sandbox/, it is built again and the sandbox restarted on it. Only a host running the sandbox

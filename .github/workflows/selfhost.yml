@@ -25,6 +25,7 @@
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
+# `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
 # `deploy-public-service`: deploy/ behind an edge and Otari refuses an id flood, a guest's burst and guests past the cap.
 name: Self-host smoke
 
@@ -792,12 +793,47 @@ jobs:
           fi
           exit "$code"
 
+  deploy-image-screen:
+    # deploy/compose.yaml with the `screen` profile as setup.sh writes it for uploads=screen
+    # (.github/deploy-image-screen.sh): a signed-in person's benign picture is stored, and with the screen
+    # stopped the picture is left out rather than stored unscanned. It runs this commit's image, never the
+    # pinned release: the screen's gate is web code, which a released image cannot have yet.
+    name: the explicit-image screen passes a benign picture and fails closed when stopped
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: Pictures through the screen, and with it stopped
+        env:
+          DEPLOY_IMAGE_SCREEN_LOG: ${{ runner.temp }}/image-screen.log
+        run: |
+          set +e
+          ./.github/deploy-image-screen.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=image screen::the image screen check exited $code. The web and image-screen logs follow."
+            cat "$DEPLOY_IMAGE_SCREEN_LOG"
+          fi
+          exit "$code"
+
   deploy-public-service:
     # deploy/compose.yaml as a public, guest-open service with Otari between web and the model and an nginx
     # edge in front (.github/deploy-public-service.sh): a flood of new guest ids, one guest's burst of turns,
-    # and new guests past the edge are each refused at the layer meant to refuse them, and with the image
-    # screen stopped a picture is left out. Runs this commit's web image, since the stack needs web to send
-    # each guest's id to the gateway.
+    # and new guests past the edge are each refused at the layer meant to refuse them. Runs this commit's web
+    # image, since the stack needs web to send each guest's id to the gateway.
     name: a public deploy stack refuses an id flood, a guest's burst and new guests past the cap
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -822,7 +858,7 @@ jobs:
           code=$?
           set -e
           if [ "$code" -ne 0 ]; then
-            echo "::error title=deploy public service::the public-service probe exited $code. The web, otari, edge and image-screen logs follow."
+            echo "::error title=deploy public service::the public-service probe exited $code. The web, otari and edge logs follow."
             cat "$DEPLOY_PUBLIC_SERVICE_LOG"
           fi
           exit "$code"
@@ -869,7 +905,7 @@ jobs:
   # which takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to it.
   # The my-cloud preset: your model server, your Postgres and your bucket, played by aimock and two stand-in
   # containers (.github/deploy-my-cloud-standin.compose.yaml). setup.sh must write BUNDLED_DB=0 and
-  # BUNDLED_FILES=0, the bundled db and files must never start, and a guest turn must answer with the
+  # CUSTODIAL_STORAGE_BACKEND=s3, the bundled db and files must never start, and a guest turn must answer with the
   # app's tables in the stand-in Postgres.
   tier1-my-cloud:
     name: the my-cloud preset answers a guest turn on your own Postgres and bucket
@@ -908,7 +944,7 @@ jobs:
           # Agent mode is off unless chosen, so the summary must say long tasks are off and what turns them on.
           grep -F 'Long tasks are off' "$RUNNER_TEMP/setup.log"
           grep -qx 'BUNDLED_DB=0' .env
-          grep -qx 'BUNDLED_FILES=0' .env
+          grep -qx 'CUSTODIAL_STORAGE_BACKEND=s3' .env
           grep -qx 'CUSTODIAL_S3_ENDPOINT=http://cloud-bucket:8333' .env
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-my-cloud-standin.compose.yaml"
           docker compose up -d --wait --wait-timeout 900
@@ -2478,7 +2514,7 @@ jobs:
           backup=$(find backups -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
           ls -l "$backup"
           case "$BACKUP_INJURE" in
-            skip-volume) echo "::warning title=injured restore::the files volume is left out; this job must fail"; rm "$backup/files.tar.gz" ;;
+            skip-volume) echo "::warning title=injured restore::the local-files volume is left out; this job must fail"; rm "$backup/local-files.tar.gz" ;;
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose down -v
