@@ -346,6 +346,10 @@ type ExtraConfigKeys =
 	// (for Apertus that's "publicai") instead of auto-selecting a cold backend (e.g. featherless) and
 	// paying its warmup as TTFT. Unset → router auto-selects (upstream default). See providerPin.ts.
 	| "OPENAI_PROVIDER"
+	// MODEL_GATEWAY_SENDS_USER=true sends the account id, or a guest's session id, as `user` on every call to
+	// OPENAI_BASE_URL, so a gateway in front of the models (Otari) can rate-limit and cap each guest on its own.
+	// Only for a gateway the operator runs; unset sends nothing (gatewayFallbackGate.ts's gatewayEndUser).
+	| "MODEL_GATEWAY_SENDS_USER"
 	// Warm-leg debounce test seam (warm.ts): when set, REPLACES every leg's throttle window so the spec
 	// can pick one large enough that real elapsed time cannot reach it. Config, not a flag — nothing is
 	// gated on it and it only widens a debounce. Unset in every deployed config (per-leg defaults stand);

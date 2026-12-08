@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { crossModelRouterURL, gatewayFallbackOverride, gatewayNoCache, gatewayRetryDelayMs } from "./gatewayFallbackGate";
+import {
+	crossModelRouterURL,
+	gatewayEndUser,
+	gatewayFallbackOverride,
+	gatewayNoCache,
+	gatewayRetryDelayMs,
+} from "./gatewayFallbackGate";
 
 // What decides whether works is what goes ON THE WIRE and how long the turn waits before
 // giving up, so these assert the body fragment and the millisecond figure rather than a boolean.
@@ -115,5 +121,21 @@ describe("gatewayNoCache", () => {
 		expect(gatewayNoCache(true, "https://api.mistral.ai/v1", [GW])).toEqual({});
 		expect(gatewayNoCache(true, GW, [undefined, ""])).toEqual({});
 		expect(gatewayNoCache(true, "https://api.mistral.ai/v1", ["https://api.mistral.ai/v1"])).toEqual({});
+	});
+});
+
+describe("gatewayEndUser — the `user` a self-hoster's gateway counts each guest by", () => {
+	const gw = "http://otari:8000/v1";
+	it("sends a guest's session id to the operator's own gateway when turned on", () => {
+		expect(gatewayEndUser("true", `${gw}/`, gw, { sessionId: "s-hash" })).toEqual({ user: "s-hash" });
+	});
+	it("sends the account id, not the session, for a signed-in person", () => {
+		expect(gatewayEndUser("true", gw, gw, { userId: "u1", sessionId: "s-hash" })).toEqual({ user: "u1" });
+	});
+	it("sends nothing unless the operator turned it on", () => {
+		expect(gatewayEndUser(undefined, gw, gw, { sessionId: "s-hash" })).toEqual({});
+	});
+	it("sends nothing to a host that is not OPENAI_BASE_URL, such as a person's own endpoint", () => {
+		expect(gatewayEndUser("true", "http://192.168.1.5:8080/v1", gw, { sessionId: "s-hash" })).toEqual({});
 	});
 });

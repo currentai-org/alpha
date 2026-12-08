@@ -56,6 +56,7 @@ import {
 	crossModelRouterURL,
 	gatewayFallbackOverride,
 	gatewayNoCache,
+	gatewayEndUser,
 	gatewayRetryDelayMs,
 } from "$lib/chat/server/gatewayFallbackGate";
 import {
@@ -633,6 +634,13 @@ export async function endpointOai(
 	const everyLanePaymentRequired = () =>
 		Object.assign(new Error('402 {"error":"Pay-as-you go is not enabled for provider scaleway yet."}'), { status: 402 });
 
+	/** Who the call is for, as the operator's own gateway counts per-user limits (gatewayEndUser). */
+	const endUser = (locals: EndpointParameters["locals"]) =>
+		gatewayEndUser(config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
+			userId: locals?.user?._id?.toString(),
+			sessionId: locals?.sessionId,
+		});
+
 	/** The headers every gateway request carries, shared by the completions and chat paths. */
 	const requestHeaders = (
 		{
@@ -717,7 +725,12 @@ export async function endpointOai(
 			};
 
 			const sent = {
-				body: { ...body, ...gatewayFallbackOverride(servesUserAnswer, baseURL, [config.OPENAI_BASE_URL, config.FALLBACK_BASE_URL]), ...extraBody },
+				body: {
+					...body,
+					...gatewayFallbackOverride(servesUserAnswer, baseURL, [config.OPENAI_BASE_URL, config.FALLBACK_BASE_URL]),
+					...endUser(locals),
+					...extraBody,
+				},
 				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel, replayModelCalls }, modelId),
 			};
 			logger.info({ ...describeRequest(sent.body, sent.headers, isTestDeployment()), lane }, "[request] sent");
@@ -964,6 +977,7 @@ export async function endpointOai(
 						config.FALLBACK_BASE_URL,
 						Reflect.get(config, "MISTRAL_CHAT_BASE_URL") as string | undefined,
 					]),
+					...endUser(locals),
 					...extraBody,
 				},
 				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel, replayModelCalls }, modelId),

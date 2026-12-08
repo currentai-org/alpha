@@ -1,0 +1,48 @@
+# CI only (.github/deploy-public-service.sh): Otari (Apache-2.0, github.com/mozilla-ai/otari) as the gateway
+# between Alpha and the model, holding the per-guest rate limit and the cap on guest ids. Alpha sends each
+# guest's session id as `user` (MODEL_GATEWAY_SENDS_USER=true), which Otari counts as one end user.
+database_url: "postgresql://otari:otari@otari-db:5432/otari"
+host: "0.0.0.0"
+port: 8000
+default_pricing: true
+require_pricing: true
+
+providers:
+  aimock:
+    provider_type: openai
+    api_base: "http://aimock:4010/v1"
+    api_key: mock-model-no-key
+    models: [mistral-large-2610]
+
+pricing:
+  aimock:mistral-large-2610:
+    input_price_per_million: 1
+    output_price_per_million: 1
+
+# Alpha asks for the model by the name MODEL_ALLOWLIST names.
+aliases:
+  mistral-large-2610: aimock:mistral-large-2610
+
+# Counted in Redis, so the limit holds across replicas.
+rate_limit_store: redis
+rate_limit_redis_url: "redis://otari-redis:6379/0"
+rate_limits:
+  # Each guest on their own. Low here so the probe meets it well before Alpha's own 20 a minute.
+  - name: guest
+    per: user
+    rpm: 6
+
+budgets:
+  guests:
+    max_budget: 100
+    reset_alignment: calendar_day
+
+api_keys:
+  alpha:
+    secret: ${OTARI_ALPHA_KEY}
+    user_id: alpha
+    is_service_key: true
+    end_user_budget_id: guests
+    # A flood of new ids that gets past the edge fills this and stops there: new guests are refused,
+    # guests already counted keep being served. Low here so the probe reaches it.
+    max_end_users: 30
