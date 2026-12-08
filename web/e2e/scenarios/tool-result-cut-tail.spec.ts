@@ -22,6 +22,7 @@ import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { openStepByStep } from './helpers/xray';
 import { startChattingPastWelcome } from './helpers/welcome';
+import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 const SALT = 'batch-20000';
 const HASH = createHash('sha256').update(SALT).digest('hex');
@@ -63,6 +64,7 @@ test(
 		await openComposer(page);
 
 		const composer = page.getByLabel('Message AI Potluck');
+		await waitForSandboxPoolRoom();
 		await composer.fill(PROMPT);
 		await composer.press('Enter');
 		const reply = page.locator('[data-message-role="assistant"]').last();
