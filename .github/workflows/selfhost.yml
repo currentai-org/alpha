@@ -86,6 +86,12 @@ on:
         default: none
         type: choice
         options: [none, block-model]
+      public_service_injure:
+        description: "Public-service job: sweep with a cutoff before every guest, so the sweep probe must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, sweep-before-guests]
 
 permissions: {}
 
@@ -926,6 +932,7 @@ jobs:
       - name: Each abuse probe is refused where the stack says
         env:
           DEPLOY_PUBLIC_SERVICE_LOG: ${{ runner.temp }}/public-service.log
+          PUBLIC_SERVICE_INJURE: ${{ inputs.public_service_injure || 'none' }}
         run: |
           set +e
           ./.github/deploy-public-service.sh

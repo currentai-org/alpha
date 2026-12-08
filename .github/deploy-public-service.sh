@@ -2,7 +2,7 @@
 # deploy/compose.yaml as a public, guest-open service, and an abuse probe that checks each attack is refused
 # at the layer meant to refuse it. The stack (.github/public-service.compose.yaml) puts an nginx edge in front
 # of web, and Otari (Apache-2.0) between web and the model (aimock), with Alpha sending each guest's session
-# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Three probes, each printed as `PROBE <name> pass|fail`:
+# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Four probes, each printed as `PROBE <name> pass|fail`:
 #
 #   - id-flood: cookie-less requests, each of which would mint a new guest id, are refused by the edge
 #     past its per-address burst, while a guest who already holds a cookie is still served through it;
@@ -11,6 +11,8 @@
 #     still answered;
 #   - id-cap: new guests that bypass the edge are refused by Otari's cap on end users once it is full,
 #     told new guests are paused, and a guest counted before is still answered;
+#   - sweep: with the cap full, one pass of the old-guest sweep (.github/public-service/otari-sweep.py) frees
+#     it, and a new guest is answered again;
 #
 # The explicit-image screen's fail-closed path is deploy-image-screen's job, beside this one.
 #
@@ -147,6 +149,23 @@ if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && grep -q "isn't taking new g
 	verdict id-cap pass "$served of 40 new guests served, $capped refused (last: $other_refusal); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 else
 	verdict id-cap fail "$served of 40 new guests served, $capped refused (last: ${other_refusal:-none}); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
+fi
+
+# --- sweep: with the cap full, a new guest is refused; one sweep pass with a cutoff after every guest so far
+# frees the cap, and the next new guest is answered. PUBLIC_SERVICE_INJURE=sweep-before-guests sets the
+# cutoff before any guest existed, so nothing is deleted and this probe must fail.
+j="$work/presweep"
+pre=$(turn "$WEB" "$j" "$(conv "$WEB" "$j")")
+cutoff=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+[ "${PUBLIC_SERVICE_INJURE:-none}" != sweep-before-guests ] || cutoff=2000-01-01T00:00:00Z
+sleep 1 # a guest minted after the cutoff must not share its second
+swept=$(docker compose exec -T otari-sweep python /app/otari-sweep.py --once --before "$cutoff" 2>&1 || true)
+j="$work/postsweep"
+post=$(turn "$WEB" "$j" "$(conv "$WEB" "$j")")
+if [ "$pre" != answered ] && grep -q '^SWEEP deleted [1-9]' <<< "$swept" && [ "$post" = answered ]; then
+	verdict sweep pass "a new guest before the sweep: $pre; $swept; a new guest after it: $post"
+else
+	verdict sweep fail "a new guest before the sweep: $pre; ${swept:-the sweep printed nothing}; a new guest after it: $post"
 fi
 
 [ "$failed" = 0 ] || fail "a probe was not refused where the stack says it is (PROBE lines above)"
