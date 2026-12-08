@@ -10,6 +10,8 @@ import { getAuth } from "$lib/chat/server/betterAuth";
 import { getDb } from "$lib/chat/server/db/client";
 import { member } from "$lib/chat/server/db/schema";
 import { getWorkspaceUsage } from "$lib/chat/server/workspaceUsage";
+import { shadowUserId } from "$lib/chat/server/auth";
+import { gatewaySpendByUser } from "$lib/chat/server/gatewaySpend";
 
 export async function GET({ request, url }) {
 	const organizationId = url.searchParams.get("organizationId");
@@ -27,9 +29,12 @@ export async function GET({ request, url }) {
 	const callerIsAdmin = caller?.role.split(",").includes("admin") ?? false;
 	if (!callerIsAdmin) error(403, "Only a workspace admin can see usage");
 
-	const usage = await getWorkspaceUsage(
-		members.map((m) => m.userId),
-		organizationId
-	);
-	return json(usage);
+	const memberIds = members.map((m) => m.userId);
+	const usage = await getWorkspaceUsage(memberIds, organizationId);
+	// What each member has spent this budget period, from the operator's gateway (gatewaySpend.ts). The
+	// gateway knows a person by their doc-store id; the page knows them by their account id.
+	const docStoreIds = await Promise.all(memberIds.map(shadowUserId));
+	const spend = await gatewaySpendByUser(docStoreIds);
+	const perMember = usage.perMember.map((u, i) => ({ ...u, spend: spend.get(docStoreIds[i]) ?? null }));
+	return json({ ...usage, perMember });
 }

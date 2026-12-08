@@ -15,6 +15,7 @@
 
 import { retryAfterWords } from "../retryAfterWords";
 import {
+	isBodyBudgetRefusal,
 	isGatewayBudgetSpent,
 	isGatewayNewUsersPaused,
 	isGatewayPolicyLimit,
@@ -49,9 +50,14 @@ export function gatewayNewUsersPausedMessage(err: unknown): string | null {
 export const CAP_NO_ROOM =
 	"This service can't answer this: its spending cap per person has no room for this request, and waiting won't free any. Whoever runs it can raise the cap.";
 
-/** True when the operator's gateway refused a spend with no reset time: something only the operator can fix. */
+/** Shown when a gateway that never names a reset time (LiteLLM) refuses a spent person. */
+export const BUDGET_SPENT_UNTIMED =
+	"Budget used up: this service caps what each person can spend, and yours is spent until the cap resets. Whoever runs it can say when, or raise it.";
+
+/** True when the operator's gateway refused a spend with no reset time: something only the operator can fix.
+ *  Only Otari's refusal says so; LiteLLM never names a reset time, so its silence means nothing. */
 export function gatewayCapNeedsOperator(err: unknown, resetSeconds: number | undefined): boolean {
-	return isGatewayBudgetSpent(err) && !resetSeconds;
+	return isGatewayBudgetSpent(err) && !isBodyBudgetRefusal(err) && !resetSeconds;
 }
 
 /** The message for the operator's gateway refusing this person's spend, or null for any other error.
@@ -63,6 +69,7 @@ export function gatewayBudgetSpentMessage(
 	now: Date = new Date()
 ): string | null {
 	if (!isGatewayBudgetSpent(err)) return null;
+	if (!resetSeconds && isBodyBudgetRefusal(err)) return BUDGET_SPENT_UNTIMED;
 	// No reset time: waiting will not help (CAP_NO_ROOM says why; gatewayCapNeedsOperator logs it).
 	if (!resetSeconds) return CAP_NO_ROOM;
 	const at = new Date(now.getTime() + resetSeconds * 1000).toISOString().slice(0, 16).replace("T", " ");

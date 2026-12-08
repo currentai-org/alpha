@@ -1682,5 +1682,6 @@
 	"report_contextPage": "Page",
 	"report_contextBrowser": "Browser",
 	"report_contextScreen": "Screen",
-	"report_contextTime": "Time"
+	"report_contextTime": "Time",
+	"workspace_memberSpend": "spent {amount} this period · {tokens} tokens"
 }

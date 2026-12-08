@@ -88,3 +88,29 @@ describe("the operator's gateway refusing one person whose spend budget is used 
 		expect(gatewayBudgetSpentMessage(Object.assign(new Error("403"), { status: 403 }), 60, now)).toBeNull();
 	});
 });
+
+// What LiteLLM sends: HTTP 422 with `type: "budget_exceeded"` in its error body, which the SDK copies to
+// the error's `type`, no header and no reset time.
+const litellmSpent = Object.assign(new Error("422 Budget has been exceeded!"), { status: 422, type: "budget_exceeded" });
+
+describe("a LiteLLM gateway refusing one person whose spend budget is used up", () => {
+	it("says the budget is used up without inventing a reset time", () => {
+		const copy = gatewayBudgetSpentMessage(litellmSpent, undefined) ?? "";
+		expect(copy).toMatch(/^Budget used up/);
+		expect(copy).not.toMatch(/resets at|no room|waiting won't/i);
+	});
+
+	it("never logs the cap as too small for the operator, since LiteLLM never names a reset time", () => {
+		expect(gatewayCapNeedsOperator(litellmSpent, undefined)).toBe(false);
+	});
+
+	it("is never the model being busy, nor the composer's own send limit", () => {
+		expect(upstreamBusyMessage(litellmSpent, "Mistral Large 4")).toBeNull();
+		expect(isRateLimitMessage(gatewayBudgetSpentMessage(litellmSpent, undefined) ?? "")).toBe(false);
+	});
+
+	it("ignores a provider's own 422 that names another type", () => {
+		const other = Object.assign(new Error("422"), { status: 422, type: "invalid_request_error" });
+		expect(gatewayBudgetSpentMessage(other, undefined)).toBeNull();
+	});
+});

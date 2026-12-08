@@ -1076,6 +1076,24 @@ jobs:
           fi
           exit "$code"
 
+      # The same cap with the LiteLLM proxy (the money-cap-litellm profile) serving two providers on the same
+      # runner and image, so the two gateways compare on one stack: each provider's model answers, then a
+      # guest past the cap reads that their budget is used up.
+      - name: LiteLLM serves two providers and refuses a person past their cap
+        env:
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-litellm.log
+          MONEY_CAP_GATEWAY: litellm
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap litellm::the LiteLLM probe exited $code. The web and money-cap-litellm logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
   deploy-compose-arm64:
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
     # the published app image included, and the guest turn must come back as the mock's answer.
