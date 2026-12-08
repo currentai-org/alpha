@@ -690,9 +690,15 @@ services:
     restart: unless-stopped
 
 networks:
-  # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out.
+  # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out. Its subnet is fixed
+  # and outside Docker's default pools, so `default` gets the same subnet whichever network is created first:
+  # web counts a guest by a hash of their address, and a guest reaching web through a different gateway
+  # after a restart or restore would start a new count. Set HEAL_SUBNET if this range is taken on your host.
   heal:
     internal: true
+    ipam:
+      config:
+        - subnet: ${HEAL_SUBNET:-10.253.247.0/29}
 
 configs:
   # The master-key service's writer (master-key.mjs).
