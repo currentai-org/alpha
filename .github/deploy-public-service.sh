@@ -31,6 +31,8 @@ export OTARI_ALPHA_KEY OTARI_MASTER_KEY OTARI_PROVIDER_USER_IDENTIFIER_KEY
 	echo "OPENAI_BASE_URL=http://otari:8000/api/v1"
 	echo "OPENAI_API_KEY=$OTARI_ALPHA_KEY"
 	echo "MODEL_GATEWAY_SENDS_USER=true"
+	# The edge is the address guests reach, as a TLS proxy would be (deploy/compose.yaml's header).
+	echo "PUBLIC_ORIGIN=http://localhost:8080"
 	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
 	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
 } > .env
@@ -59,16 +61,17 @@ model=$(curl -sf --max-time 20 "$WEB/api/models" | jq -r '.[0].id // .[0].name /
 [ -n "$model" ] || fail "web lists no model through Otari"
 echo "ok   web lists $model through Otari"
 
+# Every POST carries the public origin, the edge's, whichever address it is sent to.
 # conv BASE JAR: a new conversation for the jar's guest (minting one when the jar is empty); prints its id.
 conv() {
-	curl -sf --max-time 20 -c "$2" -b "$2" -H "origin: $1" -H 'content-type: application/json' \
-		-d "{\"model\":\"$model\"}" "$1/conversation" | jq -r '.conversationId // empty'
+	{ curl -sf --max-time 20 -c "$2" -b "$2" -H "origin: $EDGE" -H 'content-type: application/json' \
+		-d "{\"model\":\"$model\"}" "$1/conversation" || true; } | jq -r '.conversationId // empty'
 }
 # turn BASE JAR CID: one turn; prints `answered`, or `refused <why>` with the stream's error or HTTP status.
 turn() {
 	local d code out="$work/turn.$RANDOM"
 	d=$(jq -cn --arg id "$(newid)" '{inputs:"Reply with one short sentence: what is the capital of France?", id:$id, is_retry:false}')
-	code=$(curl -sN -o "$out" -w '%{http_code}' --max-time 200 -c "$2" -b "$2" -H "origin: $1" -F "data=$d" "$1/conversation/$3" || true)
+	code=$(curl -sN -o "$out" -w '%{http_code}' --max-time 200 -c "$2" -b "$2" -H "origin: $EDGE" -F "data=$d" "$1/conversation/$3" || true)
 	local answer err
 	answer=$(jq -rRs '[split("\n")[] | fromjson?] as $e | ($e | map(select(.type=="finalAnswer") | .text) | last) // ($e | map(select(.type=="stream") | .token) | join(""))' < "$out" 2>/dev/null || true)
 	err=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="status" and .status=="error") | .message] | first // empty' < "$out" 2>/dev/null || true)
