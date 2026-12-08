@@ -15,7 +15,7 @@ import { creator as recommendedSecretRules } from "@secretlint/secretlint-rule-p
 import { SKILL_FILE, type SkillBundle } from "$lib/chat/shared/skillBundle";
 
 type FindingLevel = "block" | "warn";
-type Finding = { level: FindingLevel; rule: string; file: string; line: number; excerpt: string; why: string };
+export type Finding = { level: FindingLevel; rule: string; file: string; line: number; excerpt: string; why: string };
 
 /** Unicode tag characters: invisible, and read by models as text. */
 const TAG = /[\u{E0000}-\u{E007F}]/u;

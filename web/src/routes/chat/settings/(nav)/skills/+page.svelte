@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from "$app/forms";
 	import { Button } from "@aipotluck/alpha-ds";
+	import type { Finding } from "$lib/chat/server/skills/importCheck";
 	import type { ActionData, PageData } from "./$types";
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -8,7 +9,7 @@
 	let busy = $state(false);
 	const refused = $derived(form && "message" in form ? form.message : undefined);
 	const saved = $derived(form && "saved" in form ? form.saved : undefined);
-	const findings = $derived(form && "findings" in form ? form.findings : undefined);
+	const findings = $derived((form && "findings" in form ? form.findings : undefined) as Finding[] | undefined);
 	const needsConfirm = $derived(Boolean(form && "needsConfirm" in form && form.needsConfirm));
 	const full = $derived(data.skills.length >= data.limits.skills);
 
