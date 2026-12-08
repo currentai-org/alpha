@@ -7,5 +7,10 @@ services:
     command: ["--fixtures", "/fixtures/fixtures.json", "--host", "0.0.0.0", "--validate-on-load"]
     volumes: ["${GITHUB_WORKSPACE:-..}/.github/two-providers-fixtures:/fixtures:ro"]
   web:
+    # The models file sits outside deploy/config, which a self-hoster's own stack owns.
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/two-providers-fixtures/models.json:/two-providers/models.json:ro"]
     depends_on:
       aimock-second: { condition: service_started }
+  # The worker runs web's image with web's env, so it reads the same models file.
+  worker:
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/two-providers-fixtures/models.json:/two-providers/models.json:ro"]
