@@ -11,14 +11,16 @@ organization gets the same check by calling that workflow.
 ```
 
 It creates the repository's `review` label and opens a pull request that adds
-`.github/workflows/code-review.yml`, a caller of about twenty lines pinned to the commit of
-`pr-review.yml` on `main`. Dependabot's `github-actions` updates move that pin like any action's.
+`.github/workflows/code-review.yml`, a caller of about twenty lines pinned to the head of `main` here.
+The pin is a bare commit, which Dependabot does not move: to take a newer reviewer, change it to a newer
+commit of `main` by hand.
 
 An admin then does two things the script leaves alone, because each changes who can do what:
 
 1. Sets the repository secret `DOPPLER_TOKEN_REVIEW` to a new read-only service token of the Doppler
    config that holds `REVIEW_ANTHROPIC_API_KEY` and nothing else. One token per repository, so one can be
-   revoked without the others. Set it before the caller merges: without it the check says no review ran.
+   revoked without the others. Set it before the caller merges: without it the check ends green with only a
+   notice that nothing was reviewed, and a green check is what a merge gate reads.
 2. Adds `Code review / Code review` to the required status checks of the ruleset on the default branch.
 
 In the calling repository the check is named `Code review / Code review`, the caller's job and then the
@@ -40,8 +42,8 @@ under review is the caller's own checkout.
 
 Three ways were compared for giving every repository this check:
 
-- **A called workflow (chosen).** One reviewer, a twenty-line caller per repository, a pin Dependabot
-  moves, and a check that works on the organization's current GitHub plan.
+- **A called workflow (chosen).** One reviewer, a twenty-line caller per repository that pins the
+  reviewer it runs, and a check that works on the organization's current GitHub plan.
 - **An organization ruleset that requires a workflow.** It would need no file in each repository, but the
   "Require workflows to pass before merging" rule is documented for GitHub Enterprise Cloud only, and the
   organization is on the Team plan.

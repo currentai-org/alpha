@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gives a repository this repository's `Code review` check: creates its `review` label and opens a pull
-# request that adds a caller of pr-review.yml, pinned to the commit of pr-review.yml on main here. The
+# request that adds a caller of pr-review.yml, pinned to the head of main here. The
 # check then reads `Code review / Code review` on that repository's pull requests into main.
 # usage: .github/add-code-review.sh <owner>/<repo>
 # Needs gh signed in with write access to the repository. It changes no secret and no ruleset: it ends by
@@ -12,8 +12,9 @@ SELF=currentai-org/alpha
 WF=.github/workflows/code-review.yml
 BRANCH=ci/code-review-check
 
-sha=$(gh api "repos/$SELF/commits?path=.github/workflows/pr-review.yml&sha=main&per_page=1" --jq '.[0].sha')
-[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not read the commit of pr-review.yml on $SELF main" >&2; exit 1; }
+# The head of main, not the last commit to pr-review.yml: the reviewer runs from the pinned commit's web/scripts.
+sha=$(gh api "repos/$SELF/commits/main" --jq .sha)
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not read the head of $SELF main" >&2; exit 1; }
 base=$(gh api "repos/$repo" --jq .default_branch)
 
 gh label create review --repo "$repo" --force --color 5319e7 \
@@ -25,7 +26,8 @@ if gh api "repos/$repo/contents/$WF?ref=$base" >/dev/null 2>&1; then
 else
 	body=$(cat <<EOF
 # A model reviews each pull request into $base; its verdict is the check \`Code review / Code review\`.
-# The review itself is ${SELF}'s .github/workflows/pr-review.yml, pinned below (Dependabot moves the pin).
+# The review itself is ${SELF}'s .github/workflows/pr-review.yml at the commit pinned below. Move the pin
+# to a newer commit of ${SELF} main by hand to take a newer reviewer.
 # It needs the DOPPLER_TOKEN_REVIEW secret: a Doppler token that reads REVIEW_ANTHROPIC_API_KEY alone.
 name: Code review
 
@@ -52,10 +54,12 @@ jobs:
 EOF
 )
 	head=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha)
-	gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$head" >/dev/null
+	# A branch left by an earlier run that stopped partway is reused.
+	gh api "repos/$repo/git/ref/heads/$BRANCH" >/dev/null 2>&1 ||
+		gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$head" >/dev/null
 	gh api -X PUT "repos/$repo/contents/$WF" -f branch="$BRANCH" \
 		-f message="ci: run the shared Code review check on pull requests" \
-		-f content="$(printf '%s\n' "$body" | base64 -w0)" >/dev/null
+		-f content="$(printf '%s\n' "$body" | base64 | tr -d '\n')" >/dev/null
 	gh pr create --repo "$repo" --base "$base" --head "$BRANCH" --label review \
 		--title "ci: run the shared Code review check on pull requests" \
 		--body "Adds a caller of $SELF's Code review workflow, pinned to $sha. Set the DOPPLER_TOKEN_REVIEW secret before merging: without it the check reports that nothing was reviewed."
