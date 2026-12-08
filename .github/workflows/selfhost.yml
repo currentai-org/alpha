@@ -1059,8 +1059,8 @@ jobs:
           exit "$code"
 
       # The same stack with the cap below one turn's worst case: Otari refuses the first turn with no reset
-      # time, the guest reads that the cap is too low (never that their budget is used up), and web logs a
-      # `money-cap-below-one-request` line for the operator.
+      # time, the guest reads that the cap has no room and waiting will not help (never that their budget is used up), and web logs a
+      # `money-cap-no-room` line for the operator.
       - name: A cap below one answer's price is blamed on the cap, and the operator is told
         env:
           DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-too-small.log

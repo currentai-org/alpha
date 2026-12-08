@@ -58,7 +58,7 @@ import {
 } from "$lib/chat/server/textGeneration/faultInjection";
 import {
 	gatewayBudgetSpentMessage,
-	gatewayCapBelowOneRequest,
+	gatewayCapNeedsOperator,
 	gatewayLimitMessage,
 	gatewayNewUsersPausedMessage,
 	upstreamBusyMessage,
@@ -3469,10 +3469,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// model's: the composer's limit copy, Send held for the gateway's wait, no busy mark.
 					const ownLimit = isGatewayPolicyLimit(err);
 					const waitSeconds = ownLimit ? retryAfterSeconds(err) : undefined;
-					if (gatewayCapBelowOneRequest(err, retryAfterSeconds(err)))
+					if (gatewayCapNeedsOperator(err, retryAfterSeconds(err)))
 						logger.error(
-							{ event: "money-cap-below-one-request" },
-							"[money-cap] the gateway refused a request costing more than a person's whole cap: raise MONEY_CAP_USD above one long answer's price (the gateway's estimate is in the error logged with this turn)"
+							{ event: "money-cap-no-room" },
+							"[money-cap] the gateway refused a request with no reset time: MONEY_CAP_USD is below one long answer's price (the gateway's estimate is in the error logged with this turn), or the budget never resets (MONEY_CAP_RESET) and this person has spent it"
 						);
 					await update({
 						type: MessageUpdateType.Status,

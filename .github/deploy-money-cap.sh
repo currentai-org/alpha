@@ -9,7 +9,7 @@
 #
 # MONEY_CAP_CASE=too-small sets the cap below one turn's worst case instead: the first turn must be refused
 # with copy that blames the cap and never says the person's budget is used up, and web's log must carry the
-# operator's `money-cap-below-one-request` line.
+# operator's `money-cap-no-room` line.
 #
 # MONEY_CAP_INJURE=no-user leaves MODEL_GATEWAY_SENDS_USER unset, so Otari sees no person to cap and the probe
 # must fail. Never run it on a host whose deploy/ stack is real: it writes deploy/.env and removes the stack's
@@ -83,8 +83,8 @@ for _ in 1 2 3 4 5 6 7 8; do
 done
 spent=$(docker compose logs --no-color money-cap 2>/dev/null | grep -c 'budget_exceeded' || true)
 if [ "${MONEY_CAP_CASE:-spent}" = too-small ]; then
-	logged=$(docker compose logs --no-color web 2>/dev/null | grep -c 'money-cap-below-one-request' || true)
-	if [ "$answered" = 0 ] && grep -q 'spending cap per person is lower than what one answer could cost' <<< "$refusal" \
+	logged=$(docker compose logs --no-color web 2>/dev/null | grep -c 'money-cap-no-room' || true)
+	if [ "$answered" = 0 ] && grep -q 'has no room for this request' <<< "$refusal" \
 		&& ! grep -qiE 'used up|busy' <<< "$refusal" && [ "$logged" -gt 0 ]; then
 		echo "PROBE money-cap too-small pass · first turn refused: $refusal; operator log lines: $logged"
 		echo "MONEY CAP PASS"

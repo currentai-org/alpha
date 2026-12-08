@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	gatewayBudgetSpentMessage,
-	gatewayCapBelowOneRequest,
+	gatewayCapNeedsOperator,
 	gatewayLimitMessage,
 	gatewayNewUsersPausedMessage,
 	upstreamBusyMessage,
@@ -69,12 +69,12 @@ describe("the operator's gateway refusing one person whose spend budget is used 
 		expect(copy).toContain("resets at 2026-12-09 00:00 UTC, in about 9 hours");
 	});
 
-	it("blames the cap, never the person's spending, when the gateway named no reset time", () => {
+	it("says waiting won't help and only the operator can, when the gateway named no reset time", () => {
 		const copy = gatewayBudgetSpentMessage(spent, undefined, now) ?? "";
-		expect(copy).toContain("spending cap per person is lower than what one answer could cost");
+		expect(copy).toContain("has no room for this request, and waiting won't free any");
 		expect(copy).not.toMatch(/used up|resets at/i);
-		expect(gatewayCapBelowOneRequest(spent, undefined)).toBe(true);
-		expect(gatewayCapBelowOneRequest(spent, 30_600)).toBe(false);
+		expect(gatewayCapNeedsOperator(spent, undefined)).toBe(true);
+		expect(gatewayCapNeedsOperator(spent, 30_600)).toBe(false);
 	});
 
 	it("is never the model being busy, nor the composer's own send limit", () => {
