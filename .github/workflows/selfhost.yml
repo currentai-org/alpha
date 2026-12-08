@@ -738,7 +738,7 @@ jobs:
 
       - uses: ./.github/actions/docker-hub-mirror
       # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       # update.sh runs `docker compose pull` before it stops anything, and rolls the upgrade back if it fails.
       # An image built on the host and never published (agent-init's) has to be skipped there, in every profile.
@@ -778,7 +778,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       - name: A person signs in through the organisation's provider
         env:
@@ -914,7 +914,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       # The runner comes with images of its own, some amd64, so only those the stack pulled are checked.
       - name: Images already on the runner
@@ -957,7 +957,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       - name: setup.sh with my-cloud picks your own database and bucket, and the stack answers a guest turn
         working-directory: deploy
@@ -1028,7 +1028,7 @@ jobs:
           cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
 
       # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       - name: Walk the README's tier-1 commands
         env:
@@ -1140,7 +1140,7 @@ jobs:
             echo "No deploy/ or screen-smoke change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         if: steps.scope.outputs.run == 'true'
         uses: ./.github/actions/compose-image
       - name: Hold the reader's containers to 4 CPUs and 6 GB
@@ -1242,7 +1242,7 @@ jobs:
           fi
 
       # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         if: steps.scope.outputs.run == 'true'
         uses: ./.github/actions/compose-image
 
@@ -1698,7 +1698,7 @@ jobs:
             echo "No deploy/ change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         if: steps.scope.outputs.run == 'true'
         uses: ./.github/actions/compose-image
 
@@ -2530,7 +2530,7 @@ jobs:
 
       - uses: ./.github/actions/docker-hub-mirror
 
-      - name: The image the stack names, or this commit's while that one is unpublished
+      - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       - name: Where the backup walk keeps its state
         run: echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk" >> "$GITHUB_ENV"

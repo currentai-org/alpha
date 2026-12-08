@@ -22,7 +22,7 @@
 		{/if}
 	</p>
 
-	<ul class="divide-y divide-line-2 rounded-sharp-sharp border border-line-2" data-testid="feature-boxes">
+	<ul class="divide-y divide-line-2 rounded-sharp border border-line-2" data-testid="feature-boxes">
 		{#each data.boxes as box (box.id)}
 			<li class="p-4" data-feature={box.id} data-state={box.state}>
 				<div class="flex items-baseline justify-between gap-3">
