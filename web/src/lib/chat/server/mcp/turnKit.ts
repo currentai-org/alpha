@@ -34,6 +34,8 @@ import {
 } from "./sandboxServer";
 import { backgroundTaskKit, longTasksAvailable, RUN_IN_BACKGROUND_CLAUSE, RUN_IN_BACKGROUND_TOOL } from "./backgroundTaskKit";
 import { enqueueLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
+import { scheduleDepsFromWeb } from "$lib/chat/server/worker/userSchedules";
+import { scheduleKit, SCHEDULE_RUN_CLAUSE, SCHEDULE_RUN_TOOL } from "./scheduleKit";
 import { longTaskBudgetRoom } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { parkBackgroundTask } from "$lib/chat/server/db/backgroundTasks";
 import { withSandboxAllowance } from "./sandboxAllowance";
@@ -55,7 +57,8 @@ export function mcpToolsClause(kit: Pick<McpServersKit, "blocked"> & Partial<Pic
 	const names = (kit.definitions ?? []).map((d) => d.function.name);
 	const sandbox = names.some((n) => n.startsWith(`${SANDBOX_SERVER_NAME}__`));
 	const longTask = names.includes(RUN_IN_BACKGROUND_TOOL) ? ` ${RUN_IN_BACKGROUND_CLAUSE}` : "";
-	const base = sandbox ? `${MCP_TOOLS_CLAUSE} ${SANDBOX_CLAUSE}${longTask}` : MCP_TOOLS_CLAUSE;
+	const schedule = names.includes(SCHEDULE_RUN_TOOL) ? ` ${SCHEDULE_RUN_CLAUSE}` : "";
+	const base = sandbox ? `${MCP_TOOLS_CLAUSE} ${SANDBOX_CLAUSE}${longTask}${schedule}` : MCP_TOOLS_CLAUSE;
 	if (kit.blocked.length === 0) return base;
 	return `${base} The person turned these tools off, so they are not available: ${kit.blocked.join(", ")}. If asked for something only one of them does, say it is turned off and can be turned back on in Settings → Connectors.`;
 }
@@ -131,6 +134,8 @@ export async function mcpServersKitForTurn(
 			budgetRoom?: () => ReturnType<typeof longTaskBudgetRoom>;
 		};
 		googleFor?: typeof googleServerFor;
+		/** schedule_run's check and create, for a test; the web's pg-boss otherwise. */
+		schedules?: Pick<import("./scheduleKit").ScheduleKitDeps, "check" | "create">;
 	} = {}
 ): Promise<McpServersKit | undefined> {
 	const offered = opts.withSandbox ? (opts.sandboxFor ?? sandboxServerFor)(ctx.conv._id.toString(), ctx.locals) : undefined;
@@ -224,7 +229,7 @@ export async function mcpServersKitForTurn(
 	// With the sandbox offered and a worker beside this web, a long task can run as the next turn. Never
 	// from a task's own turn, which would queue one task behind another without the person seeing either.
 	if (!sandbox || ctx.locals?.backgroundTask || !(opts.longTasks?.available ?? longTasksAvailable)()) return kit;
-	return withNativeKit(
+	const withLongTask = withNativeKit(
 		kit,
 		backgroundTaskKit({
 			conversationId: ctx.conv._id.toString(),
@@ -232,6 +237,19 @@ export async function mcpServersKitForTurn(
 			...(ctx.webSearchMode ? { webSearchMode: ctx.webSearchMode } : {}),
 			enqueue: opts.longTasks?.enqueue ?? enqueueLongTaskFromWeb,
 			budgetRoom: opts.longTasks?.budgetRoom ?? (() => longTaskBudgetRoom(ctx.locals?.user)),
+			confirm: dbConfirmStore(ctx.conv._id),
+			...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
+		})
+	);
+	// A recurring run belongs to an account, so a guest is not offered one.
+	const userId = ctx.locals?.user?._id?.toString();
+	if (!userId) return withLongTask;
+	const owner = { userId, conversationId: ctx.conv._id.toString(), ...(ctx.webSearchMode ? { webSearchMode: ctx.webSearchMode } : {}) };
+	return withNativeKit(
+		withLongTask,
+		scheduleKit({
+			defaultTz: ctx.locals?.timezone || "UTC",
+			...(opts.schedules ?? scheduleDepsFromWeb(owner)),
 			confirm: dbConfirmStore(ctx.conv._id),
 			...(ctx.abortController ? { signal: ctx.abortController.signal } : {}),
 		})

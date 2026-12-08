@@ -187,3 +187,42 @@ export async function startUserSchedules(boss: UserScheduleBoss, deps: Partial<F
 	}
 	if (rows.length) logger.info({ schedules: rows.length }, "[schedule] schedules in place");
 }
+
+/** How many upcoming runs the card shows. */
+const CARD_RUNS = 3;
+
+/**
+ * schedule_run's check and create (mcp/scheduleKit.ts), from a chat turn: through the web's send-only pg-boss,
+ * which writes schedule rows the worker's timekeeper reads.
+ */
+export function scheduleDepsFromWeb(
+	owner: { userId: string; conversationId: string; webSearchMode?: UserScheduleRow["webSearchMode"] },
+	getBoss: () => Promise<ScheduleWriteBoss> = async () => (await import("./longTaskQueue")).sendOnlyBoss(),
+	env: Record<string, string | undefined> = process.env
+): {
+	check(cron: string, tz: string): Promise<{ ok: true; next: Date[] } | { ok: false; text: string }>;
+	create(s: { cron: string; tz: string; prompt: string }): Promise<{ id: string } | { refused: string }>;
+} {
+	return {
+		async check(cron, tz) {
+			const boss = await getBoss();
+			try {
+				checkSchedule(boss, cron, tz, minIntervalMinutes(env));
+			} catch (e) {
+				if (e instanceof ScheduleRefused) return { ok: false, text: e.message };
+				throw e;
+			}
+			return { ok: true, next: boss.previewSchedule(cron.trim(), { tz, count: CARD_RUNS }) };
+		},
+		async create(s) {
+			const id = crypto.randomUUID();
+			try {
+				await createUserSchedule(await getBoss(), { id, ...owner, ...s }, env);
+			} catch (e) {
+				if (e instanceof ScheduleRefused) return { refused: e.message };
+				throw e;
+			}
+			return { id };
+		},
+	};
+}

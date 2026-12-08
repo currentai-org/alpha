@@ -22,6 +22,7 @@ import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { pastChatSearchEnabled } from "$lib/chat/server/pastChatSearchGate";
 import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
+import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
 import { historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
@@ -156,6 +157,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		memoryNotesEnabled: Boolean(accountId) && memoryNotesEnabled(),
 		// Settings → Skills and the /name a message runs. Skills belong to an account, so signed out it never shows.
 		skillsEnabled: Boolean(accountId) && skillsEnabled(),
+		// Settings → Scheduled runs. A schedule belongs to an account and its runs need a worker beside this web.
+		scheduledRunsEnabled: Boolean(accountId) && longTasksAvailable(),
 		streamFollowEnabled: streamFollowEnabled(),
 		// The settings list's and an error notice's status links lead here, and are left out when it is null.
 		statusPageUrl: statusPageUrl(),
