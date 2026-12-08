@@ -17,7 +17,7 @@ import { startChattingPastWelcome } from './helpers/welcome';
 const LARGE4 = LARGE4_MODEL;
 test(
 	'a Large 4 tool round refused as over-cap is retried on the same lane and the turn answers',
-	{ tag: ['@F2', '@preview-only'] },
+	{ tag: ['@F2', '@preview-only', '@mock-model'] },
 	async ({ page }) => {
 		test.setTimeout(150_000);
 		const databaseUrl = process.env.SCENARIO_DATABASE_URL;
@@ -28,7 +28,14 @@ test(
 			await startChattingPastWelcome(welcomeDialog);
 		});
 		await signInWithEmailOtp(page, databaseUrl, freshTestEmail());
-		await installFaultInjectionHeader(page, 'tool_round_rate_limited');
+		// mock-model-e2e.sh hands its token over only as MOCK_E2E_FAULT_TOKEN.
+		await installFaultInjectionHeader(
+			page,
+			'tool_round_rate_limited',
+			undefined,
+			undefined,
+			process.env.E2E_FAULT_INJECT_TOKEN ?? process.env.MOCK_E2E_FAULT_TOKEN
+		);
 		await page.goto(pinnedChatEntry(LARGE4), { waitUntil: 'commit' });
 
 		const composer = page.getByLabel('Message AI Potluck');
