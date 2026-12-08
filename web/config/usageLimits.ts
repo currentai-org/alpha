@@ -47,7 +47,8 @@ export const IP_CEILING_MULTIPLIER = 200;
 
 /**
  * New guest sessions one address may start in any hour. Read by
- * `src/lib/chat/server/db/guestSessionMintAllowance.ts`. 0 turns the limit off. No env override.
+ * `src/lib/chat/server/db/guestSessionMintAllowance.ts`. 0 turns the limit off. Env override:
+ * `GUEST_SESSIONS_PER_HOUR_PER_IP`.
  *
  * Every per-session allowance (turns a minute, turns a day) starts over with a new guest session, and a
  * visitor who drops the cookie gets one. This bounds how often that can happen from one address. Only a
@@ -56,7 +57,8 @@ export const IP_CEILING_MULTIPLIER = 200;
  *
  * Sized for a venue, like the per-IP ceiling above: a few hundred people arriving on one NAT address in
  * the same hour each start one session, with room for reloads in private windows. A script that drops
- * its cookie on every request is held to ten new sessions a minute.
+ * its cookie on every request is held to ten new sessions a minute. A bigger event behind one address
+ * raises it with the env override.
  */
 export const GUEST_SESSIONS_PER_HOUR_PER_IP = 600;
 
