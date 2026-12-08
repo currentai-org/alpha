@@ -289,7 +289,8 @@ guest by their session, so a guest who clears their cookies starts a new budget:
 `RATE_LIMIT` above. Before each call Otari holds the call's worst case, its input plus the full output
 allowance, so keep `MONEY_CAP_USD` well above one long answer's price (a few cents on Mistral Large): a
 request that costs more than the whole cap is refused at once, with no reset time. `docker compose logs
-money-cap` shows each refusal.
+money-cap` shows each refusal. A workspace admin sees what each member has spent this period, and how many tokens, on the
+workspace page; Alpha reads it from Otari with the key it already holds.
 
 ## Without a browser
 
