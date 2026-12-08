@@ -11,7 +11,8 @@
 #
 # Every run boots the stack, runs code through /mcp and runs the first long task. LONG_TASK_PART then picks what
 # follows: worker (interrupt, resume, restarts, cancel, expiry, error, refusal), cards (parked cards, their
-# deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs), or
+# deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs, and a
+# schedule that runs every minute until Settings stops it), or
 # all (the default), in that order. CI runs the three parts as parallel legs of one job.
 #
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host whose
@@ -73,10 +74,12 @@ echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID|CSAM_SCAN)='
 # The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 # A dollar limit per long task (web server/modelPrice.ts), at a price where only the LONGTASK-USD round's reported
-# usage reaches it: aimock's other rounds stay far under $0.50.
+# usage reaches it: aimock's other rounds stay far under $0.50. Schedules may run every minute, so the browser part's
+# scheduled run fires within the smoke rather than after an hour.
 cat >> .env <<'ENV'
 LONG_TASK_USD_PER_TASK=0.5
 MODEL_PRICES_USD_PER_M='{"mistral-large-2610": {"input": 0.1, "output": 0.1}}'
+USER_SCHEDULE_MIN_INTERVAL_MINUTES=1
 ENV
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-agent.compose.yaml"
 
@@ -127,12 +130,12 @@ wait_state() { # <conversation> <state> <seconds>
 }
 before_accept=""
 long_turn() { # <tag> [file to attach]: one native turn that queues a long task once the card is answered yes; prints
-	# the conversation
+	# the conversation. turn_text, when set, is the turn's message instead of "<tag>: build the shapes package".
 	local c d attach=()
 	c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 		-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
 	[ -n "$c" ] || fail "no conversation for the $1 turn"
-	d=$(jq -cn --arg p "$1: build the shapes package" --arg id "$(newid)" --arg a "$(newid)" \
+	d=$(jq -cn --arg p "${turn_text:-$1: build the shapes package}" --arg id "$(newid)" --arg a "$(newid)" \
 		'{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
 	# An attachment goes as the composer sends one: its bytes in base64, named "base64;<name>".
 	if [ -n "${2:-}" ]; then
@@ -414,6 +417,16 @@ fi
 
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 if in_part browser; then
+# A scheduled run (web mcp/scheduleKit.ts, worker/userSchedules.ts): a turn asks for a run every minute, the card's
+# yes stores it, and the worker queues each firing as a long task in the conversation. It is set up here and checked
+# after the browser specs, so its minutes of waiting overlap theirs.
+sched_started=$(date +%s)
+cs=$(turn_text="SCHEDULE-SMOKE: every minute, say that the scheduled run landed" long_turn SCHEDULE-SMOKE)
+sid=$(sql "select id from user_schedules where conversation_id = '$cs' and stopped_at is null")
+[ -n "$sid" ] || fail "the card's yes stored no schedule for $cs: $(last_answer "$cs" | cut -c1-200)"
+[ "$(sql "select count(*) from pgboss.schedule where name = 'user-schedule' and key = '$sid'")" = 1 ] ||
+	fail "schedule $sid is stored but pg-boss has no schedule for it, so it would never fire"
+echo "scheduled run: a turn's schedule_run card was answered yes and stored $sid, every minute" | tee -a "$summary"
 # Long tasks in a browser (web/e2e/selfhost-longtask.spec.ts). The first: the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there. The second
 # parks at its own card on the worker: the reopened page shows the card and says the task waits on it, and a yes
@@ -439,5 +452,26 @@ echo "long task in a browser: finished with the tab closed and showed its answer
 [ "$spine_status" = 0 ] ||
 	fail "the spine broke: an attached CSV, its step, the long task with the tab closed, or the reopened answer's cleaned CSV and chart"
 echo "spine: an attached CSV was read in a visible step, a long task cleaned and charted it with the tab closed, and the reopened answer had the cleaned CSV as a download and the chart as a picture" | tee -a "$summary"
+# The scheduled run set up before the specs: at least one firing ran to done as the conversation's next turn.
+runs_done() { sql "select count(*) from background_tasks where schedule_id = '$sid' and state = 'done'"; }
+for _ in $(seq 1 150); do [ "$(runs_done)" -ge 1 ] && break; sleep 1; done
+[ "$(runs_done)" -ge 1 ] ||
+	fail "no run of schedule $sid finished $(($(date +%s) - sched_started)) s after it was set up (runs: $(sql "select string_agg(state, ',') from background_tasks where schedule_id = '$sid'"); skipped: $(sql "select coalesce(last_skip_reason, 'never') from user_schedules where id = '$sid'"))"
+grep -qF "The scheduled run landed." <<< "$(last_answer "$cs")" ||
+	fail "the scheduled run's answer is not the conversation's last answer: $(last_answer "$cs" | cut -c1-200)"
+echo "scheduled run: $(runs_done) run(s) landed in the conversation, the first $(($(date +%s) - sched_started)) s or less after it was set up" | tee -a "$summary"
+# Stop, as Settings → Scheduled runs sends it. After it no firing queues a run: one already sent finds the row
+# stopped and is dropped (fireUserSchedule), so the count of runs taken now holds through the next full minute.
+code=$(curl -s -o "$work/stop" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'accept: application/json' \
+	--data-urlencode "id=$sid" "$BASE/settings/scheduled-runs?/stop")
+if [ "$code" != 200 ] || ! grep -qF '"type":"success"' "$work/stop"; then fail "Stop answered $code: $(head -c 300 "$work/stop")"; fi
+[ -n "$(sql "select stopped_at from user_schedules where id = '$sid'")" ] || fail "Stop answered but schedule $sid has no stopped time"
+[ "$(sql "select count(*) from pgboss.schedule where name = 'user-schedule' and key = '$sid'")" = 0 ] ||
+	fail "schedule $sid is stopped but pg-boss still holds it"
+runs_at_stop=$(sql "select count(*) from background_tasks where schedule_id = '$sid'")
+sleep 75
+runs_after=$(sql "select count(*) from background_tasks where schedule_id = '$sid'")
+[ "$runs_after" = "$runs_at_stop" ] || fail "schedule $sid queued $((runs_after - runs_at_stop)) run(s) in the 75 s after Stop"
+echo "scheduled run: Stop removed it, and no run came in the 75 s after ($runs_at_stop run(s) in all)" | tee -a "$summary"
 fi
 echo "DEPLOY SANDBOX PASS ($part)"
