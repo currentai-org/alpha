@@ -17,7 +17,7 @@ state, at `<preset>.selfhost.aipotluck.org`, so every preset `setup.sh` offers i
 ```sh
 AWS_PROFILE=<profile> SELFHOST_ACCOUNT=<account id> \
 SELFHOST_MODEL_URL=... SELFHOST_MODEL_KEY=... \
-  deploy/aws/selfhost-instance/selfhost.sh up box-provider 0.3.0-preview.29
+  deploy/aws/selfhost-instance/selfhost.sh up box-provider 0.3.0-preview.30
 ```
 
 `up` does these steps in order:
