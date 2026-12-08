@@ -761,7 +761,7 @@ export const ENV_MANIFEST = {
 		desc: "Most turns generating at once per instance. Unset or 0, no limit.",
 	},
 	MCP_SERVERS: {
-		desc: "JSON array of MCP servers whose tools the chat may call: name, url, optional headers (env var names) and pins. Signed-in people's turns only, unless an entry says \"guests\": true.",
+		desc: "JSON array of MCP servers whose tools the chat may call: name, url, optional headers (env var names) and pins. Signed-in people's turns only, unless an entry says \"guests\": true. Seeds the list on a fresh database; after that /admin → MCP servers decides and this is not read.",
 	},
 	METRICS_ENABLED: {
 		desc: "\"true\" serves Prometheus metrics.",

@@ -1,4 +1,4 @@
-// Operator-configured MCP servers. `MCP_SERVERS` is a JSON list of
+// Operator-configured MCP servers. The operator's list (operatorServerList.ts, seeded from `MCP_SERVERS`) is a JSON list of
 // `{ name, url, headers: { HeaderName: "ENV_VAR_NAME" }, pins?: { toolName: "<sha256>" } }`: the JSON names which env var holds each
 // header's value and never the value itself, so a secret lives in Doppler like every other secret and
 // the list can be read in a log or a ticket without leaking one.
@@ -8,6 +8,7 @@ import { config } from "$lib/chat/server/config";
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
 import { isValidUrl, ssrfSafeFetch } from "$lib/chat/server/urlSafety";
+import { readOperatorServerList } from "./operatorServerList";
 
 /** PostHog flag key. Owner: chat. Gates whether configured servers' tools are offered at all. */
 export const MCP_SERVERS_FLAG = "mcp-servers";
@@ -204,25 +205,26 @@ export function configuredServerOpenTo(server: McpServerConfig, locals: { user?:
 }
 
 let cached:
-	| { raw: string | undefined; datasette: string | undefined; datasetteGuests: boolean; servers: McpServerConfig[] }
+	| { listText: string; datasette: string | undefined; datasetteGuests: boolean; servers: McpServerConfig[] }
 	| undefined;
 
-/** The deployment's configured servers: `MCP_SERVERS`, then the Datasette `DATASETTE_MCP_URL` names.
- *  Parsed once per distinct set of values. */
-export function configuredMcpServers(): McpServerConfig[] {
-	const raw = Reflect.get(config, "MCP_SERVERS") as string | undefined;
+/** The deployment's configured servers: the operator's list (operatorServerList.ts, which MCP_SERVERS seeds on a
+ *  fresh database and /admin edits after that), then the Datasette `DATASETTE_MCP_URL` names. Parsed once per
+ *  distinct set of values, so an /admin change reaches the next turn. */
+export async function configuredMcpServers(): Promise<McpServerConfig[]> {
+	const listText = JSON.stringify((await readOperatorServerList()).servers);
 	const datasette = Reflect.get(config, "DATASETTE_MCP_URL") as string | undefined;
 	const datasetteGuests = (Reflect.get(config, "DATASETTE_GUESTS") as string | undefined)?.trim() === "true";
-	if (cached && cached.raw === raw && cached.datasette === datasette && cached.datasetteGuests === datasetteGuests)
+	if (cached && cached.listText === listText && cached.datasette === datasette && cached.datasetteGuests === datasetteGuests)
 		return cached.servers;
-	const servers = parseMcpServers(raw);
+	const servers = parseMcpServers(listText);
 	const data = datasetteServer(datasette, fetch, datasetteGuests);
 	if (data && servers.some((s) => s.name === data.name)) {
-		logger.error({ leg: "mcp-servers", server: data.name }, "[mcp-servers] MCP_SERVERS already names a server datasette; DATASETTE_MCP_URL is left out");
+		logger.error({ leg: "mcp-servers", server: data.name }, "[mcp-servers] the operator's list already names a server datasette; DATASETTE_MCP_URL is left out");
 	} else if (data) {
 		servers.push(data);
 	}
 	for (const s of servers) s.operator = true;
-	cached = { raw, datasette, datasetteGuests, servers };
+	cached = { listText, datasette, datasetteGuests, servers };
 	return cached.servers;
 }

@@ -13,6 +13,12 @@ const cfg = vi.hoisted(() => ({
 }));
 vi.mock("$lib/chat/server/config", () => ({ config: cfg }));
 vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
+// The operator's list is a database row seeded from MCP_SERVERS (operatorServerList.spec.ts); here it is
+// MCP_SERVERS itself, read on every call.
+vi.mock("./operatorServerList", () => ({
+	readOperatorServerList: async () => ({ servers: JSON.parse(cfg.MCP_SERVERS || "[]"), editedBy: "", editedAt: "" }),
+}));
+
 // Each server offers one read-only tool, so what a turn is offered is read off the kit's definitions
 // without reaching any server.
 vi.mock("./serverTools", async (orig) => ({
