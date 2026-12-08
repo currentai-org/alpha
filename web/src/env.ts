@@ -1,6 +1,7 @@
 // Every environment variable the app reads through `$env/*`. SvelteKit 3 exposes only the variables
 // declared here, so this derives them from config/env-manifest.mjs, the single list of keys the code
-// reads (scripts/env-audit.mjs fails when code reads a key the manifest lacks).
+// reads. scripts/env-audit.mjs, run by CI's web lint job, fails when code under src/ reads a key the
+// manifest lacks, since that key would read undefined here.
 import { defineEnvVars } from '@sveltejs/kit/env';
 import { allKeys, isPublic } from '../config/env-manifest.mjs';
 
