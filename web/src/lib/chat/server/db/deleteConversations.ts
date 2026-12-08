@@ -10,11 +10,12 @@
  * conversationId) rather than delete them — the safety record survives, decoupled from the deleted
  * chat. Applies to BOTH per-chat delete and Delete-all / the GDPR wipe.
  */
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import * as schema from "./schema";
 import { AbortRegistry } from "../abortRegistry";
 import { deleteCustodialFolders } from "../storage/custodialStorage";
+import { SANDBOX_RUN_TYPE } from "./sandboxRuns";
 
 /**
  * @param ownerId the signed-in owner of every conversation named, whose My files copies of their
@@ -88,6 +89,19 @@ export async function deleteConversationsCascade(
 		await tx
 			.delete(schema.generationEvents)
 			.where(inArray(schema.generationEvents.conversationId, conversationIds));
+		// A deleted conversation's sandbox goes with it (agentCleanup above), so its runs stop holding
+		// one of the account's live sandboxes: the run rows lose their conversation id, which is what
+		// sandboxAllowance.ts counts as live. The rows stay, so today's runs still count against the
+		// daily allowance and deleting a chat does not reset it.
+		await tx
+			.update(schema.messageEvents)
+			.set({ doc: sql`${schema.messageEvents.doc} - 'conversationId'` })
+			.where(
+				and(
+					eq(schema.messageEvents.type, SANDBOX_RUN_TYPE),
+					inArray(sql<string>`${schema.messageEvents.doc}->>'conversationId'`, conversationIds)
+				)
+			);
 		// A background task holds the task text the person confirmed: delete outright.
 		await tx
 			.delete(schema.backgroundTasks)
