@@ -55,6 +55,13 @@ describe("skillMessage fences the skill and bounds it", () => {
 		expect(text.match(/<\/skill>/g)).toHaveLength(1);
 	});
 
+	it("cuts a SKILL.md past the cap, so the turn never carries more than it", () => {
+		const text = skillMessage({ ...skill, source: "y".repeat(SKILL_CHARS_PER_TURN * 3) }, [{ path: "t.md", data: Buffer.from("tpl") }]);
+		expect(text.length).toBeLessThan(SKILL_CHARS_PER_TURN + 1_000);
+		expect(text).toContain("only its start is shown");
+		expect(text).toContain("not shown here: t.md");
+	});
+
 	it("names binary files and files past the cap instead of carrying them", () => {
 		const text = skillMessage(skill, [
 			{ path: "logo.png", data: Buffer.from([0x89, 0x50, 0x00, 0x47]) },

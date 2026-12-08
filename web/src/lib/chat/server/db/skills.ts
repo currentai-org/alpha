@@ -59,16 +59,12 @@ export async function saveSkill(userId: string, bundle: SkillBundle): Promise<{ 
 			if (count >= MAX_SKILLS) throw new SkillStoreRefused(`You can keep at most ${MAX_SKILLS} skills. Delete one to add another.`);
 		}
 		const fields = { name: bundle.name, description: bundle.description, source: bundle.source };
-		const [skill] = existing
-			? await tx
-					.update(skills)
-					.set({ ...fields, updatedAt: new Date() })
-					.where(eq(skills.id, existing.id))
-					.returning()
-			: await tx
-					.insert(skills)
-					.values({ id: newId(), userId, ...fields })
-					.returning();
+		// An upsert on (user, name), so two uploads of the same new skill at once both land as one skill.
+		const [skill] = await tx
+			.insert(skills)
+			.values({ id: newId(), userId, ...fields })
+			.onConflictDoUpdate({ target: [skills.userId, skills.name], set: { ...fields, updatedAt: new Date() } })
+			.returning();
 		await tx.delete(skillFiles).where(eq(skillFiles.skillId, skill.id));
 		if (bundle.files.length)
 			await tx.insert(skillFiles).values(bundle.files.map((f) => ({ skillId: skill.id, path: f.path, data: Buffer.from(f.bytes) })));

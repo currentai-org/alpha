@@ -50,19 +50,23 @@ export function skillMessage(skill: Skill, files: readonly File[]): string {
 	const out = [
 		`The person started this message with /${skill.name}, which runs their skill "${skill.name}". Follow its instructions for this message; where they point at one of the skill's files, use that file's text below.`,
 		`<skill name="${attr(skill.name)}" description="${attr(skill.description)}">`,
-		inert(skill.source),
-		"</skill>",
 	];
-	let chars = skill.source.length;
+	// SKILL.md counts against the cap too: one longer than it is cut, and the model is told so.
+	const source = inert(skill.source);
+	const cut = source.length > SKILL_CHARS_PER_TURN;
+	out.push(cut ? source.slice(0, SKILL_CHARS_PER_TURN) : source, "</skill>");
+	if (cut) out.push(`SKILL.md is longer than ${SKILL_CHARS_PER_TURN} characters, so only its start is shown.`);
+	let chars = Math.min(source.length, SKILL_CHARS_PER_TURN);
 	const named: string[] = [];
 	for (const f of files) {
-		const text = asText(f.data);
+		const raw = asText(f.data);
+		const text = raw === null ? null : inert(raw);
 		if (text === null || chars + text.length > SKILL_CHARS_PER_TURN) {
 			named.push(f.path);
 			continue;
 		}
 		chars += text.length;
-		out.push(`<skill_file path="${attr(f.path)}">`, inert(text), "</skill_file>");
+		out.push(`<skill_file path="${attr(f.path)}">`, text, "</skill_file>");
 	}
 	if (named.length) out.push(`The skill also holds these files, not shown here: ${named.join(", ")}.`);
 	return out.join("\n");
