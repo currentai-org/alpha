@@ -374,6 +374,10 @@ model. They need Docker, Playwright's Chromium, and a migrated Postgres the run 
 DATABASE_URL=postgres://... web/scripts/mock-model-e2e.sh
 ```
 
+The script refuses to start while `web/.env.local` exists, because `web/sveltekit.config.js` would load that
+file over the mock model's settings. Move it aside for the run (`mv web/.env.local web/.env.local.off`) and
+back afterwards.
+
 The `@provider-contract` scenarios need real models and a deployed preview, so they do not run from a fresh
 clone.
 
@@ -509,7 +513,8 @@ from environment variables.
 Alpha is developed in this repository. Work lands on `main` through short-lived pull request branches, and
 issues and pull requests are welcome.
 
-- `CONTRIBUTING.md` says how to contribute.
+- `CONTRIBUTING.md` says how to contribute, and how pull requests are reviewed and merged.
+- `GOVERNANCE.md` says who decides what merges and what you can do with the code without asking.
 - `SECURITY.md` says how to report a vulnerability.
 - `AGENTS.md` is a map of the code for a coding agent working in a fork.
 - `docs/operating-alpha.md` is the maintainers' runbook for the hosted install: rollback, database restore,
