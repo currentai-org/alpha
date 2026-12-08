@@ -17,11 +17,28 @@
 # before anyone else uses it.
 name: alpha
 
+# Every service's log is Docker's json-file, capped at LOG_MAX_SIZE per file and LOG_MAX_FILE files (20m and 5,
+# so at most 100 MB a container). Docker's own default keeps one file that grows until the disk fills. Set
+# either in .env and run `docker compose up -d`, which recreates each container with the new cap.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-20m}
+    max-file: ${LOG_MAX_FILE:-5}
+
+# The label the `heal` service below restarts a container by once its health check fails. A service whose
+# check reads only its own process carries it. web does not: its check also fails while the model provider is
+# down, and a restart would take the pages down with it and fix nothing.
+x-heal: &heal
+  deunhealth.restart.on.unhealthy: "true"
+
 services:
   db:
+    logging: *logging
+    labels: *heal
     # Docker Hub's library image. POSTGRES_IMAGE pulls the same image from another registry
     # (mirror.gcr.io, say) where Docker Hub limits anonymous pulls from a shared address.
-    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
     # BUNDLED_DB=0 beside a DATABASE_URL naming your own Postgres, and this container never starts.
     deploy:
       replicas: ${BUNDLED_DB:-1}
@@ -42,6 +59,8 @@ services:
   # Hugging Face into the `models` volume. The alias is the model id it reports, so MODEL_ALLOWLIST names it,
   # and LOCAL_MODEL_ALIAS gives that id the app's CPU profile. The image is the one the safety profile pins.
   llama:
+    logging: *logging
+    labels: *heal
     profiles: [local]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
@@ -76,6 +95,8 @@ services:
   # ../selfhost/compose.yaml runs under its searxng and rerank profiles, pinned the same way, and neither
   # port is published. README.md, "Web search with sources", has the lines for a hosted reranker in place of `rerank`.
   searxng:
+    logging: *logging
+    labels: *heal
     profiles: [search]
     # searxng/searxng:2026.11.20-cd6d28091, the multi-arch index, pinned by digest.
     image: searxng/searxng@sha256:b513f1ad02c1b0a985d801190eafc3cbcacdf661de8b1fe7b54fa67bafe97a7e
@@ -103,6 +124,8 @@ services:
   # The GGUF (gpustack/bge-reranker-v2-m3-GGUF, Q4_K_M, about 440 MB) downloads into the `models` volume on
   # the first start, from Hugging Face with no token.
   rerank:
+    logging: *logging
+    labels: *heal
     profiles: [rerank]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
@@ -143,6 +166,8 @@ services:
   # "A safety screen", has the box it needs and what it costs. The GGUF is a community conversion pinned by
   # commit (Abiray/Shieldstral-1.0-3B-GGUF, Q4_K_M), text only.
   shieldstral:
+    logging: *logging
+    labels: *heal
     profiles: [safety]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
@@ -178,6 +203,8 @@ services:
   # download anonymously into the `speech` volume on the first start. Web uses it once .env also sets
   # READ_ALOUD_BASE_URL=http://speech:8880/v1 and READ_ALOUD_MODEL=kokoro (Kokoro-FastAPI's name for it).
   speech:
+    logging: *logging
+    labels: *heal
     profiles: [speech]
     # remsky/kokoro-fastapi-cpu v0.10.0, the multi-arch index, pinned by digest.
     image: ${SPEECH_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44}
@@ -198,6 +225,8 @@ services:
   # which setup.sh writes with the profile. The default image is amd64; setup.sh sets EMBEDDER_IMAGE to the
   # arm64 build on an arm64 machine.
   embedder:
+    logging: *logging
+    labels: *heal
     profiles: [rag]
     image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
     command:
@@ -222,6 +251,8 @@ services:
   # first start. Web uses it once .env also sets TRANSCRIPTION_API=openai,
   # TRANSCRIPTION_BASE_URL=http://transcribe:9000/v1 and TRANSCRIPTION_MODEL=whisper-1.
   transcribe:
+    logging: *logging
+    labels: *heal
     profiles: [dictation]
     # onerahmet/openai-whisper-asr-webservice v2.0.0, the multi-arch index, pinned by digest.
     image: ${TRANSCRIBE_IMAGE:-onerahmet/openai-whisper-asr-webservice@sha256:f68b19f7a3e1ef156dd1a8ca8b4029f4614cd6a7bb8f199362bdf6dd5db99b03}
@@ -245,6 +276,8 @@ services:
   # about your own data is answered from its rows (README.md, "Answer from your own data"). The image is
   # ../selfhost/datasette/Dockerfile, published and signed with each release. Not published: only web reaches it.
   datasette:
+    logging: *logging
+    labels: *heal
     profiles: [data]
     image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.28} # x-release-please-version
     volumes:
@@ -265,6 +298,8 @@ services:
   # shows and holds no known-CSAM hash bank (web/src/lib/chat/server/storage/csamScanNsfwjs.ts). A screen that
   # does not answer refuses the upload. Not published: only web and the worker reach it.
   image-screen:
+    logging: *logging
+    labels: *heal
     profiles: [screen]
     image: ${IMAGE_SCREEN_IMAGE:-docker.io/andresribeiroo/nsfwjs:3.2@sha256:fde35b717daa9e611e7fc747a84c97ffda2ddbe5b26391326986d3ced0bae4d5}
     healthcheck:
@@ -286,6 +321,8 @@ services:
   # container, host namespaces, added capabilities and devices; the policy is ../selfhost/sockguard.yaml, which the
   # self-host CI's socket-proxy job tests. DOCKER_SOCK_GID is the socket's numeric group, which setup.sh writes.
   sockguard:
+    logging: *logging
+    labels: *heal
     profiles: [sandbox]
     image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
@@ -312,6 +349,7 @@ services:
   # is built here from ../sandbox (several minutes, once). agent-init makes the key that signs web's token
   # on the first start and never overwrites it. Delete the agent-secrets and agent-token volumes to rotate it.
   agent-init:
+    logging: *logging
     profiles: [sandbox]
     build:
       context: ../sandbox
@@ -342,6 +380,8 @@ services:
 
   # The sandbox service, never published: web reaches it at http://agent:8731 with agent-init's token.
   agent:
+    logging: *logging
+    labels: *heal
     profiles: [sandbox]
     image: alpha-deploy-agent
     pull_policy: never # agent-init builds it
@@ -373,6 +413,7 @@ services:
   # stops every running service by name before its backup, so an upgrading host's gateway container must
   # still name a service here; nothing starts it, and this release's update.sh removes the container.
   gateway:
+    logging: *logging
     profiles: [retired]
     image: alpha-deploy-agent
     pull_policy: never
@@ -383,6 +424,7 @@ services:
   # Kept as a name for the same reason as gateway above; nothing starts it, and update.sh removes the
   # container. Its `files` volume is left alone.
   files:
+    logging: *logging
     profiles: [retired]
     image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
     pull_policy: never
@@ -395,6 +437,7 @@ services:
   # names its own master or sets CUSTODIAL_SEAL_WRITES=false. It runs as root only to hand the file to the
   # app's user.
   master-key:
+    logging: *logging
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
     # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
     pull_policy: missing
@@ -409,6 +452,7 @@ services:
     restart: "no"
 
   web:
+    logging: *logging
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
@@ -574,6 +618,8 @@ services:
   # the daily cleanup of expired guest data at 03:00 UTC and the health probes every minute
   # (../selfhost/README.md, "Expired guest data"). It serves nothing and publishes no port.
   worker:
+    logging: *logging
+    labels: *heal
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
     pull_policy: always
     command: ["build/cli/worker.mjs"]
@@ -594,6 +640,59 @@ services:
       retries: 3
       start_period: 60s
     restart: unless-stopped
+
+  # Restarts a service whose health check fails, so a hung process comes back without anyone running a
+  # command (README.md beside this file, "When a service crashes"). deunhealth (MIT) follows the daemon's
+  # health events and restarts only containers labelled by x-heal above. It never sees the Docker socket: it
+  # talks to heal-proxy, a second sockguard whose policy (../selfhost/sockguard-heal.yaml) allows listing
+  # containers, reading events and a restart, and refuses everything else. Both sit alone on the internal
+  # `heal` network. heal-proxy runs as root with every capability dropped so it can open the socket whatever
+  # group owns it on this host.
+  heal-proxy:
+    logging: *logging
+    image: docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f
+    command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ../selfhost/sockguard-heal.yaml:/etc/sockguard/sockguard.yaml:ro
+    environment:
+      # Plain TCP on the internal heal network, never published; both acknowledgements are sockguard's own.
+      SOCKGUARD_LISTEN_ADDRESS: ":2375"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
+      SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    networks: [heal]
+    healthcheck:
+      test: ["CMD", "/sockguard", "verify"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  heal:
+    logging: *logging
+    # The image built from deunhealth's main branch, pinned by digest: its last tagged release (v0.3.0, 2021)
+    # predates the Docker API versions current daemons require.
+    image: docker.io/qmcgaw/deunhealth:latest@sha256:db1e4fcd3aceeb0da34a83f7a8a5432df586e6d0388ddb6ad8dd7b479e4aa25d
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      heal-proxy: { condition: service_healthy }
+    environment:
+      DOCKER_HOST: tcp://heal-proxy:2375
+      TZ: UTC
+    networks: [heal]
+    restart: unless-stopped
+
+networks:
+  # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out.
+  heal:
+    internal: true
 
 configs:
   # The master-key service's writer (master-key.mjs).

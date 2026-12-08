@@ -15,6 +15,15 @@
 # XFF_DEPTH), so the per-IP limits still see visitors, not the proxy. With a TLS proxy of your own in front of
 # this one, every visitor arrives from that proxy's address: add `trusted_proxies static <its address>` to
 # the Caddyfile below and set XFF_DEPTH to 2.
+
+# Caps the proxy's log like every service in compose.yaml (LOG_MAX_SIZE and LOG_MAX_FILE in .env); web and
+# migrate take compose.yaml's own cap.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-20m}
+    max-file: ${LOG_MAX_FILE:-5}
+
 services:
   # Each web process migrates the database as it starts. Two starting together on an empty database race
   # each other's CREATE TABLE, so this runs the migrations once and both processes wait for it. Their own
@@ -37,6 +46,7 @@ services:
       XFF_DEPTH: "1"
 
   proxy:
+    logging: *logging
     # Caddy 2.10.2 (Apache-2.0).
     image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     depends_on:

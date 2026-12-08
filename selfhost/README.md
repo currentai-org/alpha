@@ -864,17 +864,51 @@ command, as long as the Docker daemon starts at boot (`systemctl enable docker` 
 distributions). Only `docker compose stop` or `down` keeps a service down. The one-shot `agent-init`
 runs once per `up` and is not restarted.
 
-A service that is still running but no longer answers is not restarted. Its healthcheck turns it
-`unhealthy`, which `docker compose ps` shows, and it stays that way until you restart it:
+A service that is still running but no longer answers is restarted too. The `heal` service
+([deunhealth](https://github.com/qdm12/deunhealth), MIT) follows Docker's health events and restarts a
+container once its healthcheck turns it `unhealthy`, if the container carries the
+`deunhealth.restart.on.unhealthy` label (`x-heal` at the top of `compose.yaml`). Every service whose
+healthcheck reads only its own process carries it: the database, the model servers, search, the sandbox
+and its proxy, Datasette and the worker. `heal` never mounts the Docker socket. It goes through
+`heal-proxy`, a second sockguard whose policy (`sockguard-heal.yaml`) allows listing containers, reading
+events and restarting one, and refuses every other call. `docker compose logs heal` shows each restart:
 
-```sh
-docker compose ps                  # STATUS says (healthy) or (unhealthy) for each service
-docker compose restart web         # or whichever service is unhealthy
+```
+container alpha-db-1 (image postgres:17-alpine@sha256:...) is unhealthy, restarting it...
+container alpha-db-1 restarted successfully
 ```
 
-The web service's health is `GET /healthcheck`, which answers 200 only when the app can serve a chat
-turn. Public CI kills llama and web with SIGKILL, then restarts the Docker daemon, and requires every
-service to come back healthy on its own (`.github/selfhost-crash-restart-smoke.sh`).
+web does not carry the label. Its health is `GET /healthcheck`, which answers 200 only when the app can
+serve a chat turn, so it also fails while the model provider is down, and a restart would take the pages
+down and fix nothing. When web shows `(unhealthy)` in `docker compose ps`, check the provider first, then
+`docker compose restart web`. To stop `heal` restarting anything, `docker compose stop heal`; the next
+`up -d` starts it again.
+
+Public CI kills llama and web with SIGKILL, then restarts the Docker daemon, and requires every service to
+come back healthy on its own (`.github/selfhost-crash-restart-smoke.sh`). It also wedges the database's
+healthcheck without stopping its container, and requires `heal` to restart it through `heal-proxy`, and
+`heal-proxy` to refuse a container create (`.github/selfhost-heal-smoke.sh`).
+
+### Pinned images
+
+Every image `compose.yaml` pulls is pinned by digest, Postgres (`postgres:17-alpine@sha256:...`) included,
+so the same `up` runs the same bytes until this repository moves the pin. Dependabot opens a pull request
+when a pinned tag's image changes, Postgres within its major only (`.github/dependabot.yml`); once it merges, the next `git pull` and
+`docker compose up -d` bring the new image. `POSTGRES_IMAGE` and the other `*_IMAGE` settings in `.env`
+replace a default, with whatever pin you give them.
+
+### Logs
+
+Docker keeps each container's output in a json-file log. Every service caps it at five files of 20 MB, so
+a container's log never passes 100 MB and the oldest lines go first. Change the cap in `.env`, then run
+`docker compose up -d`, which recreates each container with it:
+
+```sh
+LOG_MAX_SIZE=50m   # one file's size
+LOG_MAX_FILE=3     # how many files Docker keeps
+```
+
+`docker inspect --format '{{json .HostConfig.LogConfig}}' alpha-web-1` shows a running container's cap.
 
 `GET /api/version` says which build is serving: the release version, the commit the image was built from,
 and the edition (`selfhost` or `hosted`), for example after an upgrade:

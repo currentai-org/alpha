@@ -1,0 +1,49 @@
+# Policy for the `heal-proxy` service in compose.yaml and ../deploy/compose.yaml: the Docker socket proxy the
+# `heal` watcher (deunhealth, MIT, github.com/qdm12/deunhealth) restarts unhealthy containers through. The
+# watcher never mounts the Docker socket; this proxy does, and lets it do three things and nothing else:
+#
+#   - list containers, filtered to the opt-in label and the unhealthy state (GET /containers/json);
+#   - follow the daemon's health events (GET /events);
+#   - restart a container (POST /containers/{id}/restart).
+#
+# Plus /_ping, which the Docker client the watcher uses reads to agree an API version. A create, an exec, a
+# stop, a remove, an image pull, a log read and every other call is refused, so a compromised watcher can
+# restart this host's containers and learn their names and images, and cannot start a new one or read into one.
+#
+# The self-host CI's heal job (.github/selfhost-heal-smoke.sh) wedges the database's health check, requires the
+# watcher to restart it through this proxy, and requires a container create sent to the proxy to be refused.
+
+upstream:
+  socket: /var/run/docker.sock
+
+log:
+  level: info
+  format: json
+  access_log: true
+
+health:
+  enabled: true
+  path: /health
+
+response:
+  redact_container_env: true
+  redact_mount_paths: true
+  redact_network_topology: true
+  redact_sensitive_data: true
+  deny_verbosity: minimal
+
+rules:
+  - match: { method: GET, path: "/_ping" }
+    action: allow
+  - match: { method: HEAD, path: "/_ping" }
+    action: allow
+  - match: { method: GET, path: "/containers/json" }
+    action: allow
+  - match: { method: GET, path: "/events" }
+    action: allow
+  - match: { method: POST, path: "/containers/*/restart" }
+    action: allow
+
+  - match: { method: "*", path: "/**" }
+    action: deny
+    reason: "not allowed by the Alpha restart policy"
