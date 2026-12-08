@@ -307,9 +307,10 @@ function hedgeTimer(ms: number): { promise: Promise<typeof HEDGE_TICK>; cancel: 
  *  fails the same way, and spends another unit of the cap every other visitor shares. With a next lane
  *  behind it the turn moves there instead. The last lane keeps its retry, because there is nowhere
  *  else to go. A too-long refusal is never retried on any lane: it is computed before the call, so a
- *  second attempt computes it again. */
+ *  second attempt computes it again. Nor is the operator's gateway refusing this person under its own
+ *  rule (isGatewayPolicyLimit): a second attempt meets the same rule. */
 function worthRetrying(error: unknown, hasNextLane: boolean): boolean {
-	if (error instanceof MessageTooLongError) return false;
+	if (error instanceof MessageTooLongError || isGatewayPolicyLimit(error)) return false;
 	return !(hasNextLane && isRateLimited(error));
 }
 
