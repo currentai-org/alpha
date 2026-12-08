@@ -25,7 +25,8 @@ through `recordRateLimitTrip` (`web/src/lib/chat/server/alerting.ts`); nothing r
 
 Every person's files sit behind this single token. Inside the app, `assertOwnership`
 (`web/src/lib/chat/server/storage/custodialStorage.ts`) keeps each person to their own folder; a
-holder calling Hugging Face directly never passes through it. The bucket keeps no versions
+holder calling Hugging Face directly never passes through it. The bucket keeps no versions, so a
+file deleted through the token cannot be recovered from the bucket.
 
 1. **Revoke.** Anyone holding the token can do this, with no rights over the owning account. Put
    the value in `LEAKED` (from the secret store, not pasted into shell history), then
@@ -57,13 +58,16 @@ out.
 It keys the admin proof cookie (`web/src/lib/chat/server/adminToken.ts`). Replacing it invalidates
 every outstanding admin proof. Replace and redeploy.
 
-### `AGENT_SERVICE_TOKEN` and the agent service's `WEBUI_SECRET_KEY`
+### `AGENT_SERVICE_TOKEN` and the sandbox service's `WEBUI_SECRET_KEY`
 
-The chat app sends one static JWT to the agent service for every visitor. The service validates it
-with `WEBUI_SECRET_KEY` and, by default, no expiry, so the leaked token stays valid until that key
-changes. Set a new `WEBUI_SECRET_KEY` on the agent service, mint a new token signed with it, set that
-as `AGENT_SERVICE_TOKEN`, and redeploy chat. Agent mode is
-down in between. This reaches task inputs and results, not the storage bucket.
+The chat app sends one static JWT to the sandbox service for every visitor
+(`web/src/lib/chat/server/agentService.ts`). The service validates it with `WEBUI_SECRET_KEY` and, by
+default, no expiry, so the leaked token stays valid until that key changes. Set a new
+`WEBUI_SECRET_KEY` on the sandbox service, mint a new token signed with it (the command is in
+`deploy/charts/alpha/README.md`), set that as `AGENT_SERVICE_TOKEN`, and redeploy chat and the worker.
+The conversation sandbox and long tasks are down in between, since the worker reaches the sandbox
+service with the same token (`web/scripts/lib/agentToken.mjs`). This reaches sandbox workdirs and
+their history, not the storage bucket.
 
 ## After
 
