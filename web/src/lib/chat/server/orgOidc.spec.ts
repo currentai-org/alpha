@@ -146,7 +146,7 @@ describe("orgRoleMapping: the organisation login decides admin only when asked t
 	});
 
 	it("reads ours, defaulting the claim to roles", () => {
-		const m = orgRoleMapping({ OIDC_ADMIN_ROLES: "alpha-admins, ops" });
+		const m = orgRoleMapping({ OIDC_ADMIN_ROLES: "alpha-admins,ops" });
 		expect(m?.claim).toBe("roles");
 		expect([...(m?.adminValues ?? [])]).toEqual(["alpha-admins", "ops"]);
 	});
@@ -177,6 +177,15 @@ describe("orgClaimRole: admin when the claim carries an admin value, member othe
 		["a value only differing in case", { groups: ["Alpha-Admins"] }, "member"],
 	])("%s -> %s", (_name, profile, want) => {
 		expect(orgClaimRole(m, profile)).toBe(want);
+	});
+
+	it("matches a configured name with a space only as a whole value, never word by word", () => {
+		const spaced = orgRoleMapping({ OIDC_ADMIN_ROLES: "Alpha Admins, ops", OIDC_ROLES_CLAIM: "groups" });
+		expect([...(spaced?.adminValues ?? [])]).toEqual(["Alpha Admins", "ops"]);
+		expect(orgClaimRole(spaced!, { groups: ["Alpha Admins"] })).toBe("admin");
+		expect(orgClaimRole(spaced!, { groups: "Alpha Admins" })).toBe("admin");
+		expect(orgClaimRole(spaced!, { groups: ["Alpha"] })).toBe("member");
+		expect(orgClaimRole(spaced!, { groups: ["Admins"] })).toBe("member");
 	});
 
 	it("follows a dotted path into a nested claim", () => {

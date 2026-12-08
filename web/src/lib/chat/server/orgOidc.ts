@@ -120,7 +120,9 @@ export function orgOidcProvider(env: Env): OrgOidcDecision {
 
 export type OrgRoleMapping = { claim: string; adminValues: Set<string> };
 
-const valuesOf = (raw: string) => raw.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean);
+// A configured value may contain spaces (a group named "Alpha Admins"), so the setting splits on commas
+// only: splitting on spaces too would let a member of a group named "Alpha" match.
+const configuredValues = (raw: string) => raw.split(",").map((v) => v.trim()).filter(Boolean);
 
 /** The claim-to-role mapping the env asks for, or null when the login decides no roles. */
 export function orgRoleMapping(env: Env): OrgRoleMapping | null {
@@ -128,13 +130,17 @@ export function orgRoleMapping(env: Env): OrgRoleMapping | null {
 	const owui = (read(env, "ENABLE_OAUTH_ROLE_MANAGEMENT") ?? "").toLowerCase() === "true";
 	if (!ours && !owui) return null;
 	const admin = ours ?? read(env, "OAUTH_ADMIN_ROLES") ?? "admin";
-	const adminValues = new Set(valuesOf(admin));
+	const adminValues = new Set(configuredValues(admin));
 	if (adminValues.size === 0) return null;
 	const claim = read(env, "OIDC_ROLES_CLAIM") ?? read(env, "OAUTH_ROLES_CLAIM") ?? "roles";
 	return { claim, adminValues };
 }
 
-/** The claim's values in a profile: a list of strings, or one string of comma- or space-separated values. */
+/**
+ * The claim's values in a profile: a list of strings, or one string, taken whole and also split on spaces
+ * and commas (the OAuth convention for a string of several values). Either way a configured value matches
+ * only a whole claim value, never a word of a longer one.
+ */
 function claimValues(profile: Record<string, unknown>, path: string): string[] {
 	let value: unknown = profile;
 	for (const key of path.split(".")) {
@@ -142,7 +148,8 @@ function claimValues(profile: Record<string, unknown>, path: string): string[] {
 		value = (value as Record<string, unknown>)[key];
 	}
 	if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
-	return typeof value === "string" ? valuesOf(value) : [];
+	if (typeof value !== "string") return [];
+	return [value.trim(), ...value.split(/[\s,]+/).filter(Boolean)];
 }
 
 /** "admin" when the claim carries an admin value, otherwise "member", a missing claim included. */
