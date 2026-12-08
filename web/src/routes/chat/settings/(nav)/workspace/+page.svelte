@@ -1100,7 +1100,7 @@
 											{m.workspace_lastActive({ date: fmtLastActive(u?.lastActiveAt ?? null) })}
 										</div>
 										{#if u?.spend}
-											<div class="text-[length:var(--ap-text-1)] text-[color:var(--ap-ink-3)]" data-testid="member-spend">
+											<div class="type-caption text-fg-3" data-testid="member-spend">
 												{m.workspace_memberSpend({
 													amount: `$${u.spend.spendUsd.toFixed(u.spend.spendUsd < 1 ? 4 : 2)}`,
 													tokens: u.spend.tokens.toLocaleString(),
