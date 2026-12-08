@@ -11,6 +11,7 @@ const ALL: AdminPermission[] = [
 	{ rag: "write" },
 	{ reports: "read" },
 	{ config: "read" },
+	{ config: "write" },
 	{ user: "set-role" },
 	{ user: "ban" },
 	{ user: "impersonate" },
@@ -26,6 +27,7 @@ const held: Record<string, AdminPermission[]> = {
 		{ rag: "write" },
 		{ reports: "read" },
 		{ config: "read" },
+		{ config: "write" },
 		{ user: "set-role" },
 		{ user: "ban" },
 	],
@@ -53,6 +55,11 @@ describe("adminRoles: each staff role holds exactly its own grants", () => {
 	it("an editor cannot read visitors' reports or the config dump", () => {
 		expect(roleGrants("editor", { reports: "read" })).toBe(false);
 		expect(roleGrants("editor", { config: "read" })).toBe(false);
+	});
+
+	it("only an admin can change the deployment's MCP server list", () => {
+		for (const role of ["user", "operator", "editor"]) expect(roleGrants(role, { config: "write" })).toBe(false);
+		expect(roleGrants("admin", { config: "write" })).toBe(true);
 	});
 
 	it("no role can impersonate, so the plugin's impersonation is off", () => {

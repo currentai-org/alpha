@@ -64,11 +64,11 @@ export function mcpToolsClause(kit: Pick<McpServersKit, "blocked"> & Partial<Pic
  *  when its fault is on and the person has not added it themselves. Shared by the turn and Settings →
  *  Connectors, so the page lists exactly what a turn would offer. An own server whose name an operator
  *  server already uses is left out, since the name is its tools' prefix. */
-export function serversForRequest(
+export async function serversForRequest(
 	faultInjection: FaultInjectionName | null | undefined,
 	own: McpServerConfig[] = []
-): McpServerConfig[] {
-	const configured = configuredMcpServers();
+): Promise<McpServerConfig[]> {
+	const configured = await configuredMcpServers();
 	const taken = new Set(configured.map((s) => s.name));
 	const ownKept = own.filter((s) => !taken.has(s.name));
 	const ownsStub = own.some((s) => s.url === STUB_URL);
@@ -150,7 +150,7 @@ export async function mcpServersKitForTurn(
 	// account: a guest's turn goes without it unless the operator marked it for guests.
 	const isOperatorDatasette = (s: McpServerConfig) => s.name === DATASETTE_SERVER_NAME && s.operator === true;
 	const general = mcpServersEnabled()
-		? serversForRequest(ctx.faultInjection, await readOwn(ctx.locals, ctx.faultInjection)).filter(
+		? (await serversForRequest(ctx.faultInjection, await readOwn(ctx.locals, ctx.faultInjection))).filter(
 				(s) => s.operator !== true || configuredServerOpenTo(s, ctx.locals)
 			)
 		: [];

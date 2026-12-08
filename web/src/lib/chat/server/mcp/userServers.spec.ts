@@ -9,6 +9,12 @@ vi.mock("$lib/chat/server/flags", () => ({ flagEnabledOr: () => true, ensureFlag
 vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
 const cfg = vi.hoisted(() => ({ MCP_SERVERS: undefined as string | undefined, BETTER_AUTH_SECRET: "test-secret" }));
 vi.mock("$lib/chat/server/config", () => ({ config: cfg }));
+// The operator's list is a database row seeded from MCP_SERVERS (operatorServerList.spec.ts); here it is
+// MCP_SERVERS itself, read on every call.
+vi.mock("./operatorServerList", () => ({
+	readOperatorServerList: async () => ({ servers: JSON.parse(cfg.MCP_SERVERS || "[]"), editedBy: "", editedAt: "" }),
+}));
+
 
 const { checkNewServer, sealServerToken, userServerConfigs, userMcpServersFor } = await import(
 	"./userServers"
@@ -149,21 +155,21 @@ describe("a person's own server at a private address", () => {
 });
 
 describe("serversForRequest puts own servers beside the operator's", () => {
-	it("adds them after the configured ones, and drops one whose name an operator server holds", () => {
+	it("adds them after the configured ones, and drops one whose name an operator server holds", async () => {
 		cfg.MCP_SERVERS = JSON.stringify([{ name: "notes", url: "https://ops.example.com/mcp" }]);
 		const own = userServerConfigs([row(), row({ id: "r2", name: "wiki", url: "https://wiki.example.com/mcp" })], { secret: SECRET });
-		expect(serversForRequest(null, own).map((s) => [s.name, s.url])).toEqual([
+		expect((await serversForRequest(null, own)).map((s) => [s.name, s.url])).toEqual([
 			["notes", "https://ops.example.com/mcp"],
 			["wiki", "https://wiki.example.com/mcp"],
 		]);
 		cfg.MCP_SERVERS = undefined;
 	});
 
-	it("does not add the e2e stub a second time when the person added it themselves", () => {
+	it("does not add the e2e stub a second time when the person added it themselves", async () => {
 		const own = userServerConfigs([row({ name: "mine", url: STUB_URL, credential: null })], {
 			faultInjection: "mcp_stub_server",
 		});
-		expect(serversForRequest("mcp_stub_server", own).map((s) => s.name)).toEqual(["mine"]);
-		expect(serversForRequest("mcp_stub_server", []).map((s) => s.name)).toEqual(["stub"]);
+		expect((await serversForRequest("mcp_stub_server", own)).map((s) => s.name)).toEqual(["mine"]);
+		expect((await serversForRequest("mcp_stub_server", [])).map((s) => s.name)).toEqual(["stub"]);
 	});
 });

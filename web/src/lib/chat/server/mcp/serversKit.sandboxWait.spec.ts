@@ -3,6 +3,8 @@
 // reply is the SSE stream the sandbox service sends: one progress notification, then the result.
 import { describe, expect, it, vi } from "vitest";
 
+// No operator servers in this turn (operatorServerList.spec.ts covers the stored list).
+vi.mock("./operatorServerList", () => ({ readOperatorServerList: async () => ({ servers: [], editedBy: "", editedAt: "" }) }));
 vi.mock("$lib/chat/server/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));

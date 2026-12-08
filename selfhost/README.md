@@ -276,6 +276,12 @@ you would hand a stranger, such as public weather:
 MCP_SERVERS=[{"name":"weather","url":"https://weather.example.org/mcp","guests":true},{"name":"notes","url":"https://notes.example.org/mcp","headers":{"Authorization":"NOTES_TOKEN"}}]
 ```
 
+`MCP_SERVERS` fills the list once, when the database is new. After that the list in the database wins:
+an admin changes it in /admin → MCP servers, adding a server by name and URL or removing one, and the
+next turn uses the new list with nothing restarted. A later edit to `MCP_SERVERS` is not read. /admin adds
+servers without headers, since a header names one of your env vars; a server that needs one goes in
+`MCP_SERVERS` before the first start.
+
 ## MCP servers that need an app of yours (optional)
 
 A signed-in person can add an MCP server of their own in Settings → Connectors. When the server signs

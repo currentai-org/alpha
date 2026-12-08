@@ -49,7 +49,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	const leftOut = new Set<string>();
 	const onReconnectNeeded = (id: string) => void leftOut.add(id);
 	const general = mcpServers
-		? serversForRequest(faultInjection, userServerConfigs(ownRows, { faultInjection, onReconnectNeeded }))
+		? await serversForRequest(faultInjection, userServerConfigs(ownRows, { faultInjection, onReconnectNeeded }))
 		: [];
 	// Listed with its tools when connected, so the page shows what a turn would offer and each tool's choice.
 	const googleServer = googleOn ? await googleServerFor(locals, {}, faultInjection) : null;
@@ -131,7 +131,7 @@ export const actions: Actions = {
 			token: String(form.get("token") ?? ""),
 		};
 		const own = await listUserMcpServers(accountId);
-		const taken = [...configuredMcpServers().map((s) => s.name), ...own.map((r) => r.name), GOOGLE_SERVER_NAME];
+		const taken = [...(await configuredMcpServers()).map((s) => s.name), ...own.map((r) => r.name), GOOGLE_SERVER_NAME];
 		const checked = checkNewServer(input, taken, own.length);
 		// The token is never echoed back, even on a refusal.
 		if (!checked.ok) return fail(400, { error: checked.error, name: input.name, url: input.url });
