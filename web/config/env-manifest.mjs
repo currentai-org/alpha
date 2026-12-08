@@ -817,7 +817,7 @@ export const ENV_MANIFEST = {
 		desc: "Self-hosting: your organisation's OpenID Connect issuer (Keycloak, Authentik, Cognito, Entra...), https, discovered at /.well-known/openid-configuration. With OIDC_CLIENT_ID and OIDC_CLIENT_SECRET it adds a sign-in button; an unreachable issuer drops only that button (CUR-4858). OPENID_PROVIDER_URL is read in its place beside OAUTH_CLIENT_ID, as Open WebUI names it.",
 	},
 	OIDC_PROVIDER_NAME: { desc: "Self-hosting: the name on your organisation's sign-in button. Default SSO (CUR-4858)." },
-	OIDC_ROLES_CLAIM: { desc: "Self-hosting: the claim OIDC_ADMIN_ROLES is read from, a list or a space-separated string. Default roles; a dotted path such as realm_access.roles reads a nested claim." },
+	OIDC_ROLES_CLAIM: { desc: "Self-hosting: the claim OIDC_ADMIN_ROLES is read from, a list or a comma-separated string. Default roles; a dotted path such as realm_access.roles reads a nested claim." },
 	OIDC_SCOPES: { desc: "Self-hosting: the scopes your organisation's sign-in asks for, space-separated. Default openid email profile (CUR-4858)." },
 	OLD_MODELS: {
 		desc: "Kept from upstream chat-ui (retired model ids). Nothing reads it; retired ids are listed in code.",

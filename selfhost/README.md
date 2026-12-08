@@ -1126,7 +1126,7 @@ throwaway container in its namespaces:
   | `OIDC_PROVIDER_NAME` | `OAUTH_PROVIDER_NAME` | The name on the sign-in button. Default `SSO`. |
   | `OIDC_SCOPES` | `OAUTH_SCOPES` | Space- or comma-separated scopes. Default `openid email profile`. |
   | `OIDC_ADMIN_ROLES` | `OAUTH_ADMIN_ROLES`, with `ENABLE_OAUTH_ROLE_MANAGEMENT=true` | The claim values that make someone an admin, comma-separated, such as a group name. Unset, the login decides no roles. Open WebUI's names take effect only with `ENABLE_OAUTH_ROLE_MANAGEMENT=true`, and then default to `admin`. |
-  | `OIDC_ROLES_CLAIM` | `OAUTH_ROLES_CLAIM` | The claim that carries them, a list or a space-separated string. Default `roles`. A dotted path such as `realm_access.roles` reads a nested claim. |
+  | `OIDC_ROLES_CLAIM` | `OAUTH_ROLES_CLAIM` | The claim that carries them, a list or a comma-separated string. Default `roles`. A dotted path such as `realm_access.roles` reads a nested claim. |
 
   With `OIDC_ADMIN_ROLES` set, each sign-in through your login sets the admin role from the claim: a
   person whose claim carries one of the values becomes an admin, and one whose claim does not (or who has

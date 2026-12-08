@@ -171,7 +171,8 @@ describe("orgClaimRole: admin when the claim carries an admin value, member othe
 	const m = { claim: "groups", adminValues: new Set(["alpha-admins"]) };
 	it.each([
 		["a list carrying the value", { groups: ["staff", "alpha-admins"] }, "admin"],
-		["a string carrying it", { groups: "staff alpha-admins" }, "admin"],
+		["a comma-separated string carrying it", { groups: "staff, alpha-admins" }, "admin"],
+		["a space-separated string, taken as one value", { groups: "staff alpha-admins" }, "member"],
 		["a list without it", { groups: ["staff"] }, "member"],
 		["no claim at all", {}, "member"],
 		["a value only differing in case", { groups: ["Alpha-Admins"] }, "member"],
@@ -186,6 +187,12 @@ describe("orgClaimRole: admin when the claim carries an admin value, member othe
 		expect(orgClaimRole(spaced!, { groups: "Alpha Admins" })).toBe("admin");
 		expect(orgClaimRole(spaced!, { groups: ["Alpha"] })).toBe("member");
 		expect(orgClaimRole(spaced!, { groups: ["Admins"] })).toBe("member");
+	});
+
+	it("never matches a configured value against one word of a string claim", () => {
+		const alpha = orgRoleMapping({ OIDC_ADMIN_ROLES: "Alpha", OIDC_ROLES_CLAIM: "groups" })!;
+		expect(orgClaimRole(alpha, { groups: "Alpha Admins" })).toBe("member");
+		expect(orgClaimRole(alpha, { groups: "Alpha Admins, Alpha" })).toBe("admin");
 	});
 
 	it("follows a dotted path into a nested claim", () => {

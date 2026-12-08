@@ -137,8 +137,8 @@ export function orgRoleMapping(env: Env): OrgRoleMapping | null {
 }
 
 /**
- * The claim's values in a profile: a list of strings, or one string, taken whole and also split on spaces
- * and commas (the OAuth convention for a string of several values). Either way a configured value matches
+ * The claim's values in a profile: a list of strings, or one string split on commas, the same rule as the
+ * setting. A group name may contain spaces, so a string is never split on them: a configured value matches
  * only a whole claim value, never a word of a longer one.
  */
 function claimValues(profile: Record<string, unknown>, path: string): string[] {
@@ -148,8 +148,7 @@ function claimValues(profile: Record<string, unknown>, path: string): string[] {
 		value = (value as Record<string, unknown>)[key];
 	}
 	if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
-	if (typeof value !== "string") return [];
-	return [value.trim(), ...value.split(/[\s,]+/).filter(Boolean)];
+	return typeof value === "string" ? configuredValues(value) : [];
 }
 
 /** "admin" when the claim carries an admin value, otherwise "member", a missing claim included. */
