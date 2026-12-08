@@ -13,8 +13,13 @@ WF=.github/workflows/code-review.yml
 BRANCH=ci/code-review-check
 
 # The head of main, not the last commit to pr-review.yml: the reviewer runs from the pinned commit's web/scripts.
-sha=$(gh api "repos/$SELF/commits/main" --jq .sha)
-[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not read the head of $SELF main" >&2; exit 1; }
+# Pin the newest release, by commit with its tag as a comment, so the caller's Dependabot
+# (github-actions ecosystem) moves the pin to each later release.
+tag=$(gh release list --repo "$SELF" --limit 1 --json tagName --jq '.[0].tagName')
+sha=$(gh api "repos/$SELF/commits/$tag" --jq .sha)
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not read the commit of $SELF release $tag" >&2; exit 1; }
+gh api "repos/$SELF/contents/.github/workflows/pr-review.yml?ref=$tag" --jq .content | base64 -d | grep -q '^  workflow_call:' ||
+	{ echo "$SELF release $tag predates the callable review; wait for the next release" >&2; exit 1; }
 base=$(gh api "repos/$repo" --jq .default_branch)
 
 gh label create review --repo "$repo" --force --color 5319e7 \
@@ -46,7 +51,7 @@ jobs:
       pull-requests: write
       checks: read
       actions: read
-    uses: $SELF/.github/workflows/pr-review.yml@$sha
+    uses: $SELF/.github/workflows/pr-review.yml@$sha # $tag
     with:
       enforce: "true"
     secrets:
@@ -62,7 +67,7 @@ EOF
 		-f content="$(printf '%s\n' "$body" | base64 | tr -d '\n')" >/dev/null
 	gh pr create --repo "$repo" --base "$base" --head "$BRANCH" --label review \
 		--title "ci: run the shared Code review check on pull requests" \
-		--body "Adds a caller of $SELF's Code review workflow, pinned to $sha. Set the DOPPLER_TOKEN_REVIEW secret before merging: without it the check reports that nothing was reviewed."
+		--body "Adds a caller of $SELF's Code review workflow, pinned to release $tag; Dependabot moves the pin with each release. Set the DOPPLER_TOKEN_REVIEW secret before merging: without it the check fails on this repository's own pull requests."
 fi
 
 cat <<EOF

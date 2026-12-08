@@ -11,9 +11,11 @@ organization gets the same check by calling that workflow.
 ```
 
 It creates the repository's `review` label and opens a pull request that adds
-`.github/workflows/code-review.yml`, a caller of about twenty lines pinned to the head of `main` here.
-The pin is a bare commit, which Dependabot does not move: to take a newer reviewer, change it to a newer
-commit of `main` by hand.
+`.github/workflows/code-review.yml`, a caller of about twenty lines pinned to the newest release here:
+its commit, with the tag as a comment. The repository's Dependabot, with the `github-actions` ecosystem
+on, moves that pin with each release, as it does for any action pinned that way. A repository without
+that Dependabot entry keeps the reviewer it was set up with. The script refuses a release older than the
+callable reviewer.
 
 An admin then does two things the script leaves alone, because each changes who can do what:
 
