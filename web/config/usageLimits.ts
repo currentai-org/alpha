@@ -45,6 +45,21 @@ export const MESSAGES_PER_MINUTE = 20;
  */
 export const IP_CEILING_MULTIPLIER = 200;
 
+/**
+ * New guest sessions one address may start in any hour. Read by
+ * `src/lib/chat/server/db/guestSessionMintAllowance.ts`. 0 turns the limit off. No env override.
+ *
+ * Every per-session allowance (turns a minute, turns a day) starts over with a new guest session, and a
+ * visitor who drops the cookie gets one. This bounds how often that can happen from one address. Only a
+ * request without a usable session is counted, so a guest who keeps their cookie never meets it, however
+ * busy their address is.
+ *
+ * Sized for a venue, like the per-IP ceiling above: a few hundred people arriving on one NAT address in
+ * the same hour each start one session, with room for reloads in private windows. A script that drops
+ * its cookie on every request is held to ten new sessions a minute.
+ */
+export const GUEST_SESSIONS_PER_HOUR_PER_IP = 600;
+
 /** Requests a day across the whole deployment. 0 is no cap, and the default: a deployment that pays for
  *  its own compute sets one. Env override: `GLOBAL_DAILY_REQUEST_CAP`. Read by
  *  `src/lib/chat/server/chat/rateLimit.ts`. */
