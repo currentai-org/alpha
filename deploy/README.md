@@ -285,7 +285,10 @@ models, change its `providers` and `aliases` to match `MODEL_ALLOWLIST`. Otari p
 bundled catalogue and refuses a model it has no price for rather than serve it outside the cap; add a
 `pricing` entry to `otari.yml` for one it does not know. Each person is counted by their account id, or a
 guest by their session, so a guest who clears their cookies starts a new budget: cap guests further with
-`RATE_LIMIT` above. `docker compose logs money-cap` shows each refusal.
+`RATE_LIMIT` above. Before each call Otari holds the call's worst case, its input plus the full output
+allowance, so keep `MONEY_CAP_USD` well above one long answer's price (a few cents on Mistral Large): a
+request that costs more than the whole cap is refused at once, with no reset time. `docker compose logs
+money-cap` shows each refusal.
 
 ## Without a browser
 

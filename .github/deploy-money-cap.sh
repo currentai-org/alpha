@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy/compose.yaml with its `money-cap` profile on: Otari between web and the model (aimock), holding a
-# spending cap for each person. With the cap at $0.0001 and one turn costing more, a guest's turns are refused
-# once their budget is spent, and the probe checks the refusal reaches the guest as Alpha's own words: the
+# spending cap for each person. With the cap at $0.0001 and each turn costing about a third of it
+# (.github/money-cap/otari.yml), a guest's turns are refused once their budget is spent, and the probe checks the refusal reaches the guest as Alpha's own words: the
 # budget is used up and the UTC time it resets at, never "busy" or a bare error. Prints
 # `PROBE money-cap pass|fail · <detail>`.
 #
@@ -68,12 +68,12 @@ turn() {
 	fi
 }
 
-# --- money-cap: one guest's turns until one is refused, at most four.
+# --- money-cap: one guest's turns until one is refused, at most eight.
 jar="$work/guest"
 cid=$(conv "$jar")
 [ -n "$cid" ] || fail "the guest could not open a conversation"
 answered=0 refusal=""
-for _ in 1 2 3 4; do
+for _ in 1 2 3 4 5 6 7 8; do
 	r=$(turn "$jar" "$cid")
 	if [ "$r" = answered ]; then answered=$((answered + 1)); else refusal=$r; break; fi
 done
@@ -81,7 +81,7 @@ spent=$(docker compose logs --no-color money-cap 2>/dev/null | grep -c 'budget_e
 if grep -qE 'Budget used up: .* resets at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' <<< "$refusal" && ! grep -qi busy <<< "$refusal"; then
 	echo "PROBE money-cap pass · $answered turn(s) answered under a \$0.0001 cap, then: $refusal"
 else
-	echo "PROBE money-cap fail · $answered turn(s) answered, then: ${refusal:-no refusal in 4 turns}; budget_exceeded in Otari's log: $spent"
+	echo "PROBE money-cap fail · $answered turn(s) answered, then: ${refusal:-no refusal in 8 turns}; budget_exceeded in Otari's log: $spent"
 	exit 1
 fi
 echo "MONEY CAP PASS"

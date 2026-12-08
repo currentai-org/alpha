@@ -1,5 +1,7 @@
-# CI only (.github/deploy-money-cap.sh): deploy/otari.yml with aimock as the provider, priced so one turn
-# costs more than the probe's cap. Everything else is deploy/otari.yml's shape.
+# CI only (.github/deploy-money-cap.sh): deploy/otari.yml with aimock as the provider. Otari holds each
+# request's worst case (its input plus 16384 output tokens) before calling the model, so the prices put one
+# turn's hold under the probe's $0.0001 cap and two or three turns' spend over it: input $0.01 per million
+# (a ~3,700-token turn is ~$0.000037), output next to nothing. Everything else is deploy/otari.yml's shape.
 database_url: "postgresql://otari:${MONEY_CAP_DB_PASSWORD}@money-cap-db:5432/otari"
 host: "0.0.0.0"
 port: 8000
@@ -15,8 +17,8 @@ providers:
 
 pricing:
   aimock:mistral-large-2610:
-    input_price_per_million: 1
-    output_price_per_million: 1
+    input_price_per_million: 0.01
+    output_price_per_million: 0.001
 
 aliases:
   mistral-large-2610: aimock:mistral-large-2610

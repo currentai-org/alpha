@@ -51,7 +51,10 @@ export function gatewayBudgetSpentMessage(
 	now: Date = new Date()
 ): string | null {
 	if (!isGatewayBudgetSpent(err)) return null;
-	if (!resetSeconds) return "Budget used up: this service caps what each person can spend, and yours is spent for now.";
+	// Otari names no reset time when waiting would not help: this one request costs more than the whole cap
+	// allows, or the budget never resets.
+	if (!resetSeconds)
+		return "Budget used up: this service caps what each person can spend, and this request costs more than what is left of yours.";
 	const at = new Date(now.getTime() + resetSeconds * 1000).toISOString().slice(0, 16).replace("T", " ");
 	return `Budget used up: this service caps what each person can spend. It resets at ${at} UTC, ${retryAfterWords(resetSeconds)}.`;
 }

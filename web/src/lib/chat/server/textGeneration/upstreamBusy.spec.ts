@@ -68,8 +68,11 @@ describe("the operator's gateway refusing one person whose spend budget is used 
 		expect(copy).toContain("resets at 2026-12-09 00:00 UTC, in about 9 hours");
 	});
 
-	it("still says the budget is used up when the gateway named no reset time", () => {
-		expect(gatewayBudgetSpentMessage(spent, undefined, now)).toMatch(/^Budget used up/);
+	it("says the request does not fit, with no reset time, when the gateway named none", () => {
+		const copy = gatewayBudgetSpentMessage(spent, undefined, now) ?? "";
+		expect(copy).toMatch(/^Budget used up/);
+		expect(copy).toContain("this request costs more than what is left");
+		expect(copy).not.toContain("resets at");
 	});
 
 	it("is never the model being busy, nor the composer's own send limit", () => {
