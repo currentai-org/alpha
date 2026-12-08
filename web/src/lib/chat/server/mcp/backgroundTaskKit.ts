@@ -50,7 +50,7 @@ export function logLongTaskPostureAtBoot(
  *  so the call itself is the question: a model that asks in its reply instead leaves no card to answer.
  *  A reply can also announce the hand-off and end without the call, which queues nothing, so the closing
  *  sentence says the call is made in the same reply. */
-export const RUN_IN_BACKGROUND_CLAUSE = `Call ${RUN_IN_BACKGROUND_TOOL} with the whole task when the person asks for a background task, or when a task is too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop. Calling it is how you ask: the person gets a card with the task and a yes or no, and nothing runs until they say yes, so call it rather than asking in your reply. After a yes the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep other short tasks, ones you can finish in a few steps, in the sandbox. Saying you will hand a task off is not handing it off: make the call in the same reply, because a reply that ends without it leaves nothing queued and no card to answer.`;
+export const RUN_IN_BACKGROUND_CLAUSE = `Call ${RUN_IN_BACKGROUND_TOOL} with the whole task when the person asks for a background task, or when a task is too long for a few sandbox steps, such as building a package of several files, a migration or a long debugging loop. A request for a background task comes before every rule about the sandbox above: call ${RUN_IN_BACKGROUND_TOOL} first and call no sandbox tool in this reply, even when the person names one (run_code, run_command) or asks you to analyse an attached file. Put what they named in the task text instead, because the task runs it, with the same tools and the same attachments/ folder. Calling it is how you ask: the person gets a card with the task and a yes or no, and nothing runs until they say yes, so call it rather than asking in your reply. After a yes the task runs as the next turn of this conversation, for up to 15 minutes, in the same workspace with the files written so far, whether or not the person keeps the page open. Keep other short tasks, ones you can finish in a few steps, in the sandbox. Saying you will hand a task off is not handing it off: make the call in the same reply, because a reply that ends without it leaves nothing queued and no card to answer.`;
 
 const definitions: NativeToolKit["definitions"] = [
 	{
@@ -58,7 +58,7 @@ const definitions: NativeToolKit["definitions"] = [
 		function: {
 			name: RUN_IN_BACKGROUND_TOOL,
 			description:
-				"Queue a task to run as this conversation's next turn, with more time and sandbox steps. Calling it shows the person a card to confirm the task, so it is itself the question: call it instead of asking first. Use it when the person asks for a background task, or when the task needs more steps than a few sandbox calls.",
+				"Queue a task to run as this conversation's next turn, with more time and sandbox steps. Calling it shows the person a card to confirm the task, so it is itself the question: call it instead of asking first. Use it when the person asks for a background task, or when the task needs more steps than a few sandbox calls. When the person asks for a background task, call this first and no sandbox tool: the sandbox tools and attached files they name belong in the task text, since the task runs them.",
 			parameters: {
 				type: "object",
 				properties: {
