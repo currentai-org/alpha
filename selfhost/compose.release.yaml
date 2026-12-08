@@ -18,3 +18,7 @@ services:
   worker:
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
     pull_policy: always
+  master-key:
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
+    # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
+    pull_policy: missing

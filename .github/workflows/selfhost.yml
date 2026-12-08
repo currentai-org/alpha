@@ -27,7 +27,8 @@
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
 # `deploy-guest-chat-off`: deploy/ with AUTOMATIC_LOGIN=true sends visitors to sign-in with no guest session, and answers a member.
-# `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, and keeps it across down -v.
+# `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, leaves it out of backups, and keeps it across down -v.
+# `selfhost-sealed-by-default`: the same on selfhost/, built from this checkout; neither backup.sh archive holds the key.
 # `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
 # `deploy-public-service`: deploy/ behind an edge and Otari refuses an id flood, a guest's burst and guests past the cap.
 name: Self-host smoke
@@ -879,9 +880,10 @@ jobs:
           exit "$code"
 
   deploy-sealed-by-default:
-    # deploy/compose.yaml with no master key in .env (.github/deploy-sealed-by-default.sh): the master-key
+    # deploy/compose.yaml with no master key in .env (.github/sealed-by-default.sh deploy): the master-key
     # service writes keys/master.json, an uploaded document is stored only as age ciphertext and downloads
-    # byte for byte, and `down -v` leaves the key. It runs this commit's image: web adopting the key is web code.
+    # byte for byte, backup.sh's archive holds no key, and `down -v` leaves the key. It runs this commit's
+    # image: web adopting the key is web code.
     name: a fresh deploy stack seals people's files with a key it made itself
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -902,15 +904,49 @@ jobs:
           echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
       - name: Files are sealed from the first start, and the key outlives down -v
         env:
-          DEPLOY_SEALED_LOG: ${{ runner.temp }}/sealed.log
+          SEALED_LOG: ${{ runner.temp }}/sealed.log
         run: |
           set +e
-          ./.github/deploy-sealed-by-default.sh
+          ./.github/sealed-by-default.sh deploy
           code=$?
           set -e
           if [ "$code" -ne 0 ]; then
             echo "::error title=deploy sealed by default::the sealed-by-default check exited $code. The master-key and web logs follow."
-            cat "$DEPLOY_SEALED_LOG"
+            cat "$SEALED_LOG"
+          fi
+          exit "$code"
+
+  selfhost-sealed-by-default:
+    # selfhost/compose.yaml as its README installs it, with no master key in .env (.github/sealed-by-default.sh
+    # selfhost): the same master-key service as deploy/ writes keys/master.json, an uploaded document is stored
+    # on the files volume only as age ciphertext and downloads byte for byte, backup.sh's archive holds no key,
+    # and `down -v` leaves the key. aimock stands in for the model, so no model downloads; the build is most
+    # of the wall time. Budget: 20 minutes.
+    name: a fresh self-host stack seals people's files with a key it made itself
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+      - name: Files are sealed from the first start, backups leave the key out, and it outlives down -v
+        env:
+          SEALED_LOG: ${{ runner.temp }}/sealed.log
+        run: |
+          set +e
+          ./.github/sealed-by-default.sh selfhost
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=selfhost sealed by default::the sealed-by-default check exited $code. The master-key and web logs follow."
+            cat "$SEALED_LOG"
           fi
           exit "$code"
 

@@ -18,7 +18,8 @@
 # The dump runs while the app serves. The services that write to those volumes are stopped for the
 # seconds the copy takes and started again, so no file is copied half written. .env is not copied: it
 # holds BETTER_AUTH_SECRET and any sealing master key, which belong somewhere other than the backups, and
-# so does deploy/'s keys/ directory, which is not a volume.
+# so does the keys/ directory beside compose.yaml, where the master-key service keeps the key it made: it
+# is not a volume, and nothing here reads it.
 # Needs docker compose and gzip on the host.
 set -euo pipefail
 # A directory given on the command line is read from where you ran this; the default sits beside the
