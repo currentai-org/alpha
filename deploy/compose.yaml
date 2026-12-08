@@ -451,6 +451,53 @@ services:
     volumes: ["./keys:/keys"]
     restart: "no"
 
+  # A spending cap per person, under the `money-cap` profile: Otari (Apache-2.0) between Alpha and the
+  # provider, configured in otari.yml, with its own Postgres. Point OPENAI_BASE_URL at it and set
+  # MODEL_GATEWAY_SENDS_USER=true (README.md, "A spending cap per person"). Neither port is published.
+  money-cap:
+    logging: *logging
+    labels: *heal
+    profiles: [money-cap]
+    # mzdotai/otari at f1cc877 (2026-12-08), pinned by digest.
+    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari@sha256:96ce4526f0ae8d977125436947d0a115549c48e552efb809421fe29997ae7f33}
+    command: ["otari", "serve", "--config", "/app/config.yml"]
+    configs:
+      - source: otari_config
+        target: /app/config.yml
+    environment:
+      MONEY_CAP_ALPHA_KEY: ${MONEY_CAP_ALPHA_KEY:-}
+      MONEY_CAP_PROVIDER_KEY: ${MONEY_CAP_PROVIDER_KEY:-}
+      MONEY_CAP_USD: ${MONEY_CAP_USD:-5}
+      MONEY_CAP_RESET: ${MONEY_CAP_RESET:-calendar_month}
+      MONEY_CAP_DB_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-otari}
+      OTARI_MASTER_KEY: ${OTARI_MASTER_KEY:-}
+      OTARI_PROVIDER_USER_IDENTIFIER_KEY: ${OTARI_PROVIDER_USER_IDENTIFIER_KEY:-}
+    depends_on:
+      money-cap-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  money-cap-db:
+    logging: *logging
+    labels: *heal
+    profiles: [money-cap]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    environment:
+      POSTGRES_USER: otari
+      POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-otari}
+      POSTGRES_DB: otari
+    volumes: [money-cap-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U otari -d otari"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   web:
     logging: *logging
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
@@ -695,6 +742,9 @@ networks:
     internal: true
 
 configs:
+  # The money-cap profile's Otari settings.
+  otari_config:
+    file: ./otari.yml
   # The master-key service's writer (master-key.mjs).
   master_key_writer:
     file: ./master-key.mjs
@@ -724,6 +774,7 @@ configs:
 
 volumes:
   db:
+  money-cap-db:
   local-files:
   models:
   speech:

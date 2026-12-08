@@ -1,0 +1,17 @@
+# CI only (.github/deploy-money-cap.sh): deploy/compose.yaml's money-cap profile in front of aimock. Added
+# through COMPOSE_FILE after .github/deploy-aimock.compose.yaml, so the rest of deploy/compose.yaml is what runs.
+configs:
+  otari_config:
+    file: ${GITHUB_WORKSPACE:-..}/.github/money-cap/otari.yml
+services:
+  money-cap:
+    depends_on:
+      aimock: { condition: service_started }
+  # The job builds this commit's image, since the stack needs web to send each person's id; deploy/compose.yaml
+  # pulls a published one always.
+  web:
+    pull_policy: never
+    depends_on:
+      money-cap: { condition: service_healthy }
+  worker:
+    pull_policy: never
