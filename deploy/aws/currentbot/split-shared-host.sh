@@ -99,6 +99,9 @@ rm -f /usr/local/sbin/$1-* /etc/systemd/system/$1.service /etc/systemd/system/$1
 tar -xzPf \$b
 systemctl daemon-reload
 mount -a || true
+# The disable above took the bot's own timers out of timers.target.wants, which the copy does not hold: enable each
+# timer the copy restored.
+for t in \$(tar -tzPf \$b | grep -E '^/etc/systemd/system/$1-[a-z-]+\\.timer\$'); do systemctl enable --now \$(basename \$t); done
 systemctl enable --now currentbot-heal.timer 2>/dev/null || true
 systemctl restart $1.service
 for i in \$(seq 36); do [ \"\$(docker inspect -f '{{.State.Health.Status}}' $1 2>/dev/null)\" = healthy ] && break; sleep 5; done
