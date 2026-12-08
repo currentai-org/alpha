@@ -28,6 +28,8 @@ services:
     volumes: ["${GITHUB_WORKSPACE:-..}/.github/public-service/otari-sweep.py:/app/otari-sweep.py:ro"]
     environment:
       OTARI_ALPHA_KEY: ${OTARI_ALPHA_KEY:?set OTARI_ALPHA_KEY}
+    # The image's own healthcheck asks for an Otari server on this container, which the sweep never starts.
+    healthcheck: { disable: true }
     depends_on:
       otari: { condition: service_healthy }
   otari-db:
