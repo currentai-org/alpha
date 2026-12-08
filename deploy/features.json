@@ -159,19 +159,6 @@
 					"setup": "setup.sh"
 				},
 				{
-					"id": "bundled",
-					"where": "local",
-					"what": "Bundled SeaweedFS, an S3 API on this machine (the s3 profile)",
-					"ram_gb": 0,
-					"cpus": 0,
-					"measured_by": "in the base",
-					"keys": [],
-					"money": "none",
-					"data": "people's files stay on this machine, encrypted per owner",
-					"open": "open source (Apache-2.0)",
-					"setup": "setup.sh"
-				},
-				{
 					"id": "own-bucket",
 					"where": "cloud",
 					"what": "An S3-compatible bucket (S3, R2, B2)",

@@ -37,10 +37,10 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Only with the `s3` profile: SeaweedFS (Apache-2.0) in its one-process `mini` mode, pinned by digest, as
-  # an S3 API for people's files (CUSTODIAL_STORAGE_BACKEND=s3, which setup.sh writes with the profile when
-  # you choose it). It makes the bucket and one identity from the two keys, and refuses to start without
-  # them. Its volume is `files`, where installs from before local disk was the default keep their files.
+  # Only for installs from before local disk was the default, which kept people's files here: SeaweedFS
+  # (Apache-2.0) in its one-process `mini` mode, under the `s3` profile that update.sh adds to their .env.
+  # setup.sh no longer offers it. It makes the bucket and one identity from the two keys, refuses to start
+  # without them, and keeps its `files` volume.
   files:
     profiles: [s3]
     image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
@@ -58,6 +58,11 @@ services:
         fi
         exec /entrypoint.sh mini
     volumes: [files:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
     restart: unless-stopped
 
   # Only with the `local` profile, which setup.sh turns on when nothing may leave this machine: a chat model
@@ -392,7 +397,7 @@ services:
     pull_policy: always
     depends_on:
       db: { condition: service_healthy, required: false }
-      files: { condition: service_started, required: false }
+      files: { condition: service_healthy, required: false }
       llama: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }

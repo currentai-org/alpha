@@ -291,8 +291,9 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 ```
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
-serves, and `local-files.tar.gz`, the volume that holds people's files (with the `s3` profile, also
-`files.tar.gz`, SeaweedFS's data). It stops `web`, `worker` and SeaweedFS for the seconds the volume copy takes. Keep copies somewhere other than this
+serves, and `local-files.tar.gz`, the volume that holds people's files (on an install from before local disk
+was the default, `files.tar.gz`, SeaweedFS's data). It stops `web`, `worker` and SeaweedFS for the seconds
+the volume copy takes. Keep copies somewhere other than this
 machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
 
 To restore, start a fresh stack and load the backup into it:
@@ -309,11 +310,10 @@ and the per-address hashes must come back unchanged.
 
 ## Files in S3
 
-People's files are kept in the `local-files` volume unless `.env` says otherwise. To keep them in an S3 API
-instead, set `CUSTODIAL_STORAGE_BACKEND=s3` and either add `s3` to `COMPOSE_PROFILES`, which starts SeaweedFS
-(Apache-2.0) on this machine with the `FILES_ACCESS_KEY` and `FILES_SECRET_KEY` pair, or name a bucket of your
-own with `CUSTODIAL_S3_ENDPOINT`, `CUSTODIAL_S3_BUCKET`, `CUSTODIAL_S3_REGION` and that pair set to its keys.
-`setup.sh` writes either when you choose it. To move files already in the volume, fill in those settings
+People's files are kept in the `local-files` volume unless `.env` says otherwise. To keep them in a bucket
+of your own (S3, R2, B2 or any S3-compatible store), set `CUSTODIAL_STORAGE_BACKEND=s3`,
+`CUSTODIAL_S3_ENDPOINT`, `CUSTODIAL_S3_BUCKET` and `CUSTODIAL_S3_REGION`, and `FILES_ACCESS_KEY` and
+`FILES_SECRET_KEY` to its keys. `setup.sh` writes these when you choose the bucket. To move files already in the volume, fill in those settings
 but leave `CUSTODIAL_STORAGE_BACKEND` out, then run `ALPHA_COMPOSE_DIR=. ../selfhost/move-files.sh`: it
 copies them with rclone, checks every one, and only then writes `CUSTODIAL_STORAGE_BACKEND=s3`
 (`../selfhost/README.md`, "Files volume to an S3 bucket").

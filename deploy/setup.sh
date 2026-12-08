@@ -357,7 +357,6 @@ fi
 # Always written, so update.sh can tell this .env from one written before local disk was the default.
 case "$(choice files)" in
 	disk) add "CUSTODIAL_STORAGE_BACKEND=local" ;;
-	bundled) profiles+=(s3); add "CUSTODIAL_STORAGE_BACKEND=s3" ;;
 	*) add "CUSTODIAL_STORAGE_BACKEND=s3" ;;
 esac
 if [ "$(choice search)" = searxng ]; then profiles+=(search); add "SEARXNG_URL=http://searxng:8080"; fi
