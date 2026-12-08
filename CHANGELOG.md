@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0-preview.30](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.29...v0.3.0-preview.30) (2026-12-08)
+
+This release adds two database migrations (`0056_user_schedules` and `0057_user_schedule_skips`), which `pnpm db:migrate` applies, and no new `.env` keys.
+
+### Features
+
+* **chat:** ask chat for a recurring run with `schedule_run`, approve it on a card that shows when it runs, and stop it in Settings → Scheduled runs ([#590](https://github.com/currentai-org/alpha/pull/590))
+* **worker:** recurring runs fire as long tasks on pg-boss schedules, at most hourly and ten per account, under the same budget and money cap as a task confirmed in chat ([#589](https://github.com/currentai-org/alpha/pull/589))
+
+### Bug Fixes
+
+* **chat:** a conversation whose message holds two files with the same content opens again instead of showing a 500 ([#591](https://github.com/currentai-org/alpha/pull/591))
+* **currentbot:** `release.sh release-script` installs the release script on a host made before scripts were named per environment ([#595](https://github.com/currentai-org/alpha/pull/595))
+
 ## [0.3.0-preview.29](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.28...v0.3.0-preview.29) (2026-12-08)
 
 This release adds no database migrations. It adds optional `.env` keys (`CUSTODIAL_STORAGE_BACKEND`, `ALPHA_ADMIN_EMAILS`, the organisation-login role keys, `AUTOMATIC_LOGIN`, `GUEST_SESSIONS_PER_HOUR_PER_IP`, `MONEY_CAP_*`, `LOG_MAX_SIZE`, `LOG_MAX_FILE`, `HEAL_SUBNET`). `deploy/` no longer runs SeaweedFS: files default to a local volume, and a `deploy/` install that keeps its files in a bucket of its own and has no `CUSTODIAL_STORAGE_BACKEND` line must add `CUSTODIAL_STORAGE_BACKEND=s3` to `.env` before upgrading, or it starts on an empty local volume. `deploy/update.sh` upgrades to it from preview.12 or later.
