@@ -31,7 +31,7 @@ jobs:
           set -uo pipefail
           root=$PWD
           res=()
-          blk() { local name=$1; shift; local t0=$SECONDS; echo "::group::$name"; ( set -e; cd "$root"; eval "$*" ); local rc=$?; echo "::endgroup::"; echo "BLOCK $name exit=$rc secs=$((SECONDS-t0))"; res+=("$name exit=$rc secs=$((SECONDS-t0))"); }
+          blk() { local name=$1; shift; local t0=$SECONDS; echo "::group::$name"; local rc=0; ( set -e; cd "$root"; eval "$*" ) || rc=$?; echo "::endgroup::"; echo "BLOCK $name exit=$rc secs=$((SECONDS-t0))"; res+=("$name exit=$rc secs=$((SECONDS-t0))"); }
           blk "preset box-provider mistral (README line 77)" 'cd deploy && ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY=... ./setup.sh < /dev/null; rc=$?; echo ".env keys: $(cut -d= -f1 .env 2>/dev/null | tr "\n" " ")"; rm -f .env; exit $rc'
           blk "preset box-provider own-model-server (README line 84)" 'cd deploy && ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=https://your-server/v1 ALPHA_API_KEY=... ./setup.sh < /dev/null; rc=$?; echo ".env keys: $(cut -d= -f1 .env 2>/dev/null | tr "\n" " ")"; rm -f .env; exit $rc'
           printf '%s\n' 'OPENAI_BASE_URL=https://your-endpoint.example/v1' 'OPENAI_API_KEY=...' 'MODEL_ALLOWLIST=your-model-id' 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/aipotluck_test' 'PUBLIC_ORIGIN=http://localhost:5173' 'PUBLIC_CMS_PAYLOAD_URL=http://localhost:3000' > web/.env.local
@@ -39,7 +39,7 @@ jobs:
           blk "unit tests (README line 365)" 'cd web && pnpm install --frozen-lockfile && pnpm test:ci:fast'
           blk "dev server again, after the install the tests block ran" 'cd web && pnpm db:start && pnpm db:migrate && (pnpm exec vite dev > "$RUNNER_TEMP/vite2.log" 2>&1 & echo $! > "$RUNNER_TEMP/vite.pid"; for i in $(seq 90); do c=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/ || true); [ "$c" = 000 ] || break; sleep 2; done; echo "GET / -> $c"; echo "GET /chat -> $(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/chat)"; kill $(cat "$RUNNER_TEMP/vite.pid"); [ "$c" != 000 ])'
           (cd web && pnpm exec playwright install --with-deps chromium > "$RUNNER_TEMP/pw.log" 2>&1) || echo "playwright chromium install failed"
-          blk "mock-model browser scenarios (README line 374)" 'DATABASE_URL=postgres://postgres:postgres@localhost:5432/aipotluck_test web/scripts/mock-model-e2e.sh'
+          blk "mock-model browser scenarios (README line 374, .env.local moved aside as the fix says)" 'mv web/.env.local web/.env.local.off && DATABASE_URL=postgres://postgres:postgres@localhost:5432/aipotluck_test web/scripts/mock-model-e2e.sh'
           blk "sandbox unit suite (README line 385)" 'cd sandbox && make venv && make test'
           blk "Node build (README line 396)" 'cd web && ADAPTER=node pnpm build'
           echo "== summary"; printf '%s\n' "${res[@]}"
