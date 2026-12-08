@@ -37,21 +37,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # The store for people's files: SeaweedFS (Apache-2.0) in its one-process `mini` mode, pinned by
-  # digest. It makes the bucket and one identity from the two keys.
-  files:
-    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
-    command: mini
-    # BUNDLED_FILES=0 beside CUSTODIAL_S3_ENDPOINT and its keys naming your own bucket, and this never starts.
-    deploy:
-      replicas: ${BUNDLED_FILES:-1}
-    environment:
-      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
-      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
-      S3_BUCKET: alpha-files
-    volumes: [files:/data]
-    restart: unless-stopped
-
   # Only with the `local` profile, which setup.sh turns on when nothing may leave this machine: a chat model
   # on CPU, llama.cpp's OpenAI-compatible server with Qwen2.5 1.5B Instruct (Apache-2.0), downloaded once from
   # Hugging Face into the `models` volume. The alias is the model id it reports, so MODEL_ALLOWLIST names it,
@@ -272,6 +257,24 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Only with the `screen` profile (setup.sh writes it when you choose uploads=screen): the explicit-image screen,
+  # nsfwjs-docker (MIT) around infinitered/nsfwjs (MIT), a CPU classifier in under 200 MB of RAM, amd64 and arm64.
+  # setup.sh also writes CSAM_SCAN_PROVIDER=nsfwjs and CSAM_SCAN_BASE_URL=http://image-screen:3333, so every
+  # uploaded picture, every picture inside an uploaded document and every picture the sandbox returns is
+  # classified here, and an explicit one is refused. No picture leaves this machine. It judges what a picture
+  # shows and holds no known-CSAM hash bank (web/src/lib/chat/server/storage/csamScanNsfwjs.ts). A screen that
+  # does not answer refuses the upload. Not published: only web and the worker reach it.
+  image-screen:
+    profiles: [screen]
+    image: ${IMAGE_SCREEN_IMAGE:-docker.io/andresribeiroo/nsfwjs:3.2@sha256:fde35b717daa9e611e7fc747a84c97ffda2ddbe5b26391326986d3ced0bae4d5}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/status').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
   # Only with the `sandbox` profile (setup.sh writes it when you choose agent=docker): the code sandbox, which
   # lets chat run code and read and write files for the people signed in to this stack, each conversation in a
   # hardened container of its own with no network (sandbox/api/sandbox_docker.py) on this machine's
@@ -376,6 +379,47 @@ services:
     container_name: alpha-deploy-agent-gateway
     entrypoint: ["true"]
 
+  # The bundled SeaweedFS that kept people's files before local disk did, which no release runs any more.
+  # Kept as a name for the same reason as gateway above; nothing starts it, and update.sh removes the
+  # container. Its `files` volume is left alone.
+  files:
+    profiles: [retired]
+    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+    pull_policy: never
+    entrypoint: ["true"]
+
+  # Writes the sealing master key to keys/master.json beside this file on the first start, and never
+  # replaces it; web/scripts/lib/masterKey.mjs reads it. keys/ is a directory on this host, not a volume: `down -v`
+  # leaves it, and backup.sh does not copy it, so back it up yourself, somewhere apart from the backups
+  # (../selfhost/README.md, "What to keep safe"). Web and the worker seal every new file to it unless .env
+  # names its own master or sets CUSTODIAL_SEAL_WRITES=false. It runs as root only to hand the file to the
+  # app's user.
+  master-key:
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
+    # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
+    pull_policy: missing
+    user: "0:0"
+    # Inline, so a compose file ahead of its image still starts: age-encryption is a dependency of every
+    # release. "wx" refuses to write over a key that is already there.
+    command:
+      - --input-type=module
+      - -e
+      - |
+        import fs from "node:fs";
+        const path = "/keys/master.json";
+        if (fs.existsSync(path)) {
+          console.log("master key: " + path + " already exists; left as it is");
+        } else {
+          const { generateHybridIdentity } = await import("age-encryption");
+          const kid = "k" + new Date().toISOString().slice(0, 10).replaceAll("-", "");
+          const identities = { [kid]: await generateHybridIdentity() };
+          fs.writeFileSync(path, JSON.stringify({ active: kid, identities }) + "\n", { flag: "wx", mode: 0o400 });
+          fs.chownSync(path, 1000, 1000);
+          console.log("master key: wrote " + path + " (kid " + kid + "). Back it up apart from your backups.");
+        }
+    volumes: ["./keys:/keys"]
+    restart: "no"
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
@@ -384,7 +428,7 @@ services:
     pull_policy: always
     depends_on:
       db: { condition: service_healthy, required: false }
-      files: { condition: service_started, required: false }
+      master-key: { condition: service_completed_successfully }
       llama: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
@@ -393,12 +437,20 @@ services:
       embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
       datasette: { condition: service_healthy, required: false }
+      image-screen: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
+    # Every variable in .env reaches the app, the ones not listed below too: org sign-in (OIDC_*, or Open
+    # WebUI's OPENID_PROVIDER_URL and OAUTH_*), ALPHA_FLAGS, ALPHA_OPEN_SIGNUP, MCP_OAUTH_CLIENTS, the
+    # GOOGLE_CONNECT_* keys. A key under `environment:` wins over the same key here.
+    env_file: [.env]
     environment: &web-environment
+      # The port inside the container, which the image sets. PORT in .env is the host port above, and
+      # env_file would otherwise hand it to the server as its own.
+      PORT: "3000"
       # The bundled Postgres, or yours (with BUNDLED_DB=0).
       DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}
       # The self-host edition. Unset, the image runs as the hosted service, which fails closed on every
@@ -435,17 +487,20 @@ services:
       RATE_LIMIT_IP_MULTIPLIER: ${RATE_LIMIT_IP_MULTIPLIER:-}
       # Database connections this process may hold (1 when empty). SIZING.md: set 10 or so here.
       PG_POOL_MAX: ${PG_POOL_MAX:-}
-      # People's files go to an S3 API: the bundled SeaweedFS, or a bucket of yours (with BUNDLED_FILES=0,
-      # CUSTODIAL_S3_ENDPOINT, _BUCKET, _REGION, and FILES_ACCESS_KEY and FILES_SECRET_KEY set to its keys).
-      CUSTODIAL_STORAGE_BACKEND: s3
-      CUSTODIAL_S3_ENDPOINT: ${CUSTODIAL_S3_ENDPOINT:-http://files:8333}
-      CUSTODIAL_S3_BUCKET: ${CUSTODIAL_S3_BUCKET:-alpha-files}
+      # People's files stay on this machine, in the `local-files` volume. CUSTODIAL_STORAGE_BACKEND=s3 keeps them in
+      # a bucket of yours instead (CUSTODIAL_S3_ENDPOINT unless it is AWS, _BUCKET, _REGION, and FILES_ACCESS_KEY
+      # and FILES_SECRET_KEY set to its keys). ../selfhost/move-files.sh moves the files from the volume into it.
+      CUSTODIAL_STORAGE_BACKEND: ${CUSTODIAL_STORAGE_BACKEND:-local}
+      CUSTODIAL_LOCAL_DIR: /data/files
+      CUSTODIAL_S3_ENDPOINT: ${CUSTODIAL_S3_ENDPOINT:-}
+      CUSTODIAL_S3_BUCKET: ${CUSTODIAL_S3_BUCKET:-}
       CUSTODIAL_S3_REGION: ${CUSTODIAL_S3_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
-      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
+      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:-}
       # Uploads wait on the operator's CSAM decision, which setup.sh asks for and writes: MULTIMODAL_ENABLED=false
-      # (off), CSAM_SCAN=off (on with no scan; the operator owns detecting and reporting), or a hash-matching
-      # scanner (CSAM_SCAN_PROVIDER, CSAM_SCAN_BASE_URL and CSAM_SCAN_TOKEN). features.json, "uploads".
+      # (off), CSAM_SCAN=off (on with no scan; the operator owns detecting and reporting), the explicit-image screen
+      # on this machine (the `screen` profile, CSAM_SCAN_PROVIDER=nsfwjs), or a hash-matching scanner
+      # (CSAM_SCAN_PROVIDER, CSAM_SCAN_BASE_URL and CSAM_SCAN_TOKEN). features.json, "uploads".
       MULTIMODAL_ENABLED: ${MULTIMODAL_ENABLED:-}
       CSAM_SCAN: ${CSAM_SCAN:-}
       # Document RAG (the `rag` profile): an editor's uploaded documents ground answers. setup.sh writes the
@@ -524,7 +579,7 @@ services:
       LONG_TASK_USD_PER_TASK: ${LONG_TASK_USD_PER_TASK:-}
       MODEL_PRICES_USD_PER_M: ${MODEL_PRICES_USD_PER_M:-}
     # config/ holds the models file setup.sh writes when your own server's models call tools.
-    volumes: &web-volumes ["agent-token:/agent-token:ro", "./config:/config:ro"]
+    volumes: &web-volumes [local-files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro", "./keys:/keys:ro"]
     restart: unless-stopped
 
   # Web's image and settings, running its background jobs from a queue in the database (schema pgboss):
@@ -539,6 +594,7 @@ services:
       web: { condition: service_healthy }
     # Stops taking jobs on SIGTERM and lets a running one finish within this grace period.
     stop_grace_period: 30s
+    env_file: [.env]
     environment: *web-environment
     volumes: *web-volumes
     # Healthy while its heartbeat file is under 150 s old: written at start and after every job, and the
@@ -578,7 +634,7 @@ configs:
 
 volumes:
   db:
-  files:
+  local-files:
   models:
   speech:
   transcribe:

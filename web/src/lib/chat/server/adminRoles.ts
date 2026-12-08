@@ -7,7 +7,8 @@
 //   else sees.
 // * editor: operator, plus changes to what visitors get: tuning saves and RAG writes. No visitor
 //   data.
-// * admin: editor, plus visitors' reports, the debug config dump, and managing other people's roles.
+// * admin: editor, plus visitors' reports, the debug config dump, the deployment's MCP server list (config
+//   write), and managing other people's roles.
 //
 // Impersonation is granted to no role, which is how the plugin turns it off.
 
@@ -20,7 +21,7 @@ const adminStatements = {
 	tuning: ["try", "save"],
 	rag: ["write"],
 	reports: ["read"],
-	config: ["read"],
+	config: ["read", "write"],
 } as const;
 
 export const adminAc = createAccessControl(adminStatements);
@@ -39,7 +40,7 @@ const editorGrants = {
 const adminGrants = {
 	...editorGrants,
 	reports: ["read"],
-	config: ["read"],
+	config: ["read", "write"],
 	user: ["list", "get", "set-role", "ban"],
 	session: ["list", "revoke"],
 } as const;

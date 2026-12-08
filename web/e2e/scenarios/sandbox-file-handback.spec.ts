@@ -3,7 +3,7 @@
 // A file the model writes in the conversation's sandbox comes back to the person. The turn lists the
 // workspace around its writing calls, saves each new file with the conversation and shows it on the
 // answer as a card (mcp/sandboxFiles.ts): a CSV downloads with the bytes the model wrote, and a chart
-// drawn with matplotlib shows as a picture. While the turn runs, the live log names each call.
+// drawn with matplotlib shows as a picture. The answer's step-by-step names each call it made.
 //
 // @no-replay: the file is written by a live model in a live sandbox. e2e.yml's mock-model run
 // leaves it out; no-replay-develop.yml runs it signed in against develop after each deploy and
@@ -18,6 +18,10 @@ import { composerHydrated } from './helpers/composer';
 import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
+<<<<<<< HEAD
+=======
+import { openStepByStep } from './helpers/xray';
+>>>>>>> origin/main
 import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
 const CSV = 'day,height\nmon,1.2\ntue,1.4\n';
@@ -25,7 +29,7 @@ const CSV_PROMPT = `Use your write_file tool to save a file named tides.csv in t
 const CHART_PROMPT =
 	'Use run_code to draw a line chart of y = x squared for x from 0 to 10 with matplotlib and save it as chart.png in the workspace. Then tell me it is saved.';
 
-async function askInNewChat(page: Page, prompt: string, whileRunning?: () => Promise<void>) {
+async function askInNewChat(page: Page, prompt: string) {
 	const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 	await page.addLocatorHandler(welcomeDialog, async () => {
 		await startChattingPastWelcome(welcomeDialog);
@@ -39,7 +43,6 @@ async function askInNewChat(page: Page, prompt: string, whileRunning?: () => Pro
 	await waitForSandboxPoolRoom();
 	await composer.fill(prompt);
 	await composer.press('Enter');
-	await whileRunning?.();
 	const reply = page.locator('[data-message-role="assistant"]').last();
 	await expect(turnDone(reply), 'the turn never finished').toBeVisible({ timeout: 150_000 });
 	return reply;
@@ -51,14 +54,23 @@ test(
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, { 'one-chat-sandbox': true });
-		const reply = await askInNewChat(page, CSV_PROMPT, async () => {
-			// The live log shows the call by name while the turn runs. Its rows go once the answer starts,
-			// so seeing one at all means it came before the answer's first word.
-			await expect(
-				page.getByTestId('live-tool-row').filter({ hasText: 'write_file' }),
-				'no step row for the write_file call showed while the turn ran'
-			).toBeVisible({ timeout: 120_000 });
+		const reply = await askInNewChat(page, CSV_PROMPT);
+
+		// The answer's step-by-step still names the call after the turn ends. The live log's tool rows go as
+		// soon as the answer starts (liveRequestLabels.ts returns none once answered), so a short turn can
+		// pass between two polls of them. Asked for write_file, a model sometimes reaches for write_table, which
+		// writes the same file and is handed back the same way (mcp/sandboxFiles.ts PATH_TOOLS).
+		await openStepByStep(page, reply, {
+			disclosure: { timeout: 30_000 },
+			tab: { timeout: 10_000 }
 		});
+		const steps = page.locator('[data-xray-steps]');
+		await expect(steps.locator('[data-step-by-step]')).toBeVisible({ timeout: 10_000 });
+		expect(
+			await steps.innerText(),
+			'the step-by-step shows no sandbox call that ran and wrote tides.csv'
+		).toMatch(/(write_file|write_table) on sandbox: it ran[\s\S]*wrote tides\.csv/);
+		await page.keyboard.press('Escape');
 
 		const card = reply.getByRole('button', { name: 'Download tides.csv' });
 		await expect(card, 'the answer shows no card for the file the model wrote').toBeVisible({

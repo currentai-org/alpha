@@ -36,6 +36,11 @@
 			desc: "Persona, decoding, grounding, and starter prompts — live edits without a deploy.",
 		},
 		{
+			href: `${base}/admin/mcp`,
+			title: "MCP servers",
+			desc: "The deployment's own MCP servers — add one by URL or remove one, live on the next turn.",
+		},
+		{
 			href: `${base}/admin/audit`,
 			title: "Audit log",
 			desc: "Admin actions — config changes and logins, with who / what / when for review.",

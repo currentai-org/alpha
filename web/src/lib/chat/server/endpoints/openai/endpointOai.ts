@@ -56,6 +56,7 @@ import {
 	crossModelRouterURL,
 	gatewayFallbackOverride,
 	gatewayNoCache,
+	gatewayEndUser,
 	gatewayRetryDelayMs,
 } from "$lib/chat/server/gatewayFallbackGate";
 import {
@@ -71,6 +72,7 @@ import {
 import { runTurnLoop } from "$lib/chat/server/loop/runTurnLoop";
 import type { InlineToolParameters } from "./inlineToolReference";
 import { HEDGE_TOOL_ROUNDS_FLAG } from "../failover";
+import { GATEWAY_ERROR_CODE_HEADER } from "../retryPolicy";
 import { upstreamFetch } from "../../upstreamFetch";
 import { backendForDeployment } from "./gatewayDeployments";
 import {
@@ -369,11 +371,15 @@ export async function endpointOai(
 			// applied to this deployment's key. LiteLLM puts the interval in the 429's body prose
 			// ("Try again in 5 seconds"), so the body has to be consumed to read it — hence the rebuilt
 			// Response on the paths that keep it, which would otherwise hand the SDK a stream already drained.
+			// The operator's gateway refusing one person under its own rule (GATEWAY_ERROR_CODE_HEADER
+			// `rate_limited`) is no cooldown: the same request meets the same rule, so it is never retried.
 			if (response.status === 429) {
 				const text = await response.text().catch(() => undefined);
-				const waitMs = gatewayCooldownRetried
-					? null
-					: gatewayRetryDelayMs(response.headers.get("retry-after"), text);
+				const ownRule = response.headers.get(GATEWAY_ERROR_CODE_HEADER) === "rate_limited";
+				const waitMs =
+					gatewayCooldownRetried || ownRule
+						? null
+						: gatewayRetryDelayMs(response.headers.get("retry-after"), text);
 				if (waitMs !== null) {
 					gatewayCooldownRetried = true;
 					logger.info(
@@ -633,6 +639,13 @@ export async function endpointOai(
 	const everyLanePaymentRequired = () =>
 		Object.assign(new Error('402 {"error":"Pay-as-you go is not enabled for provider scaleway yet."}'), { status: 402 });
 
+	/** Who the call is for, as the operator's own gateway counts per-user limits (gatewayEndUser). */
+	const endUser = (locals: EndpointParameters["locals"]) =>
+		gatewayEndUser(config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
+			userId: locals?.user?._id?.toString(),
+			sessionId: locals?.sessionId,
+		});
+
 	/** The headers every gateway request carries, shared by the completions and chat paths. */
 	const requestHeaders = (
 		{
@@ -717,7 +730,12 @@ export async function endpointOai(
 			};
 
 			const sent = {
-				body: { ...body, ...gatewayFallbackOverride(servesUserAnswer, baseURL, [config.OPENAI_BASE_URL, config.FALLBACK_BASE_URL]), ...extraBody },
+				body: {
+					...body,
+					...gatewayFallbackOverride(servesUserAnswer, baseURL, [config.OPENAI_BASE_URL, config.FALLBACK_BASE_URL]),
+					...endUser(locals),
+					...extraBody,
+				},
 				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel, replayModelCalls }, modelId),
 			};
 			logger.info({ ...describeRequest(sent.body, sent.headers, isTestDeployment()), lane }, "[request] sent");
@@ -964,6 +982,7 @@ export async function endpointOai(
 						config.FALLBACK_BASE_URL,
 						Reflect.get(config, "MISTRAL_CHAT_BASE_URL") as string | undefined,
 					]),
+					...endUser(locals),
 					...extraBody,
 				},
 				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel, replayModelCalls }, modelId),

@@ -56,7 +56,12 @@ import {
 	unreachableGuardJudge,
 	watchdogDeadlineMs,
 } from "$lib/chat/server/textGeneration/faultInjection";
-import { upstreamBusyMessage } from "$lib/chat/server/textGeneration/upstreamBusy";
+import {
+	gatewayLimitMessage,
+	gatewayNewUsersPausedMessage,
+	upstreamBusyMessage,
+} from "$lib/chat/server/textGeneration/upstreamBusy";
+import { isGatewayPolicyLimit, retryAfterSeconds } from "$lib/chat/server/endpoints/retryPolicy";
 import {
 	resolvePreviewScreenStub,
 	stubGuardVerdict,
@@ -101,6 +106,7 @@ import {
 	MessageUpdateStatus,
 	MessageUpdateType,
 	WATCHDOG_TIMEOUT_REASON,
+	GATEWAY_LIMIT_REASON,
 	phaseMarker,
 	PRESTREAM_EVENTS_HEADER,
 	PRESTREAM_STARTING_PHASE,
@@ -3451,6 +3457,10 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					const statusCode =
 						(typeof errObj.statusCode === "number" ? errObj.statusCode : undefined) ||
 						(typeof errObj.status === "number" ? errObj.status : undefined);
+					// The operator's gateway refusing this person under its own rule is their limit, not the
+					// model's: the composer's limit copy, Send held for the gateway's wait, no busy mark.
+					const ownLimit = isGatewayPolicyLimit(err);
+					const waitSeconds = ownLimit ? retryAfterSeconds(err) : undefined;
 					await update({
 						type: MessageUpdateType.Status,
 						status: MessageUpdateStatus.Error,
@@ -3460,12 +3470,16 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						// A model that sent nothing by its give-up gets the watchdog's sentence, sooner.
 						message:
 							messageTooLongMessage(err, model.displayName ?? model.name) ??
+							gatewayLimitMessage(err, waitSeconds) ??
+							gatewayNewUsersPausedMessage(err) ??
 							upstreamSilentMessage(err, model.displayName ?? model.name) ??
 							upstreamBusyMessage(err, model.displayName ?? model.name) ??
 							upstreamDroppedMessage(err, model.displayName ?? model.name) ??
 							upstreamFailedMessage(model.displayName ?? model.name),
 						...(statusCode && { statusCode }),
 						...(err instanceof NoFirstChunkError && { modelSilent: true }),
+						...(ownLimit && { reason: GATEWAY_LIMIT_REASON }),
+						...(waitSeconds && { retryAfterSeconds: waitSeconds }),
 					});
 					logger.error(err, "Error in conversation stream");
 				}

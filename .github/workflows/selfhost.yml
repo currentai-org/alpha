@@ -15,6 +15,8 @@
 # `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
+# `files-selfhost`: a signed-in upload lands in My files and in the store, on the volume and on the s3
+# profile's SeaweedFS.
 # `move-model-selfhost`: after selfhost/move-model.sh moves chat from the local model to a provider, both
 # conversations read back and take a further answered turn.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
@@ -22,6 +24,11 @@
 # `tier1-data`: README's "Answer from your own data" block, run as written, puts a CSV behind the `data`
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
+# `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
+# `deploy-guest-chat-off`: deploy/ with AUTOMATIC_LOGIN=true sends visitors to sign-in with no guest session, and answers a member.
+# `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, and keeps it across down -v.
+# `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
+# `deploy-public-service`: deploy/ behind an edge and Otari refuses an id flood, a guest's burst and guests past the cap.
 name: Self-host smoke
 
 on:
@@ -61,6 +68,12 @@ on:
         default: none
         type: choice
         options: [none, drop-object]
+      files_injure:
+        description: "Files job: leave block S out of .env, so the s3 upload step must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, skip-block-s]
       move_model_injure:
         description: "Model move job: name a model the provider does not list, which must fail"
         required: false
@@ -751,6 +764,179 @@ jobs:
           fi
           echo "the smoke failed on the hosted edition's decline, as it should"
 
+  deploy-org-sign-in:
+    # deploy/compose.yaml with only the OIDC_* values added to .env signs a person in through an https
+    # OpenID Connect provider (.github/deploy-org-sign-in.sh): the button shows, the provider's code comes
+    # back, and the session is the provider's identity.
+    name: deploy compose stack signs in through an organisation's login
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: The image the stack names, or this commit's while that one is unpublished
+        uses: ./.github/actions/compose-image
+      - name: A person signs in through the organisation's provider
+        env:
+          DEPLOY_ORG_SIGN_IN_LOG: ${{ runner.temp }}/org-sign-in.log
+        run: |
+          set +e
+          ./.github/deploy-org-sign-in.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy org sign-in::the org sign-in check exited $code. The web and idp logs follow."
+            cat "$DEPLOY_ORG_SIGN_IN_LOG"
+          fi
+          exit "$code"
+
+  deploy-guest-chat-off:
+    # deploy/compose.yaml with AUTOMATIC_LOGIN=true added to .env (.github/deploy-guest-chat-off.sh): a
+    # cookie-less page load and turn are sent to sign-in with no guest session cookie, and a member who signs
+    # in is still answered. It runs this commit's image: the guest-session skip is web code.
+    name: a deploy stack with guest chat off refuses visitors and still answers members
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: Guest chat is off and members still chat
+        env:
+          DEPLOY_GUEST_CHAT_OFF_LOG: ${{ runner.temp }}/guest-chat-off.log
+        run: |
+          set +e
+          ./.github/deploy-guest-chat-off.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy guest chat off::the guest-chat-off check exited $code. The web log follows."
+            cat "$DEPLOY_GUEST_CHAT_OFF_LOG"
+          fi
+          exit "$code"
+
+  deploy-sealed-by-default:
+    # deploy/compose.yaml with no master key in .env (.github/deploy-sealed-by-default.sh): the master-key
+    # service writes keys/master.json, an uploaded document is stored only as age ciphertext and downloads
+    # byte for byte, and `down -v` leaves the key. It runs this commit's image: web adopting the key is web code.
+    name: a fresh deploy stack seals people's files with a key it made itself
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: Files are sealed from the first start, and the key outlives down -v
+        env:
+          DEPLOY_SEALED_LOG: ${{ runner.temp }}/sealed.log
+        run: |
+          set +e
+          ./.github/deploy-sealed-by-default.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy sealed by default::the sealed-by-default check exited $code. The master-key and web logs follow."
+            cat "$DEPLOY_SEALED_LOG"
+          fi
+          exit "$code"
+
+  deploy-image-screen:
+    # deploy/compose.yaml with the `screen` profile as setup.sh writes it for uploads=screen
+    # (.github/deploy-image-screen.sh): a signed-in person's benign picture is stored, and with the screen
+    # stopped the picture is left out rather than stored unscanned. It runs this commit's image, never the
+    # pinned release: the screen's gate is web code, which a released image cannot have yet.
+    name: the explicit-image screen passes a benign picture and fails closed when stopped
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: Pictures through the screen, and with it stopped
+        env:
+          DEPLOY_IMAGE_SCREEN_LOG: ${{ runner.temp }}/image-screen.log
+        run: |
+          set +e
+          ./.github/deploy-image-screen.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=image screen::the image screen check exited $code. The web and image-screen logs follow."
+            cat "$DEPLOY_IMAGE_SCREEN_LOG"
+          fi
+          exit "$code"
+
+  deploy-public-service:
+    # deploy/compose.yaml as a public, guest-open service with Otari between web and the model and an nginx
+    # edge in front (.github/deploy-public-service.sh): a flood of new guest ids, one guest's burst of turns,
+    # and new guests past the edge are each refused at the layer meant to refuse them. Runs this commit's web
+    # image, since the stack needs web to send each guest's id to the gateway.
+    name: a public deploy stack refuses an id flood, a guest's burst and new guests past the cap
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's web image
+        run: |
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t alpha-public-service:this-commit .
+          echo "ALPHA_IMAGE=alpha-public-service:this-commit" >> "$GITHUB_ENV"
+      - name: Each abuse probe is refused where the stack says
+        env:
+          DEPLOY_PUBLIC_SERVICE_LOG: ${{ runner.temp }}/public-service.log
+        run: |
+          set +e
+          ./.github/deploy-public-service.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy public service::the public-service probe exited $code. The web, otari and edge logs follow."
+            cat "$DEPLOY_PUBLIC_SERVICE_LOG"
+          fi
+          exit "$code"
+
   deploy-compose-arm64:
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
     # the published app image included, and the guest turn must come back as the mock's answer.
@@ -793,7 +979,7 @@ jobs:
   # which takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to it.
   # The my-cloud preset: your model server, your Postgres and your bucket, played by aimock and two stand-in
   # containers (.github/deploy-my-cloud-standin.compose.yaml). setup.sh must write BUNDLED_DB=0 and
-  # BUNDLED_FILES=0, the bundled db and files must never start, and a guest turn must answer with the
+  # CUSTODIAL_STORAGE_BACKEND=s3, the bundled db and files must never start, and a guest turn must answer with the
   # app's tables in the stand-in Postgres.
   tier1-my-cloud:
     name: the my-cloud preset answers a guest turn on your own Postgres and bucket
@@ -832,7 +1018,7 @@ jobs:
           # Agent mode is off unless chosen, so the summary must say long tasks are off and what turns them on.
           grep -F 'Long tasks are off' "$RUNNER_TEMP/setup.log"
           grep -qx 'BUNDLED_DB=0' .env
-          grep -qx 'BUNDLED_FILES=0' .env
+          grep -qx 'CUSTODIAL_STORAGE_BACKEND=s3' .env
           grep -qx 'CUSTODIAL_S3_ENDPOINT=http://cloud-bucket:8333' .env
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-my-cloud-standin.compose.yaml"
           docker compose up -d --wait --wait-timeout 900
@@ -1392,8 +1578,9 @@ jobs:
   # a different CSV, and a guest's question about each in a browser must come back with the query's row naming
   # the value only that file holds. Web runs this commit's image, since the data profile needs a web that reads
   # DATASETTE_MCP_URL; Datasette runs the pinned image, or this commit's selfhost/datasette while that tag is
-  # unpublished (the compose-image action). Its docker stats line measures features.json's `data` row. Budget: 25 minutes wall, most of
-  # it building web.
+  # unpublished (the compose-image action). Its docker stats line measures features.json's `data` row. The same job then
+  # checks the operator's MCP servers in /admin on a fresh stack (.github/deploy-operator-mcp-smoke.sh). Budget: 30
+  # minutes wall, most of it building web.
   tier1-deploy-data:
     name: deploy's data choice answers a question from your own file's rows
     if: github.event_name != 'merge_group'
@@ -1418,7 +1605,9 @@ jobs:
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/compose.yaml deploy/setup.sh deploy/features.json deploy/README.md \
             selfhost/datasette/ .github/workflows/selfhost.yml .github/deploy-datasette-smoke.sh .github/selfhost-datasette/ \
             .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
-            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/)
+            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/ \
+            .github/deploy-operator-mcp-smoke.sh .github/deploy-operator-mcp.compose.yaml web/e2e/deploy-operator-mcp.spec.ts \
+            web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -1456,12 +1645,21 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-datasette-smoke.sh
 
+      # The operator's own MCP servers (.github/deploy-operator-mcp-smoke.sh): MCP_SERVERS seeds a fresh database
+      # with the same Datasette served over https, an editor's remove gets 403, and after an admin removes it and
+      # adds it back by URL in /admin, a guest's next turn follows each change while web keeps running.
+      - name: An admin's /admin change to the MCP servers reaches a guest's next turn with no restart
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-operator-mcp-smoke.sh
+
       - name: The data spec's traces
         if: failure() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deploy-datasette
-          path: web/test-results/selfhost-datasette
+          path: |
+            web/test-results/selfhost-datasette
+            web/test-results/deploy-operator-mcp
           if-no-files-found: ignore
 
   # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe
@@ -2167,6 +2365,100 @@ jobs:
         working-directory: selfhost
         run: docker compose --profile local --profile s3 logs --no-color --tail 150 web || true
 
+  # Uploads and My files on the stack a forker composes (web/e2e/selfhost-files.spec.ts): selfhost/.env from
+  # .env.example, the local profile, and a signed-in person attaches a text file in a chat, then finds it in
+  # My files and reads its bytes back from the store itself. First on the `files` volume, then with block S of
+  # .env.example uncommented as an operator would, SeaweedFS started and web recreated on it. Both steps fail
+  # the job. The dispatch input files_injure=skip-block-s leaves block S out of .env, so web stays on the
+  # volume and the s3 step must fail. Budget: 30 minutes wall, most of it building web.
+  files-selfhost:
+    name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      FILES_INJURE: ${{ inputs.files_injure || 'none' }}
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      - name: Install as the README says, files in the volume
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose --profile local up --build --wait
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install web's dependencies and Playwright's Chromium
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: A signed-in upload lands in My files on the volume
+        working-directory: web
+        env:
+          SELFHOST_FILES_BACKEND: local
+        run: pnpm exec playwright test --config=e2e/selfhost-files.config.ts
+
+      - name: A signed-in upload lands in My files on the s3 profile's SeaweedFS
+        if: success() || failure()
+        working-directory: selfhost
+        env:
+          SELFHOST_COMPOSE_PROFILE: local,s3
+          SELFHOST_FILES_BACKEND: s3
+        run: |
+          if [ "$FILES_INJURE" = skip-block-s ]; then
+            echo "::warning title=injured files::block S is left out of .env, so web stays on the volume; this job must fail"
+          else
+            # Block S, uncommented as an operator would, with a secret made for this run.
+            sed -n '/^# S\. /,/^$/p' .env.example | grep -E '^# [A-Z][A-Z0-9_]*=' | sed 's/^# //' \
+              | sed "s/^AWS_SECRET_ACCESS_KEY=.*/AWS_SECRET_ACCESS_KEY=$(openssl rand -hex 32)/" >> .env
+            # All six lines, or the step would test a half-configured store. Names only: the secret stays unprinted.
+            [ "$(grep -cE '^(CUSTODIAL_STORAGE_BACKEND|CUSTODIAL_S3_BUCKET|CUSTODIAL_S3_ENDPOINT|CUSTODIAL_S3_REGION|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY)=.' .env)" = 6 ] \
+              || { echo "::error title=block S::block S did not reach .env whole"; exit 1; }
+            docker compose --profile local --profile s3 up -d --wait --wait-timeout 300 seaweedfs
+          fi
+          docker compose --profile local --profile s3 up -d --no-deps --force-recreate --wait --wait-timeout 300 web
+          cd ../web
+          pnpm exec playwright test --config=e2e/selfhost-files.config.ts
+
+      - name: The files spec's traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: selfhost-files
+          path: web/test-results/selfhost-files-*
+          if-no-files-found: ignore
+
+      - name: Web's and SeaweedFS's logs on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local --profile s3 logs --no-color --tail 150 web seaweedfs || true
+
   # selfhost/README.md, "Move your install": a stack answering from the local model, holding a guest's and
   # an account's conversation, moves chat to a provider with selfhost/move-model.sh. The provider is
   # aimock (MIT, the digest .github/deploy-aimock.compose.yaml pins), so no key is involved. Then the
@@ -2308,7 +2600,7 @@ jobs:
           backup=$(find backups -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
           ls -l "$backup"
           case "$BACKUP_INJURE" in
-            skip-volume) echo "::warning title=injured restore::the files volume is left out; this job must fail"; rm "$backup/files.tar.gz" ;;
+            skip-volume) echo "::warning title=injured restore::the local-files volume is left out; this job must fail"; rm "$backup/local-files.tar.gz" ;;
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose down -v

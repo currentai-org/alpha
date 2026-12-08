@@ -478,6 +478,9 @@ services:
     # client ids, STATUS_PAGE_URL). A key under `environment:` wins over the same key here.
     env_file: [.env]
     environment: &web-environment
+      # The port inside the container, which the image sets. PORT in .env is the host port above, and
+      # env_file would otherwise hand it to the server as its own.
+      PORT: "3000"
       # development: no flag targets it and the CMS origin is not required (bootRequiredKeys in
       # web/config/env-manifest.mjs), where production and preview are the deployments we operate.
       DEPLOY_ENV: ${DEPLOY_ENV:-development}

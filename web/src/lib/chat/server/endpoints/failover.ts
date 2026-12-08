@@ -3,6 +3,7 @@ import type { FailoverCause } from "$lib/chat/types/MessageUpdate";
 import type { Endpoint, EndpointParameters, TextGenerationStreamOutputSimplified } from "./types";
 import {
 	createHedgeThrottle,
+	isGatewayPolicyLimit,
 	isHardUpstreamFailure,
 	isRateLimited,
 	isStreamEndedInError,
@@ -193,10 +194,12 @@ export class NoFirstChunkError extends Error {
 /**
  * A failure that says the model answered nobody, so it counts toward the model's busy mark (modelBusy.ts):
  * a 429, a gateway timeout, a 404 or other 5xx, or a lane that sent nothing before its give-up.
- * A 400 or a dropped connection says nothing settled about the model and is left out.
+ * A 400 or a dropped connection says nothing settled about the model and is left out, and so does the
+ * operator's gateway refusing one person under its own rule (isGatewayPolicyLimit): the model is
+ * answering everyone else.
  */
 function countsTowardBusy(err: unknown): boolean {
-	return isRateLimited(err) || isUpstreamTimeout(err) || isHardUpstreamFailure(err) || err instanceof NoFirstChunkError;
+	return (isRateLimited(err) && !isGatewayPolicyLimit(err)) || isUpstreamTimeout(err) || isHardUpstreamFailure(err) || err instanceof NoFirstChunkError;
 }
 
 /** Any spec fault set on this turn. A faulted failure is the spec's, and the busy mark is everyone's. */
@@ -304,9 +307,10 @@ function hedgeTimer(ms: number): { promise: Promise<typeof HEDGE_TICK>; cancel: 
  *  fails the same way, and spends another unit of the cap every other visitor shares. With a next lane
  *  behind it the turn moves there instead. The last lane keeps its retry, because there is nowhere
  *  else to go. A too-long refusal is never retried on any lane: it is computed before the call, so a
- *  second attempt computes it again. */
+ *  second attempt computes it again. Nor is the operator's gateway refusing this person under its own
+ *  rule (isGatewayPolicyLimit): a second attempt meets the same rule. */
 function worthRetrying(error: unknown, hasNextLane: boolean): boolean {
-	if (error instanceof MessageTooLongError) return false;
+	if (error instanceof MessageTooLongError || isGatewayPolicyLimit(error)) return false;
 	return !(hasNextLane && isRateLimited(error));
 }
 

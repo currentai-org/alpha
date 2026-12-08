@@ -16,6 +16,7 @@ import {
 	countExpiringConversations,
 	sweepExpiredConversations,
 } from "$lib/chat/server/conversationExpiry";
+import { trimWalkerConversations } from "$lib/chat/server/walkerRetention";
 
 /** One cleanup run, start to finish. Each step after the database cleanup is its own: a failure there
  *  is logged and reported, and the steps around it still run. */
@@ -56,7 +57,16 @@ export async function runDailyCleanup(now: Date = new Date()) {
 			return { error: true as const };
 		});
 	logger.info({ conversationExpiry }, "[cleanup] conversation expiry");
-	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry };
+	// Walker accounts listed in the `config` table keep their newest conversations (walkerRetention.ts).
+	// Off with no row. Its own step, so a failure here leaves the rest of the report intact.
+	const walkerRetention = await trimWalkerConversations(now).catch((e) => {
+		logger.error({ err: e instanceof Error ? e.message : String(e) }, "[cleanup] walker retention failed");
+		return { error: true as const };
+	});
+	if (!("mode" in walkerRetention) || walkerRetention.mode !== "off") {
+		logger.info({ walkerRetention }, "[cleanup] walker retention");
+	}
+	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry, walkerRetention };
 }
 
 /** The worker's run and the in-process timer's: the same cleanup, then one line an operator can look
@@ -72,6 +82,7 @@ export async function runScheduledCleanup(): Promise<void> {
 				guestConversations: report.deleted.conversations,
 				expiredConversations: "sweep" in report.conversationExpiry ? report.conversationExpiry.sweep.deleted : null,
 				guestFilesDeleted: report.guestFiles && "deleted" in report.guestFiles ? report.guestFiles.deleted : null,
+				walkerConversationsDeleted: "deleted" in report.walkerRetention ? report.walkerRetention.deleted : null,
 			},
 			"[cleanup] daily cleanup finished"
 		);

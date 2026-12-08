@@ -138,7 +138,7 @@ export const ENV_MANIFEST = {
 		desc: "Model that plans each turn and answers arithmetic, when the math-routing flag is on; unset, those turns stay on the default model. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	AUTOMATIC_LOGIN: {
-		desc: "\"true\" makes sign-in mandatory.",
+		desc: "\"true\" makes sign-in mandatory, turning guest chat off: with sign-in configured (always on a self-host), a visitor who isn't signed in is sent to sign-in, gets no guest session or cookie, and spends no guest-session mint (auth.ts guestSessionRefused). Unset, guests chat as before.",
 	},
 	AUTO_LARGE_TASK_MODEL: {
 		desc: "Self-host: a served model id where Auto sends a turn it grades as a large task, such as a frontier model listed in OPENAI_API_BASE_URLS. It applies only when Auto has no catalogued model to rank; unset, every turn stays on the default model. A name no endpoint serves is logged as an error and ignored.",
@@ -761,7 +761,7 @@ export const ENV_MANIFEST = {
 		desc: "Most turns generating at once per instance. Unset or 0, no limit.",
 	},
 	MCP_SERVERS: {
-		desc: "JSON array of MCP servers whose tools the chat may call: name, url, optional headers (env var names) and pins. Signed-in people's turns only, unless an entry says \"guests\": true.",
+		desc: "JSON array of MCP servers whose tools the chat may call: name, url, optional headers (env var names) and pins. Signed-in people's turns only, unless an entry says \"guests\": true. Seeds the list on a fresh database; after that /admin → MCP servers decides and this is not read.",
 	},
 	METRICS_ENABLED: {
 		desc: "\"true\" serves Prometheus metrics.",
@@ -787,6 +787,9 @@ export const ENV_MANIFEST = {
 	},
 	MODEL_ALLOWLIST: {
 		desc: "Off a Vercel deployment only (local dev, CI, evals): comma-separated model ids the picker offers, the first being the default, or * for all. Default swiss-ai/apertus-v1.5-70b. On Vercel the picker comes from config/inference.ts and this is ignored.",
+	},
+	MODEL_GATEWAY_SENDS_USER: {
+		desc: "\"true\" sends the account id, or a guest's session id (a hash of the cookie), as `user` on calls to OPENAI_BASE_URL, so a gateway the operator runs can limit each guest. Pseudonymous but stable per person: pointed at a provider, it leaves the stack. Unset sends nothing.",
 	},
 	MULTILINGUAL_EMBEDDING_ENDPOINT_URL: {
 		desc: "Dedicated endpoint for the multilingual embedding model the self-identity check uses. Unset, calls go to Hugging Face serverless, which can queue for many seconds under load.",

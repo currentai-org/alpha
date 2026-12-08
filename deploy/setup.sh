@@ -107,22 +107,24 @@ if [ -z "$pay" ]; then
 fi
 case "$pay" in yes | no) ;; *) say "ALPHA_PAY is yes or no, not '$pay'"; exit 2 ;; esac
 
-# Uploads are never left to a default the operator did not see: off, on with no scan, or on with a scanner.
+# Uploads are never left to a default the operator did not see: on with the explicit-image screen on this
+# machine (the answer offered first), off, on with no scan, or on with a hash-matching scanner.
 uploads=${ALPHA_UPLOADS:-}
 if [ -z "$uploads" ]; then
 	if [ "$tty" = 1 ]; then
 		say "4. May people upload pictures and files? Each picture can be checked for child sexual abuse material (CSAM)."
-		say "  1) No: uploads off"
-		say "  2) Yes, with no scan: you own detecting and reporting CSAM"
-		say "  3) Yes, checked by a hash-matching scanner you run (HMA)"
+		say "  1) Yes, each picture checked on this machine by an explicit-image screen (no hash bank; nothing leaves)"
+		say "  2) No: uploads off"
+		say "  3) Yes, with no scan: you own detecting and reporting CSAM"
+		say "  4) Yes, checked by a hash-matching scanner you run (HMA)"
 		ask a "[1]: "
-		case "${a:-1}" in 1) uploads=off ;; 2) uploads=unscanned ;; 3) uploads=hma ;; *) say "pick 1, 2 or 3"; exit 2 ;; esac
+		case "${a:-1}" in 1) uploads=screen ;; 2) uploads=off ;; 3) uploads=unscanned ;; 4) uploads=hma ;; *) say "pick 1, 2, 3 or 4"; exit 2 ;; esac
 	else
 		uploads=off
 		say "ALPHA_UPLOADS is unset and there is no terminal to ask on, so uploads stay off."
 	fi
 fi
-case "$uploads" in off | unscanned | hma) ;; *) say "ALPHA_UPLOADS is off, unscanned or hma, not '$uploads'"; exit 2 ;; esac
+case "$uploads" in screen | off | unscanned | hma) ;; *) say "ALPHA_UPLOADS is screen, off, unscanned or hma, not '$uploads'"; exit 2 ;; esac
 
 # --- This machine: CPUs and memory, the smaller of what this shell and Docker each see --------------
 cpus=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)
@@ -152,12 +154,12 @@ if [ "$cpus" = 0 ] || [ "$ram_mb" = 0 ]; then
 fi
 
 # --- The manifest, one row per choice ---------------------------------------------------------------
-F=() N=() REQ=() NEEDS=() OFF=() P=() WHERE=() WHAT=() RAM=() CPU=() KEYS=() ACCT=() LEAVES=() MONEY=() DATA=() OPEN=() SETUP=() SHORT=()
-while IFS=$'\t' read -r f n req needs off p where what ram cpu k acct lv money data open setup short; do
+F=() N=() REQ=() NEEDS=() OFF=() P=() WHERE=() WHAT=() RAM=() CPU=() KEYS=() ACCT=() LEAVES=() MONEY=() DATA=() OPEN=() SETUP=() SHORT=() CONTRACT=() REACHED=()
+while IFS=$'\t' read -r f n req needs off p where what ram cpu k acct lv money data open setup short contract reached; do
 	case "$f" in "#"* | "") continue ;; esac
 	F+=("$f") N+=("$n") REQ+=("$req") NEEDS+=("$needs") OFF+=("$off") P+=("$p") WHERE+=("$where") WHAT+=("$what")
 	RAM+=("$ram") CPU+=("$cpu") KEYS+=("$k") ACCT+=("$acct") LEAVES+=("$lv") MONEY+=("$money") DATA+=("$data") OPEN+=("$open")
-	SETUP+=("$setup") SHORT+=("$short")
+	SETUP+=("$setup") SHORT+=("$short") CONTRACT+=("$contract") REACHED+=("$reached")
 done <features.tsv
 features=() # the pieces, in the manifest's order (its rows come grouped by piece)
 for f in "${F[@]}"; do [ "${#features[@]}" -gt 0 ] && [ "${features[${#features[@]} - 1]}" = "$f" ] || features+=("$f"); done
@@ -227,7 +229,7 @@ show() {
 		for k in "${!F[@]}"; do [ "${F[$k]}" = "${features[$j]}" ] && { first=$k; break; }; done
 		if [ -n "$i" ]; then
 			say "$(printf '%-28s' "${N[$i]}") ${WHAT[$i]}"
-			say "$(printf '%-28s' '') data: ${DATA[$i]}; costs: ${MONEY[$i]}; ${OPEN[$i]}"
+			say "$(printf '%-28s' '') data: ${DATA[$i]}; costs: ${MONEY[$i]}; ${OPEN[$i]}; reached by ${REACHED[$i]}"
 		else
 			say "$(printf '%-28s' "${N[$first]}") off: ${OFF[$first]}"
 		fi
@@ -251,7 +253,7 @@ if [ "$tty" = 1 ]; then
 				say "${N[${opts[0]}]}:"
 				for k in "${!opts[@]}"; do
 					i=${opts[$k]}
-					if [ -n "$i" ]; then say "  $((k + 1))) ${WHAT[$i]} (${WHERE[$i]}; ${MONEY[$i]})"; else say "  $((k + 1))) off"; fi
+					if [ -n "$i" ]; then say "  $((k + 1))) ${WHAT[$i]} (${WHERE[$i]}; ${MONEY[$i]}; reached by ${REACHED[$i]})"; else say "  $((k + 1))) off"; fi
 				done
 				cur=1
 				for k in "${!opts[@]}"; do [ "${opts[$k]}" = "${chosen[$j]}" ] && cur=$((k + 1)); done
@@ -352,7 +354,9 @@ if [ "$(choice files)" = own-bucket ]; then
 	[ -n "$s3_region" ] || ask s3_region "Its region: "
 	[ -n "$files_access" ] || ask files_access "Its access key id: "
 	[ -n "$files_secret" ] || ask files_secret "Its secret key (input hidden): " secret
-	add "BUNDLED_FILES=0" "CUSTODIAL_S3_ENDPOINT=$s3_endpoint" "CUSTODIAL_S3_BUCKET=$s3_bucket" "CUSTODIAL_S3_REGION=$s3_region"
+	add "CUSTODIAL_STORAGE_BACKEND=s3" "CUSTODIAL_S3_ENDPOINT=$s3_endpoint" "CUSTODIAL_S3_BUCKET=$s3_bucket" "CUSTODIAL_S3_REGION=$s3_region"
+else
+	add "CUSTODIAL_STORAGE_BACKEND=local"
 fi
 if [ "$(choice search)" = searxng ]; then profiles+=(search); add "SEARXNG_URL=http://searxng:8080"; fi
 if [ "$(choice search)" = local-only ]; then add "SEARCH_LOCAL_ONLY=true"; fi
@@ -399,6 +403,10 @@ if [ "$(choice agent)" = docker ]; then
 	add "DOCKER_SOCK_GID=$sock_gid"
 fi
 case "$(choice uploads)" in
+	screen)
+		profiles+=(screen)
+		add "CSAM_SCAN_PROVIDER=nsfwjs" "CSAM_SCAN_BASE_URL=http://image-screen:3333"
+		;;
 	hma)
 		csam_url=${ALPHA_CSAM_SCAN_URL:-} csam_token=${ALPHA_CSAM_SCAN_TOKEN:-}
 		[ -n "$csam_url" ] || ask csam_url "Your HMA's base URL (https://...): "
@@ -459,6 +467,7 @@ fi
 [ "${tools:-no}" != yes ] || say "Wrote deploy/config/models.json too, marking ${models//,/, } tool-capable, so each gets the tool loop."
 case "$(choice uploads)" in
 	off) say "Uploads are off (MULTIMODAL_ENABLED=false). To turn them on, decide how pictures are checked: features.json, \"uploads\"." ;;
+	screen) say "Uploads are on, and each picture is checked on this machine by the explicit-image screen; an explicit one is refused, and so is any upload when the screen cannot answer. It holds no known-CSAM hash bank." ;;
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac

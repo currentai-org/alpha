@@ -276,6 +276,12 @@ you would hand a stranger, such as public weather:
 MCP_SERVERS=[{"name":"weather","url":"https://weather.example.org/mcp","guests":true},{"name":"notes","url":"https://notes.example.org/mcp","headers":{"Authorization":"NOTES_TOKEN"}}]
 ```
 
+`MCP_SERVERS` fills the list once, when the database is new. After that the list in the database wins:
+an admin changes it in /admin → MCP servers, adding a server by name and URL or removing one, and the
+next turn uses the new list with nothing restarted. A later edit to `MCP_SERVERS` is not read. /admin adds
+servers without headers, since a header names one of your env vars; a server that needs one goes in
+`MCP_SERVERS` before the first start.
+
 ## MCP servers that need an app of yours (optional)
 
 A signed-in person can add an MCP server of their own in Settings → Connectors. When the server signs
@@ -632,6 +638,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.28` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
+| `AUTOMATIC_LOGIN` | unset: guests can chat | `true` turns guest chat off for a members-only group: a visitor who isn't signed in is sent to sign-in and gets no guest session. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
 | `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` | `20`, `200` | Messages a minute per session, and the ceiling from one address as a multiple of it: 4,000 a minute, enough for a room on shared Wi-Fi. On an instance open to the public, lower the multiplier (`25` gives 500 a minute) so one address can't take the model's whole capacity. |
 | `LOCAL_INFERENCE_INTERNAL_ADDRESSES` | unset: refused | `allow` lets people add a local model endpoint (Settings, `local-inference`) at a private address, such as an Ollama on `localhost` or your LAN. Unset, only public addresses are accepted, whatever `DEPLOY_ENV` says, because on a shared install a private address reaches this host's network: its databases, and on a cloud VM the instance credentials. Set it only when everyone who can sign in may reach that network, as on a single-user install. Cloud-metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`) stay refused either way. |
@@ -737,7 +744,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `mcp-servers` | on | none |
 | `memory-notes` | on | none |
 | `mila-sp-output-guard` | off | none |
-| `multimodal` | on when all of its env is set | `MULTIMODAL_ENABLED`, `CSAM_SCAN_BASE_URL`, `CSAM_SCAN_TOKEN`; `ALPHA_EDITION=selfhost` stands in for `MULTIMODAL_ENABLED` when it is unset; `CSAM_SCAN=off` (with `ALPHA_EDITION` set to something other than `hosted`) stands in for `CSAM_SCAN_BASE_URL` and `CSAM_SCAN_TOKEN` |
+| `multimodal` | on when all of its env is set | `MULTIMODAL_ENABLED`, `CSAM_SCAN_BASE_URL`; `ALPHA_EDITION=selfhost` stands in for `MULTIMODAL_ENABLED` when it is unset; `CSAM_SCAN=off` (with `ALPHA_EDITION` set to something other than `hosted`) stands in for `CSAM_SCAN_BASE_URL` |
 | `new-device-notice` | on when all of its env is set | `RESEND_API_KEY` |
 | `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` |
 | `past-chat-search` | on | none |
@@ -791,8 +798,11 @@ My files and chat uploads are on by default. My files needs only a store, any va
 
 **Files are stored in plaintext unless you turn sealing on.** Writes are sealed to their owner's age key
 only when `CUSTODIAL_SEAL_WRITES=true` (`sealWritesOn` in `web/src/lib/chat/server/storage/custodialStorage.ts`), and
-sealing needs a master key (`masterSet` in `web/src/lib/chat/server/storage/custodialCrypto.ts`). Compose sets neither. To seal new files, generate an age identity, name it
-in `.env`, and make it the active one:
+sealing needs a master key (`masterSet` in `web/src/lib/chat/server/storage/custodialCrypto.ts`). This
+directory's compose sets neither. `deploy/`'s does both on its first start: its `master-key` service writes
+`deploy/keys/master.json`, and web seals with it unless `.env` names its own master or sets
+`CUSTODIAL_SEAL_WRITES=false`. To seal new files here, generate an age identity, name it in `.env`, and make
+it the active one:
 
 ```sh
 age-keygen -pq        # prints AGE-SECRET-KEY-PQ-1...; keep it somewhere safe, losing it loses the files
@@ -898,12 +908,14 @@ pepper must come back too, so per-address limits carry over (`.github/selfhost-b
 | --- | --- | --- |
 | The database | `db.sql.gz` from `backup.sh` | Every account, conversation, setting and workspace. |
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
-| `CUSTODIAL_MASTER_IDENTITIES` | `.env` only; `backup.sh` never copies it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
+| The master key | `CUSTODIAL_MASTER_IDENTITIES` in `.env`, or `keys/master.json` on `deploy/`, which writes one on its first start; `backup.sh` copies neither | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 
 Keep `.env` in a password manager or another place apart from the backups. A copy of the backups plus
-`.env` is everything: whoever holds both can read every file, sealed or not.
+`.env` is everything: whoever holds both can read every file, sealed or not. The same goes for
+`deploy/keys/`: **a backup job that copies the master key and the database or files to the same place
+undoes the sealing**, so send them to separate destinations.
 
 ## Upgrade
 

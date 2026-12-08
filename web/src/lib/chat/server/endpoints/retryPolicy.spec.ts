@@ -2,7 +2,7 @@
 // the only way a caller reaches them. The contracts are the SDK's (what is retryable, where the host's
 // wait is read from) plus the turn's deadline: a wait that cannot fit is never started.
 import { describe, it, expect, vi } from "vitest";
-import { isRateLimited, rateLimitDetail, withRetry, type RetryPolicy } from "./retryPolicy";
+import { isGatewayPolicyLimit, isRateLimited, rateLimitDetail, retryAfterSeconds, withRetry, type RetryPolicy } from "./retryPolicy";
 
 const policy: RetryPolicy = { maxAttempts: 3, baseMs: 1_000, maxMs: 8_000, reserveMs: 10_000 };
 const status = (s: number, headers?: Record<string, string>) =>
@@ -55,6 +55,22 @@ describe("what counts as worth sending again, by the SDK's rules", () => {
 			expect(result).toBe(err);
 			expect(sends).toBe(1);
 		}
+	});
+
+	it("never resends the operator's gateway refusing one person under its own rule, which a resend meets again", async () => {
+		const own = status(429, { "otari-error-code": "rate_limited", "retry-after": "1" });
+		const { result, sends } = await onceThenOk(own);
+		expect(result).toBe(own);
+		expect(sends).toBe(1);
+		expect(isGatewayPolicyLimit(own)).toBe(true);
+		expect(retryAfterSeconds(own)).toBe(1);
+	});
+
+	it("still resends a provider's 429 the gateway passes on, and a 429 with no gateway code", async () => {
+		const passedOn = status(429, { "otari-error-code": "upstream_rate_limited" });
+		expect(isGatewayPolicyLimit(passedOn)).toBe(false);
+		expect((await onceThenOk(passedOn)).result).toBe("answer");
+		expect(isGatewayPolicyLimit(status(429))).toBe(false);
 	});
 
 	it("reads a 429 from either status field", () => {

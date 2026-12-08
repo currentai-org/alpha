@@ -110,60 +110,61 @@ a provider, independently of the others. `setup.sh` recommends a choice per piec
 <!-- features-table:begin -->
 The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 10 GB of disk (`tier1-safety`). Each choice below adds what its column says; a number names the CI job in `.github/workflows/selfhost.yml` that measures it.
 
-| Piece | Where | Choice | Adds here | Needs | Costs | Your data | Openness | Set by |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Chat model** | off | | | | | required | | |
-| | a provider | Mistral (La Plateforme) | nothing here | a Mistral API key (console.mistral.ai) | per token, at Mistral's prices | turns go to Mistral | open weight (Large 3 and Small 4, Apache-2.0) | `setup.sh` |
-| | a provider | Public AI Inference Utility (Apertus) | nothing here | a Public AI Inference Utility key (platform.publicai.co) | the utility's own terms | turns go to the Public AI Inference Utility | open source (Apertus: weights, data and code) | `setup.sh` |
-| | your cloud | Your OpenAI-compatible server (vLLM, Ollama, LiteLLM) | nothing here | an OpenAI-compatible model server of your own (its URL and key) | your cloud's bill for the machine | turns go to your server | whatever model you serve | `setup.sh` |
-| | this machine | Qwen2.5 1.5B on CPU (llama.cpp) | 3.2 GB, 2 CPUs (`tier1-local`) | nothing | none | stays on this machine; the model downloads once from Hugging Face. Slower and weaker than a hosted model: a first answer takes 22 to 56 s on 2 CPUs. | open weight (Apache-2.0) | `setup.sh` |
-| **Database** | off | | | | | required | | |
-| | this machine | Bundled Postgres 17 | in the base | nothing | none | accounts and conversations stay on this machine | open source (PostgreSQL licence) | `setup.sh` |
-| | your cloud | Postgres in your cloud account (RDS, Cloud SQL) or a hosted one (Neon) | nothing here | a Postgres database of your own (its URL) | your provider's bill | accounts and conversations go to that database | open source (PostgreSQL licence) | `setup.sh` |
-| **Files** | off | | | | | required | | |
-| | this machine | Bundled SeaweedFS | in the base | nothing | none | people's files stay on this machine, encrypted per owner | open source (Apache-2.0) | `setup.sh` |
-| | your cloud | An S3-compatible bucket (S3, R2, B2) | nothing here | an S3-compatible bucket (endpoint, bucket, region, access key) | your provider's storage bill | people's files go to that bucket, encrypted per owner | the provider's service | `setup.sh` |
-| **Uploads and the CSAM scan** | off | | | | | No pictures, audio or files in chat, and My files is off. setup.sh writes MULTIMODAL_ENABLED=false unless you choose otherwise. | | |
-| | your cloud | Uploads checked by a hash-matching scanner you run (HMA, Meta's Hasher-Matcher-Actioner) | nothing here | a hash-matching CSAM scanner you run (HMA) and its hash banks | your cloud's bill | each uploaded picture goes to your scanner, which refuses the upload when it cannot answer | open source (ThreatExchange HMA, BSD); the hash banks come from whoever grants them | `setup.sh` |
-| | this machine | Uploads with no CSAM scan (CSAM_SCAN=off) | in the base | nothing | none | uploads stay on this machine unchecked, each picture logs a line saying so, and you own detecting and reporting CSAM | nothing to run | `setup.sh` |
-| **Web search** | off | | | | | A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), which are outside this machine; turn search off in the composer to stop that, or choose local only. | | |
-| | this machine | SearXNG | 0.1 GB (`tier1-safety`) | nothing | none | search queries go to the public search engines SearXNG asks | open source (AGPL-3.0) | `setup.sh` |
-| | your cloud | Firecrawl you run | nothing here | a Firecrawl you run | your cloud's bill | queries and fetched pages pass through your Firecrawl | open source (AGPL-3.0) | `FIRECRAWL_BASE_URL`, `FIRECRAWL_API_KEY` |
-| | a provider | Firecrawl, hosted | nothing here | a Firecrawl API key | Firecrawl's plans | queries and fetched pages go to Firecrawl | open source service (AGPL-3.0), run by Firecrawl | `FIRECRAWL_API_KEY` |
-| | this machine | Local only (SEARCH_LOCAL_ONLY=true) | in the base | nothing | none | nothing leaves: no public engine or built-in source is asked, and a pasted link is fetched directly; a searched turn finds web results only in a local Wikipedia archive (KIWIX_URL), which this stack does not bundle | open source (this repository) | `setup.sh` |
-| **Search sources (reranker)** | off | | | | | Searched answers cite no sources. | | |
-| | this machine | bge-reranker-v2-m3 on CPU (llama.cpp) | 0.2 GB (`tier1-safety`) | nothing | none | page text stays on this machine. On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 400, to stay inside RERANK_TIMEOUT_MS. | open weight (Apache-2.0) | `setup.sh` |
-| | your cloud | A text-embeddings-inference endpoint you run | nothing here | a text-embeddings-inference endpoint you run | your cloud's bill | page text goes to your endpoint | open source (Apache-2.0) | `RERANK_ENDPOINT_URL`, `RERANK_ENDPOINT_TOKEN` (deploy/`README`.md) |
-| | a provider | Hugging Face serverless inference | nothing here | a Hugging Face token | Hugging Face's inference pricing | page text goes to Hugging Face | open weight (Apache-2.0) | `setup.sh` |
-| **Safety screen** | off | | | | | Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN. | | |
-| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
-| | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
-| | a provider | none | | | | No public provider serves Shieldstral or S1 today. | | |
-| **Document search (RAG embedder)** | off | | | | | Answers don't search the built-in catalog or the documents an editor uploads. | | |
-| | this machine | multilingual MiniLM on CPU (text-embeddings-inference), amd64 and arm64; searches the built-in catalog and documents an editor uploads, not files attached in chat | 1.6 GB, 2 CPUs (`tier1-rag`) | nothing | none | document text stays on this machine | open weight (Apache-2.0) | `setup.sh`, if chosen |
-| | your cloud | An embeddings endpoint you run | nothing here | an embeddings endpoint you run | your cloud's bill | document text goes to your endpoint | whatever model you serve | selfhost/ (`RAG_ENABLED`, `RAG_EMBEDDING_ENDPOINT_URL`, `RAG_EMBEDDING_MODEL`) |
-| | a provider | none | | | | A hosted embedder has not been checked. | | |
-| **Your own data (Datasette)** | off | | | | | Chat can't answer from a table of your own (a survey, a log, a budget). | | |
-| | this machine | Datasette with datasette-mcp, serving the SQLite files in ./data read-only; a turn may list them, read a schema and run one SELECT | 0.1 GB (`tier1-deploy-data`) | nothing | none | your files stay on this machine; the rows a query returns go to your model provider with the question | open source (Datasette and datasette-mcp, Apache-2.0) | `setup.sh`, if chosen |
-| | your cloud | A Datasette you already run, with datasette-mcp installed | nothing here | nothing | your cloud's bill | the rows a query returns go from your Datasette to this machine | open source (Apache-2.0) | `DATASETTE_MCP_URL` (its /-/mcp address) |
-| **Sign-in mail** | off | | | | | People sign in with email and password, and the address is never checked. | | |
-| | your cloud | Your SMTP server, or any provider's SMTP relay | nothing here | an SMTP server or relay | your mail provider's bill | sign-in addresses and codes go to that mail server | the mail server you pick | `SMTP_URL`, `SMTP_FROM` |
-| | this machine | none | | | | Mail from this machine itself is not set up; the first account owns the install and sign-up closes. | | |
-| **Code sandbox** | off | | | | | Chat can't run code or read or write files. | | |
-| | this machine | The sandbox service, with a container per conversation on this machine's Docker | 1 GB, 1 CPUs (`tier1-agent`) | nothing | none | code and the files it writes stay in a sandbox on this machine | open source | `setup.sh`, if chosen |
-| | your cloud | The sandbox service with self-hosted E2B in your cloud | nothing here | self-hosted E2B | your cloud's bill | code and its files go to your sandbox hosts | open source (E2B, Apache-2.0) | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` (sandbox/) |
-| | a provider | none | | | | A hosted sandbox has not been checked. | | |
-| **Read-aloud** | off | | | | | Answers have no read-aloud button. | | |
-| | this machine | Kokoro-82M on CPU (Kokoro-FastAPI), the speech profile | 1.2 GB, 1 CPUs (`tier1-read-aloud`) | nothing | none | answer text stays on this machine | open weight (Kokoro, Apache-2.0) | `COMPOSE_PROFILES` with speech, `READ_ALOUD_BASE_URL`=http://speech:8880/v1, `READ_ALOUD_MODEL`=kokoro |
-| | this machine | An OpenAI-compatible speech server you run (Kokoro) | unmeasured | a speech server you run | none | answer text stays on the machine it runs on | open weight (Kokoro, Apache-2.0) | `READ_ALOUD_BASE_URL` |
-| | a provider | A provider's OpenAI-compatible speech endpoint | nothing here | a speech provider key | that provider's prices | answer text goes to that provider | whatever model it serves | `READ_ALOUD_BASE_URL`, `READ_ALOUD_API_KEY` |
-| **Dictation (speech to text)** | off | | | | | The composer has no mic button. | | |
-| | this machine | Whisper base on CPU (faster-whisper in whisper-asr-webservice), the dictation profile; amd64 and arm64 | 0.5 GB, 1 CPUs (`tier1-dictation-arm64`) | nothing | none | each recording stays on this machine | open weight (Whisper, MIT) | `COMPOSE_PROFILES` with dictation, `TRANSCRIPTION_API`=openai, `TRANSCRIPTION_BASE_URL`=http://transcribe:9000/v1, `TRANSCRIPTION_MODEL`=whisper-1 |
-| | a provider | Whisper on Hugging Face's inference router | nothing here | a Hugging Face token | Hugging Face's prices | each recording goes to Hugging Face | open weight (Whisper, MIT) | `TRANSCRIPTION_MODEL` and `HF_TOKEN` (`TRANSCRIPTION_BASE_URL` for another host) |
-| **Connect Google** | off | | | | | Settings → Connectors has no Connect Google, and no turn reads anyone's Google account. | | |
-| | this machine | Read-only Gmail, Calendar and Drive through google_workspace_mcp, with your own Google OAuth client | unmeasured | a Google OAuth client of your own (console.cloud.google.com) | none | a person who connects their account has their mail, calendar and files read from Google into their turns; the connector stores nothing | open source (google_workspace_mcp, MIT) over Google's APIs | selfhost/ (--profile google, `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`) |
-| **MCP servers** | off | | | | | Chat calls no MCP server's tools. | | |
-| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it; a guest's turn gets a configured server only when its entry says "guests": true | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
+| Piece | Where | Choice | Reached by | Adds here | Needs | Costs | Your data | Openness | Set by |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Chat model** | off | | | | | | required | | |
+| | a provider | Mistral (La Plateforme) | an OpenAI-compatible /v1 API | nothing here | a Mistral API key (console.mistral.ai) | per token, at Mistral's prices | turns go to Mistral | open weight (Large 3 and Small 4, Apache-2.0) | `setup.sh` |
+| | a provider | Public AI Inference Utility (Apertus) | an OpenAI-compatible /v1 API | nothing here | a Public AI Inference Utility key (platform.publicai.co) | the utility's own terms | turns go to the Public AI Inference Utility | open source (Apertus: weights, data and code) | `setup.sh` |
+| | your cloud | Your OpenAI-compatible server (vLLM, Ollama, LiteLLM) | an OpenAI-compatible /v1 API | nothing here | an OpenAI-compatible model server of your own (its URL and key) | your cloud's bill for the machine | turns go to your server | whatever model you serve | `setup.sh` |
+| | this machine | Qwen2.5 1.5B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 3.2 GB, 2 CPUs (`tier1-local`) | nothing | none | stays on this machine; the model downloads once from Hugging Face. Slower and weaker than a hosted model: a first answer takes 22 to 56 s on 2 CPUs. | open weight (Apache-2.0) | `setup.sh` |
+| **Database** | off | | | | | | required | | |
+| | this machine | Bundled Postgres 17 | the Postgres wire protocol | in the base | nothing | none | accounts and conversations stay on this machine | open source (PostgreSQL licence) | `setup.sh` |
+| | your cloud | Postgres in your cloud account (RDS, Cloud SQL) or a hosted one (Neon) | the Postgres wire protocol | nothing here | a Postgres database of your own (its URL) | your provider's bill | accounts and conversations go to that database | open source (PostgreSQL licence) | `setup.sh` |
+| **Files** | off | | | | | | required | | |
+| | this machine | This machine's disk (the local-files volume) | nothing over the network: it is part of the app | in the base | nothing | none | people's files stay on this machine, encrypted per owner | nothing to run | `setup.sh` |
+| | your cloud | An S3-compatible bucket (S3, R2, B2) | the S3 API | nothing here | an S3-compatible bucket (endpoint, bucket, region, access key) | your provider's storage bill | people's files go to that bucket, encrypted per owner | the provider's service | `setup.sh` |
+| **Uploads and the CSAM scan** | off | | | | | | No pictures, audio or files in chat, and My files is off. setup.sh writes MULTIMODAL_ENABLED=false unless you choose otherwise. | | |
+| | this machine | Uploads checked on this machine by an explicit-image screen (nsfwjs on CPU), amd64 and arm64; it holds no known-CSAM hash bank | the service's own HTTP API | 0.2 GB, 1 CPUs (unmeasured) | nothing | none | each uploaded picture is classified on this machine and an explicit one is refused; an upload is refused when the screen cannot answer | open source and open weight (nsfwjs-docker and nsfwjs, MIT) | `setup.sh` |
+| | your cloud | Uploads checked by a hash-matching scanner you run (HMA, Meta's Hasher-Matcher-Actioner) | the service's own HTTP API | nothing here | a hash-matching CSAM scanner you run (HMA) and its hash banks | your cloud's bill | each uploaded picture goes to your scanner, which refuses the upload when it cannot answer | open source (ThreatExchange HMA, BSD); the hash banks come from whoever grants them | `setup.sh` |
+| | this machine | Uploads with no CSAM scan (CSAM_SCAN=off) | nothing over the network: it is part of the app | in the base | nothing | none | uploads stay on this machine unchecked, each picture logs a line saying so, and you own detecting and reporting CSAM | nothing to run | `setup.sh` |
+| **Web search** | off | | | | | | A searched turn asks only the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, Hugging Face), which are outside this machine; turn search off in the composer to stop that, or choose local only. | | |
+| | this machine | SearXNG | the service's own HTTP API | 0.1 GB (`tier1-safety`) | nothing | none | search queries go to the public search engines SearXNG asks | open source (AGPL-3.0) | `setup.sh` |
+| | your cloud | Firecrawl you run | the service's own HTTP API | nothing here | a Firecrawl you run | your cloud's bill | queries and fetched pages pass through your Firecrawl | open source (AGPL-3.0) | `FIRECRAWL_BASE_URL`, `FIRECRAWL_API_KEY` |
+| | a provider | Firecrawl, hosted | the service's own HTTP API | nothing here | a Firecrawl API key | Firecrawl's plans | queries and fetched pages go to Firecrawl | open source service (AGPL-3.0), run by Firecrawl | `FIRECRAWL_API_KEY` |
+| | this machine | Local only (SEARCH_LOCAL_ONLY=true) | nothing over the network: it is part of the app | in the base | nothing | none | nothing leaves: no public engine or built-in source is asked, and a pasted link is fetched directly; a searched turn finds web results only in a local Wikipedia archive (KIWIX_URL), which this stack does not bundle | open source (this repository) | `setup.sh` |
+| **Search sources (reranker)** | off | | | | | | Searched answers cite no sources. | | |
+| | this machine | bge-reranker-v2-m3 on CPU (llama.cpp) | the service's own HTTP API | 0.2 GB (`tier1-safety`) | nothing | none | page text stays on this machine. On fewer than 4 CPUs setup.sh scores 6 pages of 300 characters a search, not 12 of 400, to stay inside RERANK_TIMEOUT_MS. | open weight (Apache-2.0) | `setup.sh` |
+| | your cloud | A text-embeddings-inference endpoint you run | the service's own HTTP API | nothing here | a text-embeddings-inference endpoint you run | your cloud's bill | page text goes to your endpoint | open source (Apache-2.0) | `RERANK_ENDPOINT_URL`, `RERANK_ENDPOINT_TOKEN` (deploy/`README`.md) |
+| | a provider | Hugging Face serverless inference | the service's own HTTP API | nothing here | a Hugging Face token | Hugging Face's inference pricing | page text goes to Hugging Face | open weight (Apache-2.0) | `setup.sh` |
+| **Safety screen** | off | | | | | | Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN. | | |
+| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
+| | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | an OpenAI-compatible /v1 API | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
+| | a provider | none | | | | | No public provider serves Shieldstral or S1 today. | | |
+| **Document search (RAG embedder)** | off | | | | | | Answers don't search the built-in catalog or the documents an editor uploads. | | |
+| | this machine | multilingual MiniLM on CPU (text-embeddings-inference), amd64 and arm64; searches the built-in catalog and documents an editor uploads, not files attached in chat | the service's own HTTP API | 1.6 GB, 2 CPUs (`tier1-rag`) | nothing | none | document text stays on this machine | open weight (Apache-2.0) | `setup.sh`, if chosen |
+| | your cloud | An embeddings endpoint you run | the service's own HTTP API | nothing here | an embeddings endpoint you run | your cloud's bill | document text goes to your endpoint | whatever model you serve | selfhost/ (`RAG_ENABLED`, `RAG_EMBEDDING_ENDPOINT_URL`, `RAG_EMBEDDING_MODEL`) |
+| | a provider | none | | | | | A hosted embedder has not been checked. | | |
+| **Your own data (Datasette)** | off | | | | | | Chat can't answer from a table of your own (a survey, a log, a budget). | | |
+| | this machine | Datasette with datasette-mcp, serving the SQLite files in ./data read-only; a turn may list them, read a schema and run one SELECT | an MCP server | 0.1 GB (`tier1-deploy-data`) | nothing | none | your files stay on this machine; the rows a query returns go to your model provider with the question | open source (Datasette and datasette-mcp, Apache-2.0) | `setup.sh`, if chosen |
+| | your cloud | A Datasette you already run, with datasette-mcp installed | an MCP server | nothing here | nothing | your cloud's bill | the rows a query returns go from your Datasette to this machine | open source (Apache-2.0) | `DATASETTE_MCP_URL` (its /-/mcp address) |
+| **Sign-in mail** | off | | | | | | People sign in with email and password, and the address is never checked. | | |
+| | your cloud | Your SMTP server, or any provider's SMTP relay | SMTP | nothing here | an SMTP server or relay | your mail provider's bill | sign-in addresses and codes go to that mail server | the mail server you pick | `SMTP_URL`, `SMTP_FROM` |
+| | this machine | none | | | | | Mail from this machine itself is not set up; the first account owns the install and sign-up closes. | | |
+| **Code sandbox** | off | | | | | | Chat can't run code or read or write files. | | |
+| | this machine | The sandbox service, with a container per conversation on this machine's Docker | the service's own HTTP API | 1 GB, 1 CPUs (`tier1-agent`) | nothing | none | code and the files it writes stay in a sandbox on this machine | open source | `setup.sh`, if chosen |
+| | your cloud | The sandbox service with self-hosted E2B in your cloud | the service's own HTTP API | nothing here | self-hosted E2B | your cloud's bill | code and its files go to your sandbox hosts | open source (E2B, Apache-2.0) | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` (sandbox/) |
+| | a provider | none | | | | | A hosted sandbox has not been checked. | | |
+| **Read-aloud** | off | | | | | | Answers have no read-aloud button. | | |
+| | this machine | Kokoro-82M on CPU (Kokoro-FastAPI), the speech profile | an OpenAI-compatible /v1 API | 1.2 GB, 1 CPUs (`tier1-read-aloud`) | nothing | none | answer text stays on this machine | open weight (Kokoro, Apache-2.0) | `COMPOSE_PROFILES` with speech, `READ_ALOUD_BASE_URL`=http://speech:8880/v1, `READ_ALOUD_MODEL`=kokoro |
+| | this machine | An OpenAI-compatible speech server you run (Kokoro) | an OpenAI-compatible /v1 API | unmeasured | a speech server you run | none | answer text stays on the machine it runs on | open weight (Kokoro, Apache-2.0) | `READ_ALOUD_BASE_URL` |
+| | a provider | A provider's OpenAI-compatible speech endpoint | an OpenAI-compatible /v1 API | nothing here | a speech provider key | that provider's prices | answer text goes to that provider | whatever model it serves | `READ_ALOUD_BASE_URL`, `READ_ALOUD_API_KEY` |
+| **Dictation (speech to text)** | off | | | | | | The composer has no mic button. | | |
+| | this machine | Whisper base on CPU (faster-whisper in whisper-asr-webservice), the dictation profile; amd64 and arm64 | an OpenAI-compatible /v1 API | 0.5 GB, 1 CPUs (`tier1-dictation-arm64`) | nothing | none | each recording stays on this machine | open weight (Whisper, MIT) | `COMPOSE_PROFILES` with dictation, `TRANSCRIPTION_API`=openai, `TRANSCRIPTION_BASE_URL`=http://transcribe:9000/v1, `TRANSCRIPTION_MODEL`=whisper-1 |
+| | a provider | Whisper on Hugging Face's inference router | an OpenAI-compatible /v1 API | nothing here | a Hugging Face token | Hugging Face's prices | each recording goes to Hugging Face | open weight (Whisper, MIT) | `TRANSCRIPTION_MODEL` and `HF_TOKEN` (`TRANSCRIPTION_BASE_URL` for another host) |
+| **Connect Google** | off | | | | | | Settings → Connectors has no Connect Google, and no turn reads anyone's Google account. | | |
+| | this machine | Read-only Gmail, Calendar and Drive through google_workspace_mcp, with your own Google OAuth client | an MCP server | unmeasured | a Google OAuth client of your own (console.cloud.google.com) | none | a person who connects their account has their mail, calendar and files read from Google into their turns; the connector stores nothing | open source (google_workspace_mcp, MIT) over Google's APIs | selfhost/ (--profile google, `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`) |
+| **MCP servers** | off | | | | | | No MCP server is set up for everyone, and guests get none; a signed-in person can still add one in Settings → Connectors. | | |
+| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | an MCP server | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it; a guest's turn gets a configured server only when its entry says "guests": true | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
 
 Measured together:
 
@@ -346,13 +347,12 @@ Start Postgres, create the tables, and start the server:
 ```sh
 cd web
 pnpm db:start                                     # Postgres in Docker, at the DATABASE_URL above
-node --env-file=.env.local scripts/db-migrate.mjs # create the tables
+pnpm db:migrate                                   # create the tables
 pnpm exec vite dev
 ```
 
-The migration script reads only `process.env`, so `pnpm db:migrate` on its own finds no connection string.
-Pass the file with `--env-file` as above, or export the variables in your shell first. `pnpm dev` is plain
-`vite dev`.
+`pnpm db:migrate` reads `web/.env` and then `web/.env.local`, and a variable already set in your shell wins
+over both. `pnpm dev` is plain `vite dev`.
 
 ### Run the tests
 
@@ -514,6 +514,12 @@ issues and pull requests are welcome.
 - `AGENTS.md` is a map of the code for a coding agent working in a fork.
 - `docs/operating-alpha.md` is the maintainers' runbook for the hosted install: rollback, database restore,
   and what watches it.
+- `docs/guides/` holds reference guides for operators and developers:
+  - `docs/guides/safety-screening-matrix.md` lists what is screened, by what, and which settings control it.
+  - `docs/guides/workspace-scoping-matrix.md` lists what a workspace owns and what stays personal.
+  - `docs/guides/upload-file-type-matrix.md` lists what each attached file type goes through.
+  - `docs/guides/auto-model-routing.md` explains how Auto picks a model.
+  - `docs/guides/local-client-downloads.md` explains the desktop app download links.
 - `web/UPSTREAM.md` records the chat-ui commit Alpha forked from and which directories descend from it.
 
 `.github/workflows/` holds the CI that checks every pull request, builds and signs the images, cuts

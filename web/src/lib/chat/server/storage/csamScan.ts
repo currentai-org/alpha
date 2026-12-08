@@ -5,7 +5,9 @@
 // Configuration:
 // - CSAM_SCAN_BASE_URL is where the provider answers, and CSAM_SCAN_TOKEN its bearer, if it needs one.
 // - CSAM_SCAN_PROVIDER names the provider (a key of providers() below), and defaults to `hma`, a
-//   self-run HMA instance (csamScanHma.ts). Another provider, such as an HTTP API that takes the image or
+//   self-run HMA instance (csamScanHma.ts). `nsfwjs` is a local explicit-image classifier
+//   (csamScanNsfwjs.ts) for a deployment with no hash bank: it judges what a picture shows, sends no
+//   picture outside the deployment, and answers `explicit` rather than `match`. Another provider, such as an HTTP API that takes the image or
 //   its hash, is one file exporting a CsamScanProvider plus one entry in providers(), then chosen here.
 //
 // Three states:
@@ -20,13 +22,22 @@
 import { config } from "$lib/chat/server/config";
 import { logger } from "$lib/chat/server/logger";
 import { hmaProvider } from "./csamScanHma";
+import { nsfwjsProvider } from "./csamScanNsfwjs";
 
 export type CsamScanResult =
 	| { status: "clean" } // the provider answered; no bank matched
 	// No hash check ran: no scanner is configured, or a self-host operator set CSAM_SCAN=off. Never
 	// "clean": nothing was checked.
 	| { status: "unscanned"; reason: "no-scanner" | "operator-opt-out" }
-	| { status: "match"; bankName: string; bankContentId: number; distance: string };
+	| { status: "match"; bankName: string; bankContentId: number; distance: string }
+	// A classifier judged the picture explicit. Refused like a match, but it is not a known-CSAM hash
+	// hit, so no CSAM match is recorded and nothing is reported. `score` is the classifier's own.
+	| { status: "explicit"; provider: string; score: number };
+
+/** The file must not be taken: a known-CSAM hash match or an explicit picture. */
+export function scanRefuses(result: CsamScanResult): boolean {
+	return result.status === "match" || result.status === "explicit";
+}
 
 export class CsamScannerUnreachableError extends Error {
 	constructor(cause: unknown) {
@@ -37,7 +48,7 @@ export class CsamScannerUnreachableError extends Error {
 }
 
 /**
- * One hash-matching provider. `scan` hashes and matches one image, and answers clean or match; it throws
+ * One scan provider. `scan` checks one image, and answers clean, match or explicit; it throws
  * CsamScannerUnreachableError for anything it cannot read as either, so the caller refuses the file.
  */
 export type CsamScanProvider = {
@@ -50,7 +61,7 @@ export type CsamScanProvider = {
 };
 
 // A function, not a constant, so a provider module that imports this one never reads it half-loaded.
-const providers = (): Record<string, CsamScanProvider> => ({ hma: hmaProvider });
+const providers = (): Record<string, CsamScanProvider> => ({ hma: hmaProvider, nsfwjs: nsfwjsProvider });
 
 /**
  * The one line a person sees when a file is refused because it could not be scanned: the configured

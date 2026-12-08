@@ -1,7 +1,7 @@
 # Run Alpha from the published image
 
 `compose.yaml` here runs Alpha from a prebuilt image, so your machine builds nothing. It starts the
-app, Postgres, a SeaweedFS file store and web search with sources (SearXNG and a CPU reranker), and
+app, Postgres, people's files on this machine's disk and web search with sources (SearXNG and a CPU reranker), and
 sends turns to one OpenAI-compatible model provider you name. It needs a 2 GB machine, 2 CPUs and
 about 10 GB of disk.
 To run a small model on the same machine with no provider at all, or to build from source, use
@@ -20,8 +20,11 @@ SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
 ```
 
 `setup.sh` asks three things first: what may leave this machine, which accounts you already have, and
-whether you will pay a provider. A fourth decides uploads: off, on with no CSAM scan (you then own detecting
-and reporting it), or on and checked by a hash-matching scanner you run. With no terminal to ask on and no
+whether you will pay a provider. A fourth decides uploads. The answer offered first turns them on with every
+picture checked on this machine by an explicit-image screen (the `image-screen` service, nsfwjs, under the
+`screen` profile): an explicit picture is refused, and so is any upload when the screen cannot answer, but it
+holds no known-CSAM hash bank. The others are off, on with no CSAM scan (you then own detecting and reporting
+it), or on and checked by a hash-matching scanner you run. With no terminal to ask on and no
 `ALPHA_UPLOADS`, uploads stay off, and `.env` says so. Then it reads this machine's CPUs and memory, which only rule choices on
 this machine in or out, and recommends one choice per piece from [`features.json`](features.json): what
 it costs, where your data goes, and what is lost for each piece it leaves off or that doesn't fit. Accept
@@ -64,6 +67,32 @@ it changes.
 
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
 TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
+
+Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,
+"Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`,
+`MCP_OAUTH_CLIENTS` and the `GOOGLE_CONNECT_*` keys. `deploy/env-parity.test.sh` fails when one doesn't.
+
+## Sign in with your organisation's login
+
+Keycloak, Authentik, Cognito, Entra or any OpenID Connect provider, set from `.env` alone:
+
+1. At your provider, register a confidential client with the redirect URI
+   `<PUBLIC_ORIGIN>/chat/api/auth/callback/org-oidc`. The path keeps its `/chat` prefix on this
+   build too.
+2. In `.env`, set `OIDC_ISSUER` (the issuer URL, or its `/.well-known/openid-configuration` URL),
+   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. `OIDC_PROVIDER_NAME` names the button (default `SSO`) and
+   `OIDC_SCOPES` sets the scopes (default `openid email profile`).
+3. `docker compose up -d`. The sign-in page shows a button with that name.
+
+The issuer must be `https`. Plain `http` is accepted only on localhost, and inside this stack's
+containers a provider on another host or service is never localhost, so put your provider behind TLS
+too. An Open WebUI install's names work as they are: `OPENID_PROVIDER_URL` with `OAUTH_CLIENT_ID`,
+`OAUTH_CLIENT_SECRET`, `OAUTH_PROVIDER_NAME` and `OAUTH_SCOPES`; where both are set, the `OIDC_*` names
+win. `../selfhost/README.md`, "Configuration", has the details.
+
+Web reads the provider's discovery document once, at start. If the provider can't be reached then,
+web logs it, leaves the button off, and keeps every other sign-in method; run
+`docker compose restart web worker` once the provider is back.
 
 ## Web search with sources
 
@@ -291,14 +320,14 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 ```
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
-serves, and `files.tar.gz`, the `files` volume that holds SeaweedFS's data, that is people's files. It
-stops `web`, `worker` and `files` for the seconds the volume copy takes. Keep copies somewhere other than this
+serves, and `local-files.tar.gz`, the volume that holds people's files. It stops `web` and `worker` for the
+seconds the volume copy takes. Keep copies somewhere other than this
 machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
 
 To restore, start a fresh stack and load the backup into it:
 
 ```sh
-docker compose down -v      # deletes the db and files volumes
+docker compose down -v      # deletes the db and file volumes
 docker compose up -d --wait
 ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<UTC time>
 ```
@@ -307,6 +336,16 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<UTC time>
 `backup-deploy` job runs these commands on every pull request, and two conversations, an uploaded document
 and the per-address hashes must come back unchanged.
 
+## Files in S3
+
+People's files are kept in the `local-files` volume unless `.env` says otherwise. To keep them in a bucket
+of your own (S3, R2, B2 or any S3-compatible store), set `CUSTODIAL_STORAGE_BACKEND=s3`,
+`CUSTODIAL_S3_ENDPOINT`, `CUSTODIAL_S3_BUCKET` and `CUSTODIAL_S3_REGION`, and `FILES_ACCESS_KEY` and
+`FILES_SECRET_KEY` to its keys. `setup.sh` writes these when you choose the bucket. To move files already in the volume, fill in those settings
+but leave `CUSTODIAL_STORAGE_BACKEND` at `local`, then run `ALPHA_COMPOSE_DIR=. ../selfhost/move-files.sh`: it
+copies them with rclone, checks every one, and only then writes `CUSTODIAL_STORAGE_BACKEND=s3`
+(`../selfhost/README.md`, "Files volume to an S3 bucket").
+
 ## Upgrade
 
 The app applies database migrations when it starts, and only forward: starting an older image does not
@@ -314,9 +353,9 @@ undo them. Back up first, every time.
 
 1. Read the release notes for each version between yours and the new one. They name every database
    migration and every breaking configuration change in it.
-2. Back up the database and the `files` volume, which holds SeaweedFS's data, that is people's files:
-   `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes `backups/<UTC time>/` here, with `db.sql.gz` and
-   `files.tar.gz`. It stops `web`, `worker` and `files` for the seconds the volume copy takes.
+2. Back up the database and people's files: `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes
+   `backups/<UTC time>/` here, with `db.sql.gz` and `local-files.tar.gz`. It stops `web` and `worker` for
+   the seconds the volume copy takes.
 3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
 5. `SMOKE_CHAT_PATH= ./smoke.sh` sends one guest turn to the upgraded stack.
@@ -325,18 +364,24 @@ To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from 
 stack. Anything written after that backup is lost:
 
 ```sh
-docker compose down -v      # deletes the db and files volumes
+docker compose down -v      # deletes the db and file volumes
 docker compose up -d --wait
 ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 ```
 
-Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session, and
-`../selfhost/README.md` ("What to keep safe") lists what each piece protects.
+Keep `.env` and `keys/` safe apart from the backups: `BETTER_AUTH_SECRET` signs every session,
+`keys/master.json` opens every sealed file (the `master-key` service writes it on the first start, and
+`down -v` leaves it), and `../selfhost/README.md` ("What to keep safe") lists what each piece protects.
 
 **If `COMPOSE_PROFILES` in `.env` names `agent`:** that profile is now `sandbox`. After the upgrade, run
 `./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
 and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
 unattended updater renames it on its next run, within the hour.
+
+**From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
+`.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or
+the app starts on an empty `local-files` volume. Otherwise people's files were in the bundled SeaweedFS,
+which is gone: they stay in the `files` volume.
 
 ### Upgrade by itself
 

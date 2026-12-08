@@ -11,13 +11,14 @@
 #   db.sql.gz              pg_dump --clean --if-exists, so restore.sh replaces what a fresh database holds;
 #                          without the worker's job queue (schema pgboss), which the worker rebuilds at start
 #                          left out, with a line saying so, when DATABASE_URL names a Postgres outside the stack
-#   <volume>.tar.gz        one per volume the stack has of: files (people's files on the local store,
-#                          key objects included), objects (the s3 profile's SeaweedFS), agent-secrets and
-#                          agent-data (the sandbox profile)
+#   <volume>.tar.gz        one per volume the stack has of: files (selfhost/'s local store, key objects
+#                          included), local-files (deploy/'s), objects (the s3 profile's SeaweedFS),
+#                          agent-secrets and agent-data (the sandbox profile)
 #
 # The dump runs while the app serves. The services that write to those volumes are stopped for the
 # seconds the copy takes and started again, so no file is copied half written. .env is not copied: it
-# holds BETTER_AUTH_SECRET and any sealing master key, which belong somewhere other than the backups.
+# holds BETTER_AUTH_SECRET and any sealing master key, which belong somewhere other than the backups, and
+# so does deploy/'s keys/ directory, which is not a volume.
 # Needs docker compose and gzip on the host.
 set -euo pipefail
 # A directory given on the command line is read from where you ran this; the default sits beside the
@@ -63,11 +64,10 @@ else
 	echo "ok   database -> $out/db.sql.gz"
 fi
 
-# The running containers of the services that write to the volumes below (selfhost's SeaweedFS is
-# `seaweedfs`, deploy's is `files`), in the order they start again: what web calls before web, and the
-# worker, whose daily cleanup deletes rows and files, after it.
+# The running containers of the services that write to the volumes below, in the order they start again:
+# what web calls before web, and the worker, whose daily cleanup deletes rows and files, after it.
 writers=()
-for svc in seaweedfs files agent web worker; do
+for svc in seaweedfs agent web worker; do
 	while read -r id; do [ -n "$id" ] && writers+=("$id"); done < <(docker ps -q \
 		--filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc")
 done
@@ -75,7 +75,7 @@ restart() { [ "${#writers[@]}" = 0 ] || docker start "${writers[@]}" >/dev/null;
 trap restart EXIT
 [ "${#writers[@]}" = 0 ] || docker stop -t 30 "${writers[@]}" >/dev/null
 
-for vol in files objects agent-secrets agent-data; do
+for vol in files local-files objects agent-secrets agent-data; do
 	docker volume inspect "${project}_$vol" >/dev/null 2>&1 || continue
 	docker run --rm --entrypoint tar -v "${project}_$vol:/volume:ro" -v "$out:/backup" "$helper" \
 		czf "/backup/$vol.tar.gz" -C /volume .
@@ -87,3 +87,4 @@ trap - EXIT
 echo "BACKUP DONE in $(($(date +%s) - started)) s: $out"
 [ -z "$external" ] || echo "The database on $external is NOT in this backup: back it up there." >&2
 echo "Keep .env (BETTER_AUTH_SECRET, CUSTODIAL_MASTER_IDENTITIES) safe as well, apart from this directory."
+[ ! -d keys ] || echo "Keep keys/ (the sealing master key) safe too, and never in the same place as this directory."

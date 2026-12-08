@@ -509,6 +509,17 @@ describe("uploadCustodialFile — CSAM scan ( fail closed per )", () => {
 		});
 	});
 
+	it("explicit: refuses the upload, writes nothing (no quarantine copy), and records or reports no CSAM match", async () => {
+		scanCsamHash.mockResolvedValue({ status: "explicit", provider: "nsfwjs", score: 0.9 });
+		const { uploadCustodialFile, ExplicitImageError } = await import("./custodialStorage");
+		await expect(uploadCustodialFile(ME, "photos/cat.png", new Blob([PNG_BYTES]))).rejects.toBeInstanceOf(
+			ExplicitImageError
+		);
+		expect(uploadFile).not.toHaveBeenCalled();
+		expect(recordCsamMatch).not.toHaveBeenCalled();
+		expect(reportCsamMatchToCoop).not.toHaveBeenCalled();
+	});
+
 	it("sends a photo to the scanner, and a PDF by each picture inside it, never skipping one", async () => {
 		scanCsamHash.mockResolvedValue({ status: "clean" });
 		listFiles.mockReturnValue(asyncGen([]));

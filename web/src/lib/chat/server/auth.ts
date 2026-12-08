@@ -37,11 +37,13 @@ import { migrateAgentTrust } from "./migrateAgentTrust";
 import type { User } from "$lib/chat/types/User";
 import type { Session } from "$lib/chat/types/Session";
 import { CHAT_API_PATH, CIMD_PATH, HF_LOGIN_CALLBACK_PATH } from "$lib/chat/paths";
-import { chatRoutePath } from "$lib/surface";
+import { CHAT_ROUTE_ROOT, chatRoutePath } from "$lib/surface";
 import { acquireLock, isDBLocked, releaseLock } from "$lib/chat/server/dbLock";
 import { Semaphores } from "$lib/chat/types/Semaphore";
 import { isMintedGuestToken, mintGuestToken } from "./guestSession";
 import { sessionCookieName } from "./sessionCookieName";
+import { getRequestEvent } from "$app/server";
+import { spendGuestSessionMint } from "./db/guestSessionMintAllowance";
 
 export interface OIDCSettings {
 	redirectURI: string;
@@ -167,6 +169,10 @@ type MintedAnonSession = { sessionId: string; secretSessionId: string };
  * sha256 of the same value. The sweep can go once the table is confirmed empty on every deployment.
  */
 async function mintAnonymousSession(): Promise<MintedAnonSession> {
+	// A new guest session starts every per-session allowance over, so the address pays for each one.
+	// Throws GuestSessionMintRefused over the hourly limit; hooks/handle.ts turns that into a 429.
+	await spendGuestSessionMint(requestClientAddress());
+
 	await collections.semaphores
 		.deleteMany({ secretSessionId: { $exists: true } } as never)
 		.catch(() => {});
@@ -182,6 +188,43 @@ async function mintAnonymousSession(): Promise<MintedAnonSession> {
 	}
 
 	return { sessionId, secretSessionId };
+}
+
+/** The routes a signed-out visitor still gets a session on when sign-in is mandatory: signing in itself,
+ *  whose older OAuth flow carries its CSRF state in this cookie, and the admin panel, which binds its
+ *  password grant to the session (adminToken.ts). Both are exempt from hooks/handle.ts's sign-in gates. */
+const SIGN_IN_SURFACE = ["/login", "/api/auth", "/admin"];
+
+/**
+ * Sign-in is mandatory (AUTOMATIC_LOGIN="true", with sign-in configured) and this request is not part
+ * of signing in, so a signed-out visitor gets no guest session: no cookie, and no spend of the
+ * address's guest-mint allowance. hooks/handle.ts then sends them to sign-in, or answers 401.
+ */
+export function guestSessionRefused(url: URL): boolean {
+	if (config.AUTOMATIC_LOGIN !== "true" || !loginEnabled()) return false;
+	const routePath = chatRoutePath(url.pathname);
+	return !SIGN_IN_SURFACE.some((prefix) => routePath.startsWith(`${CHAT_ROUTE_ROOT}${prefix}`));
+}
+
+/** What a signed-out request gets when guestSessionRefused: a session id nothing stored or will store,
+ *  so nothing downstream can key on a shared value, and no secret for a cookie. */
+async function noGuestSession() {
+	return {
+		user: undefined,
+		sessionId: await sha256(crypto.randomUUID()),
+		secretSessionId: "",
+		isAdmin: false,
+		guestRefused: true,
+	};
+}
+
+/** The requesting client's address, or null outside a request (a script, a unit test). */
+function requestClientAddress(): string | null {
+	try {
+		return getRequestEvent().getClientAddress();
+	} catch {
+		return null;
+	}
 }
 
 let warnedUnsigned = false;
@@ -547,7 +590,7 @@ export async function authenticateRequest(
 	cookie: CookieRecord,
 	url: URL,
 	isApi?: boolean
-): Promise<App.Locals & { secretSessionId: string; mintedSession?: boolean }> {
+): Promise<App.Locals & { secretSessionId: string; mintedSession?: boolean; guestRefused?: boolean }> {
 	// Better Auth bridge — checked FIRST, ahead of every branch below. On a hit, the shadow
 	// `users` doc-store row (keyed by a deterministic hash of Better Auth's own user.id, which isn't
 	// guaranteed to be ObjectId-shaped) is looked up or created on first login, and this returns in the
@@ -724,6 +767,7 @@ export async function authenticateRequest(
 		// every GET, which is the same defect one branch over.
 		let mintedSession = false;
 		if (result.invalidateSession || (result.guest && !(await keepGuestCookie(token, sessionId)))) {
+			if (!result.user && guestSessionRefused(url)) return noGuestSession();
 			({ sessionId, secretSessionId } = await mintAnonymousSession());
 			mintedSession = true;
 		}
@@ -821,7 +865,8 @@ export async function authenticateRequest(
 
 	// Generate a new session if none exists. Not coalesced against any other cookie-less request — see
 	// mintAnonymousSession above for why. The `mintedSession` flag is what tells hooks/handle.ts to hand
-	// this cookie back on ANY method.
+	// this cookie back on ANY method. Not when sign-in is mandatory: see guestSessionRefused.
+	if (guestSessionRefused(url)) return noGuestSession();
 	({ sessionId, secretSessionId } = await mintAnonymousSession());
 
 	return { user: undefined, sessionId, secretSessionId, isAdmin: false, mintedSession: true };

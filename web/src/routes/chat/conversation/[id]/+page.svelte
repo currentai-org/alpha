@@ -71,6 +71,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { get } from "svelte/store";
 	import { WEBSEARCH_NODE } from "$lib/chat/components/stack/reveal";
 	import {
+		GATEWAY_LIMIT_REASON,
 		MessageUpdateStatus,
 		MessageUpdateType,
 		SPEAK_STATUS,
@@ -1256,6 +1257,11 @@ Modified by Current AI from huggingface/chat-ui.
 						// Retry (ChatMessage's error notice), and a toast on top made a timed-out
 						// turn read as two separate failures.
 						turnErrored = true;
+						// The operator's gateway refused this person under its own rule and said how long:
+						// Send is held and counted down, as for our own limit before the stream.
+						if (update.reason === GATEWAY_LIMIT_REASON && update.retryAfterSeconds) {
+							sendHeldUntil.set(Date.now() + update.retryAfterSeconds * 1000);
+						}
 						// A 429 on the stream is the model's host refusing, so Auto skips it here.
 						// So is a model that sent nothing before its give-up, and a 404 or 5xx.
 						// Never a turn the agent served, which the chosen model never answered.
@@ -1280,6 +1286,7 @@ Modified by Current AI from huggingface/chat-ui.
 								statusCode: update.statusCode,
 								modelSilent: update.modelSilent === true,
 								contentSeen: firstContentSeen,
+								reason: update.reason,
 							}) &&
 							sentWith
 						)

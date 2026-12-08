@@ -50,6 +50,10 @@ vi.mock("$lib/chat/server/db/userMcpServers", () => ({
 	},
 }));
 vi.mock("$lib/chat/server/config", () => ({ config: { BETTER_AUTH_SECRET: "page-test-secret" } }));
+// No operator servers: this page's own servers are what it lists (operatorServerList.spec.ts covers the stored list).
+vi.mock("$lib/chat/server/mcp/operatorServerList", () => ({
+	readOperatorServerList: async () => ({ servers: [], editedBy: "", editedAt: "" }),
+}));
 // Whether an added URL runs the MCP authorization flow. The probe itself is oauthConnect.spec.ts's.
 const oauthProbe = vi.hoisted(() => ({ uses: false, asked: [] as string[] }));
 vi.mock("$lib/chat/server/mcp/oauthConnect", async (importOriginal) => ({
