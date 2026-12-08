@@ -71,6 +71,13 @@ docker compose logs --no-color web | grep -q 'Discovery fetch failed for "org-oi
 	|| fail "web's discovery of the provider did not fail, so this run did not start web before its issuer"
 grep -q 'Org Check Login' "$work/login.html" || fail "with the provider down, the sign-in page shows no 'Org Check Login' button"
 echo "ok   web started with the provider down, and the sign-in page still shows the 'Org Check Login' button"
+# A click now retries discovery, which fails again, and the app answers PROVIDER_NOT_FOUND: the sign-in
+# page turns that code into copy that names the login (org-oidc-sign-in.spec.ts reads it in a browser).
+code=$(curl -sS -o "$work/down.json" -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $app" \
+	-d '{"provider":"org-oidc","callbackURL":"/"}' "$app/chat/api/auth/sign-in/social")
+[ "$code" = 404 ] && [ "$(jq -r '.code // empty' "$work/down.json")" = PROVIDER_NOT_FOUND ] \
+	|| fail "a click with the provider down answered $code $(head -c 200 "$work/down.json"), not 404 PROVIDER_NOT_FOUND"
+echo "ok   a click with the provider down answers 404 PROVIDER_NOT_FOUND, the code the page names the login for"
 
 # Now the provider, and no restart of web: the sign-ins below are its first.
 docker compose up -d --wait --wait-timeout 120 idp
