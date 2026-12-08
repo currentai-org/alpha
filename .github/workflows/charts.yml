@@ -141,9 +141,37 @@ jobs:
           echo "${ESO_CHART_SHA256}  $chart" | sha256sum -c -
           helm install external-secrets "$chart" -n external-secrets --create-namespace \
             --set installCRDs=true --wait --timeout 5m
+      # The charts pin the release tag a bump PR is about to cut, and its images publish only once that tag builds.
+      # So the rehearsal installs each chart with the newest release whose app and sandbox images both pull
+      # anonymously, the images a stranger installing the charts gets today.
+      - name: the newest release with published images
+        id: images
+        run: |
+          set -euo pipefail
+          tags=$(git -c versionsort.suffix=-preview ls-remote --tags --refs --sort=-v:refname \
+            "https://github.com/$GITHUB_REPOSITORY.git" 'v*' | sed 's|.*refs/tags/v||' | sed -n '1,5p')
+          pulls() {
+            local token
+            token=$(curl -fsS --max-time 20 "https://ghcr.io/token?scope=repository:currentai-org/$1:pull" | jq -er .token) || return 1
+            curl -fsS -o /dev/null --max-time 20 -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+              "https://ghcr.io/v2/currentai-org/$1/manifests/$2"
+          }
+          for tag in $tags; do
+            if pulls alpha "$tag" && pulls alpha-workspace "$tag"; then
+              echo "rehearsing with the images of release $tag"
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "release $tag: an image does not pull yet"
+          done
+          echo "::error::none of the newest releases ($(tr "\n" " " <<< "$tags")) has both images published"
+          exit 1
       # The sandbox's signing key and chat's token signed with it, made for this run as compose's agent-init makes
       # them: an HS256 JWT whose subject is alpha-web.
       - name: the sandbox and alpha charts
+        env:
+          IMAGE_TAG: ${{ steps.images.outputs.tag }}
         run: |
           set -euo pipefail
           key=$(openssl rand -hex 32)
@@ -168,9 +196,11 @@ jobs:
             alpha_secrets=(--set-string "secretValues.AGENT_SERVICE_TOKEN=$token")
           fi
           helm install sandbox sandbox/deploy/charts/sandbox -n "$NS" \
-            -f sandbox/deploy/charts/sandbox/ci/kind-values.yaml "${sandbox_secrets[@]}" --wait --timeout 6m
+            -f sandbox/deploy/charts/sandbox/ci/kind-values.yaml "${sandbox_secrets[@]}" --set-string "image.tag=$IMAGE_TAG" \
+            --wait --timeout 6m
           helm install alpha deploy/charts/alpha -n "$NS" \
-            -f deploy/charts/alpha/ci/kind-values.yaml "${alpha_secrets[@]}" --wait --timeout 8m
+            -f deploy/charts/alpha/ci/kind-values.yaml "${alpha_secrets[@]}" --set-string "image.tag=$IMAGE_TAG" \
+            --wait --timeout 8m
           kubectl -n "$NS" rollout status deploy/alpha-worker --timeout=3m
           if [ "$SECRETS" = external-secrets ]; then
             kubectl -n "$NS" wait externalsecret/sandbox externalsecret/alpha --for=condition=Ready --timeout=2m
