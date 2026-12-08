@@ -1,7 +1,7 @@
 import { m } from '$lib/paraglide/messages.js';
 import { catalog } from './catalog';
 import type { AutoRouteNote } from './state';
-import { WATCHDOG_TIMEOUT_REASON } from '$lib/chat/types/MessageUpdate';
+import { GATEWAY_LIMIT_REASON, WATCHDOG_TIMEOUT_REASON } from '$lib/chat/types/MessageUpdate';
 
 /** A catalog model's name for a sentence, or its id when the catalog no longer lists it. */
 export function catalogName(id: string): string {
@@ -22,6 +22,8 @@ export interface FailedTurn {
 	modelSilent: boolean;
 	/** Any text or tool result reached the page before the failure. */
 	contentSeen: boolean;
+	/** The in-stream error's `reason`, when the route set one. */
+	reason?: string;
 }
 
 /**
@@ -49,6 +51,9 @@ export function modelAnsweredNobody(statusCode: number | undefined, modelSilent:
  * server also said the model sent nothing. Its 504 is our time limit running out, often on
  * a model that was reasoning or searching the whole time, and calling that model unavailable told the
  * person it was down while it was working.
+ *
+ * Nor does the operator's gateway refusing this person under its own rule (`reason`
+ * GATEWAY_LIMIT_REASON): that 429 is their limit, and the model is answering everyone else.
  */
 export function failureMarksModelBusy(turn: {
 	statusCode: number | undefined;
@@ -56,7 +61,7 @@ export function failureMarksModelBusy(turn: {
 	route: string | undefined;
 	reason?: string;
 }): boolean {
-	if (turn.route === 'agent') return false;
+	if (turn.route === 'agent' || turn.reason === GATEWAY_LIMIT_REASON) return false;
 	if (turn.reason === WATCHDOG_TIMEOUT_REASON) return turn.modelSilent;
 	return modelAnsweredNobody(turn.statusCode, turn.modelSilent);
 }
@@ -69,6 +74,7 @@ export function failureMarksModelBusy(turn: {
  */
 export function shouldRepick(turn: FailedTurn): boolean {
 	if (!turn.enabled || !turn.autoRoute || turn.autoRoute.repickedFrom) return false;
+	if (turn.reason === GATEWAY_LIMIT_REASON) return false;
 	if (turn.isRetry || turn.attach || turn.contentSeen) return false;
 	return modelAnsweredNobody(turn.statusCode, turn.modelSilent);
 }

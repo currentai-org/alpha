@@ -940,6 +940,23 @@ describe("a silent last lane ends the turn at its give-up, not the watchdog", ()
 		}
 	});
 
+	it("never counts the operator's gateway refusing one guest under its own rule, and still counts a provider's 429 it passes on", async () => {
+		const gateway429 = (code: string): Endpoint => async () => {
+			throw Object.assign(new Error("429 Rate limit 'guest' exceeded"), {
+				status: 429,
+				headers: new Headers({ "otari-error-code": code, "retry-after": "40" }),
+			});
+		};
+		busy.noteFailed.mockClear();
+		const own = withFailover([gateway429("rate_limited")], { lastLaneGiveUpMs: 3_000, busyKey: "mistralai/mistral-large-2610" });
+		expect(await settleWithin(own, {} as EndpointParameters, GIVE_UP_WINDOW_MS)).toMatchObject({ status: 429 });
+		expect(busy.noteFailed, "one guest's own limit marked the model busy for everyone").not.toHaveBeenCalled();
+
+		const upstream = withFailover([gateway429("upstream_rate_limited")], { lastLaneGiveUpMs: 3_000, busyKey: "mistralai/mistral-large-2610" });
+		expect(await settleWithin(upstream, {} as EndpointParameters, GIVE_UP_WINDOW_MS)).toMatchObject({ status: 429 });
+		await vi.waitFor(() => expect(busy.noteFailed).toHaveBeenCalledWith("mistralai/mistral-large-2610"));
+	});
+
 	it("counts a later tool round's 404 before any answer text toward the busy mark, after round 1 answered", async () => {
 		busy.noteFailed.mockClear();
 		busy.noteAnswered.mockClear();

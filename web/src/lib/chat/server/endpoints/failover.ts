@@ -3,6 +3,7 @@ import type { FailoverCause } from "$lib/chat/types/MessageUpdate";
 import type { Endpoint, EndpointParameters, TextGenerationStreamOutputSimplified } from "./types";
 import {
 	createHedgeThrottle,
+	isGatewayPolicyLimit,
 	isHardUpstreamFailure,
 	isRateLimited,
 	isStreamEndedInError,
@@ -193,10 +194,12 @@ export class NoFirstChunkError extends Error {
 /**
  * A failure that says the model answered nobody, so it counts toward the model's busy mark (modelBusy.ts):
  * a 429, a gateway timeout, a 404 or other 5xx, or a lane that sent nothing before its give-up.
- * A 400 or a dropped connection says nothing settled about the model and is left out.
+ * A 400 or a dropped connection says nothing settled about the model and is left out, and so does the
+ * operator's gateway refusing one person under its own rule (isGatewayPolicyLimit): the model is
+ * answering everyone else.
  */
 function countsTowardBusy(err: unknown): boolean {
-	return isRateLimited(err) || isUpstreamTimeout(err) || isHardUpstreamFailure(err) || err instanceof NoFirstChunkError;
+	return (isRateLimited(err) && !isGatewayPolicyLimit(err)) || isUpstreamTimeout(err) || isHardUpstreamFailure(err) || err instanceof NoFirstChunkError;
 }
 
 /** Any spec fault set on this turn. A faulted failure is the spec's, and the busy mark is everyone's. */

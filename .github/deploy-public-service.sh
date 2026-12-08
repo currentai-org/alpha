@@ -6,10 +6,11 @@
 #
 #   - id-flood: cookie-less requests, each of which would mint a new guest id, are refused by the edge
 #     past its per-address burst, while a guest who already holds a cookie is still served through it;
-#   - rate-burst: one guest sending turns back to back is refused by Otari's per-user limit, and a
-#     second guest is still answered;
+#   - rate-burst: one guest sending turns back to back is refused by Otari's per-user limit with the
+#     composer's own limit copy (never "busy"), the model is not marked busy, and a second guest is
+#     still answered;
 #   - id-cap: new guests that bypass the edge are refused by Otari's cap on end users once it is full,
-#     and a guest counted before is still answered;
+#     told new guests are paused, and a guest counted before is still answered;
 #
 # The explicit-image screen's fail-closed path is deploy-image-screen's job, beside this one.
 #
@@ -117,10 +118,13 @@ other="$work/other"
 ocid=$(conv "$WEB" "$other")
 second=$(turn "$EDGE" "$other" "$ocid")
 got429=$(( $(otari429) - before429 ))
-if [ -n "$refusal" ] && [ "$got429" -gt 0 ] && [ "$second" = answered ]; then
-	verdict rate-burst pass "$answered turns answered, then $refusal; Otari answered 429 $got429 time(s); a second guest: $second"
+# A guest's own limit is theirs, not the model's: the limit copy, and no busy mark for everyone else.
+marked_busy=$(docker compose logs --no-color web 2>/dev/null | grep -c 'model marked busy' || true)
+if [ -n "$refusal" ] && grep -q 'Too many messages' <<< "$refusal" && [ "$marked_busy" = 0 ] &&
+	[ "$got429" -gt 0 ] && [ "$second" = answered ]; then
+	verdict rate-burst pass "$answered turns answered, then $refusal; Otari answered 429 $got429 time(s); model marked busy 0 times; a second guest: $second"
 else
-	verdict rate-burst fail "$answered turns answered, refusal: ${refusal:-none in 12}; Otari 429s: $got429; a second guest: $second"
+	verdict rate-burst fail "$answered turns answered, refusal: ${refusal:-none in 12}; Otari 429s: $got429; model marked busy $marked_busy time(s); a second guest: $second"
 fi
 
 # --- id-cap: fresh guests straight at web (as if past the edge from many addresses), one turn each.
@@ -134,8 +138,9 @@ done
 cap_logged=$(docker compose logs --no-color web otari 2>/dev/null | grep -c 'end_user_limit_reached' || true)
 sleep 61 # the per-guest minute from the burst above passes, so the next turn meets only the cap
 old=$(turn "$EDGE" "$held" "$cid")
-if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && [ "$old" = answered ]; then
-	verdict id-cap pass "$served of 40 new guests served, $capped refused; end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
+if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && grep -q "isn't taking new guests" <<< "$other_refusal" &&
+	[ "$old" = answered ]; then
+	verdict id-cap pass "$served of 40 new guests served, $capped refused (last: $other_refusal); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 else
 	verdict id-cap fail "$served of 40 new guests served, $capped refused (last: ${other_refusal:-none}); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 fi

@@ -72,6 +72,7 @@ import {
 import { runTurnLoop } from "$lib/chat/server/loop/runTurnLoop";
 import type { InlineToolParameters } from "./inlineToolReference";
 import { HEDGE_TOOL_ROUNDS_FLAG } from "../failover";
+import { GATEWAY_ERROR_CODE_HEADER } from "../retryPolicy";
 import { upstreamFetch } from "../../upstreamFetch";
 import { backendForDeployment } from "./gatewayDeployments";
 import {
@@ -370,11 +371,15 @@ export async function endpointOai(
 			// applied to this deployment's key. LiteLLM puts the interval in the 429's body prose
 			// ("Try again in 5 seconds"), so the body has to be consumed to read it — hence the rebuilt
 			// Response on the paths that keep it, which would otherwise hand the SDK a stream already drained.
+			// The operator's gateway refusing one person under its own rule (GATEWAY_ERROR_CODE_HEADER
+			// `rate_limited`) is no cooldown: the same request meets the same rule, so it is never retried.
 			if (response.status === 429) {
 				const text = await response.text().catch(() => undefined);
-				const waitMs = gatewayCooldownRetried
-					? null
-					: gatewayRetryDelayMs(response.headers.get("retry-after"), text);
+				const ownRule = response.headers.get(GATEWAY_ERROR_CODE_HEADER) === "rate_limited";
+				const waitMs =
+					gatewayCooldownRetried || ownRule
+						? null
+						: gatewayRetryDelayMs(response.headers.get("retry-after"), text);
 				if (waitMs !== null) {
 					gatewayCooldownRetried = true;
 					logger.info(
