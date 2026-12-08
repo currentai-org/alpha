@@ -288,7 +288,8 @@ bundled catalogue and refuses a model it has no price for rather than serve it o
 guest by their session, so a guest who clears their cookies starts a new budget: cap guests further with
 `RATE_LIMIT` above. Before each call Otari holds the call's worst case, its input plus the full output
 allowance, so keep `MONEY_CAP_USD` well above one long answer's price (a few cents on Mistral Large): a
-request that costs more than the whole cap is refused at once, with no reset time. `docker compose logs
+request that costs more than the whole cap is refused at once. Alpha then tells the person the cap is set
+too low, and web logs `money-cap-below-one-request` for you. `docker compose logs
 money-cap` shows each refusal.
 
 ## Without a browser
