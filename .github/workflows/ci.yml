@@ -272,6 +272,8 @@ jobs:
         run: .github/scripts/isolation-verdict.test.sh
       - name: a release tags only after a green isolation check under 7 days old
         run: .github/scripts/isolation-fresh.test.sh
+      - name: a version bump merges only after a green isolation check under 7 days old
+        run: .github/scripts/release-bump-isolation.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data
@@ -308,6 +310,33 @@ jobs:
   # Every commit the change adds, through gitleaks with the repository's config. No secret, so it runs on
   # forks too. The config and the range come from the base commit and the event, never from the change,
   # so a pull request cannot allowlist its own key.
+  release-isolation:
+    # The bump pull request's merge is what gets tagged, so this is where a release waits for isolation.
+    name: a version bump waits for a green isolation check
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # isolation-fresh.sh lists no-replay-develop.yml's runs
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .release-please-manifest.json
+          sparse-checkout-cone-mode: false
+      - name: Does this change bump the version, and has isolation been checked this week
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE_VERSION=$(gh api "repos/$GITHUB_REPOSITORY/contents/.release-please-manifest.json?ref=$BASE" --jq .content | base64 -d | jq -r '."."') || BASE_VERSION=""
+          export BASE_VERSION
+          .github/scripts/release-bump-isolation.sh
+
   gitleaks:
     name: leak check (gitleaks)
     runs-on: ubuntu-latest
