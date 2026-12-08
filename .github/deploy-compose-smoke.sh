@@ -30,6 +30,8 @@ trap cleanup EXIT
 # --wait includes the worker's heartbeat healthcheck; its start line says it took its queue.
 docker compose up -d --wait --wait-timeout 600
 docker compose images web
-docker compose logs --no-color worker | grep -q '\[worker\] started' || { echo "the worker never logged its start" >&2; docker compose logs --no-color worker >&2; exit 1; }
+# The log as a string first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
+worker_log=$(docker compose logs --no-color worker 2>&1)
+grep -q '\[worker\] started' <<< "$worker_log" || { echo "the worker never logged its start" >&2; docker compose logs --no-color worker >&2; exit 1; }
 docker stats --no-stream --format 'memory: {{.Name}} {{.MemUsage}}' $(docker compose ps -q worker web)
 SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
