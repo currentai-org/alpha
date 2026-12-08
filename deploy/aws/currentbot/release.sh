@@ -26,6 +26,8 @@
 #   run-script  shows how this checkout's currentbot-<env>-run (modules/bot/host-setup.sh.tftpl) differs from the
 #             host's. With INSTALL=1 it installs it and restarts the bot on the image it already has: how a host set up
 #             by an older checkout reads a changed parameter list without being replaced.
+#   release-script  the same for currentbot-<env>-release, which release runs on the host. With INSTALL=1 it installs
+#             it and restarts nothing: how a host made before per-environment script names gets one release can run.
 set -euo pipefail
 # shellcheck disable=SC2034 # read by lib.sh
 NO_TOFU=1 # nothing here runs OpenTofu
@@ -34,8 +36,8 @@ NO_TOFU=1 # nothing here runs OpenTofu
 
 ENV=""
 if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
-case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status or run-script" >&2; exit 2 ;; esac
-CMD=${1:?say secrets, release, status or run-script}
+case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status, run-script or release-script" >&2; exit 2 ;; esac
+CMD=${1:?say secrets, release, status, run-script or release-script}
 cd "$(dirname "$0")"
 
 BOT=currentbot-$ENV
@@ -269,7 +271,7 @@ status)
 run-script)
 	# The run script's section of the first-boot template, rendered with this environment's values (render.py).
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
-	script=$(python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --run region="$REGION" prefix="$P" bot="$BOT" \
+	script=$(python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --section RUN region="$REGION" prefix="$P" bot="$BOT" \
 		log_group="/currentbot/$ENV" secrets="$(echo $SECRETS)" optional="$(echo $OPTIONAL)")
 	b64=$(printf '%s\n' "$script" | base64 | tr -d '\n')
 	# Written beside the host's own, syntax-checked and compared with it. Only with INSTALL=1 is it moved over it and
@@ -279,8 +281,20 @@ run-script)
 	on_host "set -e; f=/usr/local/sbin/$BOT-run; echo $b64 | base64 -d > \$f.new; chmod 0700 \$f.new; bash -n \$f.new; diff -u \$f \$f.new && echo 'no change' || true; if [ $go = 1 ]; then mv \$f.new \$f; echo installed \$f; systemctl restart $BOT.service; echo restarted $BOT; else rm -f \$f.new; echo 'not installed: read the diff, then INSTALL=1'; fi"
 	[ "$go" = 0 ] || echo "run release.sh --env $ENV status in two minutes for its health verdict"
 	;;
+release-script)
+	# The release script's section of the same template, which a host made before release scripts were named per
+	# environment lacks: such a host has only an older currentbot-release, which restarts another unit, so release
+	# stops with exit 127 there. Installing it restarts nothing and touches no permission: it is a file the next
+	# release runs. It reads the image from the bucket and starts the unit the host already has.
+	bucket=$(host_tag currentbot:images-bucket)
+	script=$(python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --section REL region="$REGION" bot="$BOT" bucket="$bucket")
+	b64=$(printf '%s\n' "$script" | base64 | tr -d '\n')
+	go=0
+	[ "${INSTALL:-}" != 1 ] || go=1
+	on_host "set -e; f=/usr/local/sbin/$BOT-release; echo $b64 | base64 -d > \$f.new; chmod 0700 \$f.new; bash -n \$f.new; if [ -e \$f ]; then diff -u \$f \$f.new && echo 'no change' || true; else echo \"\$f is missing\"; fi; if [ $go = 1 ]; then mv \$f.new \$f; echo installed \$f; else rm -f \$f.new; echo 'not installed: read the diff, then INSTALL=1'; fi"
+	;;
 *)
-	echo "say secrets, release, status or run-script" >&2
+	echo "say secrets, release, status, run-script or release-script" >&2
 	exit 2
 	;;
 esac

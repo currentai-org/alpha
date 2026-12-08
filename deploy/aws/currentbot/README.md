@@ -134,6 +134,11 @@ expired. The host runs its own loaded copy of the image, so a restart, reboot or
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
 
+A host made before its scripts were named per environment has no `currentbot-<env>-release`, so `release` uploads the
+image and then stops with exit 127. `release.sh --env <env> release-script` shows the script it would install, and
+`INSTALL=1` installs it. That copies one file and restarts nothing. Then run `release` again. `run-script` is a separate
+step, because a newer run script also turns on the log driver, which needs the log group and the host's log permissions.
+
 ## A stack from before environments
 
 A stack applied before environments has its resources at the root's top level, and may hold its SSM parameters in
