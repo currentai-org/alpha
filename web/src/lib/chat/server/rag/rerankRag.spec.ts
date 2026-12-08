@@ -18,10 +18,11 @@ vi.mock("./env", () => ({
 	ragRerankRelativeRatio: () => relRatio.v,
 	ragRerankTimeoutMs: () => 3000,
 	ragRerankSkipBelow: () => skipBelow.v,
+	localTopK: () => 2,
 }));
 
 vi.mock("$lib/chat/server/failOpen", () => ({ failOpenDeparture: vi.fn() }));
-import { rerankRagHits } from "./rerankRag";
+import { rerankRagHits, topPerStore } from "./rerankRag";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 
 const hit = (over: Partial<Omit<RagSource, "n">>): Omit<RagSource, "n"> => ({
@@ -197,5 +198,34 @@ describe("rerankRagHits — SyftHub is reranked like every other source (not kee
 		rerankByRelevance.mockResolvedValue({ items: [S], verified: true });
 		const res = await rerankRagHits("federated topic", [A, S]);
 		expect(res).toEqual({ hits: [S], relevanceVerified: true });
+	});
+});
+
+describe("the reranker scores RAG_TOP_K hits, each store's best in turn, so its deadline covers the work", () => {
+	const lo = hit({ title: "lo", score: 0.3 });
+	const hi = hit({ title: "hi", score: 0.9 });
+	const mid = hit({ title: "mid", score: 0.6 });
+	const upload = hit({ title: "upload", engine: "Potluck:Community", score: 0.2 });
+
+	it("an uploaded document's best passage is scored even when three catalog passages outscore it", async () => {
+		rerankEnabled.mockReturnValue(true);
+		rerankByRelevance.mockResolvedValue({ items: [upload], verified: true });
+		const res = await rerankRagHits("q", [lo, hi, mid, upload]);
+		expect(rerankByRelevance.mock.calls[0][1]).toEqual([hi, upload]);
+		expect(res).toEqual({ hits: [upload], relevanceVerified: true });
+	});
+
+	it("a timed-out rerank still degrades to every input hit, not only the ones it was sent", async () => {
+		rerankEnabled.mockReturnValue(true);
+		rerankByRelevance.mockResolvedValue({ items: [], verified: false });
+		const res = await rerankRagHits("q", [lo, hi, mid, upload]);
+		expect(res).toEqual({ hits: [lo, hi, mid, upload], relevanceVerified: false });
+	});
+
+	it("one store fills the slots another leaves empty, in score order, and ties keep merge order", () => {
+		expect(topPerStore([lo, hi, mid], 2)).toEqual([hi, mid]);
+		expect(topPerStore([A, B, C], 2)).toEqual([A, B]);
+		expect(topPerStore([lo, hi], 5)).toEqual([lo, hi]);
+		expect(topPerStore([lo, S, hi, upload, mid], 3)).toEqual([S, hi, upload]);
 	});
 });
