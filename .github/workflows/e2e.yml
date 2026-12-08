@@ -11,7 +11,9 @@
 #   maintainer has approved yet, including edits to this file. The key reaches a batch only when every pull
 #   request in it was opened by someone with write access here. It holds no deploy token, database or auth
 #   secret. Without the key the job fails and says so, so a green check always means the scenarios ran; it
-#   is not a required check, so the queue still merges a batch it could not check.
+#   is not a required check, so the queue still merges a batch it could not check. Its web search runs on
+#   the self-host stack's SearXNG and CPU reranker, started beside the app, so a searched answer is
+#   grounded and cited as on a self-hosted install, with no search key.
 name: E2E
 
 on:
@@ -167,6 +169,23 @@ jobs:
           ref: ${{ env.HEAD_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
+
+      # Web search with sources, as a self-hoster turns it on (selfhost/README.md, "Web search with
+      # sources"): SearXNG and the bundled CPU reranker, from selfhost/compose.yaml's `searxng` and `rerank`
+      # profiles with their pinned images and settings, published on loopback by
+      # .github/e2e-search.compose.yaml. With no search engine a news question retrieves nothing, and with
+      # no reranker no retrieved page may ground an answer, so the searched-answer scenarios could not pass
+      # whatever the model did. Started before the install, so the pulls and the reranker's model download
+      # overlap it; the step before the scenarios waits for both to be healthy.
+      - name: Start the search engine and the reranker
+        working-directory: selfhost
+        env:
+          COMPOSE_FILE: compose.yaml:../.github/e2e-search.compose.yaml
+          COMPOSE_PROFILES: searxng,rerank
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          docker compose up -d --no-deps searxng rerank
+
       - name: Postgres
         run: |
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB="${DATABASE_URL##*/}" \
@@ -193,14 +212,35 @@ jobs:
         working-directory: web
         run: pnpm db:migrate
 
+      - name: Wait for the search engine and the reranker
+        working-directory: selfhost
+        env:
+          COMPOSE_FILE: compose.yaml:../.github/e2e-search.compose.yaml
+          COMPOSE_PROFILES: searxng,rerank
+        run: |
+          if ! docker compose up -d --no-deps --wait --wait-timeout 600 searxng rerank; then
+            docker compose logs --no-color --tail 40 searxng rerank || true
+            exit 1
+          fi
+
       # The stack mock-model runs, with chat sent to Mistral's own API instead of aimock. The fault token
-      # stays hidden from the specs (mock-model-e2e.sh), so no turn is answered from a canned reply.
+      # stays hidden from the specs (mock-model-e2e.sh), so no turn is answered from a canned reply. Search
+      # goes to the SearXNG and reranker started above, read the way selfhost/compose.yaml's web service
+      # reads them, with compose's limits for the bundled CPU reranker (RERANK_MAX_DOCS, RERANK_DOC_CHARS,
+      # RERANK_TIMEOUT_MS), which the app's own defaults, sized for a hosted one, would overrun.
       - name: Provider-contract scenarios
         working-directory: web
         env:
           CHAT_MODEL_BASE_URL: https://api.mistral.ai/v1
           CHAT_MODEL_API_KEY: ${{ secrets.PROVIDER_CONTRACT_MISTRAL_KEY }}
           MOCK_E2E_GREP: "@provider-contract"
+          SEARXNG_URL: http://127.0.0.1:8888
+          RERANK_MODEL: BAAI/bge-reranker-v2-m3
+          RERANK_ENDPOINT_URL: http://127.0.0.1:8081
+          RERANK_SCORES: logits
+          RERANK_MAX_DOCS: "12"
+          RERANK_DOC_CHARS: "400"
+          RERANK_TIMEOUT_MS: "10000"
         run: ./scripts/mock-model-e2e.sh --output=test-results/provider-contract-playwright
 
       - name: Upload the report and logs

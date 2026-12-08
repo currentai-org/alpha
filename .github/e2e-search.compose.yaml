@@ -1,0 +1,11 @@
+# CI-only override for selfhost/compose.yaml (.github/workflows/e2e.yml, the provider-contract job). A
+# self-hoster's `docker compose up` never reads this file; the job adds it through COMPOSE_FILE.
+#
+# The job's app runs on the runner itself, not in compose's network, so it cannot reach `searxng:8080` or
+# `rerank:8080`. This publishes both on the runner's loopback only, and changes nothing else: the images,
+# the SearXNG settings and the reranker's model and flags are compose.yaml's own.
+services:
+  searxng:
+    ports: ["127.0.0.1:8888:8080"]
+  rerank:
+    ports: ["127.0.0.1:8081:8080"]
