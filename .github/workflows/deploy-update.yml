@@ -2,8 +2,9 @@
 # script, run unmodified from a starting release's own checkout, must move a deploy/ stack with data in it
 # to this build, report serving it without a rollback, and keep both conversations
 # (.github/deploy-update-walk.sh). The starting releases are the newest tag before this build, which most
-# hosts run, and the oldest that ships update.sh; the stacks are the default one and the agent profile,
-# whose image is built on the host and so takes a path a plain stack never does.
+# hosts run, and the oldest that ships update.sh; the stacks are the default one, the agent profile,
+# whose image is built on the host and so takes a path a plain stack never does, and a selfhost/ stack on
+# the published image, moved by selfhost/update.sh (a link to deploy/update.sh) from the newest release.
 #
 # This build is the release under test: on a release pull request it is the version being cut, and on any
 # other change the next version after the newest tag, built here, served from the job's own registry and
@@ -63,6 +64,7 @@ jobs:
             full=true
           elif [ "$EVENT" = pull_request ]; then
             changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/backup.sh selfhost/restore.sh \
+              selfhost/update.sh selfhost/compose.yaml selfhost/compose.release.yaml \
               .github/workflows/deploy-update.yml .github/deploy-update-walk.sh .github/deploy-update-docker-shim.sh \
               .github/deploy-aimock.compose.yaml .github/deploy-agent.compose.yaml .github/selfhost-walk-lib.sh)
             [ -z "$changed" ] || full=true
@@ -73,6 +75,7 @@ jobs:
             legs=$(jq -cn --arg p "$previous" --arg o "$oldest" '[
               {label: "the newest release, default stack", from: $p, stack: "default"},
               {label: "the newest release, agent profile", from: $p, stack: "agent"},
+              {label: "the newest release, selfhost/ on the published image", from: $p, stack: "selfhost"},
               {label: "the oldest release with update.sh, default stack", from: $o, stack: "default"}
             ] | unique_by([.from, .stack])')
           else
@@ -110,17 +113,15 @@ jobs:
         run: docker run -d --name registry -p 5000:5000 registry:2
 
       - name: Build this commit as the release under test and tag it on the runner
-        run: |
-          .github/deploy-update-walk.sh prepare
-          echo "COMPOSE_FILE=compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-agent.compose.yaml" >> "$GITHUB_ENV"
+        run: .github/deploy-update-walk.sh prepare
 
-      - name: Install the starting release as its deploy/README.md says
+      - name: Install the starting release as its README says
         run: .github/deploy-update-walk.sh install
 
       - name: A guest and a signed-in account each hold a conversation
         run: .github/deploy-update-walk.sh seed
 
-      - name: The starting release's update.sh moves it to this build
+      - name: update.sh moves the starting release to this build
         run: .github/deploy-update-walk.sh update
 
       - name: Migrations applied once, data intact, the first answer arrives

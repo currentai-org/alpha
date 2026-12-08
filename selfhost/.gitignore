@@ -1,5 +1,11 @@
 # backup.sh writes here by default: database dumps and volume copies, never committed.
 backups/
+# update.sh's lock and its record of a run in progress or a release that failed here.
+.update.lock
+.update-failed
+.update.sh.self
+.update-state
+.update-state.part
 # The operator model list (ALPHA_MODELS_FILE). models.example.json is the committed template.
 config/models.json
 zim/
