@@ -41,6 +41,9 @@ client_secret=$(openssl rand -hex 24)
 	echo "OIDC_CLIENT_ID=$client_id"
 	echo "OIDC_CLIENT_SECRET=$client_secret"
 	echo "OIDC_PROVIDER_NAME=Org Check Login"
+	# Admin from the login's groups claim (orgRoleMapping in orgOidc.ts).
+	echo "OIDC_ROLES_CLAIM=groups"
+	echo "OIDC_ADMIN_ROLES=alpha-admins"
 	echo "NODE_EXTRA_CA_CERTS=/config/org-ca.crt"
 } > .env
 export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/deploy-org-sign-in.compose.yaml"
@@ -64,22 +67,39 @@ curl -fsS "$app/login" -o "$work/login.html" || fail "the sign-in page did not l
 grep -q 'Org Check Login' "$work/login.html" || fail "the sign-in page shows no 'Org Check Login' button"
 echo "ok   the sign-in page shows the 'Org Check Login' button"
 
-# What the button does: ask the app where to send the browser.
-curl -fsS -c "$jar" -b "$jar" -H 'Content-Type: application/json' -H "Origin: $app" \
-	-d '{"provider":"org-oidc","callbackURL":"/"}' "$app/chat/api/auth/sign-in/social" -o "$work/start.json" \
-	|| fail "the app would not start an org sign-in"
-authorize=$(jq -r '.url // empty' "$work/start.json")
-case "$authorize" in https://idp:8443/*) ;; *) fail "the app sent the browser to '$authorize', not the provider" ;; esac
-echo "ok   the button sends the browser to the provider"
+# One sign-in through the provider, the way the button does it, into a fresh cookie jar. GROUPS, when
+# given, is the groups claim the provider puts in this sign-in's ID token.
+org_sign_in() { # [GROUPS]
+	: > "$jar"
+	curl -fsS -c "$jar" -b "$jar" -H 'Content-Type: application/json' -H "Origin: $app" \
+		-d '{"provider":"org-oidc","callbackURL":"/"}' "$app/chat/api/auth/sign-in/social" -o "$work/start.json" \
+		|| fail "the app would not start an org sign-in"
+	authorize=$(jq -r '.url // empty' "$work/start.json")
+	case "$authorize" in https://idp:8443/*) ;; *) fail "the app sent the browser to '$authorize', not the provider" ;; esac
+	[ -z "${1:-}" ] || authorize="$authorize&mock_groups=$1"
+	# The provider signs the person in at once and sends the browser back with a code.
+	back=$(curl -sS -o /dev/null -w '%{redirect_url}' --resolve idp:8443:127.0.0.1 --cacert "$work/ca.crt" "$authorize")
+	case "$back" in "$app"/*) ;; *) fail "the provider sent the browser to '$back', not back to the app" ;; esac
+	done=$(curl -sS -c "$jar" -b "$jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$back")
+	case "$done" in *error*) fail "the app's callback answered '$done'" ;; 302\ "$app"/*) ;; *) fail "the app's callback answered '$done', not a redirect into the app" ;; esac
+}
+# 200 when the signed-in account may open the admin console; a non-admin is redirected (303).
+admin_code() { curl -sS -o /dev/null -w '%{http_code}' -b "$jar" "$app/admin/features"; }
 
-# The provider signs the person in at once and sends the browser back with a code.
-back=$(curl -sS -o /dev/null -w '%{redirect_url}' --resolve idp:8443:127.0.0.1 --cacert "$work/ca.crt" "$authorize")
-case "$back" in "$app"/*) ;; *) fail "the provider sent the browser to '$back', not back to the app" ;; esac
-done=$(curl -sS -c "$jar" -b "$jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$back")
-case "$done" in *error*) fail "the app's callback answered '$done'" ;; 302\ "$app"/*) ;; *) fail "the app's callback answered '$done', not a redirect into the app" ;; esac
-echo "ok   the app took the provider's code and sent the browser home"
+org_sign_in
+echo "ok   the button sends the browser to the provider, and the app took its code and sent the browser home"
 
 curl -fsS -b "$jar" "$app/chat/api/user" -o "$work/user.json" || fail "no signed-in user after the callback"
 email=$(jq -r '.email // empty' "$work/user.json")
 [ "$email" = mock-org-e2e@example.org ] || fail "signed in as '$email', not the provider's mock-org-e2e@example.org"
+[ "$(admin_code)" = 303 ] || fail "with no groups claim the account opened the admin console"
+echo "ok   with no groups claim the account is a member: the admin console redirects it"
+
+org_sign_in staff,alpha-admins
+[ "$(admin_code)" = 200 ] || fail "signed in carrying alpha-admins, the account still could not open the admin console"
+echo "ok   signed in carrying the alpha-admins group, the account is an admin"
+
+org_sign_in staff
+[ "$(admin_code)" = 303 ] || fail "signed in again without alpha-admins, the account kept the admin console"
+echo "ok   signed in again without the group, the account is a member again"
 echo "ORG SIGN-IN PASS: signed in through the org provider as $email"

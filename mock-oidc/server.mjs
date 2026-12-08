@@ -104,8 +104,25 @@ const VARIANT_SUB = /^mock-google-e2e-[a-z0-9-]{1,40}$/;
 const VARIANT_EMAIL = /^[a-z0-9._+-]{1,64}@example\.org$/;
 const variants = new Map();
 
+// an organisation sign-in may carry groups, `mock_groups` on the authorize URL (comma-separated, each a
+// short lowercase name), so a check can sign in as a group member and again without it. They ride on the
+// code into the ID token's `groups` claim and last one sign-in.
+const GROUPS = /^[a-z0-9-]{1,40}(,[a-z0-9-]{1,40}){0,4}$/;
+const orgGroups = new Map();
+
 server.service.on("beforeAuthorizeRedirect", ({ url }, req) => {
 	const asked = new URL(req.url ?? "/", "http://localhost").searchParams;
+	const groups = asked.get("mock_groups");
+	if (groups !== null) {
+		const code = url.searchParams.get("code");
+		if (!code || !GROUPS.test(groups)) {
+			url.searchParams.delete("code");
+			url.searchParams.set("error", "invalid_request");
+			url.searchParams.set("error_description", "mock_groups must be up to five short lowercase names");
+			return;
+		}
+		orgGroups.set(code, groups.split(","));
+	}
 	const sub = asked.get("mock_sub");
 	const email = asked.get("mock_email");
 	const code = url.searchParams.get("code");
@@ -128,7 +145,8 @@ server.service.on("beforeTokenSigning", (token, req) => {
 			aud: clientOf(req).id,
 		});
 	} else if (ORG_CLIENT_ID && clientOf(req).id === ORG_CLIENT_ID) {
-		Object.assign(token.payload, ORG_IDENTITY, { aud: ORG_CLIENT_ID });
+		const groups = orgGroups.get(req.body?.code);
+		Object.assign(token.payload, ORG_IDENTITY, { aud: ORG_CLIENT_ID }, groups ? { groups } : {});
 	} else {
 		Object.assign(token.payload, IDENTITY, { aud: CLIENT_ID });
 	}
@@ -138,6 +156,7 @@ server.service.on("beforeTokenSigning", (token, req) => {
 // undefined to undefined and pass.
 server.service.on("beforeResponse", (response, req) => {
 	variants.delete(req.body?.code);
+	orgGroups.delete(req.body?.code);
 	const { id, secret } = clientOf(req);
 	if (!id || !secret || !CLIENTS.has(id) || CLIENTS.get(id) !== secret) {
 		response.statusCode = 401;

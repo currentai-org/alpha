@@ -84,6 +84,7 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Bearer token the app sends to the agent service.",
 	},
+	ENABLE_OAUTH_ROLE_MANAGEMENT: { desc: "Open WebUI's switch for role mapping: \"true\" turns on OAUTH_ROLES_CLAIM and OAUTH_ADMIN_ROLES (default admin) when OIDC_ADMIN_ROLES is unset." },
 	SANDBOX_URL: {
 		desc: "Base URL of the sandbox service (sandbox/). An address, not a switch: the one-chat-sandbox flag decides whether chat gets the sandbox, and with this unset chat has no sandbox tools.",
 	},
@@ -803,16 +804,20 @@ export const ENV_MANIFEST = {
 	MULTIMODAL_ENABLED: {
 		desc: "\"true\" declares that the deployment can serve images and audio. Image input also needs its feature flag.",
 	},
+	OAUTH_ADMIN_ROLES: { desc: "Open WebUI's name for OIDC_ADMIN_ROLES, read only with ENABLE_OAUTH_ROLE_MANAGEMENT=true. Default admin." },
 	OAUTH_CLIENT_ID: { desc: "Open WebUI's name for OIDC_CLIENT_ID, read when that is unset (CUR-4858)." },
 	OAUTH_CLIENT_SECRET: { secret: true, desc: "Open WebUI's name for OIDC_CLIENT_SECRET (CUR-4858)." },
 	OAUTH_PROVIDER_NAME: { desc: "Open WebUI's name for OIDC_PROVIDER_NAME (CUR-4858)." },
+	OAUTH_ROLES_CLAIM: { desc: "Open WebUI's name for OIDC_ROLES_CLAIM." },
 	OAUTH_SCOPES: { desc: "Open WebUI's name for OIDC_SCOPES (CUR-4858)." },
+	OIDC_ADMIN_ROLES: { desc: "Self-hosting: the claim values (comma-separated, such as a group name) that make someone signing in through your organisation's login an admin. Each such sign-in sets admin from the claim, so leaving the group removes it at the next sign-in; an address on ALPHA_ADMIN_EMAILS stays admin regardless. Unset, the login decides no roles." },
 	OIDC_CLIENT_ID: { desc: "Self-hosting: the client id of your organisation's OIDC login (CUR-4858)." },
 	OIDC_CLIENT_SECRET: { secret: true, desc: "Self-hosting: the client secret paired with OIDC_CLIENT_ID (CUR-4858)." },
 	OIDC_ISSUER: {
 		desc: "Self-hosting: your organisation's OpenID Connect issuer (Keycloak, Authentik, Cognito, Entra...), https, discovered at /.well-known/openid-configuration. With OIDC_CLIENT_ID and OIDC_CLIENT_SECRET it adds a sign-in button; an unreachable issuer drops only that button (CUR-4858). OPENID_PROVIDER_URL is read in its place beside OAUTH_CLIENT_ID, as Open WebUI names it.",
 	},
 	OIDC_PROVIDER_NAME: { desc: "Self-hosting: the name on your organisation's sign-in button. Default SSO (CUR-4858)." },
+	OIDC_ROLES_CLAIM: { desc: "Self-hosting: the claim OIDC_ADMIN_ROLES is read from, a list or a comma-separated string. Default roles; a dotted path such as realm_access.roles reads a nested claim." },
 	OIDC_SCOPES: { desc: "Self-hosting: the scopes your organisation's sign-in asks for, space-separated. Default openid email profile (CUR-4858)." },
 	OLD_MODELS: {
 		desc: "Kept from upstream chat-ui (retired model ids). Nothing reads it; retired ids are listed in code.",

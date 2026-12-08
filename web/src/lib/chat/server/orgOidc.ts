@@ -34,6 +34,11 @@ export const ORG_OIDC_ENV_KEYS = [
 	"OAUTH_CLIENT_SECRET",
 	"OAUTH_PROVIDER_NAME",
 	"OAUTH_SCOPES",
+	"OIDC_ROLES_CLAIM",
+	"OIDC_ADMIN_ROLES",
+	"ENABLE_OAUTH_ROLE_MANAGEMENT",
+	"OAUTH_ROLES_CLAIM",
+	"OAUTH_ADMIN_ROLES",
 ] as const;
 
 type Env = Partial<Record<string, string | undefined>>;
@@ -104,4 +109,49 @@ export function orgOidcProvider(env: Env): OrgOidcDecision {
 			pkce: true,
 		},
 	};
+}
+
+// Who is an admin, decided by the organisation's login. OIDC_ADMIN_ROLES lists the claim values that
+// mean admin, and OIDC_ROLES_CLAIM names the claim (default `roles`; a dotted path such as
+// `realm_access.roles` reads a nested one). Open WebUI's names work too: ENABLE_OAUTH_ROLE_MANAGEMENT=true
+// with OAUTH_ROLES_CLAIM and OAUTH_ADMIN_ROLES, whose default is `admin` as in Open WebUI. Ours win field
+// by field. Unset, the login decides no roles. The decision is applied on every sign-in through this
+// provider (configuredAdmins.ts), so taking someone out of the group removes admin at their next sign-in.
+
+export type OrgRoleMapping = { claim: string; adminValues: Set<string> };
+
+// A configured value may contain spaces (a group named "Alpha Admins"), so the setting splits on commas
+// only: splitting on spaces too would let a member of a group named "Alpha" match.
+const configuredValues = (raw: string) => raw.split(",").map((v) => v.trim()).filter(Boolean);
+
+/** The claim-to-role mapping the env asks for, or null when the login decides no roles. */
+export function orgRoleMapping(env: Env): OrgRoleMapping | null {
+	const ours = read(env, "OIDC_ADMIN_ROLES");
+	const owui = (read(env, "ENABLE_OAUTH_ROLE_MANAGEMENT") ?? "").toLowerCase() === "true";
+	if (!ours && !owui) return null;
+	const admin = ours ?? read(env, "OAUTH_ADMIN_ROLES") ?? "admin";
+	const adminValues = new Set(configuredValues(admin));
+	if (adminValues.size === 0) return null;
+	const claim = read(env, "OIDC_ROLES_CLAIM") ?? read(env, "OAUTH_ROLES_CLAIM") ?? "roles";
+	return { claim, adminValues };
+}
+
+/**
+ * The claim's values in a profile: a list of strings, or one string split on commas, the same rule as the
+ * setting. A group name may contain spaces, so a string is never split on them: a configured value matches
+ * only a whole claim value, never a word of a longer one.
+ */
+function claimValues(profile: Record<string, unknown>, path: string): string[] {
+	let value: unknown = profile;
+	for (const key of path.split(".")) {
+		if (value === null || typeof value !== "object") return [];
+		value = (value as Record<string, unknown>)[key];
+	}
+	if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
+	return typeof value === "string" ? configuredValues(value) : [];
+}
+
+/** "admin" when the claim carries an admin value, otherwise "member", a missing claim included. */
+export function orgClaimRole(mapping: OrgRoleMapping, profile: Record<string, unknown>): "admin" | "member" {
+	return claimValues(profile, mapping.claim).some((v) => mapping.adminValues.has(v)) ? "admin" : "member";
 }

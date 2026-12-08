@@ -773,7 +773,8 @@ jobs:
   deploy-org-sign-in:
     # deploy/compose.yaml with only the OIDC_* values added to .env signs a person in through an https
     # OpenID Connect provider (.github/deploy-org-sign-in.sh): the button shows, the provider's code comes
-    # back, and the session is the provider's identity.
+    # back, and the session is the provider's identity. A sign-in carrying the admin group opens the admin
+    # console, and the next one without it does not.
     name: deploy compose stack signs in through an organisation's login
     runs-on: ubuntu-latest
     timeout-minutes: 20

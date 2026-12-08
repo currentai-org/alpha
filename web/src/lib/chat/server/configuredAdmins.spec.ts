@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// ALPHA_ADMIN_EMAILS: a self-host's listed account gets admin as it signs in, only when the address is its own.
+// Admin at sign-in: ALPHA_ADMIN_EMAILS adds it for a proven address, the organisation's claim adds or removes
+// it, and a listed address stays admin whatever the claim says.
 const cfg: Record<string, string> = {};
 vi.mock("$lib/chat/server/config", () => ({ config: cfg }));
 let selfHost = true;
@@ -32,7 +33,7 @@ vi.mock("$lib/chat/server/db/client", () => {
 	};
 });
 
-const { configuredAdminEmails, withAdminRole, grantsConfiguredAdmin, grantConfiguredAdmin } = await import(
+const { configuredAdminEmails, nextRole, signInAdmin, grantsConfiguredAdmin, applySignInAdmin } = await import(
 	"./configuredAdmins"
 );
 
@@ -56,12 +57,28 @@ describe("configuredAdminEmails", () => {
 	});
 });
 
-describe("withAdminRole", () => {
-	it("adds admin to whatever staff role is stored, and reports nothing to do when admin is there", () => {
-		expect(withAdminRole(null)).toBe("admin");
-		expect(withAdminRole("user")).toBe("admin");
-		expect(withAdminRole("editor")).toBe("editor,admin");
-		expect(withAdminRole("editor, admin")).toBeNull();
+describe("nextRole", () => {
+	it("adds admin beside any staff role, removes only admin, and reports no change when none is needed", () => {
+		expect(nextRole(null, "admin")).toBe("admin");
+		expect(nextRole("user", "admin")).toBe("admin");
+		expect(nextRole("editor", "admin")).toBe("editor,admin");
+		expect(nextRole("editor, admin", "admin")).toBeUndefined();
+		expect(nextRole("editor,admin", "not-admin")).toBe("editor");
+		expect(nextRole("admin", "not-admin")).toBeNull();
+		expect(nextRole("editor", "not-admin")).toBeUndefined();
+		expect(nextRole("admin", "unchanged")).toBeUndefined();
+	});
+});
+
+describe("signInAdmin: the address list wins over the claim", () => {
+	it.each([
+		[true, "member", "admin"],
+		[true, undefined, "admin"],
+		[false, "admin", "admin"],
+		[false, "member", "not-admin"],
+		[false, undefined, "unchanged"],
+	] as const)("listed %s, claim %s -> %s", (listed, claim, want) => {
+		expect(signInAdmin(listed, claim)).toBe(want);
 	});
 });
 
@@ -77,13 +94,13 @@ describe("grantsConfiguredAdmin: a listed address counts only when it is the acc
 	});
 });
 
-describe("grantConfiguredAdmin at sign-in", () => {
+describe("applySignInAdmin at sign-in", () => {
 	it("makes the listed password account of a closed mailless self-host an admin", async () => {
 		cfg.ALPHA_ADMIN_EMAILS = "ops@example.org";
 		limited = true;
 		userRows = [{ email: "ops@example.org", emailVerified: false, role: null }];
 		passwordRows = [{ id: "acc" }];
-		await expect(grantConfiguredAdmin("u1")).resolves.toBe(true);
+		await expect(applySignInAdmin("u1", undefined)).resolves.toBe("granted");
 		expect(written).toEqual([{ role: "admin" }]);
 	});
 
@@ -92,17 +109,32 @@ describe("grantConfiguredAdmin at sign-in", () => {
 		limited = false;
 		userRows = [{ email: "ops@example.org", emailVerified: false, role: null }];
 		passwordRows = [{ id: "acc" }];
-		await expect(grantConfiguredAdmin("u1")).resolves.toBe(false);
+		await expect(applySignInAdmin("u1", undefined)).resolves.toBeNull();
 		expect(written).toEqual([]);
 	});
 
-	it("leaves a hosted deployment alone, and writes nothing for an account that is already admin", async () => {
+	it("leaves a hosted deployment's address list alone, and writes nothing for an account already admin", async () => {
 		cfg.ALPHA_ADMIN_EMAILS = "ops@example.org";
 		userRows = [{ email: "ops@example.org", emailVerified: true, role: "admin" }];
-		await expect(grantConfiguredAdmin("u1")).resolves.toBe(false);
+		await expect(applySignInAdmin("u1", undefined)).resolves.toBeNull();
 		selfHost = false;
 		userRows = [{ email: "ops@example.org", emailVerified: true, role: null }];
-		await expect(grantConfiguredAdmin("u1")).resolves.toBe(false);
+		await expect(applySignInAdmin("u1", undefined)).resolves.toBeNull();
+		expect(written).toEqual([]);
+	});
+
+	it("follows the claim: admin while it carries the value, demoted at the sign-in after it stops", async () => {
+		userRows = [{ email: "member@example.org", emailVerified: true, role: null }];
+		await expect(applySignInAdmin("u1", "admin")).resolves.toBe("granted");
+		userRows = [{ email: "member@example.org", emailVerified: true, role: "editor,admin" }];
+		await expect(applySignInAdmin("u1", "member")).resolves.toBe("removed");
+		expect(written).toEqual([{ role: "admin" }, { role: "editor" }]);
+	});
+
+	it("keeps an address on ALPHA_ADMIN_EMAILS admin when the claim says member", async () => {
+		cfg.ALPHA_ADMIN_EMAILS = "ops@example.org";
+		userRows = [{ email: "ops@example.org", emailVerified: true, role: "admin" }];
+		await expect(applySignInAdmin("u1", "member")).resolves.toBeNull();
 		expect(written).toEqual([]);
 	});
 });

@@ -88,6 +88,12 @@ Keycloak, Authentik, Cognito, Entra or any OpenID Connect provider, set from `.e
    `OIDC_SCOPES` sets the scopes (default `openid email profile`).
 3. `docker compose up -d`. The sign-in page shows a button with that name.
 
+To let your provider decide who is an admin, add `OIDC_ADMIN_ROLES` (the group or role values that mean
+admin) and, if the claim isn't called `roles`, `OIDC_ROLES_CLAIM` (`groups`, for example). Each sign-in
+then sets the admin role from the claim, so taking someone out of the group removes admin at their next
+sign-in. An address on `ALPHA_ADMIN_EMAILS` stays an admin regardless. `../selfhost/README.md`, "Sign-in",
+has the details.
+
 The issuer must be `https`. Plain `http` is accepted only on localhost, and inside this stack's
 containers a provider on another host or service is never localhost, so put your provider behind TLS
 too. An Open WebUI install's names work as they are: `OPENID_PROVIDER_URL` with `OAUTH_CLIENT_ID`,
