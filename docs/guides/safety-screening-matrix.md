@@ -106,8 +106,6 @@ What the output screen does in detail:
   (`ruleLabel.ts`, `resolveActionMessage`), and the same sentence appears whether the person's message was
   stopped or the answer was withheld. The stored `message.outputModeration` (`types/Message.ts`) tells
   them apart: when it is set, the model answered and the output screen withheld it.
-- Coop is one service shared by every deployment that points at the same `COOP_URL`, with no staging
-  copy, so what it records applies to all of them.
 
 ## Internal screening endpoint
 
