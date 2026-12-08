@@ -787,10 +787,11 @@ jobs:
   deploy-image-screen:
     # deploy/compose.yaml with the `screen` profile as setup.sh writes it for uploads=screen
     # (.github/deploy-image-screen.sh): a signed-in person's benign picture is stored, and with the screen
-    # stopped the picture is left out rather than stored unscanned.
+    # stopped the picture is left out rather than stored unscanned. It runs this commit's image, never the
+    # pinned release: the screen's gate is web code, which a released image cannot have yet.
     name: the explicit-image screen passes a benign picture and fails closed when stopped
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -799,8 +800,12 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-      - name: The image the stack names, or this commit's while that one is unpublished
-        uses: ./.github/actions/compose-image
+      - name: This commit's image
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
       - name: Pictures through the screen, and with it stopped
         env:
           DEPLOY_IMAGE_SCREEN_LOG: ${{ runner.temp }}/image-screen.log
