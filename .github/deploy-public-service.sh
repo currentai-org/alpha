@@ -60,7 +60,8 @@ newid() { cat /proc/sys/kernel/random/uuid; }
 model=$(curl -sf --max-time 20 "$WEB/api/models" | jq -r '.[0].id // .[0].name // empty')
 [ -n "$model" ] || fail "web lists no model through Otari"
 echo "ok   web lists $model through Otari"
-echo "ok   web sees MODEL_GATEWAY_SENDS_USER=$(docker compose exec -T web printenv MODEL_GATEWAY_SENDS_USER || echo '<unset>')"
+sends=$(docker inspect "$(docker compose ps -q web)" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^MODEL_GATEWAY_SENDS_USER=//p')
+[ "$sends" = true ] || fail "web's environment has MODEL_GATEWAY_SENDS_USER=${sends:-<unset>}, so it names no guest to Otari"
 
 # Every POST carries the public origin, the edge's, whichever address it is sent to.
 # conv BASE JAR: a new conversation for the jar's guest (minting one when the jar is empty); prints its id.
