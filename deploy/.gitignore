@@ -7,3 +7,6 @@ backups/
 .update-state.part
 # setup.sh writes the models file here when your own server's models call tools.
 config/
+# The master-key service writes the sealing key here on the first start. Never committed; back it up apart
+# from backups/ (../selfhost/README.md, "What to keep safe").
+keys/

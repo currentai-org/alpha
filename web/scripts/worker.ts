@@ -21,6 +21,7 @@
 import { writeFileSync } from "node:fs";
 import { PgBoss } from "pg-boss";
 import { adoptAgentToken } from "./lib/agentToken.mjs";
+import { adoptMasterKey } from "./lib/masterKey.mjs";
 import type { ScheduledJob } from "../src/lib/chat/server/worker/schedules";
 
 // The environment is filled in before any app module loads, because config.ts copies process.env once,
@@ -36,6 +37,7 @@ if (!env.AWS_ACCESS_KEY_ID && env.FILES_ACCESS_KEY) env.AWS_ACCESS_KEY_ID = env.
 if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KEY = env.FILES_SECRET_KEY;
 // A long task's sandbox calls need the token. Logged to stdout: the app's logger reads config.
 await adoptAgentToken(env, (msg: string) => console.log(`[worker] ${msg}`));
+await adoptMasterKey(env, (msg: string) => console.log(`[worker] ${msg}`));
 
 const [{ ready }, { logger }, { SCHEDULED_JOBS, startSchedules }, { startLongTasks }, { stopLongTasksForRestart }] = await Promise.all([
 	import("../src/lib/chat/server/config"),

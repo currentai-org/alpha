@@ -17,7 +17,8 @@
 #
 # The dump runs while the app serves. The services that write to those volumes are stopped for the
 # seconds the copy takes and started again, so no file is copied half written. .env is not copied: it
-# holds BETTER_AUTH_SECRET and any sealing master key, which belong somewhere other than the backups.
+# holds BETTER_AUTH_SECRET and any sealing master key, which belong somewhere other than the backups, and
+# so does deploy/'s keys/ directory, which is not a volume.
 # Needs docker compose and gzip on the host.
 set -euo pipefail
 # A directory given on the command line is read from where you ran this; the default sits beside the
@@ -86,3 +87,4 @@ trap - EXIT
 echo "BACKUP DONE in $(($(date +%s) - started)) s: $out"
 [ -z "$external" ] || echo "The database on $external is NOT in this backup: back it up there." >&2
 echo "Keep .env (BETTER_AUTH_SECRET, CUSTODIAL_MASTER_IDENTITIES) safe as well, apart from this directory."
+[ ! -d keys ] || echo "Keep keys/ (the sealing master key) safe too, and never in the same place as this directory."

@@ -8,6 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { adoptAgentToken } from "./lib/agentToken.mjs";
+import { adoptMasterKey } from "./lib/masterKey.mjs";
 
 const log = (msg) => console.log(`[serve] ${msg}`);
 const env = process.env;
@@ -31,6 +32,8 @@ if (!env.GIT_REF || !env.GIT_SHA) {
 
 // The agent profile's token, from the agent-token volume (lib/agentToken.mjs).
 await adoptAgentToken(env, log);
+// The compose stack's sealing master key, from its keys/ directory (lib/masterKey.mjs).
+await adoptMasterKey(env, log);
 
 const migrate = spawnSync(process.execPath, [new URL("./db-migrate.mjs", import.meta.url).pathname], {
 	stdio: "inherit",
