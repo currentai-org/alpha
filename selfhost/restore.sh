@@ -42,7 +42,7 @@ else
 fi
 
 vols=()
-for vol in files objects agent-secrets agent-data; do
+for vol in files local-files objects agent-secrets agent-data; do
 	[ -f "$src/$vol.tar.gz" ] || continue
 	docker volume inspect "${project}_$vol" >/dev/null 2>&1 \
 		|| fail "the backup has $vol.tar.gz but this stack has no ${project}_$vol volume: start it with the profile that uses it, then run this again"
@@ -52,7 +52,7 @@ done
 # Started again in this order: the file store and the sandbox service before what calls them. The worker
 # stops too: its cleanup must not delete from a database half restored.
 writers=()
-for svc in seaweedfs files agent web worker; do
+for svc in seaweedfs agent web worker; do
 	while read -r id; do [ -n "$id" ] && writers+=("$id"); done < <(docker ps -q \
 		--filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$svc")
 done

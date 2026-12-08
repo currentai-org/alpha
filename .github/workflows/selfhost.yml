@@ -833,7 +833,7 @@ jobs:
   # which takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to it.
   # The my-cloud preset: your model server, your Postgres and your bucket, played by aimock and two stand-in
   # containers (.github/deploy-my-cloud-standin.compose.yaml). setup.sh must write BUNDLED_DB=0 and
-  # BUNDLED_FILES=0, the bundled db and files must never start, and a guest turn must answer with the
+  # CUSTODIAL_STORAGE_BACKEND=s3, the bundled db and files must never start, and a guest turn must answer with the
   # app's tables in the stand-in Postgres.
   tier1-my-cloud:
     name: the my-cloud preset answers a guest turn on your own Postgres and bucket
@@ -872,7 +872,7 @@ jobs:
           # Agent mode is off unless chosen, so the summary must say long tasks are off and what turns them on.
           grep -F 'Long tasks are off' "$RUNNER_TEMP/setup.log"
           grep -qx 'BUNDLED_DB=0' .env
-          grep -qx 'BUNDLED_FILES=0' .env
+          grep -qx 'CUSTODIAL_STORAGE_BACKEND=s3' .env
           grep -qx 'CUSTODIAL_S3_ENDPOINT=http://cloud-bucket:8333' .env
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-my-cloud-standin.compose.yaml"
           docker compose up -d --wait --wait-timeout 900
@@ -2442,7 +2442,7 @@ jobs:
           backup=$(find backups -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
           ls -l "$backup"
           case "$BACKUP_INJURE" in
-            skip-volume) echo "::warning title=injured restore::the files volume is left out; this job must fail"; rm "$backup/files.tar.gz" ;;
+            skip-volume) echo "::warning title=injured restore::the local-files volume is left out; this job must fail"; rm "$backup/local-files.tar.gz" ;;
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose down -v

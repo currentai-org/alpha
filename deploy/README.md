@@ -1,7 +1,7 @@
 # Run Alpha from the published image
 
 `compose.yaml` here runs Alpha from a prebuilt image, so your machine builds nothing. It starts the
-app, Postgres, a SeaweedFS file store and web search with sources (SearXNG and a CPU reranker), and
+app, Postgres, people's files on this machine's disk and web search with sources (SearXNG and a CPU reranker), and
 sends turns to one OpenAI-compatible model provider you name. It needs a 2 GB machine, 2 CPUs and
 about 10 GB of disk.
 To run a small model on the same machine with no provider at all, or to build from source, use
@@ -320,14 +320,14 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 ```
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
-serves, and `files.tar.gz`, the `files` volume that holds SeaweedFS's data, that is people's files. It
-stops `web`, `worker` and `files` for the seconds the volume copy takes. Keep copies somewhere other than this
+serves, and `local-files.tar.gz`, the volume that holds people's files. It stops `web` and `worker` for the
+seconds the volume copy takes. Keep copies somewhere other than this
 machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
 
 To restore, start a fresh stack and load the backup into it:
 
 ```sh
-docker compose down -v      # deletes the db and files volumes
+docker compose down -v      # deletes the db and file volumes
 docker compose up -d --wait
 ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<UTC time>
 ```
@@ -336,6 +336,16 @@ ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<UTC time>
 `backup-deploy` job runs these commands on every pull request, and two conversations, an uploaded document
 and the per-address hashes must come back unchanged.
 
+## Files in S3
+
+People's files are kept in the `local-files` volume unless `.env` says otherwise. To keep them in a bucket
+of your own (S3, R2, B2 or any S3-compatible store), set `CUSTODIAL_STORAGE_BACKEND=s3`,
+`CUSTODIAL_S3_ENDPOINT`, `CUSTODIAL_S3_BUCKET` and `CUSTODIAL_S3_REGION`, and `FILES_ACCESS_KEY` and
+`FILES_SECRET_KEY` to its keys. `setup.sh` writes these when you choose the bucket. To move files already in the volume, fill in those settings
+but leave `CUSTODIAL_STORAGE_BACKEND` at `local`, then run `ALPHA_COMPOSE_DIR=. ../selfhost/move-files.sh`: it
+copies them with rclone, checks every one, and only then writes `CUSTODIAL_STORAGE_BACKEND=s3`
+(`../selfhost/README.md`, "Files volume to an S3 bucket").
+
 ## Upgrade
 
 The app applies database migrations when it starts, and only forward: starting an older image does not
@@ -343,9 +353,9 @@ undo them. Back up first, every time.
 
 1. Read the release notes for each version between yours and the new one. They name every database
    migration and every breaking configuration change in it.
-2. Back up the database and the `files` volume, which holds SeaweedFS's data, that is people's files:
-   `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes `backups/<UTC time>/` here, with `db.sql.gz` and
-   `files.tar.gz`. It stops `web`, `worker` and `files` for the seconds the volume copy takes.
+2. Back up the database and people's files: `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes
+   `backups/<UTC time>/` here, with `db.sql.gz` and `local-files.tar.gz`. It stops `web` and `worker` for
+   the seconds the volume copy takes.
 3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
 5. `SMOKE_CHAT_PATH= ./smoke.sh` sends one guest turn to the upgraded stack.
@@ -354,7 +364,7 @@ To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from 
 stack. Anything written after that backup is lost:
 
 ```sh
-docker compose down -v      # deletes the db and files volumes
+docker compose down -v      # deletes the db and file volumes
 docker compose up -d --wait
 ALPHA_COMPOSE_DIR=. ../selfhost/restore.sh backups/<the backup from step 2>
 ```
@@ -366,6 +376,11 @@ Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every sessio
 `./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
 and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
 unattended updater renames it on its next run, within the hour.
+
+**From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
+`.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or
+the app starts on an empty `local-files` volume. Otherwise people's files were in the bundled SeaweedFS,
+which is gone: they stay in the `files` volume.
 
 ### Upgrade by itself
 

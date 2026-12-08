@@ -121,7 +121,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | this machine | Bundled Postgres 17 | in the base | nothing | none | accounts and conversations stay on this machine | open source (PostgreSQL licence) | `setup.sh` |
 | | your cloud | Postgres in your cloud account (RDS, Cloud SQL) or a hosted one (Neon) | nothing here | a Postgres database of your own (its URL) | your provider's bill | accounts and conversations go to that database | open source (PostgreSQL licence) | `setup.sh` |
 | **Files** | off | | | | | required | | |
-| | this machine | Bundled SeaweedFS | in the base | nothing | none | people's files stay on this machine, encrypted per owner | open source (Apache-2.0) | `setup.sh` |
+| | this machine | This machine's disk (the local-files volume) | in the base | nothing | none | people's files stay on this machine, encrypted per owner | nothing to run | `setup.sh` |
 | | your cloud | An S3-compatible bucket (S3, R2, B2) | nothing here | an S3-compatible bucket (endpoint, bucket, region, access key) | your provider's storage bill | people's files go to that bucket, encrypted per owner | the provider's service | `setup.sh` |
 | **Uploads and the CSAM scan** | off | | | | | No pictures, audio or files in chat, and My files is off. setup.sh writes MULTIMODAL_ENABLED=false unless you choose otherwise. | | |
 | | this machine | Uploads checked on this machine by an explicit-image screen (nsfwjs on CPU), amd64 and arm64; it holds no known-CSAM hash bank | 0.2 GB, 1 CPUs (unmeasured) | nothing | none | each uploaded picture is classified on this machine and an explicit one is refused; an upload is refused when the screen cannot answer | open source and open weight (nsfwjs-docker and nsfwjs, MIT) | `setup.sh` |

@@ -146,16 +146,16 @@
 			"off": "Alpha does not start.",
 			"placements": [
 				{
-					"id": "bundled",
+					"id": "disk",
 					"where": "local",
-					"what": "Bundled SeaweedFS",
+					"what": "This machine's disk (the local-files volume)",
 					"ram_gb": 0,
 					"cpus": 0,
 					"measured_by": "in the base",
 					"keys": [],
 					"money": "none",
 					"data": "people's files stay on this machine, encrypted per owner",
-					"open": "open source (Apache-2.0)",
+					"open": "nothing to run",
 					"setup": "setup.sh"
 				},
 				{
