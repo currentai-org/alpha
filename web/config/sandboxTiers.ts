@@ -10,7 +10,10 @@
 //   `sandbox_run_code_idle_s`), so a conversation with a call in the last 2 minutes is one holding a live
 //   sandbox. Change both together. A paused sandbox resumes on the next call with its files and memory, so
 //   the short window costs a resume, and it is what lets one 10-slot host serve a room: a 10-minute window
-//   would hold 10 people per ten minutes and refuse a new account a second conversation for ten.
+//   would hold 10 people per ten minutes and refuse a new account a third conversation for ten.
+// - `maxLive` 2 on the first tier: a person who asks for a file and then opens New chat to ask for another is
+//   the everyday case, and one live sandbox refused that second conversation for 2 minutes. Two still stays
+//   under the sandbox service's per-account ceiling, and a third conversation inside the window is refused.
 // - `maxLive` never above 2: the sandbox service refuses a third live sandbox for any account
 //   (`E2B_ACCOUNT_MAX_LIVE`). Raising a tier past it needs that raised first.
 // - `runsPerDay` 40 on the first tier: one sandbox turn may make 16 calls (`TURN_BUDGETS.sandbox.calls`) and the
@@ -84,7 +87,7 @@ export const SANDBOX_TIERS: SandboxTierConfig = parseSandboxTiers({
 	declineHoldDays: 30,
 	testAccountsMaxLive: 2,
 	tiers: [
-		{ name: "new", maxLive: 1, runsPerDay: 40, runsToReach: 0, daysToReach: 0 },
+		{ name: "new", maxLive: 2, runsPerDay: 40, runsToReach: 0, daysToReach: 0 },
 		{ name: "regular", maxLive: 2, runsPerDay: 150, runsToReach: 30, daysToReach: 2 },
 		{ name: "established", maxLive: 2, runsPerDay: 400, runsToReach: 150, daysToReach: 7 },
 	],

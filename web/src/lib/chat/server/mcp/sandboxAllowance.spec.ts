@@ -1,5 +1,5 @@
 // Usage tiers for the conversation's sandbox. The contracts: a new account runs code from its
-// first message with one live sandbox and a small daily allowance; a call past either limit is refused
+// first message with two live sandboxes and a small daily allowance; a call past either limit is refused
 // before it reaches the sandbox service, with when it frees up and how the tier grows; clean use over days
 // moves the account up; a real safety decline holds it on the first tier; a database failure never
 // refuses a call on its own.
@@ -27,7 +27,7 @@ const run = (agoMs: number, conversationId = "conv-a"): RecentRun => ({ createdA
 
 describe("the tier table (config/sandboxTiers.ts)", () => {
 	it("parses, starts every account at 0 runs and 0 days, and never gives more live sandboxes than the sandbox service allows", () => {
-		expect(NEW).toMatchObject({ runsToReach: 0, daysToReach: 0, maxLive: 1 });
+		expect(NEW).toMatchObject({ runsToReach: 0, daysToReach: 0, maxLive: 2 });
 		expect(Math.max(...SANDBOX_TIERS.tiers.map((t) => t.maxLive))).toBeLessThanOrEqual(2);
 	});
 
@@ -66,26 +66,46 @@ const TEN_MINUTE_WINDOW = { ...SANDBOX_TIERS, liveIdleMinutes: 10 };
 describe("decide", () => {
 	const newAccount = tierFor(fresh, NOW);
 
-	it("a new account gets one live sandbox, and a second conversation is refused with the reset time", () => {
-		const recent = [run(3 * MIN, "conv-a")];
-		expect(decide({ standing: newAccount, recent, conversationId: "conv-a", now: NOW, cfg: TEN_MINUTE_WINDOW })).toEqual({ ok: true });
-		const second = decide({ standing: newAccount, recent, conversationId: "conv-b", now: NOW, cfg: TEN_MINUTE_WINDOW });
-		expect(second).toMatchObject({ ok: false, limit: "live", retryAfterSecs: 7 * 60 });
-		expect(second.ok === false && second.text).toContain("frees up in 7 minutes");
-		expect(second.ok === false && second.text).toContain(`moves up to 2 sandboxes at a time and ${REGULAR.runsPerDay} runs a day`);
+	it("a new account opens a second conversation inside the live window, and a third is refused with the reset time", () => {
+		const one = [run(3 * MIN, "conv-a")];
+		expect(decide({ standing: newAccount, recent: one, conversationId: "conv-a", now: NOW, cfg: TEN_MINUTE_WINDOW })).toEqual({ ok: true });
+		expect(decide({ standing: newAccount, recent: one, conversationId: "conv-b", now: NOW, cfg: TEN_MINUTE_WINDOW })).toEqual({ ok: true });
+		const two = [...one, run(MIN, "conv-b")];
+		const third = decide({ standing: newAccount, recent: two, conversationId: "conv-c", now: NOW, cfg: TEN_MINUTE_WINDOW });
+		expect(third).toMatchObject({ ok: false, limit: "live", retryAfterSecs: 7 * 60 });
+		expect(third.ok === false && third.text).toContain("This account can have 2 code sandboxes running at a time");
+		expect(third.ok === false && third.text).toContain("frees up in 7 minutes");
+		expect(third.ok === false && third.text).toContain(`moves up to ${REGULAR.runsPerDay} runs a day`);
+	});
+
+	it("a refusal never promises a sandbox count the account already has, and names a larger one when the next tier gives it", () => {
+		const regular = tierFor({ runs: REGULAR.runsToReach, firstRunAt: new Date(NOW - 3 * DAY), declined: false }, NOW);
+		for (const standing of [newAccount, regular]) {
+			expect(standing.next).toBeDefined();
+			const recent = Array.from({ length: standing.tier.maxLive }, (_, i) => run(MIN, `conv-${i}`));
+			const v = decide({ standing, recent, conversationId: "conv-new", now: NOW });
+			expect(v.ok).toBe(false);
+			const text = v.ok === false ? v.text : "";
+			expect(text).not.toMatch(new RegExp(`moves up to ${standing.tier.maxLive} sandbox`));
+			expect(text).toContain(`moves up to ${standing.next?.runsPerDay} runs a day`);
+		}
+		const one = { ...NEW, maxLive: 1 };
+		const growing = { tier: one, index: 0, next: REGULAR, held: false };
+		const v = decide({ standing: growing, recent: [run(MIN, "conv-a")], conversationId: "conv-b", now: NOW });
+		expect(v.ok === false && v.text).toContain(`moves up to 2 sandboxes at a time and ${REGULAR.runsPerDay} runs a day`);
 	});
 
 	it("frees a new account's one live sandbox within the configured window, which matches the sandbox service's 120 s run-code pause", () => {
-		// A visitor who opens a second conversation waits at most this long; it is two minutes, not ten.
+		// A visitor who opens a third conversation waits at most this long; it is two minutes, not ten.
 		expect(SANDBOX_TIERS.liveIdleMinutes).toBe(2);
-		const second = decide({ standing: newAccount, recent: [run(0, "conv-a")], conversationId: "conv-b", now: NOW });
-		expect(second).toMatchObject({ ok: false, limit: "live", retryAfterSecs: 2 * 60 });
-		expect(second.ok === false && second.text).toContain("frees up in 2 minutes");
+		const third = decide({ standing: newAccount, recent: [run(0, "conv-a"), run(0, "conv-b")], conversationId: "conv-c", now: NOW });
+		expect(third).toMatchObject({ ok: false, limit: "live", retryAfterSecs: 2 * 60 });
+		expect(third.ok === false && third.text).toContain("frees up in 2 minutes");
 	});
 
 	it("a conversation idle past the window no longer counts as live, so a new one may start", () => {
-		const recent = [run(SANDBOX_TIERS.liveIdleMinutes * MIN + 1, "conv-a")];
-		expect(decide({ standing: newAccount, recent, conversationId: "conv-b", now: NOW })).toEqual({ ok: true });
+		const recent = [run(SANDBOX_TIERS.liveIdleMinutes * MIN + 1, "conv-a"), run(MIN, "conv-b")];
+		expect(decide({ standing: newAccount, recent, conversationId: "conv-c", now: NOW })).toEqual({ ok: true });
 	});
 
 	it("a regular account gets two live sandboxes, and the third is refused", () => {
@@ -107,7 +127,7 @@ describe("decide", () => {
 
 	it("tells a held account why it is not growing", () => {
 		const held = tierFor({ ...fresh, declined: true }, NOW);
-		const v = decide({ standing: held, recent: [run(MIN, "conv-a")], conversationId: "conv-b", now: NOW });
+		const v = decide({ standing: held, recent: [run(MIN, "conv-a"), run(MIN, "conv-b")], conversationId: "conv-c", now: NOW });
 		expect(v.ok === false && v.text).toContain("declined by the safety screen");
 	});
 });
@@ -179,9 +199,9 @@ describe("withSandboxAllowance", () => {
 		expect(store.history).not.toHaveBeenCalled();
 		expect(staffStanding()).toMatchObject({ tier: ESTABLISHED, held: false });
 
-		const visitorStore = memoryStore([run(MIN, "conv-a")], declined);
+		const visitorStore = memoryStore([run(MIN, "conv-a"), run(MIN, "conv-b")], declined);
 		const visitor = fakeKit();
-		const gatedVisitor = withSandboxAllowance(visitor.kit, { userId: "u2", conversationId: "conv-b", serverName: "sandbox", store: visitorStore, now: () => NOW });
+		const gatedVisitor = withSandboxAllowance(visitor.kit, { userId: "u2", conversationId: "conv-c", serverName: "sandbox", store: visitorStore, now: () => NOW });
 		expect((await gatedVisitor.run(call("run_code"))).mcpCall?.outcome).toBe("allowance");
 		expect(visitor.ran).toEqual([]);
 	});
@@ -209,32 +229,36 @@ describe("withSandboxAllowance", () => {
 		expect(ran).toEqual([]);
 	});
 
-	it("a new account's first run goes through and is recorded; a second conversation's run is refused before it reaches the sandbox", async () => {
+	it("a new account's runs in two conversations go through and are recorded; a third conversation's run is refused before it reaches the sandbox", async () => {
 		const store = memoryStore();
-		const a = fakeKit();
-		const gatedA = withSandboxAllowance(a.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
-		expect((await gatedA.run(call("run_code"))).mcpCall?.outcome).toBe("ok");
-		expect(store.rows).toHaveLength(1);
+		for (const conversationId of ["conv-a", "conv-b"]) {
+			const k = fakeKit();
+			const gated = withSandboxAllowance(k.kit, { userId: "u1", conversationId, serverName: "sandbox", store, now: () => NOW });
+			expect((await gated.run(call("run_code"))).mcpCall?.outcome).toBe("ok");
+			expect(k.ran).toEqual(["sandbox__run_code"]);
+		}
+		expect(store.rows).toHaveLength(2);
 
-		const b = fakeKit();
-		const gatedB = withSandboxAllowance(b.kit, { userId: "u1", conversationId: "conv-b", serverName: "sandbox", store, now: () => NOW });
-		const refused = await gatedB.run(call("run_code"));
-		expect(b.ran).toEqual([]);
+		const c = fakeKit();
+		const gatedC = withSandboxAllowance(c.kit, { userId: "u1", conversationId: "conv-c", serverName: "sandbox", store, now: () => NOW });
+		const refused = await gatedC.run(call("run_code"));
+		expect(c.ran).toEqual([]);
 		expect(refused.mcpCall).toMatchObject({ server: "sandbox", tool: "run_code", outcome: "allowance" });
 		expect(refused.mcpCall?.output).toContain(`frees up in ${SANDBOX_TIERS.liveIdleMinutes} minutes`);
 		expect(refused.content).toMatch(/^not run: /);
 	});
 
-	it("counts a write_table call, which starts a sandbox, and refuses it past a new account's one live sandbox", async () => {
+	it("counts a write_table call, which starts a sandbox, and refuses it past a new account's two live sandboxes", async () => {
 		const store = memoryStore();
-		const a = fakeKit();
-		const gatedA = withSandboxAllowance(a.kit, { userId: "u1", conversationId: "conv-a", serverName: "sandbox", store, now: () => NOW });
-		expect((await gatedA.run(call("write_table"))).mcpCall?.outcome).toBe("ok");
-		expect(store.rows).toHaveLength(1);
-		const b = fakeKit();
-		const gatedB = withSandboxAllowance(b.kit, { userId: "u1", conversationId: "conv-b", serverName: "sandbox", store, now: () => NOW });
-		expect((await gatedB.run(call("write_table"))).mcpCall?.outcome).toBe("allowance");
-		expect(b.ran).toEqual([]);
+		for (const conversationId of ["conv-a", "conv-b"]) {
+			const gated = withSandboxAllowance(fakeKit().kit, { userId: "u1", conversationId, serverName: "sandbox", store, now: () => NOW });
+			expect((await gated.run(call("write_table"))).mcpCall?.outcome).toBe("ok");
+		}
+		expect(store.rows).toHaveLength(2);
+		const c = fakeKit();
+		const gatedC = withSandboxAllowance(c.kit, { userId: "u1", conversationId: "conv-c", serverName: "sandbox", store, now: () => NOW });
+		expect((await gatedC.run(call("write_table"))).mcpCall?.outcome).toBe("allowance");
+		expect(c.ran).toEqual([]);
 	});
 
 	it("never counts or refuses a read, which starts no sandbox", async () => {

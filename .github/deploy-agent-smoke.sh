@@ -374,7 +374,7 @@ echo "long task: a card left unanswered past its deadline refused its call, and 
 # A card answered an hour later: the task's and the card's times move back 61 minutes, so every sweep that reads an
 # age (stale running tasks, queued expiry, the card's cleanup) sees an hour-old card, and one sweep passes before the
 # yes. The yes queues the task and its turn runs the call with the card's arguments. It waits out the third task's
-# sandbox window first: a new account holds one live sandbox (web/config/sandboxTiers.ts).
+# sandbox window first: a new account holds two live sandboxes (web/config/sandboxTiers.ts), and the earlier tasks may hold both.
 sql "update background_tasks set updated_at = updated_at - interval '61 minutes' where conversation_id = '$p1'" > /dev/null
 sql "update mcp_elicitations set created_at = created_at - interval '61 minutes', updated_at = updated_at - interval '61 minutes' where conversation_id = '$p1'" > /dev/null
 idle_left=$((p3_done + 125 - $(date +%s)))
@@ -392,9 +392,10 @@ echo "long task: a card answered an hour after it opened ran its call with the c
 jar=$main_jar
 # A long task's sandbox command may run 120 s (web sandboxServer.ts asks for it on a worker turn), so a minute-long
 # build finishes and its last line reaches the conversation. A call that names no timeout still stops at 7 s.
-# A new account may hold one live sandbox, and a sandbox stays live for 2 minutes after its last call
+# A new account may hold two live sandboxes, and a sandbox stays live for 2 minutes after its last call
 # (web/config/sandboxTiers.ts, the "new" tier and liveIdleMinutes). The slow task opens its own conversation, so it
-# waits out the first long task's window; otherwise the allowance refuses its command before it runs.
+# waits out the first long task's window, since other conversations may hold the second; otherwise the allowance
+# can refuse its command before it runs.
 idle_left=$((c1_done + 125 - $(date +%s)))
 [ "$idle_left" -le 0 ] || sleep "$idle_left"
 slow_started=$(date +%s)

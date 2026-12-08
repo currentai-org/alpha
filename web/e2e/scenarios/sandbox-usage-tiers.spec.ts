@@ -1,8 +1,8 @@
 // e2e-product: @chat
 // e2e-area: @agent
-// Run-code in chat has usage tiers. A new account runs code from its first message, with one
-// live sandbox at a time: a run in a second conversation, while the first still holds its sandbox, does
-// not run, and the person is told when it frees up and how the allowance grows.
+// Run-code in chat has usage tiers. A new account runs code from its first message, with two
+// live sandboxes at a time: a run in a third conversation, while the first two still hold theirs, does
+// not run, and the person is told when one frees up and how the allowance grows.
 //
 // The sandbox is the in-process stand-in that `sandbox_stub` puts in place of the sandbox service's /mcp/
 // (web/src/lib/chat/server/mcp/e2eStub.ts). It carries the real sandbox's server name, so the tier gate
@@ -45,7 +45,7 @@ async function ask(page: Page, prompt: string): Promise<{ answer: string; trace:
 }
 
 test(
-	'a new account gets one live sandbox: code runs in one conversation, and a run in a second is refused with when it frees up',
+	'a new account gets two live sandboxes: code runs in two conversations, and a run in a third is refused with when one frees up',
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(360_000);
@@ -55,7 +55,7 @@ test(
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await startChattingPastWelcome(welcomeDialog);
 		});
-		// A fresh account is on the first tier: one live sandbox.
+		// A fresh account is on the first tier: two live sandboxes.
 		await signInAsFreshUser(page);
 
 		await newConversation(page);
@@ -68,28 +68,35 @@ test(
 		);
 		expect(first.trace, 'the trace does not show what the code printed').toContain(STUB_STDOUT);
 
-		// Within the idle window the first conversation still holds the account's one sandbox.
+		// A second conversation inside the idle window gets the account's second sandbox.
 		await newConversation(page);
 		const second = await ask(
 			page,
-			'Run some Python for me: what is 3 to the power of 50, exactly?'
+			'Use code to compute 7 to the power of 40 and tell me the exact number.'
 		);
-		expect(second.trace, 'the second conversation ran code past the account limit').not.toContain(
+		expect(second.trace, 'the second conversation did not run code').toContain(
 			'run_code on sandbox: it ran'
 		);
-		expect(second.trace, 'the trace does not say the run was past the allowance').toContain(
+
+		// Within the idle window the first two conversations still hold both sandboxes.
+		await newConversation(page);
+		const third = await ask(page, 'Run some Python for me: what is 3 to the power of 50, exactly?');
+		expect(third.trace, 'the third conversation ran code past the account limit').not.toContain(
+			'run_code on sandbox: it ran'
+		);
+		expect(third.trace, 'the trace does not say the run was past the allowance').toContain(
 			'this account is at its code allowance for now'
 		);
-		expect(second.trace, 'the limit message does not say when it frees up').toMatch(
+		expect(third.trace, 'the limit message does not say when it frees up').toMatch(
 			/One frees up in \d+ minutes?/
 		);
-		expect(second.trace, 'the limit message does not say how the allowance grows').toContain(
-			'moves up to 2 sandboxes at a time'
+		expect(third.trace, 'the limit message does not say how the allowance grows').toMatch(
+			/moves up to \d+ runs a day/
 		);
 		// The answer passes the message on in its own words; no raw error reaches the person.
-		expect(second.answer, 'the answer does not tell the person about the limit').toMatch(
+		expect(third.answer, 'the answer does not tell the person about the limit').toMatch(
 			/minute|sandbox|allowance|limit/i
 		);
-		expect(second.answer).not.toMatch(/Error executing tool|stack trace|Traceback/i);
+		expect(third.answer).not.toMatch(/Error executing tool|stack trace|Traceback/i);
 	}
 );
