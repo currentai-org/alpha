@@ -33,5 +33,6 @@ docker compose images web
 # The log as a string first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
 worker_log=$(docker compose logs --no-color worker 2>&1)
 grep -q '\[worker\] started' <<< "$worker_log" || { echo "the worker never logged its start" >&2; docker compose logs --no-color worker >&2; exit 1; }
-docker stats --no-stream --format 'memory: {{.Name}} {{.MemUsage}}' $(docker compose ps -q worker web)
+mapfile -t ids < <(docker compose ps -q worker web)
+docker stats --no-stream --format 'memory: {{.Name}} {{.MemUsage}}' "${ids[@]}"
 SMOKE_CHAT_PATH="" SMOKE_EXPECT="comes from the mock model" ./smoke.sh
