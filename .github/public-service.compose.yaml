@@ -36,6 +36,11 @@ services:
     volumes: ["${GITHUB_WORKSPACE:-..}/.github/public-service/edge.conf:/etc/nginx/conf.d/default.conf:ro"]
     depends_on:
       web: { condition: service_started }
+  # The job builds this commit's image, since the stack needs web to send each guest's id; deploy/compose.yaml
+  # pulls a published one always.
   web:
+    pull_policy: never
     depends_on:
       otari: { condition: service_healthy }
+  worker:
+    pull_policy: never
