@@ -434,6 +434,9 @@ umask 077
 	echo "MODEL_ALLOWLIST=$models"
 	[ -z "$task" ] || echo "TASK_MODEL=$task"
 	echo "COMPOSE_PROFILES=$(IFS=,; echo "${profiles[*]:-}")"
+	# Each piece's choice, so the admin page lists the same boxes this run offered, on or off.
+	placed=() && for f in "${features[@]}"; do placed+=("$f=$(choice "$f")"); done
+	echo "ALPHA_PLACEMENTS=$(IFS=,; echo "${placed[*]}")"
 	[ "${#lines[@]}" = 0 ] || printf '%s\n' "${lines[@]}"
 } >.env
 

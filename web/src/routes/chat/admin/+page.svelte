@@ -41,6 +41,11 @@
 			desc: "The deployment's own MCP servers — add one by URL or remove one, live on the next turn.",
 		},
 		{
+			href: `${base}/admin/features`,
+			title: "Features",
+			desc: "The pieces setup.sh offers — chat model, search, safety screen and the rest — and which this deployment runs.",
+		},
+		{
 			href: `${base}/admin/audit`,
 			title: "Audit log",
 			desc: "Admin actions — config changes and logins, with who / what / when for review.",

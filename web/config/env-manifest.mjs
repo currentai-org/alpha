@@ -125,6 +125,9 @@ export const ENV_MANIFEST = {
 	ALPHA_FLAGS: {
 		desc: "Self-hosted only (read when PUBLIC_POSTHOG_KEY is unset). Comma-separated flag overrides: \"+key\" turns a flag on, \"-key\" turns it off, on top of each key's self-host default in flagKeys.ts. Ignored when PostHog is configured.",
 	},
+	ALPHA_PLACEMENTS: {
+		desc: "Self-hosting: written by deploy/setup.sh, one piece=choice pair per piece in deploy/features.json (\"chat=mistral,db=bundled,search=off,…\"). The admin Features page shows each piece on or off from it; with it unset every piece reads \"not recorded\". Nothing else reads it.",
+	},
 	ALPHA_MODELS_FILE: {
 		desc: "Self-hosting: path to a JSON model list in config/inference.ts's schema (providers, model_list, roles). When set it decides OPENAI_BASE_URL, OPENAI_API_KEY, MODEL_ALLOWLIST and the role models, and a bad file stops the boot with its path in the error. Read only on a self-host edition.",
 	},

@@ -104,6 +104,12 @@ grep -E '^COMPOSE_PROFILES=' "$work/screen/.env" | grep -qw screen ||
 	{ echo "FAIL: uploads=screen did not turn on the screen profile"; grep '^COMPOSE_PROFILES=' "$work/screen/.env"; exit 1; }
 if grep -qx 'CSAM_SCAN=off\|MULTIMODAL_ENABLED=false' "$work/screen/.env"; then echo "FAIL: uploads=screen also wrote an off switch"; exit 1; fi
 
+# The admin's Features page reads ALPHA_PLACEMENTS: one piece=choice per piece in features.tsv, in its order.
+want=$(awk -F'\t' '!/^#/ && $1 != prev { printf "%s%s", sep, $1; sep=","; prev=$1 }' "$here/deploy/features.tsv")
+got=$(sed -n 's/^ALPHA_PLACEMENTS=//p' "$work/screen/.env" | tr ',' '\n' | cut -d= -f1 | paste -sd, -)
+[ "$got" = "$want" ] || { echo "FAIL: ALPHA_PLACEMENTS names pieces '$got', features.tsv has '$want'"; exit 1; }
+grep -q '^ALPHA_PLACEMENTS=.*uploads=screen' "$work/screen/.env" || { echo "FAIL: ALPHA_PLACEMENTS does not record uploads=screen"; exit 1; }
+echo "ok: setup.sh records each piece's choice in ALPHA_PLACEMENTS, for the admin's Features page"
 echo "ok: uploads=screen runs the explicit-image screen and points the upload scan at it"
 echo "ok: at a terminal and from the environment, setup.sh writes the same endpoint, key and models, and marks them tool-capable"
 echo "ok: side calls go to a listed Mistral Small (own server and the Mistral preset), and setup.sh says so when none is listed"

@@ -1,10 +1,9 @@
-name: The images deploy/compose.yaml pins, or this commit's while one is unpublished
+name: This commit's images for the deploy/ stack, and a check that the pins deploy/compose.yaml names are published
 description: >
   Runs .github/deploy-compose-image.sh against the commit this change applies to, for web's image and the
-  data profile's Datasette image. When a pinned image is published, sets nothing and the stack pulls it.
-  When it is missing (a release cut before its tag is pushed, a newly pinned image, or a tag that never
-  was), builds this commit's image into a registry on localhost:5000 and sets ALPHA_IMAGE or
-  DATASETTE_IMAGE to it, so the stack runs the code under test, never an older release.
+  data profile's Datasette image. It checks each pin is published (a warning or an error when it is not)
+  and builds this commit's image into a registry on localhost:5000, setting ALPHA_IMAGE or DATASETTE_IMAGE
+  to it, so the stack runs the code under test, never an older release.
 runs:
   using: composite
   steps:
@@ -18,7 +17,7 @@ runs:
         .github/deploy-compose-image.sh > "$RUNNER_TEMP/compose-image.env"
         IMAGE_NAME=alpha-datasette .github/deploy-compose-image.sh >> "$RUNNER_TEMP/compose-image.env"
         cat "$RUNNER_TEMP/compose-image.env" >> "$GITHUB_ENV"
-    - name: Build this commit's image for each pin that is unpublished
+    - name: Build this commit's images
       shell: bash
       run: |
         set -euo pipefail

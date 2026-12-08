@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # Which image the deploy-compose smoke runs, for web's image (IMAGE_NAME=alpha, the default) or the data
-# profile's (IMAGE_NAME=alpha-datasette, printed as DATASETTE_IMAGE). Normally the one deploy/compose.yaml
-# pins, and this prints nothing. When the pinned tag is missing from the registry and is the version in
-# .release-please-manifest.json, the stack runs this commit's image instead, built in the job, and this
-# prints ALPHA_IMAGE=localhost:5000/alpha:this-commit for $GITHUB_ENV. A release pull request bumps the
-# pin to a version whose image is built only once the tag is pushed after the merge, so that change gets
-# a warning, as does a change that pins an image its base did not pin at all. Any other run (the base
-# already pinned the missing tag) gets an error annotation: anyone pulling this compose file gets an
-# image that does not exist. ghcr refuses an anonymous token for a package that does not exist or is not
-# public, and either counts as missing, since a self-hoster's anonymous pull fails the same way. A pin to a missing tag that is not the
-# release version is a broken pin and fails.
+# profile's (IMAGE_NAME=alpha-datasette, printed as DATASETTE_IMAGE): always this commit's, built in the job,
+# printed as ALPHA_IMAGE=localhost:5000/alpha:this-commit for $GITHUB_ENV, so the smoke tests the code it
+# runs on. The pin deploy/compose.yaml names is checked only for being published. A missing pin that is the
+# version in .release-please-manifest.json gets a warning when this change sets it (a release pull request,
+# whose image is built once its tag is pushed, or a newly pinned image) and an error when the base already
+# pinned it, since anyone pulling this compose file gets an image that does not exist. ghcr refuses an
+# anonymous token for a package that does not exist or is not public, and either counts as missing, since a
+# self-hoster's anonymous pull fails the same way. A missing pin that is not the release version fails.
 #   BASE_SHA=<the commit this change applies to> .github/deploy-compose-image.sh >> "$GITHUB_ENV"
 # PINNED, VERSION and BASE_PIN override what is read from the files and the base commit (the test uses them).
 set -euo pipefail
@@ -33,7 +31,8 @@ else
 	code=404
 fi
 if [ "$code" = 200 ]; then
-	echo "deploy/compose.yaml pins $pinned, which is published" >&2
+	echo "deploy/compose.yaml pins $pinned, which is published; the smoke runs this commit's image, built in the job" >&2
+	echo "$var=localhost:5000/$name:this-commit"
 	exit 0
 fi
 if [ "$code" != 404 ]; then
