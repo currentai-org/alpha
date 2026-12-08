@@ -29,7 +29,7 @@ CPU).
 You need:
 
 - git, `openssl`, and Docker with Compose v2.20 or newer, run by a user who may use `docker`
-- 2 CPUs, 2 GB of free RAM and about 10 GB of free disk
+- 2 CPUs, a 2 GB machine (which leaves about 1.4 GB free) and about 10 GB of free disk
 - a key from an OpenAI-compatible model provider
 
 `setup.sh` offers two providers: [Mistral](https://console.mistral.ai) (open-weight models) and the
@@ -46,7 +46,8 @@ docker compose up -d --wait
 ```
 <!-- tier1-walk:end -->
 
-`setup.sh` asks what may leave this machine, which accounts you have, and whether you will pay. It then
+`setup.sh` asks what may leave this machine, which accounts you have, whether you will pay, and whether
+people may upload pictures and files. It then
 recommends one choice per piece, generates the secrets, and writes `.env`. `up --wait` returns once every
 service is healthy. In CI, on 2 CPUs and 2 GB, these commands reach a cited answer in under a minute, with
 a peak of 1.4 to 1.7 GB. On a fresh machine the first `up` also downloads the images, which takes a few
