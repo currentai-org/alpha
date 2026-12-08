@@ -45,16 +45,25 @@ export function gatewayNewUsersPausedMessage(err: unknown): string | null {
 /** The message for the operator's gateway refusing this person because their spend budget is used up,
  *  or null for any other error. `resetSeconds` is the gateway's Retry-After, the time left until the
  *  budget resets; the clock time is given in UTC, since the server does not know the reader's zone. */
+export const CAP_BELOW_ONE_REQUEST =
+	"This service can't answer this: its spending cap per person is lower than what one answer could cost. Whoever runs it can raise the cap.";
+
+/** True when the operator's gateway refused a request that could never fit its per-person cap: a spend
+ *  refusal with no reset time. The operator, not the person, has something to fix. */
+export function gatewayCapBelowOneRequest(err: unknown, resetSeconds: number | undefined): boolean {
+	return isGatewayBudgetSpent(err) && !resetSeconds;
+}
+
 export function gatewayBudgetSpentMessage(
 	err: unknown,
 	resetSeconds: number | undefined,
 	now: Date = new Date()
 ): string | null {
 	if (!isGatewayBudgetSpent(err)) return null;
-	// Otari names no reset time when waiting would not help: this one request costs more than the whole cap
-	// allows, or the budget never resets.
-	if (!resetSeconds)
-		return "Budget used up: this service caps what each person can spend, and this request costs more than what is left of yours.";
+	// Otari names no reset time when waiting would not help: before calling the model it holds the request's
+	// worst case (its input plus the whole answer allowance), and that alone is more than the cap. The person
+	// has spent nothing; the operator set the cap too low (gatewayCapBelowOneRequest logs it for them).
+	if (!resetSeconds) return CAP_BELOW_ONE_REQUEST;
 	const at = new Date(now.getTime() + resetSeconds * 1000).toISOString().slice(0, 16).replace("T", " ");
 	return `Budget used up: this service caps what each person can spend. It resets at ${at} UTC, ${retryAfterWords(resetSeconds)}.`;
 }
