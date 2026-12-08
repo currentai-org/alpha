@@ -6,7 +6,7 @@
 #
 #   .github/deploy-operator-mcp-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
-# Writes deploy/.env, deploy/data and deploy/config/mcp-ca.crt, and takes the stack down with its volumes at
+# Writes deploy/.env and deploy/data, and takes the stack down with its volumes at
 # the end, so never run it on a host whose deploy/ stack is real. Needs docker compose, openssl, and web's
 # dependencies with Playwright's Chromium.
 set -euo pipefail
@@ -14,11 +14,8 @@ root=$(pwd)
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 [ ! -e data ] || { echo "deploy/data exists; refusing to overwrite a real stack's data" >&2; exit 2; }
-[ ! -f config/mcp-ca.crt ] || { echo "deploy/config/mcp-ca.crt exists; refusing to overwrite it" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 work=$(mktemp -d)
-made_config=0
-[ -d config ] || { mkdir config; made_config=1; }
 
 fail() {
 	echo "::error title=operator MCP servers::$*" >&2
@@ -31,8 +28,7 @@ cleanup() {
 		docker compose logs --no-color --tail 80 mcp-tls datasette web >&2 || true
 	fi
 	docker compose down -v > /dev/null 2>&1 || true
-	rm -rf .env data config/mcp-ca.crt "$work"
-	[ "$made_config" = 0 ] || rmdir config 2> /dev/null || true
+	rm -rf .env data "$work"
 	exit "$code"
 }
 trap cleanup EXIT
@@ -59,7 +55,6 @@ server {
 }
 NGINX
 chmod 644 "$work"/*
-cp "$work/ca.crt" config/mcp-ca.crt
 export OPERATOR_MCP_TLS_DIR="$work"
 
 # setup.sh's data choice, then the stack's Datasette moves from DATASETTE_MCP_URL into the operator's list.
@@ -69,7 +64,7 @@ grep -Eq '^COMPOSE_PROFILES=(.*,)?data(,|$)' .env || fail "setup.sh with data=lo
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' -e '/^DATASETTE_MCP_URL=/d' .env
 {
 	echo 'MCP_SERVERS=[{"name":"datasette","url":"https://mcp-tls:8443/-/mcp","guests":true}]'
-	echo "NODE_EXTRA_CA_CERTS=/config/mcp-ca.crt"
+	echo "NODE_EXTRA_CA_CERTS=/mcp-tls/ca.crt"
 } >> .env
 export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/deploy-operator-mcp.compose.yaml"
 

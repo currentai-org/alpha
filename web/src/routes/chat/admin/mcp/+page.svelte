@@ -67,11 +67,11 @@
 			<input type="hidden" name="editedAt" value={data.editedAt} />
 			<label class="flex flex-col gap-1">
 				Name (the prefix of its tools' names)
-				<input name="name" required class="border border-line-2 px-2 py-1" value={form?.name ?? ""} />
+				<input name="name" required class="border border-line-2 px-2 py-1" value={form && "name" in form ? form.name : ""} />
 			</label>
 			<label class="flex flex-col gap-1">
 				URL
-				<input name="url" type="url" required placeholder="https://" class="border border-line-2 px-2 py-1" value={form?.url ?? ""} />
+				<input name="url" type="url" required placeholder="https://" class="border border-line-2 px-2 py-1" value={form && "url" in form ? form.url : ""} />
 			</label>
 			<label class="flex items-center gap-2">
 				<input name="guests" type="checkbox" />

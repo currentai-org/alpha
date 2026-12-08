@@ -16,6 +16,11 @@ services:
   web:
     depends_on:
       mcp-tls: { condition: service_started }
+    # The throwaway CA, which NODE_EXTRA_CA_CERTS names; deploy/config may belong to root after setup.sh.
+    volumes: &mcp-ca ["${OPERATOR_MCP_TLS_DIR:?}/ca.crt:/mcp-tls/ca.crt:ro"]
+  # The worker reads the same .env, NODE_EXTRA_CA_CERTS included, and runs a long task's tool calls.
+  worker:
+    volumes: *mcp-ca
 networks:
   default:
     ipam:
