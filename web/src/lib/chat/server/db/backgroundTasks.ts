@@ -15,10 +15,12 @@ export async function createBackgroundTask(task: {
 	originGenerationId?: string;
 	task: string;
 	webSearchMode?: BackgroundTask["webSearchMode"];
+	/** The schedule that queued it (worker/userSchedules.ts), for a scheduled run. */
+	scheduleId?: string;
 }): Promise<void> {
 	await getDb()
 		.insert(schema.backgroundTasks)
-		.values({ ...task, originGenerationId: task.originGenerationId ?? null, webSearchMode: task.webSearchMode ?? "off", state: "queued" });
+		.values({ ...task, originGenerationId: task.originGenerationId ?? null, scheduleId: task.scheduleId ?? null, webSearchMode: task.webSearchMode ?? "off", state: "queued" });
 }
 
 export async function readBackgroundTask(id: string): Promise<BackgroundTask | null> {

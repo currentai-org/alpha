@@ -142,13 +142,16 @@ export async function wakeExpiredCards(boss: Pick<PgBoss, "send">, deps: Pick<Lo
 	return woken;
 }
 
-let webBoss: Promise<Pick<PgBoss, "send">> | undefined;
+/** What the web side's pg-boss is used for: sending jobs, and writing a person's schedules (userSchedules.ts). */
+export type WebBoss = Pick<PgBoss, "send" | "schedule" | "unschedule" | "previewSchedule">;
+
+let webBoss: Promise<WebBoss> | undefined;
 
 /**
- * The web side's pg-boss: it only sends. The worker owns the schema (migrates it, supervises, runs the
+ * The web side's pg-boss: it sends jobs and writes schedule rows, which the worker's timekeeper reads. The worker owns the schema (migrates it, supervises, runs the
  * schedules), so this one starts with all of that off. One per process, started on the first task.
  */
-function sendOnlyBoss(): Promise<Pick<PgBoss, "send">> {
+export function sendOnlyBoss(): Promise<WebBoss> {
 	webBoss ??= (async () => {
 		const { PgBoss } = await import("pg-boss");
 		const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;

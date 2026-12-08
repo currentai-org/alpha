@@ -393,6 +393,13 @@
       "when": 1796727470739,
       "tag": "0055_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796757354998,
+      "tag": "0056_user_schedules",
+      "breakpoints": true
     }
   ]
 }

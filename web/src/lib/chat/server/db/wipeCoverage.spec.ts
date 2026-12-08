@@ -163,6 +163,10 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "memory notes a person wrote in Settings → Memory. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
 	},
+	user_schedules: {
+		verdict: "wiped",
+		why: "a person's recurring runs, with the prompt each runs. Cascades from users and from the conversation, and deleted explicitly by wipeUserData (step 2d).",
+	},
 	skills: {
 		verdict: "wiped",
 		why: "skills a person uploaded in Settings → Skills. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
