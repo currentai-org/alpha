@@ -4,7 +4,7 @@
 
 Current AI maintains Alpha. Its maintainers are the `@currentai-org/current-ai` team on GitHub
 (`.github/CODEOWNERS`). A maintainer decides whether a pull request goes into the merge queue, and the
-queue merges it only when every required check on `main` passes (`CONTRIBUTING.md` lists them). The
+queue merges it only when every required check on `main` passes (`CONTRIBUTING.md` describes them). The
 direction of the project, including what its hosted install runs, is Current AI's
 call.
 
