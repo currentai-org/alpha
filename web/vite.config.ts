@@ -39,6 +39,7 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/safetyEventsProbe.spec.ts',
 	// signed-in conversation expiry deletes only past its date, and nothing with the flag off.
 	'src/lib/chat/server/db/__tests__/conversationExpiry.spec.ts',
+	'src/lib/chat/server/db/__tests__/walkerRetention.spec.ts',
 	// the owner-key lock, against real Postgres advisory locks.
 	'src/lib/chat/server/db/__tests__/advisoryLock.spec.ts',
 	'src/lib/chat/server/db/__tests__/deleteConversations.spec.ts',
