@@ -18,7 +18,7 @@
 	import { authClient, passkeyOptionsSettled } from "$lib/chat/authClient";
 	import { brandOf } from "$lib/chat/brand";
 	import { SIGN_UP_CLOSED_CODE, SIGN_UP_CLOSED_MESSAGE } from "$lib/chat/signUpClosed";
-	import { friendlyAuthErrorMessage, friendlyPasskeyError } from "$lib/chat/authErrorMessages";
+	import { friendlyAuthErrorMessage, friendlyOrgSignInError, friendlyPasskeyError } from "$lib/chat/authErrorMessages";
 	// The only way to interrupt an in-flight passkey ceremony (navigator.credentials.get())
 	// is SimpleWebAuthn's own abort singleton — startAuthentication() (called inside Better Auth's
 	// passkeyClient()) always requests a fresh AbortSignal from this service before calling
@@ -130,7 +130,12 @@
 					? `${base}/login?next=${encodeURIComponent(data.next)}`
 					: `${base}/login`,
 			});
-			if (error) errorMsg = error.message ?? `Couldn't start sign-in with ${provider}.`;
+			if (error) {
+				errorMsg =
+					provider === "org-oidc" && data.providers.org
+						? friendlyOrgSignInError(error, data.providers.org)
+						: (error.message ?? `Couldn't start sign-in with ${provider}.`);
+			}
 			else leavingFor = provider;
 		});
 	}
