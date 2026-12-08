@@ -218,6 +218,9 @@ importers:
       ip-address:
         specifier: ^10.7.2
         version: 10.7.4
+      js-yaml:
+        specifier: ^5.4.1
+        version: 5.4.1
       json5:
         specifier: ^2.2.3
         version: 2.2.3
@@ -477,9 +480,6 @@ importers:
       globals:
         specifier: ^17.12.0
         version: 17.12.0
-      js-yaml:
-        specifier: ^5.4.1
-        version: 5.4.1
       jscpd:
         specifier: ^5.1.2
         version: 5.1.2

@@ -1125,6 +1125,19 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "vision-memory-files",
 	},
 	{
+		key: "skills",
+		scope: "account",
+		specs: { on: "skills.spec.ts" },
+		codeDefault: "off",
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"Settings → Skills, where a signed-in person uploads Agent Skills bundles (a folder, .zip or .skill with a SKILL.md, db/skills.ts), and a message starting with /name loading that skill and its text files into the turn (skills/forTurn.ts), screened with the person's other system text",
+		whenAbsent: "dark: no Skills page or nav entry, and /name in a message goes through as typed",
+		ticket: "CUR-5785",
+	},
+	{
 		key: "past-chat-search",
 		scope: "account",
 		specs: { on: "past-chat-search.spec.ts", off: "memory-coming-soon.spec.ts" },

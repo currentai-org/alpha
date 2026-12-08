@@ -136,7 +136,8 @@ import {
 	type OutputRecheck,
 } from "$lib/chat/server/outputRecheck";
 import { outputAskerText, prepareScreenedTurnMedia } from "$lib/chat/server/chat/prepareTurnMedia";
-import { clientAuthoredInstructions, withClientInstructions } from "$lib/chat/server/clientInstructions";
+import { clientAuthoredInstructions, withClientInstructions, withInvokedSkill } from "$lib/chat/server/clientInstructions";
+import { skillForTurn } from "$lib/chat/server/skills/forTurn";
 import { personalInstructionsFrom } from "$lib/chat/personalInstructions";
 import { documentAttachmentsEnabled } from "$lib/chat/server/documentAttachmentsGate";
 import { CLIPBOARD_MIME } from "$lib/chat/constants/mime";
@@ -906,6 +907,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 		return r;
 	});
 	settingsPromise.catch(() => {});
+	// The skill a leading /name runs: the screen reads it with the person's other system text. Never rejects.
+	const invokedSkillPromise = skillForTurn(locals, userTextToScreen);
 
 	// The safety GATE owns the ENTIRE gate span, timed at promise settlement: both legs, the
 	// gateMs stamp, and the [moderation] timing log all run INSIDE runInputGate (see inputGate.ts),
@@ -926,8 +929,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// Where a multi-chunk guard screen has got to, read by the stream's heartbeat for the "Checking
 	// safety" line. Stays at 0 parts for a one-chunk screen and for Coop.
 	const screenProgress = { part: 0, parts: 0 };
-	const gatePromise = Promise.all([preparedMediaPromise, settingsPromise.catch(() => null)]).then(
-		([preparedMedia, gateSettings]) => {
+	const gatePromise = Promise.all([preparedMediaPromise, settingsPromise.catch(() => null), invokedSkillPromise]).then(
+		([preparedMedia, gateSettings, invokedSkill]) => {
 			// A newest message over the model's context on its own is refused before the screen, with the
 			// endpoint's own error, so the stream's catch writes the same reply and no guard call is spent.
 			const newest = userMessageId ? preparedMedia.messages.get(userMessageId) : undefined;
@@ -945,9 +948,12 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			}
 			const media = {
 				...preparedMedia,
-				screen: withClientInstructions(
-					preparedMedia.screen,
-					clientAuthoredInstructions(conv.preprompt, model.preprompt, personalInstructionsFrom(gateSettings))
+				screen: withInvokedSkill(
+					withClientInstructions(
+						preparedMedia.screen,
+						clientAuthoredInstructions(conv.preprompt, model.preprompt, personalInstructionsFrom(gateSettings))
+					),
+					invokedSkill?.text
 				),
 			};
 			// With s1-safety-judge on, Zentropi S1 judges every text chunk; off, Shieldstral does. A stub or

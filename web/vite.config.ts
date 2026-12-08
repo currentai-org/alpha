@@ -35,6 +35,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/cleanup.spec.ts',
 	// memory notes are scoped to their owner on real SQL, and import never doubles a note.
 	'src/lib/chat/server/db/__tests__/memoryNotes.spec.ts',
+	// skills are scoped to their owner on real SQL, and a re-upload replaces the files.
+	'src/lib/chat/server/db/__tests__/skills.spec.ts',
 	// decline counts leave out probe-marked safety_events rows, on real SQL.
 	'src/lib/chat/server/db/__tests__/safetyEventsProbe.spec.ts',
 	// signed-in conversation expiry deletes only past its date, and nothing with the flag off.

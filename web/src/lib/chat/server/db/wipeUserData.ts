@@ -233,6 +233,8 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		await db.delete(schema.userGoogleConnections).where(eq(schema.userGoogleConnections.userId, uid));
 		// The person's memory notes (Settings → Memory).
 		await db.delete(schema.memoryNotes).where(eq(schema.memoryNotes.userId, uid));
+		// The person's skills (Settings → Skills); their files go with each skill by cascade.
+		await db.delete(schema.skills).where(eq(schema.skills.userId, uid));
 	}
 
 	// 2e. Sync tombstones left by the removed Thunderbolt sync: ids this account deleted.

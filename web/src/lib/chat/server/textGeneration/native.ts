@@ -29,6 +29,7 @@ import { SEARCH_QUERY_LANGUAGE_FLAG } from "../search/queryLanguage";
 import { readMessageLanguage } from "../declineCopy";
 import { pastChatsForTurn } from "../pastChatSearchGate";
 import { memoryForTurn, withMemory } from "../memory/forTurn";
+import { skillForTurn, withSkill } from "../skills/forTurn";
 import { ragWillSearch } from "../rag";
 import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
@@ -161,8 +162,11 @@ export async function toolTurnPrompt(
 	// conversation's sandbox when `one-chat-sandbox` is on.
 	const mcpKit = await mcpServersKitForTurn(ctx, undefined, undefined, { withSandbox: true });
 	// The person's memory notes that fit this message, read fresh so an edit or delete holds next turn.
-	const memory = await memoryForTurn(ctx.locals, ctx.messages.findLast((m) => m.from === "user")?.content ?? "");
-	const withExtra = withMemory(extra?.trim() ? `${system}\n\n${extra}` : system, memory);
+	const typedMessage = ctx.messages.findLast((m) => m.from === "user")?.content ?? "";
+	const memory = await memoryForTurn(ctx.locals, typedMessage);
+	// The skill a leading /name runs, the same one the pipeline turn loads.
+	const skill = await skillForTurn(ctx.locals, typedMessage);
+	const withExtra = withSkill(withMemory(extra?.trim() ? `${system}\n\n${extra}` : system, memory), skill);
 	const preprompt = mcpKit ? `${withExtra}\n\n${mcpToolsClause(mcpKit)}` : withExtra;
 	const searchFirst = searchesBeforeRound1({
 		mode: ctx.webSearchMode,

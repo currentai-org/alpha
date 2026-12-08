@@ -386,6 +386,13 @@
       "when": 1796651124101,
       "tag": "0054_conversation_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796727470739,
+      "tag": "0055_skills",
+      "breakpoints": true
     }
   ]
 }

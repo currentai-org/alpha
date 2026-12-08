@@ -1597,3 +1597,38 @@ export const memoryNotes = pgTable(
 );
 
 export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
+
+// ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
+// A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,
+// with its name and description read out for lookup, and every supporting file beside it. Typing
+// /name in chat loads it into that turn (skills/forTurn.ts). The name is unique per person, since it
+// is the command they type.
+export const skills = pgTable(
+	"skills",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		name: text("name").notNull(),
+		description: text("description").notNull(),
+		source: text("source").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [uniqueIndex("skills_user_name_idx").on(t.userId, t.name)]
+);
+
+export const skillFiles = pgTable(
+	"skill_files",
+	{
+		skillId: text("skill_id")
+			.notNull()
+			.references(() => skills.id, { onDelete: "cascade" }),
+		path: text("path").notNull(),
+		data: bytea("data").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.skillId, t.path] })]
+);
+
+export type SkillRow = typeof skills.$inferSelect;
