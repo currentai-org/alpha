@@ -20,6 +20,7 @@ import {
 	retrieveWeb,
 	numberWebSources,
 	buildWebEvidence,
+	resetArxivPacing,
 	type WebProgress,
 } from "./openSearch";
 import { correctEntityQuery } from "./entityCorrection";
@@ -31,6 +32,7 @@ const okJson = (x: unknown): Resp => ({ ok: true, status: 200, json: async () =>
 const okText = (t: string): Resp => ({ ok: true, status: 200, json: async () => ({}), text: async () => t });
 
 afterEach(() => {
+	resetArxivPacing();
 	flagsOn.clear();
 	for (const k of Object.keys(configValues)) delete configValues[k];
 	vi.unstubAllGlobals();

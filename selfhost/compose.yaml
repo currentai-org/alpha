@@ -549,6 +549,8 @@ services:
       KIWIX_MODE: ${KIWIX_MODE:-}
       WIKIPEDIA_CHAIN: ${WIKIPEDIA_CHAIN:-}
       SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
+      # How the public search engines reach you (an email address or a page), sent in their User-Agent.
+      SEARCH_CONTACT: ${SEARCH_CONTACT:-}
       # Sized for the bundled CPU reranker on 4 cores, where it scores 1,000 characters in 0.44 to 1.36 s
       # (14 CI runs): 12 documents of 400 characters take 2.1 to 6.5 s against the 10 s deadline, and the
       # 32 x 1,200 a hosted reranker gets 17 to 52 s. These assume 4 cores; on 2, 6 documents of 300 fit. Raise all three for a faster
