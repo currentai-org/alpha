@@ -26,7 +26,6 @@ work=$(mktemp -d)
 	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
 	# What setup.sh writes for uploads=screen.
 	echo "COMPOSE_PROFILES=screen"
-	echo "MULTIMODAL_ENABLED=true"
 	echo "CSAM_SCAN_PROVIDER=nsfwjs"
 	echo "CSAM_SCAN_BASE_URL=http://image-screen:3333"
 	# Guests cannot attach, so the check signs up an account with a password.
