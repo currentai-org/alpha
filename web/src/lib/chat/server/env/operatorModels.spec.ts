@@ -76,6 +76,17 @@ describe("operator model list file (ALPHA_MODELS_FILE)", () => {
 		expect(env.OWUI_ENDPOINT_2_KEY).toBe("sk-other");
 	});
 
+	it("reads a provider key the app does not declare from the process, as compose's env_file hands it over", () => {
+		const env: Record<string, string | undefined> = { ...selfhost, ALPHA_MODELS_FILE: PATH };
+		process.env.OTHER_KEY = "sk-from-process";
+		try {
+			applyOperatorModels(env, reader(listing()));
+		} finally {
+			delete process.env.OTHER_KEY;
+		}
+		expect(env.OWUI_ENDPOINT_2_KEY).toBe("sk-from-process");
+	});
+
 	it("clears a numbered endpoint left in the env, so it cannot add models the file does not offer", () => {
 		const env: Record<string, string | undefined> = {
 			...selfhost,

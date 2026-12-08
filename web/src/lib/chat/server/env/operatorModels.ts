@@ -135,7 +135,9 @@ function loadOperatorModels(
 
 	const keyOf = (name: string) => {
 		const prov = config.providers.find((p) => p.name === name)!;
-		const key = (env[prov.api_key_env] ?? "").trim();
+		// The file names its key variables, and SvelteKit's $env carries only the variables src/env.ts
+		// declares, so a name of the operator's own choosing is read from the process too.
+		const key = (env[prov.api_key_env] ?? process.env[prov.api_key_env] ?? "").trim();
 		if (!key) {
 			fail(path, `provider ${name} reads its key from ${prov.api_key_env}, which is not set. For a server that takes no key, set it to any value, such as none.`);
 		}
