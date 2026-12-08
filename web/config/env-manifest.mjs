@@ -1329,6 +1329,9 @@ export const ENV_MANIFEST = {
 	WORKER_LONG_TASK_CONCURRENCY: {
 		desc: "The worker (scripts/worker.ts) only: how many long tasks it runs at once. Each is a chat turn that may run code in the sandbox for up to 15 minutes. Default 2; anything but a whole number from 1 to 16 is 2.",
 	},
+	USER_SCHEDULE_MIN_INTERVAL_MINUTES: {
+		desc: "The shortest gap, in minutes, between two runs of one person's recurring run (worker/userSchedules.ts); a schedule that would run more often is refused. Default 60; anything but a whole number from 1 is 60. CI sets 1 to see a run land within a minute.",
+	},
 	// Optional deploy knob for the per-inviting-user workspace-invite counter
 	// (db/workspaceInviteRate.ts). Unset -> 20/24h, the default is correct with no committed
 	// .env entry.
