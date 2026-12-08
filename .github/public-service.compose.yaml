@@ -20,6 +20,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 60
+  # Otari keeps every guest id it is sent, so this deletes those older than a guest's session every hour
+  # (.github/public-service/otari-sweep.py), and the cap on end users keeps room for new guests.
+  otari-sweep:
+    image: docker.io/mzdotai/otari@sha256:96ce4526f0ae8d977125436947d0a115549c48e552efb809421fe29997ae7f33
+    entrypoint: ["python", "/app/otari-sweep.py"]
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/public-service/otari-sweep.py:/app/otari-sweep.py:ro"]
+    environment:
+      OTARI_ALPHA_KEY: ${OTARI_ALPHA_KEY:?set OTARI_ALPHA_KEY}
+    # The image's own healthcheck asks for an Otari server on this container, which the sweep never starts.
+    healthcheck: { disable: true }
+    depends_on:
+      otari: { condition: service_healthy }
   otari-db:
     image: docker.io/library/postgres:16-alpine@sha256:5f667e716d3899b935aa34bea216fafc64aab6aa26636dae2db76881b526e614
     environment: { POSTGRES_USER: otari, POSTGRES_PASSWORD: otari, POSTGRES_DB: otari }

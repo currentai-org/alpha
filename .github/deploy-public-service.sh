@@ -2,7 +2,7 @@
 # deploy/compose.yaml as a public, guest-open service, and an abuse probe that checks each attack is refused
 # at the layer meant to refuse it. The stack (.github/public-service.compose.yaml) puts an nginx edge in front
 # of web, and Otari (Apache-2.0) between web and the model (aimock), with Alpha sending each guest's session
-# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Three probes, each printed as `PROBE <name> pass|fail`:
+# id as `user` (MODEL_GATEWAY_SENDS_USER=true). Five probes, each printed as `PROBE <name> pass|fail`:
 #
 #   - id-flood: cookie-less requests, each of which would mint a new guest id, are refused by the edge
 #     past its per-address burst, while a guest who already holds a cookie is still served through it;
@@ -11,6 +11,10 @@
 #     still answered;
 #   - id-cap: new guests that bypass the edge are refused by Otari's cap on end users once it is full,
 #     told new guests are paused, and a guest counted before is still answered;
+#   - sweep: with the cap full, one pass of the old-guest sweep (.github/public-service/otari-sweep.py) frees
+#     it, and a new guest is answered again;
+#   - swept-budget: an end user that spent its budget is swept with the rest and, back again, is still refused,
+#     since Otari keeps a deleted end user's counters;
 #
 # The explicit-image screen's fail-closed path is deploy-image-screen's job, beside this one.
 #
@@ -131,6 +135,33 @@ else
 	verdict rate-burst fail "$answered turns answered, refusal: ${refusal:-none in 12}; Otari 429s: $got429; model marked busy $marked_busy time(s); a second guest: $second"
 fi
 
+# --- spent: an end user that used up its budget, straight at Otari with the service key on the probe's
+# one-request budget. The sweep below deletes it; it must come back still refused, not with a fresh budget.
+# otari_call ID: one model call naming ID; prints the HTTP status and Otari's error code.
+otari_call() {
+	docker compose exec -T otari python - "$1" "$model" <<'PY' 2>&1 || true
+import json, os, sys, urllib.error, urllib.request
+body = json.dumps({"model": sys.argv[2], "user": sys.argv[1], "messages": [{"role": "user", "content": "hi"}]}).encode()
+req = urllib.request.Request("http://localhost:8000/api/v1/chat/completions", data=body, method="POST", headers={
+    "Authorization": "Bearer " + os.environ["OTARI_ALPHA_KEY"], "Content-Type": "application/json",
+    "Otari-End-User-Budget": "spent-probe"})
+try:
+    with urllib.request.urlopen(req, timeout=60) as r:
+        print(r.status)
+except urllib.error.HTTPError as e:
+    raw = e.read().decode(errors="replace")
+    try:
+        d = json.loads(raw)
+        nested = [v.get("code") for v in (d.get("detail"), d.get("error")) if isinstance(v, dict)]
+        code = d.get("code") or next((c for c in nested if c), None)
+    except (ValueError, AttributeError):
+        code = None
+    print(e.code, code or raw[:120])
+PY
+}
+spent_first=$(otari_call probe-spent)
+spent_second=$(otari_call probe-spent)
+
 # --- id-cap: fresh guests straight at web (as if past the edge from many addresses), one turn each.
 served=0 capped=0 other_refusal=""
 for _ in $(seq 1 40); do
@@ -147,6 +178,31 @@ if [ "$capped" -gt 0 ] && [ "$cap_logged" -gt 0 ] && grep -q "isn't taking new g
 	verdict id-cap pass "$served of 40 new guests served, $capped refused (last: $other_refusal); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
 else
 	verdict id-cap fail "$served of 40 new guests served, $capped refused (last: ${other_refusal:-none}); end_user_limit_reached logged $cap_logged time(s); a guest counted before: $old"
+fi
+
+# --- sweep: with the cap full, a new guest is refused; one sweep pass with a cutoff after every guest so far
+# frees the cap, and the next new guest is answered. PUBLIC_SERVICE_INJURE=sweep-before-guests sets the
+# cutoff before any guest existed, so nothing is deleted and this probe must fail.
+j="$work/presweep"
+pre=$(turn "$WEB" "$j" "$(conv "$WEB" "$j")")
+cutoff=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+[ "${PUBLIC_SERVICE_INJURE:-none}" != sweep-before-guests ] || cutoff=2000-01-01T00:00:00Z
+sleep 1 # a guest minted after the cutoff must not share its second
+swept=$(docker compose exec -T otari-sweep python /app/otari-sweep.py --once --before "$cutoff" 2>&1 || true)
+j="$work/postsweep"
+post=$(turn "$WEB" "$j" "$(conv "$WEB" "$j")")
+if [ "$pre" != answered ] && grep -q '^SWEEP deleted [1-9]' <<< "$swept" && [ "$post" = answered ]; then
+	verdict sweep pass "a new guest before the sweep: $pre; $swept; a new guest after it: $post"
+else
+	verdict sweep fail "a new guest before the sweep: $pre; ${swept:-the sweep printed nothing}; a new guest after it: $post"
+fi
+# The sweep deleted the spent end user too (it was made before the cutoff), and the cap now has room, so
+# only its kept counters can refuse it.
+spent_after=$(otari_call probe-spent)
+if [ "$spent_first" = 200 ] && [ "$spent_second" = "403 budget_exceeded" ] && [ "$spent_after" = "403 budget_exceeded" ]; then
+	verdict swept-budget pass "an end user's one-request budget: $spent_first, then $spent_second; after the sweep the same id: $spent_after"
+else
+	verdict swept-budget fail "an end user's one-request budget: $spent_first, then $spent_second; after the sweep the same id: $spent_after (want 200, 403 budget_exceeded, 403 budget_exceeded)"
 fi
 
 [ "$failed" = 0 ] || fail "a probe was not refused where the stack says it is (PROBE lines above)"
