@@ -7,6 +7,11 @@
 #   sudo ./update.sh --install-timer  # an hourly systemd timer, run as whoever owns this checkout
 #   ./update.sh --check          # only say what it would do
 #
+# selfhost/update.sh is a link to this file, so the same script moves either stack: it works on the
+# compose file and .env in the directory it is run from. It moves only a stack that runs the published
+# image (deploy/, or selfhost/ with compose.release.yaml in COMPOSE_FILE); a stack built from this
+# checkout has no signed image to move to, and it says so and stops.
+#
 # Each run:
 #   1. reads the newest vX.Y.Z tag in the repository this checkout came from. ALPHA_UPDATE_CHANNEL=preview
 #      in .env (or the environment) takes pre-releases too; the default, stable, takes X.Y.Z only. It only
@@ -111,6 +116,14 @@ for tool in git curl jq docker; do command -v "$tool" > /dev/null || fail "needs
 [ -s .env ] || fail "no .env here ($here): run setup.sh first"
 git rev-parse --git-dir > /dev/null 2>&1 || fail "$here is not in a git checkout this user can read, so the release's own files cannot be checked out"
 
+# The stack as compose reads it here, profiles and COMPOSE_FILE included. Empty when compose cannot render
+# it, and then the checks that read it pass.
+stack_config() { docker compose config --format json 2> /dev/null || true; }
+# web built from this checkout (selfhost/compose.yaml alone) would never run the image this verifies.
+if jq -e '.services.web.build' <<< "$(stack_config)" > /dev/null 2>&1; then
+	fail "web here is built from this checkout, so there is no signed image to move it to: add COMPOSE_FILE=compose.yaml:compose.release.yaml to .env (README.md, \"Upgrade\"), or upgrade by hand"
+fi
+
 # One run at a time: an hourly timer and a run by hand must not overlap.
 exec 9> .update.lock
 flock -n 9 || fail "another update.sh is running"
@@ -134,12 +147,18 @@ docker compose rm -fs files > /dev/null 2>&1 || true
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
 # sandbox/, it is built again and the sandbox restarted on it. Only a host running the sandbox
-# profile builds anything.
+# profile builds anything, and only an agent-init whose build carries that label.
+# agent_image: the name agent-init builds (alpha-deploy-agent, alpha-selfhost-agent), or nothing.
+agent_image() {
+	jq -r '.services["agent-init"] | select(.build.labels["org.currentai.agent-service-tree"] != null) | .image // empty' \
+		<<< "$(stack_config)" 2> /dev/null || true
+}
 sandbox_current() {
-	grep -qx agent-init <<< "$(docker compose config --services 2> /dev/null || true)" || return 0
-	local tree built
+	local tree built image
+	image=$(agent_image)
+	[ -n "$image" ] || return 0
 	tree=$(git rev-parse HEAD:sandbox 2> /dev/null) || return 0
-	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' alpha-deploy-agent 2> /dev/null || true)
+	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' "$image" 2> /dev/null || true)
 	[ "$tree" != "$built" ] || return 0
 	log "building the sandbox image for sandbox/ ${tree:0:12}"
 	if AGENT_SERVICE_TREE=$tree docker compose build agent-init; then
@@ -402,7 +421,8 @@ if came_up "$newest"; then
 	# The sandbox image is rebuilt only when sandbox/ changes, so its build cache mostly
 	# fills the disk. The filter takes entries unused for days, so a build in progress or a recent
 	# one, Alpha's or anyone's, keeps its cache.
-	if [ "$cache_hours" != 0 ] && docker image inspect alpha-deploy-agent > /dev/null 2>&1; then
+	agent=$(agent_image)
+	if [ "$cache_hours" != 0 ] && [ -n "$agent" ] && docker image inspect "$agent" > /dev/null 2>&1; then
 		docker builder prune -f --filter "until=${cache_hours}h" > /dev/null 2>&1 || true
 	fi
 	sandbox_current

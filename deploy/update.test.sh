@@ -55,6 +55,12 @@ compose) ;;
 *) exit 0 ;;
 esac
 case "$2" in
+config)
+	# The stack as compose renders it: $FAKE/config, or deploy/'s web from the published image and an
+	# agent-init labelled with its sandbox tree.
+	[ "${3:-}" = --format ] || exit 0
+	cat "$FAKE/config" 2> /dev/null ||
+		echo '{"services":{"web":{"image":"ghcr.io/currentai-org/alpha"},"agent-init":{"image":"alpha-deploy-agent","build":{"labels":{"org.currentai.agent-service-tree":""}}}}}' ;;
 pull)
 	[ ! -e "$FAKE/pull-fails" ] || exit 1
 	pinned=$(sed -n 's/^ALPHA_IMAGE=//p' .env)
@@ -328,6 +334,27 @@ check "the stable channel ignores pre-releases" '[ "$(rc)" = 0 ] && out "no stab
 host ""
 run
 check "with nothing serving, it does not guess a version to move from" '[ "$(rc)" = 1 ] && out "nothing answers" && ! called backup'
+
+# selfhost/update.sh is this script run in selfhost/: what it builds and prunes comes from that stack's compose.
+host "$old"
+echo '{"services":{"web":{"build":{"context":".."},"image":"alpha-selfhost-web"}}}' > "$FAKE/config"
+run
+check "a stack whose web is built from the checkout is refused, untouched" \
+	'[ "$(rc)" = 1 ] && out "compose.release.yaml" && at "$old" && ! called backup && ! called "compose pull"'
+
+host "$old"
+images "img-p postgres:17-alpine" "img-s alpha-selfhost-agent:latest"
+echo '{"services":{"web":{"image":"ghcr.io/currentai-org/alpha"},"agent-init":{"image":"alpha-selfhost-agent","build":{"labels":{"org.currentai.agent-service-tree":""}}}}}' > "$FAKE/config"
+run
+check "the agent image compose names, selfhost's included, is the one whose build cache is pruned" \
+	'[ "$(rc)" = 0 ] && [ "$(serving)" = "$new" ] && called "builder prune -f --filter until=72h" && called "image inspect alpha-selfhost-agent"'
+
+host "$old"
+images "img-p postgres:17-alpine" "img-a alpha-deploy-agent:latest"
+echo '{"services":{"web":{"image":"ghcr.io/currentai-org/alpha"},"agent-init":{"image":"alpha-deploy-agent","build":{}}}}' > "$FAKE/config"
+run
+check "an agent-init without the sandbox-tree label is never rebuilt or pruned for" \
+	'[ "$(rc)" = 0 ] && ! called "builder prune" && ! called "compose build"'
 
 # The upgrade notes never stop an update. Last here: each adds a newer release to the origin.
 git -C "$dir/src" rm -q CHANGELOG.md && commit 0.3.0-preview.12

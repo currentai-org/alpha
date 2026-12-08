@@ -383,6 +383,9 @@ services:
     build:
       context: ../sandbox
       dockerfile: deploy/Dockerfile
+      labels:
+        # update.sh rebuilds the image when the checkout's sandbox/ tree differs from this.
+        org.currentai.agent-service-tree: ${AGENT_SERVICE_TREE:-}
     image: alpha-selfhost-agent
     entrypoint:
       - python

@@ -982,17 +982,43 @@ Web applies the database migrations every time it starts (the image's start,
 `web/scripts/serve.mjs`), and they only go forward: starting an older release does not undo them. So every
 upgrade begins with a backup, and rolling back means the older release plus that backup.
 
+On the published image, `./update.sh` does all of that in one command. It runs plain `docker compose`, so
+`.env` names the files and profiles you start with:
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.release.yaml
+COMPOSE_PROFILES=local                 # and any other profile you run, comma-separated
+ALPHA_UPDATE_CHANNEL=preview           # every release is a preview for now; the default takes X.Y.Z only
+```
+
+```sh
+./update.sh --check                    # the release it would move to, and what each one up to it asks of you
+./update.sh                            # back up, move, and put the old release back if the new one fails
+sudo ./update.sh --install-timer       # every hour, as the checkout's owner; journalctl -u alpha-update
+```
+
+It is deploy's updater: `update.sh` here links to `../deploy/update.sh`, and `../deploy/README.md`,
+"Upgrade by itself", describes each run. It verifies the new tag's image with cosign and pins that digest
+in `ALPHA_IMAGE`. Then it checks out the tag's files and stops everything but the database. It runs
+`./backup.sh` and starts the new release, which migrates. If web does not report the new version within ten
+minutes, it restores the backup on the old release. It prints each release's upgrade notes, but read them
+and compare `.env.example` with your `.env` for new keys anyway. A stack built from source is refused,
+because no signed image matches it.
+
+On a release from before `update.sh` was in this directory, copy it in once. It keeps itself across
+checkouts after that:
+
+```sh
+git fetch origin main && git show FETCH_HEAD:deploy/update.sh > update.sh && chmod +x update.sh
+```
+
+From source (`compose.yaml` alone), upgrade by hand:
+
 1. Read the release notes for each version between yours and the new one, and compare `.env.example`
    with your `.env` for new keys. A stack started with `--profile agent` starts with `--profile sandbox`
    from now on ("Code sandbox (demo)", above).
 2. `./backup.sh`
-3. Move to the new version and start it:
-   - From source (`compose.yaml` alone): `git fetch --tags && git checkout <tag>`, then
-     `docker compose --profile local up -d --build`.
-   - The published image (`compose.release.yaml`): verify the new tag (`../deploy/README.md`), set
-     `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<tag>` in `.env`, then
-     `docker compose -f compose.yaml -f compose.release.yaml --profile local pull` and the same command
-     with `up -d`.
+3. `git fetch --tags && git checkout <tag>`, then `docker compose --profile local up -d --build`.
 4. `SMOKE_NO_UP=1 ./smoke.sh` sends one guest turn to the running stack.
 
 Releases are tags (`v0.3.0-preview.N` for now), each with a signed image on GHCR. `main` can change on any
@@ -1014,7 +1040,11 @@ its README has the commands.
 The self-host CI's `upgrade-selfhost` and `upgrade-deploy` jobs run these steps on every pull request,
 from `v0.3.0-preview.6` to the pull request's build: a guest's conversation and a signed-in account's
 must read back unchanged, every migration must be applied once, and the old `.env` must still boot
-(`.github/selfhost-upgrade-walk.sh`).
+(`.github/selfhost-upgrade-walk.sh`). The `Self-host update.sh` workflow installs the newest release in
+this directory on the published image, holding a guest's and an account's conversation. It copies
+`update.sh` in, as above, and requires that `update.sh` moves the stack to the pull request's build without
+a rollback, keeps both conversations and answers a guest. A second run of the release's own `update.sh`
+must then find nothing newer (`.github/deploy-update-walk.sh`).
 
 ## Use a service you already run
 
