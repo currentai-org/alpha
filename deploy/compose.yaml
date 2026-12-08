@@ -272,6 +272,24 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Only with the `screen` profile (setup.sh writes it when you choose uploads=screen): the explicit-image screen,
+  # nsfwjs-docker (MIT) around infinitered/nsfwjs (MIT), a CPU classifier in under 200 MB of RAM, amd64 and arm64.
+  # setup.sh also writes CSAM_SCAN_PROVIDER=nsfwjs and CSAM_SCAN_BASE_URL=http://image-screen:3333, so every
+  # uploaded picture, every picture inside an uploaded document and every picture the sandbox returns is
+  # classified here, and an explicit one is refused. No picture leaves this machine. It judges what a picture
+  # shows and holds no known-CSAM hash bank (web/src/lib/chat/server/storage/csamScanNsfwjs.ts). A screen that
+  # does not answer refuses the upload. Not published: only web and the worker reach it.
+  image-screen:
+    profiles: [screen]
+    image: ${IMAGE_SCREEN_IMAGE:-docker.io/andresribeiroo/nsfwjs:3.2@sha256:fde35b717daa9e611e7fc747a84c97ffda2ddbe5b26391326986d3ced0bae4d5}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/status').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    restart: unless-stopped
+
   # Only with the `sandbox` profile (setup.sh writes it when you choose agent=docker): the code sandbox, which
   # lets chat run code and read and write files for the people signed in to this stack, each conversation in a
   # hardened container of its own with no network (sandbox/api/sandbox_docker.py) on this machine's
@@ -393,6 +411,7 @@ services:
       embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
       datasette: { condition: service_healthy, required: false }
+      image-screen: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
@@ -444,8 +463,9 @@ services:
       AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
       AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
       # Uploads wait on the operator's CSAM decision, which setup.sh asks for and writes: MULTIMODAL_ENABLED=false
-      # (off), CSAM_SCAN=off (on with no scan; the operator owns detecting and reporting), or a hash-matching
-      # scanner (CSAM_SCAN_PROVIDER, CSAM_SCAN_BASE_URL and CSAM_SCAN_TOKEN). features.json, "uploads".
+      # (off), CSAM_SCAN=off (on with no scan; the operator owns detecting and reporting), the explicit-image screen
+      # on this machine (the `screen` profile, CSAM_SCAN_PROVIDER=nsfwjs), or a hash-matching scanner
+      # (CSAM_SCAN_PROVIDER, CSAM_SCAN_BASE_URL and CSAM_SCAN_TOKEN). features.json, "uploads".
       MULTIMODAL_ENABLED: ${MULTIMODAL_ENABLED:-}
       CSAM_SCAN: ${CSAM_SCAN:-}
       # Document RAG (the `rag` profile): an editor's uploaded documents ground answers. setup.sh writes the

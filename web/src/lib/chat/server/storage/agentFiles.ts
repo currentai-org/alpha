@@ -18,7 +18,7 @@ import { scanFileForCsam, scanTargetForMime } from "$lib/chat/server/storage/emb
 import { storeChatAttachments } from "$lib/chat/server/storage/attachmentsToCustodial";
 
 /** Why a handed-back file was left off the answer; logged, never shown. */
-export type AgentFileRefusal = "scanner-config" | "documents-off" | "unscannable" | "csam-match";
+export type AgentFileRefusal = "scanner-config" | "documents-off" | "unscannable" | "csam-match" | "explicit-image";
 
 export type AgentFileScreenDeps = {
 	scan?: (file: File, mime: string) => Promise<CsamScanResult>;
@@ -63,6 +63,8 @@ export async function screenAgentFile(
 		(deps.onMatch ?? reportMatch)(conv, result);
 		return "csam-match";
 	}
+	// A classifier hit is refused like a match, but it is no known-CSAM hit, so nothing is reported.
+	if (result.status === "explicit") return "explicit-image";
 	return undefined;
 }
 

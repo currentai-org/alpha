@@ -20,8 +20,11 @@ SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
 ```
 
 `setup.sh` asks three things first: what may leave this machine, which accounts you already have, and
-whether you will pay a provider. A fourth decides uploads: off, on with no CSAM scan (you then own detecting
-and reporting it), or on and checked by a hash-matching scanner you run. With no terminal to ask on and no
+whether you will pay a provider. A fourth decides uploads. The answer offered first turns them on with every
+picture checked on this machine by an explicit-image screen (the `image-screen` service, nsfwjs, under the
+`screen` profile): an explicit picture is refused, and so is any upload when the screen cannot answer, but it
+holds no known-CSAM hash bank. The others are off, on with no CSAM scan (you then own detecting and reporting
+it), or on and checked by a hash-matching scanner you run. With no terminal to ask on and no
 `ALPHA_UPLOADS`, uploads stay off, and `.env` says so. Then it reads this machine's CPUs and memory, which only rule choices on
 this machine in or out, and recommends one choice per piece from [`features.json`](features.json): what
 it costs, where your data goes, and what is lost for each piece it leaves off or that doesn't fit. Accept

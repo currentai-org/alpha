@@ -25,7 +25,7 @@ fresh scripted
 # The same answers at a terminal: turns may leave, the third account (a server of your own), will pay,
 # uploads off, choose each piece is declined, then the URL, the model ids, yes they call tools, and the key.
 fresh asked
-answers=$(printf '%s\n' 2 3 y 1 "" "$url" "$models" y "$key")
+answers=$(printf '%s\n' 2 3 y 2 "" "$url" "$models" y "$key")
 (cd "$work/asked" && printf '%s\n' "$answers" |
 	ALPHA_PICK=agent=off script -qec ./setup.sh /dev/null >"$work/asked.log" 2>&1) || {
 	echo "FAIL: setup.sh at a terminal exited non-zero; its output:"
@@ -93,5 +93,17 @@ fresh mistral
 	ALPHA_PICK=agent=off ALPHA_API_KEY=$key ./setup.sh </dev/null >/dev/null 2>&1)
 grep -qx 'TASK_MODEL=mistral-small-2603' "$work/mistral/.env" || { echo "FAIL: the Mistral preset wrote no TASK_MODEL=mistral-small-2603"; chat "$work/mistral"; exit 1; }
 
+# Uploads checked by the explicit-image screen on this machine: its profile and the provider's two lines.
+fresh screen
+(cd "$work/screen" && ALPHA_LEAVE=providers ALPHA_KEYS=mistral ALPHA_PAY=yes ALPHA_UPLOADS=screen \
+	ALPHA_PICK=agent=off ALPHA_API_KEY=$key ./setup.sh </dev/null >"$work/screen.log" 2>&1) ||
+	{ echo "FAIL: setup.sh with uploads=screen exited non-zero"; cat "$work/screen.log"; exit 1; }
+grep -qx 'CSAM_SCAN_PROVIDER=nsfwjs' "$work/screen/.env" && grep -qx 'CSAM_SCAN_BASE_URL=http://image-screen:3333' "$work/screen/.env" ||
+	{ echo "FAIL: uploads=screen did not point the scan at the image-screen service"; cat "$work/screen/.env"; exit 1; }
+grep -E '^COMPOSE_PROFILES=' "$work/screen/.env" | grep -qw screen ||
+	{ echo "FAIL: uploads=screen did not turn on the screen profile"; grep '^COMPOSE_PROFILES=' "$work/screen/.env"; exit 1; }
+if grep -qx 'CSAM_SCAN=off\|MULTIMODAL_ENABLED=false' "$work/screen/.env"; then echo "FAIL: uploads=screen also wrote an off switch"; exit 1; fi
+
+echo "ok: uploads=screen runs the explicit-image screen and points the upload scan at it"
 echo "ok: at a terminal and from the environment, setup.sh writes the same endpoint, key and models, and marks them tool-capable"
 echo "ok: side calls go to a listed Mistral Small (own server and the Mistral preset), and setup.sh says so when none is listed"

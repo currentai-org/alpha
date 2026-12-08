@@ -448,6 +448,16 @@ export async function parseChatRequest(opts: {
 		// of the message can go as it is.
 		error(422, "This file couldn't be added, so it was taken off. You can send your message without it.");
 	}
+	// The explicit-image screen judged a picture explicit. Refused with the same line as a match, so the
+	// copy never says which check fired, but nothing is recorded or reported: a classifier hit is not a
+	// known-CSAM match. The log line carries the count only, never content.
+	if (scans.some((s) => s.status === "explicit")) {
+		logger.warn(
+			{ conversationId: conv._id.toString(), refused: scans.filter((s) => s.status === "explicit").length },
+			"[csam-scan] the explicit-image screen refused this turn's attachment"
+		);
+		error(422, "This file couldn't be added, so it was taken off. You can send your message without it.");
+	}
 
 	// awaited, so the turn reads a stored copy. The bucket never stalls the turn: a write it
 	// fails or takes too long on goes to the files table instead (storeChatAttachments). A long paste is

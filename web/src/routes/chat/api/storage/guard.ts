@@ -7,6 +7,7 @@ import {
 } from "$lib/chat/server/storage/custodialBucket";
 import {
 	CsamMatchError,
+	ExplicitImageError,
 	FileTooLargeError,
 	StorageQuotaExceededError,
 	UnsupportedFileTypeError,
@@ -124,6 +125,8 @@ function storageError(e: unknown): never {
 	// 422, not 403/415: the file is well-formed and of an allowed type, but its content matched a known
 	// CSAM signal — a distinct rejection reason from "not yours" or "wrong format".
 	if (e instanceof CsamMatchError) error(422, "This file could not be uploaded.");
+	// The explicit-image screen's refusal reads the same, so the copy never says which check fired.
+	if (e instanceof ExplicitImageError) error(422, "This file could not be uploaded.");
 	// 503: the file could not be scanned, because the scanner config is incomplete or the configured
 	// scanner did not answer. Fail closed, with the same line chat shows.
 	if (e instanceof CsamScannerUnconfiguredError) {
@@ -161,6 +164,8 @@ function logScanRefusal(e: unknown): void {
 						? "image-screen-count"
 						: e instanceof CsamMatchError
 							? "csam-match"
+							: e instanceof ExplicitImageError
+								? "explicit-image"
 							: e instanceof CsamScannerUnconfiguredError
 								? "csam-unconfigured"
 								: null;
