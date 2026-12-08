@@ -310,7 +310,7 @@
 		}
 	},
 	"mistralai/mistral-large-2610": {
-		"gateway:api-internal.publicai.co": {
+		"gateway:installation-gateway": {
 			"reasoningOff": null,
 			"efforts": [
 				"low",

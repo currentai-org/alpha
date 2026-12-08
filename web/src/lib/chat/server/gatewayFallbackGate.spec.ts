@@ -89,7 +89,7 @@ describe("gatewayRetryDelayMs — how long we honour a cooldown before failing h
 });
 
 describe("crossModelRouterURL — Large 4 is answered by Large 4 or not at all", () => {
-	const ROUTER = "https://router.stg.aipotluck.org/v1";
+	const ROUTER = "https://router.stg.example.test/v1";
 	const GATEWAYS = (wire: string) => ["https://gateway.example/v1", undefined, crossModelRouterURL(wire, ROUTER)];
 
 	it("refuses the router's Bedrock Large 3 backup on a Large 4 answer", () => {
@@ -110,7 +110,7 @@ describe("crossModelRouterURL — Large 4 is answered by Large 4 or not at all",
 });
 
 describe("gatewayNoCache", () => {
-	const GW = "https://api-internal.publicai.co/v1";
+	const GW = "https://gateway.example.test/v1";
 	it("returns LiteLLM's cache opt-out for a gateway base URL, trailing slash or not", () => {
 		expect(gatewayNoCache(true, `${GW}/`, [undefined, GW])).toEqual({ cache: { "no-cache": true } });
 	});

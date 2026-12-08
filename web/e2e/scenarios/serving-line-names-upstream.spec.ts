@@ -47,7 +47,7 @@ test('neither the welcome nor the deployment’s serving line names this instanc
 		`the deployment's serving line names the relaying instance: "${tailLeak}"`
 	).toBeUndefined();
 
-	// Every route a Mistral model takes ends in France, at La Plateforme or (on the Public AI router)
+	// Every route a Mistral model takes ends in France, at La Plateforme or (on Example Org's inference gateway)
 	// Scaleway. The line once said "hosted on public compute", and after the router move
 	// "sovereign infrastructure", over answers a company computed in France.
 	if (/"mistral-(?:medium|large)-\d+"/.test(firstChunk)) {

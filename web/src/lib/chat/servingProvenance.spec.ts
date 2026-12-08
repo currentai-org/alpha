@@ -220,15 +220,15 @@ describe("resolveServing", () => {
 		}
 	});
 
-	it("a Mistral model on the Public AI router names its French providers and the router, never sovereign or directly", () => {
-		const SOV_SPEC = "api-internal.publicai.co=Public AI";
+	it("a Mistral model on Example Org's inference gateway names its French providers and the router, never sovereign or directly", () => {
+		const SOV_SPEC = "gateway.example.test=Public AI";
 		for (const id of ["mistral-medium-2604", "mistral-large-2512"]) {
-			const s = resolveServing("https://api-internal.publicai.co/v1", id, SOV_SPEC);
+			const s = resolveServing("https://gateway.example.test/v1", id, SOV_SPEC);
 			expect(s.isSovereign).toBe(false);
 			expect(s.directCountry).toBe("France");
-			expect(s.routedVia).toBe("the Public AI router");
+			expect(s.routedVia).toBe("Example Org's inference gateway");
 			for (const line of [s.computeTail, s.heroServingLine, s.welcomeServingLine]) {
-				expect(line).toContain("Mistral AI or Scaleway in France, through the Public AI router");
+				expect(line).toContain("Mistral AI or Scaleway in France, through Example Org's inference gateway");
 				expect(line).not.toMatch(/public compute|sovereign|directly/i);
 			}
 		}
@@ -236,9 +236,9 @@ describe("resolveServing", () => {
 
 	it("Apertus on the same router keeps its sovereign copy from SOVEREIGN_HOSTS", () => {
 		const s = resolveServing(
-			"https://api-internal.publicai.co/v1",
+			"https://gateway.example.test/v1",
 			"swiss-ai/Apertus-70B-Instruct-2509",
-			"api-internal.publicai.co=Public AI"
+			"gateway.example.test=Public AI"
 		);
 		expect(s.isSovereign).toBe(true);
 		expect(s.routedVia).toBeUndefined();
@@ -280,13 +280,13 @@ describe("backend allowlist (the falsifier for the sovereign-compute copy)", () 
 		expect(backendIsSwiss(undefined)).toBe(false);
 		expect(backendIsSwiss("not a url")).toBe(false);
 		// The gateway's own host is NOT a backend — believing it was is the whole bug.
-		expect(backendIsSwiss("https://api-internal.publicai.co/v1")).toBe(false);
+		expect(backendIsSwiss("https://gateway.example.test/v1")).toBe(false);
 	});
 
 	// What the allowlist alone gets wrong. `backendIsSwiss` answers a question about a HOST; the copy
 	// makes a claim about the user's ANSWER, and the same client carries every side-call.
 	describe("sovereignCopyFalsifiedBy", () => {
-		const OFF_ALLOWLIST = "https://api-internal-intel.publicai.co/olmo/v1";
+		const OFF_ALLOWLIST = "https://intel.gateway.example.test/olmo/v1";
 
 		it("is false for a side-call on a non-Swiss backend — the copy is about the answer", () => {
 			// The false positive this predicate exists to prevent, using the real host and the real model: the

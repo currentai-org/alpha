@@ -33,7 +33,7 @@ vi.mock("$lib/chat/server/openaiClient", () => ({
 
 import { decideSearchViaTool } from "./searchDecision";
 
-const GATEWAY = "https://api-internal.publicai.co/v1";
+const GATEWAY = "https://gateway.example.test/v1";
 const VISITOR_URL = "https://attacker.example/v1";
 const GATEWAY_KEY = "sentinel-gateway-key";
 

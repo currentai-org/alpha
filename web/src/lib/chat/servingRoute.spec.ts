@@ -20,7 +20,7 @@ describe("routeFor", () => {
 		route: "",
 		model: "mistral-large-2512",
 		backend: "https://api.mistral.ai/v1",
-		lane: "router.stg.aipotluck.org",
+		lane: "router.stg.example.test",
 		appRegion: "fra1",
 	});
 	const direct = answer({
@@ -33,7 +33,7 @@ describe("routeFor", () => {
 
 	it("a router.stg turn is never direct: it lists the router between the app and Mistral", () => {
 		expect(roles(viaRouter, "eu-central-1")).toEqual(["app", "router", "model", "storage"]);
-		expect(hop(viaRouter, "router")).toMatchObject({ source: "router.stg.aipotluck.org" });
+		expect(hop(viaRouter, "router")).toMatchObject({ source: "router.stg.example.test" });
 		expect(hop(viaRouter, "model")).toMatchObject({ orgId: "mistral", source: "api.mistral.ai" });
 	});
 
@@ -53,7 +53,7 @@ describe("routeFor", () => {
 	});
 
 	it("an unknown router origin reads location not published, never a guess, and carries no Europe tag either way", () => {
-		for (const lane of ["router.stg.aipotluck.org", "api-internal.publicai.co", "router.example.test"]) {
+		for (const lane of ["router.stg.example.test", "gateway.example.test", "router.example.test"]) {
 			const r = hop(answer({ route: "", model: "m", backend: "https://api.mistral.ai/v1", lane }), "router");
 			expect(r?.place, lane).toBe(LOCATION_NOT_PUBLISHED);
 			expect(r?.outsideEurope, lane).toBeUndefined();

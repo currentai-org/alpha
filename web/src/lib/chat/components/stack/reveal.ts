@@ -17,6 +17,7 @@
 
 import type { RagEngine, RagSource } from "$lib/chat/types/Rag";
 import { backendHost } from "$lib/chat/servingProvenance";
+import { DEPLOYMENT } from "$lib/deployment";
 
 // SINGLE SOURCE OF TRUTH for live-stack node ids. Every surface that lights/flashes/
 // pulses a map node imports these — never a bare "apertus"/"websearch" literal — so a
@@ -38,7 +39,9 @@ const BACKEND_COMPUTE_NODES: Record<string, string> = {
 // Our own routing/gateway hosts, and a provider's own opaque front door — never a nameable compute
 // institution, so never synthesize a node for these even though they're real, measured hosts. Naming
 // the gateway as if it were the datacenter is the exact conflation this map exists to avoid.
-const NOT_A_BACKEND = new Set(["api-internal.publicai.co", "router.huggingface.co"]);
+const NOT_A_BACKEND = new Set(
+	["router.huggingface.co", DEPLOYMENT.gatewayHost].filter((h): h is string => Boolean(h))
+);
 
 // Synthesized node ids for a MEASURED backend not in the curated map above. `compute:${host}` is
 // stable and honest — it names exactly the host the gateway reported, nothing more — and

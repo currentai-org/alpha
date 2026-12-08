@@ -16,7 +16,7 @@ function prodShape(fallbackUpstream: string): InferenceConfigInput {
 	return {
 		environment: "production",
 		providers: [
-			{ name: "gateway", api_base: "https://api-internal.publicai.co/v1", api_key_env: "OPENAI_API_KEY", lists_models: true },
+			{ name: "gateway", api_base: "https://gateway.example.test/v1", api_key_env: "OPENAI_API_KEY", lists_models: true },
 			{ name: "hf", api_base: "https://router.huggingface.co/v1", api_key_env: "HF_TOKEN", lists_models: true },
 			{ name: "compare", api_base: "https://compare.example/v1", api_key_env: "SECOND_OPINION_API_KEY", lists_models: false },
 		],
@@ -91,7 +91,7 @@ describe("inference config", () => {
 	it("describes roles as sorted lines naming each provider's host, and the upstream id only where it differs", () => {
 		const cfg = buildInferenceConfig(prodShape("zai-org/GLM-5.3"));
 		expect(describeRoles(cfg)).toEqual([
-			"default_chat=swiss-ai/apertus-v1.5-70b@gateway[api-internal.publicai.co]",
+			"default_chat=swiss-ai/apertus-v1.5-70b@gateway[gateway.example.test]",
 			"fallback=backup@hf[router.huggingface.co] (sent as zai-org/GLM-5.3)",
 			"task=mistral-small@compare[compare.example]",
 		]);

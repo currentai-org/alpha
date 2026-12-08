@@ -85,10 +85,12 @@ const AWS_REGIONS: Record<string, Place> = {
 
 // Routers and gateways a turn can be sent to. None of their operators publishes where the service runs,
 // so each reads "location not published" until one does (plan Part A, decision 4).
-// The installation's own router and develop host come from its deployment file (src/lib/deployment.ts).
+// The installation's own router, gateway and develop host come from its deployment file (src/lib/deployment.ts).
 const ROUTERS: Record<string, { orgId?: OrgId; name: string }> = {
 	...(DEPLOYMENT.modelRouterHost ? { [DEPLOYMENT.modelRouterHost]: { name: "Potluck's model router" } } : {}),
-	"api-internal.publicai.co": { name: "Public AI's inference gateway" },
+	...(DEPLOYMENT.gatewayHost
+		? { [DEPLOYMENT.gatewayHost]: { name: DEPLOYMENT.gatewayName ?? "the inference gateway" } }
+		: {}),
 	"router.huggingface.co": { orgId: "huggingface", name: "Hugging Face's router" },
 	...(DEPLOYMENT.siteDevelopHost ? { [DEPLOYMENT.siteDevelopHost]: { name: "a preview environment's adapter" } } : {}),
 };

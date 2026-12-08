@@ -42,11 +42,11 @@ const { answersNativeFirst } = await import("./calculateTool");
 const { config } = await import("$lib/chat/server/config");
 const { MessageTooLongError } = await import("./fitHistory");
 
-const GATEWAY = "https://api-internal.publicai.co/v1";
+const GATEWAY = "https://gateway.example.test/v1";
 const CSCS = "https://api.inference.cscs.ch/v1";
 // The real host the second-opinion panel's Olmo/EuroLLM calls land on, and the reason the assertion
 // takes `servesUserAnswer` at all.
-const OFF_ALLOWLIST = "https://api-internal-intel.publicai.co/olmo/v1";
+const OFF_ALLOWLIST = "https://intel.gateway.example.test/olmo/v1";
 
 const APERTUS_ID = "swiss-ai/apertus-v1.5-70b-thinking";
 

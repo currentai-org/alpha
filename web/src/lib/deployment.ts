@@ -33,6 +33,11 @@ export type Deployment = {
 	previewTrustedOrigins: string[];
 	/** The model router this installation runs, labelled by name rather than hostname in the UI. */
 	modelRouterHost: string | null;
+	/** The inference gateway this installation's sovereign lane goes through. It fans each request
+	 *  out to a backend, so it is never named as where an answer ran. Null: no gateway. */
+	gatewayHost: string | null;
+	/** How the UI names that gateway, e.g. "Example Org's inference gateway". */
+	gatewayName: string | null;
 	/** The Better Stack status page the chat's incident banner reads, unless STATUS_PAGE_URL names one. */
 	statusPageUrl: string | null;
 	/** Product token sent as the User-Agent on outbound API calls. */
@@ -72,6 +77,8 @@ export const NEUTRAL_DEPLOYMENT: Deployment = {
 	mediaOrigins: [],
 	previewTrustedOrigins: [],
 	modelRouterHost: null,
+	gatewayHost: null,
+	gatewayName: null,
 	statusPageUrl: null,
 	userAgent: 'alpha-chat',
 	crawlerAgent: 'Alpha/0.1',
