@@ -219,8 +219,7 @@ prd)
 	old=$(old_host)
 	# The module's run script reads every secret and starts nothing if one is missing: refuse before touching the host.
 	have=$(aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n')
-	gap=""
-	for k in $SECRETS config; do grep -qx "/currentbot-prd/$k" <<<"$have" || gap="$gap $k"; done
+	gap=$(required_gap /currentbot-prd "$have")
 	[ -z "$gap" ] || { echo "/currentbot-prd/ lacks:$gap; nothing changed. Write them first: DOPPLER_CONFIG=prd release.sh --env prd secrets" >&2; exit 2; }
 	vol=$(tofu output -json data_volume_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"].replace("-", ""))')
 	bucket=$(tofu output -json images_bucket | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
