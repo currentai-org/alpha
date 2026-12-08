@@ -37,21 +37,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # The store for people's files: SeaweedFS (Apache-2.0) in its one-process `mini` mode, pinned by
-  # digest. It makes the bucket and one identity from the two keys.
-  files:
-    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
-    command: mini
-    # BUNDLED_FILES=0 beside CUSTODIAL_S3_ENDPOINT and its keys naming your own bucket, and this never starts.
-    deploy:
-      replicas: ${BUNDLED_FILES:-1}
-    environment:
-      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
-      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
-      S3_BUCKET: alpha-files
-    volumes: [files:/data]
-    restart: unless-stopped
-
   # Only with the `local` profile, which setup.sh turns on when nothing may leave this machine: a chat model
   # on CPU, llama.cpp's OpenAI-compatible server with Qwen2.5 1.5B Instruct (Apache-2.0), downloaded once from
   # Hugging Face into the `models` volume. The alias is the model id it reports, so MODEL_ALLOWLIST names it,
@@ -402,7 +387,6 @@ services:
     pull_policy: always
     depends_on:
       db: { condition: service_healthy, required: false }
-      files: { condition: service_started, required: false }
       llama: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
@@ -454,14 +438,16 @@ services:
       RATE_LIMIT_IP_MULTIPLIER: ${RATE_LIMIT_IP_MULTIPLIER:-}
       # Database connections this process may hold (1 when empty). SIZING.md: set 10 or so here.
       PG_POOL_MAX: ${PG_POOL_MAX:-}
-      # People's files go to an S3 API: the bundled SeaweedFS, or a bucket of yours (with BUNDLED_FILES=0,
-      # CUSTODIAL_S3_ENDPOINT, _BUCKET, _REGION, and FILES_ACCESS_KEY and FILES_SECRET_KEY set to its keys).
-      CUSTODIAL_STORAGE_BACKEND: s3
-      CUSTODIAL_S3_ENDPOINT: ${CUSTODIAL_S3_ENDPOINT:-http://files:8333}
-      CUSTODIAL_S3_BUCKET: ${CUSTODIAL_S3_BUCKET:-alpha-files}
+      # People's files stay on this machine, in the `local-files` volume. CUSTODIAL_STORAGE_BACKEND=s3 keeps them in
+      # a bucket of yours instead (CUSTODIAL_S3_ENDPOINT unless it is AWS, _BUCKET, _REGION, and FILES_ACCESS_KEY
+      # and FILES_SECRET_KEY set to its keys). ../selfhost/move-files.sh moves the files from the volume into it.
+      CUSTODIAL_STORAGE_BACKEND: ${CUSTODIAL_STORAGE_BACKEND:-local}
+      CUSTODIAL_LOCAL_DIR: /data/files
+      CUSTODIAL_S3_ENDPOINT: ${CUSTODIAL_S3_ENDPOINT:-}
+      CUSTODIAL_S3_BUCKET: ${CUSTODIAL_S3_BUCKET:-}
       CUSTODIAL_S3_REGION: ${CUSTODIAL_S3_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:?set FILES_ACCESS_KEY (openssl rand -hex 16)}
-      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:?set FILES_SECRET_KEY (openssl rand -hex 32)}
+      AWS_ACCESS_KEY_ID: ${FILES_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${FILES_SECRET_KEY:-}
       # Uploads wait on the operator's CSAM decision, which setup.sh asks for and writes: MULTIMODAL_ENABLED=false
       # (off), CSAM_SCAN=off (on with no scan; the operator owns detecting and reporting), the explicit-image screen
       # on this machine (the `screen` profile, CSAM_SCAN_PROVIDER=nsfwjs), or a hash-matching scanner
@@ -544,7 +530,7 @@ services:
       LONG_TASK_USD_PER_TASK: ${LONG_TASK_USD_PER_TASK:-}
       MODEL_PRICES_USD_PER_M: ${MODEL_PRICES_USD_PER_M:-}
     # config/ holds the models file setup.sh writes when your own server's models call tools.
-    volumes: &web-volumes ["agent-token:/agent-token:ro", "./config:/config:ro"]
+    volumes: &web-volumes [local-files:/data/files, "agent-token:/agent-token:ro", "./config:/config:ro"]
     restart: unless-stopped
 
   # Web's image and settings, running its background jobs from a queue in the database (schema pgboss):
@@ -598,7 +584,7 @@ configs:
 
 volumes:
   db:
-  files:
+  local-files:
   models:
   speech:
   transcribe:
