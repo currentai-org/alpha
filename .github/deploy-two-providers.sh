@@ -26,6 +26,8 @@ cleanup() {
 	local code=$?
 	# On a failure, web's own log is the only record of why it stopped.
 	[ "$code" -eq 0 ] || docker compose logs --no-color --tail 120 web worker >&2 || true
+	# Names only, never values: which settings the web container was given.
+	[ "$code" -eq 0 ] || docker compose run --rm --no-deps web -e 'console.log(Object.keys(process.env).sort().join(" "))' >&2 || true
 	docker compose down -v > /dev/null 2>&1 || true
 	rm -f .env
 }
