@@ -100,9 +100,10 @@ too. An Open WebUI install's names work as they are: `OPENID_PROVIDER_URL` with 
 `OAUTH_CLIENT_SECRET`, `OAUTH_PROVIDER_NAME` and `OAUTH_SCOPES`; where both are set, the `OIDC_*` names
 win. `../selfhost/README.md`, "Configuration", has the details.
 
-Web reads the provider's discovery document once, at start. If the provider can't be reached then,
-web logs it, leaves the button off, and keeps every other sign-in method; run
-`docker compose restart web worker` once the provider is back.
+The provider may start after web. Web logs that it could not reach it, keeps the button and every
+other sign-in method, and fetches the provider's discovery document again on the next click, so the
+first sign-in once the provider is up works with no restart. A click while it is still down shows an
+error on the sign-in page.
 
 ## Web search with sources
 
