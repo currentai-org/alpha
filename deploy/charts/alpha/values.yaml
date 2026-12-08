@@ -5,7 +5,7 @@
 image:
   repository: ghcr.io/currentai-org/alpha
   # The release tag deploy/compose.yaml pins. A digest (sha256:...) in `digest` wins over the tag.
-  tag: "0.3.0-preview.28" # x-release-please-version
+  tag: "0.3.0-preview.29" # x-release-please-version
   digest: ""
   pullPolicy: IfNotPresent
 
