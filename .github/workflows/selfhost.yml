@@ -797,6 +797,8 @@ jobs:
           env "${stubs[@]}" docker compose --profile '*' pull --dry-run
       - name: The stack answers a guest turn
         run: ./.github/deploy-compose-smoke.sh
+      - name: A models file offers two providers, and each answers a turn
+        run: ./.github/deploy-two-providers.sh
       - name: The hosted edition's declines fail the check
         run: |
           set +e

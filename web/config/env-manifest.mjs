@@ -826,7 +826,7 @@ export const ENV_MANIFEST = {
 		desc: "Kept from upstream chat-ui (retired model ids). Nothing reads it; retired ids are listed in code.",
 	},
 	OPENAI_API_BASE_URLS: {
-		desc: "Open WebUI's name for the model endpoint: ';'-separated base URLs. Read only while OPENAI_BASE_URL is unset; Alpha serves one endpoint, so the first is used and the rest are logged as ignored. Keys pair with URLs by position in OPENAI_API_KEYS.",
+		desc: "Open WebUI's name for the model endpoint: ';'-separated base URLs. Read only while OPENAI_BASE_URL is unset. The first is the primary endpoint; chat also offers the models every later one lists, each sent to its own endpoint. Keys pair with URLs by position in OPENAI_API_KEYS.",
 	},
 	OPENAI_API_KEY: {
 		req: true,
