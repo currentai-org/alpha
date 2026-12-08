@@ -20,6 +20,7 @@ export interface Metrics {
 	};
 	search: {
 		fallThroughTotal: Counter<"piece" | "step" | "reason">;
+		engineSkippedTotal: Counter<"engine" | "reason">;
 	};
 }
 
@@ -125,6 +126,12 @@ export class MetricsServer {
 					name: "search_fall_through_total",
 					help: "Lookups a chain step handed to the next step, by piece, the step it left and why",
 					labelNames: ["piece", "step", "reason"],
+					registers: [registry],
+				}),
+				engineSkippedTotal: new Counter<"engine" | "reason">({
+					name: "search_engine_skipped_total",
+					help: "Searches that did not ask an engine at all, by engine and why (paced: inside arXiv's three-second window)",
+					labelNames: ["engine", "reason"],
 					registers: [registry],
 				}),
 			},

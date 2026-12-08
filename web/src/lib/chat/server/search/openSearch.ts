@@ -16,6 +16,7 @@
 // on the map, not something we fake.
 
 import { DEPLOYMENT } from "$lib/deployment";
+import { SELF_HOST_URL } from "$lib/chat/constants/retention";
 import { distillQuery } from "./distill";
 import { correctEntityQuery } from "./entityCorrection";
 import { entityNameCorrectionEnabled } from "$lib/chat/server/entityCorrectionGate";
@@ -28,6 +29,7 @@ import { captureServerException } from "$lib/chat/server/errorTracking";
 import { logger } from "$lib/chat/server/logger";
 import { MetricsServer } from "$lib/chat/server/metrics";
 import { replayAwareFetch } from "$lib/chat/server/openaiClient";
+import { getRequestContext } from "$lib/chat/server/requestContext";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import {
 	classifyQueryIntent,
@@ -116,7 +118,40 @@ function clamp01(v: number): number {
 	return v > 1 ? 1 : v;
 }
 
-const UA = `${DEPLOYMENT.crawlerAgent} (open-knowledge search${DEPLOYMENT.contactEmail ? `; ${DEPLOYMENT.contactEmail}` : ""})`;
+/**
+ * The User-Agent every engine call sends. Wikimedia's User-Agent policy asks every script for a way to
+ * reach its operator and may block one that gives none, so the agent always names a contact: SEARCH_CONTACT (an address or page a self-hoster sets), else the deployment's own contact,
+ * else this project's repository, which at least names the software.
+ */
+export function searchUserAgent(): string {
+	const contact = (config.SEARCH_CONTACT ?? "").trim() || DEPLOYMENT.contactEmail || SELF_HOST_URL;
+	return `${DEPLOYMENT.crawlerAgent} (open-knowledge search; ${contact})`;
+}
+
+/**
+ * arXiv's API terms ask for at most one request every three seconds, on one connection. Each process keeps
+ * to that without a queue: a search that comes sooner than three seconds after the last arXiv call skips
+ * arXiv and is answered by the other engines. A queue would hold searches whose deadline had already
+ * passed, and under load every later search would wait behind them.
+ */
+export const ARXIV_INTERVAL_MS = 3_000;
+let arxivOpensAt = 0;
+/** True when this call may ask arXiv now, and closes the window for the next three seconds. */
+function takeArxivTurn(now = Date.now()): boolean {
+	if (now < arxivOpensAt) return false;
+	arxivOpensAt = now + ARXIV_INTERVAL_MS;
+	return true;
+}
+/** Forgets when arXiv was last asked, so each spec starts with an open window. */
+export function resetArxivPacing(): void {
+	arxivOpensAt = 0;
+}
+
+/** The User-Agent for reading a page a person linked: the deployment's own contact, never SEARCH_CONTACT,
+ *  which is for the search engines and may be a personal address. */
+function pageUserAgent(): string {
+	return `${DEPLOYMENT.crawlerAgent} (open-knowledge search${DEPLOYMENT.contactEmail ? `; ${DEPLOYMENT.contactEmail}` : ""})`;
+}
 
 // An engine's refusal (402 out of credit, 403 key revoked, 429 rate-limited) carries its
 // status as a field, so the "engine failed" line logs it and a log alert can count refusals per
@@ -157,7 +192,7 @@ async function getJSON(
 	signal?: AbortSignal,
 	headers?: Record<string, string>
 ): Promise<unknown> {
-	const res = await replayAwareFetch(url, { headers: { "User-Agent": UA, ...headers }, signal }, { liveOnMiss: true });
+	const res = await replayAwareFetch(url, { headers: { "User-Agent": searchUserAgent(), ...headers }, signal }, { liveOnMiss: true });
 	if (!res.ok) {
 		throw new EngineHttpError(url, res.status);
 	}
@@ -165,7 +200,7 @@ async function getJSON(
 }
 
 async function getText(url: string, signal?: AbortSignal): Promise<string> {
-	const res = await replayAwareFetch(url, { headers: { "User-Agent": UA }, signal }, { liveOnMiss: true });
+	const res = await replayAwareFetch(url, { headers: { "User-Agent": searchUserAgent() }, signal }, { liveOnMiss: true });
 	if (!res.ok) {
 		throw new EngineHttpError(url, res.status);
 	}
@@ -182,7 +217,7 @@ async function postJSON(
 	// recording like a model call does; anywhere else it is plain fetch.
 	const res = await replayAwareFetch(url, {
 		method: "POST",
-		headers: { "User-Agent": UA, "Content-Type": "application/json", ...headers },
+		headers: { "User-Agent": searchUserAgent(), "Content-Type": "application/json", ...headers },
 		body: JSON.stringify(body),
 		signal,
 	});
@@ -929,7 +964,7 @@ async function fetchLinkedPageDirect(url: string, host: string): Promise<SearchC
 		const res = await ssrfStrictFetch(url, {
 			redirect: "follow",
 			signal: controller.signal,
-			headers: { "User-Agent": UA, accept: "text/html;q=1,*/*;q=0.1" },
+			headers: { "User-Agent": pageUserAgent(), accept: "text/html;q=1,*/*;q=0.1" },
 		});
 		const contentType = (res.headers.get("content-type") || "").toLowerCase();
 		if (!res.ok || !contentType.includes("text/html")) {
@@ -1026,7 +1061,7 @@ async function searchOpenAlex(
 // recency — sortBy=submittedDate gives the newest papers first, which is exactly what the citation-ranked
 // OpenAlex (oldest-most-cited) and the encyclopedic Wikipedia can't. Keyless. Returns Atom XML, which
 // parseArxivAtom reads (arxivAtom.ts).
-async function searchArxiv(
+export async function searchArxiv(
 	query: string,
 	limit: number,
 	signal?: AbortSignal
@@ -1039,6 +1074,11 @@ async function searchArxiv(
 	// OpenAlex's citation-ranked classics, so this still broadens recency where it's relevant.
 	u.searchParams.set("sortBy", "relevance");
 	u.searchParams.set("max_results", String(limit));
+	// A scenario run replays arXiv from a recording, so only a call that may reach arXiv takes a turn.
+	if (!getRequestContext()?.replayMode && !takeArxivTurn()) {
+		MetricsServer.getMetrics().search.engineSkippedTotal.inc({ engine: "arxiv", reason: "paced" });
+		return [];
+	}
 	const xml = await getText(u.toString(), signal);
 	return parseArxivAtom(xml);
 }

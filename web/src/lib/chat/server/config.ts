@@ -312,6 +312,9 @@ type ExtraConfigKeys =
 	| "WIKIPEDIA_CHAIN"
 	// true: every web search stays on the machine; only local engines (the Kiwix archive) run.
 	| "SEARCH_LOCAL_ONLY"
+	// How the public search engines can reach this install's operator (an email address or a page), sent in
+	// their User-Agent. Wikimedia blocks agents with no contact. Unset: the deployment's contact, else the repository.
+	| "SEARCH_CONTACT"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.
 	| "READ_ALOUD_BASE_URL"
 	// Optional bearer for READ_ALOUD_BASE_URL; unset sends no Authorization header.

@@ -546,6 +546,9 @@ export const ENV_MANIFEST = {
 	SEARCH_LOCAL_ONLY: {
 		desc: "true keeps every web search on the machine: only local engines (the Kiwix archive at KIWIX_URL) are asked, no public search engine is sent the question, and a pasted link is fetched directly rather than through Firecrawl.",
 	},
+	SEARCH_CONTACT: {
+		desc: "How the public search engines can reach this install's operator (an email address or a page), sent in their User-Agent; Wikimedia asks every script for one. Unset, the deployment's contactEmail, else this project's repository.",
+	},
 	KIWIX_MODE: {
 		desc: "The older form of WIKIPEDIA_CHAIN, read only while that is unset: only is kiwix, anything else (fallback, the default) is wikipedia,kiwix.",
 	},
