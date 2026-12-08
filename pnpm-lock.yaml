@@ -263,9 +263,6 @@ importers:
       openid-client:
         specifier: ^6.8.7
         version: 6.8.7
-      p-throttle:
-        specifier: ^8.1.1
-        version: 8.1.1
       papaparse:
         specifier: ^5.7.0
         version: 5.7.0
@@ -5206,10 +5203,6 @@ packages:
   p-retry@4.6.2:
     resolution: {integrity: sha512-312Id396EbJdvRONlngUx0NydfrIQ5lsYu0znKVUzVvArzEIt08V1qhtyESbGVd1FGX7UKtiFp5uwKZdM8wIuQ==}
     engines: {node: '>=8'}
-
-  p-throttle@8.1.1:
-    resolution: {integrity: sha512-xxWFBUyvbrQ10XC3VAr0SoXoOCKXqCX/yvbFIkBE98upphHFwjIKR6AId13ZH3jngFfF6yK43QTOtrngYAmFMA==}
-    engines: {node: '>=20'}
 
   package-manager-detector@1.8.0:
     resolution: {integrity: sha512-yQA4H19AmPEoMUeavPMDIe1higySl/gH/yaQrkT/s07Qp+7pp2hYz30N3z2l5BkjVkF9Ow6o0wjJamm2y7Sn0A==}
@@ -10919,8 +10912,6 @@ snapshots:
     dependencies:
       '@types/retry': 0.12.0
       retry: 0.13.1
-
-  p-throttle@8.1.1: {}
 
   package-manager-detector@1.8.0: {}
 

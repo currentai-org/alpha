@@ -409,8 +409,8 @@ is down or slower than `RERANK_TIMEOUT_MS`, the turn answers without sources, ne
 Wikipedia and Wikinews ask every client for a way to reach its operator, and may block one that gives
 none. Set `SEARCH_CONTACT` in `.env` to an email address or a page of yours, and search sends it in its
 User-Agent. Unset, it sends this project's repository. arXiv asks for one request every three seconds,
-so each app process spaces its arXiv calls that far apart, and a search that comes sooner waits its turn
-within the search's deadline.
+so each app process asks it at most that often: a search that comes sooner skips arXiv and is answered by
+the other engines.
 
 On CPU the reranker is the slow part, and compose's defaults assume 4 cores. On 4-core CI runners it
 scored 1,000 characters in 0.44 to 1.36 s across 14 runs, a threefold spread between machines of the

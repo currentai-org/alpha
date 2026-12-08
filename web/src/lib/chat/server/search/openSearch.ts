@@ -16,7 +16,6 @@
 // on the map, not something we fake.
 
 import { DEPLOYMENT } from "$lib/deployment";
-import pThrottle from "p-throttle";
 import { SELF_HOST_URL } from "$lib/chat/constants/retention";
 import { distillQuery } from "./distill";
 import { correctEntityQuery } from "./entityCorrection";
@@ -130,16 +129,28 @@ export function searchUserAgent(): string {
 }
 
 /**
- * arXiv's API terms ask for at most one request every three seconds, on one connection. Each process
- * keeps to that: a search that arrives inside the window waits its turn, and its engine deadline still
- * applies while it waits. Scenario runs that replay recordings skip the wait.
+ * arXiv's API terms ask for at most one request every three seconds, on one connection. Each process keeps
+ * to that without a queue: a search that comes sooner than three seconds after the last arXiv call skips
+ * arXiv and is answered by the other engines. A queue would hold searches whose deadline had already
+ * passed, and under load every later search would wait behind them.
  */
 export const ARXIV_INTERVAL_MS = 3_000;
-const newArxivTurn = () => pThrottle({ limit: 1, interval: ARXIV_INTERVAL_MS })(() => Promise.resolve());
-let arxivTurn = newArxivTurn();
+let arxivOpensAt = 0;
+/** True when this call may ask arXiv now, and closes the window for the next three seconds. */
+function takeArxivTurn(now = Date.now()): boolean {
+	if (now < arxivOpensAt) return false;
+	arxivOpensAt = now + ARXIV_INTERVAL_MS;
+	return true;
+}
 /** Forgets when arXiv was last asked, so each spec starts with an open window. */
 export function resetArxivPacing(): void {
-	arxivTurn = newArxivTurn();
+	arxivOpensAt = 0;
+}
+
+/** The User-Agent for reading a page a person linked: the deployment's own contact, never SEARCH_CONTACT,
+ *  which is for the search engines and may be a personal address. */
+function pageUserAgent(): string {
+	return `${DEPLOYMENT.crawlerAgent} (open-knowledge search${DEPLOYMENT.contactEmail ? `; ${DEPLOYMENT.contactEmail}` : ""})`;
 }
 
 // An engine's refusal (402 out of credit, 403 key revoked, 429 rate-limited) carries its
@@ -953,7 +964,7 @@ async function fetchLinkedPageDirect(url: string, host: string): Promise<SearchC
 		const res = await ssrfStrictFetch(url, {
 			redirect: "follow",
 			signal: controller.signal,
-			headers: { "User-Agent": searchUserAgent(), accept: "text/html;q=1,*/*;q=0.1" },
+			headers: { "User-Agent": pageUserAgent(), accept: "text/html;q=1,*/*;q=0.1" },
 		});
 		const contentType = (res.headers.get("content-type") || "").toLowerCase();
 		if (!res.ok || !contentType.includes("text/html")) {
@@ -1063,11 +1074,8 @@ export async function searchArxiv(
 	// OpenAlex's citation-ranked classics, so this still broadens recency where it's relevant.
 	u.searchParams.set("sortBy", "relevance");
 	u.searchParams.set("max_results", String(limit));
-	// A scenario run replays arXiv from a recording, so only a call that may reach arXiv waits its turn.
-	if (!getRequestContext()?.replayMode) {
-		await arxivTurn();
-		signal?.throwIfAborted();
-	}
+	// A scenario run replays arXiv from a recording, so only a call that may reach arXiv takes a turn.
+	if (!getRequestContext()?.replayMode && !takeArxivTurn()) return [];
 	const xml = await getText(u.toString(), signal);
 	return parseArxivAtom(xml);
 }

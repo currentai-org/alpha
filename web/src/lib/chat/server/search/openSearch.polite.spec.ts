@@ -41,14 +41,16 @@ describe("every engine call tells the engine how to reach the operator", () => {
 });
 
 describe("arXiv is asked at most once every three seconds", () => {
-	it("a second search inside the window waits until it has passed before calling arXiv", async () => {
+	it("a search inside the window skips arXiv without a request, and one after it asks again", async () => {
 		vi.useFakeTimers();
 		const calls = stubFetch();
-		const both = Promise.all([searchArxiv("transformers", 2), searchArxiv("diffusion", 2)]);
-		await vi.advanceTimersByTimeAsync(ARXIV_INTERVAL_MS * 2);
-		await both;
-		const arxiv = calls.filter((c) => c.url.startsWith("https://export.arxiv.org/"));
-		expect(arxiv).toHaveLength(2);
-		expect(arxiv[1].at - arxiv[0].at).toBeGreaterThanOrEqual(ARXIV_INTERVAL_MS);
+		const arxiv = () => calls.filter((c) => c.url.startsWith("https://export.arxiv.org/"));
+		await searchArxiv("transformers", 2);
+		expect(await searchArxiv("diffusion", 2)).toEqual([]);
+		expect(arxiv()).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(ARXIV_INTERVAL_MS);
+		await searchArxiv("retrieval", 2);
+		expect(arxiv()).toHaveLength(2);
+		expect(arxiv()[1].at - arxiv()[0].at).toBeGreaterThanOrEqual(ARXIV_INTERVAL_MS);
 	});
 });
