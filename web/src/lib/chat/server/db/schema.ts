@@ -1083,6 +1083,10 @@ export const userSchedules = pgTable(
 		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
 		/** Set when the person stopped it; no run is queued after. */
 		stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+		/** The last firing that queued nothing, and why: its last run was still going, or the owner's long-task
+		 *  budget or task limit refused it. Settings shows it, so a run that never came is explained. */
+		lastSkippedAt: timestamp("last_skipped_at", { withTimezone: true }),
+		lastSkipReason: text("last_skip_reason", { enum: ["busy", "refused"] }),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [index("user_schedules_user_idx").on(t.userId, t.createdAt)]

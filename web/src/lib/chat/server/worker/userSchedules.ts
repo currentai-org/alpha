@@ -13,6 +13,7 @@ import {
 	allActiveUserSchedules,
 	insertUserSchedule,
 	readUserSchedule,
+	recordScheduleSkip,
 	scheduleHasUnfinishedRun,
 	stopUserScheduleRow,
 	type UserScheduleRow,
@@ -101,9 +102,9 @@ export async function stopUserSchedule(boss: Pick<PgBoss, "unschedule">, id: str
 }
 
 function putInBoss(boss: Pick<PgBoss, "schedule">, s: Pick<UserScheduleRow, "id" | "cron" | "tz">): Promise<void> {
-	// The job carries only the row's id; the prompt stays in the row. A firing missed while no worker ran is
-	// skipped, never sent late.
-	return boss.schedule(USER_SCHEDULE_QUEUE, s.cron, { scheduleId: s.id } satisfies UserScheduleJob, { tz: s.tz, key: s.id, missed: "skip" });
+	// The job carries only the row's id; the prompt stays in the row. Firings missed while no worker ran (a
+	// deploy, a restart) send one run when it is back, so a morning summary comes late rather than never.
+	return boss.schedule(USER_SCHEDULE_QUEUE, s.cron, { scheduleId: s.id } satisfies UserScheduleJob, { tz: s.tz, key: s.id, missed: "once" });
 }
 
 export type FireOutcome = "queued" | "stopped" | "busy" | "refused";
@@ -125,11 +126,13 @@ export async function fireUserSchedule(boss: Pick<PgBoss, "send" | "unschedule">
 	}
 	if (await scheduleHasUnfinishedRun(scheduleId)) {
 		logger.info({ scheduleId }, "[schedule] last run still going; this firing skipped");
+		await recordScheduleSkip(scheduleId, "busy").catch(() => {});
 		return "busy";
 	}
 	const room = await deps.budgetRoom(row.userId);
 	if (!room.ok) {
 		logger.info({ scheduleId }, "[schedule] firing skipped: the owner's long-task budget or task limit refused it");
+		await recordScheduleSkip(scheduleId, "refused").catch(() => {});
 		return "refused";
 	}
 	const taskId = (deps.newId ?? (() => crypto.randomUUID()))();
@@ -186,4 +189,43 @@ export async function startUserSchedules(boss: UserScheduleBoss, deps: Partial<F
 		);
 	}
 	if (rows.length) logger.info({ schedules: rows.length }, "[schedule] schedules in place");
+}
+
+/** How many upcoming runs the card shows. */
+const CARD_RUNS = 3;
+
+/**
+ * schedule_run's check and create (mcp/scheduleKit.ts), from a chat turn: through the web's send-only pg-boss,
+ * which writes schedule rows the worker's timekeeper reads.
+ */
+export function scheduleDepsFromWeb(
+	owner: { userId: string; conversationId: string; webSearchMode?: UserScheduleRow["webSearchMode"] },
+	getBoss: () => Promise<ScheduleWriteBoss> = async () => (await import("./longTaskQueue")).sendOnlyBoss(),
+	env: Record<string, string | undefined> = process.env
+): {
+	check(cron: string, tz: string): Promise<{ ok: true; next: Date[] } | { ok: false; text: string }>;
+	create(s: { cron: string; tz: string; prompt: string }): Promise<{ id: string } | { refused: string }>;
+} {
+	return {
+		async check(cron, tz) {
+			const boss = await getBoss();
+			try {
+				checkSchedule(boss, cron, tz, minIntervalMinutes(env));
+			} catch (e) {
+				if (e instanceof ScheduleRefused) return { ok: false, text: e.message };
+				throw e;
+			}
+			return { ok: true, next: boss.previewSchedule(cron.trim(), { tz, count: CARD_RUNS }) };
+		},
+		async create(s) {
+			const id = crypto.randomUUID();
+			try {
+				await createUserSchedule(await getBoss(), { id, ...owner, ...s }, env);
+			} catch (e) {
+				if (e instanceof ScheduleRefused) return { refused: e.message };
+				throw e;
+			}
+			return { id };
+		},
+	};
 }

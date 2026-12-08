@@ -246,6 +246,47 @@
 		{
 			"match": {
 				"model": "mistral-large-2610",
+				"userMessage": "SCHEDULE-SMOKE: every minute, say that the scheduled run landed",
+				"toolName": "schedule_run",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "schedule_run",
+						"arguments": {
+							"cron": "* * * * *",
+							"timezone": "UTC",
+							"when": "every minute",
+							"prompt": "SCHEDULE-SMOKE-RUN: say that the scheduled run landed."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SCHEDULE-SMOKE: every minute, say that the scheduled run landed",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "Scheduled: it runs every minute, each run's answer appears here, and Settings → Scheduled runs has a Stop."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SCHEDULE-SMOKE-RUN",
+				"hasToolResult": false
+			},
+			"response": {
+				"content": "The scheduled run landed."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-SLOW: build the shapes package",
 				"toolName": "run_in_background",
 				"hasToolResult": false

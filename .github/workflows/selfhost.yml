@@ -1940,7 +1940,8 @@ jobs:
   # made through sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a
   # second task is interrupted and resumed, three more finish through a worker restart with no Resume, Cancel
   # stops another's turn, a stale queued one expires, and one runs in a browser, as does the spine (an attached CSV,
-  # its step, a long task with the tab closed, the reopened answer's file and chart). Prints each service's memory for
+  # its step, a long task with the tab closed, the reopened answer's file and chart), and a schedule set to every minute
+  # runs in its conversation until Settings stops it. Prints each service's memory for
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   # It also runs in the merge queue, on the merged tree, because the sandbox and worker paths it covers are
   # where two pull requests that each pass alone can break together.
@@ -1972,7 +1973,8 @@ jobs:
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
           # The long-task turns also drive web's worker, sandbox and background-task code, the tool loop and
-          # the long-task budget and the model prices it reads each round, the mock model, and the rail's parked-task marker.
+          # the long-task budget and the model prices it reads each round, the mock model, the rail's parked-task marker,
+          # and scheduled runs (the schedule_run card, the worker's firings, Settings' Stop).
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/scripts/worker.ts web/vite.operator-cli.config.ts web/vite.defines.ts web/e2e/mock-model/ \
@@ -1981,7 +1983,9 @@ jobs:
             web/src/lib/chat/server/loop/ web/src/lib/chat/server/endpoints/openai/calculateTool.ts \
             web/src/lib/chat/server/db/longTaskTokenAllowance.ts web/src/lib/chat/server/db/backgroundTasks.ts \
             web/src/routes/chat/api/v2/background-tasks/ web/src/lib/chat/stores/waitingTasks.svelte.ts \
-            web/src/lib/chat/server/modelPrice.ts web/config/modelPrices.ts web/src/lib/chat/server/endpoints/openai/endpointOai.ts)
+            web/src/lib/chat/server/modelPrice.ts web/config/modelPrices.ts web/src/lib/chat/server/endpoints/openai/endpointOai.ts \
+            web/src/lib/chat/server/mcp/scheduleKit.ts web/src/lib/chat/server/db/userSchedules.ts \
+            'web/src/routes/chat/settings/(nav)/scheduled-runs/')
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"
