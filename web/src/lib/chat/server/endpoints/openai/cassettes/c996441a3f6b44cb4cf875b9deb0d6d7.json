@@ -1,7 +1,7 @@
 {
 	"requestHash": "c996441a3f6b44cb4cf875b9deb0d6d7",
 	"path": "/v1/cloudflare/clef",
-	"host": "router.stg.aipotluck.org",
+	"host": "router.stg.example.test",
 	"status": 200,
 	"headers": {
 		"content-type": "application/json"

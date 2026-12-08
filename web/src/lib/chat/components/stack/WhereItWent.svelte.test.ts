@@ -21,7 +21,7 @@ describe("WhereItWent", () => {
 				route: "",
 				model: "mistral-large-2512",
 				backend: "https://api.mistral.ai/v1",
-				lane: "router.stg.aipotluck.org",
+				lane: "router.stg.example.test",
 				appRegion: "fra1",
 			}),
 			storageRegion: "eu-central-1",

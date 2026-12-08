@@ -11,6 +11,8 @@
 		"https://alpha-git-*-example.vercel.app"
 	],
 	"modelRouterHost": "router.stg.example.test",
+	"gatewayHost": "gateway.example.test",
+	"gatewayName": "Example Org's inference gateway",
 	"statusPageUrl": "https://status.example.test",
 	"userAgent": "example.test",
 	"crawlerAgent": "AIPotluck/0.1",

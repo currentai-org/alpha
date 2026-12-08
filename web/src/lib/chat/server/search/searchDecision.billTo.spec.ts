@@ -57,7 +57,7 @@ describe("decideSearchViaTool bill-to header", () => {
 	});
 
 	it("sends no org to the LiteLLM gateway", async () => {
-		h.cfg.OPENAI_BASE_URL = "https://api-internal.publicai.co/v1";
+		h.cfg.OPENAI_BASE_URL = "https://gateway.example.test/v1";
 		const verdict = await decideSearchViaTool("what happened today", locals);
 		expect(verdict.ok).toBe(true);
 		expect(sentBillTo()).toEqual([undefined, undefined]);

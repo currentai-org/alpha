@@ -9,7 +9,7 @@ import {
 	type RegistryEntry,
 } from "../inferenceTopology";
 
-const GATEWAY = "https://api-internal.publicai.co/v1";
+const GATEWAY = "https://gateway.example.test/v1";
 const HF = "https://router.huggingface.co/v1";
 const COMPARE = "https://compare.example/v1";
 
@@ -61,7 +61,7 @@ describe("inference topology from the registry", () => {
 		expect(unserved).toEqual([]);
 		expect(fetchIds).not.toHaveBeenCalled();
 		expect(describeRoles(cfg)).toContain(
-			"fallback=backup:swiss-ai/apertus-v1.5-70b@gateway[api-internal.publicai.co] (sent as swiss-ai/apertus-v1.5-70b-thinking)"
+			"fallback=backup:swiss-ai/apertus-v1.5-70b@gateway[gateway.example.test] (sent as swiss-ai/apertus-v1.5-70b-thinking)"
 		);
 	});
 

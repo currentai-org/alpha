@@ -206,7 +206,7 @@ describe("computePulseNodes — streaming pulse honesty (same gates, applied liv
 		// hosts, explicitly excluded (NOT_A_BACKEND), never a nameable institution.
 		expect(backendComputeNode("https://router.huggingface.co/v1")).toBeUndefined();
 		// The GATEWAY's own host is not a backend — reading it as one is the original conflation.
-		expect(backendComputeNode("https://api-internal.publicai.co/v1")).toBeUndefined();
+		expect(backendComputeNode("https://gateway.example.test/v1")).toBeUndefined();
 	});
 
 	it("pulses the compute cell only when the answer truly runs on sovereign compute", () => {

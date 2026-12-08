@@ -236,7 +236,7 @@ describe("replayOrRecord", () => {
 			shared.set(`develop:${key}`, {
 				requestHash: key,
 				path: "/v1/chat/completions",
-				host: "api-internal.publicai.co",
+				host: "gateway.example.test",
 				status: 200,
 				headers: { "content-type": "text/event-stream", "x-litellm-model-group": group },
 				body: SSE,
@@ -244,7 +244,7 @@ describe("replayOrRecord", () => {
 			});
 		};
 		const mediumLive = () => vi.fn(async () => new Response(SSE, { headers: { "content-type": "text/event-stream", "x-litellm-model-group": MEDIUM } }));
-		const MEDIUM_URL = "https://api-internal.publicai.co/v1/chat/completions";
+		const MEDIUM_URL = "https://gateway.example.test/v1/chat/completions";
 
 		it("re-records a recording whose gateway group names another model than the request, when the run records misses", async () => {
 			groupedAs("c837af998700a05bfabfd37326374b1ea08566b837557dd4ceed069edadad2bd");

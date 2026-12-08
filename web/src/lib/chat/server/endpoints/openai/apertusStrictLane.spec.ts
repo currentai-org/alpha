@@ -14,7 +14,7 @@ vi.mock("$lib/chat/server/flags", () => ({
 const { endpointOai } = await import("./endpointOai");
 const { resetStrictLaneCacheForTests, roleCapableDeployment } = await import("./apertusStrictLane");
 
-const GATEWAY = "https://api-internal.publicai.co/v1";
+const GATEWAY = "https://gateway.example.test/v1";
 const GROUP = "swiss-ai/apertus-v1.5-70b";
 const INFOMANIAK_ID = "inf0000000000000000000000000000000000000000000000000000000000001";
 const FEATHERLESS_ID = "fea0000000000000000000000000000000000000000000000000000000000002";

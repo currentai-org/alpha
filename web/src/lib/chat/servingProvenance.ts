@@ -33,8 +33,8 @@ export type ServingProvenance = {
 	 * must read, rather than each surface re-deriving its own from `isSovereign` alone (which is what
 	 * persona.ts's servingClause and grounding.ts's buildServingNote would otherwise each do independently;
 	 * `isSovereign` is the imprecise one: true for the gateway even though it fans out to Featherless).
-	 * `api-internal.publicai.co`, the only configured sovereign host, is not itself
-	 * in SWISS_BACKEND_HOSTS, so this is `false` in production — and stays correct automatically
+	 * The hosted installation's gateway (DEPLOYMENT.gatewayHost), its only configured sovereign host, is
+	 * not itself in SWISS_BACKEND_HOSTS, so this is `false` in production — and stays correct automatically
 	 * if a direct Swiss lane is ever configured again (CSCS-direct, retired).
 	 */
 	namesSwitzerland: boolean;
@@ -114,17 +114,21 @@ const STATIC_HOSTS: Record<string, HostFacts> = {
 // SOVEREIGN_HOSTS gives the host's other lanes. Kept apart from STATIC_HOSTS because an entry there
 // would shadow the SOVEREIGN_HOSTS entry for the host's Apertus lane.
 //
-// The gateway (api-internal.publicai.co) load-balances Mistral Medium 3.5 and Large 2512 across
+// The hosted installation's gateway (DEPLOYMENT.gatewayHost) load-balances Mistral Medium 3.5 and Large 2512 across
 // La Plateforme, Scaleway in Paris, and OpenRouter, whose only provider for both is Mistral itself.
 // Every route ends in France, at Mistral AI or Scaleway. If the router adds a
 // provider outside France, this entry is false and must change with it.
 const ROUTED_VENDORS: Record<string, { via: string; makers: Record<string, HostFacts> }> = {
-	"api-internal.publicai.co": {
-		via: "the Public AI router",
-		makers: {
-			"Mistral AI": { label: "Mistral AI or Scaleway", sovereign: false, vendor: { country: "France" } },
-		},
-	},
+	...(DEPLOYMENT.gatewayHost
+		? {
+				[DEPLOYMENT.gatewayHost]: {
+					via: DEPLOYMENT.gatewayName ?? "the inference gateway",
+					makers: {
+						"Mistral AI": { label: "Mistral AI or Scaleway", sovereign: false, vendor: { country: "France" } },
+					},
+				},
+			}
+		: {}),
 };
 
 // Sovereign serving hosts (served DIRECTLY on public supercompute, the production
@@ -192,7 +196,7 @@ const SWISSAI_ORG_URL = "https://huggingface.co/swiss-ai";
 // fact that a host has a name: naming a backend and claiming it Swiss were once the same edit, and
 // that would have called api.featherless.ai and api.sea-lion.ai Swiss.
 //
-// The sovereign lane's gateway, api-internal.publicai.co, is our own routing infrastructure and stays
+// The sovereign lane's gateway (DEPLOYMENT.gatewayHost) is routing infrastructure, not a backend, and stays
 // in config, out of the table. endpointOai warns on every response that lands outside the Swiss set.
 
 /** The Swiss hosts as data. `servedBackends.spec.ts` pins the set and the generated copy that
@@ -277,10 +281,10 @@ export function backendIsSwiss(backendBaseURL?: string): boolean {
  * compute that wrote the USER'S ANSWER. The same OpenAI client also carries every side-call —
  * conversation titles, the search-trigger decision, the query rewrite, the world-model verifier, and
  * the second-opinion panel, which fans out to EuroLLM and Olmo deliberately *because* they are not
- * models Public AI hosts. Those land on `api-internal-intel.publicai.co`, outside the allowlist, and
+ * models the sovereign lane hosts. Those land on another gateway host, outside the allowlist, and
  * they falsify nothing: the answer still came from Switzerland.
  *
- * Without this distinction, every side-call to `api-internal-intel.publicai.co/{olmo,eurollm}/v1`
+ * Without this distinction, every side-call to that host's `/{olmo,eurollm}/v1`
  * would log "the sovereign-compute copy is false for this turn" about a turn whose answer came from
  * CSCS. Those calls stay away only while SECOND_OPINION_MODEL is pinned off "auto", so the false
  * positive is dormant, not fixed.
@@ -435,8 +439,8 @@ export function resolveServing(
 		// whose CONFIGURED host is itself one of the vetted single-institution
 		// SWISS_BACKEND_HOSTS (a direct CSCS/Infomaniak connection, no gateway fan-out) still makes the
 		// specific claim truthfully, by construction — that's the ONLY shape under which the pre-answer
-		// hero/welcome copy can name Switzerland without a per-answer measurement. `api-internal.publicai.co`
-		// (today's only configured sovereign host) is not itself in that set — it fans out to a mix of
+		// hero/welcome copy can name Switzerland without a per-answer measurement. The gateway
+		// (DEPLOYMENT.gatewayHost, today's only configured sovereign host) is not itself in that set — it fans out to a mix of
 		// backends chosen per request — so today this branch always takes the non-specific path below.
 		if (backendIsSwiss(baseURL)) {
 			// The per-answer backend IS knowable and is the surface allowed to be specific: it arrives on

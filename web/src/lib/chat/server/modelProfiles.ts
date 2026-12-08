@@ -5,6 +5,7 @@
 // shape) was wrong for every provider that serves two models differently. Every caller that builds a
 // request body asks this module rather than carrying its own copy of a provider's quirks.
 
+import { DEPLOYMENT } from "$lib/deployment";
 import { flattensRolesUnprobed } from "./harnessProfiles";
 import verified from "./modelProfiles.verified.json";
 
@@ -53,10 +54,16 @@ export function splitWireId(wireId: string): { model: string; provider: string |
 	return { model: wireId.slice(0, at), provider: wireId.slice(at + 1).toLowerCase() || undefined };
 }
 
-/** The profile key for a host that is not the HF router: the probe records those as `gateway:<host>`. */
+/** The profile key the installation's own gateway (DEPLOYMENT.gatewayHost) is recorded under, so the
+ *  committed file names no host of ours. */
+export const INSTALLATION_GATEWAY_KEY = "gateway:installation-gateway";
+
+/** The profile key for a host that is not the HF router: the probe records those as `gateway:<host>`,
+ *  and the installation's own gateway as INSTALLATION_GATEWAY_KEY. */
 function gatewayProvider(baseURL: string | undefined): string | undefined {
 	try {
 		const host = new URL(baseURL ?? "").hostname.toLowerCase().replace(/\.$/, "");
+		if (host && host === DEPLOYMENT.gatewayHost?.toLowerCase()) return INSTALLATION_GATEWAY_KEY;
 		return host ? `gateway:${host}` : undefined;
 	} catch {
 		return undefined;

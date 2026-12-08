@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rolesNeedFlattening, HF_PROVIDER_PIN, acceptedEffort, measuredReasoningOff, reasoningOffFields, splitWireId } from "./modelProfiles";
+import { rolesNeedFlattening, HF_PROVIDER_PIN, acceptedEffort, measuredEffortSupport, measuredReasoningOff, reasoningOffFields, splitWireId } from "./modelProfiles";
 import { replyLanguageRuleFits } from "./harnessProfiles";
 import verified from "./modelProfiles.verified.json";
 
@@ -26,7 +26,7 @@ describe("reasoningOffFields is keyed by model AND provider, not provider alone"
 });
 
 describe("measuredReasoningOff sends only a measured switch, never the thinking guess", () => {
-	const STG = "https://router.stg.aipotluck.org/v1";
+	const STG = "https://router.stg.example.test/v1";
 
 	it("sends Large 4 no off switch on the staging router, which now refuses reasoning_effort none", () => {
 		expect(measuredReasoningOff("mistralai/mistral-large-2610", STG)).toEqual({});
@@ -75,7 +75,7 @@ describe("acceptedEffort never sends an effort the serving pair rejects", () => 
 });
 
 describe("Mistral Large 4 on the production gateway", () => {
-	const GATEWAY = "https://api-internal.publicai.co/v1";
+	const GATEWAY = "https://gateway.example.test/v1";
 	const LARGE_4 = "mistralai/mistral-large-2610";
 
 	it("sends a none request as low, because the gateway answers 400 to reasoning_effort none", () => {
@@ -88,6 +88,11 @@ describe("Mistral Large 4 on the production gateway", () => {
 
 	it("adds no reasoning-off field to an unstreamed side call, since the gateway has no off switch", () => {
 		expect(measuredReasoningOff(LARGE_4, GATEWAY)).toEqual({});
+	});
+
+	it("reads the gateway's row through the deployment's gatewayHost, and no other host gets it", () => {
+		expect(measuredEffortSupport(LARGE_4, GATEWAY)).toBe(true);
+		expect(measuredEffortSupport(LARGE_4, "https://other-gateway.example.test/v1")).toBeUndefined();
 	});
 });
 

@@ -16,5 +16,11 @@ if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$DEPLOYMENT_JSON"; then
 	echo "::error title=deployment identity::DEPLOYMENT_JSON is not a JSON object."
 	exit 1
 fi
+# The gateway's name, routing facts and measured profile row key on gatewayHost (src/lib/deployment.ts).
+# A missing key would drop them without a sound, so it fails here; null says this installation has none.
+if ! jq -e 'has("gatewayHost")' >/dev/null <<<"$DEPLOYMENT_JSON"; then
+	echo "::error title=deployment identity::DEPLOYMENT_JSON has no gatewayHost key. Set it to the inference gateway's host, or to null when this installation has no gateway."
+	exit 1
+fi
 jq . <<<"$DEPLOYMENT_JSON" > "$OUT"
 echo "wrote $OUT with keys: $(jq -r 'keys | join(", ")' "$OUT")"

@@ -14,7 +14,7 @@ describe("hfBillToHeader", () => {
 
 	it("sends nothing to the LiteLLM gateway, the preview adapter, or a maker's own API", () => {
 		for (const base of [
-			"https://api-internal.publicai.co/v1",
+			"https://gateway.example.test/v1",
 			"https://develop.aipotluck.org/folkways-adapter/v1",
 			"https://api.mistral.ai/v1",
 		]) {

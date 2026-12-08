@@ -16,7 +16,7 @@ import {
 const BASE = "swiss-ai/Apertus-70B-Instruct-2509";
 
 /** The LiteLLM gateway — `config.OPENAI_BASE_URL`, the lane ordinary catalog models are built on. */
-const GATEWAY = "https://api-internal.publicai.co/v1";
+const GATEWAY = "https://gateway.example.test/v1";
 /** A per-model host — reachable ONLY as an endpoint override; nothing global points here. The compare
  *  panel is an example (SECOND_OPINION_BASE_URL). */
 const OWN_HOST = "https://api.swissai.svc.cscs.ch/v1";
@@ -61,7 +61,7 @@ describe("describeServingLane — what the [ttft] log says about where a turn we
 			"publicai"
 		);
 		expect(baseHost).toBe("api.swissai.svc.cscs.ch");
-		expect(baseHost).not.toBe("api-internal.publicai.co");
+		expect(baseHost).not.toBe("gateway.example.test");
 	});
 
 	it("reports a lane modelId VERBATIM — never the internal id, never provider-pinned", () => {
@@ -98,7 +98,7 @@ describe("describeServingLane — what the [ttft] log says about where a turn we
 			GATEWAY,
 			"publicai"
 		);
-		expect(baseHost).toBe("api-internal.publicai.co");
+		expect(baseHost).toBe("gateway.example.test");
 		expect(resolvedModelId).toBe(`${BASE}:publicai`);
 	});
 
@@ -117,7 +117,7 @@ describe("describeServingLane — what the [ttft] log says about where a turn we
 			GATEWAY,
 			"publicai"
 		);
-		expect(baseHost).toBe("api-internal.publicai.co");
+		expect(baseHost).toBe("gateway.example.test");
 		expect(resolvedModelId).toBe(`${BASE}:publicai`);
 	});
 
@@ -133,10 +133,10 @@ describe("describeServingLane — what the [ttft] log says about where a turn we
 
 	it("falls back to the global base URL only when the model carries no endpoint at all", () => {
 		expect(describeServingLane({ id: BASE }, GATEWAY, undefined).baseHost).toBe(
-			"api-internal.publicai.co"
+			"gateway.example.test"
 		);
 		expect(describeServingLane({ id: BASE, endpoints: [] }, GATEWAY, undefined).baseHost).toBe(
-			"api-internal.publicai.co"
+			"gateway.example.test"
 		);
 	});
 
