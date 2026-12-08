@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Which image the deploy-compose smoke runs, for web's image (IMAGE_NAME=alpha, the default) or the data
-# profile's (IMAGE_NAME=alpha-datasette, printed as DATASETTE_IMAGE). Normally the one deploy/compose.yaml
-# pins, and this prints nothing. When the pinned tag is missing from the registry and is the version in
+# profile's (IMAGE_NAME=alpha-datasette, printed as DATASETTE_IMAGE). On a pull request or in the merge queue
+# (GITHUB_EVENT_NAME), always this commit's image, so a change is tested as written; on a push, the one
+# deploy/compose.yaml pins when it is published, and this prints nothing. When the pinned tag is missing from the registry and is the version in
 # .release-please-manifest.json, the stack runs this commit's image instead, built in the job, and this
 # prints ALPHA_IMAGE=localhost:5000/alpha:this-commit for $GITHUB_ENV. A release pull request bumps the
 # pin to a version whose image is built only once the tag is pushed after the merge, so that change gets
@@ -34,6 +35,14 @@ else
 fi
 if [ "$code" = 200 ]; then
 	echo "deploy/compose.yaml pins $pinned, which is published" >&2
+	# A pull request or the merge queue tests the change itself, so its stack runs this commit's image even
+	# when the pin is published; a push to main keeps the pinned image, which is what a self-hoster pulls.
+	case "${GITHUB_EVENT_NAME:-}" in
+		pull_request | merge_group)
+			echo "the smoke runs this commit's image, built in the job, to test the change" >&2
+			echo "$var=localhost:5000/$name:this-commit"
+			;;
+	esac
 	exit 0
 fi
 if [ "$code" != 404 ]; then

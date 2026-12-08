@@ -1,9 +1,9 @@
 name: The images deploy/compose.yaml pins, or this commit's while one is unpublished
 description: >
   Runs .github/deploy-compose-image.sh against the commit this change applies to, for web's image and the
-  data profile's Datasette image. When a pinned image is published, sets nothing and the stack pulls it.
-  When it is missing (a release cut before its tag is pushed, a newly pinned image, or a tag that never
-  was), builds this commit's image into a registry on localhost:5000 and sets ALPHA_IMAGE or
+  data profile's Datasette image. On a push with a published pin, sets nothing and the stack pulls it.
+  On a pull request or in the merge queue, and when a pin is missing (a release cut before its tag is
+  pushed, a newly pinned image, or a tag that never was), builds this commit's image into a registry on localhost:5000 and sets ALPHA_IMAGE or
   DATASETTE_IMAGE to it, so the stack runs the code under test, never an older release.
 runs:
   using: composite
@@ -11,6 +11,7 @@ runs:
     - name: Which images the stack runs
       shell: bash
       env:
+        GITHUB_EVENT_NAME: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
       # The script prints nothing or a fixed NAME=localhost:5000/<image>:this-commit; no pull request text reaches the file.
       run: | # zizmor: ignore[github-env]
@@ -18,7 +19,7 @@ runs:
         .github/deploy-compose-image.sh > "$RUNNER_TEMP/compose-image.env"
         IMAGE_NAME=alpha-datasette .github/deploy-compose-image.sh >> "$RUNNER_TEMP/compose-image.env"
         cat "$RUNNER_TEMP/compose-image.env" >> "$GITHUB_ENV"
-    - name: Build this commit's image for each pin that is unpublished
+    - name: Build this commit's image where the stack runs it
       shell: bash
       run: |
         set -euo pipefail
