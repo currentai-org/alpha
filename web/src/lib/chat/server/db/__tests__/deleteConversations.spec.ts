@@ -28,6 +28,8 @@ import * as schema from "$lib/chat/server/db/schema";
 import { newId } from "$lib/chat/server/db/ids";
 import { saveReport } from "$lib/chat/server/db/reports";
 import { deleteConversationsCascade } from "$lib/chat/server/db/deleteConversations";
+import { dbSandboxRunStore, SANDBOX_RUN_TYPE } from "$lib/chat/server/db/sandboxRuns";
+import { decide, tierFor } from "$lib/chat/server/mcp/sandboxAllowance";
 import { AbortRegistry } from "$lib/chat/server/abortRegistry";
 import { openDurableElicitation } from "$lib/chat/server/mcp/elicitation";
 import { formInputRequired } from "$lib/chat/server/mcp/testFixtures";
@@ -305,6 +307,34 @@ describe.sequential("deleteConversationsCascade", () => {
 			await deleteReportById(targetReport.id);
 			await deleteReportsFor([keepId, targetId]);
 			await deleteFilesFor([keepId, targetId]);
+		}
+	});
+
+	it("a deleted conversation stops holding one of the account's live sandboxes, and its runs still count for the day", async () => {
+		const { locals } = await createTestUser();
+		const userId = locals.user!._id.toString();
+		const standing = tierFor({ runs: 0, firstRunAt: null, declined: false }, Date.now());
+		const full = standing.tier.maxLive;
+		const running = await Promise.all(
+			Array.from({ length: full }, (_, i) => createTestConversation(locals, { title: `Running ${i}` }))
+		);
+		const next = await createTestConversation(locals, { title: "Next" });
+		// Conversations that just ran code fill the account's live sandboxes, so one more is refused.
+		for (const conv of running) await dbSandboxRunStore.record(userId, conv._id.toString(), 60 * 60 * 1000);
+		const dayAgo = () => new Date(Date.now() - 24 * 60 * 60 * 1000);
+		const verdictForNext = async () =>
+			decide({ standing, recent: await dbSandboxRunStore.recent(userId, dayAgo()), conversationId: next._id.toString(), now: Date.now() });
+		try {
+			expect(await verdictForNext(), "setup: full live sandboxes should refuse one more").toMatchObject({ ok: false, limit: "live" });
+
+			await deleteConversationsCascade([running[0]._id.toString()]);
+
+			expect(await verdictForNext()).toEqual({ ok: true });
+			const runs = await dbSandboxRunStore.recent(userId, dayAgo());
+			expect(runs, "every run still counts against the daily allowance").toHaveLength(full);
+			expect(runs.filter((r) => r.conversationId === undefined)).toHaveLength(1);
+		} finally {
+			await collections.messageEvents.deleteMany({ type: SANDBOX_RUN_TYPE, userId });
 		}
 	});
 });
