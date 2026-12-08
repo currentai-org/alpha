@@ -9,9 +9,15 @@ const oidConfig: { CLIENT_ID: string } = { CLIENT_ID: "" };
 vi.mock("$lib/chat/server/oidcConfig", () => ({ OIDConfig: oidConfig }));
 
 // the providers Better Auth registered, which decide whether the organisation button shows.
-const registered: { ids: string[] } = { ids: [] };
+// `pending` is genericOAuth's list of providers whose startup discovery failed, retried on a sign-in naming them.
+const registered: { ids: string[]; pending: string[] } = { ids: [], pending: [] };
 vi.mock("$lib/chat/server/betterAuth", () => ({
-	getAuth: () => ({ $context: Promise.resolve({ socialProviders: registered.ids.map((id) => ({ id })) }) }),
+	getAuth: () => ({
+		$context: Promise.resolve({
+			socialProviders: registered.ids.map((id) => ({ id })),
+			genericOAuthPendingDiscovery: new Map(registered.pending.map((id) => [id, {}])),
+		}),
+	}),
 }));
 
 // the user rows selfHostSignUp.ts reads to decide whether password sign-up is closed.
@@ -53,6 +59,7 @@ beforeEach(() => {
 	for (const k of Object.keys(cfg)) delete cfg[k];
 	oidConfig.CLIENT_ID = "";
 	registered.ids = [];
+	registered.pending = [];
 });
 
 describe("login +page.server load — providers reflect config, not an assumption", () => {
@@ -66,10 +73,13 @@ describe("login +page.server load — providers reflect config, not an assumptio
 		registered.ids = ["org-oidc"];
 		expect((await loadProviders()).providers.org).toBe("Example Org");
 		registered.ids = [];
+		registered.pending = ["org-oidc"];
 		expect(
 			(await loadProviders()).providers.org,
-			"a provider Better Auth skipped at startup (unreachable issuer, no JWKS) offers no button"
-		).toBeNull();
+			"a provider whose issuer was down at startup still offers its button, whose click retries discovery"
+		).toBe("Example Org");
+		registered.pending = [];
+		expect((await loadProviders()).providers.org, "a provider Better Auth neither registered nor holds offers no button").toBeNull();
 		registered.ids = ["org-oidc"];
 		delete cfg.OIDC_CLIENT_SECRET;
 		expect((await loadProviders()).providers.org, "a half-set provider offers no button").toBeNull();

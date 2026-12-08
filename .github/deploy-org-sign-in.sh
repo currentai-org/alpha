@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Boots deploy/compose.yaml with only the OIDC_* values added to .env, beside an https OpenID Connect
 # provider (.github/deploy-org-sign-in.compose.yaml), and signs in through it the way a browser would:
-# the sign-in page names the provider's button, the app sends the browser to the provider, the provider
+# web starts while the provider is still down, the sign-in page names the provider's button anyway, the
+# provider starts with no restart of web, the app sends the browser to the provider, the provider
 # sends it back with a code, and the session that follows is the provider's identity. The app trusts the
 # provider's throwaway CA through NODE_EXTRA_CA_CERTS, the way a self-hoster's private CA would be.
 # Run from the repository root.
@@ -57,15 +58,25 @@ cleanup() {
 trap cleanup EXIT
 
 (cd "$root/mock-oidc" && npm ci --no-audit --no-fund --silent)
-docker compose up -d --wait --wait-timeout 600
-
 app=http://localhost:3000
 jar="$work/cookies"
 fail() { echo "ORG SIGN-IN FAIL: $*" >&2; exit 1; }
 
+# Everything but the provider first, so web starts with its issuer unreachable, as after a host reboot
+# where the IdP comes up last. The sign-in page's load is what runs auth startup and its discovery.
+mapfile -t stack < <(docker compose config --services | grep -vx idp)
+docker compose up -d --wait --wait-timeout 600 "${stack[@]}"
+curl -fsS "$app/login" -o "$work/login.html" || fail "the sign-in page did not load"
+docker compose logs --no-color web | grep -q 'Discovery fetch failed for "org-oidc"' \
+	|| fail "web's discovery of the provider did not fail, so this run did not start web before its issuer"
+grep -q 'Org Check Login' "$work/login.html" || fail "with the provider down, the sign-in page shows no 'Org Check Login' button"
+echo "ok   web started with the provider down, and the sign-in page still shows the 'Org Check Login' button"
+
+# Now the provider, and no restart of web: the sign-ins below are its first.
+docker compose up -d --wait --wait-timeout 120 idp
 curl -fsS "$app/login" -o "$work/login.html" || fail "the sign-in page did not load"
 grep -q 'Org Check Login' "$work/login.html" || fail "the sign-in page shows no 'Org Check Login' button"
-echo "ok   the sign-in page shows the 'Org Check Login' button"
+echo "ok   the provider is up, web was never restarted, and the button is still there"
 
 # One sign-in through the provider, the way the button does it, into a fresh cookie jar. GROUPS, when
 # given, is the groups claim the provider puts in this sign-in's ID token.
