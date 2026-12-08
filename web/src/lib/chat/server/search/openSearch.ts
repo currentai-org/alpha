@@ -1075,7 +1075,10 @@ export async function searchArxiv(
 	u.searchParams.set("sortBy", "relevance");
 	u.searchParams.set("max_results", String(limit));
 	// A scenario run replays arXiv from a recording, so only a call that may reach arXiv takes a turn.
-	if (!getRequestContext()?.replayMode && !takeArxivTurn()) return [];
+	if (!getRequestContext()?.replayMode && !takeArxivTurn()) {
+		MetricsServer.getMetrics().search.engineSkippedTotal.inc({ engine: "arxiv", reason: "paced" });
+		return [];
+	}
 	const xml = await getText(u.toString(), signal);
 	return parseArxivAtom(xml);
 }
