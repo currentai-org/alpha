@@ -1,0 +1,6 @@
+# actionlint 1.7.12 does not know the job context's documented workflow identity properties
+# (https://github.com/rhysd/actionlint/issues/705). Delete this once the pinned release knows them.
+paths:
+  .github/workflows/pr-review.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

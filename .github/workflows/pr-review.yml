@@ -28,6 +28,19 @@ on:
   # A required check must also report in the merge queue. The queue's run reads nothing again: it checks
   # that Code review finished green on the current head of every pull request in the batch.
   merge_group:
+  # Another repository gets the same check from a caller of about twenty lines (docs/guides/code-review-check.md). The
+  # check is then named `<caller job name> / Code review`. The reviewer runs from this file's own commit,
+  # whichever repository calls it, so a caller pinned to a commit runs exactly that reviewer.
+  workflow_call:
+    inputs:
+      enforce:
+        description: "`true` fails the check on a blocking or unfinished review; anything else warns and stays green."
+        type: string
+        default: ""
+    secrets:
+      DOPPLER_TOKEN_REVIEW:
+        description: A Doppler token that can read REVIEW_ANTHROPIC_API_KEY.
+        required: false
 
 permissions: {}
 
@@ -60,6 +73,19 @@ jobs:
         if: github.event_name == 'merge_group'
         with:
           persist-credentials: false
+      # The reviewer's code, from the commit that defines this job: this repository's own when it runs here, and
+      # the pinned commit of this repository when another one calls it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'merge_group'
+        with:
+          persist-credentials: false
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .reviewer
+          sparse-checkout: |
+            web/scripts
+            .github/pr-review-queue-check.sh
+            .nvmrc
       - name: Every pull request in the batch was reviewed at its head
         if: github.event_name == 'merge_group'
         env:
@@ -68,8 +94,8 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          ENFORCE: ${{ vars.PR_REVIEW_ENFORCE }}
-        run: .github/pr-review-queue-check.sh
+          ENFORCE: ${{ inputs.enforce || vars.PR_REVIEW_ENFORCE }}
+        run: .reviewer/.github/pr-review-queue-check.sh
       - name: Is a review key available
         id: key
         if: github.event_name == 'pull_request'
@@ -87,10 +113,23 @@ jobs:
           persist-credentials: false
           # The PR's own commits, for their messages.
           fetch-depth: 0
+      # The reviewer's code, from the commit that defines this job: this repository's own when it runs here, and
+      # the pinned commit of this repository when another one calls it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.key.outputs.has == '1'
+        with:
+          persist-credentials: false
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .reviewer
+          sparse-checkout: |
+            web/scripts
+            .github/pr-review-queue-check.sh
+            .nvmrc
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         if: steps.key.outputs.has == '1'
         with:
-          node-version-file: .nvmrc
+          node-version-file: .reviewer/.nvmrc
       - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
         if: steps.key.outputs.has == '1'
       - name: Hash the diff
@@ -98,7 +137,7 @@ jobs:
         if: steps.key.outputs.has == '1'
         run: |
           set -euo pipefail
-          hash="$(node web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --out "$RUNNER_TEMP/review" --hash-only | awk '/^diff-hash/{print $2}')"
+          hash="$(node .reviewer/web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --out "$RUNNER_TEMP/review" --hash-only | awk '/^diff-hash/{print $2}')"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Find a verdict for this exact diff
         id: cache
@@ -120,10 +159,10 @@ jobs:
           out="$RUNNER_TEMP/review"
           rc=0
           if [ -f "$RUNNER_TEMP/cached/verdict.json" ]; then
-            node web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" --reuse "$RUNNER_TEMP/cached/verdict.json" || rc=$?
+            node .reviewer/web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" --reuse "$RUNNER_TEMP/cached/verdict.json" || rc=$?
           else
             doppler run --only-secrets REVIEW_ANTHROPIC_API_KEY -- \
-              node web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" || rc=$?
+              node .reviewer/web/scripts/pr-review.mjs --base HEAD^1 --head HEAD --commits-from HEAD^2 --out "$out" || rc=$?
           fi
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           if [ -f "$out/comment.md" ]; then
@@ -173,12 +212,21 @@ jobs:
           done
           echo "::warning::GitHub refused the review comment three times; the findings are in this job's summary."
           echo "posted=0" >> "$GITHUB_OUTPUT"
+      # A caller that enforces has no merge queue to catch a head nobody reviewed, so a missing key fails
+      # here. A fork's pull request and Dependabot's get no secrets by design and keep the notice alone.
+      - name: An enforcing caller's own pull request had no review key
+        if: >-
+          github.event_name == 'pull_request' && steps.key.outputs.has != '1' && inputs.enforce == 'true' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        run: |
+          echo "::error::Code review did not run: this repository's DOPPLER_TOKEN_REVIEW secret is empty, so this head is unreviewed. Set the secret (docs/guides/code-review-check.md in currentai-org/alpha) and re-run this job."
+          exit 1
       - name: Verdict
         if: ${{ !cancelled() && steps.key.outputs.has == '1' }}
         env:
           RC: ${{ steps.review.outputs.rc }}
           COMMENT: ${{ steps.review.outputs.comment }}
-          ENFORCE: ${{ vars.PR_REVIEW_ENFORCE }}
+          ENFORCE: ${{ inputs.enforce || vars.PR_REVIEW_ENFORCE }}
           WHERE: ${{ steps.post.outputs.posted == '0' && 'job summary' || 'PR comment' }}
         run: |
           # Report only: a problem is a warning and the check stays green. With PR_REVIEW_ENFORCE=true the
