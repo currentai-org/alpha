@@ -7,6 +7,10 @@
 #
 #   .github/deploy-money-cap.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
+# MONEY_CAP_CASE=too-small sets the cap below one turn's worst case instead: the first turn must be refused
+# with copy that blames the cap and never says the person's budget is used up, and web's log must carry the
+# operator's `money-cap-no-room` line.
+#
 # MONEY_CAP_INJURE=no-user leaves MODEL_GATEWAY_SENDS_USER unset, so Otari sees no person to cap and the probe
 # must fail. Never run it on a host whose deploy/ stack is real: it writes deploy/.env and removes the stack's
 # volumes at the end.
@@ -23,7 +27,7 @@ key="tk-$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 	echo "OPENAI_API_KEY=$key"
 	[ "${MONEY_CAP_INJURE:-none}" = no-user ] || echo "MODEL_GATEWAY_SENDS_USER=true"
 	echo "MONEY_CAP_ALPHA_KEY=$key"
-	echo "MONEY_CAP_USD=0.0001"
+	if [ "${MONEY_CAP_CASE:-spent}" = too-small ]; then echo "MONEY_CAP_USD=0.00001"; else echo "MONEY_CAP_USD=0.0001"; fi
 	echo "MONEY_CAP_RESET=calendar_day"
 	echo "OTARI_MASTER_KEY=$(openssl rand -hex 32)"
 	echo "OTARI_PROVIDER_USER_IDENTIFIER_KEY=$(openssl rand -hex 32)"
@@ -78,6 +82,17 @@ for _ in 1 2 3 4 5 6 7 8; do
 	if [ "$r" = answered ]; then answered=$((answered + 1)); else refusal=$r; break; fi
 done
 spent=$(docker compose logs --no-color money-cap 2>/dev/null | grep -c 'budget_exceeded' || true)
+if [ "${MONEY_CAP_CASE:-spent}" = too-small ]; then
+	logged=$(docker compose logs --no-color web 2>/dev/null | grep -c 'money-cap-no-room' || true)
+	if [ "$answered" = 0 ] && grep -q 'has no room for this request' <<< "$refusal" \
+		&& ! grep -qiE 'used up|busy' <<< "$refusal" && [ "$logged" -gt 0 ]; then
+		echo "PROBE money-cap too-small pass · first turn refused: $refusal; operator log lines: $logged"
+		echo "MONEY CAP PASS"
+		exit 0
+	fi
+	echo "PROBE money-cap too-small fail · $answered turn(s) answered, then: ${refusal:-no refusal}; operator log lines: $logged"
+	exit 1
+fi
 if grep -qE 'Budget used up: .* resets at [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC' <<< "$refusal" && ! grep -qi busy <<< "$refusal"; then
 	echo "PROBE money-cap pass · $answered turn(s) answered under a \$0.0001 cap, then: $refusal"
 else

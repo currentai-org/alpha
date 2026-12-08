@@ -1058,6 +1058,24 @@ jobs:
           fi
           exit "$code"
 
+      # The same stack with the cap below one turn's worst case: Otari refuses the first turn with no reset
+      # time, the guest reads that the cap has no room and waiting will not help (never that their budget is used up), and web logs a
+      # `money-cap-no-room` line for the operator.
+      - name: A cap below one answer's price is blamed on the cap, and the operator is told
+        env:
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-too-small.log
+          MONEY_CAP_CASE: too-small
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap::the too-small probe exited $code. The web and money-cap logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
   deploy-compose-arm64:
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
     # the published app image included, and the guest turn must come back as the mock's answer.
