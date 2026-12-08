@@ -25,6 +25,7 @@
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
+# `deploy-guest-chat-off`: deploy/ with AUTOMATIC_LOGIN=true sends visitors to sign-in with no guest session, and answers a member.
 # `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, and keeps it across down -v.
 # `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
 # `deploy-public-service`: deploy/ behind an edge and Otari refuses an id flood, a guest's burst and guests past the cap.
@@ -794,6 +795,42 @@ jobs:
           fi
           exit "$code"
 
+  deploy-guest-chat-off:
+    # deploy/compose.yaml with AUTOMATIC_LOGIN=true added to .env (.github/deploy-guest-chat-off.sh): a
+    # cookie-less page load and turn are sent to sign-in with no guest session cookie, and a member who signs
+    # in is still answered. It runs this commit's image: the guest-session skip is web code.
+    name: a deploy stack with guest chat off refuses visitors and still answers members
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: Guest chat is off and members still chat
+        env:
+          DEPLOY_GUEST_CHAT_OFF_LOG: ${{ runner.temp }}/guest-chat-off.log
+        run: |
+          set +e
+          ./.github/deploy-guest-chat-off.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy guest chat off::the guest-chat-off check exited $code. The web log follows."
+            cat "$DEPLOY_GUEST_CHAT_OFF_LOG"
+          fi
+          exit "$code"
+
   deploy-sealed-by-default:
     # deploy/compose.yaml with no master key in .env (.github/deploy-sealed-by-default.sh): the master-key
     # service writes keys/master.json, an uploaded document is stored only as age ciphertext and downloads
@@ -1541,8 +1578,9 @@ jobs:
   # a different CSV, and a guest's question about each in a browser must come back with the query's row naming
   # the value only that file holds. Web runs this commit's image, since the data profile needs a web that reads
   # DATASETTE_MCP_URL; Datasette runs the pinned image, or this commit's selfhost/datasette while that tag is
-  # unpublished (the compose-image action). Its docker stats line measures features.json's `data` row. Budget: 25 minutes wall, most of
-  # it building web.
+  # unpublished (the compose-image action). Its docker stats line measures features.json's `data` row. The same job then
+  # checks the operator's MCP servers in /admin on a fresh stack (.github/deploy-operator-mcp-smoke.sh). Budget: 30
+  # minutes wall, most of it building web.
   tier1-deploy-data:
     name: deploy's data choice answers a question from your own file's rows
     if: github.event_name != 'merge_group'
@@ -1567,7 +1605,9 @@ jobs:
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/compose.yaml deploy/setup.sh deploy/features.json deploy/README.md \
             selfhost/datasette/ .github/workflows/selfhost.yml .github/deploy-datasette-smoke.sh .github/selfhost-datasette/ \
             .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
-            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/)
+            web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/ \
+            .github/deploy-operator-mcp-smoke.sh .github/deploy-operator-mcp.compose.yaml web/e2e/deploy-operator-mcp.spec.ts \
+            web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -1605,12 +1645,21 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-datasette-smoke.sh
 
+      # The operator's own MCP servers (.github/deploy-operator-mcp-smoke.sh): MCP_SERVERS seeds a fresh database
+      # with the same Datasette served over https, an editor's remove gets 403, and after an admin removes it and
+      # adds it back by URL in /admin, a guest's next turn follows each change while web keeps running.
+      - name: An admin's /admin change to the MCP servers reaches a guest's next turn with no restart
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-operator-mcp-smoke.sh
+
       - name: The data spec's traces
         if: failure() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deploy-datasette
-          path: web/test-results/selfhost-datasette
+          path: |
+            web/test-results/selfhost-datasette
+            web/test-results/deploy-operator-mcp
           if-no-files-found: ignore
 
   # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe

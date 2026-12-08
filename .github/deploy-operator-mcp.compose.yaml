@@ -1,0 +1,28 @@
+# CI only (.github/deploy-operator-mcp-smoke.sh): the stack's Datasette served over https at https://mcp-tls:8443,
+# as an MCP server an operator names by URL would be. An entry in the operator's list must be https, so nginx
+# fronts the data profile's plain-http Datasette with a certificate from a throwaway CA that web trusts through
+# NODE_EXTRA_CA_CERTS. The compose network takes a 10/8 range: the app's fetch refuses the 172.16/12 range
+# Docker hands out by default and allows 10/8, where a deployment's own internal services sit.
+# Added through COMPOSE_FILE after deploy-aimock.compose.yaml.
+services:
+  mcp-tls:
+    image: docker.io/library/nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    profiles: [data]
+    volumes:
+      - "${OPERATOR_MCP_TLS_DIR:?}:/tls:ro"
+      - "${OPERATOR_MCP_TLS_DIR:?}/nginx.conf:/etc/nginx/conf.d/default.conf:ro"
+    depends_on:
+      datasette: { condition: service_started }
+  web:
+    depends_on:
+      mcp-tls: { condition: service_started }
+    # The throwaway CA, which NODE_EXTRA_CA_CERTS names; deploy/config may belong to root after setup.sh.
+    volumes: &mcp-ca ["${OPERATOR_MCP_TLS_DIR:?}/ca.crt:/mcp-tls/ca.crt:ro"]
+  # The worker reads the same .env, NODE_EXTRA_CA_CERTS included, and runs a long task's tool calls.
+  worker:
+    volumes: *mcp-ca
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.231.7.0/24

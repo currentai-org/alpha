@@ -9,6 +9,12 @@ vi.mock("$lib/chat/server/flags", () => ({ flagEnabledOr: () => true, ensureFlag
 const cfg = vi.hoisted(() => ({ MCP_SERVERS: undefined as string | undefined, DATASETTE_MCP_URL: undefined as string | undefined }));
 vi.mock("$lib/chat/server/config", () => ({ config: cfg }));
 vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
+// The operator's list is a database row seeded from MCP_SERVERS (operatorServerList.spec.ts); here it is
+// MCP_SERVERS itself, read on every call.
+vi.mock("./operatorServerList", () => ({
+	readOperatorServerList: async () => ({ servers: JSON.parse(cfg.MCP_SERVERS || "[]"), editedBy: "", editedAt: "" }),
+}));
+
 
 const { configuredMcpServers, datasetteServer, DATASETTE_SERVER_NAME } = await import("./servers");
 const { mcpServersKit } = await import("./serversKit");
@@ -49,19 +55,19 @@ describe("the Datasette named by DATASETTE_MCP_URL", () => {
 		expect(log.error).toHaveBeenCalledTimes(2);
 	});
 
-	it("is offered after the MCP_SERVERS list, which keeps its own https rule", () => {
+	it("is offered after the MCP_SERVERS list, which keeps its own https rule", async () => {
 		cfg.MCP_SERVERS = JSON.stringify([
 			{ name: "notes", url: "https://notes.example.com/mcp" },
 			{ name: "inside", url: "http://datasette:8001/-/mcp" },
 		]);
 		cfg.DATASETTE_MCP_URL = COMPOSE_URL;
-		expect(configuredMcpServers().map((s) => s.name)).toEqual(["notes", DATASETTE_SERVER_NAME]);
+		expect((await configuredMcpServers()).map((s) => s.name)).toEqual(["notes", DATASETTE_SERVER_NAME]);
 	});
 
-	it("gives way to an MCP_SERVERS entry already named datasette, and says so", () => {
+	it("gives way to an MCP_SERVERS entry already named datasette, and says so", async () => {
 		cfg.MCP_SERVERS = JSON.stringify([{ name: "datasette", url: "https://data.example.org/-/mcp" }]);
 		cfg.DATASETTE_MCP_URL = COMPOSE_URL;
-		const servers = configuredMcpServers();
+		const servers = await configuredMcpServers();
 		expect(servers).toHaveLength(1);
 		expect(servers[0].url).toBe("https://data.example.org/-/mcp");
 		expect(log.error).toHaveBeenCalledWith(expect.objectContaining({ server: "datasette" }), expect.stringContaining("left out"));
