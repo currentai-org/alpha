@@ -793,7 +793,7 @@ jobs:
   # which takes SearXNG and the bundled CPU reranker both working; the walk fails over 5 minutes to it.
   # The my-cloud preset: your model server, your Postgres and your bucket, played by aimock and two stand-in
   # containers (.github/deploy-my-cloud-standin.compose.yaml). setup.sh must write BUNDLED_DB=0 and
-  # BUNDLED_FILES=0, the bundled db and files must never start, and a guest turn must answer with the
+  # CUSTODIAL_STORAGE_BACKEND=s3, the bundled db and files must never start, and a guest turn must answer with the
   # app's tables in the stand-in Postgres.
   tier1-my-cloud:
     name: the my-cloud preset answers a guest turn on your own Postgres and bucket
@@ -832,7 +832,7 @@ jobs:
           # Agent mode is off unless chosen, so the summary must say long tasks are off and what turns them on.
           grep -F 'Long tasks are off' "$RUNNER_TEMP/setup.log"
           grep -qx 'BUNDLED_DB=0' .env
-          grep -qx 'BUNDLED_FILES=0' .env
+          grep -qx 'CUSTODIAL_STORAGE_BACKEND=s3' .env
           grep -qx 'CUSTODIAL_S3_ENDPOINT=http://cloud-bucket:8333' .env
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml:$GITHUB_WORKSPACE/.github/deploy-my-cloud-standin.compose.yaml"
           docker compose up -d --wait --wait-timeout 900
@@ -2259,15 +2259,22 @@ jobs:
         working-directory: selfhost
         run: docker compose logs --no-color --tail 150 web || true
 
+  # Once per file store: local disk (the default) and the `s3` profile's SeaweedFS, so the uploaded
+  # document makes the round trip through each.
   backup-deploy:
-    name: a deploy stack's conversations, files and pepper survive backup and restore
+    name: a deploy stack's conversations, files and pepper survive backup and restore (${{ matrix.store }} files)
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [local, s3]
     env:
       BACKUP_INJURE: ${{ inputs.backup_injure || 'none' }}
+      STORE: ${{ matrix.store }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -2290,11 +2297,18 @@ jobs:
             -e "s|^FILES_SECRET_KEY=.*|FILES_SECRET_KEY=$(openssl rand -hex 32)|" \
             -e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|" .env.example > .env
           echo "OPENAI_API_KEY=mock-model-no-key" >> .env
+          if [ "$STORE" = s3 ]; then printf '%s\n' CUSTODIAL_STORAGE_BACKEND=s3 COMPOSE_PROFILES=s3 >> .env; fi
           echo "COMPOSE_FILE=compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml" >> "$GITHUB_ENV"
           export COMPOSE_FILE="compose.yaml:$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml"
           docker compose pull
           docker compose up -d
           SMOKE_CHAT_PATH="" ./smoke.sh
+          running=$(docker compose ps --format '{{.Service}}' | tr '\n' ' ')
+          case "$STORE: $running " in
+            "s3:"*" files "*) ;;
+            "s3:"*) echo "::error::CUSTODIAL_STORAGE_BACKEND=s3 with the s3 profile, and SeaweedFS (files) is not running"; exit 1 ;;
+            *" files "*) echo "::error::local disk is the default, and SeaweedFS (files) started anyway"; exit 1 ;;
+          esac
 
       - name: Two conversations and an uploaded document
         working-directory: deploy
@@ -2307,8 +2321,9 @@ jobs:
           ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
           backup=$(find backups -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
           ls -l "$backup"
+          vol=files; [ "$STORE" = s3 ] || vol=local-files
           case "$BACKUP_INJURE" in
-            skip-volume) echo "::warning title=injured restore::the files volume is left out; this job must fail"; rm "$backup/files.tar.gz" ;;
+            skip-volume) echo "::warning title=injured restore::the $vol volume is left out; this job must fail"; rm "$backup/$vol.tar.gz" ;;
             skip-dump) echo "::warning title=injured restore::the database dump is left out; this job must fail"; rm "$backup/db.sql.gz" ;;
           esac
           docker compose down -v

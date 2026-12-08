@@ -146,9 +146,22 @@
 			"off": "Alpha does not start.",
 			"placements": [
 				{
+					"id": "disk",
+					"where": "local",
+					"what": "This machine's disk (the local-files volume)",
+					"ram_gb": 0,
+					"cpus": 0,
+					"measured_by": "in the base",
+					"keys": [],
+					"money": "none",
+					"data": "people's files stay on this machine, encrypted per owner",
+					"open": "nothing to run",
+					"setup": "setup.sh"
+				},
+				{
 					"id": "bundled",
 					"where": "local",
-					"what": "Bundled SeaweedFS",
+					"what": "Bundled SeaweedFS, an S3 API on this machine (the s3 profile)",
 					"ram_gb": 0,
 					"cpus": 0,
 					"measured_by": "in the base",

@@ -42,7 +42,7 @@ else
 fi
 
 vols=()
-for vol in files objects agent-secrets agent-data; do
+for vol in files local-files objects agent-secrets agent-data; do
 	[ -f "$src/$vol.tar.gz" ] || continue
 	docker volume inspect "${project}_$vol" >/dev/null 2>&1 \
 		|| fail "the backup has $vol.tar.gz but this stack has no ${project}_$vol volume: start it with the profile that uses it, then run this again"

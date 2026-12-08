@@ -352,8 +352,14 @@ if [ "$(choice files)" = own-bucket ]; then
 	[ -n "$s3_region" ] || ask s3_region "Its region: "
 	[ -n "$files_access" ] || ask files_access "Its access key id: "
 	[ -n "$files_secret" ] || ask files_secret "Its secret key (input hidden): " secret
-	add "BUNDLED_FILES=0" "CUSTODIAL_S3_ENDPOINT=$s3_endpoint" "CUSTODIAL_S3_BUCKET=$s3_bucket" "CUSTODIAL_S3_REGION=$s3_region"
+	add "CUSTODIAL_S3_ENDPOINT=$s3_endpoint" "CUSTODIAL_S3_BUCKET=$s3_bucket" "CUSTODIAL_S3_REGION=$s3_region"
 fi
+# Always written, so update.sh can tell this .env from one written before local disk was the default.
+case "$(choice files)" in
+	disk) add "CUSTODIAL_STORAGE_BACKEND=local" ;;
+	bundled) profiles+=(s3); add "CUSTODIAL_STORAGE_BACKEND=s3" ;;
+	*) add "CUSTODIAL_STORAGE_BACKEND=s3" ;;
+esac
 if [ "$(choice search)" = searxng ]; then profiles+=(search); add "SEARXNG_URL=http://searxng:8080"; fi
 if [ "$(choice search)" = local-only ]; then add "SEARCH_LOCAL_ONLY=true"; fi
 case "$(choice rerank)" in

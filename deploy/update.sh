@@ -127,6 +127,27 @@ if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox
 	docker compose up -d --remove-orphans || true
 fi
 
+# Local disk became the default file store, and SeaweedFS moved under the `s3` profile. A .env from before
+# then names no CUSTODIAL_STORAGE_BACKEND (setup.sh now always writes one) but has the S3 key pair, and its
+# files are in SeaweedFS's `files` volume or in a bucket of its own (BUNDLED_FILES=0). Pin it to s3, with
+# the profile when SeaweedFS is the bundled one, so its files stay where they are. As with the sandbox
+# rename above, the run that brings the change is the previous release's, so this pins on the next run.
+if ! grep -Eq '^[[:space:]]*CUSTODIAL_STORAGE_BACKEND=' .env && grep -Eq '^[[:space:]]*FILES_ACCESS_KEY=.' .env \
+	&& grep -qx s3 <<< "$(docker compose config --profiles 2> /dev/null || true)"; then
+	echo "CUSTODIAL_STORAGE_BACKEND=s3" >> .env
+	if ! grep -Eq '^[[:space:]]*BUNDLED_FILES=0' .env; then
+		if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.' .env; then
+			sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=./ s/$/,s3/' .env
+		elif grep -Eq '^[[:space:]]*COMPOSE_PROFILES=' .env; then
+			sed -i -E 's/^([[:space:]]*COMPOSE_PROFILES=)$/\1s3/' .env
+		else
+			echo "COMPOSE_PROFILES=s3" >> .env
+		fi
+	fi
+	log "files: this install keeps them in S3, so .env now says CUSTODIAL_STORAGE_BACKEND=s3 (local disk is the new default)"
+	docker compose up -d --remove-orphans || true
+fi
+
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
 # sandbox/, it is built again and the sandbox restarted on it. Only a host running the sandbox

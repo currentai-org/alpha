@@ -1,6 +1,6 @@
 # CI only (selfhost.yml's tier1-my-cloud job): the Postgres and the bucket a my-cloud reader names in
-# setup.sh, played by containers outside the bundled ones. setup.sh writes BUNDLED_DB=0 and BUNDLED_FILES=0,
-# so deploy/compose.yaml's own db and files never start, and these are the only database and file store
+# setup.sh, played by containers outside the bundled ones. setup.sh writes BUNDLED_DB=0 and
+# CUSTODIAL_STORAGE_BACKEND=s3 without the s3 profile, so deploy/compose.yaml's own db and files never start, and these are the only database and file store
 # web can reach. Added through COMPOSE_FILE after deploy-aimock.compose.yaml.
 services:
   cloud-postgres:

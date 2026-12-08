@@ -73,6 +73,7 @@ up)
 	# Another service still starting: compose reports a failure while web serves.
 	[ ! -e "$FAKE/other-slow" ] || exit 1 ;;
 stop | down) rm -f "$FAKE/serving" ;;
+config) [ "$3" != --profiles ] || cat "$FAKE/profiles" 2> /dev/null ;;
 esac
 EOF
 cat > "$dir/bin/curl" <<'EOF'
@@ -328,6 +329,35 @@ check "the stable channel ignores pre-releases" '[ "$(rc)" = 0 ] && out "no stab
 host ""
 run
 check "with nothing serving, it does not guess a version to move from" '[ "$(rc)" = 1 ] && out "nothing answers" && ! called backup'
+
+# A .env from before local disk was the default file store: S3 keys, no CUSTODIAL_STORAGE_BACKEND.
+env_has() { grep -qx -- "$1" "$dir/host/deploy/.env"; }
+host "$new" "FILES_ACCESS_KEY=k" "FILES_SECRET_KEY=s" "COMPOSE_PROFILES=search,rerank"
+printf 'local\ns3\n' > "$FAKE/profiles"
+run
+check "a .env from before local disk was the default keeps its files in the bundled SeaweedFS" \
+	'[ "$(rc)" = 0 ] && env_has CUSTODIAL_STORAGE_BACKEND=s3 && env_has COMPOSE_PROFILES=search,rerank,s3 && out "CUSTODIAL_STORAGE_BACKEND=s3"'
+
+host "$new" "FILES_ACCESS_KEY=k" "FILES_SECRET_KEY=s"
+printf 's3\n' > "$FAKE/profiles"
+run
+check "with no COMPOSE_PROFILES line, the s3 profile gets one" 'env_has CUSTODIAL_STORAGE_BACKEND=s3 && env_has COMPOSE_PROFILES=s3'
+
+host "$new" "FILES_ACCESS_KEY=k" "FILES_SECRET_KEY=s" "BUNDLED_FILES=0" "COMPOSE_PROFILES=search"
+printf 's3\n' > "$FAKE/profiles"
+run
+check "a bucket of its own (BUNDLED_FILES=0) is pinned to s3 without starting SeaweedFS" \
+	'env_has CUSTODIAL_STORAGE_BACKEND=s3 && env_has COMPOSE_PROFILES=search'
+
+host "$new" "FILES_ACCESS_KEY=k" "FILES_SECRET_KEY=s" "CUSTODIAL_STORAGE_BACKEND=local" "COMPOSE_PROFILES=search"
+printf 's3\n' > "$FAKE/profiles"
+run
+check "a .env that names its file store is left as it is" \
+	'env_has CUSTODIAL_STORAGE_BACKEND=local && [ "$(grep -c CUSTODIAL_STORAGE_BACKEND "$dir/host/deploy/.env")" = 1 ] && env_has COMPOSE_PROFILES=search'
+
+host "$new" "FILES_ACCESS_KEY=k" "FILES_SECRET_KEY=s"
+run
+check "before the release that has the s3 profile, .env is not touched" '! grep -q CUSTODIAL_STORAGE_BACKEND "$dir/host/deploy/.env"'
 
 # The upgrade notes never stop an update. Last here: each adds a newer release to the origin.
 git -C "$dir/src" rm -q CHANGELOG.md && commit 0.3.0-preview.12

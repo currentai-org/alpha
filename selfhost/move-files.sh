@@ -58,7 +58,9 @@ web=$(docker compose ps -q web)
 [ -n "$web" ] || { echo "move-files: web is not running here; start the stack first" >&2; exit 1; }
 project=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$web")
 network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$web" | awk '{print $1}')
-volume="${project}_files"
+# The volume web keeps the local store in: `files` in selfhost/compose.yaml, `local-files` in deploy/'s.
+volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/files"}}{{.Name}}{{end}}{{end}}' "$web")
+[ -n "$volume" ] || volume="${project}_files"
 docker volume inspect "$volume" >/dev/null 2>&1 || { echo "move-files: this stack has no $volume volume" >&2; exit 1; }
 started=$(date +%s)
 
