@@ -316,7 +316,7 @@ People's files are kept in the `local-files` volume unless `.env` says otherwise
 of your own (S3, R2, B2 or any S3-compatible store), set `CUSTODIAL_STORAGE_BACKEND=s3`,
 `CUSTODIAL_S3_ENDPOINT`, `CUSTODIAL_S3_BUCKET` and `CUSTODIAL_S3_REGION`, and `FILES_ACCESS_KEY` and
 `FILES_SECRET_KEY` to its keys. `setup.sh` writes these when you choose the bucket. To move files already in the volume, fill in those settings
-but leave `CUSTODIAL_STORAGE_BACKEND` out, then run `ALPHA_COMPOSE_DIR=. ../selfhost/move-files.sh`: it
+but leave `CUSTODIAL_STORAGE_BACKEND` at `local`, then run `ALPHA_COMPOSE_DIR=. ../selfhost/move-files.sh`: it
 copies them with rclone, checks every one, and only then writes `CUSTODIAL_STORAGE_BACKEND=s3`
 (`../selfhost/README.md`, "Files volume to an S3 bucket").
 
@@ -351,9 +351,10 @@ Keep `.env` safe apart from the backups: `BETTER_AUTH_SECRET` signs every sessio
 and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
 unattended updater renames it on its next run, within the hour.
 
-**From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** people's files were in the bundled
-SeaweedFS, which is gone; the app now starts on an empty `local-files` volume. The old files stay in the
-`files` volume.
+**From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
+`.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or
+the app starts on an empty `local-files` volume. Otherwise people's files were in the bundled SeaweedFS,
+which is gone: they stay in the `files` volume.
 
 ### Upgrade by itself
 

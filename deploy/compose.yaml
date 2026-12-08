@@ -379,6 +379,15 @@ services:
     container_name: alpha-deploy-agent-gateway
     entrypoint: ["true"]
 
+  # The bundled SeaweedFS that kept people's files before local disk did, which no release runs any more.
+  # Kept as a name for the same reason as gateway above; nothing starts it, and update.sh removes the
+  # container. Its `files` volume is left alone.
+  files:
+    profiles: [retired]
+    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+    pull_policy: never
+    entrypoint: ["true"]
+
   web:
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
     image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
