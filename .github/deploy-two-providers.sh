@@ -23,7 +23,9 @@ cd deploy
 } > .env
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-two-providers.compose.yaml"
 cleanup() {
-	docker compose logs --no-color web > "${DEPLOY_SMOKE_LOG:-/dev/null}" 2>&1 || true
+	local code=$?
+	# On a failure, web's own log is the only record of why it stopped.
+	[ "$code" -eq 0 ] || docker compose logs --no-color --tail 120 web worker >&2 || true
 	docker compose down -v > /dev/null 2>&1 || true
 	rm -f .env
 }
