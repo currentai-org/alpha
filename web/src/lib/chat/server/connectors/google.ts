@@ -52,6 +52,19 @@ export function googleGrantLacksDrive(scopes: string): boolean {
 	return !granted.includes(GOOGLE_DRIVE_SCOPE) && !granted.includes(GOOGLE_DRIVE_READONLY_SCOPE);
 }
 
+/** True when chat can read Drive through this grant: a whole-Drive grant from before the Picker, or a
+ *  drive.file grant where the Picker is set up for picking the files it reads. */
+export function googleGrantReadsDrive(scopes: string, picker = googlePickerApp() !== null): boolean {
+	const granted = scopes.split(/\s+/);
+	return granted.includes(GOOGLE_DRIVE_READONLY_SCOPE) || (picker && granted.includes(GOOGLE_DRIVE_SCOPE));
+}
+
+/** What a connect asks for. Drive only where the Picker is set up: drive.file reads nothing until a
+ *  person picks, so without it the grant would promise Drive and read none of it. */
+export function googleConnectScopes(picker = googlePickerApp() !== null): string[] {
+	return picker ? GOOGLE_SCOPES : GOOGLE_SCOPES.filter((s) => s !== GOOGLE_DRIVE_SCOPE);
+}
+
 /** The cookie carrying one connect's state and PKCE verifier to the callback, bound to the account. */
 export const GOOGLE_CONNECT_COOKIE = "google_connect";
 /** Google returns to `/chat/api/...` on every surface (the registered redirect URI), so the cookie's path does too. */
@@ -121,14 +134,15 @@ function discoverGoogle(app: GoogleConnectApp): Promise<oidc.Configuration> {
 /** A fresh state and PKCE verifier for one connect, and the consent URL that carries them. */
 export async function startConnect(
 	app: GoogleConnectApp,
-	deps: OidcDeps = {}
+	deps: OidcDeps = {},
+	scopes: string[] = googleConnectScopes()
 ): Promise<{ url: URL; state: string; verifier: string }> {
 	const cfg = await (deps.discover ?? discoverGoogle)(app);
 	const state = oidc.randomState();
 	const verifier = oidc.randomPKCECodeVerifier();
 	const url = oidc.buildAuthorizationUrl(cfg, {
 		redirect_uri: app.redirectUri,
-		scope: GOOGLE_SCOPES.join(" "),
+		scope: scopes.join(" "),
 		code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
 		code_challenge_method: "S256",
 		state,

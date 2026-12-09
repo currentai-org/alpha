@@ -17,10 +17,19 @@ describe("the Choose Drive files page", () => {
 		const html = await res.text();
 		const config = JSON.parse(/<script type="application\/json" id="picker-config">(.*?)<\/script>/.exec(html)?.[1] ?? "null");
 		expect(config).toEqual(input);
-		expect(html).toContain('<script nonce="n0nce" src="https://apis.google.com/js/api.js"');
 		// The Picker's token is asked of Google in the browser, for drive.file alone.
 		expect(html).toContain('scope: "https://www.googleapis.com/auth/drive.file"');
 		expect(html).not.toContain("gmail");
+	});
+
+	it("starts Google's loaders from its nonced script, with no inline handler the policy would refuse", async () => {
+		const html = await googlePickerPage(input, "n0nce").text();
+		// A nonce never covers an onload="…" attribute, so a loader wired that way never enables the button.
+		expect(html).not.toMatch(/<[^>]*\son[a-z]+=/i);
+		const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+		expect(scripts.map(([, attrs]) => attrs.trim())).toEqual(['type="application/json" id="picker-config"', 'nonce="n0nce"']);
+		expect(scripts[1][2]).toContain('"https://apis.google.com/js/api.js"');
+		expect(scripts[1][2]).toContain('"https://accounts.google.com/gsi/client"');
 	});
 
 	it("is never cached and leaks no referrer", () => {
@@ -40,7 +49,7 @@ describe("the Choose Drive files page", () => {
 
 	it("keeps an account name holding </script> inside its JSON block", async () => {
 		const html = await googlePickerPage({ ...input, loginHint: "</script><script>alert(1)</script>" }, "n0nce").text();
-		expect(html.match(/<script/g)?.length).toBe(4);
+		expect(html.match(/<script/g)?.length).toBe(2);
 		const config = JSON.parse(/id="picker-config">(.*?)<\/script>/.exec(html)?.[1] ?? "null");
 		expect(config.loginHint).toBe("</script><script>alert(1)</script>");
 	});

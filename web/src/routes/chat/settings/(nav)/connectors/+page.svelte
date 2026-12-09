@@ -121,7 +121,7 @@
 					</form>
 				</div>
 				<p class="type-body text-fg-2">
-					{#if data.google.driveMissing}
+					{#if !data.google.driveReads}
 						Chat can read your Gmail and Calendar, and never sends, deletes or changes anything there.
 					{:else}
 						Chat can read your Gmail, your Calendar and the Drive files you choose, and never sends, deletes or
@@ -147,8 +147,13 @@
 				{/if}
 			{:else}
 				<p class="type-body text-fg-2" data-connector-google-state="disconnected">
-					Let chat read your Gmail, your Calendar and the Drive files you choose, for questions like “what’s on my
-					calendar tomorrow?”. It can’t send, delete or change anything there.
+					{#if data.google.driveReads}
+						Let chat read your Gmail, your Calendar and the Drive files you choose, for questions like “what’s on
+						my calendar tomorrow?”. It can’t send, delete or change anything there.
+					{:else}
+						Let chat read your Gmail and your Calendar, for questions like “what’s on my calendar tomorrow?”. It
+						can’t send, delete or change anything there.
+					{/if}
 				</p>
 				<Inline justify="start">
 					<Button href="{CHAT_API_PATH}/connectors/google/connect" variant="primary" data-sveltekit-reload>Connect Google</Button>

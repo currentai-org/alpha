@@ -122,8 +122,10 @@ export MISTRAL_MODELS="$CHAT_ID"
 # Connect Google, configured as an operator would (selfhost/.env.example), which turns its flag on under
 # the self-host defaults. Nothing here reaches Google or a connector: google-drive-connect.spec.ts asks
 # for the `google_connector_stub` fault, which answers both inside the app, and these placeholders
-# only make Settings → Connectors offer Connect Google.
-export GOOGLE_CONNECT_CLIENT_ID=mock-model-e2e.apps.googleusercontent.com
+# only make Settings → Connectors offer Connect Google. The Picker's key makes Connect ask for Drive; the
+# client id's leading number is the Picker's app id, as in a real Google client id.
+export GOOGLE_CONNECT_CLIENT_ID=100000000000-mock-model-e2e.apps.googleusercontent.com
+export GOOGLE_PICKER_API_KEY=mock-model-no-picker-key
 export GOOGLE_CONNECT_CLIENT_SECRET=mock-model-no-secret
 export GOOGLE_CONNECTOR_URL=https://google-connector.e2e.invalid/mcp
 # A fault token for this run alone, so a spec can ask for a named fault (DEPLOY_ENV=development above is

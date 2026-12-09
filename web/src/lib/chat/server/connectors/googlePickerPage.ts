@@ -35,8 +35,18 @@ const button = document.getElementById("choose");
 const done = (q) => { location.replace(cfg.returnTo + q); };
 let ready = 0;
 const loaded = () => { if (++ready === 2) button.disabled = false; };
-window.gapiLoaded = () => gapi.load("picker", loaded);
-window.gisLoaded = loaded;
+// The loaders are added from here, not as tags with onload attributes: the nonce admits no inline
+// handler, and strict-dynamic admits a script this nonced one creates.
+for (const [src, onload] of [
+	["https://apis.google.com/js/api.js", () => gapi.load("picker", loaded)],
+	["https://accounts.google.com/gsi/client", loaded],
+]) {
+	const tag = document.createElement("script");
+	tag.src = src;
+	tag.async = true;
+	tag.addEventListener("load", onload);
+	document.head.append(tag);
+}
 const openPicker = (token) => {
 	const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true);
 	new google.picker.PickerBuilder()
@@ -67,8 +77,8 @@ button.addEventListener("click", () => {
 `;
 
 /**
- * The policy for this page alone. The nonce admits the page's script and Google's two loaders, and
- * strict-dynamic lets them add the modules they fetch. Google's sign-in popup and the Picker draw in
+ * The policy for this page alone. The nonce admits the page's one script, and strict-dynamic admits
+ * Google's two loaders it adds and the modules they fetch. Google's sign-in popup and the Picker draw in
  * frames from accounts.google.com and docs.google.com; everything else stays shut.
  */
 export function pickerPageCsp(nonce: string): string {
@@ -94,7 +104,7 @@ export function googlePickerPage(input: PickerPageInput, nonce = randomBytes(16)
 		loginHint: input.loginHint,
 		returnTo: input.returnTo,
 	});
-	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Choose Drive files</title></head><body><h1>Choose Drive files</h1><p>Chat reads only the files you pick. Google asks you to confirm your account first.</p><p><button id="choose" type="button" disabled>Choose files in Google Drive</button></p><p><a href="${escapeHtml(input.returnTo)}">Back to Connectors</a></p><script type="application/json" id="picker-config">${config}</script><script nonce="${nonce}">${SCRIPT}</script><script nonce="${nonce}" src="https://apis.google.com/js/api.js" onload="gapiLoaded()" async defer></script><script nonce="${nonce}" src="https://accounts.google.com/gsi/client" onload="gisLoaded()" async defer></script></body></html>`;
+	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Choose Drive files</title></head><body><h1>Choose Drive files</h1><p>Chat reads only the files you pick. Google asks you to confirm your account first.</p><p><button id="choose" type="button" disabled>Choose files in Google Drive</button></p><p><a href="${escapeHtml(input.returnTo)}">Back to Connectors</a></p><script type="application/json" id="picker-config">${config}</script><script nonce="${nonce}">${SCRIPT}</script></body></html>`;
 	return new Response(html, {
 		status: 200,
 		headers: {

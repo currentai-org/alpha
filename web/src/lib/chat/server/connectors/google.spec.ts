@@ -14,7 +14,9 @@ const {
 	finishConnect,
 	GoogleConnectError,
 	GOOGLE_SCOPES,
+	googleConnectScopes,
 	googleGrantLacksDrive,
+	googleGrantReadsDrive,
 	googlePickerApp,
 	googleServerFor,
 	sealRefreshToken,
@@ -73,8 +75,23 @@ const row = (userId: string, credential = sealRefreshToken("refresh-1", SECRET))
 });
 
 describe("Connect Google consent", () => {
+	it("asks for no Drive where the Picker is not set up, since a drive.file grant reads nothing until a person picks", async () => {
+		const { url } = await startConnect(app, { discover: offline(() => ({})) }, googleConnectScopes(false));
+		const scopes = (url.searchParams.get("scope") ?? "").split(" ");
+		expect(scopes).toEqual(expect.arrayContaining(READ_ONLY.filter((s) => !s.includes("/auth/drive"))));
+		expect(scopes.filter((s) => s.includes("/auth/drive"))).toEqual([]);
+	});
+
+	it("reads Drive through a whole-Drive grant anywhere, and through a drive.file grant only where the Picker is set up", () => {
+		const base = "openid https://www.googleapis.com/auth/gmail.readonly";
+		expect(googleGrantReadsDrive(`${base} https://www.googleapis.com/auth/drive.readonly`, false)).toBe(true);
+		expect(googleGrantReadsDrive(`${base} https://www.googleapis.com/auth/drive.file`, true)).toBe(true);
+		expect(googleGrantReadsDrive(`${base} https://www.googleapis.com/auth/drive.file`, false)).toBe(false);
+		expect(googleGrantReadsDrive(base, true)).toBe(false);
+	});
+
 	it("asks Google for offline, read-only Gmail and Calendar and picked-file Drive access, with PKCE", async () => {
-		const { url, state } = await startConnect(app, { discover: offline(() => ({})) });
+		const { url, state } = await startConnect(app, { discover: offline(() => ({})) }, googleConnectScopes(true));
 		const q = url.searchParams;
 		expect(q.get("access_type")).toBe("offline");
 		expect(q.get("prompt")).toBe("consent");

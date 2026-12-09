@@ -269,7 +269,12 @@ Choose Drive files needs three more things from the same Cloud project:
   the Google Picker API and your origin, in `.env` as `GOOGLE_PICKER_API_KEY`.
 
 The Picker's app id is the project number, which the client id already starts with, so it needs no
-setting. Without the key, Connect Google still serves Gmail and Calendar and offers no Choose Drive files.
+setting. Without the key, Connect Google asks for Gmail and Calendar only and offers no Choose Drive
+files.
+
+**Upgrading from a release where Connect Google read the whole Drive:** people already connected keep
+reading their whole Drive. Anyone who connects after the upgrade gets Drive only once you complete the
+three steps above; until then Settings tells them chat reads Gmail and Calendar only.
 
 - **Disconnect** in Settings → Connectors deletes the stored token, and so does **Forget everything**.
   Google keeps the grant itself until the person removes it at

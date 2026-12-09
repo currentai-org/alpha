@@ -112,7 +112,7 @@ test(
 		await expect(
 			google.locator('[data-connector-google-state="disconnected"]'),
 			'Settings → Connectors does not offer Connect Google to a signed-in person'
-		).toContainText('Gmail, Calendar and Drive', { timeout: 30_000 });
+		).toContainText('the Drive files you choose', { timeout: 30_000 });
 		await testInfo.attach('connect-google', {
 			body: await google.screenshot(),
 			contentType: 'image/png'
