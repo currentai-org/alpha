@@ -1071,10 +1071,10 @@ Modified by Current AI from huggingface/chat-ui.
 		observer.observe(el);
 		if (el.parentElement) observer.observe(el.parentElement);
 		observer.observe(document.body);
-		window.addEventListener('resize', measure);
+		const offResize = on(window, 'resize', measure);
 		return () => {
 			observer.disconnect();
-			window.removeEventListener('resize', measure);
+			offResize();
 			measureClearance = undefined;
 			root.style.removeProperty('--toast-clearance');
 		};
