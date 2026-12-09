@@ -23,23 +23,32 @@ test(
 		const toggle = page.getByTestId('temporary-chat-toggle');
 		await toggle.click();
 		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-		await expect(page.getByTestId('temporary-chat-line')).toContainText('deleted when you leave it');
+		await expect(page.getByTestId('temporary-chat-line')).toContainText(
+			'deleted when you leave it'
+		);
 
 		await page.getByLabel('Message AI Potluck').fill('Name one primary colour, in one word.');
 		const id = await sendOpensConversation(page);
 
 		const answer = page.locator('[data-message-role="assistant"]').first();
-		await expect(turnDone(answer), 'the temporary chat never answered').toBeVisible({ timeout: 90_000 });
+		await expect(turnDone(answer), 'the temporary chat never answered').toBeVisible({
+			timeout: 90_000
+		});
 		await expect(page.getByTestId('temporary-chat-line')).toBeVisible();
-		await expect(railLink(page, id), 'the temporary chat is listed in the side rail').toHaveCount(0);
+		await expect(railLink(page, id), 'the temporary chat is listed in the side rail').toHaveCount(
+			0
+		);
 
 		// The member leaves; the page's keepalive DELETE removes the chat.
 		await page.goto(chatEntry(), { waitUntil: 'load' });
 		await expect
-			.poll(async () => (await page.request.get(chatPath(`/api/v2/conversations/${id}`))).status(), {
-				message: 'the temporary chat still exists after the member left it',
-				timeout: 20_000
-			})
+			.poll(
+				async () => (await page.request.get(chatPath(`/api/v2/conversations/${id}`))).status(),
+				{
+					message: 'the temporary chat still exists after the member left it',
+					timeout: 20_000
+				}
+			)
 			.toBe(404);
 	}
 );

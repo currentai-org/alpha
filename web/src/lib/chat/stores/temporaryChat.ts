@@ -9,7 +9,7 @@ import { base } from "$lib/chat/paths";
 export const temporaryNext = writable(false);
 
 /** The landing's `?temporary=1` turns the switch on, so a link or bookmark can open straight into it. */
-export function temporaryFromUrl(url: URL): boolean {
+export function temporaryFromUrl(url: { searchParams: Pick<URLSearchParams, "get"> }): boolean {
 	return url.searchParams.get("temporary") === "1";
 }
 
@@ -19,6 +19,6 @@ export function temporaryFromUrl(url: URL): boolean {
  */
 export function deleteTemporaryChat(id: string): void {
 	void fetch(`${base}/api/v2/conversations/${id}`, { method: "DELETE", keepalive: true }).catch(() => {
-		// The sweep removes it by the next day.
+		// The daily sweep removes it within two days of its last turn.
 	});
 }

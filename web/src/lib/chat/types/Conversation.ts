@@ -28,7 +28,7 @@ export interface Conversation extends Timestamps {
 	pinned?: boolean;
 	/** Out of the sidebar list and the default view, kept under Settings → Archived chats. */
 	archived?: boolean;
-	/** A temporary chat: listed nowhere, and deleted when its tab leaves it or a day after its last turn. */
+	/** A temporary chat: listed nowhere, and deleted when its tab leaves it or within two days of its last turn. */
 	temporary?: boolean;
 	/** The ids of the person's tags on this chat (conversation_tags.id). Absent on a chat never tagged. */
 	tags?: string[];

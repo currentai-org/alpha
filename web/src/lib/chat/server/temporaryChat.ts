@@ -13,8 +13,12 @@ import { getDb } from "./db/client";
 import * as schema from "./db/schema";
 import { deleteConversationsCascade } from "./db/deleteConversations";
 
-/** Idle time after which the daily sweep deletes a temporary chat its tab did not. */
-export const TEMPORARY_IDLE_MS = 60 * 60 * 1000;
+/**
+ * Idle time after which the daily sweep deletes a temporary chat its tab did not. A day, so a chat
+ * still open in a tab is never swept from under its reader; with the sweep running daily, a chat
+ * whose tab closed is gone within two days of its last turn, which is what the page says.
+ */
+export const TEMPORARY_IDLE_MS = 24 * 60 * 60 * 1000;
 
 /** Delete every temporary chat idle for TEMPORARY_IDLE_MS. Returns how many went. */
 export async function sweepTemporaryConversations(now: Date): Promise<number> {

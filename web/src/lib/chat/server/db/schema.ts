@@ -74,7 +74,7 @@ export const conversations = pgTable(
 		pinned: boolean("pinned").notNull().default(false),
 		archived: boolean("archived").notNull().default(false),
 		// A temporary chat: in no list, no search and no export, and deleted when its tab leaves it or by
-		// the daily sweep a day after its last turn (temporaryChat.ts). A real column so every list can
+		// the daily sweep once it has been idle a day (temporaryChat.ts). A real column so every list can
 		// filter it out and the sweep can find it.
 		temporary: boolean("temporary").notNull().default(false),
 		// The ids of the person's own tags on this chat (conversation_tags.id), typed by the person, never
