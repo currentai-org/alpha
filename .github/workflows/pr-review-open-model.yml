@@ -57,7 +57,9 @@ jobs:
       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review') &&
       github.event.workflow_run.conclusion == 'success'
     environment: pr-review
-    # Queued rather than cancelled, so a label's run is never dropped for an approval's.
+    # One run at a time per head branch. GitHub keeps only the newest pending run in a group, so the run
+    # that arrives may be another event's; decide.sh reads the pull request's current state, so the newest
+    # run still does what a dropped one would have.
     concurrency:
       group: pr-review-open-model-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false

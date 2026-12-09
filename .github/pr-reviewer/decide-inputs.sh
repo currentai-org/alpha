@@ -27,9 +27,19 @@ pr_json="$(gh api "repos/$repo/pulls/$pr")" || { echo "::error::could not read p
 perm() { gh api "repos/$repo/collaborators/$1/permission" --jq .permission 2> /dev/null || true; }
 
 author="$(jq -r .user.login <<< "$pr_json")"
-# Who added review-ok last.
-labeler="$(gh api --paginate --slurp "repos/$repo/issues/$pr/events" \
-	| jq -r '[.[][] | select(.event == "labeled" and .label.name == "review-ok")] | last | .actor.login // empty')"
+# Who added review-ok last, and when.
+read -r labeler labeled_at < <(gh api --paginate --slurp "repos/$repo/issues/$pr/events" \
+	| jq -r '[.[][] | select(.event == "labeled" and .label.name == "review-ok")] | last | "\(.actor.login // "") \(.created_at // "")"')
+# When GitHub first saw the head commit: its first run of the request workflow, which GitHub creates on the
+# push even while a fork's run waits for approval. A fork cannot set this time.
+head_seen="$(gh api -X GET "repos/$repo/actions/runs" -f head_sha="$HEAD_SHA" -f per_page=100 \
+	--jq '[.workflow_runs[] | select(.path == ".github/workflows/pr-review-request.yml") | .created_at] | min // empty')" || head_seen=""
+# The head's own "Open-model review" status, newest first; empty when it has none.
+HEAD_STATUS="$(gh api "repos/$repo/commits/$HEAD_SHA/statuses" \
+	--jq '[.[] | select(.context == "Open-model review")][0].state // empty')" || HEAD_STATUS=""
+LABEL_AFTER_HEAD=false
+# ISO-8601 UTC times compare as strings.
+if [ -n "$labeled_at" ] && [ -n "$head_seen" ] && [[ ! "$labeled_at" < "$head_seen" ]]; then LABEL_AFTER_HEAD=true; fi
 # Each reviewer's newest decision on the head commit; an approval counts from someone with write access.
 approvers="$(gh api --paginate --slurp "repos/$repo/pulls/$pr/reviews" \
 	| jq -r --arg sha "$HEAD_SHA" '[.[][] | select(.commit_id == $sha and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
@@ -48,8 +58,9 @@ AUTHOR_PERMISSION="$(perm "$author")"
 LABELER_PERMISSION=""
 if [ -n "$labeler" ]; then LABELER_PERMISSION="$(perm "$labeler")"; fi
 WRITER_APPROVED="$approved"
-export EVENT HEAD_MATCHES DRAFT FORK HAS_LABEL AUTHOR_PERMISSION LABELER_PERMISSION WRITER_APPROVED
+export EVENT HEAD_MATCHES DRAFT FORK HAS_LABEL AUTHOR_PERMISSION LABELER_PERMISSION WRITER_APPROVED HEAD_STATUS LABEL_AFTER_HEAD
 
-echo "pull request $pr, event $EVENT, fork $FORK, head matches $HEAD_MATCHES, author permission ${AUTHOR_PERMISSION:-unknown}," \
-	"review-ok $HAS_LABEL (last added by someone with ${LABELER_PERMISSION:-no} access), writer approved $approved"
+echo "pull request $pr, event $EVENT, fork $FORK, head matches $HEAD_MATCHES, head status ${HEAD_STATUS:-none}," \
+	"author permission ${AUTHOR_PERMISSION:-unknown}, review-ok $HAS_LABEL (last added at ${labeled_at:-never} by someone with" \
+	"${LABELER_PERMISSION:-no} access; head first seen ${head_seen:-unknown}), writer approved $approved"
 "$here/decide.sh"
