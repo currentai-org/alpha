@@ -475,10 +475,10 @@ When a chat turn runs code, writes a file or lists a conversation's files, chat 
 
 - `sandbox/api/sandbox_mcp.py` serves the tools (`run_code`, `run_command`, `read_file`, `write_file`,
   `write_table`, `list_files`), and `sandbox/api/app.py` the rest of the service's API.
-- `AGENT_SANDBOX_BACKEND` picks the sandbox and defaults to `e2b`.
-  `sandbox/api/sandbox_e2b.py` gives each conversation its own microVM on a self-hosted
-  [E2B](https://github.com/e2b-dev/infra) install. `docker` runs each conversation's code in a container on the
-  same Docker host, which the `deploy/` and `selfhost/` stacks' `sandbox` profile uses. `bwrap` runs it under
+- `AGENT_SANDBOX_BACKEND` picks the sandbox and defaults to `docker`, which runs each conversation's code in a
+  container on the same Docker host, as the `deploy/` and `selfhost/` stacks' `sandbox` profile does. `e2b`
+  (`sandbox/api/sandbox_e2b.py`) gives each conversation its own microVM on E2B's cloud or an
+  [E2B](https://github.com/e2b-dev/infra) install of your own. `bwrap` runs it under
   bubblewrap on the same machine.
 - `sandbox/deploy/e2b-template/` builds the sandbox image.
 

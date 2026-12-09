@@ -2,7 +2,7 @@
 
 One VM running the whole E2B runtime ([e2b-dev/infra `embed/`](https://github.com/e2b-dev/infra/tree/main/embed),
 Apache-2.0, pinned by commit in `main.tf`), plus a DNS firewall, egress logs and a snapshot clean-up timer.
-`api/sandbox_e2b.py` drives it as the agent's sandbox backend (`AGENT_SANDBOX_BACKEND=e2b`, the code default).
+`api/sandbox_e2b.py` drives it as the agent's sandbox backend (`AGENT_SANDBOX_BACKEND=e2b`).
 Stand it up with [`docs/aws-org-standup.md`](../../../../docs/aws-org-standup.md), step 2.
 
 ## No port faces the internet

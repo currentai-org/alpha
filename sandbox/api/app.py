@@ -73,10 +73,11 @@ SCRATCH_ROOT = os.environ.get("AGENT_SCRATCH_ROOT", "").strip() or None
 SCRATCH_STALE_SECS = float(os.environ.get("AGENT_SCRATCH_STALE_SECS", "7200"))
 
 # ---- the sandbox backend -----------------------------------------------------------------------------------
-# `e2b` (the default, and what the hosted service runs) is the conversation's own microVM on our E2B install
-# (sandbox_e2b.py). `docker` is a hardened container per conversation for a self-hosted stack (sandbox_docker.py).
-# `bwrap` is a child of this process, kept for local stacks and the test suite, which set it explicitly.
-AGENT_SANDBOX_BACKEND = os.environ.get("AGENT_SANDBOX_BACKEND", "e2b").strip().lower()
+# `docker` (the default) is a hardened container per conversation through a socket proxy (sandbox_docker.py), what
+# the deploy/ and selfhost/ stacks run. `e2b` is the conversation's own microVM on an E2B install, E2B's cloud or an
+# org's own (sandbox_e2b.py). `bwrap` is a child of this process, kept for local stacks and the test suite, which set
+# it explicitly.
+AGENT_SANDBOX_BACKEND = os.environ.get("AGENT_SANDBOX_BACKEND", "docker").strip().lower()
 E2B_API_URL = os.environ.get("E2B_API_URL", "")
 E2B_SANDBOX_URL = os.environ.get("E2B_SANDBOX_URL", "")
 E2B_TEMPLATE = os.environ.get("E2B_TEMPLATE", "")  # empty takes E2BConfig.template, the one default

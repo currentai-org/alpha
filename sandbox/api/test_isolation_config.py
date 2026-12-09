@@ -56,10 +56,19 @@ def test_run_code_refused_on_the_host_runner_without_the_bwrap_profile(monkeypat
     assert app._work_isolated()
 
 
-def test_an_unset_backend_boots_as_e2b_and_refuses_without_its_config():
+def test_an_unset_backend_boots_as_docker_and_refuses_without_its_config():
     env = {k: v for k, v in os.environ.items()
-           if k != "AGENT_SANDBOX_BACKEND" and not k.startswith("E2B_")}
+           if not k.startswith(("AGENT_SANDBOX", "DOCKER_", "E2B_"))}
     env.update(AGENT_DB_PATH=":memory:", AGENT_WATCHDOG_SECS="0")
+    r = subprocess.run([sys.executable, "-c", "import app"], cwd=Path(__file__).resolve().parent, env=env,
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0
+    assert "AGENT_SANDBOX_BACKEND=docker needs" in r.stderr, r.stderr[-2000:]
+
+
+def test_e2b_still_refuses_to_boot_without_its_config():
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT_SANDBOX", "E2B_"))}
+    env.update(AGENT_DB_PATH=":memory:", AGENT_WATCHDOG_SECS="0", AGENT_SANDBOX_BACKEND="e2b")
     r = subprocess.run([sys.executable, "-c", "import app"], cwd=Path(__file__).resolve().parent, env=env,
                        capture_output=True, text=True, timeout=120)
     assert r.returncode != 0

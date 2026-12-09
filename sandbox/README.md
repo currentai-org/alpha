@@ -27,9 +27,10 @@ wrote, which stay only for retention, migration and deletion.
 
 ## Why it's safe to run strangers' code
 
-- **Fail-closed sandbox.** By default (`AGENT_SANDBOX_BACKEND=e2b`) each conversation's code runs in its own
-  E2B microVM, and a deploy missing the E2B config refuses to boot. The docker backend reaches Docker only
-  through a socket proxy and starts each conversation's container unprivileged on a read-only root. The
+- **Fail-closed sandbox.** By default (`AGENT_SANDBOX_BACKEND=docker`) each conversation's code runs in its own
+  container: the backend reaches Docker only through a socket proxy and starts the container unprivileged on a
+  read-only root, and a deploy missing that config refuses to boot. With `AGENT_SANDBOX_BACKEND=e2b` it runs
+  in its own E2B microVM instead, and a deploy missing the E2B config refuses to boot. The
   host-local runner (`AGENT_SANDBOX_BACKEND=bwrap`) executes under `bwrap` with `$HOME`, the durable store,
   and the app source replaced by empty tmpfs. With the sandbox off, the service refuses to run code.
 - **No network for code** on every backend.
