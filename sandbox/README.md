@@ -52,3 +52,15 @@ make test            # offline suite: pytest + coverage
   service, then a drop to an unprivileged uid), and `aws/`, which stands the service up on EC2.
 - **`deploy/env/`** — the runtime settings (the `[env]` table) the AWS deploy renders each container's env
   from, plus Doppler.
+
+## Platform integration
+
+- **Auth** — a shared JWT, `WEBUI_SECRET_KEY` HS256 against the same secret chat signs its tokens with
+  (`require_user` in `api/app.py`); the token must carry a caller. `AGENT_REQUIRE_ACCOUNT=1` refuses calls
+  chat did not mark as a signed-in account.
+- `AGENT_AUTH_DISABLED` is a dev-only escape hatch, never for a shared deploy.
+
+## License · Security · Contributing
+
+[MIT](LICENSE) · report vulnerabilities privately per [SECURITY.md](SECURITY.md) · dev setup
+and PR expectations in [CONTRIBUTING.md](CONTRIBUTING.md).
