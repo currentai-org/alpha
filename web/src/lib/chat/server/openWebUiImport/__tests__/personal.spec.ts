@@ -128,6 +128,11 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 			{ from: "assistant", content: "Hello back" },
 		]);
 		expect(userOf(report, "alice@example.org").shares).toMatchObject({ in: 1, stored: 1, skipped: [] });
+
+		// On a deployment with share links off, the report says the link opens nothing yet, and how to turn it on.
+		const off = await runImport(readOpenWebUiSqlite(dbPath), { model: "fixture-model", oauthProvider: "oidc", shareLinksOn: () => false });
+		expect(off.shareLinksOff).toBe(true);
+		expect(formatReport(off)).toContain("share links: 1 brought across, but share links are off here");
 	});
 
 	it("records what each Open WebUI id became, and keeps the person's Open WebUI user id with their account", async () => {
