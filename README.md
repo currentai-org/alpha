@@ -37,6 +37,8 @@ You need:
 AI Initiative). Any other OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging
 Face's router.
 
+> **v0.3.0-preview.31 has no published image**, so `docker compose up` fails on it. Until v0.3.0-preview.32 is out, clone `--branch v0.3.0-preview.30` instead.
+
 <!-- tier1-walk:start -->
 ```sh
 git clone --branch v0.3.0-preview.31 https://github.com/currentai-org/alpha.git  # x-release-please-version
