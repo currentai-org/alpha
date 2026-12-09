@@ -15,7 +15,7 @@ resource "aws_ssm_document" "host_config" {
   })
 }
 
-# With sandbox_image set, the same run makes the host's `hermes` template that signed image (host-template.sh), so a
+# With sandbox_image set, the same run makes the host's `sandbox` template that signed image (host-template.sh), so a
 # replaced host builds its own template and no host image is ever baked. A new image changes this document, and
 # State Manager runs a changed document on every host at once.
 locals {

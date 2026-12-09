@@ -1,5 +1,5 @@
 #!/bin/bash
-# host-template.sh DIR: on an E2B host, make the `hermes` template the signed sandbox image SANDBOX_IMAGE names
+# host-template.sh DIR: on an E2B host, make the `sandbox` template the signed sandbox image SANDBOX_IMAGE names
 # (ghcr.io/…/alpha-sandbox:tree-<hash>@sha256:…, from wait-for-image.sh). DIR holds build.mjs, smoke.mjs and
 # sigstore-trusted-root.json.
 #
@@ -16,7 +16,7 @@ set -euo pipefail
 dir=$1
 : "${SANDBOX_IMAGE:?}"
 identity=${SANDBOX_IMAGE_IDENTITY:-https://github.com/currentai-org/alpha/.github/workflows/sandbox-image.yml@refs/heads/main}
-alias=${E2B_TEMPLATE_ALIAS:-hermes}
+alias=${E2B_TEMPLATE_ALIAS:-sandbox}
 marker=/var/lib/e2b/sandbox-image
 cosign=ghcr.io/sigstore/cosign/cosign:v3.1.4@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
 cd /opt/e2b
@@ -58,10 +58,10 @@ key=$(docker run --rm -v e2b_seed-state:/run/e2b --entrypoint cat "$img" /run/e2
 docker run --rm --network host -v "$dir":/build:ro -w /app -e E2B_API_URL=http://127.0.0.1:3000 \
   -e E2B_SANDBOX_URL=http://127.0.0.1:3002 -e E2B_API_KEY="$key" -e E2B_TEMPLATE_ALIAS="$alias" -e IMAGE_REF="$ref" \
   --entrypoint sh "$img" -c 'mkdir -p /app/t && cp -r /build/. /app/t/ && node /app/t/build.mjs && node /app/t/smoke.mjs' \
-  > /var/log/e2b-hermes-build.log 2>&1 || {
-  grep -vE '\[debug\]' /var/log/e2b-hermes-build.log | tail -n 60 >&2
+  > /var/log/e2b-sandbox-build.log 2>&1 || {
+  grep -vE '\[debug\]' /var/log/e2b-sandbox-build.log | tail -n 60 >&2
   exit 1
 }
-grep -vE '\[debug\]' /var/log/e2b-hermes-build.log | tail -n 20
+grep -vE '\[debug\]' /var/log/e2b-sandbox-build.log | tail -n 20
 install -d "$(dirname "$marker")"
 echo "$ref" > "$marker"

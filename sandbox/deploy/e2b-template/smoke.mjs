@@ -2,7 +2,7 @@
 // env holds nothing of ours. The sandbox is killed whatever happens.
 import { Sandbox } from 'e2b'
 
-const alias = process.env.E2B_TEMPLATE_ALIAS || 'hermes'
+const alias = process.env.E2B_TEMPLATE_ALIAS || 'sandbox'
 const sbx = await Sandbox.create(alias, { timeoutMs: 120_000, network: { denyOut: ['0.0.0.0/0'] } })
 try {
   const run = async (cmd) => {

@@ -1,6 +1,6 @@
 # Deploy — the sandbox service image
 
-Deploys: [`aws/agent/README.md`](aws/agent/README.md), EC2 beside the E2B hosts, the only deploy path. The Fly tooling in `../fly/` is retired.
+Deploys: [`aws/agent/README.md`](aws/agent/README.md), EC2 beside the E2B hosts, the only deploy path.
 
 The image runs `app.py`: chat's code sandbox behind `/mcp`, the artifact download route, and the
 conversation and account delete routes, with a durable sqlite store. Code runs in the sandbox

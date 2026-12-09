@@ -62,7 +62,7 @@ class E2BConfig:
     sandbox_url: str = ""  # client-proxy, port 3002 on the same path; empty lets the SDK derive it
     # The template the sandbox host builds from deploy/e2b-template, by the alias the hosts already serve. Embed's
     # own "base" lacks the guest libraries, so a client that forgot to name a template must still get this one.
-    template: str = "hermes"
+    template: str = "sandbox"
     # The run-code tier's pause window. A running sandbox holds its whole guest memory on the host and a paused one
     # holds none, so this window, not the number of people, is what fills the host: a long window keeps each slot
     # occupied after its person has gone, and an account on the first tier is refused a second conversation until it ends.

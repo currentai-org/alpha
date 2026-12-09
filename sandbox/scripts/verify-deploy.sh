@@ -16,26 +16,23 @@
 # early is indistinguishable from a deploy that never took, and the difference is the whole question.
 # On timeout it prints the build it kept seeing, which is what tells the two apart afterwards.
 #
-# Deliberately NOT a rollback. Fly can roll back (`fly releases` + a redeploy of the prior image), and
-# a failing job tells a human to do that. Rolling back automatically needs its own definition of
+# Deliberately NOT a rollback: a failing job tells a human to redeploy the prior image. Rolling back automatically needs its own definition of
 # "healthy" during a rolling deploy, which this check does not try to settle.
 #
-#   AGENT_APP=<fly app> fly/verify-deploy.sh               # after a deploy, from the same checkout
-#   AGENT_APP=<fly app> fly/verify-deploy.sh --no-probes   # steps 1-2 only (local iteration)
-#   AGENT_BASE=https://<agent host> EXPECT_SHA=abc1234 fly/verify-deploy.sh
+#   AGENT_BASE=https://<agent host> scripts/verify-deploy.sh               # after a deploy, from the same checkout
+#   AGENT_BASE=https://<agent host> scripts/verify-deploy.sh --no-probes   # steps 1-2 only (local iteration)
+#   AGENT_BASE=https://<agent host> EXPECT_SHA=abc1234 scripts/verify-deploy.sh
 #
-# AGENT_BASE is the service's address; AGENT_APP alone means https://<app>.fly.dev. One of them is required: the
-# script names no deployment of its own.
+# AGENT_BASE, the service's address, is required: the script names no deployment of its own.
 # AGENT_SMOKE_TOKEN is needed for step 3 only; --no-probes runs without it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP=${AGENT_APP:-}
-if [ -z "${AGENT_BASE:-}" ] && [ -z "$APP" ]; then
-    echo "FAIL: set AGENT_BASE to the service's address, or AGENT_APP to its Fly app name." >&2
+if [ -z "${AGENT_BASE:-}" ]; then
+    echo "FAIL: set AGENT_BASE to the service's address." >&2
     exit 2
 fi
-BASE=${AGENT_BASE:-https://$APP.fly.dev}
+BASE=$AGENT_BASE
 # Computed the same way the deploy stamps GIT_SHA, from the same checkout. `git rev-parse --short` picks a
 # length that makes the hash unambiguous IN THIS OBJECT DATABASE — 7 for one commit here today, 10 for
 # another, and shorter again in CI's shallow clone. So the comparison below is prefix-based rather than
@@ -81,17 +78,15 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
 done
 
 # Two different failures with two different next reads, so they get two different messages. Collapsing
-# them sends whoever is paged to `fly releases` when the actual problem is that nothing is listening.
+# them sends whoever is paged to the image when the actual problem is that nothing is listening.
 if [ -z "$seen" ]; then
     echo "FAIL: $BASE never answered /healthz within ${DEADLINE_S}s." >&2
-    echo "      Nothing is serving — check the app is up and the hostname is right before the image:" >&2
-    echo "      \`fly status -a $APP\` and \`fly logs -a $APP\`." >&2
+    echo "      Nothing is serving — check the service is up and the hostname is right before the image." >&2
     exit 1
 fi
 if ! _matches "$seen"; then
     echo "FAIL: $BASE is serving build=$seen after ${DEADLINE_S}s, expected $EXPECT." >&2
     echo "      It answered, so it is up — it is running the WRONG code. The deploy did not take." >&2
-    echo "      \`fly releases -a $APP\` shows whether a new image was ever created." >&2
     exit 1
 fi
 echo "    build=$seen confirmed"
