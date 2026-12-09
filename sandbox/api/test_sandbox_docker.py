@@ -11,10 +11,20 @@ import json
 
 import pytest
 from sandbox_backend import SandboxError, Tier, key_for, sandbox_env
-from sandbox_docker import WORK, DockerBackend, DockerConfig
+from sandbox_docker import WORK, DockerBackend, DockerConfig, workspace_path
 
 IMAGE = "example.org/sandbox@sha256:" + "a" * 64
 EXEC_BODY_LIMIT = 65536
+
+
+@pytest.mark.parametrize("rel", ["", "/etc/passwd", "../x", "a/../../x", "a\x00b"])
+def test_a_path_outside_the_workspace_never_reaches_the_container(rel):
+    with pytest.raises(SandboxError):
+        workspace_path(rel)
+
+
+def test_a_path_inside_the_workspace_is_kept_inside_it():
+    assert workspace_path("a/../b.txt") == f"{WORK}/b.txt"
 
 
 class ApiError(Exception):
