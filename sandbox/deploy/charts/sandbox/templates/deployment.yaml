@@ -54,6 +54,10 @@ spec:
               value: {{ .Values.backend | quote }}
             - name: AGENT_DB_PATH
               value: /data/tasks.db
+            {{- if eq .Values.backend "docker" }}
+            {{- $_ := required "env.DOCKER_HOST must be set with the docker backend" .Values.env.DOCKER_HOST }}
+            {{- $_ := required "env.AGENT_SANDBOX_IMAGE must be set with the docker backend" .Values.env.AGENT_SANDBOX_IMAGE }}
+            {{- end }}
             {{- if eq .Values.backend "bwrap" }}
             - name: AGENT_SANDBOX
               value: bwrap
