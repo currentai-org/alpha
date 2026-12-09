@@ -6,6 +6,7 @@
 #
 # Needs OPEN_WEBUI_URL (an empty Open WebUI whose DATA_DIR is $RUNNER_TEMP/owui-data), OWUI_DATABASE_URL (its
 # Postgres), DATABASE_URL (a migrated, empty Alpha database), CUSTODIAL_STORAGE_BACKEND=local and SCALE_USERS.
+# No model provider is configured here, so the conversations are stored under a named model (--model).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -39,7 +40,7 @@ echo "source: $users users, $chats chats, $rows message rows, $files files, $tag
 run() {
 	local n=$1 code=0
 	(cd "$root/web" && /usr/bin/time -v -o "$out/time$n.txt" \
-		pnpm import:open-webui "$OWUI_DATABASE_URL" --data-dir "$data" > "$out/report$n.txt" 2>&1) || code=$?
+		pnpm import:open-webui "$OWUI_DATABASE_URL" --data-dir "$data" --model scale-run > "$out/report$n.txt" 2>&1) || code=$?
 	echo "$code" > "$out/exit$n.txt"
 	echo "run $n: exit $code"
 	tail -n 5 "$out/report$n.txt"
