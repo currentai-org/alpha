@@ -310,7 +310,7 @@ describe("Connect Google on Settings → Connectors", () => {
 		expect(data.servers).toEqual([]);
 		// The operator has not set the client or the Picker's key up in this test's config, so the page says
 		// Google is unavailable and offers no Choose Drive files.
-		expect(data.google).toEqual({ available: false, email: null, driveMissing: false, driveReads: false, picker: false });
+		expect(data.google).toEqual({ available: false, email: null, driveMissing: false, driveReads: false, driveWhole: false, picker: false });
 	});
 
 	it("offers a reconnect for Drive to a connection granted before Drive where the Picker is set up, and keeps it connected", async () => {
@@ -326,7 +326,13 @@ describe("Connect Google on Settings → Connectors", () => {
 			type G = { google: { email: string | null; driveMissing: boolean; driveReads: boolean } };
 			expect(((await load(signedIn)) as G).google).toMatchObject({ email: "me@example.org", driveMissing: true, driveReads: false });
 			google.rows.set("acct-1", { email: "me@example.org", scopes: FULL_GRANT });
-			expect(((await load(signedIn)) as G).google).toMatchObject({ driveMissing: false, driveReads: true });
+			// A grant from before the Picker reads the whole Drive, and Settings says so.
+			expect(((await load(signedIn)) as G).google).toMatchObject({ driveMissing: false, driveReads: true, driveWhole: true });
+			google.rows.set("acct-1", {
+				email: "me@example.org",
+				scopes: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.file",
+			});
+			expect(((await load(signedIn)) as G).google).toMatchObject({ driveMissing: false, driveReads: true, driveWhole: false });
 		} finally {
 			delete cfg.GOOGLE_CONNECT_CLIENT_ID;
 			delete cfg.GOOGLE_PICKER_API_KEY;

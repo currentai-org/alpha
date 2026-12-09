@@ -123,6 +123,9 @@
 				<p class="type-body text-fg-2">
 					{#if !data.google.driveReads}
 						Chat can read your Gmail and Calendar, and never sends, deletes or changes anything there.
+					{:else if data.google.driveWhole}
+						Chat can read your Gmail, your Calendar and your whole Drive, and never sends, deletes or changes
+						anything there.
 					{:else}
 						Chat can read your Gmail, your Calendar and the Drive files you choose, and never sends, deletes or
 						changes anything there.
@@ -137,7 +140,7 @@
 							>Reconnect for Drive</Button
 						>
 					</div>
-				{:else if data.google.picker}
+				{:else if data.google.picker && !data.google.driveWhole}
 					<div class="flex flex-wrap items-center justify-between gap-2" data-connector-google-drive="picker">
 						<span class="type-body text-fg-2">Chat reads only the Drive files you pick here.</span>
 						<Button href="{CHAT_API_PATH}/connectors/google/picker" variant="secondary" size="sm" data-sveltekit-reload

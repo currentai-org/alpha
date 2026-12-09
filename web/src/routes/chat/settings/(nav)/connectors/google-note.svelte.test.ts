@@ -25,7 +25,7 @@ const { default: Page } = await import("./+page.svelte");
 
 const data = {
 	signedIn: true,
-	google: { available: true, email: "person@example.org", driveMissing: false, driveReads: true, picker: true },
+	google: { available: true, email: "person@example.org", driveMissing: false, driveReads: true, driveWhole: false, picker: true },
 	mcpServers: [],
 	servers: [],
 	policies: {},

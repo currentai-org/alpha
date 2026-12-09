@@ -146,7 +146,7 @@ test(
 		await expect(google.locator('[data-connector-google-state="connected"]')).toContainText(
 			`Connected as ${STUB_EMAIL}`
 		);
-		await expect(google).toContainText('Gmail, Calendar and Drive');
+		await expect(google).toContainText('the Drive files you choose');
 		await expect(
 			page.locator('[data-connector-tool="google__search_drive_files"]'),
 			"the connected account's Drive search is not listed, so the refresh or the listing failed"

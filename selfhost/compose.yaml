@@ -656,6 +656,8 @@ services:
       # the two client values is what turns it on (README.md, Connect Google).
       GOOGLE_CONNECT_CLIENT_ID: ${GOOGLE_CONNECT_CLIENT_ID:-}
       GOOGLE_CONNECT_CLIENT_SECRET: ${GOOGLE_CONNECT_CLIENT_SECRET:-}
+      # The Picker's browser key: with it, Connect asks for Drive and Settings offers Choose Drive files.
+      GOOGLE_PICKER_API_KEY: ${GOOGLE_PICKER_API_KEY:-}
       GOOGLE_CONNECTOR_URL: ${GOOGLE_CONNECTOR_URL:-http://google:8000/mcp}
       # Your own data (--profile data): the bundled Datasette's MCP endpoint, http://datasette:8001/-/mcp.
       # Unset, no turn reaches Datasette, with the profile running or not.

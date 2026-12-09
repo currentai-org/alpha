@@ -26,7 +26,7 @@ describe("the Choose Drive files page", () => {
 		const html = await googlePickerPage(input, "n0nce").text();
 		// A nonce never covers an onload="…" attribute, so a loader wired that way never enables the button.
 		expect(html).not.toMatch(/<[^>]*\son[a-z]+=/i);
-		const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+		const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)];
 		expect(scripts.map(([, attrs]) => attrs.trim())).toEqual(['type="application/json" id="picker-config"', 'nonce="n0nce"']);
 		expect(scripts[1][2]).toContain('"https://apis.google.com/js/api.js"');
 		expect(scripts[1][2]).toContain('"https://accounts.google.com/gsi/client"');
@@ -49,7 +49,7 @@ describe("the Choose Drive files page", () => {
 
 	it("keeps an account name holding </script> inside its JSON block", async () => {
 		const html = await googlePickerPage({ ...input, loginHint: "</script><script>alert(1)</script>" }, "n0nce").text();
-		expect(html.match(/<script/g)?.length).toBe(2);
+		expect(html.match(/<script\b/gi)?.length).toBe(2);
 		const config = JSON.parse(/id="picker-config">(.*?)<\/script>/.exec(html)?.[1] ?? "null");
 		expect(config.loginHint).toBe("</script><script>alert(1)</script>");
 	});

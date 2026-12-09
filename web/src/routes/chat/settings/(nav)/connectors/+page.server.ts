@@ -30,6 +30,7 @@ import {
 	googleConnectorEnabled,
 	googleGrantLacksDrive,
 	googleGrantReadsDrive,
+	googleGrantReadsWholeDrive,
 	googlePickerApp,
 	googleServerFor,
 } from "$lib/chat/server/connectors/google";
@@ -94,6 +95,8 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 					driveMissing: googleRow && picker ? googleGrantLacksDrive(googleRow.scopes) : false,
 					// Whether chat reads Drive for this person (for one not yet connected: whether a connect would give it).
 					driveReads: googleRow ? googleGrantReadsDrive(googleRow.scopes, picker) : picker,
+					// A grant from before the Picker reads the whole Drive, so picking files changes nothing for it.
+					driveWhole: googleRow ? googleGrantReadsWholeDrive(googleRow.scopes) : false,
 					// The operator set the Picker's key: Choose Drive files is offered to a connected person.
 					picker,
 				}

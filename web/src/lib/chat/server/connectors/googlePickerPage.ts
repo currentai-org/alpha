@@ -32,6 +32,7 @@ const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u0
 const SCRIPT = `
 const cfg = JSON.parse(document.getElementById("picker-config").textContent);
 const button = document.getElementById("choose");
+const note = document.getElementById("note");
 const done = (q) => { location.replace(cfg.returnTo + q); };
 let ready = 0;
 const loaded = () => { if (++ready === 2) button.disabled = false; };
@@ -70,7 +71,13 @@ button.addEventListener("click", () => {
 			client_id: cfg.clientId,
 			scope: "https://www.googleapis.com/auth/drive.file",
 			login_hint: cfg.loginHint,
-			callback: (res) => { if (res.access_token) openPicker(res.access_token); },
+			callback: (res) => {
+				if (res.access_token) openPicker(res.access_token);
+				else note.textContent = "Google did not give access. Try again, or ask whoever runs this server to check the Picker setup.";
+			},
+			error_callback: () => {
+				note.textContent = "Google's window closed or could not open. Try again, or ask whoever runs this server to check the Picker setup.";
+			},
 		})
 		.requestAccessToken({ prompt: "" });
 });
@@ -104,7 +111,7 @@ export function googlePickerPage(input: PickerPageInput, nonce = randomBytes(16)
 		loginHint: input.loginHint,
 		returnTo: input.returnTo,
 	});
-	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Choose Drive files</title></head><body><h1>Choose Drive files</h1><p>Chat reads only the files you pick. Google asks you to confirm your account first.</p><p><button id="choose" type="button" disabled>Choose files in Google Drive</button></p><p><a href="${escapeHtml(input.returnTo)}">Back to Connectors</a></p><script type="application/json" id="picker-config">${config}</script><script nonce="${nonce}">${SCRIPT}</script></body></html>`;
+	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Choose Drive files</title></head><body><h1>Choose Drive files</h1><p>Chat reads only the files you pick. Google asks you to confirm your account first.</p><p><button id="choose" type="button" disabled>Choose files in Google Drive</button></p><p id="note" role="status"></p><p><a href="${escapeHtml(input.returnTo)}">Back to Connectors</a></p><script type="application/json" id="picker-config">${config}</script><script nonce="${nonce}">${SCRIPT}</script></body></html>`;
 	return new Response(html, {
 		status: 200,
 		headers: {

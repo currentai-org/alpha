@@ -59,6 +59,11 @@ export function googleGrantReadsDrive(scopes: string, picker = googlePickerApp()
 	return granted.includes(GOOGLE_DRIVE_READONLY_SCOPE) || (picker && granted.includes(GOOGLE_DRIVE_SCOPE));
 }
 
+/** True for a grant from before the Picker: it reads every file in the person's Drive. */
+export function googleGrantReadsWholeDrive(scopes: string): boolean {
+	return scopes.split(/\s+/).includes(GOOGLE_DRIVE_READONLY_SCOPE);
+}
+
 /** What a connect asks for. Drive only where the Picker is set up: drive.file reads nothing until a
  *  person picks, so without it the grant would promise Drive and read none of it. */
 export function googleConnectScopes(picker = googlePickerApp() !== null): string[] {
