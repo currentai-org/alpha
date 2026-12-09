@@ -360,6 +360,9 @@ type ExtraConfigKeys =
 	// The value is pseudonymous (never the cookie) but stable per person, so only for a gateway the operator
 	// runs: pointed at a provider, it leaves the stack. Unset sends nothing (gatewayFallbackGate.ts's gatewayEndUser).
 	| "MODEL_GATEWAY_SENDS_USER"
+	// MODEL_GATEWAY_USER_HEADER names a header that carries the same id as `user`, for a gateway that reads it from a
+	// header (a LiteLLM set up for Open WebUI reads X-OpenWebUI-User-Id). Needs MODEL_GATEWAY_SENDS_USER=true.
+	| "MODEL_GATEWAY_USER_HEADER"
 	// Warm-leg debounce test seam (warm.ts): when set, REPLACES every leg's throttle window so the spec
 	// can pick one large enough that real elapsed time cannot reach it. Config, not a flag — nothing is
 	// gated on it and it only widens a debounce. Unset in every deployed config (per-leg defaults stand);

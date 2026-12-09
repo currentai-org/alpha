@@ -57,6 +57,7 @@ import {
 	gatewayFallbackOverride,
 	gatewayNoCache,
 	gatewayEndUser,
+	gatewayEndUserHeader,
 	gatewayRetryDelayMs,
 } from "$lib/chat/server/gatewayFallbackGate";
 import {
@@ -671,6 +672,11 @@ export async function endpointOai(
 		// Only the HF router reads it; the gateway and direct hosts get no org name. A backup
 		// lane's own bill-to rides in its defaultHeaders (modelsCatalog.ts), which this still overrides.
 		...hfBillToHeader(baseURL, { ownLane: false }, locals?.billingOrganization),
+		// The operator's gateway may read who the call is for from a header (gatewayEndUserHeader).
+		...gatewayEndUserHeader(config.MODEL_GATEWAY_USER_HEADER, config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
+			userId: locals?.user?._id?.toString(),
+			sessionId: locals?.sessionId,
+		}),
 		// A local endpoint's own custom headers, `{{conversationId}}`/etc. expanded — spread
 		// LAST so a user-named header wins over one of ours on a name collision, since it's their own
 		// server they're configuring.
