@@ -1,11 +1,11 @@
 # Deploy — the sandbox service image
 
-Deploys: [`aws/agent/README.md`](aws/agent/README.md), EC2 beside the E2B hosts, the only deploy path.
+Deploys: [`aws/agent/README.md`](aws/agent/README.md), EC2, the only deploy path.
 
 The image runs `app.py`: chat's code sandbox behind `/mcp`, the artifact download route, and the
 conversation and account delete routes, with a durable sqlite store. Code runs in the sandbox
-`AGENT_SANDBOX_BACKEND` names: E2B in production (`e2b-link/`, `e2b-template/`, `aws/e2b/`), bwrap beside the
-app otherwise. `entrypoint.sh` installs a default-deny egress allowlist (nftables) around the service before
+`AGENT_SANDBOX_BACKEND` names: docker by default, bwrap beside the
+app for local stacks. `entrypoint.sh` installs a default-deny egress allowlist (nftables) around the service before
 dropping privileges.
 
 ## Demo without a deploy

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Removed
+- The e2b backend is removed; Docker is the only backend.
 - The agent engine. The service no longer runs agent tasks: `/run*`, `/route`, the model gateway (the proxy
   role), the Hermes and Kilo harnesses and their ACP clients, the agent sandbox tier and every probe and shell
   harness that drove them are gone. The service is now only chat's code sandbox: `/mcp`, the artifact

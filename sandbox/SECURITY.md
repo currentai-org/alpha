@@ -15,11 +15,11 @@ assessment within **30 days**, then coordinate a disclosure timeline with you â€
 
 ## Security model (what the design already enforces)
 
-- **Sandbox, fail-closed.** Code runs in an E2B microVM per conversation, a hardened container per
+- **Sandbox, fail-closed.** Code runs in a hardened container per
   conversation (docker backend), or `bwrap` beside the app with the durable store, `$HOME` and app source
   replaced by empty tmpfs, so one caller's code can't read another's. With the sandbox off, the service
   refuses to run code at all.
-- **No network for code.** The run-code sandbox reaches nothing: E2B denies all egress, the docker backend
+- **No network for code.** The run-code sandbox reaches nothing: the docker backend
   starts containers with no network, and bwrap unshares the network namespace.
 - **No service secret in the code's environment.** Every sandbox command gets only a fixed set of
   variables (`sandbox_env` in `api/sandbox_backend.py`), never the service's own.
@@ -31,4 +31,4 @@ These guarantees are covered by the offline test suite (`make test`) and `sandbo
 ## Scope
 
 In scope: the sandbox service code in this repository (`api/`, `deploy/`, `scripts/`).
-Out of scope: the sandbox hosts' own software (E2B, Docker) and third-party providers.
+Out of scope: the sandbox hosts' own software (Docker) and third-party providers.

@@ -103,7 +103,6 @@ then again in the production account with `STACK=production` (row 8).
 | 1 | admin | Decisions above, quota requests | each has an answer; quotas approved | — |
 | 2 | admin | Step 0: identity, state, baseline | both scripts print `ok` or `skip` for every item | state bucket name |
 | 3 | admin | Step 1: CI roles | `No changes.` on a re-run | two role ARNs |
-| 4 | admin | Step 2: E2B host, template, image | association **Success**, contract suite green, image id recorded | instance id, image id |
 | 5 | admin, wait: DNS admin | Step 3: agent host | certificate issued, apply complete | validation record, load balancer name |
 | 6 | engineer | Develop cutover | `/healthz` on the agent's name, URL changed | — |
 | 7 | engineer | A day's watch | agent tasks complete | — |
@@ -214,62 +213,16 @@ apply and send the output to the engineer, who has the repository's admins add t
 | `role_arns` | `E2B_CI_ROLE_ARN_DEVELOP` | `E2B_CI_ROLE_ARN_PRODUCTION` |
 | `agent_role_arns` | `AGENT_AWS_DEPLOY_ROLE_ARN_DEVELOP` | `AGENT_AWS_DEPLOY_ROLE_ARN_PRODUCTION` |
 | step 0's bucket | `AGENT_AWS_STATE_BUCKET` | `AGENT_AWS_STATE_BUCKET` |
-| the E2B host group | `E2B_HOST_GROUP_DEVELOP=alpha-e2b` | `E2B_HOST_GROUP_PRODUCTION=alpha-e2b-production` |
 
 Each environment also needs a read-only secrets-store token for its stack's config (`DOPPLER_TOKEN_AGENT_SERVICE_STG`
 or `_PRD`). If the environment already deploys a stack somewhere else, change its variables at that environment's
 cutover, not before.
 
-## Step 2. The E2B sandbox host
-
-`sandbox/deploy/aws/e2b`: one VM running the whole E2B runtime (the pinned `e2b-dev/infra` `embed/` module,
-Firecracker microVMs, one per conversation), plus a DNS firewall, egress logs and a snapshot clean-up timer. No port
-faces the internet; the agent reaches it over VPC peering from step 3. Its README has the detail.
-
-```sh step2-host
-AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> deploy/aws/standup/step2-e2b-host.sh
-```
-
-It first waits for this checkout's sandbox image, the one the host builds its sandbox template from, signed by the
-`sandbox image` workflow on main, and prints `sandbox image: <image>@sha256:<digest>`. Then it prints
-`instance: <instance-id>`. Take no `<guardrail-args>` here: the E2B root has no boundary or path variable
-(Decide these first, item 6). `STACK=production` reads `production.tfvars` (a larger host). Embed mints the team key, and the apply writes it to the
-SSM SecureString `/<stack name>/team-api-key` (`alpha-e2b` for develop, `alpha-e2b-production` for production),
-where the agent deploy reads it. The key never passes through anyone's shell or the secrets store.
-
-The egress-log bucket `<stack name>-egress-logs-<account>` holds the names sandboxes looked up for 30 days; list it
-in the processing record.
-
-After the apply, in order:
-
-1. **Check the host.** The script waits for the `<stack name>-host-config` association and prints its status; it
-   must be **Success**. That association applies the sandbox firewall, a persistent capped journal, and
-   `OOMScoreAdjust` for journald and the SSM agent, and builds the sandbox template from the printed image after
-   checking its signature. It runs again every 30 minutes. A new host's first run can come back Failed without
-   starting (Undeliverable); the script then waits for the next scheduled run, up to 40 minutes. On the host (the
-   printed session command), `sudo iptables -S POTLUCK_IMDS` must list the rules.
-2. **Check the sandbox template:**
-
-   ```sh step2-template
-   sandbox/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
-   ```
-
-   It must print `template sandbox is already` and the printed image's digest. On a host whose association has not
-   built it yet, it builds the template itself, after waiting up to 30 minutes for E2B's API on the host.
-
-3. **Run the contract suite:**
-
-   ```sh step2-contract
-   sandbox/deploy/e2b-template/run-contract-on-host.sh <instance-id> <admin-profile>
-   ```
-
-**Send back:** the instance id and the sandbox image line.
-
 ## Step 3. The agent service
 
-`sandbox/deploy/aws/agent`: the agent service on one EC2 instance in its own VPC peered to step 2's, behind a
+`sandbox/deploy/aws/agent`: the agent service on one EC2 instance in its own VPC, behind a
 load balancer with one ACM certificate for its name. Its README has the diagram,
-sizing and cost. It plans only after step 2 exists: it looks up the E2B VPC and host by their `Name` tag.
+sizing and cost.
 
 ```sh step3-cert
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> STACK=<stack> \
@@ -284,8 +237,7 @@ deploy/aws/standup/step3-agent-pair.sh apply <guardrail-args>
 ```
 
 It waits up to 30 minutes for the certificate, then prints the load balancer name; the DNS admin CNAMEs the agent's
-name to it. If it times out, add the record and run it again. The root adds one route and two security-group rules on the E2B side, admitting the agent
-on 3000 and 3002; if the E2B host is replaced, re-apply this root.
+name to it. If it times out, add the record and run it again.
 
 Then the engineer deploys: the deploy workflow on the environment (`target` `preview` or `production`), or by hand,
 with `<engineer-profile>` their operating role in this account and `<config>` the stack's secrets-store config:
@@ -295,7 +247,7 @@ AWS_PROFILE=<engineer-profile> STACK=<stack> DOPPLER_CONFIG=<config> sandbox/dep
 ```
 
 It deploys the checkout's own commit, which must be on `main`'s history, unless `AGENT_DEPLOY_REF` names a
-release tag, and reads the E2B team key from step 2's parameter.
+release tag.
 
 **Send back:** the validation record (after `cert`) and the load balancer name (after `apply`).
 

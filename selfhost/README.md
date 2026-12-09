@@ -2,7 +2,7 @@
 
 Alpha is the chat app in `web/`. This directory runs it on one machine with Docker Compose: the app,
 Postgres, and a model behind one OpenAI-compatible base URL. Nothing here calls a hosted service of
-ours. No PostHog, Firecrawl, E2B, Doppler or our model gateway is involved.
+ours. No PostHog, Firecrawl, Doppler or our model gateway is involved.
 
 ## Run it
 
