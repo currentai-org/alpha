@@ -1,0 +1,6 @@
+# CI only (.github/deploy-demo-no-code.sh): passes ALPHA_DEMO to web, which deploy/compose.yaml does not, since the
+# no-data demo is hosted Alpha's mode and not a self-host setting. Layered after deploy-aimock.compose.yaml.
+services:
+  web:
+    environment:
+      ALPHA_DEMO: ${ALPHA_DEMO:-false}
