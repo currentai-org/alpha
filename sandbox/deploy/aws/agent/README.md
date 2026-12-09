@@ -118,8 +118,7 @@ it, and it can also be run by hand (`workflow_dispatch`). Target
 `production` deploys the `v*` tag the run is on from the `production` environment, which admits only `v*` tags. Each
 environment holds its stack's deploy role and E2B role (`AGENT_AWS_DEPLOY_ROLE_ARN_*`, `E2B_CI_ROLE_ARN_*`), its host
 group (`E2B_HOST_GROUP_*`), the state bucket (`AGENT_AWS_STATE_BUCKET`), and a read-only Doppler service token for the
-stack's one config (`DOPPLER_TOKEN_AGENT_SERVICE_STG` or `_PRD`). It verifies with `scripts/verify-deploy.sh` (the script
-keeps its old directory) and, when that fails, runs `deploy.sh --rollback` and verifies the build that was serving. A
+stack's one config (`DOPPLER_TOKEN_AGENT_SERVICE_STG` or `_PRD`). It verifies with `scripts/verify-deploy.sh` and, when that fails, runs `deploy.sh --rollback` and verifies the build that was serving. A
 develop deploy then runs the sandbox contract suite on the develop E2B host. A run with any value missing fails.
 
 ## Changing a host
