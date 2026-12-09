@@ -350,7 +350,10 @@ re-encrypts every wrapped key from an old key to a new one.
 
 `custodial-kms/deploy/aws` makes each deployment's key, its role (assumed by the web app's Vercel deployments through
 OIDC), and an alarm. One stack per deployment, in the keys account, against the keys account's own state bucket
-(step 0). `<keys-profile>` is your admin profile there and `<keys-state-bucket>` its bucket.
+(step 0). `<keys-profile>` is your admin profile there, `<keys-state-bucket>` its bucket, and `<keys-state-region>`
+the region step 0 made that bucket in. Every stack names that same region for its state, whatever its own
+`<region>`: a stack whose key sits in another region (preview in `us-west-2`, say) fails `init` with a
+`PermanentRedirect` if it names its own region instead.
 
 Each stack keeps its variables in one file outside the checkout, `<keys-vars>/<kms-stack>.tfvars`, where
 `<keys-vars>` is a directory only you can read. Every plan reads that file, so a later apply (the overlap below,
@@ -375,7 +378,7 @@ Then plan and apply it, from `main`'s tip. Run this again, unchanged, after each
 ```sh step6-apply
 PLAN_DIR=$(mktemp -d) && chmod 700 "$PLAN_DIR"
 AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws init -reconfigure \
-  -backend-config=bucket=<keys-state-bucket> -backend-config=region=<region>
+  -backend-config=bucket=<keys-state-bucket> -backend-config=region=<keys-state-region>
 AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws workspace select -or-create <kms-workspace>
 AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws plan -out="$PLAN_DIR/keys.tfplan" \
   -var-file=<keys-vars>/<kms-stack>.tfvars <guardrail-args>
@@ -454,8 +457,12 @@ AWS_PROFILE=<rewrap-profile> aws kms re-encrypt --no-cli-pager --region <region>
 ```
 
 `DryRunOperationException` ("the request would have succeeded") means the grants are right. The engineer then runs the
-rewrap as a dry run, then with `--apply`. Remove the overlap grants and schedule the old key's deletion only after a
-listing counts zero key objects on the old kid.
+rewrap from `web/`, with the deployment's env loaded (`CUSTODIAL_MASTER_KMS_KEYS` naming both kids, and its file store)
+and `AWS_PROFILE` set to the rewrap caller: `pnpm rewrap:custodial-kms --from <old kid> --to <new kid>` counts what it
+would move and writes nothing, and the same command with `--apply` moves it. It touches only the small per-owner key
+objects, through KMS `ReEncrypt`, keeps each old copy under `_rewrap/<old kid>/`, prints counts only, and is safe to
+rerun. Remove the overlap grants and schedule the old key's deletion only after a dry run reports nothing still on the
+old kid.
 
 Each key's policy lets the account administer the key but not decrypt, and lets the role use it only under the app's
 encryption context. An admin in the keys account can still rewrite that policy, so keep the account free of anything
