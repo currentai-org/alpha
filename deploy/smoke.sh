@@ -13,6 +13,7 @@
 #   SMOKE_WEB_SEARCH=always deploy/smoke.sh          # search the web first; the answer must cite a source
 #   SMOKE_DELETE=1 deploy/smoke.sh                   # delete the conversation on every exit, so a scheduled probe leaves no rows
 #   SMOKE_MODEL=mistral-large-2610 deploy/smoke.sh   # ask this model, not the first one the model list names
+#   SMOKE_JAR=jar deploy/smoke.sh                    # send this cookie jar's session, a signed-in member's, not a new guest's
 #
 # Each turn prints how long its first word and its whole answer took, measured from the request.
 #
@@ -33,7 +34,7 @@ else
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-jar="$tmp/jar"
+jar="${SMOKE_JAR:-$tmp/jar}"
 out="$tmp/turn"
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 declined() { echo "SMOKE FAIL: $*" >&2; exit 3; }
