@@ -1,9 +1,9 @@
-# Where every environment's alarms go: one SNS topic per account, delivered to a Slack channel by Amazon Q Developer in
-# chat applications (formerly AWS Chatbot), and to an email address if one is given. Each bot's own alarms are in
+# Where every environment's alarms go: one SNS topic per account, and to an email address if one is given; the listed
+# environments' alarm changes also go to a Slack webhook through EventBridge. Each bot's own alarms are in
 # modules/bot/alarms.tf; the GuardDuty rule is here because a detector belongs to the account, not to a bot.
 
 # Not KMS-encrypted: alarm and finding notices carry resource ids and states, never a secret or a message, and an
-# encrypted topic needs CloudWatch, EventBridge and Chatbot each named in a key policy.
+# encrypted topic needs CloudWatch and EventBridge each named in a key policy.
 resource "aws_sns_topic" "alerts" {
   name = "currentbot-alerts"
 }
@@ -57,59 +57,68 @@ resource "aws_cloudwatch_event_target" "guardduty" {
   arn  = aws_sns_topic.alerts.arn
 }
 
-# Slack delivery. The workspace is authorized once per account, by a person, in the console (README, Alerts); until
-# then slack_team_id is null and this is skipped, and the topic still holds every alarm. The role carries no
-# permissions, and the guardrail caps what any channel member's command may do at reading this stack's own alarms: an
-# AWS managed read-only policy would let them pull any log group or metric in the account into Slack. The provider's
-# default guardrail would be AdministratorAccess.
-resource "aws_iam_role" "chatbot" {
-  count                = var.slack_team_id == null ? 0 : 1
-  name                 = "currentbot-alerts-chatbot"
+# Slack delivery: each listed environment's alarm changes go from EventBridge's default bus to an API destination that
+# posts {"text": "..."} to a Slack Workflow Builder webhook. slack-destination.sh makes the destination outside
+# OpenTofu, so the webhook's URL never enters state; this root takes only its ARN. EventBridge escapes the inserted
+# values as JSON, so a reason with quotes or newlines still arrives as one valid body. The topic still holds every
+# alarm, and GuardDuty findings stay on the topic only.
+locals {
+  slack_envs = var.slack_destination_arn == null ? toset([]) : toset([for e in var.slack_alert_envs : e if contains(keys(var.bots), e)])
+}
+
+resource "aws_iam_role" "slack" {
+  count                = length(local.slack_envs) > 0 ? 1 : 0
+  name                 = "currentbot-alerts-slack"
   path                 = var.iam_path
   permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { Service = "chatbot.amazonaws.com" }
+      Principal = { Service = "events.amazonaws.com" }
       Action    = "sts:AssumeRole"
       Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.this.account_id } }
     }]
   })
 }
 
-resource "aws_iam_policy" "chatbot_guardrail" {
-  count       = var.slack_team_id == null ? 0 : 1
-  name        = "currentbot-alerts-chatbot-guardrail"
-  path        = var.iam_path
-  description = "The most a command from the alerts channel may do: read this stack's alarms."
+resource "aws_iam_role_policy" "slack" {
+  count = length(local.slack_envs) > 0 ? 1 : 0
+  name  = "currentbot-alerts-slack"
+  role  = aws_iam_role.slack[0].name
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = "cloudwatch:DescribeAlarms"
-      Resource = "arn:${data.aws_partition.this.partition}:cloudwatch:${var.region}:${data.aws_caller_identity.this.account_id}:alarm:currentbot-*"
+      Action   = "events:InvokeApiDestination"
+      Resource = "${var.slack_destination_arn}*"
     }]
   })
 }
 
-resource "aws_chatbot_slack_channel_configuration" "alerts" {
-  count = var.slack_team_id == null ? 0 : 1
-  # The service's control plane runs in four regions only; the topic may be in any.
-  region                      = "eu-west-1"
-  configuration_name          = "currentbot-alerts"
-  iam_role_arn                = aws_iam_role.chatbot[0].arn
-  slack_team_id               = var.slack_team_id
-  slack_channel_id            = var.slack_channel_id
-  sns_topic_arns              = [aws_sns_topic.alerts.arn]
-  guardrail_policy_arns       = [aws_iam_policy.chatbot_guardrail[0].arn]
-  user_authorization_required = true
-  logging_level               = "ERROR"
-  lifecycle {
-    precondition {
-      condition     = var.slack_channel_id != null
-      error_message = "slack_team_id is set; set slack_channel_id too."
+resource "aws_cloudwatch_event_rule" "slack" {
+  for_each    = local.slack_envs
+  name        = "currentbot-${each.key}-alarms-to-slack"
+  description = "Currentbot ${each.key}'s alarm state changes, to the Slack webhook"
+  event_pattern = jsonencode({
+    source        = ["aws.cloudwatch"]
+    "detail-type" = ["CloudWatch Alarm State Change"]
+    resources     = module.bot[each.key].alarm_arns
+  })
+}
+
+resource "aws_cloudwatch_event_target" "slack" {
+  for_each = local.slack_envs
+  rule     = aws_cloudwatch_event_rule.slack[each.key].name
+  arn      = var.slack_destination_arn
+  role_arn = aws_iam_role.slack[0].arn
+  input_transformer {
+    input_paths = {
+      alarm  = "$.detail.alarmName"
+      state  = "$.detail.state.value"
+      reason = "$.detail.state.reason"
     }
+    input_template = "{\"text\": \"Currentbot ${each.key}: <alarm> is <state>: <reason>\"}"
   }
 }
 
