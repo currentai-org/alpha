@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0-preview.31](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.30...v0.3.0-preview.31) (2026-12-09)
+
+This release adds one database migration (`0058_conversations_temporary`), which `pnpm db:migrate` applies. It adds one optional `.env` key, `MODEL_GATEWAY_USER_HEADER`.
+
+### ⚠ BREAKING CHANGES
+
+* **selfhost:** guest chat is off by default on a `deploy/` or `selfhost/` stack, so a visitor who isn't signed in is sent to sign-in. Put `AUTOMATIC_LOGIN=false` in `.env` to keep guest chat, and read the Guest chat section of `deploy/README.md` for what to put in front of the stack first ([#604](https://github.com/currentai-org/alpha/pull/604))
+* **selfhost:** Skills are on by default on a self-host. `ALPHA_FLAGS="-skills"` in `.env` hides them ([#617](https://github.com/currentai-org/alpha/pull/617))
+
+### Features
+
+* **skills:** a member writes a prompt in Settings → Skills and reuses it by typing `/` at the start of a message ([#610](https://github.com/currentai-org/alpha/pull/610))
+* **usage:** Settings shows a member's answers and input and output tokens per model for the last 30 days ([#613](https://github.com/currentai-org/alpha/pull/613))
+* **chat:** temporary chats: a switch on the landing starts a chat that stays out of lists, search and export, and is deleted when its page goes ([#612](https://github.com/currentai-org/alpha/pull/612))
+* **settings:** Swiss German as a fixed answer language under Personalization → Answer language ([#609](https://github.com/currentai-org/alpha/pull/609))
+* **gateway:** `MODEL_GATEWAY_USER_HEADER` names a header carrying each person's id on calls to the operator's own gateway, so a LiteLLM gateway set up for Open WebUI can budget and rate-limit per person. Only the id is sent ([#608](https://github.com/currentai-org/alpha/pull/608))
+* **auth:** the sign-in security log line names the sign-in method ([#615](https://github.com/currentai-org/alpha/pull/615))
+* **selfhost:** a read-only Open WebUI usage counter that prints counts only ([#601](https://github.com/currentai-org/alpha/pull/601))
+* **custodial:** the rewrap script for re-sealing stored keys ships with the release ([#605](https://github.com/currentai-org/alpha/pull/605))
+* **currentbot:** alarms reach Slack through EventBridge and a workflow webhook ([#602](https://github.com/currentai-org/alpha/pull/602))
+
+### Bug Fixes
+
+* **chat:** the installed app carries the install's own name from `BRAND_PRODUCT_NAME` ([#611](https://github.com/currentai-org/alpha/pull/611))
+* **import:** an Open WebUI import with no model to store under says so ([#614](https://github.com/currentai-org/alpha/pull/614))
+* **auth:** passkeys register on the develop host ([#616](https://github.com/currentai-org/alpha/pull/616))
+* **deploy:** `stack.sh destroy` plans first and honours `APPLY=1`, like `apply` ([#603](https://github.com/currentai-org/alpha/pull/603))
+* **currentbot:** the prd stage starts without optional secrets ([#599](https://github.com/currentai-org/alpha/pull/599))
+
 ## [0.3.0-preview.30](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.29...v0.3.0-preview.30) (2026-12-08)
 
 This release adds two database migrations (`0056_user_schedules` and `0057_user_schedule_skips`), which `pnpm db:migrate` applies, and no new `.env` keys.
