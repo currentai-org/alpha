@@ -64,7 +64,7 @@ RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...
 RUN mkdir -p /data/files
 
 # The image that serves, and the last stage, so a build with no --target builds it.
-FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:235cae47d37e0ba4ab70a723ed0bfd4f619c04d16d4226371d5d0c71a52f9211
+FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:302890bc76ea169db085dfc12110a0a054492d74a8bdf27a62519fbaa1274413
 ARG GIT_SHA=""
 ARG GIT_REF=""
 ARG APP_SURFACE=""
