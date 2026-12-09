@@ -49,7 +49,8 @@ vi.mock("$lib/chat/server/db/userMcpServers", () => ({
 		return store.rows.some((r) => r.userId === userId && r.id === id);
 	},
 }));
-vi.mock("$lib/chat/server/config", () => ({ config: { BETTER_AUTH_SECRET: "page-test-secret" } }));
+const cfg = vi.hoisted((): Record<string, string | undefined> => ({ BETTER_AUTH_SECRET: "page-test-secret" }));
+vi.mock("$lib/chat/server/config", () => ({ config: cfg }));
 // No operator servers: this page's own servers are what it lists (operatorServerList.spec.ts covers the stored list).
 vi.mock("$lib/chat/server/mcp/operatorServerList", () => ({
 	readOperatorServerList: async () => ({ servers: [], editedBy: "", editedAt: "" }),
@@ -307,21 +308,46 @@ describe("Connect Google on Settings → Connectors", () => {
 		const data = (await load(event())) as { mcpServers: boolean; servers: unknown[]; google: unknown };
 		expect(data.mcpServers).toBe(false);
 		expect(data.servers).toEqual([]);
-		// The operator has not set the client up in this test's config, so the page says it is unavailable.
-		expect(data.google).toEqual({ available: false, email: null, driveMissing: false });
+		// The operator has not set the client or the Picker's key up in this test's config, so the page says
+		// Google is unavailable and offers no Choose Drive files.
+		expect(data.google).toEqual({ available: false, email: null, driveMissing: false, driveReads: false, driveWhole: false, picker: false });
 	});
 
-	it("offers a reconnect for Drive to a connection granted before Drive, and keeps it connected", async () => {
+	it("offers a reconnect for Drive to a connection granted before Drive where the Picker is set up, and keeps it connected", async () => {
+		flag.google = true;
+		cfg.GOOGLE_CONNECT_CLIENT_ID = "123-abc.apps.googleusercontent.com";
+		cfg.GOOGLE_PICKER_API_KEY = "picker-key";
+		try {
+			google.rows.set("acct-1", {
+				email: "me@example.org",
+				scopes: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly",
+			});
+			const signedIn = { ...event(), locals: SIGNED_IN } as unknown as LoadEvent;
+			type G = { google: { email: string | null; driveMissing: boolean; driveReads: boolean } };
+			expect(((await load(signedIn)) as G).google).toMatchObject({ email: "me@example.org", driveMissing: true, driveReads: false });
+			google.rows.set("acct-1", { email: "me@example.org", scopes: FULL_GRANT });
+			// A grant from before the Picker reads the whole Drive, and Settings says so.
+			expect(((await load(signedIn)) as G).google).toMatchObject({ driveMissing: false, driveReads: true, driveWhole: true });
+			google.rows.set("acct-1", {
+				email: "me@example.org",
+				scopes: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.file",
+			});
+			expect(((await load(signedIn)) as G).google).toMatchObject({ driveMissing: false, driveReads: true, driveWhole: false });
+		} finally {
+			delete cfg.GOOGLE_CONNECT_CLIENT_ID;
+			delete cfg.GOOGLE_PICKER_API_KEY;
+		}
+	});
+
+	it("without the Picker, offers no Drive reconnect and promises no Drive reads to a drive.file grant", async () => {
 		flag.google = true;
 		google.rows.set("acct-1", {
 			email: "me@example.org",
-			scopes: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly",
+			scopes: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.file",
 		});
 		const signedIn = { ...event(), locals: SIGNED_IN } as unknown as LoadEvent;
-		const g = ((await load(signedIn)) as { google: { email: string | null; driveMissing: boolean } }).google;
-		expect(g).toMatchObject({ email: "me@example.org", driveMissing: true });
-		google.rows.set("acct-1", { email: "me@example.org", scopes: FULL_GRANT });
-		expect(((await load(signedIn)) as { google: { driveMissing: boolean } }).google.driveMissing).toBe(false);
+		const g = ((await load(signedIn)) as { google: { driveMissing: boolean; driveReads: boolean } }).google;
+		expect(g).toMatchObject({ driveMissing: false, driveReads: false });
 	});
 
 	it("shows the connected account's Google email, and only theirs", async () => {
