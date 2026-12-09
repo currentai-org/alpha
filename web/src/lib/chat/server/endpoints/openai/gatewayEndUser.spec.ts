@@ -28,12 +28,12 @@ function sse(): string {
 	return chunk({ role: "assistant", content: "hi" }, null) + chunk({}, "stop") + "data: [DONE]\n\n";
 }
 
-async function sentBody(locals: unknown): Promise<Record<string, unknown>> {
-	const bodies: Record<string, unknown>[] = [];
+async function sent(locals: unknown): Promise<{ body: Record<string, unknown>; headers: Headers }> {
+	const calls: { body: Record<string, unknown>; headers: Headers }[] = [];
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (_input: unknown, init?: RequestInit) => {
-			bodies.push(JSON.parse(String(init?.body ?? "{}")));
+			calls.push({ body: JSON.parse(String(init?.body ?? "{}")), headers: new Headers(init?.headers) });
 			return new Response(sse(), { status: 200, headers: { "content-type": "text/event-stream" } });
 		})
 	);
@@ -49,12 +49,15 @@ async function sentBody(locals: unknown): Promise<Record<string, unknown>> {
 		servesUserAnswer: true,
 	} as Parameters<typeof endpoint>[0]);
 	for await (const _ of stream) void _;
-	return bodies[0];
+	return calls[0];
 }
+
+const sentBody = async (locals: unknown) => (await sent(locals)).body;
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 	settings.MODEL_GATEWAY_SENDS_USER = "true";
+	delete settings.MODEL_GATEWAY_USER_HEADER;
 });
 
 describe("the answer call names its guest to the operator's gateway", () => {
@@ -64,5 +67,26 @@ describe("the answer call names its guest to the operator's gateway", () => {
 	it("sends no user with the setting off", async () => {
 		settings.MODEL_GATEWAY_SENDS_USER = "";
 		expect((await sentBody({ sessionId: "s-hash" })).user).toBeUndefined();
+	});
+});
+
+describe("the answer call names its person in the header the operator's gateway reads", () => {
+	it("sends the account id in the named header, and only the id", async () => {
+		settings.MODEL_GATEWAY_USER_HEADER = "X-OpenWebUI-User-Id";
+		const { headers } = await sent({ user: { _id: "acct-1", email: "a@example.org", name: "A" }, sessionId: "s-hash" });
+		expect(headers.get("x-openwebui-user-id")).toBe("acct-1");
+		expect([...headers.keys()].filter((k) => k.startsWith("x-openwebui-"))).toEqual(["x-openwebui-user-id"]);
+	});
+	it("sends a guest's session id in the header", async () => {
+		settings.MODEL_GATEWAY_USER_HEADER = "X-OpenWebUI-User-Id";
+		expect((await sent({ sessionId: "s-hash" })).headers.get("x-openwebui-user-id")).toBe("s-hash");
+	});
+	it("sends no header with the header name unset", async () => {
+		expect((await sent({ sessionId: "s-hash" })).headers.get("x-openwebui-user-id")).toBeNull();
+	});
+	it("sends no header with MODEL_GATEWAY_SENDS_USER off", async () => {
+		settings.MODEL_GATEWAY_USER_HEADER = "X-OpenWebUI-User-Id";
+		settings.MODEL_GATEWAY_SENDS_USER = "";
+		expect((await sent({ sessionId: "s-hash" })).headers.get("x-openwebui-user-id")).toBeNull();
 	});
 });
