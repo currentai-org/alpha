@@ -155,7 +155,7 @@ resource "aws_iam_role" "ci" {
   name                 = each.value.role_name
   path                 = var.iam_path
   permissions_boundary = var.permissions_boundary_arn
-  description          = "agent-service-deploy.yml builds the hermes E2B template on the ${each.key} host over SSM"
+  description          = "agent-service-deploy.yml builds the sandbox E2B template on the ${each.key} host over SSM"
   assume_role_policy   = data.aws_iam_policy_document.github_trust["e2b-${each.key}"].json
   max_session_duration = 7200 # the job asks for 90 minutes: an hour-long SSM command outlives the default hour
 }

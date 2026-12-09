@@ -254,7 +254,7 @@ After the apply, in order:
    sandbox/deploy/e2b-template/build-on-host.sh <instance-id> <admin-profile>
    ```
 
-   It must print `template hermes is already` and the printed image's digest. On a host whose association has not
+   It must print `template sandbox is already` and the printed image's digest. On a host whose association has not
    built it yet, it builds the template itself, after waiting up to 30 minutes for E2B's API on the host.
 
 3. **Run the contract suite:**
@@ -564,7 +564,7 @@ deploy/aws/standup/step8-currentbot.sh delete-volume --volume <volume-id>
 Per environment, develop first. Each environment's E2B host and agent host move together.
 
 1. Steps 2 and 3 are applied in the environment's account and the engineer has deployed the agent host.
-2. Smoke: `/healthz` on the new agent name, then `sandbox/fly/verify-deploy.sh` (agent README, "First deploy
+2. Smoke: `/healthz` on the new agent name, then `sandbox/scripts/verify-deploy.sh` (agent README, "First deploy
    checklist"), which runs a real task through the sandbox.
 3. Change, in one sitting: the web app's `SANDBOX_URL` in the deployment's secrets store to
    `https://<agent-host>`, and the environment's GitHub variables (step 1's table).
