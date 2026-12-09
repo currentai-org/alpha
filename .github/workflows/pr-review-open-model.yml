@@ -24,10 +24,10 @@ name: Open-model review
 # repository, so a contract that lives in another file (here, that say() writes to stderr) is invisible to it.
 # Catching that needs a reviewer that can read the repository.
 #
-# It runs on pull_request_target so it can read a fork's pull request, and it never checks out or runs
-# the pull request's code: the gate job checks out only this repository's main for gate.sh, and PR-Agent
-# reads the diff from the API. Because pull_request_target is outside the fork-approval setting, the gate
-# job decides first (.github/pr-reviewer/gate.sh):
+# It runs on pull_request, and only for a branch of this repository: a fork's pull request gets no secrets
+# and a read-only token, so it runs no automation until a maintainer looks (a maintainer who wants a review
+# pushes the branch here). It never runs the pull request's code: the gate job checks out the base commit's
+# gate.sh, and PR-Agent reads the diff from the API. The gate job decides first (.github/pr-reviewer/gate.sh):
 #   - an author with write access (OWNER, MEMBER or COLLABORATOR) is reviewed on open, reopen, ready for
 #     review and each push;
 #   - anyone else is reviewed only when someone with write, maintain or admin access adds the review-ok
@@ -37,8 +37,7 @@ name: Open-model review
 # how it is reviewed.
 
 on:
-  # zizmor: ignore[dangerous-triggers] the gate job decides before anything reads the pull request, and nothing checks out or runs its code
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review, synchronize, labeled]
 
@@ -47,6 +46,7 @@ permissions: {}
 jobs:
   gate:
     name: decide whether to review
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -54,9 +54,10 @@ jobs:
     outputs:
       decision: ${{ steps.gate.outputs.decision }}
     steps:
-      # The base branch's copy of the gate: pull_request_target checks out main, not the pull request.
+      # The base commit's copy of the gate, not the pull request's.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: .github/pr-reviewer
       - name: Gate

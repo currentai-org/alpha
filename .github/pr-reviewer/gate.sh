@@ -6,7 +6,7 @@
 # review-ok label, and each new revision of it needs the label again.
 #
 # Input, as environment variables:
-#   ACTION        the pull_request_target action (opened, synchronize, labeled, ...)
+#   ACTION        the pull_request action (opened, synchronize, labeled, ...)
 #   ASSOCIATION   github.event.pull_request.author_association
 #   DRAFT         github.event.pull_request.draft (true or false)
 #   LABEL         on a labeled event, the label that was added
