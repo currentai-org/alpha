@@ -21,6 +21,14 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
 		cron: "0 3 * * *",
 		run: async () => (await import("$lib/chat/server/dailyCleanup")).runScheduledCleanup(),
 	},
+	// Temporary chats whose tab never deleted them (temporaryChat.ts), hourly. Normally they are idle a
+	// day before they go; the no-data demo (demo.ts) sweeps after an hour, which is what keeps its promise
+	// that no chat outlives the visit.
+	{
+		name: "temporary-sweep",
+		cron: "0 * * * *",
+		run: async () => (await import("$lib/chat/server/temporaryChat")).runTemporarySweep(),
+	},
 	// Health and SLO probes, pruning, the upstream warm and the external heartbeat (warm.ts), every minute.
 	{
 		name: "probes",

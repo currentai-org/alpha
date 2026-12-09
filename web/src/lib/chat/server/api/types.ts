@@ -45,6 +45,8 @@ export interface FeatureFlags {
 	// a login redirect (requireAuthUser) MUST check both fields too, or it forces sign-in on a deployment
 	// that only offers it.
 	automaticLogin: boolean;
+	/** The no-data demo (server/demo.ts): every chat is temporary and a banner says nothing is kept. */
+	demo: boolean;
 	isAdmin: boolean;
 	transcriptionEnabled: boolean;
 	/** A CSAM scanner is configured, so uploads can be accepted and the attach control shows. */

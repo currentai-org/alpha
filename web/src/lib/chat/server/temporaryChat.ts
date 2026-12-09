@@ -12,6 +12,8 @@ import { and, eq, lt } from "drizzle-orm";
 import { getDb } from "./db/client";
 import * as schema from "./db/schema";
 import { deleteConversationsCascade } from "./db/deleteConversations";
+import { demoMode } from "./demo";
+import { logger } from "./logger";
 
 /**
  * Idle time after which the daily sweep deletes a temporary chat its tab did not. A day, so a chat
@@ -20,9 +22,21 @@ import { deleteConversationsCascade } from "./db/deleteConversations";
  */
 export const TEMPORARY_IDLE_MS = 24 * 60 * 60 * 1000;
 
-/** Delete every temporary chat idle for TEMPORARY_IDLE_MS. Returns how many went. */
-export async function sweepTemporaryConversations(now: Date): Promise<number> {
-	const cutoff = new Date(now.getTime() - TEMPORARY_IDLE_MS);
+/**
+ * The no-data demo's idle window (demo.ts): an hour, so a chat whose tab never deleted it is gone
+ * within the hour after that, with the sweep running hourly (worker/schedules.ts). A demo chat left
+ * open and idle for an hour is swept from under its reader; the demo banner says chats don't last.
+ */
+export const DEMO_TEMPORARY_IDLE_MS = 60 * 60 * 1000;
+
+/** The idle window this deployment sweeps temporary chats after. */
+export function temporaryIdleMs(): number {
+	return demoMode() ? DEMO_TEMPORARY_IDLE_MS : TEMPORARY_IDLE_MS;
+}
+
+/** Delete every temporary chat idle for longer than `idleMs`. Returns how many went. */
+export async function sweepTemporaryConversations(now: Date, idleMs: number = temporaryIdleMs()): Promise<number> {
+	const cutoff = new Date(now.getTime() - idleMs);
 	const rows = await getDb()
 		.select({ id: schema.conversations.id, userId: schema.conversations.userId, sessionId: schema.conversations.sessionId })
 		.from(schema.conversations)
@@ -33,4 +47,14 @@ export async function sweepTemporaryConversations(now: Date): Promise<number> {
 		deleted += await deleteConversationsCascade([row.id], row.userId ?? undefined, row.userId ? undefined : (row.sessionId ?? undefined));
 	}
 	return deleted;
+}
+
+/** The worker's hourly run (worker/schedules.ts). Never throws, so a failed run leaves the next one in place. */
+export async function runTemporarySweep(now: Date = new Date()): Promise<void> {
+	try {
+		const deleted = await sweepTemporaryConversations(now);
+		logger.info({ deleted }, "[cleanup] temporary chat sweep finished");
+	} catch (e) {
+		logger.error({ err: e instanceof Error ? e.message : String(e) }, "[cleanup] temporary chat sweep failed");
+	}
 }

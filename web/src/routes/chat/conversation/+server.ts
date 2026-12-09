@@ -27,6 +27,7 @@ import { MetricsServer } from "$lib/chat/server/metrics";
 import { activeWorkspaceIdFor } from "$lib/chat/server/currentWorkspace";
 import { CLIENT_INSTRUCTIONS_MAX_CHARS, exceedsClientInstructionsCap } from "$lib/chat/server/clientInstructions";
 import { conversationSealer, newMacSalt, sealPreprompt, splitMessage } from "$lib/chat/server/chat/sealedTurn";
+import { demoMode } from "$lib/chat/server/demo";
 
 export const POST: RequestHandler = async ({ locals, request, getClientAddress }) => {
 	const body = await request.text();
@@ -150,7 +151,8 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		messages,
 		model: values.model,
 		preprompt: values.preprompt,
-		...(values.temporary ? { temporary: true } : {}),
+		// The no-data demo (demo.ts) makes every chat temporary, whatever the client asked for.
+		...(values.temporary || demoMode() ? { temporary: true } : {}),
 		...sealedPreprompt?.fields,
 		createdAt: new Date(),
 		updatedAt: new Date(),

@@ -16,9 +16,10 @@ function fakeBoss() {
 }
 
 describe("worker schedules", () => {
-	it("schedules the daily cleanup at 03:00 and the probes every minute, in UTC", () => {
+	it("schedules the daily cleanup at 03:00, the temporary-chat sweep hourly and the probes every minute, in UTC", () => {
 		expect(SCHEDULED_JOBS.map((j) => [j.name, j.cron])).toEqual([
 			["cleanup", "0 3 * * *"],
+			["temporary-sweep", "0 * * * *"],
 			["probes", "* * * * *"],
 		]);
 	});
@@ -47,9 +48,9 @@ describe("worker schedules", () => {
 describe("hosted's scheduled jobs run on its worker alone", () => {
 	// Vercel runs vercel.json's crons on production deployments, and production now has a worker
 	// running these same jobs (deploy/aws/README.md): a cron there would run each twice.
-	it("vercel.json registers no cron, and the worker schedules the cleanup and the probes", async () => {
+	it("vercel.json registers no cron, and the worker schedules the cleanup, the temporary-chat sweep and the probes", async () => {
 		const { default: vercelConfig } = await import("../../../../../vercel.json");
 		expect((vercelConfig as { crons?: unknown[] }).crons ?? []).toEqual([]);
-		expect(SCHEDULED_JOBS.map((job) => job.name)).toEqual(["cleanup", "probes"]);
+		expect(SCHEDULED_JOBS.map((job) => job.name)).toEqual(["cleanup", "temporary-sweep", "probes"]);
 	});
 });

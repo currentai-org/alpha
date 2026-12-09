@@ -47,6 +47,7 @@ import { resolveStreamingMode } from "$lib/chat/utils/messageUpdates";
 import { storageRegionLabel } from "$lib/chat/servingRoute";
 import { conversationExpiryEnabled } from "$lib/chat/server/conversationExpiry";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
+import { demoMode } from "$lib/chat/server/demo";
 
 export type LayoutPublicConfig = Record<`PUBLIC_${string}`, string>;
 export type LayoutUser = {
@@ -131,6 +132,7 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// loginEnabled, so client code can't re-derive "configured means required" from loginEnabled
 		// alone — see FeatureFlags.automaticLogin and requireAuthUser.
 		automaticLogin: config.AUTOMATIC_LOGIN === "true",
+		demo: demoMode(),
 		// Only Settings' developer tools read this (settingsSections.ts), so a staff role opens them too.
 		isAdmin: seesDeveloperTools(locals.isAdmin, locals.user?.role),
 		// Both the button and the API read the dictation gate, so the client never shows a
