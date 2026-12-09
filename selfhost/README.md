@@ -213,7 +213,7 @@ delete anything. It needs a Google OAuth client of your
 own, because Google shows its name on the consent screen and holds you to its terms.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project and enable
-   the **Gmail API**, the **Google Calendar API** and the **Google Drive API** for it.
+   the **Gmail API**, the **Google Calendar API**, the **Google Drive API** and the **Google Picker API** for it.
 2. Configure its consent screen (Google Auth Platform → Branding and Audience) and pick the user
    type that fits who will connect:
    - **Internal**, if the project sits in a Google Workspace organization and only its members
@@ -223,8 +223,8 @@ own, because Google shows its name on the consent screen and holds you to its te
      no verification, and can't be changed to another type later.
    - **External** for anyone else. While its publishing status is **Testing**, only the test users you
      list (up to 100) can connect, and each connection lasts seven days before it must be made again.
-     Publishing it needs Google's verification, and because Gmail and Drive read access are restricted
-     scopes, that includes a security review.
+     Publishing it needs Google's verification, and because Gmail read access is a restricted scope,
+     that includes a security review.
 
    Google's [Manage App Audience](https://support.google.com/cloud/answer/15549945) page defines the
    three types.
@@ -244,22 +244,39 @@ own, because Google shows its name on the consent screen and holds you to its te
    ```
 
 The profile runs the connector, [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp)
-(MIT), on the compose network, unpublished, fixed to read-only Gmail, Calendar and Drive. The web service does
+(MIT), on the compose network, unpublished, fixed to read-only Gmail, Calendar and picked Drive files. The web service does
 the OAuth: it keeps each person's refresh token sealed in Postgres, the way it keeps their own servers'
 tokens, and on each turn hands the connector a short-lived access token for that person only. The
 connector holds no client secret and stores nothing. `GOOGLE_CONNECTOR_URL` points web at a connector of
 your own instead.
 
-Drive reads every file the person can see (`drive.readonly`), since the narrower `drive.file` scope sees
-only files the app made and could not answer "find my budget spreadsheet". A person may untick Drive on
-Google's screen and still connect Gmail and Calendar. Someone who connected before Drive was added keeps
-Gmail and Calendar, and Settings → Connectors offers them a reconnect for Drive.
+Drive reads only the files a person picks (`drive.file`). Once connected, Settings → Connectors offers
+**Choose Drive files**, which opens the Google Picker; chat can then read those files and nothing else in
+their Drive. Google rates `drive.file` non-sensitive, so Drive needs no security review to publish your
+consent screen (Gmail read still does). The Picker asks Google for its own `drive.file`-only token in the
+browser, so the token that also reads Gmail never leaves the web service. The bundled connector's Drive
+read tools ask for `drive.readonly`, so the compose `google` service patches its scope table at start to
+accept `drive.file`; Google still answers only for picked files. A person may untick Drive on Google's
+screen and still connect Gmail and Calendar. Someone who connected before Drive was added keeps Gmail and
+Calendar, and Settings → Connectors offers them a reconnect for Drive.
+
+Choose Drive files needs three more things from the same Cloud project:
+
+- the **Google Picker API** enabled beside the other three;
+- your `<PUBLIC_ORIGIN>` (for example `http://localhost:3000`) as an **authorized JavaScript origin** on
+  the OAuth client, since the Picker's token is asked for from the browser;
+- a **browser API key** (APIs & Services → Credentials → Create credentials → API key), best restricted to
+  the Google Picker API and your origin, in `.env` as `GOOGLE_PICKER_API_KEY`.
+
+The Picker's app id is the project number, which the client id already starts with, so it needs no
+setting. Without the key, Connect Google still serves Gmail and Calendar and offers no Choose Drive files.
 
 - **Disconnect** in Settings → Connectors deletes the stored token, and so does **Forget everything**.
   Google keeps the grant itself until the person removes it at
   [their Google account](https://myaccount.google.com/connections).
-- Our CI boots the connector and checks that it asks Google for nothing
-  wider than read-only. A real connect needs a person at Google's consent screen, so CI does not walk it.
+- Our CI's scenario suite connects through a stand-in for Google and checks that the consent asks for
+  nothing wider than read-only Gmail and Calendar and picked Drive files. A real connect needs a person at
+  Google's consent screen, so CI does not walk it.
 
 ## MCP servers you name (optional)
 

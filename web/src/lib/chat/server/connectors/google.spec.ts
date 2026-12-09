@@ -15,6 +15,7 @@ const {
 	GoogleConnectError,
 	GOOGLE_SCOPES,
 	googleGrantLacksDrive,
+	googlePickerApp,
 	googleServerFor,
 	sealRefreshToken,
 	startConnect,
@@ -29,7 +30,7 @@ const app = {
 	connectorUrl: "http://google:8000/mcp",
 };
 const ISSUER = "https://accounts.google.com";
-const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const READ_ONLY = GOOGLE_SCOPES.filter((s) => s.startsWith("https://"));
 
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
@@ -72,7 +73,7 @@ const row = (userId: string, credential = sealRefreshToken("refresh-1", SECRET))
 });
 
 describe("Connect Google consent", () => {
-	it("asks Google for offline, read-only Gmail, Calendar and Drive access, with PKCE", async () => {
+	it("asks Google for offline, read-only Gmail and Calendar and picked-file Drive access, with PKCE", async () => {
 		const { url, state } = await startConnect(app, { discover: offline(() => ({})) });
 		const q = url.searchParams;
 		expect(q.get("access_type")).toBe("offline");
@@ -82,9 +83,12 @@ describe("Connect Google consent", () => {
 		expect(q.get("redirect_uri")).toBe(app.redirectUri);
 		const scopes = (q.get("scope") ?? "").split(" ");
 		expect(scopes).toEqual(expect.arrayContaining(READ_ONLY));
-		expect(scopes).toContain("https://www.googleapis.com/auth/drive.readonly");
-		// Nothing that could send, change or delete.
-		expect(scopes.filter((s) => s.startsWith("https://") && !s.endsWith(".readonly"))).toEqual([]);
+		// Drive reaches only the files the person picks; never the whole Drive.
+		expect(scopes).toContain("https://www.googleapis.com/auth/drive.file");
+		expect(scopes).not.toContain("https://www.googleapis.com/auth/drive.readonly");
+		// Nothing else that could send, change or delete. drive.file could write to a picked file, but the
+		// connector runs read-only (compose WORKSPACE_MCP_READ_ONLY), so no tool offers that.
+		expect(scopes.filter((s) => s.startsWith("https://") && !s.endsWith(".readonly"))).toEqual(["https://www.googleapis.com/auth/drive.file"]);
 	});
 
 	it("keeps the refresh token, the email and the granted scopes from a full grant", async () => {
@@ -137,6 +141,11 @@ describe("Connect Google consent", () => {
 		const beforeDrive = "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly";
 		expect(googleGrantLacksDrive(beforeDrive)).toBe(true);
 		expect(googleGrantLacksDrive(["openid", ...READ_ONLY].join(" "))).toBe(false);
+	});
+
+	it("reads a grant from before the Picker, with whole-Drive read-only, as having Drive", () => {
+		const beforePicker = `${"openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly"} https://www.googleapis.com/auth/drive.readonly`;
+		expect(googleGrantLacksDrive(beforePicker)).toBe(false);
 	});
 
 	it("refuses a grant with no refresh token, which could not outlive the hour", async () => {
@@ -225,5 +234,17 @@ describe("Google on a turn", () => {
 		const deps = { ...base, refresh };
 		expect(await accessTokenFor(app, row("u-re", sealRefreshToken("first", SECRET)), deps)).toBe("ya29.for-first");
 		expect(await accessTokenFor(app, row("u-re", sealRefreshToken("second", SECRET)), deps)).toBe("ya29.for-second");
+	});
+});
+
+describe("the Google Picker's settings", () => {
+	it("takes the app id from the client id's project number, beside the operator's API key", () => {
+		expect(googlePickerApp("123456789012-abc.apps.googleusercontent.com", "picker-key")).toEqual({ apiKey: "picker-key", appId: "123456789012" });
+	});
+
+	it("is off without the API key, or with a client id that names no project number", () => {
+		expect(googlePickerApp("123456789012-abc.apps.googleusercontent.com", undefined)).toBeNull();
+		expect(googlePickerApp("client-1.apps.googleusercontent.com", "picker-key")).toBeNull();
+		expect(googlePickerApp(undefined, "picker-key")).toBeNull();
 	});
 });

@@ -438,7 +438,7 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # Only with --profile google: Connect Google, a person's own Gmail, Calendar and Drive, read-only, in chat.
+  # Only with --profile google: Connect Google, a person's own Gmail, Calendar and picked Drive files, read-only, in chat.
   # taylorwilsdon/google_workspace_mcp (MIT) as an MCP server in external-provider mode: the web service
   # runs the OAuth with your Google client, keeps each person's refresh token sealed in Postgres, and sends
   # the connector a short-lived access token per turn. The connector holds no client secret and stores
@@ -452,8 +452,14 @@ services:
     profiles: [google]
     image: ${GOOGLE_CONNECTOR_IMAGE:-ghcr.io/taylorwilsdon/google_workspace_mcp:2.7.0@sha256:02d62876993f24de7e2268edd1bae8aef34d1bbd3991eeeca4d32ee8046b3cc6}
     # The image's entrypoint is `sh -c`, so this is the script it runs.
+    # Drive is drive.file (web/src/lib/chat/server/connectors/google.ts): a person reaches only the files
+    # they picked in the Google Picker. The connector's Drive read tools ask for drive.readonly, which its
+    # scope table lets only full drive cover, so the first line teaches it that drive.file covers it too;
+    # Google still answers only for picked files. Written for the pinned digest: if a new image moves
+    # SCOPE_HIERARCHY the container exits and says so, rather than serve Drive with the check unpatched.
     command:
       - |
+        /app/.venv/bin/python -c "import pathlib,sys;p=pathlib.Path('/app/auth/scopes.py');s=p.read_text();a='SCOPE_HIERARCHY = {\n';b=a+'    DRIVE_FILE_SCOPE: {DRIVE_READONLY_SCOPE},\n';sys.exit('auth/scopes.py changed: the drive.file patch no longer applies') if a not in s else (b in s or p.write_text(s.replace(a,b,1)))" || exit 1
         export FASTMCP_SERVER_AUTH_GOOGLE_JWT_SIGNING_KEY="$$(/app/.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
         exec /app/.venv/bin/python main.py --transport streamable-http --tool-tier core --tools gmail calendar drive
     environment:

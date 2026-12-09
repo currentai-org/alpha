@@ -37,6 +37,10 @@
 		if (googleNoteCleared) return undefined;
 		const q = page.url.searchParams;
 		if (q.get("google") === "connected") return "Google is connected.";
+		if (q.get("google") === "picked") {
+			const n = Number(q.get("n"));
+			return n === 1 ? "Chat can now read the Drive file you picked." : "Chat can now read the Drive files you picked.";
+		}
 		const err = q.get("google_error");
 		if (err === "denied") return "Google wasn’t connected: you cancelled on Google’s screen.";
 		if (err === "scopes") return "Google wasn’t connected: Gmail and Calendar both need to be ticked on Google’s screen.";
@@ -120,7 +124,8 @@
 					{#if data.google.driveMissing}
 						Chat can read your Gmail and Calendar, and never sends, deletes or changes anything there.
 					{:else}
-						Chat can read your Gmail, Calendar and Drive, and never sends, deletes or changes anything there.
+						Chat can read your Gmail, your Calendar and the Drive files you choose, and never sends, deletes or
+						changes anything there.
 					{/if}
 					Disconnect removes our copy of your Google sign-in. To remove Alpha at Google as well, take it off
 					the third-party connections in your Google account.
@@ -132,11 +137,18 @@
 							>Reconnect for Drive</Button
 						>
 					</div>
+				{:else if data.google.picker}
+					<div class="flex flex-wrap items-center justify-between gap-2" data-connector-google-drive="picker">
+						<span class="type-body text-fg-2">Chat reads only the Drive files you pick here.</span>
+						<Button href="{CHAT_API_PATH}/connectors/google/picker" variant="secondary" size="sm" data-sveltekit-reload
+							>Choose Drive files</Button
+						>
+					</div>
 				{/if}
 			{:else}
 				<p class="type-body text-fg-2" data-connector-google-state="disconnected">
-					Let chat read your Gmail, Calendar and Drive, for questions like “what’s on my calendar tomorrow?”. It
-					can’t send, delete or change anything there.
+					Let chat read your Gmail, your Calendar and the Drive files you choose, for questions like “what’s on my
+					calendar tomorrow?”. It can’t send, delete or change anything there.
 				</p>
 				<Inline justify="start">
 					<Button href="{CHAT_API_PATH}/connectors/google/connect" variant="primary" data-sveltekit-reload>Connect Google</Button>

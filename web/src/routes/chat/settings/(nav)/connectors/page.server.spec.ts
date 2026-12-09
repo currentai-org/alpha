@@ -307,8 +307,9 @@ describe("Connect Google on Settings → Connectors", () => {
 		const data = (await load(event())) as { mcpServers: boolean; servers: unknown[]; google: unknown };
 		expect(data.mcpServers).toBe(false);
 		expect(data.servers).toEqual([]);
-		// The operator has not set the client up in this test's config, so the page says it is unavailable.
-		expect(data.google).toEqual({ available: false, email: null, driveMissing: false });
+		// The operator has not set the client or the Picker's key up in this test's config, so the page says
+		// Google is unavailable and offers no Choose Drive files.
+		expect(data.google).toEqual({ available: false, email: null, driveMissing: false, picker: false });
 	});
 
 	it("offers a reconnect for Drive to a connection granted before Drive, and keeps it connected", async () => {

@@ -29,6 +29,7 @@ import {
 	googleConnectApp,
 	googleConnectorEnabled,
 	googleGrantLacksDrive,
+	googlePickerApp,
 	googleServerFor,
 } from "$lib/chat/server/connectors/google";
 import { sandboxServerFor, withSandboxDefaults } from "$lib/chat/server/mcp/sandboxServer";
@@ -88,6 +89,8 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 					email: googleRow?.email ?? null,
 					// A connection from before Drive, or with Drive unticked: it still serves Gmail and Calendar.
 					driveMissing: googleRow ? googleGrantLacksDrive(googleRow.scopes) : false,
+					// The operator set the Picker's key: Choose Drive files is offered to a connected person.
+					picker: googlePickerApp() !== null,
 				}
 			: null,
 		servers: [

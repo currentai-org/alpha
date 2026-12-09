@@ -27,7 +27,7 @@ const FAULT: FaultInjectionName = 'google_connector_stub';
 const CONSENT_HOST = 'https://accounts-google.e2e.invalid';
 const STUB_EMAIL = 'drive-e2e@example.org';
 const DRIVE_FACT = 'plot 7 waters on Thursdays';
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 /** The question e2e/mock-model/fixtures.json answers with a call to the Drive search, then with the fact. */
 const QUESTION = 'What does the allotment rota in my Drive say about plot 7?';
 
@@ -130,9 +130,17 @@ test(
 		// The callback's redirect to Connectors was a hop the fault header did not ride: load the page
 		// again through its route, so it lists the stand-in connector's tools.
 		await page.reload({ waitUntil: 'load' });
-		expect(asked, 'the consent did not ask for Drive read-only').toContain(DRIVE_SCOPE);
+		expect(asked, 'the consent did not ask for Drive files the person picks').toContain(
+			DRIVE_SCOPE
+		);
+		expect(asked, 'the consent asked for the whole Drive').not.toContain(
+			'https://www.googleapis.com/auth/drive.readonly'
+		);
+		// drive.file is the one non-read-only scope: the connector runs read-only, so no tool writes with it.
 		expect(
-			asked.filter((s) => s.startsWith('https://') && !s.endsWith('.readonly')),
+			asked.filter(
+				(s) => s.startsWith('https://') && !s.endsWith('.readonly') && s !== DRIVE_SCOPE
+			),
 			'the consent asked for a scope that could change something'
 		).toEqual([]);
 		await expect(google.locator('[data-connector-google-state="connected"]')).toContainText(

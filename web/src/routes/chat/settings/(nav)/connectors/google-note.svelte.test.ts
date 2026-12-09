@@ -25,7 +25,7 @@ const { default: Page } = await import("./+page.svelte");
 
 const data = {
 	signedIn: true,
-	google: { available: true, email: "person@example.org", driveMissing: false },
+	google: { available: true, email: "person@example.org", driveMissing: false, picker: true },
 	mcpServers: [],
 	servers: [],
 	policies: {},
@@ -54,7 +54,21 @@ describe("Settings → Connectors, a connection made before Drive", () => {
 
 	it("offers no reconnect once the grant includes Drive", async () => {
 		render(Page, { props: { data: data as unknown as PageData, form: null } });
-		await expect.element(page.getByText("Chat can read your Gmail, Calendar and Drive,")).toBeInTheDocument();
+		await expect.element(page.getByText("Chat can read your Gmail, your Calendar and the Drive files you choose,")).toBeInTheDocument();
 		await expect.element(page.getByRole("link", { name: "Reconnect for Drive" })).not.toBeInTheDocument();
+	});
+});
+
+describe("Settings → Connectors, choosing Drive files", () => {
+	it("offers Choose Drive files to a connected person, opening the Picker page", async () => {
+		render(Page, { props: { data: data as unknown as PageData, form: null } });
+		await expect.element(page.getByRole("link", { name: "Choose Drive files" })).toHaveAttribute("href", `${CHAT_API_PATH}/connectors/google/picker`);
+	});
+
+	it("offers no Choose Drive files while the operator has not set the Picker up", async () => {
+		const unset = { ...data, google: { ...data.google, picker: false } };
+		render(Page, { props: { data: unset as unknown as PageData, form: null } });
+		await expect.element(page.getByText("Connected as person@example.org")).toBeInTheDocument();
+		await expect.element(page.getByRole("link", { name: "Choose Drive files" })).not.toBeInTheDocument();
 	});
 });
