@@ -79,7 +79,7 @@ async function each<T extends { id: string; userId: string }>(
 }
 
 /** One owner's id map entries of a kind, read once per run. */
-function entriesCache(kind: "memory" | "note" | "share") {
+function entriesCache(kind: "folder" | "memory" | "note" | "share") {
 	const cache = new Map<string, Map<string, ImportedEntry>>();
 	return async (owner: string) => {
 		let m = cache.get(owner);
@@ -112,11 +112,16 @@ export async function importFolders(
 ): Promise<Map<string, Set<string>>> {
 	const have = new Map<string, Set<string>>();
 	const f = schema.conversationFolders;
+	const imported = entriesCache("folder");
 	await each(foldersInOrder(folders), reportOf, (r) => r.folders, ownerOf, async (folder, owner) => {
 		const name = cleanFolderName(folder.name);
 		if (!name) return { skip: "the folder has no name Alpha can keep" };
 		const mine = have.get(owner) ?? new Set<string>();
 		have.set(owner, mine);
+		if ((await imported(owner)).has(folder.id)) {
+			const [kept] = await getDb().select({ userId: f.userId }).from(f).where(eq(f.id, folder.id));
+			if (!kept) return { kept: "deleted in Alpha after it was imported" };
+		}
 		const parentId = folder.parentId && mine.has(folder.parentId) ? folder.parentId : null;
 		const created = new Date(epochToMs(folder.createdAt) ?? Date.now());
 		// A folder already here is the person's own: its name and place are what they made them in Alpha.

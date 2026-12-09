@@ -210,9 +210,10 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 		for (const k of ["memories", "notes", "shares"] as const) expect(userOf(third, "alice@example.org")[k].updated).toBe(0);
 	});
 
-	it("a rerun never brings back a memory deleted or a link revoked in Alpha", async () => {
+	it("a rerun never brings back a folder or memory deleted, or a link revoked, in Alpha", async () => {
 		await run();
 		const alice = await shadowOf("alice@example.org");
+		await getDb().delete(schema.conversationFolders).where(eq(schema.conversationFolders.userId, alice));
 		await getDb().delete(schema.memoryNotes).where(eq(schema.memoryNotes.userId, alice));
 		await getDb().delete(schema.sharedConversations).where(eq(schema.sharedConversations.id, FIXTURE_SHARE.id));
 		const db = new DatabaseSync(dbPath);
@@ -221,6 +222,11 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 		db.close();
 		const again = await run();
 		expect(await listMemoryNotes(alice)).toEqual([]);
+		expect(await listFolders(alice, null)).toEqual([]);
+		expect(userOf(again, "alice@example.org").folders.kept).toEqual([
+			{ id: "fold-projects", reason: "deleted in Alpha after it was imported" },
+			{ id: "fold-grants", reason: "deleted in Alpha after it was imported" },
+		]);
 		expect(await readSharedSnapshot(FIXTURE_SHARE.id)).toBeNull();
 		expect(userOf(again, "alice@example.org").memories.kept.map((k) => k.id)).toEqual(["mem-a1"]);
 		expect(userOf(again, "alice@example.org").shares.kept.map((k) => k.id)).toEqual([FIXTURE_SHARE.id]);

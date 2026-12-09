@@ -31,6 +31,7 @@ import { KNOWN_REVISIONS } from "../../../shared/openWebUiImport/sourceSchema";
 import { toOpenWebUiChat } from "../../../shared/openWebUiImport/chatFile";
 import { readOpenWebUiChatFile } from "../readChatFile";
 import { readClaudeExport } from "../readClaudeExport";
+import { openWebUiUserIdOf } from "../idMap";
 import { claudeFixture } from "../../../shared/openWebUiImport/claudeFixture";
 import { branchedConversation, treeShape } from "./alphaFixture";
 import { generateHybridIdentity, identityToRecipient } from "age-encryption";
@@ -365,6 +366,18 @@ describe.sequential("Alpha to Open WebUI's chat file and back into a fresh accou
 		// A second run of the same file changes nothing.
 		const again = await runImport(readOpenWebUiChatFile(file, { email: "fresh@example.org" }), { model: "fixture-model" });
 		expect(userOf(again, "fresh@example.org").conversations).toMatchObject({ in: 2, imported: 0, unchanged: 2 });
+	});
+
+	it("a chat file names no Open WebUI person, so the account the gateway counts stays the account's own", async () => {
+		const { locals } = await createTestUser();
+		await createTestConversation(locals, branchedConversation());
+		const stored = await collections.conversations.find({ userId: locals.user!._id }).toArray();
+		const file = JSON.stringify(stored.map((c) => toOpenWebUiChat(c)));
+		await runImport(readOpenWebUiChatFile(file, { email: "fresh@example.org" }), { model: "fixture-model" });
+
+		const fresh = await shadowOf("fresh@example.org");
+		expect((await collections.users.findOne({ _id: fresh }))?.openWebUiUserId).toBeUndefined();
+		expect(await openWebUiUserIdOf(fresh.toString())).toBeNull();
 	});
 });
 

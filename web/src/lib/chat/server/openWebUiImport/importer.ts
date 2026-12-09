@@ -57,6 +57,7 @@ import { emptyUserReport, type ImportReport, type UserReport } from "./report";
 import { ensureTags } from "$lib/chat/server/db/conversationTags";
 import { conversationSealWritesOn, ownerSealer, type ConversationSealer } from "$lib/chat/server/chat/sealedTurn";
 import { recordImportId } from "./idMap";
+import { CHAT_FILE_OWNER_ID } from "./readChatFile";
 import { importFolders, importMemories, importNotes, importShares, type OwnerOf } from "./personal";
 
 export interface ImportOptions {
@@ -177,6 +178,8 @@ async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promis
 
 /** Keeps the person's Open WebUI user id with their account: in the id map, and on the account the gateway is told about. */
 async function rememberSourceUser(shadow: ObjectId, sourceUserId: string): Promise<void> {
+	// A chat file, ChatGPT or Claude export names its one person with a shared placeholder, not an Open WebUI id.
+	if (sourceUserId === CHAT_FILE_OWNER_ID) return;
 	await recordImportId("user", shadow.toString(), sourceUserId, shadow.toString());
 	const doc = await collections.users.findOne({ _id: shadow });
 	// The first install a person was imported from stays theirs: a second one does not change who the gateway counts.
