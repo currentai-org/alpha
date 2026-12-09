@@ -271,6 +271,8 @@ type ExtraConfigKeys =
 	| "GOOGLE_CONNECT_CLIENT_ID"
 	| "GOOGLE_CONNECT_CLIENT_SECRET"
 	| "GOOGLE_CONNECTOR_URL"
+	// The operator's browser API key for the Google Picker, which chooses the Drive files Alpha may read.
+	| "GOOGLE_PICKER_API_KEY"
 	// The datasette-mcp endpoint of a Datasette on the operator's network (the self-host `data` profile),
 	// offered as the `datasette` MCP server (mcp/servers.ts).
 	| "DATASETTE_MCP_URL"
