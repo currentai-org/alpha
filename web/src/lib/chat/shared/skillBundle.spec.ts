@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { strToU8, zipSync } from "fflate";
-import { invokedSkillName, parseSkillMd, readSkillBundle, SkillRefused } from "./skillBundle";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { invokedSkillName, parseSkillMd, readSkillBundle, SkillRefused, zipSkill } from "./skillBundle";
 
 const SKILL_MD = `---
 name: meeting-notes
@@ -75,5 +75,31 @@ describe("invokedSkillName reads a leading /name", () => {
 		expect(invokedSkillName("/meeting-notes")).toBe("meeting-notes");
 		expect(invokedSkillName("please /meeting-notes")).toBeNull();
 		expect(invokedSkillName("/usr/bin is a path")).toBeNull();
+	});
+});
+
+describe("zipSkill exports a skill that re-imports unchanged", () => {
+	it("gives back the same SKILL.md byte for byte and the same files after a download and upload", () => {
+		const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 255]);
+		const uploaded = readSkillBundle([
+			{ path: "meeting-notes/SKILL.md", bytes: strToU8(SKILL_MD) },
+			{ path: "meeting-notes/assets/template.md", bytes: strToU8(TEMPLATE) },
+			{ path: "meeting-notes/assets/logo.png", bytes: png },
+		]);
+		const again = readSkillBundle([{ path: "meeting-notes.skill", bytes: zipSkill(uploaded) }]);
+		expect(again.source).toBe(SKILL_MD);
+		expect(again.name).toBe(uploaded.name);
+		expect(again.description).toBe(uploaded.description);
+		expect(again.frontmatter).toEqual(uploaded.frontmatter);
+		expect(again.files.map((f) => f.path)).toEqual(["assets/logo.png", "assets/template.md"]);
+		expect(again.files.map((f) => Array.from(f.bytes))).toEqual(uploaded.files.map((f) => Array.from(f.bytes)));
+	});
+
+	it("puts the skill in a folder named for it, and zips one skill to the same bytes every time", () => {
+		const skill = { name: "meeting-notes", source: SKILL_MD, files: [{ path: "assets/template.md", bytes: strToU8(TEMPLATE) }] };
+		const a = zipSkill(skill);
+		expect(Array.from(zipSkill(skill))).toEqual(Array.from(a));
+		const names = Object.keys(unzipSync(a));
+		expect(names.sort()).toEqual(["meeting-notes/SKILL.md", "meeting-notes/assets/template.md"]);
 	});
 });
