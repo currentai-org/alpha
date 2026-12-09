@@ -103,19 +103,29 @@ image=$(docker inspect -f '{{index .RepoDigests 0}}' "$sandbox_tag")
 venv=$(mktemp -d)
 setup python3 -m venv "$venv"
 setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.1.0
-set +e
-DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$image SANDBOX_CONTRACT_RUNTIME=runsc \
-	"$venv/bin/python" -m pytest -p no:cacheprovider -q -rs "$root/sandbox/api/test_sandbox_backend_contract.py" \
-	>"$venv/contract.log" 2>&1
-code=$?
-set -e
-if [ "$code" -ne 0 ] || grep -q ' SKIPPED\|skipped' "$venv/contract.log"; then
-	echo "FAIL contract under gVisor: pytest exited $code or skipped a test:"
-	tail -n 30 "$venv/contract.log"
-	fail=1
-else
-	echo "PASS contract under gVisor: $(grep -oE '[0-9]+ passed' "$venv/contract.log" | tail -n 1), none skipped"
-fi
+# Each run's wall time, under runc then under runsc, so the slowdown gVisor costs is measured on every change.
+contract() {
+	local runtime=$1 log=$venv/contract-${1:-runc}.log start code
+	start=$(date +%s.%N)
+	set +e
+	DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$image SANDBOX_CONTRACT_RUNTIME=$runtime \
+		"$venv/bin/python" -m pytest -p no:cacheprovider -rs "$root/sandbox/api/test_sandbox_backend_contract.py" \
+		>"$log" 2>&1
+	code=$?
+	set -e
+	wall=$(echo "$(date +%s.%N) - $start" | bc)
+	if [ "$code" -ne 0 ] || grep -q 'skipped' "$log"; then
+		echo "FAIL contract under ${runtime:-runc}: pytest exited $code or skipped a test:"
+		tail -n 30 "$log"
+		fail=1
+	else
+		echo "PASS contract under ${runtime:-runc}: $(grep -oE '[0-9]+ passed' "$log" | tail -n 1), none skipped"
+	fi
+}
+contract ""
+runc_wall=$wall
+contract runsc
+printf 'timing: contract tests %.1f s under runc, %.1f s under runsc (%.2fx)\n' "$runc_wall" "$wall" "$(echo "$wall / $runc_wall" | bc -l)"
 
 set +e
 inspected=$(cd "$root/sandbox/api" && DOCKER_HOST=$proxy IMAGE=$image "$venv/bin/python" - <<'EOF'
