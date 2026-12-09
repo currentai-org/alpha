@@ -31,6 +31,9 @@ config:
   SILENCE_TIMEOUT_MS: ""
   RATE_LIMIT: ""
   RATE_LIMIT_IP_MULTIPLIER: ""
+  # Guest chat is off: a visitor who isn't signed in is sent to sign-in. "false" lets guests chat; deploy/README.md,
+  # "Guest chat", lists what to put in front first.
+  AUTOMATIC_LOGIN: "true"
   GUEST_SESSIONS_PER_HOUR_PER_IP: ""
   PG_POOL_MAX: ""
   CUSTODIAL_STORAGE_BACKEND: s3
