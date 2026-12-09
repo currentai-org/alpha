@@ -88,7 +88,7 @@ def public_reasons(env: dict[str, str]) -> list[str]:
 
 # The ways a public stack may run code, in the order the refusal offers them. Drop a line to stop offering it.
 SAFE_RUNTIMES = (
-    "set AGENT_SANDBOX_RUNTIME=runsc to run each sandbox under gVisor (selfhost/README.md, \"Private and public "
+    "Set AGENT_SANDBOX_RUNTIME=runsc to run each sandbox under gVisor (selfhost/README.md, \"Private and public "
     "stacks\")",
     "use the e2b backend (AGENT_SANDBOX_BACKEND=e2b with E2B's cloud or its own self-host)",
 )
