@@ -3,6 +3,7 @@
 
 	import ChatWindow from '$lib/chat/components/chat/ChatWindow.svelte';
 	import { createLandingSend } from '$lib/chat/utils/landingSend.svelte';
+	import { temporaryFromUrl, temporaryNext } from '$lib/chat/stores/temporaryChat';
 	import { newChatRequests } from '$lib/chat/stores/newChat';
 	import { useSettingsStore } from '$lib/chat/stores/settings.js';
 	import { useConversationsStore } from '$lib/chat/stores/conversations.svelte';
@@ -48,6 +49,11 @@
 	});
 
 	const settings = useSettingsStore();
+
+	// `?temporary=1` opens the landing with the temporary-chat switch on.
+	$effect(() => {
+		if (temporaryFromUrl(page.url)) temporaryNext.set(true);
+	});
 
 	const landing = createLandingSend({ get: () => draft, set: (text) => (draft = text) });
 
@@ -103,6 +109,7 @@
 				return models[0].id;
 			},
 			setLoading: (on) => (loading = on),
+			temporary: $temporaryNext,
 		});
 	}
 

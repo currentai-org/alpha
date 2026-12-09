@@ -25,6 +25,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import type { SealableConversation } from "$lib/chat/crypto/sealedShape";
 	import { trackEvent } from "$lib/analytics";
 	import { beforeNavigate, replaceState } from "$app/navigation";
+	import { deleteTemporaryChat } from "$lib/chat/stores/temporaryChat";
 	import { UrlDependency } from "$lib/chat/types/UrlDependency";
 	import { safeInvalidate } from "$lib/chat/utils/safeInvalidate";
 	import { continuedAnswerStart, visibleAnswerText } from "$lib/chat/utils/continueAnswer";
@@ -242,6 +243,16 @@ Modified by Current AI from huggingface/chat-ui.
 	// Set when the page is unloading (beforeNavigate's "leave", or pagehide), so a turn torn down by a
 	// reload keeps its pending-turn note.
 	let leavingPage = false;
+
+	// A temporary chat is deleted once, the moment its page goes: another route, another chat,
+	// a reload or a closed tab. The daily sweep catches one whose request never arrived.
+	let temporaryDeleted: string | null = null;
+	function leaveTemporary(): void {
+		const id = page.params.id;
+		if (!id || !data.temporary || temporaryDeleted === id) return;
+		temporaryDeleted = id;
+		deleteTemporaryChat(id);
+	}
 
 	let cacheFallbackConvId = $state<string | null>(null);
 	let cacheFallbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2332,6 +2343,7 @@ Modified by Current AI from huggingface/chat-ui.
 		// This page is reused from one conversation to the next, so files attached here and
 		// never sent would otherwise ride along into the next one.
 		if (navigatingAway) files = [];
+		if (navigatingAway) leaveTemporary();
 
 		$isAborted = true;
 		$loading = false;
@@ -2359,7 +2371,10 @@ Modified by Current AI from huggingface/chat-ui.
 	);
 </script>
 
-<svelte:window onkeydown={handleKeydown} onpagehide={() => (leavingPage = true)} />
+<svelte:window onkeydown={handleKeydown} onpagehide={() => {
+		leavingPage = true;
+		leaveTemporary();
+	}} />
 
 <svelte:head>
 	<!-- an unanswered agent confirmation prefixes the tab, because the card that asks for it
@@ -2380,6 +2395,7 @@ Modified by Current AI from huggingface/chat-ui.
 		formerWorkspace={data.formerWorkspace ?? null}
 		crisisEnded={Boolean(data.crisisEnded) || liveEndedId === data.id}
 		expiresAt={data.expiresAt ?? null}
+		temporary={Boolean(data.temporary)}
 		preprompt={data.preprompt}
 		bind:files
 		onmessage={onMessage}
