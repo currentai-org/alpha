@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from "$app/forms";
 	import { Button } from "@aipotluck/alpha-ds";
+	import { base } from "$lib/chat/paths";
 	import type { Finding } from "$lib/chat/server/skills/importCheck";
 	import type { ActionData, PageData } from "./$types";
 
@@ -181,10 +182,19 @@
 							<span class="type-body text-fg-1"><code>/{skill.name}</code></span>
 							<span class="type-caption break-words text-fg-2">{skill.description}</span>
 						</div>
-						<form method="POST" action="?/delete" use:enhance={submit} class="shrink-0">
-							<input type="hidden" name="id" value={skill.id} />
-							<Button type="submit" variant="destructive" size="sm" disabled={busy} aria-label={`Delete ${skill.name}`}>Delete</Button>
-						</form>
+						<div class="flex shrink-0 items-center gap-2">
+							<a
+								href={`${base}/settings/skills/${skill.name}/download`}
+								download={`${skill.name}.skill`}
+								class="type-caption text-fg-1 underline"
+								aria-label={`Download ${skill.name}`}
+								data-testid="skill-download">Download</a
+							>
+							<form method="POST" action="?/delete" use:enhance={submit}>
+								<input type="hidden" name="id" value={skill.id} />
+								<Button type="submit" variant="destructive" size="sm" disabled={busy} aria-label={`Delete ${skill.name}`}>Delete</Button>
+							</form>
+						</div>
 					</li>
 				{/each}
 			</ul>
