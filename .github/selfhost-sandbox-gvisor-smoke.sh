@@ -37,7 +37,15 @@ start_agent() {
 	for _ in $(seq 1 60); do
 		state=$(docker inspect -f '{{.State.Health.Status}} {{.RestartCount}}' "$project-agent-1" 2>/dev/null || echo "none 0")
 		case "$state" in
-			healthy*) echo healthy; return ;;
+			healthy*)
+				{
+					echo "agent env: $(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$project-agent-1" \
+						| grep -E '^(AGENT_SANDBOX_(BACKEND|RUNTIME|SIGN_IN_ROUTES)|AUTOMATIC_LOGIN|ALPHA_OPEN_SIGNUP)=' | tr '\n' ' ')"
+					echo "agent log, last lines:"
+					compose logs --no-color --tail 8 agent 2>&1
+				} >&2
+				echo healthy
+				return ;;
 			*" "[1-9]*) break ;;  # restarted at least once: it failed at start
 		esac
 		sleep 3
@@ -128,7 +136,7 @@ contract runsc
 printf 'timing: contract tests %.1f s under runc, %.1f s under runsc (%.2fx)\n' "$runc_wall" "$wall" "$(echo "$wall / $runc_wall" | bc -l)"
 
 set +e
-inspected=$(cd "$root/sandbox/api" && DOCKER_HOST=$proxy IMAGE=$image "$venv/bin/python" - <<'EOF'
+inspected=$(cd "$root/sandbox/api" && DOCKER_HOST=$proxy IMAGE=$image "$venv/bin/python" - 2>&1 <<'EOF'
 import os, subprocess
 from sandbox_backend import Tier
 from sandbox_docker import DockerBackend, DockerConfig
@@ -154,6 +162,8 @@ else
 fi
 
 if [ "$fail" -ne 0 ]; then
+	echo "sockguard denials:"
+	compose logs --no-color sockguard 2>/dev/null | grep -o '"reason":"[^"]*' | sort | uniq -c || true
 	echo "SANDBOX GVISOR SMOKE FAIL"
 	exit 1
 fi
