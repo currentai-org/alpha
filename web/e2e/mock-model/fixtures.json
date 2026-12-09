@@ -1112,6 +1112,23 @@
 		},
 		{
 			"match": {
+				"userMessage": "/tidy-email thanks for yesterday",
+				"systemMessage": ["Osprey-prompt-2c9d"]
+			},
+			"response": {
+				"content": "Thank you for yesterday. Osprey-prompt-2c9d"
+			}
+		},
+		{
+			"match": {
+				"userMessage": "/tidy-email thanks for yesterday"
+			},
+			"response": {
+				"content": "No saved prompt reached me for this message."
+			}
+		},
+		{
+			"match": {
 				"userMessage": "/meeting-notes We agreed to ship Friday",
 				"systemMessage": ["Kestrel-skill-7f3a", "## Decisions (from the template)"]
 			},

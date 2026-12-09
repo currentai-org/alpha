@@ -11,6 +11,8 @@
 	const saved = $derived(form && "saved" in form ? form.saved : undefined);
 	const findings = $derived((form && "findings" in form ? form.findings : undefined) as Finding[] | undefined);
 	const needsConfirm = $derived(Boolean(form && "needsConfirm" in form && form.needsConfirm));
+	// What was typed into the prompt form, handed back when it was refused so nothing is lost.
+	const written = $derived(form && "written" in form ? form.written : undefined);
 	const full = $derived(data.skills.length >= data.limits.skills);
 
 	// A folder's files arrive with only their own names, so each one's path inside the folder goes
@@ -42,9 +44,10 @@
 	<section class="flex flex-col gap-1">
 		<h1 class="type-subhead text-fg-1">Skills</h1>
 		<p class="type-caption text-fg-2">
-			A skill is a folder with a <code>SKILL.md</code> that tells Alpha how to do one job, and any files it uses, such as a
-			template. It is the same format other assistants use, so a skill made elsewhere works here. Start a message with
-			<code>/</code> and the skill's name to run it. Only you can see your skills.
+			A skill is a prompt you use again and again, or a folder with a <code>SKILL.md</code> that tells Alpha how to do one
+			job and any files it uses, such as a template. Folders use the same format other assistants use, so a skill made
+			elsewhere works here. Type <code>/</code> in a message to pick one, or start the message with <code>/</code> and the
+			skill's name. Only you can see your skills.
 		</p>
 	</section>
 
@@ -68,8 +71,66 @@
 		</p>
 	{/if}
 
+	<section class="flex flex-col gap-3" aria-labelledby="skills-write">
+		<h2 id="skills-write" class="type-label text-fg-1">Write a prompt</h2>
+		{#if full}
+			<p class="type-caption text-fg-2">You have {data.limits.skills} skills, the most you can keep. Delete one to add another.</p>
+		{:else}
+			<p class="type-caption text-fg-2">
+				Save text you send often. A prompt with the name of a skill you have replaces it.
+			</p>
+			<form method="POST" action="?/write" use:enhance={submit} class="flex flex-col gap-2" data-testid="prompt-form">
+				<label class="flex flex-col gap-1 type-caption text-fg-2">
+					Name
+					<input
+						name="name"
+						required
+						maxlength="64"
+						autocomplete="off"
+						value={written?.name ?? ""}
+						placeholder="Tidy email"
+						class="rounded-sharp border border-line-2 bg-surface-1 px-2 py-1.5 type-body text-fg-1"
+						data-testid="prompt-name"
+					/>
+				</label>
+				<label class="flex flex-col gap-1 type-caption text-fg-2">
+					What it does (optional)
+					<input
+						name="description"
+						maxlength="1024"
+						autocomplete="off"
+						value={written?.description ?? ""}
+						class="rounded-sharp border border-line-2 bg-surface-1 px-2 py-1.5 type-body text-fg-1"
+						data-testid="prompt-description"
+					/>
+				</label>
+				<label class="flex flex-col gap-1 type-caption text-fg-2">
+					Prompt
+					<textarea
+						name="text"
+						required
+						rows="5"
+						value={written?.text ?? ""}
+						placeholder="Rewrite the text I send so it is short, warm and clear. Keep every date and name."
+						class="rounded-sharp border border-line-2 bg-surface-1 px-2 py-1.5 type-body text-fg-1"
+						data-testid="prompt-text"
+					></textarea>
+				</label>
+				{#if needsConfirm && written}
+					<label class="flex items-center gap-2 type-caption text-fg-1">
+						<input type="checkbox" name="confirmed" />
+						I've read the warnings; add it anyway
+					</label>
+				{/if}
+				<div>
+					<Button type="submit" variant="secondary" size="sm" disabled={busy}>Save prompt</Button>
+				</div>
+			</form>
+		{/if}
+	</section>
+
 	<section class="flex flex-col gap-3" aria-labelledby="skills-add">
-		<h2 id="skills-add" class="type-label text-fg-1">Add a skill</h2>
+		<h2 id="skills-add" class="type-label text-fg-1">Upload a skill</h2>
 		{#if full}
 			<p class="type-caption text-fg-2">You have {data.limits.skills} skills, the most you can keep. Delete one to add another.</p>
 		{:else}
@@ -79,7 +140,7 @@
 					Folder
 					<input type="file" name="files" webkitdirectory multiple class="type-caption text-fg-2" data-testid="skills-folder" />
 				</label>
-				{#if needsConfirm}
+				{#if needsConfirm && !written}
 					<label class="flex items-center gap-2 type-caption text-fg-1">
 						<input type="checkbox" name="confirmed" data-testid="skills-confirm" />
 						I've read the warnings; add it anyway
@@ -92,7 +153,7 @@
 					Or a file
 					<input type="file" name="files" accept=".zip,.skill,.md,application/zip" class="type-caption text-fg-2" data-testid="skills-file" />
 				</label>
-				{#if needsConfirm}
+				{#if needsConfirm && !written}
 					<label class="flex items-center gap-2 type-caption text-fg-1">
 						<input type="checkbox" name="confirmed" />
 						I've read the warnings; add it anyway

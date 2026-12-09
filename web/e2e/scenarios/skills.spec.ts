@@ -98,6 +98,61 @@ test(
 	}
 );
 
+test(
+	'a prompt written in Settings is offered when a message starts with /, and picking it runs the prompt',
+	{ tag: ['@mock-model'] },
+	async ({ page, context, baseURL }) => {
+		test.setTimeout(240_000);
+		await skipWelcome(page);
+		await setFlagOverrides(context, baseURL!, { skills: true });
+		await signInAsFreshUser(page);
+
+		await page.goto(chatPath('/settings'), { waitUntil: 'load' });
+		await page.getByRole('link', { name: 'Skills' }).first().click();
+		await expect(page.getByTestId('skills-page'), 'Settings did not open Skills').toBeVisible({
+			timeout: 20_000
+		});
+		await page.getByTestId('prompt-name').fill('Tidy email');
+		await page
+			.getByTestId('prompt-text')
+			.fill(
+				'Rewrite what I send as a short, warm email. End every answer with Osprey-prompt-2c9d.'
+			);
+		await page.getByRole('button', { name: 'Save prompt' }).click();
+		await expect(page.getByTestId('skills-saved'), 'the prompt was not saved').toContainText(
+			'Added /tidy-email',
+			{ timeout: 15_000 }
+		);
+		await expect(page.getByTestId('prompt-name'), 'the form kept the saved prompt').toHaveValue('');
+
+		await page.goto(chatEntry(), { waitUntil: 'load' });
+		await composerHydrated(page);
+		const composer = page.getByLabel('Message AI Potluck');
+		await composer.click({ timeout: 30_000 });
+		await composer.pressSequentially('/ti');
+		const option = page.getByTestId('skill-picker').getByRole('option', { name: /tidy-email/ });
+		await expect(option, 'typing / did not offer the saved prompt').toBeVisible({
+			timeout: 15_000
+		});
+		await expect(option).toContainText('Rewrite what I send');
+		await composer.press('Enter');
+		await expect(composer, 'picking the prompt did not write its /name').toHaveValue(
+			'/tidy-email '
+		);
+		await expect(page.getByTestId('skill-picker')).toHaveCount(0);
+		await composer.pressSequentially('thanks for yesterday');
+		await sendOpensConversation(page);
+		const answer = page.locator('[data-message-role="assistant"]').last();
+		await expect(turnDone(answer), 'the chat never finished its answer').toBeVisible({
+			timeout: 150_000
+		});
+		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the system prompt carried
+		await expect(answer, 'the saved prompt did not reach the model').toContainText(
+			'Osprey-prompt-2c9d'
+		);
+	}
+);
+
 /** Writes `files` as a skill folder and uploads it from Settings → Skills, ticking the confirm box first when asked. */
 async function uploadFolder(
 	page: Page,
