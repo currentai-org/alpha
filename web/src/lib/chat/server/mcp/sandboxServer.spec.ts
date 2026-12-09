@@ -29,7 +29,7 @@ afterEach(() => {
 	flags.off.clear();
 });
 
-const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false };
+const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false, demo: () => false };
 const locals = { sessionId: "visitor-1", user: { _id: "account-1" } } as unknown as App.Locals;
 
 describe("sandboxServerFor", () => {
@@ -53,6 +53,11 @@ describe("sandboxServerFor", () => {
 		expect(s?.headers?.["x-agent-sandbox-timeout"]).toBe("120");
 		expect(s?.callTimeoutMs).toBe(203_000);
 		expect(sandboxServerFor("conv-9", locals, deps)?.headers?.["x-agent-sandbox-timeout"]).toBe("7");
+	});
+
+	it("offers nothing in the no-data demo, even to a session that is signed in", () => {
+		expect(sandboxServerFor("conv-9", locals, { ...deps, demo: () => true })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, deps)).toBeDefined();
 	});
 
 	it("offers nothing to a guest even with the flag on, since running code is for signed-in accounts", () => {
