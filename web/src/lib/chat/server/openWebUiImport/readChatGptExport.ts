@@ -103,5 +103,5 @@ export function readChatGptExport(text: string, owner: { email: string; name?: s
 			tags: [],
 		});
 	}
-	return { revision: CHAT_FILE_REVISION, users: [user], chats, messageRows: new Map(), files: [], tags: [] };
+	return { revision: CHAT_FILE_REVISION, users: [user], chats, messageRows: new Map(), files: [], tags: [], folders: [], memories: [], notes: [], shares: [] };
 }

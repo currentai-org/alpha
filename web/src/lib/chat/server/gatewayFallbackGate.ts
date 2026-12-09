@@ -136,6 +136,16 @@ export function gatewayRetryDelayMs(
 }
 
 /**
+ * The id the operator's gateway knows a signed-in person by: their Open WebUI user id when their account
+ * was imported from Open WebUI, so a gateway that counted them there (a LiteLLM keyed on
+ * `X-OpenWebUI-User-Id`) keeps their budget and spend rather than meeting a new person; else the
+ * account's doc-store id.
+ */
+export function gatewayUserId(user: { _id?: { toString(): string }; openWebUiUserId?: string } | null | undefined): string | undefined {
+	return user?.openWebUiUserId || user?._id?.toString();
+}
+
+/**
  * The OpenAI `user` field naming who a model call is for, sent only when the operator turns it on with
  * MODEL_GATEWAY_SENDS_USER=true and only to OPENAI_BASE_URL.
  *

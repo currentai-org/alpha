@@ -1,6 +1,22 @@
 /**
  * The import's parity report: per person, what the source held and what Alpha holds now.
  */
+
+/**
+ * Rows of one kind: each is stored (new, already there, or brought up to date) or skipped with a reason.
+ * `updated` counts the stored rows a rerun changed because they were edited at the source; `kept` names
+ * stored rows the source changed that Alpha kept as they are (edited or removed in Alpha too), with why.
+ */
+export interface Tally {
+	in: number;
+	stored: number;
+	updated: number;
+	skipped: { id: string; reason: string }[];
+	kept: { id: string; reason: string }[];
+}
+
+const emptyTally = (): Tally => ({ in: 0, stored: 0, updated: 0, skipped: [], kept: [] });
+const tallied = (t: Tally) => t.in === t.stored + t.skipped.length;
 export interface UserReport {
 	/** The Open WebUI user id. */
 	sourceId: string;
@@ -32,7 +48,15 @@ export interface UserReport {
 		sidecarNotes: { id: string; reason: string }[];
 	};
 	/** The person's tag rows: each is stored (new or already there) or skipped with a reason. */
-	tags: { in: number; stored: number; skipped: { id: string; reason: string }[] };
+	tags: Tally;
+	/** Chat folders, copied under their own ids. */
+	folders: Tally;
+	/** Open WebUI memories, each a memory note in Settings → Memory. */
+	memories: Tally;
+	/** Notes, each a Markdown file in the person's files. */
+	notes: Tally;
+	/** Share links, each keeping its token so the old link can be sent on. */
+	shares: Tally;
 	droppedBlocks: number;
 	parityFailures: string[];
 	/** Why this person's chats were refused rather than written, while this deployment seals history and
@@ -53,7 +77,7 @@ export function userParity(u: UserReport): boolean {
 		c.in === c.imported + c.updated + c.unchanged + c.skipped.length &&
 		u.messages.in === u.messages.skipped + u.messages.stored &&
 		u.files.in === u.files.imported + u.files.unchanged + u.files.skipped.length &&
-		u.tags.in === u.tags.stored + u.tags.skipped.length &&
+		[u.tags, u.folders, u.memories, u.notes, u.shares].every(tallied) &&
 		u.parityFailures.length === 0
 	);
 }
@@ -77,14 +101,17 @@ export function formatReport(r: ImportReport): string {
 				`  files:         ${u.files.in} in, ${u.files.imported} imported, ${u.files.unchanged} unchanged, ${u.files.skipped.length} skipped, ${u.files.sidecars} text sidecars written`
 			);
 		}
-		if (u.tags.in) out.push(`  tags:          ${u.tags.in} in, ${u.tags.stored} stored, ${u.tags.skipped.length} skipped`);
+		for (const [label, , t] of tallies(u)) {
+			if (t.in) out.push(`  ${`${label}:`.padEnd(14)} ${t.in} in, ${t.stored} stored, ${t.updated} updated, ${t.skipped.length} skipped`);
+		}
 		if (u.sealRefused) out.push(`  REFUSED: chats not imported: ${u.sealRefused}`);
 		if (u.droppedBlocks) out.push(`  ${u.droppedBlocks} non-text content blocks were left out of message text`);
 		for (const s of c.skipped) out.push(`  skipped conversation ${s.id}: ${s.reason}`);
 		for (const s of u.messageSkips) out.push(`  skipped message ${s.messageId} (chat ${s.chatId}): ${s.reason}`);
 		for (const s of u.attachmentSkips) out.push(`  message ${s.messageId} (chat ${s.chatId}) imported without file ${s.fileId}: ${s.reason}`);
 		for (const s of u.files.skipped) out.push(`  skipped file ${s.id}: ${s.reason}`);
-		for (const s of u.tags.skipped) out.push(`  skipped tag ${s.id}: ${s.reason}`);
+		for (const [, one, t] of tallies(u)) for (const s of t.skipped) out.push(`  skipped ${one} ${s.id}: ${s.reason}`);
+		for (const [, one, t] of tallies(u)) for (const s of t.kept) out.push(`  kept Alpha's ${one} ${s.id}: ${s.reason}`);
 		for (const s of u.files.sidecarNotes) out.push(`  file ${s.id} stored without a text sidecar: ${s.reason}`);
 		for (const f of u.parityFailures) out.push(`  parity failure ${f}`);
 	}
@@ -94,7 +121,8 @@ export function formatReport(r: ImportReport): string {
 		`total: ${r.users.length} users, ${sum((u) => u.conversations.in)} conversations in, ${sum((u) => u.conversations.imported + u.conversations.updated + u.conversations.unchanged)} present, ${sum((u) => u.messages.in)} messages in, ${sum((u) => u.messages.stored)} stored, ${sum((u) => u.files.in)} files in, ${sum((u) => u.files.imported + u.files.unchanged)} present`,
 		reportParity(r) ? "parity: OK" : "parity: MISMATCH",
 		...(reportSealRefused(r) ? ["sealing: REFUSED for the people marked above; nothing of theirs was written"] : []),
-		"not imported by this version: folders, shares, knowledge, memories, models"
+		`folders, memories, notes, shares: ${kindTotals(r)}`,
+		"not imported by this version: knowledge, models"
 	);
 	return out.join("\n");
 }
@@ -112,8 +140,30 @@ export function emptyUserReport(sourceId: string, email: string): UserReport {
 		messageSkips: [],
 		attachmentSkips: [],
 		files: { in: 0, imported: 0, unchanged: 0, skipped: [], sidecars: 0, sidecarNotes: [] },
-		tags: { in: 0, stored: 0, skipped: [] },
+		tags: emptyTally(),
+		folders: emptyTally(),
+		memories: emptyTally(),
+		notes: emptyTally(),
+		shares: emptyTally(),
 		droppedBlocks: 0,
 		parityFailures: [],
 	};
+}
+
+/** The tallied kinds, by the label the report prints. */
+function tallies(u: UserReport): [label: string, one: string, t: Tally][] {
+	return [
+		["tags", "tag", u.tags],
+		["folders", "folder", u.folders],
+		["memories", "memory", u.memories],
+		["notes", "note", u.notes],
+		["shares", "share", u.shares],
+	];
+}
+
+/** Each of the four kinds summed over every person, "<in> in, <stored> stored", in the order the line names them. */
+function kindTotals(r: ImportReport): string {
+	const pick = (k: "folders" | "memories" | "notes" | "shares") =>
+		`${r.users.reduce((n, u) => n + u[k].in, 0)} in, ${r.users.reduce((n, u) => n + u[k].stored, 0)} stored`;
+	return (["folders", "memories", "notes", "shares"] as const).map(pick).join("; ");
 }

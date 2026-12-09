@@ -233,6 +233,8 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		await db.delete(schema.userGoogleConnections).where(eq(schema.userGoogleConnections.userId, uid));
 		// The person's memory notes (Settings → Memory).
 		await db.delete(schema.memoryNotes).where(eq(schema.memoryNotes.userId, uid));
+		// What an Open WebUI import made of their rows: ids only, but they name the person's old account.
+		await db.delete(schema.openWebUiImportIds).where(eq(schema.openWebUiImportIds.userId, uid));
 		// The person's skills (Settings → Skills); their files go with each skill by cascade.
 		await db.delete(schema.skills).where(eq(schema.skills.userId, uid));
 		// The person's recurring runs. Their pg-boss schedules remove themselves at their next firing, which
