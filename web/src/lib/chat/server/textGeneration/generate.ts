@@ -633,7 +633,7 @@ async function* generateImpl(
 				},
 				"[usage] token accounting"
 			);
-			footprintMeter.noteUsage(u.completionTokens);
+			footprintMeter.noteUsage(u.completionTokens, u.promptTokens);
 			continue;
 		}
 		// text generation completed

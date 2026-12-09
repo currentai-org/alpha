@@ -2,6 +2,19 @@
 	"fixtures": [
 		{
 			"match": {
+				"userMessage": "Plan a Tern-usage-41c8 picnic"
+			},
+			"response": {
+				"content": "Bring sandwiches, fruit and a blanket for six. Tern-usage-41c8",
+				"usage": {
+					"prompt_tokens": 4321,
+					"completion_tokens": 87,
+					"total_tokens": 4408
+				}
+			}
+		},
+		{
+			"match": {
 				"model": "mistral-large-2610",
 				"userMessage": "3 workshops. Each has 14 people",
 				"toolName": "calculate",
