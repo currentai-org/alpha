@@ -223,6 +223,16 @@ describe("parity report", () => {
 		u.memories.stored = 1;
 		expect(userParity(u)).toBe(false);
 	});
+	it("says when the run brought share links this deployment does not serve yet, and the setting that turns them on", () => {
+		const u = base();
+		u.shares = { in: 2, stored: 2, updated: 0, skipped: [], kept: [] };
+		const off = formatReport({ revision: "r", dryRun: false, users: [u], shareLinksOff: true });
+		expect(off).toContain("share links: 2 brought across, but share links are off here");
+		expect(off).toContain("ALPHA_FLAGS=+share-links");
+		expect(formatReport({ revision: "r", dryRun: false, users: [u], shareLinksOff: false })).not.toContain("share links:");
+		u.shares = { in: 0, stored: 0, updated: 0, skipped: [], kept: [] };
+		expect(formatReport({ revision: "r", dryRun: false, users: [u], shareLinksOff: true })).not.toContain("share links:");
+	});
 	it("reports a mismatch when a message is neither stored nor skipped", () => {
 		const u = base();
 		u.messages.stored = 3;

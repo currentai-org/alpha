@@ -56,6 +56,7 @@ import { importFiles, type FileDeps, type FileOwner, type ImportedFile } from ".
 import { emptyUserReport, type ImportReport, type UserReport } from "./report";
 import { ensureTags } from "$lib/chat/server/db/conversationTags";
 import { conversationSealWritesOn, ownerSealer, type ConversationSealer } from "$lib/chat/server/chat/sealedTurn";
+import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
 import { recordImportId } from "./idMap";
 import { CHAT_FILE_OWNER_ID } from "./readChatFile";
 import { importFolders, importMemories, importNotes, importShares, type OwnerOf } from "./personal";
@@ -75,6 +76,8 @@ export interface ImportOptions {
 	sealerFor?: (owner: { userId: ObjectId }) => Promise<((conversationId: string) => ConversationSealer) | null>;
 	/** Whether this deployment seals history. Defaults to the `history-seal-writes` flag. */
 	sealWritesOn?: () => boolean;
+	/** Whether this deployment serves share links. Defaults to the `share-links` flag. */
+	shareLinksOn?: () => boolean;
 	/** The signed-in account a person's own upload belongs to. Every chat in the source is written to it,
 	 *  and no account is looked up or created. */
 	owner?: ObjectId;
@@ -409,5 +412,5 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 
 	const orphanHas = [orphan.conversations, orphan.files, orphan.tags, orphan.folders, orphan.memories, orphan.notes, orphan.shares].some((t) => t.in);
 	const users = [...reports.values(), ...(orphanHas ? [orphan] : [])];
-	return { revision: source.revision, dryRun: Boolean(opts.dryRun), users };
+	return { revision: source.revision, dryRun: Boolean(opts.dryRun), users, shareLinksOff: !(opts.shareLinksOn ?? shareLinksEnabled)() };
 }

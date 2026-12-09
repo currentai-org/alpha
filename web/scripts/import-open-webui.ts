@@ -112,6 +112,9 @@ async function main(): Promise<number> {
 		);
 		return 2;
 	}
+	// Flags the import reads (sealed history, share links) come from PostHog when it is configured; poll once
+	// so they read the deployment's answer rather than a cold default.
+	await (await import("../src/lib/chat/server/flags")).ensureFlagsPolled();
 	const report = await runImport(source, { model, oauthProvider, dryRun, files });
 	console.log(formatReport(report));
 	if (!dryRun) await (await import("../src/lib/chat/server/db/client")).closeDb();
