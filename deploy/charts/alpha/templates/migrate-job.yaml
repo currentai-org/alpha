@@ -1,0 +1,67 @@
+# The database migrations, once per install or upgrade, before any web or worker pod of that release starts:
+# Helm runs this hook Job and waits for it to finish before it creates or updates anything else. Web's own start
+# (scripts/serve.mjs) still runs the migrator, which then finds nothing to apply.
+#
+# A pre-install hook runs before the chart's ordinary resources exist, so it uses only what is already there or is
+# itself a hook: the Secret (secret.yaml is a hook one weight earlier), the namespace's default service account
+# with no token, and no models ConfigMap (the migrator reads no models).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "alpha.fullname" . }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "alpha.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  # Kept a day after it finishes, so its log and timing can be read; the next upgrade replaces it.
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "alpha.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "alpha.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["scripts/db-migrate.mjs"]
+          envFrom:
+            - secretRef:
+                name: {{ include "alpha.secretName" . }}
+          env:
+            {{- include "alpha.env" . | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+      {{- with .Values.web.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

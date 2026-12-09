@@ -94,3 +94,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   readOnly: true
 {{- end }}
 {{- end -}}
+
+{{/*
+The Secret (or ExternalSecret) is a hook one weight before the migrate Job, so it exists when that Job runs on a
+first install, before the chart's ordinary resources. before-hook-creation replaces it on each upgrade, which is
+how a changed value reaches it. Being a hook, it is not deleted by `helm uninstall`: delete it by hand.
+*/}}
+{{- define "alpha.secretHookAnnotations" -}}
+helm.sh/hook: pre-install,pre-upgrade
+helm.sh/hook-weight: "-10"
+helm.sh/hook-delete-policy: before-hook-creation
+{{- end -}}

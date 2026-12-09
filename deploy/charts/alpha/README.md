@@ -65,5 +65,9 @@ helm install alpha deploy/charts/alpha -f my-values.yaml
 `networkPolicy.egress.database.to`, and either `externalSecrets.remoteKey` or `externalSecrets.enabled: false`
 with `secretValues`. `ci/kind-values.yaml` is a whole working set for a throwaway cluster.
 
-Web applies the database migrations when it starts, and compose starts the worker only after web is healthy.
-Kubernetes has no such ordering: a worker that starts first may fail until web has migrated, and is restarted.
+A hook Job applies the database migrations on every install and upgrade, and Helm creates or updates web and the
+worker only once it has finished (`templates/migrate-job.yaml`). For that Job to run on a first install, the Secret
+(or ExternalSecret) is a hook too: `helm uninstall` leaves it in place, so delete it by hand when you remove a release.
+
+`web.autoscaling.enabled: true` scales web on CPU with an HPA, between `minReplicas` and `maxReplicas`, and needs the
+cluster's metrics server.
