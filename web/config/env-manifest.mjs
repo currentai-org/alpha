@@ -145,7 +145,7 @@ export const ENV_MANIFEST = {
 		desc: "Model that plans each turn and answers arithmetic, when the math-routing flag is on; unset, those turns stay on the default model. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	AUTOMATIC_LOGIN: {
-		desc: "\"true\" makes sign-in mandatory, turning guest chat off: with sign-in configured (always on a self-host), a visitor who isn't signed in is sent to sign-in, gets no guest session or cookie, and spends no guest-session mint (auth.ts guestSessionRefused). Unset, guests chat as before.",
+		desc: "\"true\" makes sign-in mandatory, turning guest chat off: with sign-in configured (always on a self-host), a visitor who isn't signed in is sent to sign-in, gets no guest session or cookie, and spends no guest-session mint (auth.ts guestSessionRefused). Unset, guests chat; deploy/ and selfhost/ compose set it to \"true\" unless .env says \"false\".",
 	},
 	AUTO_LARGE_TASK_MODEL: {
 		desc: "Self-host: a served model id where Auto sends a turn it grades as a large task, such as a frontier model listed in OPENAI_API_BASE_URLS. It applies only when Auto has no catalogued model to rank; unset, every turn stays on the default model. A name no endpoint serves is logged as an error and ignored.",

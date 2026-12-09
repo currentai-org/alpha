@@ -10,6 +10,8 @@ config:
   TASK_MODEL: mistral-large-2610
   CUSTODIAL_S3_ENDPOINT: http://files:8333
   ALLOW_INSECURE_COOKIES: "true"
+  # The kind job sends a guest chat turn (.github/workflows/charts.yml), so guests are on here; the chart ships them off.
+  AUTOMATIC_LOGIN: "false"
 externalSecrets:
   enabled: false
 secretValues:

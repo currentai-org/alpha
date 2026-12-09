@@ -232,6 +232,19 @@ for _ in 1 2 3 4; do curl -sI http://localhost:3000/healthcheck | grep -i x-serv
 `replicas` in `compose.two-web.yaml` sets the count. Stay under about nine processes at `PG_POOL_MAX=10`,
 since stock Postgres allows 100 connections.
 
+## Guest chat
+
+Guest chat is off: a visitor who isn't signed in is sent to sign-in and gets no guest session. To let
+anyone chat without an account, add `AUTOMATIC_LOGIN=false` to `.env` and restart web. Before you open it
+to the public, put these in front of the stack:
+
+- [A safety screen](#a-safety-screen) on each turn. It lets a turn through when it can't answer in time.
+- [A spending cap per person](#a-spending-cap-per-person), so one guest can't spend your whole budget.
+- An edge proxy with a per-address limit on new sessions, since a guest can drop their cookie and start
+  again. CI's `deploy-public-service` job runs this shape: an nginx edge in front of web, and Otari between
+  web and the model (`.github/public-service.compose.yaml`).
+- The image screen (the `image-screen` service) if guests may upload pictures.
+
 ## Message limits
 
 Each session, a guest's cookie or a signed-in session, may send `RATE_LIMIT` messages in any 60 seconds

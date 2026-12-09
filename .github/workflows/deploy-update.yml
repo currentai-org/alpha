@@ -32,6 +32,11 @@ concurrency:
   group: deploy-update-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
+env:
+  # A shipped stack has guest chat off; this workflow's stacks are chatted with as guests, so it turns it on.
+  # Compose reads the job's environment ahead of .env.
+  AUTOMATIC_LOGIN: "false"
+
 jobs:
   plan:
     name: which releases update.sh must move
