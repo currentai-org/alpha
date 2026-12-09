@@ -167,9 +167,9 @@ describe.sequential("Open WebUI import", () => {
 			"chat-a3",
 		]);
 
-		expect(userOf(report, "alice@example.org").tags).toEqual({ in: 2, stored: 2, skipped: [] });
+		expect(userOf(report, "alice@example.org").tags).toMatchObject({ in: 2, stored: 2, skipped: [] });
 		const ghost = report.users.find((u) => u.sourceId === "(no matching user row)");
-		expect(ghost?.tags).toEqual({ in: 1, stored: 0, skipped: [{ id: "lost", reason: "the tag's user_id matches no user row" }] });
+		expect(ghost?.tags).toMatchObject({ in: 1, stored: 0, skipped: [{ id: "lost", reason: "the tag's user_id matches no user row" }] });
 		expect(reportParity(report)).toBe(true);
 
 		const again = await run();
@@ -265,7 +265,8 @@ describe.sequential("Open WebUI import", () => {
 		const first = await withFiles();
 		const alice = (await shadowOf("alice@example.org")).toString();
 		const [pdf, md] = [importedPath(FIXTURE_FILES[0]), importedPath(FIXTURE_FILES[1])];
-		expect(uploads.filter((u) => u.startsWith(`${alice}:`))).toEqual([`${alice}:${pdf}`, `${alice}:${sidecarPath(pdf)}`, `${alice}:${md}`]);
+		// Notes are uploaded too (personal.spec.ts); this test is about the files.
+		expect(uploads.filter((u) => u.startsWith(`${alice}:documents/`))).toEqual([`${alice}:${pdf}`, `${alice}:${sidecarPath(pdf)}`, `${alice}:${md}`]);
 		expect(userOf(first, "alice@example.org").files).toMatchObject({ in: 2, imported: 2, unchanged: 0, skipped: [], sidecars: 1 });
 		const ghost = first.users.find((u) => u.sourceId === "(no matching user row)");
 		expect(ghost?.files.skipped).toEqual([{ id: FIXTURE_FILES[3].id, reason: "the file's user_id matches no user row" }]);
@@ -317,7 +318,7 @@ describe.sequential("an install updated past 0.12.0", () => {
 		expect(userOf(report, "alice@example.org").conversations).toMatchObject({ in: 3, imported: 3, skipped: [] });
 		expect(userOf(report, "alice@example.org").messages).toEqual({ in: 11, skipped: 1, stored: 10 });
 		expect(userOf(report, "bob@example.org").conversations).toMatchObject({ in: 1, imported: 1 });
-		expect(userOf(report, "alice@example.org").tags).toEqual({ in: 2, stored: 2, skipped: [] });
+		expect(userOf(report, "alice@example.org").tags).toMatchObject({ in: 2, stored: 2, skipped: [] });
 
 		// A message 0.13.x stored with created_at 0 takes the chat's time; a millisecond one keeps its own.
 		const basics = (await collections.conversations.findOne({ userId: await shadowOf("alice@example.org"), syncClientId: "chat-a1" }))!;

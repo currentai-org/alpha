@@ -12,6 +12,10 @@ on:
       - "selfhost/open-webui-usage/scale.sql"
       - "selfhost/open-webui-usage/import-scale.sh"
       - ".github/workflows/open-webui-import-scale.yml"
+      # The importer itself: a change to what it reads or writes is proved on a real Open WebUI.
+      - "web/src/lib/chat/server/openWebUiImport/**"
+      - "web/src/lib/chat/shared/openWebUiImport/**"
+      - "web/scripts/import-open-webui.ts"
   workflow_dispatch:
     inputs:
       users:

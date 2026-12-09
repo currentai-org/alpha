@@ -1,5 +1,6 @@
 /**
- * Brings an Open WebUI install's people, conversations and uploaded files into Alpha.
+ * Brings an Open WebUI install's people, conversations, uploaded files, folders, memories, notes and share
+ * links into Alpha.
  *
  *   pnpm import:open-webui <webui.db> --dry-run              read and convert, write nothing
  *   pnpm import:open-webui <webui.db>                        write into the database DATABASE_URL names
@@ -14,7 +15,7 @@
  *   --data-dir <dir>           Open WebUI's DATA_DIR, where uploads/ lives (default: the folder holding webui.db)
  *   --storage-provider <name>  Open WebUI's STORAGE_PROVIDER (default: $STORAGE_PROVIDER, else local);
  *                              s3 reads s3:// paths with the install's S3_* env
- *   --no-files                 leave uploaded files out of this run (they are reported as skipped)
+ *   --no-files                 leave uploaded files and notes out of this run (they are reported as skipped)
  *   --as <email>               for a chat file: the account its chats go to (matched on email, created if absent)
  *   --model <id>               the model the conversations are stored under (default: Alpha's default model)
  *
@@ -22,7 +23,9 @@
  * transaction. A database at a revision this importer has not been checked against is refused,
  * naming the revision found. Files go through Alpha's upload path, so each passes the safety scan and
  * gets a text sidecar. Safe to rerun: a conversation already imported is left alone unless the source
- * changed, and a file already stored is not uploaded again. Prints a parity report; exits 1 when in
+ * changed, and a file already stored is not uploaded again. A memory, note or share link edited in Open WebUI
+ * since is brought up to date, unless the person changed or removed it in Alpha, which the report names.
+ * Prints a parity report; exits 1 when in
  * does not equal out, 2 when the source is refused or the arguments are wrong.
  */
 import "./setups/harnessEnv"; // FIRST: strip blank scaffold env so `??` reads default correctly

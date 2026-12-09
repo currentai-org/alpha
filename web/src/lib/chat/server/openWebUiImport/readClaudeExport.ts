@@ -117,5 +117,5 @@ export function readClaudeExport(text: string, owner: { email: string; name?: st
 			tags: [],
 		});
 	}
-	return { revision: CHAT_FILE_REVISION, users: [user], chats, messageRows: new Map(), files: [], tags: [] };
+	return { revision: CHAT_FILE_REVISION, users: [user], chats, messageRows: new Map(), files: [], tags: [], folders: [], memories: [], notes: [], shares: [] };
 }
