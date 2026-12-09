@@ -71,6 +71,10 @@ export const ENV_MANIFEST = {
 	// unset -> the sized default is correct.
 	ADMIN_TOKEN_MAX_FAILS: {},
 	ADMIN_TOKEN_WINDOW_MIN: {},
+	ALPHA_OPEN_RESPONSES_TOKEN: {
+		secret: true,
+		desc: "Development only: turns on POST /v1/responses (Pi behind the Open Responses API, with none of the chat's guard or safety stages) and is the bearer key it requires. Unset, the route returns 404. Never set it on a public deployment.",
+	},
 	AGENT_GENERATION_TIMEOUT_MS: {
 		desc: "Watchdog for an agent-mode turn, in ms. Default 155000, which is also the ceiling: a larger value is clamped (see deadlineLadder.ts). Needs a redeploy to change.",
 	},
