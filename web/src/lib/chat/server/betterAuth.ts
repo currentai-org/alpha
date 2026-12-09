@@ -91,6 +91,7 @@ import {
 } from "$lib/chat/server/db/signInCodeRate";
 import { recordRateLimitTrip } from "$lib/chat/server/alerting";
 import { deployEnvName, deploymentUrl, gitRef, type RuntimeEnv } from "$lib/server/runtimeEnv";
+import { isIntegrationRef } from "$lib/server/integrationRefs";
 
 function refuseJoinMethodWithoutAFlow(joinMethod: unknown) {
 	const message = joinMethodRefusal(joinMethod);
@@ -161,14 +162,14 @@ export function isApexOrSubdomain(hostname: string | undefined): boolean {
 // visitor loses their session on the next navigation with nothing logged.
 //
 // VERCEL_GIT_COMMIT_REF is per-deployment (the actual branch being built), unlike PUBLIC_ORIGIN — only
-// develop's own deployments get "develop" here, the one preview branch with a real subdomain of the
-// apex aliased to it. VERCEL_URL alone is not enough: it's develop's own auto-generated *.vercel.app
+// the develop host's deployments are built from an integration branch (isIntegrationRef: `main`, which
+// deploy.yml builds for it), the one preview with a real subdomain of the apex aliased to it. VERCEL_URL alone is not enough: it's develop's own auto-generated *.vercel.app
 // hostname too, not its aliased custom domain. With no apex, computePasskeyRp pins nothing.
 //
 // Pure and exported for the same reason isApexOrSubdomain above is — a module-level const computed
 // once from process.env can't be exercised by a test without reimporting the whole module.
 export function computeOriginIsApexOrSubdomain(env: RuntimeEnv): boolean {
-	return deployEnvName(env) === "production" || gitRef(env) === "develop";
+	return deployEnvName(env) === "production" || isIntegrationRef(gitRef(env));
 }
 
 // The session cookie's name and scope, per deployment. Every deployment's cookie is host-only (no
