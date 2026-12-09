@@ -8,12 +8,13 @@
 
 import { DEPLOYMENT } from '$lib/deployment';
 import { deployEnvName, gitRef, type RuntimeEnv } from '$lib/server/runtimeEnv';
+import { isIntegrationRef } from '$lib/server/integrationRefs';
 
 const EXPIRED_PREVIEW_MESSAGE = `This preview's data is gone. Its pull request was most likely merged or closed, which removes the preview's database. Open ${DEPLOYMENT.siteDevelopHost ?? 'the develop deployment'}, or the latest preview of an open pull request.`;
 
 /** A per-PR preview: not production, and not develop's long-lived preview, whose database is never reaped. */
 function isPullRequestPreview(env: RuntimeEnv): boolean {
-	return deployEnvName(env) === 'preview' && gitRef(env) !== 'develop';
+	return deployEnvName(env) === 'preview' && !isIntegrationRef(gitRef(env));
 }
 
 /**
