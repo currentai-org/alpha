@@ -1,0 +1,91 @@
+name: Open WebUI import at scale
+
+# The importer (web/scripts/import-open-webui.ts) run on a database a real Open WebUI 0.12.5 wrote, not on a fixture
+# we built. seed.py --rich seeds it through Open WebUI's own API (branches, pins, tags, archived chats, folders, a
+# file a message carries, shares, memories, notes), scale.sql copies those people until there are about `users` of
+# them, and the import runs twice into a fresh Alpha database. Both runs must report parity, and the second must
+# write nothing. The job summary records each run's wall time and peak memory. Synthetic data only.
+on:
+  pull_request:
+    paths:
+      - "selfhost/open-webui-usage/seed.py"
+      - "selfhost/open-webui-usage/scale.sql"
+      - "selfhost/open-webui-usage/import-scale.sh"
+      - ".github/workflows/open-webui-import-scale.yml"
+  workflow_dispatch:
+    inputs:
+      users:
+        description: People in the scaled source
+        default: "50000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-webui-import-scale-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  import:
+    name: Importer on a real Open WebUI 0.12.5, scaled
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+        env:
+          POSTGRES_PASSWORD: owui
+          POSTGRES_DB: owui
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # A pull request runs a small copy so the check stays quick; the scale run is dispatched.
+      SCALE_USERS: ${{ github.event.inputs.users || '300' }}
+      OPEN_WEBUI_URL: http://127.0.0.1:8080
+      OWUI_DATABASE_URL: postgresql://postgres:owui@127.0.0.1:5432/owui
+      DATABASE_URL: postgres://postgres:owui@127.0.0.1:5432/alpha
+      CUSTODIAL_STORAGE_BACKEND: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Start Open WebUI 0.12.5
+        run: |
+          mkdir -p "$RUNNER_TEMP/owui-data"
+          docker run -d --name open-webui --network host -v "$RUNNER_TEMP/owui-data:/app/backend/data" \
+            -e DATABASE_URL="$OWUI_DATABASE_URL" -e WEBUI_SECRET_KEY="$(openssl rand -hex 32)" -e OFFLINE_MODE=true \
+            -e ENABLE_OLLAMA_API=false -e ENABLE_OPENAI_API=false -e ENABLE_VERSION_UPDATE_CHECK=false \
+            ghcr.io/open-webui/open-webui:v0.12.5@sha256:03443b8de6b617da9d900edd09b4bf1cb0ddbfdcba6afb42c548336a0b821ded
+          for _ in $(seq 1 120); do
+            curl -fsS "$OPEN_WEBUI_URL/health" > /dev/null 2>&1 && { echo "Open WebUI answered /health"; exit 0; }
+            sleep 3
+          done
+          docker logs open-webui 2>&1 | tail -n 100
+          exit 1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Compile messages
+        working-directory: web
+        run: pnpm i18n:compile
+      - name: Alpha's database
+        working-directory: web
+        run: |
+          psql "postgresql://postgres:owui@127.0.0.1:5432/owui" -c 'CREATE DATABASE alpha'
+          pnpm db:migrate
+      - name: Seed, scale, import twice
+        run: bash selfhost/open-webui-usage/import-scale.sh
+      - name: Open WebUI log on failure
+        if: failure()
+        run: docker logs open-webui 2>&1 | tail -n 200
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: open-webui-import-scale
+          path: ${{ runner.temp }}/import-scale/
+          retention-days: 14
