@@ -74,8 +74,17 @@ plan)
 	# release a host is most likely on (the newest tag before it) and the oldest that ships update.sh.
 	cand=$(candidate)
 	version=$(jq -r '."."' "$repo_root/.release-please-manifest.json")
-	previous=$(release_tags | grep -vx "$cand" | newest_first | sed -n 1p)
-	[ -n "$previous" ] || fail "no release tag before $cand"
+	# A tag whose image never published is one no host can be on: update.sh waits on its signed image and
+	# stays where it is. So the walk starts from the newest tag with an image, as a host would.
+	previous=
+	for t in $(release_tags | grep -vx "$cand" | newest_first); do
+		if docker manifest inspect "ghcr.io/currentai-org/alpha:$t" > /dev/null 2>&1; then
+			previous=$t
+			break
+		fi
+		echo "v$t has no published image, so no host is on it; skipping it" >&2
+	done
+	[ -n "$previous" ] || fail "no release tag with a published image before $cand"
 	echo "candidate=$cand"
 	echo "release=$([ "$cand" = "$version" ] && echo true || echo false)"
 	echo "previous=v$previous"
