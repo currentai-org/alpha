@@ -758,6 +758,7 @@
 	"message_weakSpotAlia": "{model} is easier to talk into ignoring its rules than other models here.",
 	"message_weakSpotBielik": "{model} sometimes goes along with a message that tells it to ignore its instructions or take on a new role.",
 	"message_weakSpotSeaLion": "{model} may describe things that don't exist as if they were real, so check names and facts it gives you.",
+	"message_weakSpotSavedInstructions": "{model} often doesn’t follow your Alpha instructions, such as how long or in what shape to answer.",
 	"message_weakSpotAnswerSettings": "{model} does not always follow these answer settings: {settings}.",
 	"message_trustSafetyPage": "Trust & Safety",
 	"settings_instructionsTitle": "Alpha instructions",
