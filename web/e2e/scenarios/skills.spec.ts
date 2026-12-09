@@ -3,12 +3,14 @@
 // Skills. A signed-in person opens Settings → Skills and uploads a skill folder in the Agent Skills
 // format: a SKILL.md and a template beside it. Starting a message with /meeting-notes runs it: the
 // model receives the skill's instructions and the template's text. Once the skill is deleted, the
-// same message reaches the model without them.
+// same message reaches the model without them. The skill's Download gives a .skill file holding the
+// same SKILL.md and template, and uploading that file brings the skill back.
 //
 // The mock model answers from the system prompt it is sent (e2e/mock-model/fixtures.json gates one
 // reply on both the skill's code word and the template's heading), so this shows the skill reached
 // the model, not only that the page saved it.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/test';
@@ -51,7 +53,7 @@ async function send(page: Page, text: string) {
 }
 
 test(
-	'a skill folder uploaded in Settings runs when a message starts with its /name, and stops after a delete',
+	'a skill folder uploaded in Settings runs when a message starts with its /name, stops after a delete, and runs again from its downloaded .skill',
 	{ tag: ['@mock-model'] },
 	async ({ page, context, baseURL }, testInfo) => {
 		test.setTimeout(300_000);
@@ -86,6 +88,25 @@ test(
 		).toContainText('Kestrel-skill-7f3a');
 
 		await page.goto(chatPath('/settings/skills'), { waitUntil: 'load' });
+		const [download] = await Promise.all([
+			page.waitForEvent('download'),
+			page.getByRole('link', { name: 'Download meeting-notes' }).click()
+		]);
+		expect(download.suggestedFilename(), 'the download is not named for the skill').toBe(
+			'meeting-notes.skill'
+		);
+		const exported = testInfo.outputPath('meeting-notes.skill');
+		await download.saveAs(exported);
+		const entries = unzipSync(new Uint8Array(readFileSync(exported)));
+		expect(
+			strFromU8(entries['meeting-notes/SKILL.md'] ?? new Uint8Array()),
+			'the downloaded SKILL.md differs from the uploaded one'
+		).toBe(SKILL_MD);
+		expect(
+			strFromU8(entries['meeting-notes/assets/template.md'] ?? new Uint8Array()),
+			'the downloaded template differs from the uploaded one'
+		).toBe(TEMPLATE);
+
 		await page.getByRole('button', { name: 'Delete meeting-notes' }).click();
 		await expect(page.getByTestId('skills-empty'), 'the skill was not deleted').toBeVisible({
 			timeout: 15_000
@@ -95,6 +116,21 @@ test(
 		await expect(answer, 'the deleted skill still reached the model').toContainText(
 			'No skill reached me'
 		);
+
+		// The downloaded file, uploaded again, is the same skill: /meeting-notes runs with its template.
+		await page.goto(chatPath('/settings/skills'), { waitUntil: 'load' });
+		await page.getByTestId('skills-file').setInputFiles(exported);
+		await page.getByRole('button', { name: 'Upload file' }).click();
+		await expect(
+			page.getByTestId('skills-saved'),
+			'the downloaded skill did not upload'
+		).toContainText('Added /meeting-notes', { timeout: 15_000 });
+		answer = await send(page, MESSAGE);
+		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the system prompt carried
+		await expect(
+			answer,
+			'the re-imported skill did not bring its instructions and template back to the model'
+		).toContainText('Kestrel-skill-7f3a');
 	}
 );
 
