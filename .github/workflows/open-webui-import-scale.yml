@@ -4,13 +4,19 @@ name: Open WebUI import at scale
 # we built. seed.py --rich seeds it through Open WebUI's own API (branches, pins, tags, archived chats, folders, a
 # file a message carries, shares, memories, notes), scale.sql copies those people until there are about `users` of
 # them, and the import runs twice into a fresh Alpha database. Both runs must report parity, and the second must
-# write nothing. The job summary records each run's wall time and peak memory. Synthetic data only.
+# write nothing. The job summary records each run's wall time and peak memory. A second job walks the same move
+# in a browser (web/e2e/owui-real.spec.ts): the seeded person finds their folder, memory, note and share link, and
+# a turn they add in Open WebUI arrives on a rerun with nothing lost. Synthetic data only.
 on:
   pull_request:
     paths:
       - "selfhost/open-webui-usage/seed.py"
       - "selfhost/open-webui-usage/scale.sql"
       - "selfhost/open-webui-usage/import-scale.sh"
+      - "selfhost/open-webui-usage/start-open-webui.sh"
+      - "selfhost/open-webui-usage/owui-real.sh"
+      - "web/e2e/owui-real.*"
+      - "web/e2e/selfhost-stack.ts"
       - ".github/workflows/open-webui-import-scale.yml"
       # The importer itself: a change to what it reads or writes is proved on a real Open WebUI.
       - "web/src/lib/chat/server/openWebUiImport/**"
@@ -55,18 +61,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Start Open WebUI 0.12.5
-        run: |
-          mkdir -p "$RUNNER_TEMP/owui-data"
-          docker run -d --name open-webui --network host -v "$RUNNER_TEMP/owui-data:/app/backend/data" \
-            -e DATABASE_URL="$OWUI_DATABASE_URL" -e WEBUI_SECRET_KEY="$(openssl rand -hex 32)" -e OFFLINE_MODE=true \
-            -e ENABLE_OLLAMA_API=false -e ENABLE_OPENAI_API=false -e ENABLE_VERSION_UPDATE_CHECK=false \
-            ghcr.io/open-webui/open-webui:v0.12.5@sha256:03443b8de6b617da9d900edd09b4bf1cb0ddbfdcba6afb42c548336a0b821ded
-          for _ in $(seq 1 120); do
-            curl -fsS "$OPEN_WEBUI_URL/health" > /dev/null 2>&1 && { echo "Open WebUI answered /health"; exit 0; }
-            sleep 3
-          done
-          docker logs open-webui 2>&1 | tail -n 100
-          exit 1
+        run: bash selfhost/open-webui-usage/start-open-webui.sh
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -92,4 +87,60 @@ jobs:
         with:
           name: open-webui-import-scale
           path: ${{ runner.temp }}/import-scale/
+          retention-days: 14
+
+  walk:
+    name: A person moves from a real Open WebUI 0.12.5, in a browser
+    # Playwright's --with-deps installs fonts from the Ubuntu archive, which the ubuntu-26.04 image may not list.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+        env:
+          POSTGRES_PASSWORD: owui
+          POSTGRES_DB: owui
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      OPEN_WEBUI_URL: http://127.0.0.1:8080
+      OWUI_DATABASE_URL: postgresql://postgres:owui@127.0.0.1:5432/owui
+      DATABASE_URL: postgres://postgres:owui@127.0.0.1:5432/alpha
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Start Open WebUI 0.12.5
+        run: bash selfhost/open-webui-usage/start-open-webui.sh
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Compile messages
+        working-directory: web
+        run: pnpm i18n:compile
+      - name: Alpha's database
+        working-directory: web
+        run: |
+          psql "postgresql://postgres:owui@127.0.0.1:5432/owui" -c 'CREATE DATABASE alpha'
+          pnpm db:migrate
+      - name: Install Chromium
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Seed, serve Alpha, walk the move
+        run: bash selfhost/open-webui-usage/owui-real.sh
+      - name: Open WebUI log on failure
+        if: failure()
+        run: docker logs open-webui 2>&1 | tail -n 200
+      - name: Keep the logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: owui-real
+          path: |
+            ${{ runner.temp }}/owui-real/
+            web/test-results/owui-real/
           retention-days: 14
