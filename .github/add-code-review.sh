@@ -19,7 +19,10 @@ tag=$(gh release list --repo "$SELF" --exclude-drafts --limit 1 --json tagName -
 [[ -n "$tag" ]] || { echo "$SELF has no published release to pin" >&2; exit 1; }
 sha=$(gh api "repos/$SELF/commits/$tag" --jq .sha)
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "could not read the commit of $SELF release $tag" >&2; exit 1; }
-gh api "repos/$SELF/contents/.github/workflows/pr-review.yml?ref=$tag" --jq .content | base64 -d | grep -q '^  workflow_call:' ||
+# Read the file whole before matching: grep -q stops at the first match, and under pipefail the writer it
+# stopped reading from (base64, exit 141 on SIGPIPE) would fail the whole check.
+review_wf=$(gh api "repos/$SELF/contents/.github/workflows/pr-review.yml?ref=$tag" --jq .content | base64 -d)
+grep -q '^  workflow_call:' <<<"$review_wf" ||
 	{ echo "$SELF release $tag predates the callable review; wait for the next release" >&2; exit 1; }
 base=$(gh api "repos/$repo" --jq .default_branch)
 
