@@ -91,7 +91,7 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 		}
 		const storedKeys = new Set(stored.map((entry) => entry.path.slice(prefix.length)));
 
-		const conversations = await collections.conversations.find({ ...authCondition(locals) }).toArray();
+		const conversations = await collections.conversations.find({ ...authCondition(locals), temporary: false }).toArray();
 		const tags = await tagNames(accountId);
 		const folders = await folderNames(accountId);
 		const exported = [];
