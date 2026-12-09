@@ -3,6 +3,7 @@
 	import '../../../styles/main.css';
 
 	import { onDestroy, onMount, untrack } from 'svelte';
+	import { on } from 'svelte/events';
 	import BrowserChromeSync from './BrowserChromeSync.svelte';
 	import { goto, afterNavigate, invalidateAll, preloadData } from '$app/navigation';
 	import { base, CHAT_HOST } from '$lib/chat/paths';
@@ -363,8 +364,7 @@
 			}
 		};
 
-		window.addEventListener('keydown', onKeydown, { capture: true });
-		return () => window.removeEventListener('keydown', onKeydown, { capture: true });
+		return on(window, 'keydown', onKeydown, { capture: true });
 	});
 
 	onMount(async () => {
