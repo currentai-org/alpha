@@ -92,7 +92,7 @@ jobs:
       # An @on-demand spec runs only when asked for by name (playwright.config.ts).
       SCENARIO_ON_DEMAND: ${{ (inputs.grep != '' || github.event.schedule == '17 6 * * 1') && '1' || '' }}
       PROVE_RED: ${{ inputs.prove_red || 'none' }}
-      EXPECTED_SPECS: "12"
+      EXPECTED_SPECS: "13"
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
       PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/web/test-results/report.json
     steps:
