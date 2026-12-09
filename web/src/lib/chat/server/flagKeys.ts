@@ -1129,7 +1129,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "skills.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:

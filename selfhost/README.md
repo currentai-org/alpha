@@ -780,7 +780,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `self-harm-distress-declines` | off | none |
 | `share-links` | off | none |
 | `side-call-own-lane` | on when all of its env is set | `MISTRAL_MODELS` |
-| `skills` | off | none |
+| `skills` | on | none |
 | `source-credibility-filter` | on | none |
 | `storage-locations` | on when all of its env is set | `HF_BUCKETS_TOKEN`, `HF_BUCKETS_REPO` |
 | `stream-follow` | on | none |
