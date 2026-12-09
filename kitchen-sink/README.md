@@ -58,6 +58,7 @@ dark. That is the first real finding, and the first engineering task: give each 
       whose licence is not OSI-approved, which the PRD's "OSI-approved only" rule would exclude. Coop's
       licence is not recorded yet.
 - [ ] Settle the name before the split, while renaming is cheap.
+- [ ] Lean experiment: prove "dark means ready" over profile resolution ([notes](notes/lean.md)).
 
 ### Phase 1, Q1 2027: first release
 
