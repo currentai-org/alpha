@@ -31,11 +31,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 
-{{/* Every key the Secret may hold: the allowlist, plus E2B's key with the e2b backend. */}}
+{{/* Every key the Secret may hold: the allowlist. */}}
 {{- define "sandbox.secretKeys" -}}
 {{- $keys := concat .Values.secret.keys .Values.secret.optionalKeys -}}
-{{- if eq .Values.backend "e2b" -}}
-{{- $keys = append $keys "E2B_API_KEY" -}}
-{{- end -}}
 {{- toJson (uniq $keys) -}}
 {{- end -}}

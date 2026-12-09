@@ -1,4 +1,4 @@
-# The kind rehearsal (.github/workflows/charts.yml). A kind cluster has no E2B host and no Docker socket, and its pods
+# The kind rehearsal (.github/workflows/charts.yml). A kind cluster has no Docker socket proxy, and its pods
 # cannot start bubblewrap, so the service boots under the bwrap backend and runs no code: the rehearsal checks that
 # chat's web and worker reach it, never a code call. The workflow sets WEBUI_SECRET_KEY per run.
 backend: bwrap

@@ -16,14 +16,7 @@
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
       }
     },
-    "backend": { "type": "string", "enum": ["e2b", "bwrap"] },
-    "e2b": {
-      "type": "object",
-      "properties": {
-        "apiUrl": { "type": "string" },
-        "sandboxUrl": { "type": "string" }
-      }
-    },
+    "backend": { "type": "string", "enum": ["docker", "bwrap"] },
     "replicas": { "type": "integer", "minimum": 1, "maximum": 1 },
     "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
     "pvcSize": { "type": "string", "minLength": 1 },
@@ -37,9 +30,7 @@
           { "required": ["AGENT_SANDBOX_BACKEND"] },
           { "required": ["AGENT_SANDBOX"] },
           { "required": ["AGENT_PORT"] },
-          { "required": ["AGENT_DB_PATH"] },
-          { "required": ["E2B_API_URL"] },
-          { "required": ["E2B_SANDBOX_URL"] }
+          { "required": ["AGENT_DB_PATH"] }
         ]
       },
       "additionalProperties": { "type": ["string", "null"] }
@@ -75,7 +66,7 @@
         "dnsCidrs": { "type": "array", "items": { "type": "string" } },
         "clientPodSelector": { "type": "object" },
         "clientNamespaceSelector": { "type": "object" },
-        "e2bCidr": { "type": "string" },
+        "dockerCidr": { "type": "string" },
         "httpsEgress": { "type": "boolean" }
       }
     }

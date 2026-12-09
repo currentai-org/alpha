@@ -10,7 +10,7 @@ Three layers, later ones winning:
 2. The Doppler secrets this role takes, named in <role>.keys plus <role>.<stack>.keys when that file exists (the
    settings only one stack runs with, such as production's staged permission policy). A name with a trailing `?`
    is optional; any other missing name stops the render. Nothing else from the Doppler config reaches the role.
-3. Addresses only this platform knows (the E2B host), from `terraform output -json deploy`.
+3. Settings only this platform knows, from `terraform output -json deploy`.
 
 Prints KEY=VALUE lines for `docker run --env-file`, which takes each value raw to the end of the line, so a value
 with a newline is refused rather than cut. Values are never printed anywhere else; errors name keys only.
@@ -29,9 +29,6 @@ TOML = {"agent": ENV_DIR / "agent.toml"}
 
 def platform_env(deploy: dict) -> dict[str, str]:
     return {
-        "AGENT_SANDBOX_BACKEND": "e2b",
-        "E2B_API_URL": deploy["e2b_api_url"],
-        "E2B_SANDBOX_URL": deploy["e2b_sandbox_url"],
         # The watchdog is on by default only on Fly (api/app.py). Here systemd's Restart=always
         # (host-setup.sh.tftpl) restarts the container when the watchdog exits it. The ALB cannot route
         # around a hung server: with one target it sends traffic to an unhealthy one anyway.

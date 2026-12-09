@@ -14,16 +14,12 @@ output "alb_dns_name" {
 output "deploy" {
   description = "What deploy.sh needs to render each role's env and release it. No secrets."
   value = {
-    stack           = var.stack
-    region          = var.region
-    bucket          = aws_s3_bucket.source.id
-    env_param       = local.env_param
-    instance_id     = { for k, v in aws_instance.host : k => v.id }
-    agent_url       = "https://${var.agent_hostname}"
-    e2b_api_url     = "http://${data.aws_eip.e2b.public_dns}:3000"
-    e2b_sandbox_url = "http://${data.aws_eip.e2b.public_dns}:3002"
-    # Where ../e2b/ keeps the stack's team key; deploy.sh reads it from there.
-    e2b_team_key_param = "/${var.e2b_name}/team-api-key"
-    alb_dns_name       = aws_lb.this.dns_name
+    stack        = var.stack
+    region       = var.region
+    bucket       = aws_s3_bucket.source.id
+    env_param    = local.env_param
+    instance_id  = { for k, v in aws_instance.host : k => v.id }
+    agent_url    = "https://${var.agent_hostname}"
+    alb_dns_name = aws_lb.this.dns_name
   }
 }

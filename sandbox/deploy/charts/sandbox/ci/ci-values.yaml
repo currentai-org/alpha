@@ -1,9 +1,9 @@
-# Lint and schema check only (.github/workflows/charts.yml): the e2b backend as a platform overlay renders it,
+# Lint and schema check only (.github/workflows/charts.yml): the docker backend as a platform overlay renders it,
 # External Secrets on. Every value is a placeholder.
-e2b:
-  apiUrl: http://e2b.example.internal:3000
-  sandboxUrl: http://e2b.example.internal:3002
+env:
+  DOCKER_HOST: tcp://sockguard.example.internal:2375
+  AGENT_SANDBOX_IMAGE: ghcr.io/example/sandbox@sha256:0000000000000000000000000000000000000000000000000000000000000000
 externalSecret:
   remoteKey: ci/sandbox
 networkPolicy:
-  e2bCidr: 10.99.0.0/16
+  dockerCidr: 10.99.0.0/16
