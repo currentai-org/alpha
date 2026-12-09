@@ -54,6 +54,20 @@ make test            # offline suite: pytest + coverage
 - **`deploy/env/`** — the runtime settings (the `[env]` table) the AWS deploy renders each container's env
   from, plus Doppler.
 
+## Run code on E2B instead of Docker
+
+For a public install, where strangers' code should run in microVMs rather than containers on your own host, point
+the service at E2B: E2B's cloud, or your own install of E2B's open-source [infra](https://github.com/e2b-dev/infra).
+
+- `AGENT_SANDBOX_BACKEND=e2b`
+- `E2B_API_URL`: that E2B's API address, and `E2B_API_KEY`: a key for it. The service refuses to start without
+  either.
+- `E2B_TEMPLATE`: a template built from `deploy/e2b-template/`, which carries the guest libraries the tools use.
+  E2B's own `base` template lacks them.
+
+`api/sandbox_e2b.py` is the adapter, and `api/test_sandbox_backend_contract.py` holds it to the same contract as the
+Docker backend.
+
 ## Platform integration
 
 - **Auth** — a shared JWT, `WEBUI_SECRET_KEY` HS256 against the same secret chat signs its tokens with
