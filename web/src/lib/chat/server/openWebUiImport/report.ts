@@ -68,6 +68,8 @@ export interface ImportReport {
 	revision: string;
 	dryRun: boolean;
 	users: UserReport[];
+	/** Share links are off on this deployment, so a link the import brought opens nothing yet. */
+	shareLinksOff?: boolean;
 }
 
 /** In equals out: every conversation and message is stored, unchanged, or skipped with a reason. */
@@ -122,9 +124,19 @@ export function formatReport(r: ImportReport): string {
 		reportParity(r) ? "parity: OK" : "parity: MISMATCH",
 		...(reportSealRefused(r) ? ["sealing: REFUSED for the people marked above; nothing of theirs was written"] : []),
 		`folders, memories, notes, shares: ${kindTotals(r)}`,
+		...shareLinksNote(r),
 		"not imported by this version: knowledge, models"
 	);
 	return out.join("\n");
+}
+
+/** Said when the run brought share links that this deployment does not serve yet. */
+function shareLinksNote(r: ImportReport): string[] {
+	const links = r.users.reduce((n, u) => n + u.shares.stored, 0);
+	if (!r.shareLinksOff || !links) return [];
+	return [
+		`share links: ${links} brought across, but share links are off here, so each one opens nothing until they are turned on: set ALPHA_FLAGS=+share-links`,
+	];
 }
 
 /** A report for one Open WebUI user with every count at zero. */

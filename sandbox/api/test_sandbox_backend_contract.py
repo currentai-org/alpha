@@ -43,14 +43,15 @@ def _bwrap(tmp_path, monkeypatch):
 
 def _docker():
     """The docker backend through a socket proxy: DOCKER_HOST names the proxy, SANDBOX_CONTRACT_IMAGE a
-    digest-pinned image with python3 and bash. .github/selfhost-socket-proxy-smoke.sh runs this against the
-    pinned sockguard."""
+    digest-pinned image with python3 and bash, SANDBOX_CONTRACT_RUNTIME optionally runsc (gVisor).
+    .github/selfhost-socket-proxy-smoke.sh runs this against the pinned sockguard, and
+    .github/selfhost-sandbox-gvisor-smoke.sh again under gVisor."""
     from sandbox_docker import DockerBackend, DockerConfig
 
     host, image = os.environ.get("DOCKER_HOST", ""), os.environ.get("SANDBOX_CONTRACT_IMAGE", "")
     if not (host and image):
         pytest.skip("DOCKER_HOST and SANDBOX_CONTRACT_IMAGE name the proxy and image to test")
-    cfg = DockerConfig(docker_host=host, image=image)
+    cfg = DockerConfig(docker_host=host, image=image, runtime=os.environ.get("SANDBOX_CONTRACT_RUNTIME", ""))
     return _FreshKeys(DockerBackend(cfg), uuid.uuid4().hex[:8])
 
 

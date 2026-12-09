@@ -351,8 +351,13 @@ def _build_docker_backend():
                               ("AGENT_SANDBOX_IMAGE", os.environ.get("AGENT_SANDBOX_IMAGE", ""))) if not v]
     if missing:
         raise RuntimeError(f"AGENT_SANDBOX_BACKEND=docker needs {', '.join(missing)}")
-    from sandbox_docker import DockerBackend, DockerConfig
+    from sandbox_docker import GVISOR, DockerBackend, DockerConfig, public_reasons, public_refusal
     env = os.environ
+    runtime = env.get("AGENT_SANDBOX_RUNTIME", "").strip()
+    # A stack strangers can use never runs their code on the host's own kernel.
+    reasons = public_reasons(dict(env))
+    if reasons and runtime != GVISOR:
+        raise RuntimeError(public_refusal(reasons))
     backend = DockerBackend(
         DockerConfig(docker_host=env["DOCKER_HOST"], image=env["AGENT_SANDBOX_IMAGE"],
                      # Set by selfhost/compose.yaml, whose own build makes the image: no registry to take a digest from.
@@ -360,8 +365,10 @@ def _build_docker_backend():
                      cpus=float(env.get("AGENT_SANDBOX_CPUS", "1") or 1),
                      memory_mb=int(env.get("AGENT_SANDBOX_MEMORY_MB", "1024") or 1024),
                      pids=int(env.get("AGENT_SANDBOX_PIDS", "256") or 256),
-                     tmpfs_mb=int(env.get("AGENT_SANDBOX_TMPFS_MB", "512") or 512)),
+                     tmpfs_mb=int(env.get("AGENT_SANDBOX_TMPFS_MB", "512") or 512),
+                     runtime=runtime),
         log_event=_log_event)
+    backend.check_runtime()
     try:
         backend.adopt()
     except Exception as e:  # noqa: BLE001 — the proxy not up yet; the idle sweep removes what is left
