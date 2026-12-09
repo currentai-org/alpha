@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The stand-up scripts run on a Mac's stock shell and tools (bash 3.2, BSD date and base64) as they do on Linux:
-# argument checks, the time and base64 helpers, and step 2, stack.sh and the E2B host scripts end to end against
+# argument checks, the time and base64 helpers, and stack.sh end to end against
 # stub `aws`, `tofu` and `sleep` that record their arguments and answer with canned output. No credentials, no
 # network. Each script runs under the bash running this file, so `/bin/bash portability.test.sh` on a Mac tests
 # bash 3.2 even where a newer bash is first on PATH.
@@ -57,7 +57,6 @@ show) echo '{}' ;;
 output)
 	case "${*: -1}" in
 	instance_id) echo i-0000000000000000 ;;
-	team_key_parameter) echo /alpha-e2b/team-api-key ;;
 	session_command) echo "aws ssm start-session --target i-0000000000000000" ;;
 	*) echo "stub-${*: -1}" ;;
 	esac
@@ -136,12 +135,6 @@ got=$(STUB_PLAN_RC=0 "$sh" -c '. "$1"; epoch_of 2026-11-30T12:00:00.123000+00:00
 
 # --- Argument checks ---
 reset
-if STACK=staging run "$here/step2-e2b-host.sh"; then bad "step 2 took STACK=staging"
-elif grep -q "STACK must be develop or production" "$work/out"; then ok "step 2 refuses a STACK it does not know"
-else bad "step 2 refused STACK=staging for another reason:"; cat "$work/out"; fi
-if STACK='' run "$here/step2-e2b-host.sh"; then bad "step 2 ran with no STACK:"; cat "$work/out"
-elif grep -q "set STACK" "$work/out"; then ok "step 2 asks for STACK"
-else bad "step 2 without STACK failed for another reason:"; cat "$work/out"; fi
 if STACK=develop AGENT_HOST=a run "$here/step3-agent-pair.sh" both; then bad "step 3 took pass 'both'"
 elif grep -q "say cert or apply" "$work/out"; then ok "step 3 refuses a pass it does not know"
 else bad "step 3 refused pass 'both' for another reason:"; cat "$work/out"; fi
@@ -149,36 +142,7 @@ if run "$repo/deploy/aws/stack.sh" launch; then bad "stack.sh took command 'laun
 elif grep -q "say apply, env, release" "$work/out"; then ok "stack.sh refuses a command it does not know"
 else bad "stack.sh refused 'launch' for another reason:"; cat "$work/out"; fi
 
-# --- Step 2, develop and production ---
-for stack in develop production; do
-	reset
-	if STACK=$stack APPLY=1 run "$here/step2-e2b-host.sh"; then
-		grep -q "association: Success" "$work/out" && ok "step 2 ($stack) applies and reads the host check" ||
-			{ bad "step 2 ($stack) printed no association verdict:"; cat "$work/out"; }
-	else
-		bad "step 2 ($stack) failed:"; cat "$work/out"
-	fi
-	args=$(plan_args)
-	if [ "$stack" = production ]; then
-		grep -qx -- -var-file=production.tfvars <<< "$args" && grep -qx stack=production <<< "$args" && ok "step 2 (production) plans with production.tfvars" ||
-			bad "step 2 (production) plan args: $(tr '\n' ' ' <<< "$args")"
-	else
-		! grep -q -- -var-file <<< "$args" && grep -qx stack=develop <<< "$args" && ok "step 2 (develop) plans with no var file" ||
-			bad "step 2 (develop) plan args: $(tr '\n' ' ' <<< "$args")"
-	fi
-	tag=$("$repo/sandbox/deploy/e2b-template/image-tag.sh")
-	grep -qx "sandbox_image=ghcr.io/currentai-org/alpha-sandbox:$tag@sha256:$(printf %064d 7)" <<< "$args" && ok "step 2 ($stack) hands the host this tree's image pinned to its digest, $tag" ||
-		bad "step 2 ($stack) plan args name no sandbox_image for $tag: $(tr '\n' ' ' <<< "$args")"
-	n=$(calls sleep)
-	[ "$(calls tofu apply)" = 1 ] && [ "$n" = 0 ] && ok "step 2 ($stack) takes a host check that started after it without waiting" ||
-		bad "step 2 ($stack) waited $n times for a host check that had already finished"
-done
-
 # --- Nothing applies without a yes ---
-reset
-rc=0; STACK=develop run "$here/step2-e2b-host.sh" || rc=$?
-[ "$rc" = 3 ] && [ "$(calls tofu apply)" = 0 ] && ok "step 2 with no terminal and no APPLY=1 plans, exits 3, applies nothing" ||
-	{ bad "step 2 without APPLY: exit $rc, $(calls tofu apply) applies"; cat "$work/out"; }
 reset
 rc=0; run "$repo/deploy/aws/stack.sh" apply || rc=$?
 [ "$rc" = 3 ] && [ "$(calls tofu apply)" = 0 ] && ok "stack.sh apply with no terminal and no APPLY=1 applies nothing" ||
@@ -200,22 +164,5 @@ if run "$repo/deploy/aws/stack.sh" release && [ "$(payload_of shorthand 2>&1)" =
 else
 	bad "stack.sh release: payload '$(payload_of shorthand 2>&1 || true)'"; cat "$work/out"
 fi
-for s in build-on-host run-contract-on-host; do
-	reset
-	if run "$repo/sandbox/deploy/e2b-template/$s.sh" i-0000000000000000 "" &&
-		names=$(payload_of json 2> "$work/err"); then
-		want=$([ $s = build-on-host ] && echo host-template.sh || echo pins.txt)
-		grep -qx "$want" <<< "$names" && ok "$s.sh sends a bundle that unpacks to $want and the rest" ||
-			bad "$s.sh bundle holds: $(tr '\n' ' ' <<< "$names")"
-		if [ $s = build-on-host ]; then
-			tag=$("$repo/sandbox/deploy/e2b-template/image-tag.sh")
-			grep -q "alpha-sandbox:$tag@sha256:$(printf %064d 7)'" "$STUB_LOG" && ok "build-on-host.sh hands the host this tree's image, $tag" ||
-				bad "build-on-host.sh's command does not name alpha-sandbox:$tag"
-		fi
-	else
-		bad "$s.sh:"; cat "$work/out" "$work/err" 2>/dev/null || true
-	fi
-done
-
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

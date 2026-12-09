@@ -1,6 +1,6 @@
 # The AWS stand-up packet's scripts (docs/aws-org-standup.md) run on an administrator's own machine, often a Mac:
-# bash 3.2 and BSD date and base64. This runs their argument checks, time and base64 helpers, and step 2, stack.sh
-# and the E2B host scripts end to end against stub aws and tofu (deploy/aws/standup/portability.test.sh), under the
+# bash 3.2 and BSD date and base64. This runs their argument checks, time and base64 helpers, and stack.sh
+# end to end against stub aws and tofu (deploy/aws/standup/portability.test.sh), under the
 # Mac's own /bin/bash. No credentials, no network beyond the checkout. A second job checks that no secret reaches
 # Currentbot's OpenTofu state (deploy/aws/standup/secrets-out-of-state.test.sh): no credentials, and the network only
 # for the AWS provider's download.
@@ -13,14 +13,12 @@ on:
       - "deploy/aws/stack.sh"
       - "deploy/aws/standup/**"
       - "deploy/aws/currentbot/**"
-      - "sandbox/deploy/e2b-template/*.sh"
       - ".github/workflows/aws-standup-portability.yml"
   pull_request:
     paths:
       - "deploy/aws/stack.sh"
       - "deploy/aws/standup/**"
       - "deploy/aws/currentbot/**"
-      - "sandbox/deploy/e2b-template/*.sh"
       - ".github/workflows/aws-standup-portability.yml"
 
 permissions:
