@@ -1,0 +1,57 @@
+# The one-key install against a real model, once a night: deploy/setup.sh with only a Mistral key,
+# deploy/compose.yaml as it writes it, and Mistral's API answering (.github/deploy-real-model-smoke.sh).
+# A member signs in, and gets an answer to a plain question, to one that searched the web and cites a
+# source, and to one about a document attached to the turn. Every other self-host job runs a mock model.
+#
+# Spend: three turns and their side calls, priced from web's token accounting at above-list rates; a run
+# over $0.25 fails, and every run prints its figure in the job summary. At most once a day.
+#
+# The key is CHAT_MODEL_API_KEY in the qa config, a spend-limited key of its own, read from Doppler with
+# DOPPLER_TOKEN_QA, which the `qa` environment holds and admits main alone. The stack runs this commit's
+# web image, built in the job, as the other deploy/ jobs do.
+name: Self-host, one key, real model
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selfhost-real-model
+  cancel-in-progress: false
+
+jobs:
+  real-model:
+    name: the one-key install signs a member in and answers chat, web search and an upload
+    environment: qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4
+      - name: Read the Mistral key
+        id: key
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN_QA }}
+        run: |
+          KEY=$(doppler secrets get CHAT_MODEL_API_KEY --plain 2>/dev/null || true)
+          if [ -z "$KEY" ]; then
+            echo "::error title=no key::the qa config needs CHAT_MODEL_API_KEY, read with DOPPLER_TOKEN_QA"
+            exit 1
+          fi
+          echo "::add-mask::$KEY"
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image for the stack, and a check that the pinned one is published
+        uses: ./.github/actions/compose-image
+      - name: The one-key install answers, for real
+        env:
+          MISTRAL_API_KEY: ${{ steps.key.outputs.key }}
+        run: ./.github/deploy-real-model-smoke.sh
