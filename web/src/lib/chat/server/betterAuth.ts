@@ -57,6 +57,7 @@ import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/m
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
 import { applySignInAdmin, noteOrgClaimRole, orgClaimRoleFor } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
+import { signInMethod } from "$lib/chat/server/signInMethod";
 import { runInBackground } from "$lib/chat/server/vercelBackground";
 import {
 	JOIN_METHODS,
@@ -244,6 +245,16 @@ export function computeOAuthProxyProductionURL(
 	return env === "preview" && publicOrigin ? publicOrigin : undefined;
 }
 const oAuthProxyProductionURL = computeOAuthProxyProductionURL(deployEnv(), publicOrigin);
+
+// The sign-in method for the `[security] sign-in` line, from the request that made the session; "other"
+// outside a request (a direct call in a test).
+function signInMethodOfThisRequest(): string {
+	try {
+		return signInMethod(getRequestEvent().url.pathname);
+	} catch {
+		return "other";
+	}
+}
 
 // OIDConfig.CLIENT_ID='__CIMD__' is a sentinel, not a real client id — genericOAuth below sends
 // whatever's in `clientId` to the provider verbatim (no v6-`discovery()`-style resolution the way
@@ -919,6 +930,7 @@ function buildAuth() {
 									event: "sign-in",
 									user: session.userId,
 									ipHash: hashIp(session.ipAddress, "rate-limit"),
+									via: signInMethodOfThisRequest(),
 								},
 								"[security] sign-in"
 							);
