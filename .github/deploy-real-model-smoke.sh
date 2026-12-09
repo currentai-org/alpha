@@ -38,6 +38,7 @@ fail() {
 }
 cleanup() {
 	code=$?
+	cd "$root/deploy"
 	if [ "$code" != 0 ]; then
 		docker compose ps -a >&2 || true
 		docker compose logs --no-color --tail 80 web >&2 || true
@@ -111,5 +112,4 @@ read -r tin tout usd <<< "$spend"
 echo "spend: $turns turns, $tin tokens in and $tout out, at most \$$usd against a cap of \$$SPEND_CAP_USD" | tee -a "$summary"
 jq -en --argjson u "$usd" --argjson c "$SPEND_CAP_USD" '$u <= $c' > /dev/null ||
 	fail "this run's turns cost up to \$$usd, over the \$$SPEND_CAP_USD cap"
-cd "$root"
 echo "ONE-KEY REAL MODEL PASS"
