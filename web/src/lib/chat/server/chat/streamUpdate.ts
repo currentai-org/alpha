@@ -403,6 +403,15 @@ export async function applyMessageUpdate(
 		}
 	}
 
+	// The provider's token counts, kept on the message in plaintext for the usage view in Settings.
+	// One footprint arrives per generation; a Continue generates again into the same answer, so they add.
+	if (event.type === MessageUpdateType.Footprint) {
+		message.tokens = {
+			input: (message.tokens?.input ?? 0) + (event.inputTokens ?? 0),
+			output: (message.tokens?.output ?? 0) + event.outputTokens,
+		};
+	}
+
 	// Append updates for audit/replay (streams too, to preserve ordering). AgentStep is a
 	// transient live-stack animation beat (the step history persists in the <think> block and
 	// the verified answer), so it streams to the client but is NOT written to the audit log.

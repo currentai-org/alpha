@@ -118,6 +118,21 @@ describe("createFootprintMeter", () => {
 		expect(seen.at(-1)?.outputTokens).toBe(480);
 	});
 
+	it("carries the provider's prompt-token count beside the output count, the larger when reported twice", () => {
+		const meter = createFootprintMeter(MEDIUM, clock(0, 1000), price);
+		meter.noteUsage(40, 900);
+		meter.noteUsage(120, 300);
+		const [update] = meter.finish();
+		expect(update?.outputTokens).toBe(120);
+		expect(update?.inputTokens).toBe(900);
+	});
+
+	it("leaves the prompt-token count off a turn whose provider reported none", () => {
+		const meter = createFootprintMeter(MEDIUM, clock(0, 1000), price);
+		meter.noteUsage(120);
+		expect(meter.finish()[0]).not.toHaveProperty("inputTokens");
+	});
+
 	it("prices the model that served the turn, and keeps it when a later chunk names none", () => {
 		seen.length = 0;
 		const meter = createFootprintMeter(MEDIUM, clock(0, 1000), price);

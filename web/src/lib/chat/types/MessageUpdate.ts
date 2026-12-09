@@ -694,6 +694,8 @@ export interface MessageFootprintUpdate {
 	/** The model that served the answer. */
 	model: string;
 	outputTokens: number;
+	/** The provider's prompt-token count, when it reported one. */
+	inputTokens?: number;
 	estimated: boolean;
 	/** Watt-hours, including datacentre overhead. */
 	energyWh: FootprintRange | null;

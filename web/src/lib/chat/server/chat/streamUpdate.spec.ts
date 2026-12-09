@@ -578,3 +578,34 @@ describe("applyMessageUpdate — a native tool round still retrieving", () => {
 		expect(ctx.state.searched).toBe(true);
 	});
 });
+
+describe("applyMessageUpdate — token counts for the usage view", () => {
+	const footprint = (outputTokens: number, inputTokens?: number): MessageUpdate => ({
+		type: MessageUpdateType.Footprint,
+		model: "mistral-large-2610",
+		outputTokens,
+		...(inputTokens === undefined ? {} : { inputTokens }),
+		estimated: false,
+		energyWh: null,
+		waterL: null,
+	});
+
+	it("stores the provider's counts on the answer", async () => {
+		const ctx = makeCtx();
+		await applyMessageUpdate(footprint(120, 900), ctx);
+		expect(ctx.message.tokens).toEqual({ input: 900, output: 120 });
+	});
+
+	it("adds a second generation's counts, as a Continue into the same answer makes", async () => {
+		const ctx = makeCtx();
+		await applyMessageUpdate(footprint(120, 900), ctx);
+		await applyMessageUpdate(footprint(30), ctx);
+		expect(ctx.message.tokens).toEqual({ input: 900, output: 150 });
+	});
+
+	it("leaves an answer without a usage report with no counts", async () => {
+		const ctx = makeCtx();
+		await applyMessageUpdate(stream("hi"), ctx);
+		expect(ctx.message.tokens).toBeUndefined();
+	});
+});

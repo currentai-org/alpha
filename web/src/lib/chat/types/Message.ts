@@ -526,6 +526,11 @@ export type Message = Partial<Timestamps> & {
 	// message stored in plaintext, whose `content` is counted instead.
 	chars?: number;
 
+	// The provider's token counts for this answer, summed over its generations (a Continue adds to
+	// them). Plaintext, like `chars`, so Settings can total a member's usage per model without opening
+	// anything. Absent when the provider reported no usage.
+	tokens?: { input: number; output: number };
+
 	// TRANSIENT, client-render-only, never persisted: why a sealed message shows no text. "locked" = this
 	// browser has not unlocked the history key; "unreadable" = the blob did not open for this message's
 	// place (another key, damaged, or moved from another message). Set by `openConversationDoc`.
