@@ -1,6 +1,7 @@
 import type { Message } from '$lib/chat/types/Message';
 import type { RagEngine, RagSource } from '$lib/chat/types/Rag';
 import type { SafetyRule } from '$lib/chat/types/SafetyRule';
+import { PROJECT } from '$lib/chat/brand';
 import { extractCitedIndices } from '$lib/chat/utils/trace/citedIndices';
 import { collapseCitations, renumberCited } from '$lib/chat/utils/collapseSources';
 
@@ -62,9 +63,10 @@ export function webOrigins(engines: string[]): string {
 	return joinNames(engines.map((e) => WEB_SHORT[e] ?? 'the open web'));
 }
 
-/** Where a knowledge-store source came from. Persisted messages can carry engines that no longer exist. */
+/** Where a knowledge-store source came from. Persisted messages can carry engines that no longer exist.
+ *  `Potluck` is the project's public catalog, the same on every install, so it keeps the project's name. */
 export function ragOrigin(source: Pick<RagSource, 'engine' | 'sourceName'>): string {
-	if (source.engine === 'Potluck') return 'AI Potluck’s knowledge library';
+	if (source.engine === 'Potluck') return `${PROJECT.name}’s knowledge library`;
 	if (source.engine === 'Potluck:Community') return 'A document this app’s team uploaded';
 	if (source.engine === 'PastChat') return 'One of your earlier chats';
 	return source.sourceName ? `A partner’s data source (${source.sourceName})` : 'A partner’s data source';

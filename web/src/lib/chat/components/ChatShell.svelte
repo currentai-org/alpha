@@ -597,8 +597,8 @@
 		<link rel="icon" href="{publicConfig.assetPath}/favicon-dev.svg" type="image/svg+xml" />
 	{/if}
 	<link rel="apple-touch-icon" href="{publicConfig.assetPath}/apple-touch-icon.png" />
-	<!-- the installed app opens chat's home, `/chat` here or `/` on the chat surface. -->
-	<link rel="manifest" href="{publicConfig.assetPath}/{base ? 'manifest.json' : 'manifest-root.json'}" />
+	<!-- the installed app carries this install's name and opens chat's home (manifest.webmanifest). -->
+	<link rel="manifest" href="{base}/manifest.webmanifest" />
 
 	{#if publicConfig.PUBLIC_PLAUSIBLE_SCRIPT_URL}
 		<script async src={publicConfig.PUBLIC_PLAUSIBLE_SCRIPT_URL}></script>
