@@ -553,6 +553,9 @@ services:
       # Required under DEPLOY_ENV=production (web/config/env-manifest.mjs). Never "hosted" here: CSAM_SCAN=off is
       # honoured only for an edition that is set and is not hosted.
       ALPHA_EDITION: ${ALPHA_EDITION:-selfhost}
+      # Guest chat is off: a visitor who isn't signed in is sent to sign-in. AUTOMATIC_LOGIN=false in .env lets
+      # guests chat; deploy/README.md, "Guest chat", lists what to put in front of the stack first.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
       # "off" stores uploads unscanned; the operator then owns detecting and reporting CSAM. See README.
       CSAM_SCAN: ${CSAM_SCAN:-}
       DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}

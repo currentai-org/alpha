@@ -598,6 +598,9 @@ services:
       # turn when no safety classifier is configured. With it, a stack with no classifier answers
       # unscreened and says so in its boot log; ../selfhost/README.md, "A safety screen", adds one.
       ALPHA_EDITION: ${ALPHA_EDITION:-selfhost}
+      # Guest chat is off: a visitor who isn't signed in is sent to sign-in. AUTOMATIC_LOGIN=false in .env lets
+      # guests chat; deploy/README.md, "Guest chat", lists what to put in front of the stack first.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (openssl rand -hex 32)}

@@ -39,6 +39,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # A shipped stack has guest chat off; this workflow's stacks are chatted with as guests, so it turns it on.
+  # Compose reads the job's environment ahead of .env.
+  AUTOMATIC_LOGIN: "false"
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:

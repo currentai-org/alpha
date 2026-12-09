@@ -26,7 +26,7 @@
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
-# `deploy-guest-chat-off`: deploy/ with AUTOMATIC_LOGIN=true sends visitors to sign-in with no guest session, and answers a member.
+# `deploy-guest-chat-off`: deploy/ as shipped, with no AUTOMATIC_LOGIN set, sends visitors to sign-in with no guest session, and answers a member.
 # `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, leaves it out of backups, and keeps it across down -v.
 # `selfhost-sealed-by-default`: the same on selfhost/, built from this checkout; neither backup.sh archive holds the key.
 # `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
@@ -109,6 +109,12 @@ concurrency:
 defaults:
   run:
     shell: bash
+
+# A shipped stack has guest chat off (AUTOMATIC_LOGIN defaults to true in deploy/ and selfhost/ compose).
+# These jobs chat as guests, so they turn it on; compose reads the job's environment ahead of .env.
+# deploy-guest-chat-off unsets it to boot the shipped default.
+env:
+  AUTOMATIC_LOGIN: "false"
 
 jobs:
   smoke:
@@ -847,7 +853,7 @@ jobs:
           exit "$code"
 
   deploy-guest-chat-off:
-    # deploy/compose.yaml with AUTOMATIC_LOGIN=true added to .env (.github/deploy-guest-chat-off.sh): a
+    # deploy/compose.yaml's shipped default, guest chat off (.github/deploy-guest-chat-off.sh): a
     # cookie-less page load and turn are sent to sign-in with no guest session cookie, and a member who signs
     # in is still answered. It runs this commit's image: the guest-session skip is web code.
     name: a deploy stack with guest chat off refuses visitors and still answers members
