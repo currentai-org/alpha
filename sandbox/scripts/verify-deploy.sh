@@ -16,7 +16,8 @@
 # early is indistinguishable from a deploy that never took, and the difference is the whole question.
 # On timeout it prints the build it kept seeing, which is what tells the two apart afterwards.
 #
-# Deliberately NOT a rollback: a failing job tells a human to redeploy the prior image. Rolling back automatically needs its own definition of
+# This script does not roll back: agent-service-deploy.yml runs deploy.sh --rollback when it fails, then runs it
+# again against the prior build. Rolling back automatically needs its own definition of
 # "healthy" during a rolling deploy, which this check does not try to settle.
 #
 #   AGENT_BASE=https://<agent host> scripts/verify-deploy.sh               # after a deploy, from the same checkout

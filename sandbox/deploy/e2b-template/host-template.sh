@@ -16,7 +16,9 @@ set -euo pipefail
 dir=$1
 : "${SANDBOX_IMAGE:?}"
 identity=${SANDBOX_IMAGE_IDENTITY:-https://github.com/currentai-org/alpha/.github/workflows/sandbox-image.yml@refs/heads/main}
-alias=${E2B_TEMPLATE_ALIAS:-sandbox}
+# Every alias listed is built from the image. Until E2BConfig's default moves from hermes to sandbox, both are built,
+# so a host stood up in between still serves the name the agent asks for.
+aliases=${E2B_TEMPLATE_ALIAS:-sandbox hermes}
 marker=/var/lib/e2b/sandbox-image
 cosign=ghcr.io/sigstore/cosign/cosign:v3.1.4@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
 cd /opt/e2b
@@ -44,10 +46,11 @@ ref=${repo%:*}@$digest
 
 pg=$(docker compose ps -q postgres)
 q() { docker exec -i "$pg" sh -c 'psql -At -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}"'; }
+for alias in $aliases; do
 have=$(q <<< "select count(*) from env_aliases a join envs e on e.id = a.env_id where a.alias = '$alias' and e.deleted_at is null")
 if [ "$(cat "$marker" 2>/dev/null)" = "$ref" ] && [ "$have" != 0 ]; then
   echo "template $alias is already $ref"
-  exit 0
+  continue
 fi
 
 echo "building template $alias from $ref"
@@ -63,5 +66,7 @@ docker run --rm --network host -v "$dir":/build:ro -w /app -e E2B_API_URL=http:/
   exit 1
 }
 grep -vE '\[debug\]' /var/log/e2b-sandbox-build.log | tail -n 20
+done
+# Written once every alias is built, so an alias still on an older image is never skipped.
 install -d "$(dirname "$marker")"
 echo "$ref" > "$marker"
