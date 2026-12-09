@@ -707,6 +707,9 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Client secret for GOOGLE_CONNECT_CLIENT_ID. Stays in the web service; the Google connector never sees it.",
 	},
+	GOOGLE_PICKER_API_KEY: {
+		desc: "Self-host only: a browser API key from the same Google Cloud project as GOOGLE_CONNECT_CLIENT_ID, with the Google Picker API enabled. With it, Settings → Connectors offers Choose Drive files, and chat reads only the files picked there. Unset, Drive reads nothing for connections made with drive.file.",
+	},
 	MCP_OAUTH_CLIENTS: {
 		secret: true,
 		desc: 'OAuth apps the operator registered with MCP servers whose sign-in offers no dynamic client registration (GitHub\'s and Slack\'s hosted servers), as a JSON array of {"issuer","client_id","client_secret","scope"}. Each app\'s redirect URI is <PUBLIC_ORIGIN>/chat/api/connectors/mcp/callback. Unset: those servers show "only lets in apps registered with it" in Settings → Connectors; servers with dynamic registration (Linear, Notion) need nothing here.',
