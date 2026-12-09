@@ -99,8 +99,16 @@ async function main(): Promise<number> {
 				);
 	// Loaded after the source is accepted, so a refused source never touches Alpha's database or its env.
 	const { runImport } = await import("../src/lib/chat/server/openWebUiImport/importer");
+	// Alpha's default model exists only once its model list has loaded from OPENAI_BASE_URL.
 	const model =
-		value("--model") ?? (dryRun ? "dry-run" : (await import("../src/lib/chat/server/models")).defaultModel.id);
+		value("--model") ?? (dryRun ? "dry-run" : (await import("../src/lib/chat/server/models")).defaultModel?.id);
+	if (!model) {
+		console.error(
+			"import:open-webui: no model to store the conversations under. Pass --model <id>, or set OPENAI_BASE_URL " +
+				"so Alpha's model list loads and its default model is used."
+		);
+		return 2;
+	}
 	const report = await runImport(source, { model, oauthProvider, dryRun, files });
 	console.log(formatReport(report));
 	if (!dryRun) await (await import("../src/lib/chat/server/db/client")).closeDb();
