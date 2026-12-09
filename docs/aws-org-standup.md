@@ -454,8 +454,12 @@ AWS_PROFILE=<rewrap-profile> aws kms re-encrypt --no-cli-pager --region <region>
 ```
 
 `DryRunOperationException` ("the request would have succeeded") means the grants are right. The engineer then runs the
-rewrap as a dry run, then with `--apply`. Remove the overlap grants and schedule the old key's deletion only after a
-listing counts zero key objects on the old kid.
+rewrap from `web/`, with the deployment's env loaded (`CUSTODIAL_MASTER_KMS_KEYS` naming both kids, and its file store)
+and `AWS_PROFILE` set to the rewrap caller: `pnpm rewrap:custodial-kms --from <old kid> --to <new kid>` counts what it
+would move and writes nothing, and the same command with `--apply` moves it. It touches only the small per-owner key
+objects, through KMS `ReEncrypt`, keeps each old copy under `_rewrap/<old kid>/`, prints counts only, and is safe to
+rerun. Remove the overlap grants and schedule the old key's deletion only after a dry run reports nothing still on the
+old kid.
 
 Each key's policy lets the account administer the key but not decrypt, and lets the role use it only under the app's
 encryption context. An admin in the keys account can still rewrite that policy, so keep the account free of anything
