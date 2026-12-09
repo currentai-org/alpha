@@ -424,13 +424,7 @@ services:
         export WEBUI_SECRET_KEY="$$(cat /secrets/webui-secret-key)"
         exec /usr/local/bin/entrypoint.sh python serve.py
     environment:
-      # docker: a container per conversation on this host, through sockguard. e2b: E2B's cloud or your own E2B
-      # install runs the code instead (E2B_API_URL, E2B_API_KEY); README.md, "Private and public stacks", says when to pick it.
-      AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-docker}
-      E2B_API_URL: ${E2B_API_URL:-}
-      E2B_API_KEY: ${E2B_API_KEY:-}
-      E2B_SANDBOX_URL: ${E2B_SANDBOX_URL:-}
-      E2B_TEMPLATE: ${E2B_TEMPLATE:-}
+      AGENT_SANDBOX_BACKEND: docker
       DOCKER_HOST: tcp://sockguard:2375
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"

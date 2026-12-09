@@ -3,8 +3,7 @@
 # profile). Fails unless, in this order:
 #   1. With AGENT_SANDBOX_RUNTIME=runsc on a host without gVisor, the sandbox service fails at start and says how
 #      to install it.
-#   2. On a stack open to the public (guest chat on) with the default runtime, it fails at start and names gVisor
-#      and the e2b backend.
+#   2. On a stack open to the public (guest chat on) with the default runtime, it fails at start and names gVisor.
 #   3. With gVisor installed (its signed apt repository, as selfhost/README.md says), the same public stack starts
 #      with AGENT_SANDBOX_RUNTIME=runsc, the sandbox contract tests pass through the socket proxy under runsc, and a
 #      sandbox container shows Runtime runsc in `docker inspect` and gVisor's kernel inside.
@@ -79,7 +78,6 @@ if command -v runsc >/dev/null 2>&1; then
 fi
 expect_refusal "runsc set but not installed" "no runtime named runsc" AGENT_SANDBOX_RUNTIME=runsc
 expect_refusal "public stack on the default runtime" "AGENT_SANDBOX_RUNTIME=runsc" AUTOMATIC_LOGIN=false
-expect_refusal "public stack names e2b too" "AGENT_SANDBOX_BACKEND=e2b" AUTOMATIC_LOGIN=false
 
 # gVisor, as selfhost/README.md installs it.
 setup bash -c 'curl -fsSL https://gvisor.dev/archive.key | sudo -n gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg'

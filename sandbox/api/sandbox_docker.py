@@ -86,16 +86,15 @@ def public_reasons(env: dict[str, str]) -> list[str]:
     return reasons
 
 
-# The ways a public stack may run code, in the order the refusal offers them. Drop a line to stop offering it.
+# How a public stack may run code: gVisor is the supported strong isolation.
 SAFE_RUNTIMES = (
     "Set AGENT_SANDBOX_RUNTIME=runsc to run each sandbox under gVisor (selfhost/README.md, \"Private and public "
     "stacks\")",
-    "use the e2b backend (AGENT_SANDBOX_BACKEND=e2b with E2B's cloud or its own self-host)",
 )
 
 
 def public_refusal(reasons: list[str]) -> str:
-    """The start-up error for a public stack on runc: what makes it public, and each way to run it safely."""
+    """The start-up error for a public stack on runc: what makes it public, and how to run it safely."""
     return (
         "the code sandbox will not run strangers' code on the host's own kernel: this stack is open to the public ("
         + "; ".join(reasons) + "). " + "; or ".join(SAFE_RUNTIMES) + "; or close the stack to the public."

@@ -483,7 +483,6 @@ def test_a_stack_strangers_can_use_is_public_and_says_why(env, why):
     assert any(why in r for r in reasons)
     refusal = public_refusal(reasons)
     assert "AGENT_SANDBOX_RUNTIME=runsc" in refusal
-    assert "AGENT_SANDBOX_BACKEND=e2b" in refusal
 
 
 def test_a_private_stack_is_not_public():

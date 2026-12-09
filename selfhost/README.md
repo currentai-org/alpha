@@ -213,7 +213,7 @@ Face sign-in. Your organisation's own login (`OIDC_*`) admits only its members a
 offers chat to its residents runs a public stack.
 
 On a public stack the sandbox service refuses to start on runc, names the settings that made it public, and
-names the two ways to run it:
+says how to run it under gVisor, the supported strong isolation:
 
 - **gVisor** (Apache-2.0, gvisor.dev). Each sandbox runs under `runsc`, which answers the code's system calls
   in its own user-space kernel, so a host kernel flaw is no longer one step away. Install it on the Docker
@@ -232,14 +232,12 @@ names the two ways to run it:
   With `AGENT_SANDBOX_RUNTIME=runsc` and no runsc on the host, the sandbox service fails at start and says
   so. Code runs a little slower under gVisor, and a few system calls are unsupported. It needs Linux: Docker
   Desktop on macOS and Windows has no runsc.
-- **E2B** (Apache-2.0). Each sandbox is a Firecracker microVM on E2B's cloud or on your own E2B install,
-  not on this host. Set `AGENT_SANDBOX_BACKEND=e2b`, `E2B_API_URL` and `E2B_API_KEY` in `.env`.
 
-The self-host CI's `sandbox-gvisor` job proves each of these on every change: the sandbox contract tests
+The self-host CI's `sandbox-gvisor` job proves this on every change: the sandbox contract tests
 pass under runsc, a sandbox container shows `HostConfig.Runtime` runsc in `docker inspect`, a guest-chat
 stack on runc refuses to start, and `AGENT_SANDBOX_RUNTIME=runsc` without gVisor fails at start.
 
-Either way, the rest of "What it does not isolate" still holds: the sandbox service trusts web, and one token
+Under gVisor, the rest of "What it does not isolate" still holds: the sandbox service trusts web, and one token
 serves every account.
 
 ## Connect Google (optional)
