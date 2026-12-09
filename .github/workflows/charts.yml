@@ -217,8 +217,9 @@ jobs:
             finished=$(kubectl -n "$NS" get job alpha-migrate -o jsonpath='{.status.completionTime}')
             [ -n "$finished" ] || { echo "::error::$1: the alpha-migrate Job has not completed"; exit 1; }
             kubectl -n "$NS" logs job/alpha-migrate | cut -c1-300
-            pods=$(kubectl -n "$NS" get pods -l 'app.kubernetes.io/instance=alpha,app.kubernetes.io/component in (web,worker)' \
-              -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.creationTimestamp}{"\n"}{end}')
+            # Pods the previous rollout is still shutting down carry a deletionTimestamp and are left out.
+            pods=$(kubectl -n "$NS" get pods -l 'app.kubernetes.io/instance=alpha,app.kubernetes.io/component in (web,worker)' -o json \
+              | jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.metadata.creationTimestamp)"')
             [ -n "$pods" ] || { echo "::error::$1: no web or worker pods"; exit 1; }
             while read -r name created; do
               [[ "$created" > "$finished" || "$created" == "$finished" ]] || { echo "::error::$1: $name was created at $created, before the migrate Job completed at $finished"; exit 1; }

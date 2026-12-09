@@ -66,8 +66,9 @@ helm install alpha deploy/charts/alpha -f my-values.yaml
 with `secretValues`. `ci/kind-values.yaml` is a whole working set for a throwaway cluster.
 
 A hook Job applies the database migrations on every install and upgrade, and Helm creates or updates web and the
-worker only once it has finished (`templates/migrate-job.yaml`). For that Job to run on a first install, the Secret
-(or ExternalSecret) is a hook too: `helm uninstall` leaves it in place, so delete it by hand when you remove a release.
+worker only once it has finished (`templates/migrate-job.yaml`). The Job reads only `DATABASE_URL`, from its own hook Secret (or ExternalSecret)
+`<release>-migrate`, so it can run on a first install before the release's own Secret exists. `helm uninstall` leaves
+that hook Secret in place: delete it by hand when you remove a release.
 
 `web.autoscaling.enabled: true` scales web on CPU with an HPA, between `minReplicas` and `maxReplicas`, and needs the
 cluster's metrics server.

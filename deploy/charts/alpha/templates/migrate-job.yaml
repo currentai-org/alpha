@@ -2,9 +2,10 @@
 # Helm runs this hook Job and waits for it to finish before it creates or updates anything else. Web's own start
 # (scripts/serve.mjs) still runs the migrator, which then finds nothing to apply.
 #
-# A pre-install hook runs before the chart's ordinary resources exist, so it uses only what is already there or is
-# itself a hook: the Secret (secret.yaml is a hook one weight earlier), the namespace's default service account
-# with no token, and no models ConfigMap (the migrator reads no models).
+# A pre-install hook runs before the chart's ordinary resources exist, so it uses only hooks and what is already
+# there: its own Secret holding only DATABASE_URL (migrate-secret.yaml, one weight earlier), the namespace's default
+# service account with no token, and no models ConfigMap (the migrator reads no models). The release's main Secret
+# stays an ordinary resource, untouched by this.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -43,7 +44,7 @@ spec:
           args: ["scripts/db-migrate.mjs"]
           envFrom:
             - secretRef:
-                name: {{ include "alpha.secretName" . }}
+                name: {{ include "alpha.fullname" . }}-migrate
           env:
             {{- include "alpha.env" . | nindent 12 }}
           securityContext:
