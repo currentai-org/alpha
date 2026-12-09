@@ -1,0 +1,23 @@
+name: Open-model review request
+
+# Marks a pull request from a branch of this repository as ready for the open-model reviewer. It holds no
+# secret and reads nothing: pr-review-open-model.yml runs when this finishes, on main's copy of itself, and
+# does the review there, where the pr-review environment admits it. A fork's pull request is skipped, so it
+# is reviewed only if a maintainer pushes it to a branch here. A draft is reviewed when it is marked ready.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+jobs:
+  request:
+    name: request an open-model review
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request
+        run: echo "The open-model reviewer runs from main once this finishes."
