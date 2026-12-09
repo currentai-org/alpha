@@ -1158,6 +1158,46 @@
 			}
 		},
 		{
+			"match": {
+				"userMessage": "Turn my call notes into meeting notes: we agreed to ship Friday",
+				"hasToolResult": true,
+				"toolResultContains": "Kestrel-skill-7f3a"
+			},
+			"response": {
+				"content": "## Decisions (from the template)\n- Ship on Friday. Kestrel-skill-7f3a, picked by its description"
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Turn my call notes into meeting notes: we agreed to ship Friday",
+				"toolName": "load_skill",
+				"hasToolResult": false,
+				"systemMessage": [
+					"<available_skills>",
+					"Turns what was agreed in a call into meeting notes"
+				]
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"id": "call_skill1",
+						"name": "load_skill",
+						"arguments": {
+							"name": "meeting-notes"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Turn my call notes into meeting notes: we agreed to ship Friday"
+			},
+			"response": {
+				"content": "No skill was offered or loaded for this message."
+			}
+		},
+		{
 			"match": {},
 			"response": {
 				"content": "Hello. This answer comes from the mock model the end-to-end tests run against, so no real model was called."

@@ -135,6 +135,40 @@ test(
 );
 
 test(
+	'a skill runs when a message asks for what its description covers, with no /name typed',
+	{ tag: ['@mock-model'] },
+	async ({ page, context, baseURL }, testInfo) => {
+		test.setTimeout(300_000);
+		await skipWelcome(page);
+		await setFlagOverrides(context, baseURL!, { skills: true });
+		await signInAsFreshUser(page);
+
+		const message = 'Turn my call notes into meeting notes: we agreed to ship Friday';
+		const before = await send(page, message);
+		await expect(before, 'a catalog was offered to someone with no skills').toContainText(
+			'No skill was offered or loaded'
+		);
+
+		await uploadFolder(page, testInfo.outputPath('meeting-notes'), {
+			'SKILL.md': SKILL_MD,
+			'assets/template.md': TEMPLATE
+		});
+		await expect(page.getByTestId('skills-saved'), 'the upload was not saved').toContainText(
+			'Added /meeting-notes',
+			{ timeout: 15_000 }
+		);
+
+		// The mock calls load_skill only when the system prompt lists the skill by its description, and
+		// answers with the code word only once load_skill returned the skill's instructions.
+		const answer = await send(page, message);
+		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the tool returned
+		await expect(
+			answer,
+			'the skill was not offered by its description, or load_skill did not return its instructions'
+		).toContainText('Kestrel-skill-7f3a, picked by its description');
+	}
+);
+test(
 	'a prompt written in Settings is offered when a message starts with /, and picking it runs the prompt',
 	{ tag: ['@mock-model'] },
 	async ({ page, context, baseURL }) => {

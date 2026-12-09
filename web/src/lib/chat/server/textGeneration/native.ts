@@ -30,6 +30,7 @@ import { readMessageLanguage } from "../declineCopy";
 import { pastChatsForTurn } from "../pastChatSearchGate";
 import { memoryForTurn, withMemory } from "../memory/forTurn";
 import { skillForTurn, withSkill } from "../skills/forTurn";
+import { skillCatalogForTurn } from "../skills/catalog";
 import { ragWillSearch } from "../rag";
 import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
@@ -166,7 +167,11 @@ export async function toolTurnPrompt(
 	const memory = await memoryForTurn(ctx.locals, typedMessage);
 	// The skill a leading /name runs, the same one the pipeline turn loads.
 	const skill = await skillForTurn(ctx.locals, typedMessage);
-	const withExtra = withSkill(withMemory(extra?.trim() ? `${system}\n\n${extra}` : system, memory), skill);
+	// Without a /name, the person's skills are listed by description and load_skill reads the one a
+	// request matches (skills/catalog.ts).
+	const catalog = skill ? null : await skillCatalogForTurn(ctx.locals, typedMessage);
+	const withSkills = withSkill(withMemory(extra?.trim() ? `${system}\n\n${extra}` : system, memory), skill);
+	const withExtra = catalog ? `${withSkills}\n\n${catalog.clause}` : withSkills;
 	const preprompt = mcpKit ? `${withExtra}\n\n${mcpToolsClause(mcpKit)}` : withExtra;
 	const searchFirst = searchesBeforeRound1({
 		mode: ctx.webSearchMode,
@@ -206,7 +211,7 @@ export async function toolTurnPrompt(
 		preprompt,
 		fence,
 		laneRewrites,
-		kit: mcpKit ? composeKits(baseKit, mcpKit) : baseKit,
+		kit: [mcpKit, catalog?.kit].reduce<NativeToolKit>((kit, extra) => (extra ? composeKits(kit, extra) : kit), baseKit),
 		grounding: () => baseKit.grounding(),
 		memoryNotes: memory.state === "on" ? memory.loaded : [],
 	};
