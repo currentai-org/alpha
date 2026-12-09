@@ -56,7 +56,11 @@ variable "slack_destination_arn" {
 }
 
 variable "slack_alert_envs" {
-  description = "The environments whose alarm changes go to Slack, when slack_destination_arn is set."
+  description = "The environments whose alarm changes go to Slack, when slack_destination_arn is set. Each must be a key of bots."
   type        = list(string)
   default     = ["prd"]
+  validation {
+    condition     = var.slack_destination_arn == null || alltrue([for e in var.slack_alert_envs : contains(keys(var.bots), e)])
+    error_message = "Every slack_alert_envs entry must be an environment in bots."
+  }
 }

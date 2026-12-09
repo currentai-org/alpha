@@ -6,6 +6,9 @@
 #
 #   <webhook URL on stdin> | AWS_PROFILE=<admin profile> [REGION=eu-central-1] deploy/aws/currentbot/slack-destination.sh
 #
+# REGION must be the root's -var region (eu-central-1 by default): an EventBridge rule targets only an API destination
+# in its own region.
+#
 # The URL is a Slack Workflow Builder webhook trigger whose one variable is `text`, the only body alerting.tf sends.
 # The connection's API-key header is a placeholder: an EventBridge connection must name an authorization, and Slack
 # ignores the header. Run again with a new URL to replace it; the ARN stays the same.
@@ -34,8 +37,10 @@ else
 	echo "connection $NAME created"
 fi
 
-python3 -c 'import json,sys; json.dump({"Name": sys.argv[1], "ConnectionArn": sys.argv[2], "InvocationEndpoint": sys.argv[3],
-  "HttpMethod": "POST", "InvocationRateLimitPerSecond": 1}, open(sys.argv[4], "w"))' "$NAME" "$conn" "$url" "$tmp"
+# The URL goes to python on stdin (printf is a shell builtin), so it never appears in a process's command line.
+printf '%s' "$url" | python3 -c 'import json,sys; json.dump({"Name": sys.argv[1], "ConnectionArn": sys.argv[2],
+  "InvocationEndpoint": sys.stdin.read(), "HttpMethod": "POST", "InvocationRateLimitPerSecond": 1}, open(sys.argv[3], "w"))' \
+	"$NAME" "$conn" "$tmp"
 unset url
 
 if ev describe-api-destination --name "$NAME" >/dev/null 2>&1; then

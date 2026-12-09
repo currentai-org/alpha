@@ -225,6 +225,9 @@ state:
 deploy/aws/standup/step8-currentbot.sh apply -var slack_destination_arn=arn:aws:events:...:api-destination/currentbot-slack/...
 ```
 
+Run the script with `REGION` set to the root's `region` (both default to `eu-central-1`): a rule targets only a
+destination in its own region. GuardDuty findings go to the topic and `alert_email` only, never to Slack.
+
 `alert_email` adds an email subscriber to the topic instead or as well; the address must confirm before mail arrives.
 
 GuardDuty findings name IP addresses, access keys' principals and resource ids. Use a private channel whose members
@@ -236,8 +239,8 @@ only fires where a detector is enabled in the stack's region; without one the ru
 After the apply, in the account (prd shown):
 
 ```sh
-# The alarms reach the channel: force one into ALARM; it returns to its real state at the next evaluation, and both
-# changes post. Use the
+# The alarms reach the topic and the channel: force one into ALARM. It returns to its real state at the next
+# evaluation, and each change posts. Use the
 # attached-EBS alarm, which only notifies: forcing the instance or system check reboots or recovers the host.
 aws --region "$REGION" cloudwatch set-alarm-state --alarm-name currentbot-prd-attached-ebs-check \
   --state-value ALARM --state-reason "alert path check"

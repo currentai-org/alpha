@@ -63,7 +63,7 @@ resource "aws_cloudwatch_event_target" "guardduty" {
 # values as JSON, so a reason with quotes or newlines still arrives as one valid body. The topic still holds every
 # alarm, and GuardDuty findings stay on the topic only.
 locals {
-  slack_envs = var.slack_destination_arn == null ? toset([]) : toset([for e in var.slack_alert_envs : e if contains(keys(var.bots), e)])
+  slack_envs = var.slack_destination_arn == null ? toset([]) : toset(var.slack_alert_envs)
 }
 
 resource "aws_iam_role" "slack" {
