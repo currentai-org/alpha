@@ -69,6 +69,7 @@ jobs:
       # The release's gate: a high or critical finding with a fixed version available fails, base image
       # packages included.
       - name: Fail on a fixable high or critical vulnerability
+        id: gate
         if: ${{ !cancelled() }}
         env:
           REPORT: ${{ steps.grype.outputs.json }}
@@ -76,6 +77,41 @@ jobs:
         run: |
           set -o pipefail
           ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # After a red gate: does the newest digest of the serving stage's base tag clear the base packages'
+      # fixable findings? If it does, the fix is a digest bump in web/Dockerfile; if not, upstream has not
+      # shipped it yet. Either way the run stays red, and its annotation says which.
+      - name: Name the newest base image
+        id: base
+        if: ${{ failure() && steps.gate.outcome == 'failure' }}
+        run: |
+          set -o pipefail
+          from=$(grep '^FROM ' web/Dockerfile | tail -n 1 | awk '{print $2}')
+          echo "ref=${from%@*}" >> "$GITHUB_OUTPUT"
+          echo "pinned=${from#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan the newest base image
+        id: grype-base
+        if: ${{ failure() && steps.base.outcome == 'success' }}
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: registry:${{ steps.base.outputs.ref }}
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      - name: Say whether a digest bump fixes it
+        if: ${{ failure() && steps.grype-base.outcome == 'success' }}
+        env:
+          REPORT: ${{ steps.grype-base.outputs.json }}
+          REF: ${{ steps.base.outputs.ref }}
+          PINNED: ${{ steps.base.outputs.pinned }}
+        run: |
+          if ./deploy/grype-summary.sh "$REPORT" "newest $REF" --gate >> "$GITHUB_STEP_SUMMARY"; then
+            echo "::error title=base digest bump fixes it::the newest $REF has no fixable high or critical finding; move web/Dockerfile's FROM off $PINNED to its digest"
+          else
+            echo "::notice title=upstream has not shipped the fix::the newest $REF still carries a fixable high or critical finding, so no digest bump clears it yet"
+          fi
 
       - name: The libssl ignores still have their reason
         if: ${{ !cancelled() }}
