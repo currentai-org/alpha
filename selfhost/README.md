@@ -191,8 +191,8 @@ names, so the token web holds still works.
   or as a local-driver volume), a bind of the Docker socket, a privileged container, an added
   capability, a device, the host PID or IPC namespace, the host network or an unconfined seccomp
   profile.
-- **What it does not isolate.** The container shares your host's kernel (runc, no gVisor), so a kernel
-  flaw is a way out. The socket proxy's policy is all that stands between the sandbox service and root on
+- **What it does not isolate.** By default the container shares your host's kernel (Docker's runc), so a
+  kernel flaw is a way out; gVisor, below, closes that. The socket proxy's policy is all that stands between the sandbox service and root on
   the host through the Docker socket: anyone who can reach port 2375 on the compose network can create
   containers within that policy, so do not publish it or attach other services to that network. One token
   serves every account on the stack, and the sandbox service trusts web's word for which person a call is
@@ -202,7 +202,45 @@ names, so the token web holds still works.
   (`AGENT_SESSION_IDLE_SECS`) or when Docker or the machine restarts. The sandbox service's container is
   not sandboxed: it holds the signing key.
 
-Treat it as a demo: run it for yourself or people you trust, not for the public.
+### Private and public stacks
+
+A **private** stack is one only you and the people you add can sign in to. Its sandbox may run on runc.
+
+A stack is **public** when a stranger can chat on it or make an account. Any one of these makes it public:
+guest chat (`AUTOMATIC_LOGIN=false`), open password sign-up (`ALPHA_OPEN_SIGNUP=true`), a mailer
+(`RESEND_API_KEY` or `SMTP_URL`, since email-code sign-in takes any address), or Google, GitHub or Hugging
+Face sign-in. Your organisation's own login (`OIDC_*`) admits only its members and does not. A town that
+offers chat to its residents runs a public stack.
+
+On a public stack the sandbox service refuses to start on runc, names the settings that made it public, and
+names the two ways to run it:
+
+- **gVisor** (Apache-2.0, gvisor.dev). Each sandbox runs under `runsc`, which answers the code's system calls
+  in its own user-space kernel, so a host kernel flaw is no longer one step away. Install it on the Docker
+  host and set it in `.env`:
+
+  ```sh
+  curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list
+  sudo apt-get update && sudo apt-get install -y runsc
+  sudo runsc install            # registers runsc in /etc/docker/daemon.json
+  sudo systemctl restart docker
+  echo AGENT_SANDBOX_RUNTIME=runsc >> .env
+  docker compose --profile sandbox up -d
+  ```
+
+  With `AGENT_SANDBOX_RUNTIME=runsc` and no runsc on the host, the sandbox service fails at start and says
+  so. Code runs a little slower under gVisor, and a few system calls are unsupported. It needs Linux: Docker
+  Desktop on macOS and Windows has no runsc.
+- **E2B** (Apache-2.0). Each sandbox is a Firecracker microVM on E2B's cloud or on your own E2B install,
+  not on this host. Set `AGENT_SANDBOX_BACKEND=e2b`, `E2B_API_URL` and `E2B_API_KEY` in `.env`.
+
+The self-host CI's `sandbox-gvisor` job proves each of these on every change: the sandbox contract tests
+pass under runsc, a sandbox container shows `HostConfig.Runtime` runsc in `docker inspect`, a guest-chat
+stack on runc refuses to start, and `AGENT_SANDBOX_RUNTIME=runsc` without gVisor fails at start.
+
+Either way, the rest of "What it does not isolate" still holds: the sandbox service trusts web, and one token
+serves every account.
 
 ## Connect Google (optional)
 

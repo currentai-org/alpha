@@ -424,11 +424,24 @@ services:
         export WEBUI_SECRET_KEY="$$(cat /secrets/webui-secret-key)"
         exec /usr/local/bin/entrypoint.sh python serve.py
     environment:
-      AGENT_SANDBOX_BACKEND: docker
+      # docker: a container per conversation on this host, through sockguard. e2b: E2B's cloud or your own E2B
+      # install runs the code instead (E2B_API_URL, E2B_API_KEY); README.md, "Private and public stacks", says when to pick it.
+      AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-docker}
+      E2B_API_URL: ${E2B_API_URL:-}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+      E2B_SANDBOX_URL: ${E2B_SANDBOX_URL:-}
+      E2B_TEMPLATE: ${E2B_TEMPLATE:-}
       DOCKER_HOST: tcp://sockguard:2375
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
       AGENT_DB_PATH: /data/tasks.db
+      # runsc runs each sandbox under gVisor; README.md, "Private and public stacks", says how to install it.
+      AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
+      # Whether strangers can use this stack (sandbox_docker.py public_reasons): a public stack refuses to run code
+      # on the default runc. Only whether each sign-in route is set reaches the sandbox, never its secret.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
+      ALPHA_OPEN_SIGNUP: ${ALPHA_OPEN_SIGNUP:-}
+      AGENT_SANDBOX_SIGN_IN_ROUTES: "${RESEND_API_KEY:+email-code }${SMTP_URL:+email-code }${GOOGLE_CLIENT_ID:+google }${GITHUB_CLIENT_ID:+github }${OPENID_CLIENT_ID:+hugging-face}"
     volumes: [agent-secrets:/secrets:ro, agent-data:/data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8731/healthz').status==200 else 1)"]

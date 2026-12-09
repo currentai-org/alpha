@@ -11,7 +11,7 @@ import json
 
 import pytest
 from sandbox_backend import SandboxError, Tier, key_for, sandbox_env
-from sandbox_docker import WORK, DockerBackend, DockerConfig
+from sandbox_docker import WORK, DockerBackend, DockerConfig, public_reasons, public_refusal
 
 IMAGE = "example.org/sandbox@sha256:" + "a" * 64
 EXEC_BODY_LIMIT = 65536
@@ -32,6 +32,7 @@ class FakeApi:
         self.exec_answer = lambda argv: (b"", b"", 0)
         self.files: dict[str, bytes] = {}
         self.fail_inspect: Exception | None = None
+        self.runtimes = {"runc"}  # what the daemon has registered; Docker's own create refuses any other
 
     def _rec(self, call, /, *a, **k):
         self.calls.append((call, a, k))
@@ -49,6 +50,9 @@ class FakeApi:
 
     def create_container(self, image, **k):
         self._rec("create_container", image, **k)
+        runtime = (k.get("host_config") or {}).get("Runtime")
+        if runtime and runtime not in self.runtimes:
+            raise ApiError(400, f"unknown or invalid runtime name: {runtime}")
         if k["name"] in self.containers_by_name:
             raise ApiError(409)
         info = {"Id": "c-" + k["name"], "Config": {"Labels": k["labels"]}, "State": {"Running": False},
@@ -411,3 +415,77 @@ def test_a_write_that_fails_part_way_leaves_no_part_written_file():
     with pytest.raises(SandboxError, match="could not be written"):
         b.write(h, "attachments/orders.csv", b"x" * 100_000)
     assert scripts[-1].startswith("rm -f -- ") and scripts[-1].endswith("attachments/orders.csv")
+
+
+# -- gVisor and the public stack -----------------------------------------------------------------------------------
+
+
+def test_with_gvisor_on_every_sandbox_is_created_under_runsc():
+    b, api = backend(runtime="runsc")
+    api.runtimes.add("runsc")
+    b.connect("p", "c", Tier.RUN_CODE)
+    (_, _, k), = api.called("create_container")
+    assert k["host_config"]["Runtime"] == "runsc"
+
+
+def test_without_a_runtime_the_create_names_none_and_docker_uses_its_default():
+    b, api = backend()
+    b.connect("p", "c", Tier.RUN_CODE)
+    (_, _, k), = api.called("create_container")
+    assert "Runtime" not in k["host_config"]
+    b.check_runtime()  # nothing to check
+    assert len(api.called("create_container")) == 1
+
+
+def test_a_runtime_other_than_gvisor_is_refused_in_config():
+    with pytest.raises(ValueError, match="runsc"):
+        DockerConfig(docker_host="tcp://sockguard:2375", image=IMAGE, runtime="kata")
+
+
+def test_the_start_check_runs_one_container_under_gvisor_and_leaves_none_behind():
+    b, api = backend(runtime="runsc")
+    api.runtimes.add("runsc")
+    b.check_runtime()
+    (_, _, k), = api.called("create_container")
+    assert k["host_config"]["Runtime"] == "runsc"
+    assert len(api.called("start")) == 1
+    assert api.containers_by_name == {}
+
+
+def test_with_gvisor_on_and_runsc_missing_the_start_check_names_the_fix():
+    b, api = backend(runtime="runsc")
+    with pytest.raises(RuntimeError, match="no runtime named runsc") as e:
+        b.check_runtime()
+    assert "runsc install" in str(e.value)
+    assert api.containers_by_name == {}
+
+
+def test_a_proxy_that_refuses_the_runtime_names_its_policy_file():
+    b, api = backend(runtime="runsc")
+
+    def refuse(image, **k):
+        raise ApiError(403, 'container create denied: runtime "runsc" is not allowlisted')
+
+    api.create_container = refuse
+    with pytest.raises(RuntimeError, match=r"sockguard\.yaml"):
+        b.check_runtime()
+
+
+@pytest.mark.parametrize(("env", "why"), [
+    ({"AUTOMATIC_LOGIN": "false"}, "guest chat"),
+    ({"ALPHA_OPEN_SIGNUP": "true"}, "password sign-up"),
+    ({"AGENT_SANDBOX_SIGN_IN_ROUTES": "email-code "}, "mailer"),
+    ({"AGENT_SANDBOX_SIGN_IN_ROUTES": "google github"}, "Google"),
+    ({"AGENT_SANDBOX_SIGN_IN_ROUTES": "hugging-face"}, "Hugging Face"),
+])
+def test_a_stack_strangers_can_use_is_public_and_says_why(env, why):
+    reasons = public_reasons(env)
+    assert any(why in r for r in reasons)
+    refusal = public_refusal(reasons)
+    assert "AGENT_SANDBOX_RUNTIME=runsc" in refusal
+    assert "AGENT_SANDBOX_BACKEND=e2b" in refusal
+
+
+def test_a_private_stack_is_not_public():
+    assert public_reasons({}) == []
+    assert public_reasons({"AUTOMATIC_LOGIN": "true", "ALPHA_OPEN_SIGNUP": "", "AGENT_SANDBOX_SIGN_IN_ROUTES": ""}) == []
