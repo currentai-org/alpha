@@ -1,0 +1,394 @@
+name: E2B infra deploy
+
+# Manual OpenTofu workflow for the E2B sandbox host (sandbox/deploy/aws/e2b/) in the dedicated E2B AWS
+# account. Gated by protected GitHub Environments (`e2b-develop` / `e2b-production`) with required reviewers.
+# Never runs on push or pull_request; IAM OIDC trust restricts assumption to the environment and allowed refs.
+#
+# Expected Environment Secret (in `e2b-develop` / `e2b-production`):
+#   E2B_INFRA_ROLE_ARN              IAM role ARN to assume via OIDC (alpha-e2b-infra-<stack>)
+#
+# Expected Environment or Repository Variables:
+#   E2B_STATE_BUCKET                S3 remote state bucket (e.g. <org>-e2b-tf-state-<account-id>)
+#   E2B_AWS_REGION                  AWS region (default eu-central-1)
+#   E2B_NAME_PREFIX                 Resource prefix (default alpha-e2b)
+#   E2B_STATE_KMS_KEY               KMS key ID/ARN/alias for OpenTofu state/plan encryption (default alias/tofu-state)
+#   E2B_PEER_CONNECTION_ID          Optional primary pcx-... peering ID (production cluster VPC)
+#   E2B_PEER_VPC_CIDR               Optional primary peered cluster VPC IPv4 CIDR
+#   E2B_STAGING_PEER_CONNECTION_ID  Optional secondary pcx-... peering ID (staging cluster VPC)
+#   E2B_STAGING_PEER_VPC_CIDR       Optional secondary peered cluster VPC IPv4 CIDR
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "OpenTofu action to run (always run plan first)"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: plan
+      stack:
+        description: "Stack/workspace name (production, develop, or cutover e.g. production-2)"
+        type: string
+        default: "production"
+      sandbox_image:
+        description: "Optional signed sandbox image digest override (blank resolves this checkout's image via wait-for-image.sh)"
+        type: string
+        default: ""
+      instance_type:
+        description: "Optional EC2 instance type override (blank uses stack default / production.tfvars)"
+        type: string
+        default: ""
+      hugepages:
+        description: "Optional 2 MiB hugepage count override (blank uses stack default / production.tfvars)"
+        type: string
+        default: ""
+      ami:
+        description: "Optional legacy baked AMI ID (blank boots Canonical Ubuntu and builds from sandbox_image)"
+        type: string
+        default: ""
+      team_key_from_stack:
+        description: "Optional live stack name to copy team-api-key from when booting a baked AMI (e.g. alpha-e2b-production)"
+        type: string
+        default: ""
+      peer_connection_id:
+        description: "Optional primary VPC peering ID override (pcx-... for primary cluster)"
+        type: string
+        default: ""
+      peer_vpc_cidr:
+        description: "Optional primary peered cluster VPC IPv4 CIDR override"
+        type: string
+        default: ""
+      secondary_peer_connection_id:
+        description: "Optional secondary VPC peering ID override (pcx-... for secondary cluster)"
+        type: string
+        default: ""
+      secondary_peer_vpc_cidr:
+        description: "Optional secondary peered cluster VPC IPv4 CIDR override"
+        type: string
+        default: ""
+      verify_host_config:
+        description: "After apply, poll the host-config SSM association until Success (sandbox firewall active)"
+        type: boolean
+        default: true
+      confirm_destroy:
+        description: "Required only when action=destroy: type the exact stack name to confirm"
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: e2b-infra-${{ inputs.stack || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  e2b:
+    name: OpenTofu ${{ inputs.action }} (${{ inputs.stack || 'production' }})
+    environment: ${{ startsWith(inputs.stack || 'production', 'production') && 'e2b-production' || 'e2b-develop' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validate inputs and resolve configuration
+        id: cfg
+        env:
+          REF: ${{ github.ref }}
+          HAVE_ROLE_ARN: ${{ secrets.E2B_INFRA_ROLE_ARN != '' }}
+          STATE_BUCKET: ${{ vars.E2B_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.E2B_AWS_REGION }}
+          NAME_PREFIX: ${{ vars.E2B_NAME_PREFIX }}
+          STATE_KMS_KEY: ${{ vars.E2B_STATE_KMS_KEY }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_STACK: ${{ inputs.stack }}
+          INPUT_CONFIRM_DESTROY: ${{ inputs.confirm_destroy }}
+          INPUT_PEER_ID: ${{ inputs.peer_connection_id || vars.E2B_PEER_CONNECTION_ID }}
+          INPUT_PEER_CIDR: ${{ inputs.peer_vpc_cidr || vars.E2B_PEER_VPC_CIDR }}
+          INPUT_PEER2_ID: ${{ inputs.secondary_peer_connection_id || vars.E2B_STAGING_PEER_CONNECTION_ID }}
+          INPUT_PEER2_CIDR: ${{ inputs.secondary_peer_vpc_cidr || vars.E2B_STAGING_PEER_VPC_CIDR }}
+        run: |
+          set -euo pipefail
+
+          case "$REF" in
+            refs/heads/main | refs/tags/v*) ;;
+            *)
+              echo "::error::E2B infra deploy may only run from main or a v* tag (got $REF)"
+              exit 1
+              ;;
+          esac
+
+          [ "$HAVE_ROLE_ARN" = "true" ] || { echo "::error::Missing secret E2B_INFRA_ROLE_ARN in GitHub Environment"; exit 1; }
+          [ -n "$STATE_BUCKET" ] || { echo "::error::Missing variable E2B_STATE_BUCKET"; exit 1; }
+
+          STACK="${INPUT_STACK:-production}"
+          [[ "$STACK" =~ ^(develop|production)(-slot([2-9]|[1-9][0-9]))?(-[0-9]+)?$ ]] || {
+            echo "::error::stack '$STACK' must be develop or production (optionally with -slotN or -N)"
+            exit 1
+          }
+
+          if { [ -n "$INPUT_PEER_ID" ] && [ -z "$INPUT_PEER_CIDR" ]; } || { [ -z "$INPUT_PEER_ID" ] && [ -n "$INPUT_PEER_CIDR" ]; }; then
+            echo "::error::peer_connection_id and peer_vpc_cidr must either both be set or both be empty"
+            exit 1
+          fi
+
+          if { [ -n "$INPUT_PEER2_ID" ] && [ -z "$INPUT_PEER2_CIDR" ]; } || { [ -z "$INPUT_PEER2_ID" ] && [ -n "$INPUT_PEER2_CIDR" ]; }; then
+            echo "::error::secondary_peer_connection_id and secondary_peer_vpc_cidr must either both be set or both be empty"
+            exit 1
+          fi
+
+          if [ "$INPUT_ACTION" = "destroy" ] && [ "$INPUT_CONFIRM_DESTROY" != "$STACK" ]; then
+            echo "::error::Refusing destroy: confirm_destroy must exactly match stack '$STACK'"
+            exit 1
+          fi
+
+          REGION="${AWS_REGION:-eu-central-1}"
+          PREFIX="${NAME_PREFIX:-alpha-e2b}"
+          KMS_KEY="${STATE_KMS_KEY:-alias/tofu-state}"
+          if [ "$STACK" = "develop" ]; then
+            WORKSPACE="default"
+            HOST_NAME="$PREFIX"
+            IS_PROD="false"
+          else
+            WORKSPACE="$STACK"
+            HOST_NAME="$PREFIX-$STACK"
+            case "$STACK" in
+              production*) IS_PROD="true" ;;
+              *) IS_PROD="false" ;;
+            esac
+          fi
+
+          {
+            echo "stack=$STACK"
+            echo "workspace=$WORKSPACE"
+            echo "region=$REGION"
+            echo "name_prefix=$PREFIX"
+            echo "state_kms_key=$KMS_KEY"
+            echo "host_name=$HOST_NAME"
+            echo "is_prod=$IS_PROD"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve signed sandbox image digest
+        id: img
+        if: inputs.action != 'destroy'
+        env:
+          INPUT_SANDBOX_IMAGE: ${{ inputs.sandbox_image }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_SANDBOX_IMAGE" ]; then
+            SANDBOX_IMAGE="$INPUT_SANDBOX_IMAGE"
+          else
+            SANDBOX_IMAGE=$(sandbox/deploy/e2b-template/wait-for-image.sh)
+          fi
+          echo "sandbox_image=$SANDBOX_IMAGE" >> "$GITHUB_OUTPUT"
+          echo "Resolved sandbox_image: $SANDBOX_IMAGE"
+
+      - name: Assume E2B OpenTofu role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.E2B_INFRA_ROLE_ARN }}
+          aws-region: ${{ steps.cfg.outputs.region }}
+          role-session-name: e2b-infra-${{ github.run_id }}
+          role-duration-seconds: 3600
+          mask-aws-account-id: true
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+
+      - name: Run OpenTofu ${{ inputs.action }}
+        id: tf
+        working-directory: sandbox/deploy/aws/e2b
+        env:
+          STATE_BUCKET: ${{ vars.E2B_STATE_BUCKET }}
+          REGION: ${{ steps.cfg.outputs.region }}
+          WORKSPACE: ${{ steps.cfg.outputs.workspace }}
+          STACK: ${{ steps.cfg.outputs.stack }}
+          IS_PROD: ${{ steps.cfg.outputs.is_prod }}
+          ACTION: ${{ inputs.action }}
+          NAME_PREFIX: ${{ steps.cfg.outputs.name_prefix }}
+          STATE_KMS_KEY: ${{ steps.cfg.outputs.state_kms_key }}
+          TF_VAR_region: ${{ steps.cfg.outputs.region }}
+          TF_VAR_state_kms_key: ${{ steps.cfg.outputs.state_kms_key }}
+          SANDBOX_IMAGE: ${{ steps.img.outputs.sandbox_image }}
+          INPUT_INSTANCE_TYPE: ${{ inputs.instance_type }}
+          INPUT_HUGEPAGES: ${{ inputs.hugepages }}
+          INPUT_AMI: ${{ inputs.ami }}
+          INPUT_TEAM_KEY_FROM: ${{ inputs.team_key_from_stack }}
+          INPUT_PEER_ID: ${{ inputs.peer_connection_id || vars.E2B_PEER_CONNECTION_ID }}
+          INPUT_PEER_CIDR: ${{ inputs.peer_vpc_cidr || vars.E2B_PEER_VPC_CIDR }}
+          INPUT_PEER2_ID: ${{ inputs.secondary_peer_connection_id || vars.E2B_STAGING_PEER_CONNECTION_ID }}
+          INPUT_PEER2_CIDR: ${{ inputs.secondary_peer_vpc_cidr || vars.E2B_STAGING_PEER_VPC_CIDR }}
+        run: |
+          set -euo pipefail
+
+          STARTED_EPOCH=$(date -u +%s)
+          echo "started_epoch=$STARTED_EPOCH" >> "$GITHUB_OUTPUT"
+
+          tofu init \
+            -lockfile=readonly \
+            -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="region=$REGION"
+
+          tofu workspace select -or-create "$WORKSPACE"
+
+          VARS=(
+            -var "stack=$STACK"
+            -var "region=$REGION"
+            -var "name_prefix=$NAME_PREFIX"
+            -var "state_kms_key=$STATE_KMS_KEY"
+            -var "peer_connection_id=$INPUT_PEER_ID"
+            -var "peer_vpc_cidr=$INPUT_PEER_CIDR"
+            -var "secondary_peer_connection_id=$INPUT_PEER2_ID"
+            -var "secondary_peer_vpc_cidr=$INPUT_PEER2_CIDR"
+          )
+
+          if [ "$IS_PROD" = "true" ]; then
+            VARS=(-var-file=production.tfvars "${VARS[@]}")
+          fi
+          if [ -n "$SANDBOX_IMAGE" ]; then
+            VARS+=(-var "sandbox_image=$SANDBOX_IMAGE")
+          fi
+          if [ -n "$INPUT_INSTANCE_TYPE" ]; then
+            VARS+=(-var "instance_type=$INPUT_INSTANCE_TYPE")
+          fi
+          if [ -n "$INPUT_HUGEPAGES" ]; then
+            VARS+=(-var "hugepages=$INPUT_HUGEPAGES")
+          fi
+          if [ -n "$INPUT_AMI" ]; then
+            VARS+=(-var "ami=$INPUT_AMI")
+          fi
+          if [ -n "$INPUT_TEAM_KEY_FROM" ]; then
+            VARS+=(-var "team_key_from_stack=$INPUT_TEAM_KEY_FROM")
+          fi
+
+          PLAN_FILE="$RUNNER_TEMP/e2b.tfplan"
+          trap 'rm -f "$PLAN_FILE"' EXIT
+
+          HOST_CHANGED=1
+          case "$ACTION" in
+            plan)
+              tofu plan -no-color -out="$PLAN_FILE" "${VARS[@]}"
+              ;;
+            apply)
+              tofu plan -no-color -out="$PLAN_FILE" "${VARS[@]}"
+              HOST_CHANGED=$(tofu show -json "$PLAN_FILE" | jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and (.address | startswith("module.e2b.") or startswith("aws_ssm_association.") or startswith("aws_ssm_document.")))] | length')
+              tofu apply -no-color "$PLAN_FILE"
+              ;;
+            destroy)
+              tofu plan -destroy -no-color -out="$PLAN_FILE" "${VARS[@]}"
+              tofu apply -no-color "$PLAN_FILE"
+              ;;
+          esac
+          echo "host_changed=$HOST_CHANGED" >> "$GITHUB_OUTPUT"
+
+      - name: Verify host-config SSM association (sandbox firewall)
+        if: inputs.action == 'apply' && inputs.verify_host_config
+        env:
+          AWS_REGION: ${{ steps.cfg.outputs.region }}
+          HOST_NAME: ${{ steps.cfg.outputs.host_name }}
+          STARTED_EPOCH: ${{ steps.tf.outputs.started_epoch }}
+          HOST_CHANGED: ${{ steps.tf.outputs.host_changed }}
+        run: |
+          set -euo pipefail
+
+          AID=$(aws ssm list-associations \
+            --region "$AWS_REGION" \
+            --association-filter-list "key=Name,value=${HOST_NAME}-host-config" \
+            --query 'Associations[0].AssociationId' \
+            --output text)
+
+          if [ -z "$AID" ] || [ "$AID" = "None" ]; then
+            echo "::error::SSM association ${HOST_NAME}-host-config not found"
+            exit 1
+          fi
+
+          st="none"
+          failed=""
+          verified=0
+          for _ in $(seq 1 80); do
+            read -r when st < <(aws ssm describe-association-executions \
+              --region "$AWS_REGION" \
+              --association-id "$AID" \
+              --query 'AssociationExecutions[0].[CreatedTime,Status]' \
+              --output text 2>/dev/null || echo "0 none")
+            exec_epoch=$(date -u -d "$when" +%s 2>/dev/null || echo 0)
+            echo "host-config association $AID: status=$st created=$when (host_changed=$HOST_CHANGED)"
+            if [ "$exec_epoch" -ge "$STARTED_EPOCH" ]; then
+              case "$st" in
+                Success) verified=1; break ;;
+                Failed)
+                  case " $failed " in
+                    *" $when "*) ;;
+                    *)
+                      if [ -n "$failed" ]; then
+                        echo "::error::${HOST_NAME}-host-config failed twice; host must not serve without firewall"
+                        exit 1
+                      fi
+                      failed="$when"
+                      echo "host-config run at $when Failed; waiting for State Manager's 30-minute retry"
+                      ;;
+                  esac
+                  ;;
+              esac
+            elif [ "$HOST_CHANGED" = "0" ] && [ "$st" = "Success" ]; then
+              # Neither the E2B host nor host-config changed in this apply (e.g. peering-only update),
+              # so the existing Success execution remains this host's firewall verdict.
+              verified=1
+              break
+            fi
+            sleep 30
+          done
+
+          [ "$verified" = "1" ] || {
+            echo "::error::Timed out waiting for a current ${HOST_NAME}-host-config execution to reach Success (last status: $st)"
+            exit 1
+          }
+
+      - name: Write non-secret outputs to job summary
+        if: inputs.action == 'apply'
+        working-directory: sandbox/deploy/aws/e2b
+        env:
+          WORKSPACE: ${{ steps.cfg.outputs.workspace }}
+          HOST_NAME: ${{ steps.cfg.outputs.host_name }}
+          AWS_REGION: ${{ steps.cfg.outputs.region }}
+          TF_VAR_region: ${{ steps.cfg.outputs.region }}
+          TF_VAR_state_kms_key: ${{ steps.cfg.outputs.state_kms_key }}
+        run: |
+          set -euo pipefail
+          tofu workspace select "$WORKSPACE" >/dev/null
+
+          VPC_ID=$(tofu output -raw vpc_id)
+          VPC_CIDR=$(tofu output -raw vpc_cidr)
+          EIP_DNS=$(tofu output -raw eip_public_dns)
+          E2B_API_URL=$(tofu output -raw e2b_api_url)
+          E2B_SANDBOX_URL=$(tofu output -raw e2b_sandbox_url)
+          PEERING_STATUS=$(tofu output -json peering_status)
+          TEAM_KEY_PARAM=$(tofu output -raw team_key_parameter)
+          INSTANCE_ID=$(aws autoscaling describe-auto-scaling-groups \
+            --region "$AWS_REGION" \
+            --auto-scaling-group-names "$HOST_NAME" \
+            --query "AutoScalingGroups[0].Instances[?LifecycleState=='InService'] | [0].InstanceId" \
+            --output text 2>/dev/null || echo "pending")
+
+          {
+            echo "### E2B stack \`$HOST_NAME\` (\`$AWS_REGION\`)"
+            echo ""
+            echo "| Output | Value |"
+            echo "|---|---|"
+            echo "| \`vpc_id\` | \`$VPC_ID\` |"
+            echo "| \`vpc_cidr\` | \`$VPC_CIDR\` |"
+            echo "| \`peering_status\` | \`$PEERING_STATUS\` |"
+            echo "| \`instance_id\` | \`$INSTANCE_ID\` |"
+            echo "| \`eip_public_dns\` | \`$EIP_DNS\` |"
+            echo "| \`e2b_api_url\` | \`$E2B_API_URL\` |"
+            echo "| \`e2b_sandbox_url\` | \`$E2B_SANDBOX_URL\` |"
+            echo "| \`team_key_parameter\` | \`$TEAM_KEY_PARAM\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
