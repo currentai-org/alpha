@@ -185,7 +185,7 @@ Modified by Current AI from huggingface/chat-ui.
 	// (Settings → Skills), and picking one writes "/name " for them, which skills/forTurn.ts runs.
 	// The list is fetched once, the first time a / is typed.
 	type SkillChoice = { name: string; description: string };
-	let skillChoices: SkillChoice[] | null = $state(null);
+	let skillChoices = $state<SkillChoice[] | null>(null);
 	let skillsFetching = false;
 	let skillPickerDismissed = $state(false);
 	let activeSkill = $state(0);
