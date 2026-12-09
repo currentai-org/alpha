@@ -106,6 +106,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { getActiveAnnouncement } from '$lib/chat/utils/featureAnnouncements';
 	import { usePublicConfig } from '$lib/chat/utils/PublicConfig.svelte';
 	import { pendingChatInput } from '$lib/chat/stores/pendingChatInput';
+	import { temporaryNext } from '$lib/chat/stores/temporaryChat';
 	import { refusedEdit } from '$lib/chat/stores/refusedEdit';
 	import RiSparkling from '~icons/ri/sparkling-line';
 
@@ -130,6 +131,8 @@ Modified by Current AI from huggingface/chat-ui.
 		crisisEnded?: boolean;
 		/** When conversation expiry deletes this chat; null when it never does. */
 		expiresAt?: Date | null;
+		/** A temporary chat (server/temporaryChat.ts): deleted when the person leaves it. */
+		temporary?: boolean;
 		currentModel: Model;
 		models: Model[];
 		preprompt?: string | undefined;
@@ -160,6 +163,7 @@ Modified by Current AI from huggingface/chat-ui.
 		formerWorkspace = null,
 		crisisEnded = false,
 		expiresAt = null,
+		temporary = false,
 		currentModel,
 		models,
 		preprompt = undefined,
@@ -1067,10 +1071,10 @@ Modified by Current AI from huggingface/chat-ui.
 		observer.observe(el);
 		if (el.parentElement) observer.observe(el.parentElement);
 		observer.observe(document.body);
-		window.addEventListener('resize', measure);
+		const offResize = on(window, 'resize', measure);
 		return () => {
 			observer.disconnect();
-			window.removeEventListener('resize', measure);
+			offResize();
 			measureClearance = undefined;
 			root.style.removeProperty('--toast-clearance');
 		};
@@ -1543,6 +1547,26 @@ Modified by Current AI from huggingface/chat-ui.
 					<a href={SELF_HOST_URL} rel="noopener" target="_blank" class="underline underline-offset-2 hover:text-fg-1"
 						>{m.chat_expirySelfHost()}</a
 					>
+				</p>
+			{/if}
+			<!-- Temporary chat: the switch on the landing (a new chat only), and what it means
+			     under the composer for as long as the chat is open. -->
+			{#if !page.params.id && !shared}
+				<div class="flex justify-center pt-2">
+					<button
+						type="button"
+						class="type-caption text-fg-2 underline underline-offset-2 hover:text-fg-1"
+						aria-pressed={$temporaryNext}
+						data-testid="temporary-chat-toggle"
+						onclick={() => temporaryNext.update((on) => !on)}
+					>
+						{$temporaryNext ? m.chat_temporaryOff() : m.chat_temporaryOn()}
+					</button>
+				</div>
+			{/if}
+			{#if temporary || (!page.params.id && $temporaryNext)}
+				<p class="pt-1 text-center type-caption text-fg-2" role="status" data-testid="temporary-chat-line">
+					{m.chat_temporaryLine()}
 				</p>
 			{/if}
 		{/if}

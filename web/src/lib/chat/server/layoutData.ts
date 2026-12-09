@@ -421,6 +421,8 @@ export async function getLayoutConversations(
 		...authCondition(locals),
 		...workspaceListFilter(scope),
 		archived: view === "archived",
+		// A temporary chat is in no list, archived or not.
+		temporary: false,
 		...(tag ? { tags: tag } : {}),
 		...(folder ? { folderId: folder } : view === "active" && !tag ? { folderId: { $exists: false } } : {}),
 	};
