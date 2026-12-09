@@ -49,12 +49,57 @@ Six of ten are switched on by an env var or a model allowlist, not a flag. They 
 dark. That is the first real finding, and the first engineering task: give each one a flag, following
 `one-chat-sandbox` and `SANDBOX_URL` (AGENTS.md, "A flag decides whether a feature is on").
 
-## Open items before the first release
+## Plan
 
-- **Licences.** Every block has `license_checked: null`. A person reads each upstream licence and dates it.
-  SEA-LION v4.8 sits on a Nemotron base whose licence is not OSI-approved, which the PRD's "OSI-approved
-  only" rule would exclude. Coop's licence is not recorded yet.
-- **Flags for the six flagless blocks**, above.
-- **Hosted deployments.** `ALPHA_FLAGS` is read only without PostHog. A hosted deployment needs the Stack
-  Control Plane to write the same keys to PostHog.
-- **Release manifests and nightly tests** (PRD P0) are Phase 1.
+### Phase 0, December: shape (this branch)
+
+- [x] Flag schema, draft adapter spec, ten seed blocks, demo profile, request queue.
+- [ ] Read and date every upstream licence (`license_checked`). SEA-LION v4.8 sits on a Nemotron base
+      whose licence is not OSI-approved, which the PRD's "OSI-approved only" rule would exclude. Coop's
+      licence is not recorded yet.
+- [ ] Settle the name before the split, while renaming is cheap.
+
+### Phase 1, Q1 2027: first release
+
+- [ ] A flag for each of the six flagless blocks, so every seed block can be dark.
+- [ ] Release files, `releases/<YYYY.MM>.yaml` ([flag schema](spec/flag-schema.md#releases)).
+- [ ] Nightly conformance runs against the reference profile ([adapter spec](spec/adapter-spec.md)).
+- [ ] **Download it pre-built** ([spec](spec/download.md)): one command fetches every block a profile
+      turns on, built, signed and checked, ready to run offline.
+- [ ] **Split into its own repository** before the first release is tagged. See below.
+- [ ] Hosted deployments: `ALPHA_FLAGS` is read only without PostHog, so the Stack Control Plane writes
+      the same keys to PostHog.
+
+### Gate, end of Q1
+
+Continue, narrow or stop on the numbers from the three reference builds (PRD section 9).
+
+### Phase 2, Q2 2027: open up
+
+Partner adapters through the conformance spec, credit reporting, the builder entry point.
+
+## Where this lives
+
+Here for Phase 0, in its own repository from the first release.
+
+It starts in Alpha because every seed block is an Alpha feature, and the one real check (a block names
+only flags and env vars Alpha has) needs Alpha's source beside it.
+
+It moves out because the download makes it a distribution, not a feature:
+
+- **Its own release train.** Alpha tags semver releases with one image each. A Sink release is `YYYY.MM`:
+  other projects' images, model weights and archives that passed together, gigabytes per profile.
+- **Not only Alpha.** A gateway stack like UNICC's can use blocks without Alpha's code, CI or merge
+  queue, and a separate repository answers the PRD's neutrality risk.
+- **Partners contribute directly.** Adding a block should not need access to Alpha.
+
+After the split:
+
+| Stays in Alpha                                         | Moves to the Sink repository                         |
+| ------------------------------------------------------ | ---------------------------------------------------- |
+| `web/src/lib/kitchenSink/` (schema copy, resolver)     | `spec/`, `blocks/`, `queue/`, `profiles/`             |
+| The test that Alpha's bindings name real flags and env | `releases/`, nightly conformance runs                |
+| `selfhost/bundle.sh`, which the download builds on     | The download tool and the CI that builds bundles     |
+
+Alpha's test then reads a pinned Sink release instead of this folder, the way self-hosters pin an
+Alpha tag.

@@ -81,4 +81,5 @@ allowlist keeps it off.
 ## Releases (Phase 1, not built)
 
 `releases/<YYYY.MM>.yaml` will list each block id, its upstream version or digest, its licence and the
-nightly run it passed. A release needs every block's `license_checked` set.
+nightly run it passed. A release needs every block's `license_checked` set. Each release also
+publishes pre-built bundles per profile ([download](download.md)).
