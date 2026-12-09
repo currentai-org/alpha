@@ -73,6 +73,8 @@ export const POST: RequestHandler = async ({ request }) => {
 				reasoning: false,
 				contextWindow: 128_000,
 				maxTokens: 4_096,
+				// Pi sends `store: false` by default; Mistral's API refuses an unknown field with a 422.
+				compat: { supportsStore: false },
 			} as never,
 			apiKey: config.OPENAI_API_KEY || undefined,
 			convertToLlm: (m) => m as never,
