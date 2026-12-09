@@ -2,6 +2,9 @@
 // e2e-area: @history
 // A temporary chat: a signed-in member turns it on from the landing, gets an answer, and the chat
 // stays out of the side rail. Leaving the page deletes it, so its address answers 404 afterwards.
+//
+// @no-replay: the promise is that the live server deletes the chat, which a recorded answer cannot show.
+// It runs signed in after each develop deploy in no-replay-develop.yml.
 import { test, expect } from './helpers/test';
 import { chatEntry, chatPath } from './helpers/chatEntry';
 import { composerHydrated, sendOpensConversation } from './helpers/composer';
@@ -13,7 +16,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 
 test(
 	'a temporary chat answers, stays out of the side rail, and is deleted when the member leaves it',
-	{ tag: ['@preview-only'] },
+	{ tag: ['@preview-only', '@no-replay'] },
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await signInAsFreshUser(page);
