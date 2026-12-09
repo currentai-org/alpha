@@ -24,8 +24,9 @@ export const TEMPORARY_IDLE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The no-data demo's idle window (demo.ts): an hour, so a chat whose tab never deleted it is gone
- * within the hour after that, with the sweep running hourly (worker/schedules.ts). A demo chat left
- * open and idle for an hour is swept from under its reader; the demo banner says chats don't last.
+ * within the hour after that, with the sweep running hourly (worker/schedules.ts, and vercel.json's cron
+ * through routes/chat/api/temporary-sweep). A demo chat left open and idle for an hour is swept from
+ * under its reader; the demo banner says chats don't last.
  */
 export const DEMO_TEMPORARY_IDLE_MS = 60 * 60 * 1000;
 

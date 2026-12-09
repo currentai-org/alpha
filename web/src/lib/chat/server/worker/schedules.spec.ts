@@ -45,12 +45,13 @@ describe("worker schedules", () => {
 	});
 });
 
-describe("hosted's scheduled jobs run on its worker alone", () => {
-	// Vercel runs vercel.json's crons on production deployments, and production now has a worker
-	// running these same jobs (deploy/aws/README.md): a cron there would run each twice.
-	it("vercel.json registers no cron, and the worker schedules the cleanup, the temporary-chat sweep and the probes", async () => {
+describe("hosted's scheduled jobs: the worker runs all three, Vercel's cron only the temporary-chat sweep", () => {
+	// Vercel runs vercel.json's crons on production deployments. The cleanup and the probes must not run
+	// there as well as on a worker (each would run twice). The temporary-chat sweep may: it deletes only
+	// chats already past their idle window, and the no-data demo needs it on a deployment with no worker.
+	it("vercel.json registers only the hourly temporary-chat sweep, and the worker schedules all three jobs", async () => {
 		const { default: vercelConfig } = await import("../../../../../vercel.json");
-		expect((vercelConfig as { crons?: unknown[] }).crons ?? []).toEqual([]);
+		expect((vercelConfig as { crons?: unknown[] }).crons ?? []).toEqual([{ path: "/chat/api/temporary-sweep", schedule: "0 * * * *" }]);
 		expect(SCHEDULED_JOBS.map((job) => job.name)).toEqual(["cleanup", "temporary-sweep", "probes"]);
 	});
 });

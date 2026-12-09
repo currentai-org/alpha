@@ -6,5 +6,11 @@
 		"deploymentEnabled": {
 			"gh-readonly-queue/**": false
 		}
-	}
+	},
+	"crons": [
+		{
+			"path": "/chat/api/temporary-sweep",
+			"schedule": "0 * * * *"
+		}
+	]
 }
