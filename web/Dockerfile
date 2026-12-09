@@ -12,15 +12,16 @@
 # GIT_SHA and GIT_REF name the commit inside the image; runtimeEnv.js reads them where Vercel would
 # set VERCEL_GIT_COMMIT_*.
 
-# Each base image is pinned by digest on its FROM line, so a rebuild of the same commit gets the same
-# operating system, and Dependabot's docker entry (.github/dependabot.yml) proposes each new digest as
-# a pull request the image scan runs on. Dependabot reads only a literal FROM line, so no ARG.
+# Each base image is pinned by digest on its FROM line, so the build stages get the same operating system
+# on every rebuild. A new digest is taken by hand: .github/dependabot.yml opens security updates only, and
+# an image carries no advisory. Dependabot reads only a literal FROM line, so no ARG.
 #
 # The build stages use Node's Debian 13 slim image through Google's mirror of Docker Hub's library
 # images, so no anonymous pull limit fails a build. The version matches web/.nvmrc's major.
-# The image that serves is distroless Node on the same Debian release: Node, glibc, CA certificates and
-# nothing else, with no shell or package manager. Most of the base image's scan findings were in
-# packages the server never runs (util-linux, PAM, perl, ncurses).
+# The image that serves is the same Node slim image with Debian's security updates applied at build
+# time (apt-get upgrade), so a fix Debian has shipped reaches the next build without waiting on a new
+# base digest. That step makes the serving stage's packages depend on the build date, which is the point:
+# the image scan in image.yml fails on a high or critical finding with a fix available.
 
 # The checkout's root, when a build passes it as the named context `gitmeta` (selfhost/compose.yaml
 # does), so an image built from a checkout names its branch and commit with no build argument. Empty
@@ -64,7 +65,14 @@ RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...
 RUN mkdir -p /data/files
 
 # The image that serves, and the last stage, so a build with no --target builds it.
-FROM gcr.io/distroless/nodejs24-debian13:latest@sha256:235cae47d37e0ba4ab70a723ed0bfd4f619c04d16d4226371d5d0c71a52f9211
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
+# Debian's security updates, then no package lists left behind. /nodejs/bin/node is where operators,
+# the chart, the compose health checks and the AWS host call node, so it stays a path that works.
+RUN apt-get update \
+	&& apt-get upgrade -y --no-install-recommends \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /nodejs/bin \
+	&& ln -s /usr/local/bin/node /nodejs/bin/node
 ARG GIT_SHA=""
 ARG GIT_REF=""
 ARG APP_SURFACE=""
@@ -80,8 +88,7 @@ COPY --from=build /app/web/build /app/web/build
 # before this one, so a volume they created stays writable.
 COPY --from=prod-deps --chown=1000:1000 /data/files /data/files
 WORKDIR /app/web
-# The base image runs node by absolute path and leaves it off PATH; on PATH, `docker exec <container>
-# node …` and the operator CLIs (`node build/cli/<name>.mjs`) work as on the images before this one.
+# node is on PATH, so `docker exec <container> node …` and the operator CLIs (`node build/cli/<name>.mjs`) work.
 # UV_THREADPOOL_SIZE: Node resolves host names on libuv's pool, 4 threads by default. On a machine with no
 # internet whose DNS times out rather than refusing, the search engines' lookups of public hosts each hold a
 # thread for seconds, and the local archive's lookup (kiwix) waits behind them past the search deadline.
