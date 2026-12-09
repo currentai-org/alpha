@@ -350,7 +350,10 @@ re-encrypts every wrapped key from an old key to a new one.
 
 `custodial-kms/deploy/aws` makes each deployment's key, its role (assumed by the web app's Vercel deployments through
 OIDC), and an alarm. One stack per deployment, in the keys account, against the keys account's own state bucket
-(step 0). `<keys-profile>` is your admin profile there and `<keys-state-bucket>` its bucket.
+(step 0). `<keys-profile>` is your admin profile there, `<keys-state-bucket>` its bucket, and `<keys-state-region>`
+the region step 0 made that bucket in. Every stack names that same region for its state, whatever its own
+`<region>`: a stack whose key sits in another region (preview in `us-west-2`, say) fails `init` with a
+`PermanentRedirect` if it names its own region instead.
 
 Each stack keeps its variables in one file outside the checkout, `<keys-vars>/<kms-stack>.tfvars`, where
 `<keys-vars>` is a directory only you can read. Every plan reads that file, so a later apply (the overlap below,
@@ -375,7 +378,7 @@ Then plan and apply it, from `main`'s tip. Run this again, unchanged, after each
 ```sh step6-apply
 PLAN_DIR=$(mktemp -d) && chmod 700 "$PLAN_DIR"
 AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws init -reconfigure \
-  -backend-config=bucket=<keys-state-bucket> -backend-config=region=<region>
+  -backend-config=bucket=<keys-state-bucket> -backend-config=region=<keys-state-region>
 AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws workspace select -or-create <kms-workspace>
 AWS_PROFILE=<keys-profile> tofu -chdir=custodial-kms/deploy/aws plan -out="$PLAN_DIR/keys.tfplan" \
   -var-file=<keys-vars>/<kms-stack>.tfvars <guardrail-args>
