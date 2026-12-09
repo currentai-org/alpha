@@ -1,0 +1,131 @@
+name: Image scan
+
+# Would main's image pass the release gate today? Pull requests scan the image with --gate-ours, which skips
+# the Debian base image's own packages, so a fix Debian publishes for one of them would otherwise first show
+# up when a release tag's image build (image.yml) fails its full --gate. This builds main's image for each
+# platform every night, publishes nothing, and runs the same blocking checks the release does: a red run here
+# means the next release would fail, and names the package and the fixed version to take.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: image-scan
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: scan ${{ matrix.platform }}
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      # The release build's Dockerfile and arguments, loaded into this runner's docker and pushed nowhere.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: web/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            APP_SURFACE=chat
+            GIT_SHA=${{ github.sha }}
+            GIT_REF=${{ github.ref_name }}
+          tags: alpha-image-scan:nightly
+          load: true
+
+      - name: Scan the image for known vulnerabilities
+        id: grype
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: alpha-image-scan:nightly
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      # The release's gate: a high or critical finding with a fixed version available fails, base image
+      # packages included.
+      - name: Fail on a fixable high or critical vulnerability
+        id: gate
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -o pipefail
+          ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # After a red gate whose fixable findings are all in the base image's Debian packages (the gate fails,
+      # --gate-ours, which skips them, passes): does the newest digest of the serving stage's base tag clear
+      # them? If it does, the fix is a digest bump in web/Dockerfile; if not, upstream has not shipped it yet.
+      # Either way the run stays red, and its annotation says which. A red from the image's own packages, or
+      # a scan that wrote no report, gets no diagnosis.
+      - name: Name the newest base image
+        id: base
+        if: ${{ failure() && steps.gate.outcome == 'failure' }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if ! ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate-ours > /dev/null; then
+            echo "The image's own packages fail the gate too, so no base digest bump would clear it."
+            exit 0
+          fi
+          # The serving stage's image: the last FROM line's first word that is not a --flag.
+          from=$(grep -E '^FROM[[:space:]]' web/Dockerfile | tail -n 1 | awk '{for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; exit }}')
+          case "$from" in
+          *@sha256:*) ;;
+          *) echo "::warning title=serving base not pinned::web/Dockerfile's last FROM ($from) has no digest to compare"; exit 0 ;;
+          esac
+          echo "ref=${from%@*}" >> "$GITHUB_OUTPUT"
+          echo "pinned=${from#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan the newest base image
+        id: grype-base
+        if: ${{ failure() && steps.base.outputs.ref != '' }}
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: registry:${{ steps.base.outputs.ref }}
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      - name: Say whether a digest bump fixes it
+        if: ${{ failure() && steps.grype-base.outcome == 'success' }}
+        env:
+          REPORT: ${{ steps.grype-base.outputs.json }}
+          REF: ${{ steps.base.outputs.ref }}
+          PINNED: ${{ steps.base.outputs.pinned }}
+        run: |
+          if ./deploy/grype-summary.sh "$REPORT" "newest $REF" --gate >> "$GITHUB_STEP_SUMMARY"; then
+            echo "::error title=base digest bump fixes it::the newest $REF has no fixable high or critical finding; move web/Dockerfile's FROM off $PINNED to its digest"
+          else
+            echo "::notice title=upstream has not shipped the fix::the newest $REF still carries a fixable high or critical finding, so no digest bump clears it yet"
+          fi
+
+      - name: The libssl ignores still have their reason
+        if: ${{ !cancelled() }}
+        run: ./deploy/check-openssl-ignores.sh alpha-image-scan:nightly
