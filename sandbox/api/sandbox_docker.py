@@ -1,7 +1,6 @@
-"""Each conversation in a hardened Docker container of its own, for a self-hosted stack.
+"""Each conversation in a hardened Docker container of its own.
 
-The local counterpart of `sandbox_e2b.py`, behind the same `SandboxBackend` interface, for a host with Docker and no
-E2B install. Every call goes to the Docker Engine API at `DOCKER_HOST`, which is the sockguard socket proxy
+Behind the `SandboxBackend` interface, for a host with Docker. Every call goes to the Docker Engine API at `DOCKER_HOST`, which is the sockguard socket proxy
 (`selfhost/sockguard.yaml`), never the raw socket: the backend refuses a `unix://` host, and the proxy refuses a
 create that binds a host path, runs privileged, shares a host namespace, adds a capability or passes a device.
 
@@ -24,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import posixpath
 import shlex
 import threading
 import time
@@ -41,9 +41,9 @@ from sandbox_backend import (
     owner_for,
     sandbox_env,
 )
-from sandbox_e2b import WORK, workspace_path
 
 HOME = "/home/user"
+WORK = HOME + "/work"
 _BOUNDARY = "\x1e"
 _LABEL = "org.aipotluck.sandbox"  # on every container and network this backend makes; `adopt` and `sweep` read it
 _PREFIX = "alpha-sbx-"
@@ -54,6 +54,16 @@ _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
 
+
+
+def workspace_path(rel: str) -> str:
+    """`rel` as an absolute path inside WORK, or SandboxError. Lexical only."""
+    if not rel or "\x00" in rel or rel.startswith("/"):
+        raise SandboxError(f"{rel!r} is outside the workspace")
+    target = posixpath.normpath(posixpath.join(WORK, rel))
+    if target != WORK and not target.startswith(WORK + "/"):
+        raise SandboxError(f"{rel!r} is outside the workspace")
+    return target
 
 @dataclass
 class DockerConfig:

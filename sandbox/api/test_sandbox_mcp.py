@@ -128,7 +128,7 @@ def test_a_file_written_by_code_is_read_back_in_a_later_call(client):
 
 
 def test_listing_or_reading_a_fresh_conversation_starts_no_sandbox(client, monkeypatch):
-    """On E2B a connect starts a microVM that stays up for a while; a read with nothing to read needs none."""
+    """A connect starts a container; a read with nothing to read needs none."""
     made = []
     monkeypatch.setattr(app.SANDBOX_BACKEND, "connect", lambda *a, **k: made.append(a))
     fresh = {**HEADERS, "x-agent-session": "conv-never-used"}
@@ -531,7 +531,7 @@ def test_run_command_runs_with_the_timeout_its_caller_named(header, want, monkey
     assert seen == [want]
 
 
-@pytest.mark.parametrize(("backend_name", "hinted"), [("e2b", True), ("docker", True), ("bwrap", False)])
+@pytest.mark.parametrize(("backend_name", "hinted"), [("docker", True), ("bwrap", False)])
 def test_a_stopped_command_tells_the_model_to_background_a_long_job_where_one_outlives_its_call(backend_name, hinted):
     from sandbox_backend import ExecResult, Handle
 
@@ -564,7 +564,6 @@ def test_a_stopped_command_tells_the_model_to_background_a_long_job_where_one_ou
 
 def test_the_model_is_told_how_long_its_files_really_last_on_each_backend():
     """Every backend loses the workspace after the idle sweep's limit; only docker's also goes with its host."""
-    assert sandbox_mcp.files_lifetime(14400, "e2b") == "Files you write stay until this conversation has gone 4 hours unused."
     assert sandbox_mcp.files_lifetime(3600, "bwrap") == "Files you write stay until this conversation has gone 1 hour unused."
     assert sandbox_mcp.files_lifetime(14400, "docker") == (
         "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts.")

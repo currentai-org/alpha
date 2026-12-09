@@ -6,7 +6,7 @@
 # the service, or code that escaped the sandbox, could reach any public site from the operator's egress IP.
 #
 # The control is a destination allowlist rather than a per-process one because the service's own outbound
-# needs are tiny and stable: the E2B link when that backend is selected, and the Axiom log sink.
+# needs are tiny and stable: the Axiom log sink.
 #
 # TWO ALLOWLISTS, ONE LIST. The connect filter (nftables, below) says which ADDRESSES may be dialled. The
 # name filter (AGENT_DNS, below) says which NAMES may be turned into addresses. They are generated from the
@@ -63,33 +63,14 @@ dns_fail() {
 }
 
 # ---------------------------------------------------------------------------- name table
-# scheme://user@host:port/path -> host (also unwraps a [v6] literal), so the hostnames the service dials
-# are DERIVED from the URLs it dials rather than repeated in a second env var that can drift out of step.
-url_host() {
-    printf '%s\n' "$1" | sed -e 's|^[A-Za-z][A-Za-z0-9+.-]*://||' -e 's|/.*$||' -e 's|^.*@||' \
-                             -e 's|:[0-9]*$||' -e 's|^\[||' -e 's|\]$||'
-}
-
 # Names in the CONNECT allowlist — these get nft set entries.
 allow_names() { printf '%s\n' "$ALLOW_HOSTS" | tr ',' '\n' | sed '/^[[:space:]]*$/d' | sort -u; }
 
-# Internal hosts the service dials by URL and pins by address: never names in the public allowlist. The E2B
-# link joins only when a deploy selects that backend, so a bwrap deploy gains no reach into another app on the
-# org's private network.
-pinned_hosts() {
-    if [ "${AGENT_SANDBOX_BACKEND:-e2b}" = "e2b" ]; then
-        for u in "${E2B_API_URL:-}" "${E2B_SANDBOX_URL:-}"; do [ -n "$u" ] && url_host "$u"; done
-    fi
-    return 0
-}
-
-# Every name the service resolves. The pinned internal hosts ride this same resolution pass — allow_addrs()
-# below pulls their addresses out of the same $DNS_CACHE this function fills — so a hosts entry and its nft
-# pin come from one pass, never two that could disagree. This loop only makes a name resolvable; it does
-# not by itself make it reachable.
+# Every name the service resolves. allow_addrs() below pulls their addresses out of the same $DNS_CACHE this
+# function fills, so a hosts entry and its nft pin come from one pass, never two that could disagree. This loop
+# only makes a name resolvable; it does not by itself make it reachable.
 managed_names() {
     { allow_names
-      pinned_hosts
       printf '%s\n' "${AGENT_DNS_EXTRA_HOSTS:-}" | tr ',' '\n'
     } | sed '/^[[:space:]]*$/d' | sort -u
 }
@@ -102,12 +83,10 @@ addrs_of() {
     awk -F'\t' -v h="$2" '$2 == h { print $1 }' "$1" 2>/dev/null || true
 }
 
-# The addresses behind the CONNECT allowlist, deduped — the nft sets' contents. The pinned internal hosts
-# join this set too, as addresses rather than an accept on all of Fly's 6PN range; resolve_all()
-# refreshes them on the same DNS_REFRESH timer as every public host below.
+# The addresses behind the CONNECT allowlist, deduped — the nft sets' contents. resolve_all() refreshes them on
+# the DNS_REFRESH timer.
 allow_addrs() {
     { for h in $(allow_names); do addrs_of "$DNS_CACHE" "$h"; done
-      for h in $(pinned_hosts); do addrs_of "$DNS_CACHE" "$h"; done
     } | sort -u
 }
 
@@ -250,8 +229,8 @@ $dns_rules
         meta l4proto ipv6-icmp accept
         ip6 daddr ff02::/16 accept
         # There is deliberately no wholesale \`ip6 daddr fdaa::/16 accept\`: that would reach every other
-        # app in the org over Fly's internal network. Internal hosts are pinned like the public ones:
-        # allow_addrs() resolves them on the same refresh timer, so their addresses are in @allow6 below.
+        # app in the org over Fly's internal network. Allowed hosts are pinned by address:
+        # allow_addrs() resolves them on the refresh timer, so their addresses are in @allow6 below.
         # Root's own :53 access (the DNS rules above) is a separate rule.
         ip daddr @allow4 accept
         ip6 daddr @allow6 accept

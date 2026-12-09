@@ -11,6 +11,3 @@ ruff==0.17.6
 # ubuntu-latest ships one, so CI needs no setup-node step. With no node anywhere it downloads a
 # nodeenv on first run, which is slow but not a failure.
 pyright==1.1.414
-
-# Decodes the LZ4-framed E2B build headers (version 4 and up) in scripts/tests/test_snapshot_janitor.py.
-lz4==4.4.5
