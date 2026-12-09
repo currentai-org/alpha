@@ -9,6 +9,10 @@
 	},
 	"crons": [
 		{
+			"path": "/chat/api/cleanup",
+			"schedule": "0 3 * * *"
+		},
+		{
 			"path": "/chat/api/temporary-sweep",
 			"schedule": "0 * * * *"
 		}

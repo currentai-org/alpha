@@ -24,7 +24,44 @@ const DDL = [
 	`CREATE TABLE file (id VARCHAR PRIMARY KEY, user_id VARCHAR, hash TEXT, filename TEXT, path TEXT, data JSON, meta JSON,
 		created_at BIGINT, updated_at BIGINT)`,
 	"CREATE TABLE tag (id VARCHAR(255) NOT NULL, name VARCHAR(255) NOT NULL, user_id VARCHAR(255) NOT NULL, meta JSON, PRIMARY KEY (id, user_id))",
+	`CREATE TABLE folder (id TEXT PRIMARY KEY, parent_id TEXT, user_id TEXT, name TEXT, items JSON, meta JSON, data JSON,
+		is_expanded BOOLEAN DEFAULT 0, created_at BIGINT, updated_at BIGINT)`,
+	`CREATE TABLE memory (id VARCHAR PRIMARY KEY, user_id VARCHAR, type VARCHAR DEFAULT 'context', path TEXT, content TEXT, meta JSON,
+		updated_at BIGINT, created_at BIGINT)`,
+	"CREATE TABLE note (id TEXT PRIMARY KEY, user_id TEXT, title TEXT, data JSON, meta JSON, created_at BIGINT, updated_at BIGINT)",
+	`CREATE TABLE shared_chat (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE, user_id TEXT NOT NULL,
+		title TEXT, chat JSON, created_at BIGINT, updated_at BIGINT)`,
 ];
+
+/** Alice's folders: "Projects" holds "Grants", and chat-a1 sits in "Grants". Bob's one folder holds nothing. */
+export const FIXTURE_FOLDERS = [
+	{ id: "fold-grants", parentId: "fold-projects", userId: "u-alice", name: "Grants", at: T0 + 51 },
+	{ id: "fold-projects", parentId: null, userId: "u-alice", name: "Projects", at: T0 + 50 },
+	{ id: "fold-bob", parentId: null, userId: "u-bob", name: "Kitchen", at: T0 + 52 },
+] as const;
+
+/** Memories: two of Alice's, one of Bob's, and one whose owner has no user row. */
+export const FIXTURE_MEMORIES = [
+	{ id: "mem-a1", userId: "u-alice", content: "Prefers answers in British English.", at: T0 + 60 },
+	{ id: "mem-a2", userId: "u-alice", content: "Runs a community kitchen on Saturdays\nand keeps a vegan menu.", at: T0 + 61 },
+	{ id: "mem-b1", userId: "u-bob", content: "Allergic to peanuts.", at: T0 + 62 },
+	{ id: "mem-ghost", userId: "u-ghost", content: "Nobody's.", at: T0 + 63 },
+] as const;
+
+/** Notes: one of Alice's with Markdown, one of Carol's. */
+export const FIXTURE_NOTES = [
+	{ id: "note-a1", userId: "u-alice", title: "Shopping list", md: "- lentils\n- rice\n", at: T0 + 70 },
+	{ id: "note-c1", userId: "u-carol", title: "Ideas", md: "Ask about the hall.", at: T0 + 71 },
+] as const;
+
+/** Alice shared chat-a2 when it held only its first exchange; the token is a uuid, as Open WebUI makes them. */
+export const FIXTURE_SHARE = {
+	id: "5b0c7f1e-2a8d-4c3e-9f61-0a1b2c3d4e5f",
+	chatId: "chat-a2",
+	userId: "u-alice",
+	title: "Old chat from before the message table",
+	at: T0 + 250,
+} as const;
 
 /** The fixture's `tag` rows. Bob and Alice each have a tag with the id "grant": the key is (id, user_id). */
 const FIXTURE_TAGS = [
@@ -191,6 +228,31 @@ export function buildFixture(path: string, revision: string = FIXTURE_REVISION):
 	const tag = db.prepare("INSERT INTO tag (id, name, user_id, meta) VALUES (?, ?, ?, ?)");
 	for (const t of FIXTURE_TAGS) tag.run(t.id, t.name, t.userId, t.meta === null ? null : JSON.stringify(t.meta));
 	addChat(db, { id: "chat-ghost", userId: "u-ghost", title: "Owner left", at: T0 + 600, rows: [{ id: "g1", parent: null, role: "user", content: "x", at: T0 + 601 }] });
+	const folder = db.prepare("INSERT INTO folder (id, parent_id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
+	for (const f of FIXTURE_FOLDERS) folder.run(f.id, f.parentId, f.userId, f.name, f.at, f.at);
+	db.prepare("UPDATE chat SET folder_id = 'fold-grants' WHERE id = 'chat-a1'").run();
+	const memory = db.prepare("INSERT INTO memory (id, user_id, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?)");
+	for (const m of FIXTURE_MEMORIES) memory.run(m.id, m.userId, m.content, m.at, m.at);
+	const note = db.prepare("INSERT INTO note (id, user_id, title, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
+	for (const n of FIXTURE_NOTES) note.run(n.id, n.userId, n.title, JSON.stringify({ content: { md: n.md } }), n.at, n.at);
+	db.prepare("INSERT INTO shared_chat (id, chat_id, user_id, title, chat, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+		FIXTURE_SHARE.id,
+		FIXTURE_SHARE.chatId,
+		FIXTURE_SHARE.userId,
+		FIXTURE_SHARE.title,
+		JSON.stringify({
+			history: {
+				currentId: "b2",
+				messages: {
+					b1: { id: "b1", parentId: null, childrenIds: ["b2"], role: "user", content: "Hello from the blob", timestamp: T0 + 201 },
+					b2: { id: "b2", parentId: "b1", childrenIds: [], role: "assistant", content: "Hello back", timestamp: T0 + 202 },
+				},
+			},
+		}),
+		FIXTURE_SHARE.at,
+		FIXTURE_SHARE.at
+	);
+	db.prepare("UPDATE chat SET share_id = ? WHERE id = ?").run(FIXTURE_SHARE.id, FIXTURE_SHARE.chatId);
 	return db;
 }
 
@@ -260,4 +322,19 @@ export const PG_COLUMN_TYPES: Record<string, Record<string, string>> = {
 	},
 	tag: { id: "varchar(255)", name: "varchar(255)", user_id: "varchar(255)", meta: "json" },
 	file: { id: "varchar", user_id: "varchar", hash: "text", filename: "text", path: "text", data: "json", meta: "json", created_at: "bigint", updated_at: "bigint" },
+	folder: {
+		id: "text",
+		parent_id: "text",
+		user_id: "text",
+		name: "text",
+		items: "json",
+		meta: "json",
+		data: "json",
+		is_expanded: "boolean",
+		created_at: "bigint",
+		updated_at: "bigint",
+	},
+	memory: { id: "varchar", user_id: "varchar", type: "varchar", path: "text", content: "text", meta: "json", updated_at: "bigint", created_at: "bigint" },
+	note: { id: "text", user_id: "text", title: "text", data: "json", meta: "json", created_at: "bigint", updated_at: "bigint" },
+	shared_chat: { id: "text", chat_id: "text", user_id: "text", title: "text", chat: "json", created_at: "bigint", updated_at: "bigint" },
 };

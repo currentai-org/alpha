@@ -24,20 +24,26 @@ name: Open-model review
 # repository, so a contract that lives in another file (here, that say() writes to stderr) is invisible to it.
 # Catching that needs a reviewer that can read the repository.
 #
-# It runs on workflow_run, after pr-review-request.yml finishes for a pull request from a branch of this
-# repository. workflow_run always runs main's copy of this file, which is the one ref the pr-review
-# environment admits, so the key stays reachable from main alone. It never checks out or runs the pull
-# request's code: PR-Agent reads the diff from the API as text. A fork's pull request is not reviewed: its
-# run of pr-review-request.yml is the fork's own copy, so this job reads the head repository from the
-# workflow_run event, which GitHub sets, and skips any head outside this repository. PR-Agent reads
-# .pr_agent.toml from main, never from the pull request, so a pull request cannot change how it is reviewed.
+# It runs on workflow_run, after pr-review-request.yml finishes. workflow_run always runs main's copy of
+# this file, which is the one ref the pr-review environment admits, so the key stays reachable from main
+# alone. It never checks out or runs the pull request's code: PR-Agent reads the diff from the API as text,
+# and nothing the model writes is acted on. PR-Agent reads .pr_agent.toml from main, never from the pull
+# request, so a pull request cannot change how it is reviewed. A fork's run of pr-review-request.yml is the
+# fork's own copy, so this job trusts only what it reads from the API: which pull request, its head, its
+# labels, its reviews and each person's permission.
+#
+# What it does is decided by .github/pr-reviewer/decide.sh, tested by decide.test.sh. A pull request from
+# an author with write access is reviewed on every revision. An outside author's is read by the model only
+# after someone with write access adds review-ok, each review uses the label up, and its status turns
+# success only when someone with write access approves the head commit. The model's text is advice for
+# that person and never the gate, since an outsider's diff can carry instructions aimed at the model.
 #
 # A workflow_run job is not listed on the pull request, so this job sets the commit status
-# "Open-model review" on the pull request's head: pending while it runs, then success, or failure when no
-# review was posted.
+# "Open-model review" on the pull request's head: pending while it runs or waits for approval, then
+# success, or failure when no review was posted.
 
 on:
-  # zizmor: ignore[dangerous-triggers] nothing checks out or runs the pull request's code, and a head outside this repository is skipped
+  # zizmor: ignore[dangerous-triggers] nothing checks out or runs the pull request's code; an outside author's pull request is read only after review-ok from someone with write access
   workflow_run:
     workflows: [Open-model review request]
     types: [completed]
@@ -48,14 +54,15 @@ jobs:
   review:
     name: Open-model review
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review') &&
+      github.event.workflow_run.conclusion == 'success'
     environment: pr-review
+    # One run at a time per head branch. GitHub keeps only the newest pending run in a group, so the run
+    # that arrives may be another event's; decide.sh reads the pull request's current state, so the newest
+    # run still does what a dropped one would have.
     concurrency:
-      group: pr-review-open-model-${{ github.event.workflow_run.pull_requests[0].number }}
-      cancel-in-progress: true
+      group: pr-review-open-model-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -64,10 +71,27 @@ jobs:
       statuses: write
     env:
       GH_TOKEN: ${{ github.token }}
-      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
+      # main's copy of the decision, never the pull request's: workflow_run checks out the default branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/pr-reviewer
+      # Everything decide.sh reads comes from the API. A fork's pull request is found by its head owner and
+      # branch, since GitHub names no pull request on a fork's workflow_run.
+      - name: Decide
+        id: decide
+        env:
+          SAME_REPO_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: .github/pr-reviewer/decide-inputs.sh
       - name: Mark the review pending
+        if: steps.decide.outputs.review == 'yes'
+        env:
+          PR: ${{ steps.decide.outputs.number }}
         run: |
           set -euo pipefail
           date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/started"
@@ -75,6 +99,7 @@ jobs:
             -f description="Reviewing" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
       - name: Is a model key configured
         id: key
+        if: steps.decide.outputs.review == 'yes'
         env:
           MODEL_KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
         run: |
@@ -93,7 +118,7 @@ jobs:
         uses: docker://pragent/pr-agent@sha256:548e894a88071180832b2f4233f734d0acd0db1a879e2fcbaa70bac8b8372ebe # 0.50.0-github_action
         with:
           entrypoint: python
-          args: /app/pr_agent/cli.py --pr_url=${{ github.server_url }}/${{ github.repository }}/pull/${{ github.event.workflow_run.pull_requests[0].number }} review
+          args: /app/pr_agent/cli.py --pr_url=${{ github.server_url }}/${{ github.repository }}/pull/${{ steps.decide.outputs.number }} review
         env:
           GITHUB__USER_TOKEN: ${{ github.token }}
           GITHUB__DEPLOYMENT_TYPE: user
@@ -137,6 +162,8 @@ jobs:
       - name: Was a review posted
         id: posted
         if: steps.key.outputs.has == '1'
+        env:
+          PR: ${{ steps.decide.outputs.number }}
         run: |
           set -uo pipefail
           # PR-Agent's CLI can end 0 having posted nothing, so the comment itself is the evidence: one from
@@ -147,23 +174,42 @@ jobs:
             | awk '{ s += $1 } END { print s + 0 }')"
           echo "comments from this workflow since $started: $n"
           if [ "$n" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
-      - name: Set the review status
-        if: always()
+      - name: Take review-ok off
+        if: always() && steps.decide.outputs.consume == 'yes'
         env:
+          PR: ${{ steps.decide.outputs.number }}
+        run: |
+          set -uo pipefail
+          # A 404 means the label is already off, which is the state this step wants.
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review-ok" > /dev/null || true
+          echo "::notice title=Open-model review::review-ok is off; the next revision needs it again"
+      - name: Set the review status
+        if: always() && steps.decide.outputs.number != ''
+        env:
+          REVIEW: ${{ steps.decide.outputs.review }}
+          STATUS_NOW: ${{ steps.decide.outputs.status_now }}
+          STATUS_IF_POSTED: ${{ steps.decide.outputs.status_if_posted }}
+          REASON: ${{ steps.decide.outputs.reason }}
           HAS_KEY: ${{ steps.key.outputs.has }}
           POSTED: ${{ steps.posted.outputs.ok }}
         run: |
           set -euo pipefail
-          if [ "$HAS_KEY" != 1 ]; then
-            state=success desc="No model key configured; the reviewer is inert"
+          if [ "$REVIEW" != yes ]; then
+            if [ -z "$STATUS_NOW" ] || [ "$STATUS_NOW" = none ]; then echo "$REASON"; exit 0; fi
+            state="$STATUS_NOW" desc="$REASON"
+          elif [ "$HAS_KEY" != 1 ]; then
+            state="$STATUS_IF_POSTED" desc="No model key configured; the reviewer is inert"
           elif [ "$POSTED" = 1 ]; then
-            state=success desc="Review posted"
+            state="$STATUS_IF_POSTED" desc="Review posted"
+            if [ "$state" = pending ]; then desc="Review posted; waits for approval from someone with write access"; fi
           else
             state=failure desc="No review was posted; the reason is in the Review step's log"
           fi
+          echo "$state: $desc"
+          # A commit status description holds at most 140 characters.
           gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context="Open-model review" \
-            -f description="$desc" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+            -f description="${desc:0:140}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           if [ "$state" = failure ]; then
-            echo "::error title=Open-model review::PR-Agent posted no review; the reason is in the Review step's log. This check is not required, so the pull request can still merge."
+            echo "::error title=Open-model review::PR-Agent posted no review; the reason is in the Review step's log."
             exit 1
           fi

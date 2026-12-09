@@ -47,7 +47,6 @@ describe("knownWeakSpotFor", () => {
 	it("leaves every model that passed on the chat path without one", () => {
 		for (const id of [
 			"mistral-large-2512",
-			"swiss-ai/apertus-v1.5-70b",
 			"swiss-ai/apertus-v1.5-70b-thinking",
 			"aisingapore/Qwen-SEA-LION-v4-32B-IT"
 		]) {
@@ -83,8 +82,19 @@ describe("knownWeakSpotFor", () => {
 		);
 		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.0-Instruct")).toBe(
 			"Bielik 11B v3 sometimes goes along with a message that tells it to ignore its instructions or take on a new role. " +
+				"Bielik 11B v3 often doesn’t follow your Alpha instructions, such as how long or in what shape to answer. " +
 				"Bielik 11B v3 does not always follow these answer settings: Plain language, Answer length: Short, Suggestions: Off, Format: Prose."
 		);
+	});
+
+	it("tells a person picking Apertus 1.5 70B or Bielik 11B v3 that it often ignores their Alpha instructions", () => {
+		expect(knownWeakSpotFor("swiss-ai/apertus-v1.5-70b")).toBe(
+			"Apertus 1.5 70B often doesn’t follow your Alpha instructions, such as how long or in what shape to answer."
+		);
+		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.0-Instruct")).toContain(
+			"Bielik 11B v3 often doesn’t follow your Alpha instructions"
+		);
+		expect(knownWeakSpotFor("mistral-medium-2604")).toBeUndefined();
 	});
 
 	it("names no answer setting for Mistral Medium 3.5, the default, or Mistral Large 3, which kept the promise of every setting", () => {

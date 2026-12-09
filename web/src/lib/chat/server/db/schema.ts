@@ -1644,6 +1644,33 @@ export const memoryNotes = pgTable(
 
 export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
 
+// ── open_webui_import_ids (what an Open WebUI import made of each source row) ───────────────────
+// One row per Open WebUI person, memory, note, share or folder an import wrote, naming the Alpha row it
+// became. It is how a rerun finds what it already wrote (a memory note's id is Alpha's own, so nothing
+// else could tell) and whether the source changed since, and how an old Open WebUI id is traced to its Alpha id. For a person (`kind` user)
+// `source_id` is their Open WebUI user id, which the model gateway keeps counting them by
+// (gatewayFallbackGate.ts). Ids only, never content. Cascades with the shadow users row; wipeUserData
+// also deletes these rows on Forget everything.
+export const openWebUiImportIds = pgTable(
+	"open_webui_import_ids",
+	{
+		kind: text("kind").$type<"user" | "folder" | "memory" | "note" | "share">().notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		sourceId: text("source_id").notNull(),
+		alphaId: text("alpha_id").notNull(),
+		// A hash of what was written from the source (a memory's text, a note's Markdown, a share's
+		// snapshot), so a rerun can tell a row edited in Open WebUI since from one that was not.
+		sourceHash: text("source_hash"),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.kind, t.userId, t.sourceId] })]
+);
+
+export type OpenWebUiImportIdRow = typeof openWebUiImportIds.$inferSelect;
+
 // ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
 // A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,
 // with its name and description read out for lookup, and every supporting file beside it. Typing

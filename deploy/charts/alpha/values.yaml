@@ -146,6 +146,12 @@ securityContext:
 
 web:
   replicas: 2
+  # Off: web runs `replicas` pods. On: an HPA scales web on CPU and `replicas` is ignored.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
   port: 3000
   # Compose's stop_grace_period: the server drains open chat streams and background work on SIGTERM.
   terminationGracePeriodSeconds: 30
@@ -180,6 +186,18 @@ worker:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+# The hook Job that applies the database migrations before web and the worker start (templates/migrate-job.yaml).
+migrate:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
 
 networkPolicy:
   enabled: true

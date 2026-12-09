@@ -1351,8 +1351,8 @@ describe("POST /conversation/[id] — real streaming turn (stateful)", () => {
 			await expect(drain(response)).rejects.toThrow("stream setup failed");
 			let settled = false;
 			void Promise.all(pending).then(() => { settled = true; });
-			await new Promise((resolve) => setTimeout(resolve, 30));
-			expect(settled).toBe(true);
+			// Polled, not one fixed 30 ms sleep, which a loaded CI runner can outlast.
+			await vi.waitFor(() => expect(settled).toBe(true), { timeout: 2000, interval: 10 });
 			expect(moderation.reportHitToCoop).not.toHaveBeenCalled();
 		} finally {
 			spy.mockRestore();

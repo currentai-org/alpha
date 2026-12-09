@@ -2,7 +2,7 @@
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
 # signed-out guest; with DEPLOY_ENV, GIT_REF and PUBLIC_ORIGIN set and no VERCEL_* variable, the app reports that environment, ref and origin; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
-# sandbox profile's socket proxy refuses host-root creates. `heal`: on both stacks, a service whose health check fails is restarted
+# sandbox profile's socket proxy refuses host-root creates. `sandbox-gvisor`: the sandbox runs under gVisor (runsc), a stack open to the public refuses to run code on runc, and runsc set without gVisor installed fails at start. `heal`: on both stacks, a service whose health check fails is restarted
 # by the watcher through its own socket proxy, which refuses a create, and every container's log is capped. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
 # secret, and leaving the profile out needs no key. `image-scan`: the pull request's image adds no high or critical
 # finding with a fix available (Grype, `--gate-ours`). No job reads a secret: models download from
@@ -647,6 +647,47 @@ jobs:
             else
               echo "::error title=selfhost socket proxy::the socket-proxy check exited $code. A FAIL line on a host-root create means the proxy let it through. Read socket-proxy.log in the job log."
             fi
+          fi
+          exit "$code"
+
+  sandbox-gvisor:
+    # The code sandbox's runtime (sandbox/api/sandbox_docker.py; selfhost/README.md, "Code sandbox").
+    # .github/selfhost-sandbox-gvisor-smoke.sh builds the sandbox image and starts the sandbox service three ways:
+    # with AGENT_SANDBOX_RUNTIME=runsc before gVisor is installed, it must fail at start naming the install; on a
+    # stack open to the public (guest chat on) with the default runtime, it must fail at start naming gVisor;
+    # then, with gVisor installed from its apt repository as the README says, the public stack
+    # must start, the sandbox contract tests must pass under runc and under runsc through the socket proxy (both wall
+    # times printed on a timing: line), and a sandbox
+    # container must show HostConfig.Runtime runsc. No secret, no model. Budget: 15 minutes, most of it the
+    # image build. Blocking: a FAIL line fails the job.
+    name: the sandbox runs under gVisor, and a public stack refuses runc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Run the sandbox under gVisor and refuse runc on a public stack
+        run: |
+          set +e
+          ./.github/selfhost-sandbox-gvisor-smoke.sh 2>&1 | tee sandbox-gvisor.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### sandbox under gVisor"
+            echo '```'
+            grep -E '^(gvisor:|sandbox container:|timing:|PASS|FAIL|RuntimeError|SANDBOX GVISOR)' sandbox-gvisor.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 2 ]; then
+            echo "::error title=selfhost sandbox gVisor::a setup step failed (the SANDBOX GVISOR SETUP FAIL line names it), so this says nothing about the sandbox."
+          elif [ "$code" -ne 0 ]; then
+            echo "::error title=selfhost sandbox gVisor::the gVisor check exited $code. Read the FAIL lines in sandbox-gvisor.log."
           fi
           exit "$code"
 

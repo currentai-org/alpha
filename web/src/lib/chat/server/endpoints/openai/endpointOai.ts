@@ -58,6 +58,7 @@ import {
 	gatewayNoCache,
 	gatewayEndUser,
 	gatewayEndUserHeader,
+	gatewayUserId,
 	gatewayRetryDelayMs,
 } from "$lib/chat/server/gatewayFallbackGate";
 import {
@@ -643,7 +644,7 @@ export async function endpointOai(
 	/** Who the call is for, as the operator's own gateway counts per-user limits (gatewayEndUser). */
 	const endUser = (locals: EndpointParameters["locals"]) =>
 		gatewayEndUser(config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
-			userId: locals?.user?._id?.toString(),
+			userId: gatewayUserId(locals?.user),
 			sessionId: locals?.sessionId,
 		});
 
@@ -674,7 +675,7 @@ export async function endpointOai(
 		...hfBillToHeader(baseURL, { ownLane: false }, locals?.billingOrganization),
 		// The operator's gateway may read who the call is for from a header (gatewayEndUserHeader).
 		...gatewayEndUserHeader(config.MODEL_GATEWAY_USER_HEADER, config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
-			userId: locals?.user?._id?.toString(),
+			userId: gatewayUserId(locals?.user),
 			sessionId: locals?.sessionId,
 		}),
 		// A local endpoint's own custom headers, `{{conversationId}}`/etc. expanded — spread
