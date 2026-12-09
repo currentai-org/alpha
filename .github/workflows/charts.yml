@@ -229,9 +229,14 @@ jobs:
           check_order install
           first=$(kubectl -n "$NS" get job alpha-migrate -o jsonpath='{.metadata.uid}')
           # A changed pod annotation rolls web and the worker, so the upgrade's new pods must also follow the Job.
-          helm upgrade alpha deploy/charts/alpha -n "$NS" --reuse-values \
+          # --reuse-values carries the External Secrets leg's null secretValues, which the schema refuses: give it {}.
+          reset=()
+          [ "$SECRETS" = external-secrets ] && reset=(--set-json 'secretValues={}')
+          helm upgrade alpha deploy/charts/alpha -n "$NS" --reuse-values "${reset[@]}" \
             --set-string 'web.podAnnotations.rehearsal=upgrade' --set-string 'worker.podAnnotations.rehearsal=upgrade' \
             --wait --timeout 6m
+          # Helm's --wait can return before the old ReplicaSet's last pod is gone; rollout status waits for that.
+          kubectl -n "$NS" rollout status deploy/alpha-web --timeout=3m
           kubectl -n "$NS" rollout status deploy/alpha-worker --timeout=3m
           [ "$(kubectl -n "$NS" get job alpha-migrate -o jsonpath='{.metadata.uid}')" != "$first" ] || { echo "::error::the upgrade did not run the migrate Job again"; exit 1; }
           check_order upgrade
