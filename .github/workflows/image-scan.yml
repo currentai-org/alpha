@@ -78,21 +78,34 @@ jobs:
           set -o pipefail
           ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # After a red gate: does the newest digest of the serving stage's base tag clear the base packages'
-      # fixable findings? If it does, the fix is a digest bump in web/Dockerfile; if not, upstream has not
-      # shipped it yet. Either way the run stays red, and its annotation says which.
+      # After a red gate whose fixable findings are all in the base image's Debian packages (the gate fails,
+      # --gate-ours, which skips them, passes): does the newest digest of the serving stage's base tag clear
+      # them? If it does, the fix is a digest bump in web/Dockerfile; if not, upstream has not shipped it yet.
+      # Either way the run stays red, and its annotation says which. A red from the image's own packages, or
+      # a scan that wrote no report, gets no diagnosis.
       - name: Name the newest base image
         id: base
         if: ${{ failure() && steps.gate.outcome == 'failure' }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          set -o pipefail
-          from=$(grep '^FROM ' web/Dockerfile | tail -n 1 | awk '{print $2}')
+          if ! ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate-ours > /dev/null; then
+            echo "The image's own packages fail the gate too, so no base digest bump would clear it."
+            exit 0
+          fi
+          # The serving stage's image: the last FROM line's first word that is not a --flag.
+          from=$(grep -E '^FROM[[:space:]]' web/Dockerfile | tail -n 1 | awk '{for (i = 2; i <= NF; i++) if ($i !~ /^--/) { print $i; exit }}')
+          case "$from" in
+          *@sha256:*) ;;
+          *) echo "::warning title=serving base not pinned::web/Dockerfile's last FROM ($from) has no digest to compare"; exit 0 ;;
+          esac
           echo "ref=${from%@*}" >> "$GITHUB_OUTPUT"
           echo "pinned=${from#*@}" >> "$GITHUB_OUTPUT"
 
       - name: Scan the newest base image
         id: grype-base
-        if: ${{ failure() && steps.base.outcome == 'success' }}
+        if: ${{ failure() && steps.base.outputs.ref != '' }}
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           image: registry:${{ steps.base.outputs.ref }}
