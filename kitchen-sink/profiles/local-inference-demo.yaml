@@ -1,0 +1,16 @@
+# The reference profile behind the local inference demo (PRD section 9). Everything a self-hoster needs
+# to run Alpha on their own machine with no frontier API. `default` means on here and on for new
+# deployments that start from this profile.
+kitchen_sink: "2027.01"
+base: potluck-alpha
+flags:
+  inference.llama-cpp: default
+  safety.shieldstral: on
+  search.searxng: on
+  knowledge.kiwix: on
+  agents.sandbox: on
+  speech.tts: dark
+  speech.asr: dark
+  model.apertus: off
+  model.sea-lion: off
+  safety.coop: off

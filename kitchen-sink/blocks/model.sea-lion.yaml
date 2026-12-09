@@ -1,0 +1,19 @@
+id: model.sea-lion
+slot: model
+title: SEA-LION
+summary: AI Singapore's Southeast Asian language model, served from AI Singapore's host. Alpha pins v4.8; AI Singapore has asked for v5 (see queue/).
+status: seed
+upstream:
+  project: aisingapore/sea-lion
+  url: https://huggingface.co/aisingapore
+  license: LicenseRef-NVIDIA-Open-Model-License
+  license_checked: null
+alpha:
+  flags: []
+  env:
+    required: []
+    optional: []
+  models: [aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B]
+requires: []
+ttl_days: 30
+notes: v4.8 is built on a Nemotron base, whose licence is not OSI-approved. Settle this before a release includes it.

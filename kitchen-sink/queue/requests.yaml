@@ -1,0 +1,19 @@
+# Cache misses: blocks someone has asked for that are not built yet. Each one is a Discovery or Build
+# ticket waiting to happen (PRD section 7, P1 "miss handling"). An entry leaves this file when its block
+# lands in blocks/.
+- id: model.sea-lion-v5
+  asked_by: AI Singapore
+  want: SEA-LION v5 swapped in for v4.8 on the dev deployment.
+  next: Build
+- id: evals.weval
+  asked_by: CIP
+  want: WeVal's participatory evals inside Alpha.
+  next: Build
+- id: agents.metaevolve
+  asked_by: Sentient
+  want: MetaEvolve on the Potluck roadmap.
+  next: Discovery
+- id: safety.roost-osprey
+  asked_by: PRD illustrative config
+  want: ROOST's Osprey alongside the existing safety blocks.
+  next: Discovery

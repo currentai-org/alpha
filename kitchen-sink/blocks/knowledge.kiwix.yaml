@@ -1,0 +1,18 @@
+id: knowledge.kiwix
+slot: knowledge
+title: Kiwix offline archive
+summary: Wikipedia and other ZIM archives served locally, so search can stay on the machine.
+status: seed
+upstream:
+  project: kiwix/kiwix-tools
+  url: https://github.com/kiwix/kiwix-tools
+  license: GPL-3.0-or-later
+  license_checked: null
+alpha:
+  flags: []
+  env:
+    required: [KIWIX_URL]
+    optional: [KIWIX_BOOK, KIWIX_MODE, KIWIX_PUBLIC_URL, SEARCH_LOCAL_ONLY]
+  selfhost_profile: kiwix
+requires: []
+ttl_days: 60

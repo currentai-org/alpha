@@ -1,0 +1,19 @@
+id: search.searxng
+slot: search
+title: SearXNG web search
+summary: Self-hosted metasearch for the open web, used in place of a paid search API.
+status: seed
+upstream:
+  project: searxng/searxng
+  url: https://github.com/searxng/searxng
+  license: AGPL-3.0-or-later
+  license_checked: null
+alpha:
+  flags: []
+  env:
+    required: [SEARXNG_URL]
+    optional: [SEARCH_LOCAL_ONLY]
+  selfhost_profile: searxng
+requires: []
+ttl_days: 30
+notes: Used only while FIRECRAWL_API_KEY is unset. Needs a flag before it can be dark.

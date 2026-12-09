@@ -1,0 +1,17 @@
+id: speech.tts
+slot: speech
+title: Read aloud (text to speech)
+summary: Replies read aloud with Kokoro voices, from a hosted or self-run speech server.
+status: seed
+upstream:
+  project: hexgrad/Kokoro-82M
+  url: https://huggingface.co/hexgrad/Kokoro-82M
+  license: Apache-2.0
+  license_checked: null
+alpha:
+  flags: [read-aloud]
+  env:
+    required: []
+    optional: [READ_ALOUD_BASE_URL, READ_ALOUD_API_KEY, READ_ALOUD_MODEL, READ_ALOUD_VOICE]
+requires: []
+ttl_days: 30

@@ -1,0 +1,19 @@
+id: model.apertus
+slot: model
+title: Apertus
+summary: Swiss AI's open multilingual model, served from its own host through the model gateway.
+status: seed
+upstream:
+  project: swiss-ai/apertus
+  url: https://huggingface.co/swiss-ai
+  license: Apache-2.0
+  license_checked: null
+alpha:
+  flags: []
+  env:
+    required: []
+    optional: []
+  models: [swiss-ai/apertus-v1.5-70b]
+requires: []
+ttl_days: 30
+notes: Enabled today by web/config/picker.ts and MODEL_ALLOWLIST, not by a flag, so it cannot be dark yet.

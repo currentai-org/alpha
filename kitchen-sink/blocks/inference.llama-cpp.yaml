@@ -1,0 +1,18 @@
+id: inference.llama-cpp
+slot: inference
+title: llama.cpp local inference
+summary: Serve open-weight GGUF models on the operator's own CPU or GPU, and let signed-in people add their own local endpoints.
+status: seed
+upstream:
+  project: ggml-org/llama.cpp
+  url: https://github.com/ggml-org/llama.cpp
+  license: MIT
+  license_checked: null
+alpha:
+  flags: [local-inference]
+  env:
+    required: []
+    optional: [LOCAL_MODEL_ALIAS, LOCAL_INFERENCE_INTERNAL_ADDRESSES, LOCAL_GENERATION_TIMEOUT_MS]
+  selfhost_profile: local
+requires: []
+ttl_days: 30

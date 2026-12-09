@@ -1,0 +1,17 @@
+id: agents.sandbox
+slot: agents
+title: Code sandbox
+summary: Each conversation gets a network-less sandbox for running code and handling files, exposed as MCP tools.
+status: seed
+upstream:
+  project: currentai-org/alpha (sandbox/)
+  url: https://github.com/currentai-org/alpha/tree/main/sandbox
+  license: MIT
+  license_checked: null
+alpha:
+  flags: [one-chat-sandbox]
+  env:
+    required: [SANDBOX_URL]
+    optional: []
+requires: []
+ttl_days: 30

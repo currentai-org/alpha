@@ -1,0 +1,18 @@
+id: safety.coop
+slot: safety
+title: Coop moderation
+summary: ROOST's Coop review and moderation service, the default content and child-safety screen.
+status: seed
+upstream:
+  project: roostorg/coop
+  url: https://github.com/roostorg
+  license: NOASSERTION
+  license_checked: null
+alpha:
+  flags: []
+  env:
+    required: [COOP_URL, COOP_API_KEY]
+    optional: [COOP_TIMEOUT_MS, COOP_DASHBOARD_URL]
+requires: []
+ttl_days: 30
+notes: Coop is on when both variables are set. Needs a flag before it can be dark.

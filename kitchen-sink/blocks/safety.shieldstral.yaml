@@ -1,0 +1,19 @@
+id: safety.shieldstral
+slot: safety
+title: Shieldstral guard
+summary: Mistral's Shieldstral-1.0-3B safety classifier on CPU, screening every chat turn.
+status: seed
+upstream:
+  project: mistralai/Shieldstral-1.0-3B
+  url: https://huggingface.co/Abiray/Shieldstral-1.0-3B-GGUF
+  license: Apache-2.0
+  license_checked: null
+alpha:
+  flags: []
+  env:
+    required: [GUARD_SHADOW_URL]
+    optional: []
+  selfhost_profile: safety
+requires: [inference.llama-cpp]
+ttl_days: 30
+notes: The URL turns the screen on (guardGate.ts). Kitchen Sink needs a flag here so the block can sit dark.

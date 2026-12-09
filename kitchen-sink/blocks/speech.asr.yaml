@@ -1,0 +1,18 @@
+id: speech.asr
+slot: speech
+title: Dictation (speech to text)
+summary: The composer mic button, posting audio to an OpenAI-compatible transcription server such as a local Whisper.
+status: seed
+upstream:
+  project: openai/whisper
+  url: https://github.com/openai/whisper
+  license: MIT
+  license_checked: null
+alpha:
+  flags: [dictation]
+  env:
+    required: [TRANSCRIPTION_BASE_URL, TRANSCRIPTION_MODEL]
+    optional: [TRANSCRIPTION_API, TRANSCRIPTION_API_KEY]
+requires: []
+ttl_days: 30
+notes: The upstream is whichever server TRANSCRIPTION_BASE_URL names. Pin one for the reference profile.
