@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0-preview.33](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.32...v0.3.0-preview.33) (2026-12-10)
+
+v0.3.0-preview.32 published no image, so this is the release that carries everything listed under it, with the same migration, `.env` keys and breaking change. Upgrade from v0.3.0-preview.30 straight to this one.
+
+### Bug Fixes
+
+* **image:** the image publishes again: node and the base image both carry OpenSSL 3.5.10, so the scan's libssl ignores are gone ([#659](https://github.com/currentai-org/alpha/pull/659))
+
 ## [0.3.0-preview.32](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.31...v0.3.0-preview.32) (2026-12-10)
 
 v0.3.0-preview.31 published no image, so this is the first release with an image since v0.3.0-preview.30. This release adds one database migration (`0059_open_webui_import_ids`), which `pnpm db:migrate` applies. It adds three optional `.env` keys: `ALERT_URL`, `AGENT_SANDBOX_RUNTIME` and `GOOGLE_PICKER_API_KEY`.
