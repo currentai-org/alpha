@@ -2034,8 +2034,9 @@ jobs:
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   # It also runs in the merge queue, on the merged tree, because the sandbox and worker paths it covers are
   # where two pull requests that each pass alone can break together.
-  # Three parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
-  # worker, cards or browser parts, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
+  # Four parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
+  # worker, cards or browser parts; the runsc leg instead makes the stack public with a Google login, installs gVisor,
+  # and checks the long task's code ran in sandboxes under runsc, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
   # required check's name. Budget: 10 minutes wall per leg.
   tier1-agent:
     name: a long task runs code in the chat sandbox (${{ matrix.part }})
@@ -2050,7 +2051,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [worker, cards, browser]
+        part: [worker, cards, browser, runsc]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
