@@ -210,7 +210,7 @@ import { webSearchPlan } from "$lib/chat/search/webSearchPlan";
 import type { AttachmentKind } from "$lib/chat/server/search/classifierPrompt";
 import { asksForTheLatest, isRecencyQueryDenoised, isUnservableLiveQuery } from "$lib/chat/search/recency";
 import { classifyQueryIntent } from "$lib/chat/search/queryIntent";
-import { logDeclineSafe } from "$lib/chat/server/db/safetyEvents";
+import { declineKind as recordedKind, logDeclineSafe } from "$lib/chat/server/db/safetyEvents";
 import { resolveProbeMarker } from "$lib/chat/server/probeMarker";
 import { usageLimits } from "$lib/chat/server/usageLimits";
 import { textGeneration } from "$lib/chat/server/textGeneration";
@@ -2299,7 +2299,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// JSONB. Best-effort + fire-and-forget so a log hiccup never fails the user's turn; stores
 					// verdict metadata only, never the user's text.
 					logDeclineSafe({
-						kind: moderation.kind,
+						// A check that could not finish declines as child safety, but nothing fired: it is
+						// recorded as screen_unfinished, never as a child-safety violation.
+						kind: recordedKind(moderation),
 						// The operator audit sink records the RAW Coop action (the rule that fired) when there is
 						// one — that's the diagnostic operators cross-check — falling back to the safe label
 						// otherwise. This is server→DB only, never the client.
