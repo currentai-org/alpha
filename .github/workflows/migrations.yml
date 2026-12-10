@@ -8,8 +8,8 @@
 # pull request that is itself the contract step, removing what an earlier release stopped reading, carries
 # the `migration-contract` label, and the check then passes with a notice.
 #
-# It warns for one release before it blocks, so a rule that refuses a migration someone needs shows up as a
-# warning first: set BLOCK to "true" once a release has shipped with it.
+# It blocks: a migration that breaks the release before fails here. Set BLOCK to "false" only to try a new
+# squawk rule, for one release, so a rule that refuses a migration someone needs shows up as a warning first.
 name: Migrations
 
 on:
@@ -30,7 +30,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       CONTRACT: ${{ contains(github.event.pull_request.labels.*.name, 'migration-contract') }}
       SQUAWK: squawk-cli@2.72.0
-      BLOCK: "false"
+      BLOCK: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
