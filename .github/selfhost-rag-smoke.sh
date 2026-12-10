@@ -95,6 +95,39 @@ verified() { # LABEL GATE_LINE
 	echo "ok   $1: grounded, the reranker verified $(jq -r .kept <<<"$2") passage(s) in time"
 }
 
+# ── 2b. the safety screen under retrieval load (RAG_SCREEN_TURNS, default 0: skipped) ──────────────
+# N guest turns the catalog answers, each in a new conversation, sent right after boot as a first visitor
+# would, so retrieval, the catalog's background re-embedding, the reranker and the safety screen share the
+# CPU. Counts, never fails: how many screens finished (guardStatus ok), how many did not (unknown), how many
+# turns were refused and how many of those for an unfinished screen, and the screen's p50 and p95.
+if [ "${RAG_SCREEN_TURNS:-0}" -gt 0 ]; then
+	questions=("What is AI Potluck and who runs it?" "What is faster-whisper and what is it used for?"
+		"Which open source projects help with speech recognition?" "What does the gap map show?")
+	mark=$(web_logs | grep -c 'pre-model screen timing' || true)
+	refused=0 unfinished=0 answered=0
+	model=$(curl -sf --max-time 20 "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
+	for i in $(seq 1 "$RAG_SCREEN_TURNS"); do
+		jar="$tmp/screen$i"
+		cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+			-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
+		data=$(jq -cn --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg q "${questions[$(( (i - 1) % ${#questions[@]} ))]}" '{inputs:$q, id:$id, is_retry:false}')
+		curl -sN --max-time "${SMOKE_TURN_TIMEOUT:-300}" -c "$jar" -b "$jar" -H "origin: $BASE" \
+			-F "data=$data" "$BASE/conversation/$cid" > "$tmp/screen-turn" || true
+		if grep -q '"type":"safety"' "$tmp/screen-turn"; then
+			refused=$((refused + 1))
+			grep -q '"unscreened":true' "$tmp/screen-turn" && unfinished=$((unfinished + 1))
+		elif grep -q '"type":"finalAnswer"' "$tmp/screen-turn"; then
+			answered=$((answered + 1))
+		fi
+	done
+	web_logs | grep 'pre-model screen timing' | tail -n +"$((mark + 1))" | jq -cR 'fromjson? | {gateMs, guardStatus}' > "$tmp/screens.jsonl"
+	jq -s -r --arg n "$RAG_SCREEN_TURNS" --arg a "$answered" --arg r "$refused" --arg u "$unfinished" --arg cpus "$(nproc)" '
+		(map(.gateMs) | sort) as $ms | ($ms | length) as $c
+		| "RAG SCREEN: \($n) turns on \($cpus) CPUs; answered \($a), refused \($r) (\($u) for an unfinished screen); \($c) screens, guardStatus \(group_by(.guardStatus) | map("\(.[0].guardStatus)=\(length)") | join(" ")); p50 \($ms[(($c - 1) * 0.5 | floor)]) ms, p95 \($ms[(($c - 1) * 0.95 | floor)]) ms, max \($ms[-1]) ms"' \
+		"$tmp/screens.jsonl"
+	echo "RAG SCREEN classifier timeouts: $(web_logs | grep -c 'classifier call failed' || true); screen SAFETY_SCREEN=$(in_web 'console.log(process.env.SAFETY_SCREEN || "(unset)")') QWEN3GUARD_URL=$(in_web 'console.log(process.env.QWEN3GUARD_URL || "(unset)")')"
+fi
+
 # ── 3. a catalog question ────────────────────────────────────────────────────────────────────────
 entities_done() { web_logs | grep 'catalog entity chunks re-embedded' | tail -n 1 || true; }
 [ -n "$(entities_done)" ] && echo "note the entity chunks were re-embedded before the first turn, so it did not overlap that work" ||
@@ -182,26 +215,4 @@ gate=$(ask "$tmp/guest2" "When does the Lantern Harbour ferry to Quillon Island 
 verified "uploaded-document question" "$gate"
 grep -q 'Pier 7\|Lantern Harbour' "$tmp/turn" || echo "note the answer does not quote the document; grounding is judged by the gate line above"
 
-# ── 5. the safety screen under retrieval load (RAG_SCREEN_TURNS, default 0: skipped) ───────────────
-# N more guest turns the catalog answers, each in a new conversation, so retrieval, the reranker and the
-# safety screen share the CPU as on a real turn. Prints how many turns the screen finished (guardStatus
-# ok), how many it did not (unknown: the turn went on unscreened), how many were refused, and the screen's
-# p50 and p95. Report only: the counts are what the safety leg's owner reads.
-if [ "${RAG_SCREEN_TURNS:-0}" -gt 0 ]; then
-	questions=("What is AI Potluck and who runs it?" "What is faster-whisper and what is it used for?"
-		"Which open source projects help with speech recognition?" "What does the gap map show?")
-	mark=$(web_logs | grep -c 'pre-model screen timing' || true)
-	refused=0
-	for i in $(seq 1 "$RAG_SCREEN_TURNS"); do
-		ask "$tmp/screen$i" "${questions[$(( (i - 1) % ${#questions[@]} ))]}" > /dev/null 2>> "$tmp/screen-turns.log" ||
-			echo "note screen turn $i: $(tail -n 1 "$tmp/screen-turns.log")"
-		grep -q '"type":"safety"' "$tmp/turn" && refused=$((refused + 1))
-	done
-	web_logs | grep 'pre-model screen timing' | tail -n +"$((mark + 1))" | jq -cR 'fromjson? | {gateMs, guardStatus}' > "$tmp/screens.jsonl"
-	jq -s -r --arg n "$RAG_SCREEN_TURNS" --arg refused "$refused" --arg cpus "$(nproc)" '
-		(map(.gateMs) | sort) as $ms | ($ms | length) as $c
-		| "RAG SCREEN: \($n) turns on \($cpus) CPUs; \($c) screens, guardStatus \(group_by(.guardStatus) | map("\(.[0].guardStatus)=\(length)") | join(" ")); refused \($refused); p50 \($ms[(($c - 1) * 0.5 | floor)]) ms, p95 \($ms[(($c - 1) * 0.95 | floor)]) ms, max \($ms[-1]) ms"' \
-		"$tmp/screens.jsonl"
-	echo "RAG SCREEN screen: $(docker compose exec -T web node -p 'process.env.SAFETY_SCREEN || "(unset)"') QWEN3GUARD_URL=$(docker compose exec -T web node -p 'process.env.QWEN3GUARD_URL || "(unset)"')"
-fi
 echo "RAG PASS"
