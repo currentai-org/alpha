@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0-preview.34](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.33...v0.3.0-preview.34) (2026-12-10)
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** a public `deploy/` stack (guest chat, open sign-up, a mailer or a social login) loses chat's code tools after `update.sh`, because its sandbox now refuses Docker's default runtime as `selfhost/`'s does. Install gVisor and put `AGENT_SANDBOX_RUNTIME=runsc` in `.env`; web and chat keep working meanwhile ([#668](https://github.com/currentai-org/alpha/pull/668))
+
+No database migration. New optional `.env` keys: `QWEN3GUARD_URL`, `SAFETY_SCREEN`, `QWEN3GUARD_MODEL_FILE`, `QWEN3GUARD_MODEL_URL`, `SHIELDSTRAL_SLOTS`, `SHIELDSTRAL_CTX`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and `MASTER_KEY_OFFBOX`.
+
+### Features
+
+* **selfhost:** the safety screen pairs Qwen3Guard with Shieldstral on CPU: Qwen3Guard answers most rules in one call, Shieldstral both child rules, self-harm method and anthropomorphism. `SAFETY_SCREEN=shieldstral` keeps Shieldstral alone ([#34](https://github.com/currentai-org/alpha/pull/34))
+* **deploy:** `setup.sh` turns on the pairing with the safety choice, and `update.sh` moves an existing Shieldstral stack to it once Qwen3Guard starts; when it cannot, it keeps Shieldstral and writes `SAFETY_SCREEN=shieldstral`. Under 8 GB, Shieldstral runs two slots ([#672](https://github.com/currentai-org/alpha/pull/672))
+* **safety:** a self-host answer given without a finished safety check says so beside the answer ([#671](https://github.com/currentai-org/alpha/pull/671))
+* **selfhost:** nightly restic backups off the machine, with a weekly restore check ([#656](https://github.com/currentai-org/alpha/pull/656))
+* **selfhost:** rotate the bucket's key with no file request refused ([#658](https://github.com/currentai-org/alpha/pull/658))
+* **import:** the import names each existing account whose gateway id moves to its Open WebUI id ([#654](https://github.com/currentai-org/alpha/pull/654))
+
+### Bug Fixes
+
+* **safety:** a check that could not finish is recorded as `screen_unfinished`, not as child safety, so it keeps ordinary retention and leaves with a person's wipe ([#670](https://github.com/currentai-org/alpha/pull/670))
+* **deploy:** `smoke.sh` reads the model list as its signed-in session ([#662](https://github.com/currentai-org/alpha/pull/662))
+
 ## [0.3.0-preview.33](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.32...v0.3.0-preview.33) (2026-12-10)
 
 v0.3.0-preview.32 published no image, so this is the release that carries everything listed under it, with the same migration, `.env` keys and breaking change. Upgrade from v0.3.0-preview.30 straight to this one.
