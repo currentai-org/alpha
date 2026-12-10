@@ -100,9 +100,10 @@ answer=$(jq -rRs '[split("\n")[] | fromjson?] as $ev | ($ev | map(select(.type==
 grep -qi 'Morrow' <<< "$answer" || fail "the answer about the attached document does not name its harbour master: $(head -c 400 <<< "$answer")"
 echo "ok   upload: $(tr '\n' ' ' <<< "$answer" | cut -c1-200)" | tee -a "$summary"
 
-# Spend, from every turn's token accounting.
+# Spend, from every turn's token accounting. Web's logger puts the text under "message"; "msg" is kept
+# in case an older image is under test.
 docker compose logs --no-color --no-log-prefix web 2>/dev/null |
-	jq -cR 'fromjson? | select(.msg == "[usage] token accounting")' > "$work/usage.jsonl" || true
+	jq -cR 'fromjson? | objects | select((.message // .msg) == "[usage] token accounting")' > "$work/usage.jsonl" || true
 turns=$(wc -l < "$work/usage.jsonl")
 [ "$turns" -ge 3 ] || fail "web logged token accounting for $turns turns, not 3, so the spend cannot be counted"
 spend=$(jq -rs --argjson pi "$PRICE_IN_USD_PER_M" --argjson po "$PRICE_OUT_USD_PER_M" \
