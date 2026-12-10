@@ -130,15 +130,10 @@ jobs:
       - name: Headless Chromium
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium-headless-shell
-      # Three files failed on this job's first run and predate it; they are excluded by name until fixed,
-      # so every other component test is enforced now. Remove a line when its file passes.
+      # vite.config.ts's client project excludes the files that already failed when this job first ran.
       - name: Component tests
         working-directory: web
-        run: >-
-          pnpm test:client
-          --exclude '**/ChatIntroduction.svelte.test.ts'
-          --exclude '**/google-note.svelte.test.ts'
-          --exclude '**/account-reauth.svelte.test.ts'
+        run: pnpm test:client
 
   # The specs that need a database: the conversation API, the background-task queue and the guard
   # conformance suite's background-worker path among them. vite.config.ts lists them (STATEFUL_SERVER_SPECS).
