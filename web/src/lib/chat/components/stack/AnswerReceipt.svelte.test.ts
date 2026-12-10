@@ -178,4 +178,17 @@ describe("AnswerReceipt — an answer a stand-in wrote", () => {
 		expect(container.textContent).toContain("Bielik 11B v3.9");
 		expect(container.textContent).not.toMatch(/Not in Alpha.s catalogue yet/);
 	});
+
+	it("names an answer from before the stand-in by the version that wrote it", async () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const recorded = bielik.name;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		const { container } = await render(AnswerReceipt, {
+			message: answer({ routerMetadata: { route: "", model: bielik.gatewayId!, provider: "scaleway" as never } }),
+			conversationModelId: bielik.gatewayId!,
+		});
+		expect(container.textContent).not.toContain("v3.9");
+		setStandIns([]);
+		expect(container.textContent).toContain(recorded);
+	});
 });

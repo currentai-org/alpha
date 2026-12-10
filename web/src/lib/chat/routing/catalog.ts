@@ -665,9 +665,11 @@ export const MODEL_HOSTS: Record<string, OrgId> = {
  * gateway serves through a listed minor-version sibling is named at the sibling's version everywhere
  * the app names it, picker, panels, routing notes and receipts alike.
  */
+const recordedNames = new Map<string, string>();
 export const catalog: CatalogModel[] = models.map((m) => {
 	const entry = { ...m, provider: MODEL_HOSTS[m.id] };
 	const recorded = m.name;
+	recordedNames.set(m.id, recorded);
 	Object.defineProperty(entry, 'name', {
 		enumerable: true,
 		get: () => {
@@ -721,6 +723,17 @@ export function catalogByGatewayId(gatewayId: string | undefined): CatalogModel 
 	// A stand-in's served id resolves to the entry it answers for, so a receipt names it.
 	const key = catalogKey(standingInFor(gatewayId) ?? gatewayId);
 	return catalog.find((m) => m.gatewayId && catalogKey(m.gatewayId) === key);
+}
+
+/**
+ * The entry for an id a turn recorded, named as that id. A sibling's id reads at the sibling's version.
+ * The configured id itself was recorded by an answer from before the stand-in, which that version wrote,
+ * so it keeps the entry's recorded name.
+ */
+export function catalogForAnswer(recordedId?: string): CatalogModel | undefined {
+	const entry = recordedId ? catalogByGatewayId(recordedId) : undefined;
+	if (!entry || standingInFor(recordedId!) || !standInFor(entry.gatewayId)) return entry;
+	return { ...entry, name: recordedNames.get(entry.id) ?? entry.name };
 }
 
 /**

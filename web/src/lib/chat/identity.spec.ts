@@ -23,6 +23,12 @@ describe("resolveModelIdentity — a model a listed sibling answers for (standIn
 		expect(resolveModelIdentity(sibling).maker).toBe(orgs[bielik.maker].name);
 	});
 
+	it("names an id a turn recorded as recorded, so an answer from before the stand-in keeps its version", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		expect(resolveModelIdentity(bielik.gatewayId, { recorded: true }).short).not.toMatch(/v3\.9/);
+	});
+
 	it("names a model with no stand-in as before", () => {
 		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
 		expect(resolveModelIdentity(bielik.gatewayId).short).toBe(bielik.name);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { catalog, catalogByGatewayId } from "./catalog";
+import { catalog, catalogByGatewayId, catalogForAnswer } from "./catalog";
 import { setStandIns, standInFor, standingInFor } from "./standIns";
 
 const bielik = catalog.find((m) => m.id === "bielik-11b")!;
@@ -23,5 +23,13 @@ describe("the deployment's stand-ins name a catalog model at the version that an
 		setStandIns([{ id: bielik.gatewayId!, answeredBy: sibling }]);
 		expect(catalogByGatewayId(sibling)?.id).toBe("bielik-11b");
 		expect(standingInFor(sibling)).toBe(bielik.gatewayId!.toLowerCase());
+	});
+
+	it("names an id a turn recorded as recorded: the sibling's at its version, the configured one at its own", () => {
+		const recorded = bielik.name;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: sibling }]);
+		expect(catalogForAnswer(sibling)?.name).toBe("Bielik 11B v3.9");
+		expect(catalogForAnswer(bielik.gatewayId)?.name).toBe(recorded);
+		expect(catalogForAnswer(bielik.gatewayId)?.maker).toBe(bielik.maker);
 	});
 });
