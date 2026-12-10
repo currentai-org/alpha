@@ -43,8 +43,8 @@ export const WITHDRAWN: readonly Withdrawal[] = [
 	{
 		model: "BSC-LT/ALIA-40b-instruct",
 		ticket: "CUR-4228",
-		until: "2026-12-05",
-		why: "hand-picked ALIA turns can end failed and empty at about 60 s; it comes back once a picker probe answers 9 of 9",
+		until: "2027-01-31",
+		why: "held pending a decision outside engineering; restore only on the owners' word",
 		specTag: "needs-alia",
 	},
 ];
