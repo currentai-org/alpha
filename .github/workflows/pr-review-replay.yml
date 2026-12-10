@@ -1,0 +1,85 @@
+name: Open-model review replay
+
+# Measures the open-model reviewer (pr-review-open-model.yml) before it gates anything: PR-Agent reviews the last
+# pull requests merged into main and the planted defects in .github/pr-reviewer/replay/planted.tsv, in its local
+# mode, and the job counts the reviews that raise a finding. Nothing is posted on any pull request. Started by hand.
+#
+# It reads the model key from the pr-review environment, which admits main alone, so it runs only on main. The model
+# settings below are the Review step's in pr-review-open-model.yml and change with it. The reviews, their logs and
+# summary.tsv are the run's artifact; whether a planted defect's review names that defect is read by a person.
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: How many of the newest merged pull requests to review
+        type: number
+        default: 30
+
+permissions: {}
+
+concurrency:
+  group: pr-review-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: replay the open-model reviewer
+    environment: pr-review
+    runs-on: ubuntu-latest
+    # About a minute a review, 35 reviews.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      OPENAI__KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
+      OPENAI__API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
+      CONFIG__MODEL: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+      LITELLM__CUSTOM_LLM_PROVIDER: openai
+      LITELLM__FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
+      LITELLM__FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'
+      CONFIG__FALLBACK_MODELS: '["mistralai/mistral-large-2512"]'
+      CONFIG__NUM_RETRIES: "1"
+      CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: "false"
+      CONFIG__AI_TIMEOUT: "120"
+      CONFIG__CUSTOM_MODEL_MAX_TOKENS: "48000"
+      CONFIG__MAX_MODEL_TOKENS: "48000"
+      CONFIG__MAX_OUTPUT_TOKENS: "16000"
+      CONFIG__LARGE_PATCH_POLICY: clip
+      CONFIG__TEMPERATURE: "0.2"
+      CONFIG__PUBLISH_OUTPUT_PROGRESS: "false"
+      PR_REVIEWER__ENABLE_LARGE_PR_CHUNKING: "false"
+      PR_REVIEWER__NUM_MAX_FINDINGS: "5"
+      PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY: "false"
+      PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT: "false"
+      PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW: "false"
+      PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
+        Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
+        comments already state is not a finding. A value the operator sets in their own .env is not an
+        injection risk. If nothing qualifies, say "no issues".
+    steps:
+      - name: Main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error title=Open-model review replay::runs on main only"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Is a model key configured
+        run: |
+          if [ -z "${OPENAI__KEY:-}" ]; then
+            echo "::error title=Open-model review replay::no model key in the pr-review environment"
+            exit 1
+          fi
+      - name: Replay
+        env:
+          COUNT: ${{ inputs.count }}
+        run: .github/pr-reviewer/replay.sh "$RUNNER_TEMP/replay" "$COUNT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: replay
+          path: ${{ runner.temp }}/replay
+          retention-days: 30
