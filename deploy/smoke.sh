@@ -52,7 +52,11 @@ done
 echo "ok   $CHAT/healthcheck 200"
 
 # 2. The model list.
-models=$(curl -sf "${hdr[@]}" --max-time 20 "$BASE$CHAT/api/models") || fail "GET $CHAT/api/models failed"
+# Sent with the jar: with guest chat off, a request with no session is redirected to sign in, and a
+# redirect's empty body would read as "no model advertised".
+code=$(curl -s "${hdr[@]}" -o "$tmp/models" -w '%{http_code}' --max-time 20 -b "$jar" "$BASE$CHAT/api/models") || fail "GET $CHAT/api/models failed"
+[ "$code" = 200 ] || fail "GET $CHAT/api/models returned $code, not 200 (a 302 means this session is not signed in and guest chat is off)"
+models=$(cat "$tmp/models")
 model=${SMOKE_MODEL:-$(jq -r '.[0].id // .[0].name // empty' <<<"$models")}
 [ -n "$model" ] || fail "no model advertised: $(head -c 500 <<<"$models")"
 echo "ok   model $model"
