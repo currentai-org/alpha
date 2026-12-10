@@ -15,7 +15,8 @@ cat > "$dir/bin/curl" <<'STUB'
 url=${*: -1}
 case "$url" in
 */healthcheck) out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done; [ -z "$out" ] || : > "$out"; printf 200 ;;
-*/api/models) echo '[{"id":"stub-model"}]' ;;
+*/api/models) out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+	if [ "${MODELS_CODE:-200}" = 200 ]; then echo '[{"id":"stub-model"}]' > "$out"; else : > "$out"; fi; printf '%s' "${MODELS_CODE:-200}" ;;
 */conversation) echo '{"conversationId":"c1"}' ;;
 */conversation/c1) cat "$FIXTURE" ;;
 esac
@@ -38,4 +39,5 @@ check "narration between tool rounds left in the answer fails" narration-kept-in
 check "a reply that is all reasoning fails" reasoning-only 1 "SMOKE FAIL: empty answer: the reply was"
 check "an answer inside a reasoning block left open fails" reasoning-left-open 1 "SMOKE FAIL: the reply ends inside an unclosed reasoning block"
 check "a turn that called no tool passes" no-tools 0 "SMOKE PASS"
+MODELS_CODE=302 check "a model list redirected to sign in fails naming the redirect" no-tools 1 "SMOKE FAIL: GET /chat/api/models returned 302, not 200"
 exit "$failed"
