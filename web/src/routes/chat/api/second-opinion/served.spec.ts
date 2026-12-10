@@ -37,10 +37,12 @@ vi.mock("$lib/chat/server/api/utils/resolveConversation", () => ({
 vi.mock("$lib/chat/server/generateFromDefaultEndpoint", () => ({
 	generateFromDefaultEndpoint: (opts: {
 		modelId: string;
-		onServed?: (s: { requestedModel?: string; backend?: string; provider?: string }) => void;
+		onServed?: (s: { requestedModel?: string; backend?: string; model?: string; provider?: string }) => void;
 	}) => {
 		opts.onServed?.({ requestedModel: opts.modelId });
 		if (opts.modelId === "panelist-a") opts.onServed?.({ backend: "router.huggingface.co", provider: "scaleway" });
+		// Panelist B's seat is answered by a listed sibling, which its call asked for by its own id.
+		if (opts.modelId === "panelist-b") opts.onServed?.({ model: "panelist-b-v1.2" });
 		return (async function* () {
 			yield* [];
 			return opts.modelId === "aggregator" ? "AGREES" : "Canberra.";
@@ -74,6 +76,19 @@ describe("POST /chat/api/second-opinion — where each take ran", () => {
 
 			const stored = saved.at(-1)?.messages.find((m) => m.id === "a1")?.opinions ?? [];
 			expect(stored.find((o) => o.model === "panelist-a")).toMatchObject({ provider: "scaleway" });
+		},
+		90_000
+	);
+
+	it(
+		"stores the id a seat's call ran under when a sibling answered for it, and none when the seat answered itself",
+		async () => {
+			const done = await askPanel();
+			const byModel = new Map((done.opinions ?? []).map((o) => [o.model, o]));
+			expect(byModel.get("panelist-b")?.servedModel).toBe("panelist-b-v1.2");
+			expect(byModel.get("panelist-a")?.servedModel).toBeUndefined();
+			const stored = saved.at(-1)?.messages.find((m) => m.id === "a1")?.opinions ?? [];
+			expect(stored.find((o) => o.model === "panelist-b")?.servedModel).toBe("panelist-b-v1.2");
 		},
 		90_000
 	);

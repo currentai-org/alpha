@@ -31,6 +31,7 @@ import {
 	withMeasuredReasoningEffort,
 } from "./modelsCatalog";
 import { extraEndpointEnv, openWebUiExtraEndpoints } from "./env/openWebUiAliases";
+import { evalFingerprint } from "./evalFingerprint";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "./models";
 
 // Minimal CatalogEntry fixtures. The shape mirrors the upstream /models payload (id required, the
@@ -88,6 +89,12 @@ describe("an allowlisted id the gateway moved to a new minor version", () => {
 		const [, bielik] = toModelConfigs(allowed, opts);
 		expect(bielik.id).toBe(V30);
 		expect(bielik.endpoints?.[0]).toMatchObject({ baseURL: "https://gateway.example/v1", modelId: V32 });
+	});
+
+	it("gives evaluations a different fingerprint than the configured model answering itself", () => {
+		const [own] = toModelConfigs(selectAllowedModels([entry(V30)], V30), opts);
+		const [sibling] = toModelConfigs(selectAllowedModels([entry(V32)], V30), opts);
+		expect(evalFingerprint(sibling)).not.toBe(evalFingerprint(own));
 	});
 
 	it("takes the newest listed minor when more than one passes", () => {

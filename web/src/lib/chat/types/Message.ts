@@ -486,6 +486,9 @@ export type Message = Partial<Timestamps> & {
 		 *  when the call reported neither, and then the take says so rather than naming a planned host. */
 		backend?: string;
 		provider?: string;
+		/** The id the call ran under when it differs from `model`: a listed sibling standing in for an
+		 *  allowlisted id the gateway no longer lists. Absent when the model answered under its own id. */
+		servedModel?: string;
 	}[];
 
 	// Panelists the panel listed that gave no take (empty, failed, or still running at the deadline), so a
