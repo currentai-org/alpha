@@ -3,7 +3,8 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Harness from './ChatComposerFrame.harness.svelte';
-import { catalogByGatewayId } from '$lib/chat/routing/catalog';
+import { catalog, catalogByGatewayId } from '$lib/chat/routing/catalog';
+import { versionedName } from '$lib/chat/routing/modelVersion';
 import { AUTO, modelChoice } from '$lib/chat/routing/choice';
 
 // The model menu opens on press and rises over the button that opened it, its rows under the pointer.
@@ -14,12 +15,25 @@ import { AUTO, modelChoice } from '$lib/chat/routing/choice';
 // params with the open conversation's id.
 const autoFlag = vi.hoisted(() => ({ on: false }));
 const openChat = vi.hoisted(() => ({ id: undefined as string | undefined }));
+// Models laid over the layout's own list, by id: lets a spec say a served model is answered by a sibling.
+const modelPatch = vi.hoisted(() => ({ byId: {} as Record<string, Record<string, unknown>> }));
 vi.mock('$app/state', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$app/state')>();
 	const page = new Proxy(actual.page, {
 		get: (target, key) =>
 			key === 'data'
-				? { ...target.data, autoRoutingEnabled: autoFlag.on }
+				? {
+						...target.data,
+						autoRoutingEnabled: autoFlag.on,
+						...(Object.keys(modelPatch.byId).length
+							? {
+									models: [
+										...((target.data.models ?? []) as { id: string }[]),
+										...Object.entries(modelPatch.byId).map(([id, patch]) => ({ id, ...patch }))
+									]
+								}
+							: {})
+					}
 				: key === 'params'
 					? { ...target.params, ...(openChat.id ? { id: openChat.id } : {}) }
 					: Reflect.get(target, key)
@@ -426,5 +440,22 @@ describe('a model picked in another chat, with Auto on', () => {
 		await expect.element(page.getByRole('menu')).toBeVisible();
 		await expect.element(page.getByRole('menuitemradio', { name: /^Auto/ })).toHaveAttribute('aria-checked', 'true');
 		expect(nextSwitch()).toBeNull();
+	});
+});
+
+describe('a model the gateway serves through a listed minor-version sibling', () => {
+	afterEach(() => {
+		modelPatch.byId = {};
+	});
+
+	it('is named in the menu by the version that answers, not the one its catalog entry records', async () => {
+		const bielik = catalog.find((m) => m.id === 'bielik-11b')!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, 'v3.9');
+		modelPatch.byId = { [bielik.gatewayId!]: { answeredBy: sibling } };
+		cleanup();
+		render(Harness, { props: {} });
+		await modelButton().click();
+		const row = page.getByRole('menu').element().querySelector<HTMLElement>(`[data-model-id="${bielik.gatewayId}"]`);
+		expect(row?.textContent).toContain(versionedName(bielik.name, sibling));
 	});
 });

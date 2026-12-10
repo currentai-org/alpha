@@ -20,7 +20,7 @@ import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { configKey } from "$lib/chat/server/endpointKey";
 import { config } from "$lib/chat/server/config";
 import { mistralChatLane } from "$lib/chat/server/mistralKey";
-import { VERSIONED, isMinorSibling } from "$lib/chat/server/modelVersion";
+import { VERSIONED, isMinorSibling } from "$lib/chat/routing/modelVersion";
 
 /** The listed sibling a catalog entry stands in for, set by selectAllowedModels. */
 const siblingOf = (m: CatalogEntry): string | undefined => (m as { siblingId?: string }).siblingId;

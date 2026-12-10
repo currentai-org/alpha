@@ -1,5 +1,5 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
-import { isMinorSibling } from "$lib/chat/server/modelVersion";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
 import { json } from "$lib/chat/server/api/utils/json";
 import { ObjectId } from "bson";

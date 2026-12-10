@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
-import { isMinorSibling } from "$lib/chat/server/modelVersion";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { config } from "$lib/chat/server/config";
 import { modelTakesImagesNow } from "$lib/chat/server/textOnly";
 import {
