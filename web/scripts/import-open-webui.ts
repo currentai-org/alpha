@@ -25,6 +25,9 @@
  * gets a text sidecar. Safe to rerun: a conversation already imported is left alone unless the source
  * changed, and a file already stored is not uploaded again. A memory, note or share link edited in Open WebUI
  * since is brought up to date, unless the person changed or removed it in Alpha, which the report names.
+ * A person's Open WebUI user id is kept on their account, and the model gateway is told that id from then
+ * on (MODEL_GATEWAY_SENDS_USER). The report's "gateway id: <old> -> <new>" line names each account that was
+ * already in Alpha and so moves at the gateway (deploy/README.md, "A spending cap per person").
  * Prints a parity report; exits 1 when in
  * does not equal out, 2 when the source is refused or the arguments are wrong.
  */

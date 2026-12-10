@@ -313,6 +313,13 @@ room for the request, and web logs `money-cap-no-room` for you. `docker compose 
 money-cap` shows each refusal. A workspace admin sees what each member has spent this period, and how many
 tokens, on the workspace page; Alpha reads it from Otari with the key it already holds.
 
+A person brought over from Open WebUI (`pnpm import:open-webui`) is counted by their Open WebUI user id
+instead, so a gateway that already counted them there keeps their budget. That includes someone who already
+had an Alpha account the import matched on email: from that run on, the gateway counts them under the new id,
+and what they spent under their account id stays there. The import's report lists each such account on a
+`gateway id: <old> -> <new>` line; carry the person's spend or budget over in Otari or LiteLLM if they should
+not start the period afresh.
+
 The `money-cap-litellm` profile does the same job with the [LiteLLM proxy](https://github.com/BerriAI/litellm)
 (MIT outside its `enterprise/` directory) in place of Otari. Use one profile or the other, never both. Its
 `.env` lines:
