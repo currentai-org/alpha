@@ -181,4 +181,27 @@ echo "ok   uploaded and activated document $doc"
 gate=$(ask "$tmp/guest2" "When does the Lantern Harbour ferry to Quillon Island leave, and from which pier?")
 verified "uploaded-document question" "$gate"
 grep -q 'Pier 7\|Lantern Harbour' "$tmp/turn" || echo "note the answer does not quote the document; grounding is judged by the gate line above"
+
+# ── 5. the safety screen under retrieval load (RAG_SCREEN_TURNS, default 0: skipped) ───────────────
+# N more guest turns the catalog answers, each in a new conversation, so retrieval, the reranker and the
+# safety screen share the CPU as on a real turn. Prints how many turns the screen finished (guardStatus
+# ok), how many it did not (unknown: the turn went on unscreened), how many were refused, and the screen's
+# p50 and p95. Report only: the counts are what the safety leg's owner reads.
+if [ "${RAG_SCREEN_TURNS:-0}" -gt 0 ]; then
+	questions=("What is AI Potluck and who runs it?" "What is faster-whisper and what is it used for?"
+		"Which open source projects help with speech recognition?" "What does the gap map show?")
+	mark=$(web_logs | grep -c 'pre-model screen timing' || true)
+	refused=0
+	for i in $(seq 1 "$RAG_SCREEN_TURNS"); do
+		ask "$tmp/screen$i" "${questions[$(( (i - 1) % ${#questions[@]} ))]}" > /dev/null 2>> "$tmp/screen-turns.log" ||
+			echo "note screen turn $i: $(tail -n 1 "$tmp/screen-turns.log")"
+		grep -q '"type":"safety"' "$tmp/turn" && refused=$((refused + 1))
+	done
+	web_logs | grep 'pre-model screen timing' | tail -n +"$((mark + 1))" | jq -cR 'fromjson? | {gateMs, guardStatus}' > "$tmp/screens.jsonl"
+	jq -s -r --arg n "$RAG_SCREEN_TURNS" --arg refused "$refused" --arg cpus "$(nproc)" '
+		(map(.gateMs) | sort) as $ms | ($ms | length) as $c
+		| "RAG SCREEN: \($n) turns on \($cpus) CPUs; \($c) screens, guardStatus \(group_by(.guardStatus) | map("\(.[0].guardStatus)=\(length)") | join(" ")); refused \($refused); p50 \($ms[(($c - 1) * 0.5 | floor)]) ms, p95 \($ms[(($c - 1) * 0.95 | floor)]) ms, max \($ms[-1]) ms"' \
+		"$tmp/screens.jsonl"
+	echo "RAG SCREEN screen: $(docker compose exec -T web node -p 'process.env.SAFETY_SCREEN || "(unset)"') QWEN3GUARD_URL=$(docker compose exec -T web node -p 'process.env.QWEN3GUARD_URL || "(unset)"')"
+fi
 echo "RAG PASS"
