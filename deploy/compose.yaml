@@ -182,11 +182,11 @@ services:
       - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
       - --alias
       - Qwen/Qwen3Guard-Gen-0.6B
-      # Four slots of 6,144 tokens: a screened chunk is at most 12,000 characters.
+      # One slot of 6,144 tokens, as ../selfhost/compose.yaml: four slots do not fit the 6 GB box beside Shieldstral.
       - --parallel
-      - "4"
+      - "1"
       - --ctx-size
-      - "24576"
+      - "6144"
       - --jinja
     environment:
       LLAMA_CACHE: /models
