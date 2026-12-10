@@ -1262,9 +1262,10 @@ With the `s3` profile's SeaweedFS, which issues the key as well as holding the b
    `docker compose --profile local --profile s3 up -d --wait seaweedfs`. File reads and writes fail
    for the few seconds it takes to start, so do this in the same quiet moment.
 
-CI: the `move-files-selfhost` job runs the SeaweedFS steps on a stack holding an uploaded document
-(`.github/selfhost-key-rotation-walk.sh`). It downloads the document every quarter second through step 3
-and fails on any refused download.
+CI: the `move-files-selfhost` job runs both sets of steps on a stack holding an uploaded document
+(`.github/selfhost-key-rotation-walk.sh`), with SeaweedFS standing in for the provider's console in the
+own-bucket steps. It downloads the document every quarter second through each step 3 and fails on any
+refused download, and on an old key that still works once it is dropped or deleted.
 
 ## Every service a request passes through
 
