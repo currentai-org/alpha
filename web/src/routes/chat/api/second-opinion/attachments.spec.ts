@@ -6,16 +6,16 @@ vi.mock("$lib/chat/server/chat/rateLimit", () => ({ enforceRequestRateLimits: vi
 // One panel model that reads images (Apertus 1.5 70B) and one that doesn't (Bielik 11B v3), both by
 // the routing catalog, so each half of the contract has a real panel model id behind it.
 const VISION = "swiss-ai/apertus-v1.5-70b";
-const TEXT_ONLY = "speakleash/Bielik-11B-v3.0-Instruct";
+const TEXT_ONLY = "speakleash/Bielik-11B-v3.2-Instruct";
 vi.mock("$lib/chat/server/models", () => ({
 	models: [
 		{ id: "swiss-ai/apertus-v1.5-70b", displayName: "Apertus" },
-		{ id: "speakleash/Bielik-11B-v3.0-Instruct", displayName: "Bielik" },
+		{ id: "speakleash/Bielik-11B-v3.2-Instruct", displayName: "Bielik" },
 		{ id: "aggregator", displayName: "Aggregator" },
 	],
 }));
 vi.mock("$lib/chat/server/config", () => ({
-	config: { COMPARE_PANEL: "swiss-ai/apertus-v1.5-70b,speakleash/Bielik-11B-v3.0-Instruct", AGGREGATOR_MODEL: "aggregator" },
+	config: { COMPARE_PANEL: "swiss-ai/apertus-v1.5-70b,speakleash/Bielik-11B-v3.2-Instruct", AGGREGATOR_MODEL: "aggregator" },
 }));
 vi.mock("$lib/chat/server/tuning", () => ({ getTuning: vi.fn(async () => ({})) }));
 vi.mock("$lib/chat/server/chat/conversationWrites", () => ({
