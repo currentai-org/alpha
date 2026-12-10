@@ -37,8 +37,9 @@
 #                          --keep-monthly 12)
 #   ALPHA_BACKUP_KEEP_LOCAL  backups/ directories kept here once pushed (default 3)
 #   ALERT_URL              a failed backup or restore check is posted there, as update.sh does
-#   MASTER_KEY_OFFBOX      where your copy of keys/master.json is kept; until it is set, every run warns,
-#                          and posts the warning, that the key exists only on this machine
+#   MASTER_KEY_OFFBOX      set to the value the warning prints once you have copied keys/master.json off
+#                          this machine; until then every run warns, and posts the warning. It is your word,
+#                          not a check, and a key made again needs a new copy and a new value
 # Each is read from the environment or from .env. Needs docker compose and gzip on the host, and restic
 # for the off-machine copy.
 set -euo pipefail
@@ -121,11 +122,16 @@ restic_ready() {
 }
 
 # The key every sealed file opens with lives in keys/master.json on this machine alone until you copy it.
-# MASTER_KEY_OFFBOX in .env says you did (any text, such as where the copy is), and stops the warning.
+# Nothing here can see a copy (the file is root's, and the copy is elsewhere), so MASTER_KEY_OFFBOX in .env
+# is your word that you made one: it names this key file by inode and modification time, which can be read
+# without reading the key, so a key made again (a new install, keys/ deleted) warns again until you copy
+# that one too.
 warn_master_key() {
 	[ -e keys/master.json ] || return 0
-	[ -z "$(setting MASTER_KEY_OFFBOX)" ] || return 0
-	local msg='keys/master.json, the key every sealed file opens with, exists only on this machine: copy it somewhere apart from the backups, then set MASTER_KEY_OFFBOX in .env to where the copy is (README.md, "What to keep safe")'
+	local id
+	id=$(stat -c '%i-%Y' keys/master.json)
+	[ "$(setting MASTER_KEY_OFFBOX)" != "$id" ] || return 0
+	local msg="keys/master.json, the key every sealed file opens with, has no copy off this machine that you have told backup.sh about: copy it somewhere apart from the backups (sudo cat keys/master.json), then set MASTER_KEY_OFFBOX=$id in .env (README.md, \"Off this machine\")"
 	echo "backup: WARNING: $msg" >&2
 	alert "warning: $msg"
 }

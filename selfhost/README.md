@@ -1093,10 +1093,12 @@ RESTIC_REPOSITORY=... RESTIC_PASSWORD=... restic restore latest --target /tmp/al
 
 The repository never holds `.env`, `RESTIC_PASSWORD` or `keys/`: `backup.sh` copies none of them, so
 whoever reaches the repository still cannot open it or a sealed file. Keep those apart from it and from
-each other, as the table below says. Until `.env` says where your copy of `keys/master.json` is
-(`MASTER_KEY_OFFBOX=`, any text, such as "the team password manager"), every run warns, on its output and
-at `ALERT_URL`, that the key exists only on this machine. The file is root's (the `master-key` service
-writes it), so copy it with `sudo cat keys/master.json`.
+each other, as the table below says. Every run also warns, on its output and at `ALERT_URL`, that
+`keys/master.json` has no copy off this machine, until you copy it (`sudo cat keys/master.json`: the
+`master-key` service writes it as root) and set `MASTER_KEY_OFFBOX` in `.env` to the value the warning
+prints. **That setting is your word that a copy exists, not a check:** `backup.sh` cannot see the copy, and
+any value that matches stops the warning. The value names this key file by inode and modification time,
+so a key made again, on a new install or after `keys/` was deleted, warns again until you copy that one.
 
 The self-host CI's `backup-offbox` job installs the timers as above against a repository on the runner,
 runs the nightly backup and the weekly check, destroys the stack and its local backups, restores from the
@@ -1110,7 +1112,7 @@ password must each post to `ALERT_URL`.
 | --- | --- | --- |
 | The database | `db.sql.gz` from `backup.sh` | Every account, conversation, setting and workspace. |
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
-| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says where your copy is | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
+| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says you copied it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `RESTIC_PASSWORD` | `.env` only | Every snapshot in the restic repository: restic encrypts them with it and cannot open them without it. |
 | `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
