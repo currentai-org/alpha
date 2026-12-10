@@ -1,4 +1,5 @@
 import { ObjectId } from "bson";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import type { env as publicEnv } from "$env/dynamic/public";
 import { seesDeveloperTools } from "$lib/chat/server/adminRoles";
@@ -219,6 +220,12 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 	};
 }
 
+/** The id of a minor-version sibling the model's own lane asks for in its place, if any. */
+export function standIn(model: { id: string; endpoints?: unknown[] }): string | undefined {
+	const wire = (model.endpoints?.[0] as { modelId?: string } | undefined)?.modelId;
+	return wire && isMinorSibling(model.id, wire) ? wire : undefined;
+}
+
 export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsResponse> {
 	try {
 		const { models: registry } = await import("$lib/chat/server/models");
@@ -243,6 +250,8 @@ export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsRes
 				// model would advertise a field that only a local one can ever have a value for.
 				// Present only where it means something.
 				...(model.localEndpointKind ? { localEndpointKind: model.localEndpointKind } : {}),
+				// A listed sibling answering for this id (modelsCatalog.ts), so the picker can name its version.
+				...(standIn(model) ? { answeredBy: standIn(model) } : {}),
 				description: model.description,
 				knownWeakSpot: knownWeakSpotFor(model.id),
 				logoUrl: model.logoUrl,

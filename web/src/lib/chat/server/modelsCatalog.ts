@@ -20,6 +20,10 @@ import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { configKey } from "$lib/chat/server/endpointKey";
 import { config } from "$lib/chat/server/config";
 import { mistralChatLane } from "$lib/chat/server/mistralKey";
+import { VERSIONED, isMinorSibling } from "$lib/chat/routing/modelVersion";
+
+/** The listed sibling a catalog entry stands in for, set by selectAllowedModels. */
+const siblingOf = (m: CatalogEntry): string | undefined => (m as { siblingId?: string }).siblingId;
 
 /** `defaultHeaders` carrying `X-HF-Bill-To` for a lane on the HF router, else nothing. */
 function billToDefaultHeaders(baseURL: string | undefined, billTo: string | undefined) {
@@ -52,10 +56,29 @@ export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: strin
 	// Order by the allowlist, not the upstream router catalog order, so the FIRST allowlisted id
 	// deterministically becomes defaultModel (models[0]) downstream.
 	const byId = new Map(data.map((m) => [m.id, m]));
-	const filtered = allowlist.map((id) => byId.get(id)).filter((m): m is CatalogEntry => Boolean(m));
+	// A gateway that moves a model to a new minor version (Bielik v3.0 to v3.2) would otherwise drop it
+	// from the picker until config names the new id. Its listed sibling answers under the configured id,
+	// so every profile keyed on that id still applies, and the lane asks for the sibling by its own id,
+	// which is the id turn records carry. Only a sibling the tool-call probe saw pass stands in.
+	const substituted: { configured: string; served: string }[] = [];
+	const filtered = allowlist
+		.map((id) => {
+			const listed = byId.get(id);
+			if (listed) return listed;
+			const sibling = probedSibling(id, data.filter((m) => !allowSet.has(m.id)));
+			if (!sibling) return undefined;
+			substituted.push({ configured: id, served: sibling.id });
+			return { ...sibling, id, siblingId: sibling.id } as CatalogEntry;
+		})
+		.filter((m): m is CatalogEntry => Boolean(m));
+	if (substituted.length) {
+		// Logged as an error, as a missing id is: config still names an id the gateway dropped, and the alerts on
+		// this line (by its text, and by level) keep firing until config names the new one.
+		logger.error({ substituted }, "[models] allowlisted ids are in no catalog; a listed sibling answers for each");
+	}
 	// A picker id the catalog does not hold is dropped from the picker without a word, so a typo in
 	// config/inference.ts or an id the gateway stopped serving would look like a smaller picker.
-	const missing = allowlist.filter((id) => !byId.has(id));
+	const missing = allowlist.filter((id) => !byId.has(id) && !substituted.some((s) => s.configured === id));
 	if (filtered.length && missing.length) {
 		logger.error({ missing }, "[models] allowlisted ids are in no catalog and are not offered");
 	}
@@ -78,6 +101,23 @@ export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: strin
 		"[models] Allowlist matched nothing in the live catalog — refusing to widen to the full catalog"
 	);
 	return [];
+}
+
+
+/**
+ * The listed model that differs from `id` only in its minor version, with a passing tool-call probe:
+ * the newest such minor, or undefined. A new major version is a different model and never stands in.
+ */
+export function probedSibling(id: string, listed: CatalogEntry[]): CatalogEntry | undefined {
+	if (!VERSIONED.test(id)) return undefined;
+	let best: { entry: CatalogEntry; minor: number } | undefined;
+	for (const entry of listed) {
+		const v = VERSIONED.exec(entry.id);
+		if (!v || !isMinorSibling(id, entry.id) || !probedToolCalls(entry.id)) continue;
+		const minor = Number(v[3]);
+		if (!best || minor > best.minor) best = { entry, minor };
+	}
+	return best?.entry;
 }
 
 export interface ToModelConfigsOptions {
@@ -173,7 +213,8 @@ export function toModelConfigs(
 			name: m.id,
 			// The id is a wire name ("swiss-ai/apertus-v1.5-70b"); a visitor reads this one wherever a
 			// model is listed, Settings included. Search still matches on the id.
-			displayName: resolveModelIdentity(m.id).short,
+			// A sibling standing in is labelled as itself, so the picker names the version that answers.
+			displayName: resolveModelIdentity(siblingOf(m) ?? m.id).short,
 			description: m.description,
 			logoUrl,
 			providers: m.providers,
@@ -189,6 +230,9 @@ export function toModelConfigs(
 					type: "openai" as const,
 					baseURL,
 					// No apiKeyEnv: endpointOai sends its default key, OPENAI_API_KEY (HF_TOKEN when unset).
+					// A sibling standing in (selectAllowedModels) is asked for by its own id, and with no
+					// servedAs the turn records that id, the model that answered.
+					...(siblingOf(m) ? { modelId: siblingOf(m) } : {}),
 				},
 				// Backup lane (different host; same model unless fallbackModelId overrides) — only when
 				// distinctly configured. Failover is pre-output only, and provenance stays honest: the

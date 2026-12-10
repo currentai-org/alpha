@@ -31,6 +31,8 @@ import {
 	withMeasuredReasoningEffort,
 } from "./modelsCatalog";
 import { extraEndpointEnv, openWebUiExtraEndpoints } from "./env/openWebUiAliases";
+import { evalFingerprint } from "./evalFingerprint";
+import { resolveModelIdentity } from "$lib/chat/identity";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "./models";
 
 // Minimal CatalogEntry fixtures. The shape mirrors the upstream /models payload (id required, the
@@ -70,6 +72,58 @@ describe("selectAllowedModels", () => {
 	it("returns empty (fail loud) when the allowlist matches nothing, rather than widening to the full catalog", () => {
 		const result = selectAllowedModels(data, "ghost/one, ghost/two");
 		expect(result).toEqual([]);
+	});
+});
+
+// A gateway that moves a model to a new minor version keeps it on the picker: the probe-passing sibling
+// answers under the configured id, so the profiles keyed on that id still apply, and its lane asks for
+// the sibling by name, the id a turn records. Bielik v3.0, v3.1 and v3.2 all pass the tool-call probe.
+describe("an allowlisted id the gateway moved to a new minor version", () => {
+	const V30 = "speakleash/Bielik-11B-v3.0-Instruct";
+	const V31 = "speakleash/Bielik-11B-v3.1-Instruct";
+	const V32 = "speakleash/Bielik-11B-v3.2-Instruct";
+	const opts = { baseURL: "https://gateway.example/v1", isHFRouter: false, multimodalEnabled: false };
+
+	it("is answered by its probe-passing sibling, under the configured id, with the sibling's id on the lane", () => {
+		const allowed = selectAllowedModels([entry("mistral/large"), entry(V32)], `mistral/large, ${V30}`);
+		expect(allowed.map((m) => m.id)).toEqual(["mistral/large", V30]);
+		const [, bielik] = toModelConfigs(allowed, opts);
+		expect(bielik.id).toBe(V30);
+		expect(bielik.endpoints?.[0]).toMatchObject({ baseURL: "https://gateway.example/v1", modelId: V32 });
+	});
+
+	it("gives evaluations a different fingerprint than the configured model answering itself", () => {
+		const [own] = toModelConfigs(selectAllowedModels([entry(V30)], V30), opts);
+		const [sibling] = toModelConfigs(selectAllowedModels([entry(V32)], V30), opts);
+		expect(evalFingerprint(sibling)).not.toBe(evalFingerprint(own));
+	});
+
+	it("is labelled in the picker as the version that answers", () => {
+		const [sibling] = toModelConfigs(selectAllowedModels([entry(V32)], V30), opts);
+		expect(sibling.displayName).toBe(resolveModelIdentity(V32).short);
+		expect(sibling.displayName).not.toBe(resolveModelIdentity(V30).short);
+	});
+
+	it("takes the newest listed minor when more than one passes", () => {
+		const allowed = selectAllowedModels([entry(V31), entry(V32)], V30);
+		expect((allowed[0] as { siblingId?: string }).siblingId).toBe(V32);
+	});
+
+	it("asks for its own id when the gateway still lists it", () => {
+		const [m] = toModelConfigs(selectAllowedModels([entry(V30), entry(V32)], V30), opts);
+		expect(m.endpoints?.[0]).not.toHaveProperty("modelId");
+	});
+
+	it("stays off when the listed sibling has no passing probe", () => {
+		expect(selectAllowedModels([entry("mistral/large"), entry("acme/widget-v1.1-chat")], "mistral/large, acme/widget-v1.0-chat").map((m) => m.id)).toEqual(["mistral/large"]);
+	});
+
+	it("is never answered by a sibling the allowlist names itself, so one model is not offered twice", () => {
+		expect(selectAllowedModels([entry(V32)], `${V30}, ${V32}`).map((m) => m.id)).toEqual([V32]);
+	});
+
+	it("stays off when only a new major version is listed", () => {
+		expect(selectAllowedModels([entry("mistral/large"), entry("speakleash/Bielik-11B-v4.0-Instruct")], `mistral/large, ${V30}`).map((m) => m.id)).toEqual(["mistral/large"]);
 	});
 });
 

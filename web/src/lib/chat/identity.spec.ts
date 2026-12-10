@@ -8,7 +8,19 @@ import {
 	describeLocalServer,
 } from "./identity";
 import { catalog, orgs } from "./routing/catalog";
+import { versionedName } from "./routing/modelVersion";
 import { ROLE_MODELS } from "../../../config/inference";
+
+describe("resolveModelIdentity — a catalogued model served at another minor version", () => {
+	it("is named by the catalog entry with the version that answers, and credited to its maker", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const other = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		const identity = resolveModelIdentity(other);
+		expect(identity.short).toBe(versionedName(bielik.name, other));
+		expect(identity.short).toContain("v3.9");
+		expect(identity.maker).toBe(orgs[bielik.maker].name);
+	});
+});
 
 describe("resolveModelIdentity — version brand read from the served checkpoint", () => {
 	it("keeps the version brand for the v-prefixed 1.5 release form (Apertus-v1.5-70B)", () => {

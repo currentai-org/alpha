@@ -12,7 +12,8 @@
 // persona.ts (server) imports resolveModelIdentity from here so the prompt and
 // the badge can never disagree about who made the model.
 
-import { catalogByGatewayId, orgs } from "./routing/catalog";
+import { catalog, catalogByGatewayId, orgs } from "./routing/catalog";
+import { isMinorSibling, versionedName } from "./routing/modelVersion";
 
 export type ModelIdentity = {
 	short: string; // display headline — version brand + served size, e.g. "Apertus 70B"
@@ -313,6 +314,19 @@ export function resolveModelIdentity(rawId?: string): ModelIdentity {
 			served,
 			maker: orgs[entry.maker].name,
 			makerShort: orgs[entry.maker].name,
+			openness: "open weights",
+			training: "",
+		};
+	}
+	// A listed minor-version sibling of a catalogued model (one standing in for it, modelsCatalog.ts) is
+	// that model at another version: the catalog's maker, and its name with the served version.
+	const kin = normalizedId ? catalog.find((m) => m.gatewayId && isMinorSibling(m.gatewayId, normalizedId)) : undefined;
+	if (kin) {
+		return {
+			short: versionedName(kin.name, normalizedId!),
+			served,
+			maker: orgs[kin.maker].name,
+			makerShort: orgs[kin.maker].name,
 			openness: "open weights",
 			training: "",
 		};

@@ -1,4 +1,5 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
 import { json } from "$lib/chat/server/api/utils/json";
 import { ObjectId } from "bson";
@@ -118,7 +119,7 @@ type PanelistResult = {
 	answer: string | null;
 	reason: PanelistReason;
 	status?: number;
-	served: { backend?: string; provider?: string };
+	served: { backend?: string; provider?: string; servedModel?: string };
 };
 
 /**
@@ -194,7 +195,7 @@ async function askPanelist(
 	let failure: { kind: "ceiling" | "error"; status?: number } | undefined;
 	// Where the call ran, from its own response's routing record only, so the take can name its host.
 	// onServed fires more than once; later fields fill in, never blank out, earlier ones.
-	const served: { backend?: string; provider?: string } = {};
+	const served: { backend?: string; provider?: string; servedModel?: string } = {};
 	try {
 		const raw = await withTimeout(
 			getReturnFromGenerator(
@@ -231,9 +232,12 @@ async function askPanelist(
 					// "auto" lets the HF router pick a backend that actually serves each model, restoring the working panel.
 					provider: "auto",
 					onFailure: (kind, status) => (failure = { kind, status }),
-					onServed: ({ backend, provider }) => {
+					onServed: ({ backend, provider, model }) => {
 						if (backend) served.backend = backend;
 						if (provider) served.provider = provider;
+						// A sibling standing in for this seat's id asks for its own; the take names it. Only a
+						// minor-version sibling counts: a dated or provider-suffixed id is the seat's own model.
+						if (model && isMinorSibling(modelId, model)) served.servedModel = model;
 					},
 					locals,
 				})
@@ -441,6 +445,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 					answer: string;
 					backend?: string;
 					provider?: string;
+					servedModel?: string;
 				};
 				const landed: (Take | null)[] = new Array(seats.length).fill(null);
 				// How each panelist ended, by index; a slot still undefined when the wait closes was cut off by

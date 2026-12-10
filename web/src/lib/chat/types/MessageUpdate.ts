@@ -255,6 +255,9 @@ export interface MessageRouterMetadataUpdate {
 	lane?: string;
 	// The Vercel region of the app server that ran the turn (`VERCEL_REGION`).
 	appRegion?: string;
+	// The picked model's id when a minor-version sibling answered for it: the profiles applied to the
+	// turn were measured on this id, not on the model that answered.
+	profilesMeasuredOn?: string;
 	// the sandbox service's verify tier — "" (unverified) | "execution" | "judge" | "execution+judge".
 	// Absent (key not present) means this update carries no opinion on it; present-and-"" is a real,
 	// meaningful "checked, unverified" signal. Consumers must branch on presence, not truthiness.
