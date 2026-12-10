@@ -127,19 +127,19 @@ describe("inference topology from the registry", () => {
 describe("a model id registered twice ( develop's Bielik)", () => {
 	const twice: RegistryEntry[] = [
 		...registry(HF, "swiss-ai/Apertus-v1.5-70B"),
-		{ id: "speakleash/Bielik-11B-v3.0-Instruct", endpoints: [{ baseURL: GATEWAY }] },
-		{ id: "speakleash/Bielik-11B-v3.0-Instruct", endpoints: [{ baseURL: COMPARE }] },
+		{ id: "speakleash/Bielik-11B-v3.2-Instruct", endpoints: [{ baseURL: GATEWAY }] },
+		{ id: "speakleash/Bielik-11B-v3.2-Instruct", endpoints: [{ baseURL: COMPARE }] },
 	];
 
 	it("builds the config from the first registration, the one the app serves, instead of rejecting every role", () => {
 		const cfg = topologyFromRegistry(twice, lanes, roles, "develop");
-		const bielik = cfg.model_list.filter((m) => m.model_name === "speakleash/Bielik-11B-v3.0-Instruct");
+		const bielik = cfg.model_list.filter((m) => m.model_name === "speakleash/Bielik-11B-v3.2-Instruct");
 		expect(bielik).toHaveLength(1);
 		expect(bielik[0].litellm_params.provider).toBe("gateway");
 	});
 
 	it("names the shadowed id so boot can warn about the dead registration", () => {
-		expect(shadowedIds(twice)).toEqual(["speakleash/Bielik-11B-v3.0-Instruct"]);
+		expect(shadowedIds(twice)).toEqual(["speakleash/Bielik-11B-v3.2-Instruct"]);
 		expect(shadowedIds(registry(HF, "x"))).toEqual([]);
 	});
 });

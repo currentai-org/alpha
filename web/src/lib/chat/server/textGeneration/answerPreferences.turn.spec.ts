@@ -77,7 +77,7 @@ const APERTUS = "swiss-ai/apertus-v1.5-70b";
 const LARGE_3 = "mistral-large-2512";
 const ALIA = "BSC-LT/ALIA-40b-instruct";
 const MEDIUM = "mistral-medium-2604";
-const BIELIK = "speakleash/Bielik-11B-v3.0-Instruct";
+const BIELIK = "speakleash/Bielik-11B-v3.2-Instruct";
 
 type Recorded = {
 	preprompt: string;

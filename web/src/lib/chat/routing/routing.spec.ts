@@ -264,7 +264,7 @@ describe('router', () => {
 	// Medium answers a small or medium Polish draft, and on a medium one its rating alone outweighs Bielik's
 	// hand-set Polish lead even with no measured scores loaded. Bielik stays in the picker for anyone who chooses it.
 	it('sends a small or medium Polish draft to Medium 3.5 under Auto, not Bielik', () => {
-		expect(PICKER.production).toContain('speakleash/Bielik-11B-v3.0-Instruct');
+		expect(PICKER.production).toContain('speakleash/Bielik-11B-v3.2-Instruct');
 		for (const size of ['S', 'M'] as const) {
 			expect(route(analysis('pol', size), [...PICKER.production])?.model.id, size).toBe('mistral-medium');
 		}
@@ -633,8 +633,8 @@ describe('per-turn switching', () => {
 		nextTurnModel.set({ text: 'hola amics', modelId: 'BSC-LT/ALIA-40b-instruct' });
 		expect(turnModelFor(' hola amics ')).toBe('BSC-LT/ALIA-40b-instruct');
 		expect(turnModelFor('hola amics, què tal?')).toBeUndefined();
-		nextTurnModel.set({ modelId: 'speakleash/Bielik-11B-v3.0-Instruct' });
-		expect(turnModelFor('anything at all')).toBe('speakleash/Bielik-11B-v3.0-Instruct');
+		nextTurnModel.set({ modelId: 'speakleash/Bielik-11B-v3.2-Instruct' });
+		expect(turnModelFor('anything at all')).toBe('speakleash/Bielik-11B-v3.2-Instruct');
 		nextTurnModel.set(null);
 		expect(turnModelFor('anything')).toBeUndefined();
 	});
@@ -762,7 +762,7 @@ const ALIAS_HOST = [
 	'mistralai/mistral-large-2610',
 	'mistralai/mistral-medium-3-5',
 	'mistralai/mistral-small-2603',
-	'speakleash/Bielik-11B-v3.0-Instruct',
+	'speakleash/Bielik-11B-v3.2-Instruct',
 	'swiss-ai/apertus-v1.5-70b',
 	'swiss-ai/apertus-v1.5-8b'
 ];

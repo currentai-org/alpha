@@ -535,7 +535,7 @@ const models: Omit<CatalogModel, 'provider'>[] = [
 		name: 'Bielik 11B v3',
 		family: 'Bielik',
 		maker: 'speakleash',
-		gatewayId: 'speakleash/Bielik-11B-v3.0-Instruct',
+		gatewayId: 'speakleash/Bielik-11B-v3.2-Instruct',
 		// 11B dense (the model card); not in the EcoLogits registry.
 		footprint: { parametersB: { total: 11 } },
 		tier: 'balanced',

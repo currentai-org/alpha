@@ -166,7 +166,7 @@ describe("resolveFeatureFacts model choice and web search", () => {
 				listed: [
 					...listed,
 					{ id: "BSC-LT/ALIA-40b-instruct", displayName: "ALIA 40B" },
-					{ id: "speakleash/Bielik-11B-v3.0-Instruct", displayName: "Bielik 11B v3" },
+					{ id: "speakleash/Bielik-11B-v3.2-Instruct", displayName: "Bielik 11B v3" },
 				],
 			}
 		);
