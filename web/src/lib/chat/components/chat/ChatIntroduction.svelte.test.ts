@@ -1,7 +1,9 @@
 import ChatIntroduction from "./ChatIntroduction.svelte";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { catalog } from "$lib/chat/routing/catalog";
+import { setStandIns } from "$lib/chat/routing/standIns";
 import type { Model } from "$lib/chat/types/Model";
 import { AUTO, modelChoice } from "$lib/chat/routing/choice";
 
@@ -103,5 +105,17 @@ describe("ChatIntroduction shows the picked model's known weak spot, and only th
 			currentModel: { ...fakeModel("BSC-LT/ALIA-40b-instruct"), knownWeakSpot: weakSpot },
 		});
 		expect(container.querySelector("[data-known-weak-spot]")).toBeNull();
+	});
+});
+
+// A stand-in: the gateway answers an allowlisted id through a listed minor-version sibling.
+describe("ChatIntroduction names a model a listed sibling answers for at the version that answers", () => {
+	afterEach(() => setStandIns([]));
+
+	it("reads the sibling's version on the serving line", async () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		await render(ChatIntroduction, { currentModel: fakeModel(bielik.gatewayId!) });
+		await expect.element(page.getByText(/^Running on /)).toHaveTextContent(/Bielik 11B v3\.9/);
 	});
 });
