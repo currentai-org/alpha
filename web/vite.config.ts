@@ -74,6 +74,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/openWebUiImport/__tests__/readPostgres.spec.ts',
 	// the Open WebUI importer's folders, memories, notes, share links and id map, against real Postgres.
 	'src/lib/chat/server/openWebUiImport/__tests__/personal.spec.ts',
+	// old Open WebUI /c and /s addresses resolve only to the asker's own chat, or a share the import wrote.
+	'src/lib/chat/server/openWebUiImport/__tests__/oldLinks.spec.ts',
 	// the history seal backfill and the unsealed count, against real Postgres.
 	'src/lib/chat/server/chat/sealBackfill.spec.ts',
 	// two owners' history keys stay apart on the real key bucket and advisory lock.
