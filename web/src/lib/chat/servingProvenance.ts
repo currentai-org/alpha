@@ -258,7 +258,7 @@ export function laneVendor(lane?: string): { label: string; country: string } | 
 /** The served model's public Hugging Face card, or undefined when it is not on the known-public list. */
 export function publicModelPage(servedModelId?: string): string | undefined {
 	const publicRepo = servedModelId
-		? (resolveModelIdentity(servedModelId).card ?? servedModelId)
+		? (resolveModelIdentity(servedModelId, { recorded: true }).card ?? servedModelId)
 		: undefined;
 	const canonicalRepo = publicRepo ? PUBLIC_MODEL_PAGES.get(publicRepo.toLowerCase()) : undefined;
 	return canonicalRepo ? `https://huggingface.co/${canonicalRepo}` : undefined;
@@ -358,9 +358,9 @@ export function resolveServing(
 ): ServingProvenance {
 	const laneHost = hostOf(baseURL);
 	const host =
-		STATIC_HOSTS[laneHost]?.forwards?.[resolveModelIdentity(servedModelId).maker] ?? laneHost;
+		STATIC_HOSTS[laneHost]?.forwards?.[resolveModelIdentity(servedModelId, { recorded: true }).maker] ?? laneHost;
 	const routed = ROUTED_VENDORS[laneHost];
-	const routedFacts = routed?.makers[resolveModelIdentity(servedModelId).maker];
+	const routedFacts = routed?.makers[resolveModelIdentity(servedModelId, { recorded: true }).maker];
 	const known = routedFacts ?? STATIC_HOSTS[host] ?? parseSovereignHosts(sovereignHostsSpec)[host];
 	const providerLabel = known?.label ?? (host || "the configured endpoint");
 	const isSovereign = known?.sovereign ?? false;
