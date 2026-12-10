@@ -29,6 +29,13 @@ describe("resolveModelIdentity — a model a listed sibling answers for (standIn
 		expect(resolveModelIdentity(bielik.gatewayId, { recorded: true }).short).not.toMatch(/v3\.9/);
 	});
 
+	it("credits an answer a sibling wrote to the entry's maker after the stand-in is gone", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		expect(resolveModelIdentity(sibling, { recorded: true }).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling, { recorded: true }).maker).toBe(orgs[bielik.maker].name);
+	});
+
 	it("names a model with no stand-in as before", () => {
 		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
 		expect(resolveModelIdentity(bielik.gatewayId).short).toBe(bielik.name);

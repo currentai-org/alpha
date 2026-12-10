@@ -1,6 +1,6 @@
 import { modelIdServedAs } from '../../../../config/picker';
 import { HF_PROVIDER_PIN } from '../shared/hfProviderPin';
-import { versionedName } from './modelVersion';
+import { isMinorSibling, versionedName } from './modelVersion';
 import { standInFor, standingInFor } from './standIns';
 /**
  * Who makes each model Alpha can route to, and who runs it — the facts behind the model picker and
@@ -731,9 +731,17 @@ export function catalogByGatewayId(gatewayId: string | undefined): CatalogModel 
  * so it keeps the entry's recorded name.
  */
 export function catalogForAnswer(recordedId?: string): CatalogModel | undefined {
-	const entry = recordedId ? catalogByGatewayId(recordedId) : undefined;
-	if (!entry || standingInFor(recordedId!) || !standInFor(entry.gatewayId)) return entry;
-	return { ...entry, name: recordedNames.get(entry.id) ?? entry.name };
+	if (!recordedId) return undefined;
+	const entry = catalogByGatewayId(recordedId);
+	if (entry) {
+		if (standingInFor(recordedId) || !standInFor(entry.gatewayId)) return entry;
+		return { ...entry, name: recordedNames.get(entry.id) ?? entry.name };
+	}
+	// A sibling's id outlives its stand-in in the turns it wrote: name it at its own version, credited to
+	// the entry it is a minor version of.
+	const kin = catalog.find((m) => m.gatewayId && isMinorSibling(m.gatewayId, recordedId));
+	if (!kin) return undefined;
+	return { ...kin, name: versionedName(recordedNames.get(kin.id) ?? kin.name, recordedId, kin.gatewayId) };
 }
 
 /**

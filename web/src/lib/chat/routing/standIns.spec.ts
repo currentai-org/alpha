@@ -32,4 +32,10 @@ describe("the deployment's stand-ins name a catalog model at the version that an
 		expect(catalogForAnswer(bielik.gatewayId)?.name).toBe(recorded);
 		expect(catalogForAnswer(bielik.gatewayId)?.maker).toBe(bielik.maker);
 	});
+
+	it("names a sibling's id from a turn it wrote after its stand-in is gone, at its version and credited to the entry", () => {
+		setStandIns([]);
+		expect(catalogForAnswer(sibling)?.name).toBe("Bielik 11B v3.9");
+		expect(catalogForAnswer(sibling)?.maker).toBe(bielik.maker);
+	});
 });
