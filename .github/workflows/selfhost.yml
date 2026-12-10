@@ -2041,6 +2041,10 @@ jobs:
     name: a long task runs code in the chat sandbox (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Every turn here comes from an account the smoke signs up, so guest chat stays off: with it on, the stack is
+    # public and its sandbox refuses Docker's default runtime (sandbox_docker.py public_reasons).
+    env:
+      AUTOMATIC_LOGIN: "true"
     permissions:
       contents: read
     strategy:
