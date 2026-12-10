@@ -120,11 +120,13 @@ services:
       - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
       - --alias
       - Qwen/Qwen3Guard-Gen-0.6B
-      # Four slots of 6,144 tokens: a screened chunk is at most 12,000 characters.
+      # One slot of 6,144 tokens: a screened chunk is at most 12,000 characters. The pairing makes one
+      # Qwen3Guard call per chunk, and four slots' KV cache (about 2.7 GiB in f16) put the safety stack
+      # past the 6 GB box the tier-1 screen leg holds it to; one slot is about 0.7 GiB.
       - --parallel
-      - "4"
+      - "1"
       - --ctx-size
-      - "24576"
+      - "6144"
       - --jinja
     environment:
       LLAMA_CACHE: /models
