@@ -154,6 +154,29 @@ if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox
 	docker compose up -d --remove-orphans || true
 fi
 
+# The self-host safety screen became Qwen3Guard paired with Shieldstral. A stack that setup.sh gave
+# Shieldstral alone (GUARD_SHADOW_URL=http://shieldstral:8080, no QWEN3GUARD_URL or SAFETY_SCREEN of its
+# own) gets the pairing once its compose has the qwen3guard profile, by the same next-run rule as above.
+# Qwen3Guard starts and must be healthy before .env names its profile and address, so no turn is screened
+# against a classifier still loading. If the host has under 2 GB to spare or it does not come up, .env
+# records SAFETY_SCREEN=shieldstral, so web keeps Shieldstral alone and no later run tries again; the log
+# says how to switch by hand.
+if grep -qx 'GUARD_SHADOW_URL=http://shieldstral:8080' .env && ! grep -Eq '^[[:space:]]*(QWEN3GUARD_URL|SAFETY_SCREEN)=' .env &&
+	grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bsafety\b' .env && grep -qx qwen3guard <<< "$(docker compose config --profiles 2> /dev/null || true)"; then
+	switch="remove SAFETY_SCREEN=shieldstral from .env, add qwen3guard to COMPOSE_PROFILES and QWEN3GUARD_URL=http://qwen3guard:8080, then docker compose up -d"
+	free_mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 0)
+	if [ "${free_mb:-0}" -ge 2048 ] && docker compose --profile qwen3guard up -d --no-deps --wait --wait-timeout 900 qwen3guard > /dev/null 2>&1; then
+		sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/$/,qwen3guard/' .env
+		echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> .env
+		docker compose up -d --no-deps web > /dev/null 2>&1 || true
+		log "safety screen: Qwen3Guard now screens beside Shieldstral (qwen3guard profile and QWEN3GUARD_URL added to .env)"
+	else
+		docker compose --profile qwen3guard rm -fs qwen3guard > /dev/null 2>&1 || true
+		echo "SAFETY_SCREEN=shieldstral" >> .env
+		log "safety screen: Shieldstral alone stays (${free_mb} MB free; Qwen3Guard needs about 2 GB and a healthy start). To pair them later, $switch"
+	fi
+fi
+
 # The bundled SeaweedFS (`files`) is retired: a container an earlier release left running is removed. Its
 # volume stays.
 docker compose rm -fs files > /dev/null 2>&1 || true

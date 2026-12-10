@@ -164,12 +164,13 @@ services:
   # ../selfhost/compose.yaml runs under the same name. It screens a turn against 13 rules in one call, and
   # Shieldstral below answers the four it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
   # fits a 4-CPU box where Shieldstral's per-rule calls miss their deadline. It screens nothing until .env
-  # also sets QWEN3GUARD_URL=http://qwen3guard:8080, which setup.sh writes with GUARD_SHADOW_URL. The GGUF is
+  # also sets QWEN3GUARD_URL=http://qwen3guard:8080. Its own profile, `qwen3guard`, which setup.sh turns on
+  # with `safety` and update.sh adds to an older safety stack once it starts healthy. The GGUF is
   # a community conversion pinned by commit (QuantFactory/Qwen3Guard-Gen-0.6B-GGUF, Q8_0, about 0.8 GB).
   qwen3guard:
     logging: *logging
     labels: *heal
-    profiles: [safety]
+    profiles: [qwen3guard]
     image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
     command:
       - --host

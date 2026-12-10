@@ -375,7 +375,7 @@ case "$(choice rerank)" in
 		add "RERANK_MODEL=BAAI/bge-reranker-v2-m3" "RERANK_KIND=hf" "RERANK_HF_TOKEN=$hf"
 		;;
 esac
-if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety); add "GUARD_SHADOW_URL=http://shieldstral:8080" "QWEN3GUARD_URL=http://qwen3guard:8080"; fi
+if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety qwen3guard); add "GUARD_SHADOW_URL=http://shieldstral:8080" "QWEN3GUARD_URL=http://qwen3guard:8080"; fi
 if [ "$(choice rag)" = local ]; then
 	# Document RAG on this machine: the embedder, and an editor's uploaded documents ground answers.
 	profiles+=(rag)

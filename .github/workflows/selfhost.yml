@@ -1454,7 +1454,7 @@ jobs:
           SAFETY_COMPOSE_ARGS: ""
         run: |
           ./setup.sh
-          grep -q '^COMPOSE_PROFILES=search,rerank,safety$' .env
+          grep -q '^COMPOSE_PROFILES=search,rerank,safety,qwen3guard$' .env
           grep -q '^GUARD_SHADOW_URL=http://shieldstral:8080$' .env
           started=$(date +%s)
           docker compose up -d --wait --wait-timeout 1500
