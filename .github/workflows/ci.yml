@@ -278,6 +278,8 @@ jobs:
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data
         run: deploy/update.test.sh
+      - name: in the merge queue, a migration passes only when its own pull request is labelled migration-contract
+        run: .github/migrations-contract-filter.test.sh
       - name: the AWS env step needs no MODEL_ALLOWLIST from a hosted config, and still does from a self-host one
         run: deploy/aws/env-keys.test.sh
       - name: the deploy smoke fails an answer that is only tool narration
