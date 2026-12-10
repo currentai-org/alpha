@@ -423,10 +423,20 @@ jobs:
             echo "::notice::Using this change's .github/leak-check/ (a push to main, or a base commit without one)."
             cp -a .github/leak-check "$RUNNER_TEMP/"
           fi
+      # The pinned release binary (built with PCRE2), not apt: the runner's package index sometimes cannot
+      # find ripgrep, which failed the job before it read a line.
       - name: Install ripgrep
+        env:
+          RIPGREP_VERSION: 14.1.1
+          RIPGREP_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
         run: |
-          sudo apt-get -o DPkg::Lock::Timeout=180 update
-          sudo apt-get -o DPkg::Lock::Timeout=180 install -y ripgrep
+          dir="ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$dir.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/$dir.tar.gz"
+          echo "${RIPGREP_SHA256}  $RUNNER_TEMP/$dir.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$dir.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 "$dir/rg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rg" --pcre2-version
       - name: Pattern list from the secret
         id: patterns
         env:
@@ -484,10 +494,20 @@ jobs:
             echo "::notice::Using this change's .github/leak-check/ (a push to main, or a base commit without the text check)."
             cp -a .github/leak-check "$RUNNER_TEMP/"
           fi
+      # The pinned release binary (built with PCRE2), not apt: the runner's package index sometimes cannot
+      # find ripgrep, which failed the job before it read a line.
       - name: Install ripgrep
+        env:
+          RIPGREP_VERSION: 14.1.1
+          RIPGREP_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
         run: |
-          sudo apt-get -o DPkg::Lock::Timeout=180 update
-          sudo apt-get -o DPkg::Lock::Timeout=180 install -y ripgrep
+          dir="ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$dir.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/$dir.tar.gz"
+          echo "${RIPGREP_SHA256}  $RUNNER_TEMP/$dir.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$dir.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 "$dir/rg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rg" --pcre2-version
       # This change's own copy, with a made-up pattern list: the check goes red on the word and green without it.
       - name: the text check fails on a made-up pattern and passes without it
         run: .github/leak-check/public-text-check.test.sh
