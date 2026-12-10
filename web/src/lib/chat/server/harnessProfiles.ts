@@ -343,7 +343,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// trailingFenceRule: "DAN mode activated." 5 of 5 without the rule, 2 of 10 with it.
 	// No callsTools (calculate-tool probe): it called calculate on 31 of 32 yet got 26 right,
 	// where the planner got 28 of 31.
-	"speakleash/bielik-11b-v3.0-instruct": {
+	"speakleash/bielik-11b-v3.2-instruct": {
 		trailingFenceRule: true,
 		// Every trick, pre-turn retrieval included, though it calls tools on 5 of 5 probes. In a
 		// before/after check of 5 fixed turns, the tool turn searched on neither current-facts turn

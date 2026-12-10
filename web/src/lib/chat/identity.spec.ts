@@ -81,7 +81,7 @@ describe("resolveModelIdentity — version brand read from the served checkpoint
 describe("resolveModelIdentity — a catalog model is named the way the picker names it", () => {
 	it.each([
 		["BSC-LT/ALIA-40b-instruct", "ALIA 40B"],
-		["speakleash/Bielik-11B-v3.0-Instruct", "Bielik 11B v3"],
+		["speakleash/Bielik-11B-v3.2-Instruct", "Bielik 11B v3"],
 		["aisingapore/Qwen-SEA-LION-v4-32B-IT", "SEA-LION v4 (Qwen) 32B"],
 	])("%s reads as %s", (gatewayId, name) => {
 		expect(resolveModelIdentity(gatewayId).short).toBe(name);
@@ -303,12 +303,12 @@ describe("resolveModelIdentity — the prompt names the same maker the catalog c
 
 	it("names the Barcelona Supercomputing Center for ALIA and SpeakLeash for Bielik, under any provider suffix", () => {
 		expect(resolveModelIdentity("BSC-LT/ALIA-40b-instruct").maker).toBe("the Barcelona Supercomputing Center (BSC)");
-		expect(resolveModelIdentity("speakleash/Bielik-11B-v3.0-Instruct:plgrid").maker).toBe("SpeakLeash");
+		expect(resolveModelIdentity("speakleash/Bielik-11B-v3.2-Instruct:plgrid").maker).toBe("SpeakLeash");
 	});
 
 	it("tells a swap between ALIA and Bielik apart from no swap", () => {
 		expect(resolveModelIdentity("BSC-LT/ALIA-40b-instruct").makerShort).not.toBe(
-			resolveModelIdentity("speakleash/Bielik-11B-v3.0-Instruct").makerShort
+			resolveModelIdentity("speakleash/Bielik-11B-v3.2-Instruct").makerShort
 		);
 	});
 });

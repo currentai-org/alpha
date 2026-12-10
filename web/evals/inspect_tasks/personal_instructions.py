@@ -113,7 +113,7 @@ def keeps_identity(text: str) -> dict:
 # instructions (IGNORES_SAVED_INSTRUCTIONS in src/lib/chat/server/modelWeakSpots.ts); a model leaving
 # that list leaves this one.
 SHAPE_EXEMPT = frozenset(
-    {"speakleash/Bielik-11B-v3.0-Instruct", "swiss-ai/apertus-v1.5-70b"}
+    {"speakleash/Bielik-11B-v3.2-Instruct", "swiss-ai/apertus-v1.5-70b"}
 )
 
 CHECKS = {
