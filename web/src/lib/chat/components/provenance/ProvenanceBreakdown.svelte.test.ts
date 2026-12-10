@@ -1,6 +1,7 @@
 import ProvenanceBreakdown from './ProvenanceBreakdown.svelte';
 import { render } from 'vitest-browser-svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setStandIns } from '$lib/chat/routing/standIns';
 import { catalog, orgs } from '$lib/chat/routing/catalog';
 
 // For a model its maker also runs (Mistral Large 3 on Mistral AI), the host row repeated the
@@ -39,5 +40,16 @@ describe('the provenance breakdown', () => {
 			ran: { label: 'Together' }
 		});
 		expect(container.querySelector('[data-ran-on]')?.textContent).toContain('Ran on Together.');
+	});
+});
+
+describe('the provenance breakdown of a model a listed sibling answers for', () => {
+	afterEach(() => setStandIns([]));
+
+	it('names the model at the version that answers', async () => {
+		const bielik = catalog.find((m) => m.id === 'bielik-11b')!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, 'v3.9') }]);
+		const { container } = await render(ProvenanceBreakdown, { model: bielik });
+		expect(container.textContent).toContain('Bielik 11B v3.9');
 	});
 });

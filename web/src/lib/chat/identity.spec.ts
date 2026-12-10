@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import {
 	resolveModelIdentity,
 	servedByBackup,
@@ -8,17 +8,37 @@ import {
 	describeLocalServer,
 } from "./identity";
 import { catalog, orgs } from "./routing/catalog";
-import { versionedName } from "./routing/modelVersion";
+import { setStandIns } from "./routing/standIns";
 import { ROLE_MODELS } from "../../../config/inference";
 
-describe("resolveModelIdentity — a catalogued model served at another minor version", () => {
-	it("is named by the catalog entry with the version that answers, and credited to its maker", () => {
+describe("resolveModelIdentity — a model a listed sibling answers for (standIns.ts)", () => {
+	afterEach(() => setStandIns([]));
+
+	it("names the configured id and the sibling's id alike at the sibling's version, credited to the entry's maker", () => {
 		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
-		const other = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
-		const identity = resolveModelIdentity(other);
-		expect(identity.short).toBe(versionedName(bielik.name, other));
-		expect(identity.short).toContain("v3.9");
-		expect(identity.maker).toBe(orgs[bielik.maker].name);
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: sibling }]);
+		expect(resolveModelIdentity(bielik.gatewayId).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling).maker).toBe(orgs[bielik.maker].name);
+	});
+
+	it("names an id a turn recorded as recorded, so an answer from before the stand-in keeps its version", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		expect(resolveModelIdentity(bielik.gatewayId, { recorded: true }).short).not.toMatch(/v3\.9/);
+	});
+
+	it("credits an answer a sibling wrote to the entry's maker after the stand-in is gone", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		expect(resolveModelIdentity(sibling, { recorded: true }).short).toBe("Bielik 11B v3.9");
+		expect(resolveModelIdentity(sibling, { recorded: true }).maker).toBe(orgs[bielik.maker].name);
+	});
+
+	it("names a model with no stand-in as before", () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		expect(resolveModelIdentity(bielik.gatewayId).short).toBe(bielik.name);
 	});
 });
 

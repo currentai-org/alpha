@@ -12,8 +12,8 @@
 // persona.ts (server) imports resolveModelIdentity from here so the prompt and
 // the badge can never disagree about who made the model.
 
-import { catalog, catalogByGatewayId, orgs } from "./routing/catalog";
-import { isMinorSibling, versionedName } from "./routing/modelVersion";
+import { catalogByGatewayId, catalogForAnswer, orgs } from "./routing/catalog";
+import { standInFor } from "./routing/standIns";
 
 export type ModelIdentity = {
 	short: string; // display headline — version brand + served size, e.g. "Apertus 70B"
@@ -149,8 +149,12 @@ export function pickerDisplayName(model: { id: string; displayName: string }): s
 // liability; hiding the size would be the kind of obscuring the product rejects. The full served
 // checkpoint (e.g. Apertus-70B-Instruct-2509) is still carried in `served` and surfaced
 // to technical users — badge tooltip, the map node's HF link, a persona precision note.
-export function resolveModelIdentity(rawId?: string): ModelIdentity {
-	const normalizedId = rawId ? stripLocalIdPrefix(rawId) : rawId;
+export function resolveModelIdentity(rawId?: string, opts: { recorded?: boolean } = {}): ModelIdentity {
+	// A configured id a sibling answers for is named as the sibling (standIns.ts). An id a turn recorded
+	// is named as recorded: an answer from before the stand-in was written by the configured version.
+	const stripped = rawId ? stripLocalIdPrefix(rawId) : rawId;
+	const normalizedId = opts.recorded ? stripped : (standInFor(stripped) ?? stripped);
+	const lookup = opts.recorded ? catalogForAnswer : catalogByGatewayId;
 	const lo = (normalizedId ?? "").toLowerCase();
 	const served = normalizedId?.split("/").pop() || undefined;
 
@@ -251,7 +255,7 @@ export function resolveModelIdentity(rawId?: string): ModelIdentity {
 	// SEA-LION (AI Singapore). Every `aisingapore/` id is theirs, so the maker is certain; the name stays
 	// the catalog's. Without this the persona says "an open source community" instead of naming the maker.
 	if (lo.startsWith("aisingapore/") || lo.includes("sea-lion")) {
-		const pretty = catalogByGatewayId(normalizedId)?.name ?? (served ?? normalizedId ?? "SEA-LION").replace(/[-_]/g, " ").trim();
+		const pretty = lookup(normalizedId)?.name ?? (served ?? normalizedId ?? "SEA-LION").replace(/[-_]/g, " ").trim();
 		return {
 			short: pretty,
 			served,
@@ -292,7 +296,7 @@ export function resolveModelIdentity(rawId?: string): ModelIdentity {
 	// branch below names "an open source community", which ALIA must not repeat as its maker.
 	if (lo.includes("alia-40b") || lo.startsWith("bsc-lt/")) {
 		return {
-			short: catalogByGatewayId(normalizedId)?.name ?? "ALIA 40B",
+			short: lookup(normalizedId)?.name ?? "ALIA 40B",
 			served,
 			maker: "the Barcelona Supercomputing Center (BSC)",
 			makerShort: "BSC",
@@ -307,26 +311,13 @@ export function resolveModelIdentity(rawId?: string): ModelIdentity {
 	// credits (Bielik → SpeakLeash). Only a model the catalog doesn't know gets the generic maker.
 	// An HF-routed id can carry its provider pin ("…-Instruct:plgrid", hfProviderPin.ts); the catalog
 	// lists the bare checkpoint.
-	const entry = catalogByGatewayId(normalizedId) ?? catalogByGatewayId(normalizedId?.replace(/:[^/:]*$/, ""));
+	const entry = lookup(normalizedId) ?? lookup(normalizedId?.replace(/:[^/:]*$/, ""));
 	if (entry) {
 		return {
 			short: entry.name,
 			served,
 			maker: orgs[entry.maker].name,
 			makerShort: orgs[entry.maker].name,
-			openness: "open weights",
-			training: "",
-		};
-	}
-	// A listed minor-version sibling of a catalogued model (one standing in for it, modelsCatalog.ts) is
-	// that model at another version: the catalog's maker, and its name with the served version.
-	const kin = normalizedId ? catalog.find((m) => m.gatewayId && isMinorSibling(m.gatewayId, normalizedId)) : undefined;
-	if (kin) {
-		return {
-			short: versionedName(kin.name, normalizedId!),
-			served,
-			maker: orgs[kin.maker].name,
-			makerShort: orgs[kin.maker].name,
 			openness: "open weights",
 			training: "",
 		};

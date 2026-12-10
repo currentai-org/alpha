@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
 	import { Tooltip } from '@aipotluck/alpha-ds';
-	import { catalogBaseOf, catalogByGatewayId, orgs } from '$lib/chat/routing/catalog';
+	import { catalogBaseOf, catalogForAnswer, orgs } from '$lib/chat/routing/catalog';
 	import { resolveModelIdentity } from '$lib/chat/identity';
 	import { provenanceLine, ranOn } from '$lib/chat/provenanceLine';
 	import { chromeCopy } from '$lib/chat/chromeCopy';
@@ -71,11 +71,11 @@
 
 	// The person may hide which model answered and where it ran; the X-ray link stays.
 	const serving = useShowServing();
-	const model = $derived(catalogByGatewayId(modelId));
+	const model = $derived(catalogForAnswer(modelId));
 	// A reasoning variant has no catalog entry of its own; its maker is its base checkpoint's.
 	const base = $derived(catalogBaseOf(modelId));
 	const maker = $derived(base ? orgs[base.maker] : undefined);
-	const identity = $derived(modelId ? resolveModelIdentity(modelId) : undefined);
+	const identity = $derived(modelId ? resolveModelIdentity(modelId, { recorded: true }) : undefined);
 	// The exact model ("Apertus 1.5 70B"), not its family: two Apertus sizes serve side by side.
 	const name = $derived(model?.name ?? identity?.short);
 	const makerName = $derived(maker?.name ?? identity?.makerShort);

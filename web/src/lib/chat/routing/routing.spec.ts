@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setStandIns } from './standIns';
 import { MODEL_HOSTS, catalog, catalogByGatewayId, orgs } from './catalog';
 import { detectLanguage, detectSkills, estimateDifficulty, heuristicClassify } from './heuristic';
 import { draftIn, type DraftAnalysis, type Difficulty } from './classifier';
@@ -413,6 +414,19 @@ describe('router', () => {
 		expect(choice.model.gatewayId).toBe('swiss-ai/apertus-v1.5-70b');
 		expect(choice.ideal?.id).toBe('sea-lion-nemotron-120b');
 		expect(choice.explanation).toMatch(/isn’t available in Alpha yet/);
+	});
+
+	it('names a model a listed sibling answers for at the version that answers, in the explanation', () => {
+		const before = route(analysis('eng', 'L'), ['mistral-medium-2604'], { languageScores: NO_SCORES })!;
+		const ideal = before.ideal!;
+		setStandIns([{ id: ideal.gatewayId!, answeredBy: `${ideal.gatewayId}-v9.1` }]);
+		try {
+			const choice = route(analysis('eng', 'L'), ['mistral-medium-2604'], { languageScores: NO_SCORES })!;
+			expect(choice.explanation).toContain(`${ideal.name}`);
+			expect(ideal.name).toMatch(/v9\.1$/);
+		} finally {
+			setStandIns([]);
+		}
 	});
 
 	it('names the better model itself when it shares a family with the pick, never "Mistral would suit this" under a Mistral answer', () => {
