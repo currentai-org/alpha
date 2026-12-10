@@ -1588,7 +1588,7 @@ jobs:
           grep -E '^Chat model +Qwen2\.5 1\.5B on CPU' "$log"
           grep -E '^Web search +Local only' "$log"
           grep -E 'not chosen: SearXNG: it would leave this machine' "$log"
-          grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
+          grep -E 'not chosen: Qwen3Guard-Gen-0\.6B paired with Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
           grep -F 'No safety screen: turns go unscreened' "$log"
           grep -F 'Search stays on this machine (SEARCH_LOCAL_ONLY=true)' "$log"
           grep -qx 'SEARCH_LOCAL_ONLY=true' .env
