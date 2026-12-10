@@ -2562,6 +2562,9 @@ jobs:
       - name: A failed backup and a failed restore check post to ALERT_URL
         working-directory: selfhost
         run: |
+          # The value the master-key warning printed in the steps before, kept for the last check below.
+          id=$(grep -oE 'MASTER_KEY_OFFBOX=[0-9]+-[0-9]+' "$ALERTS" | tail -n 1)
+          [ -n "$id" ] || { echo "OFFBOX FAIL: the master-key warning named no MASTER_KEY_OFFBOX value"; exit 1; }
           : > "$ALERTS"
           touch "$RUNNER_TEMP/not-a-repository"
           if RESTIC_REPOSITORY=$RUNNER_TEMP/not-a-repository/repo ./backup.sh; then echo "OFFBOX FAIL: a backup to an unreachable repository succeeded"; exit 1; fi
@@ -2569,6 +2572,12 @@ jobs:
           echo "received:"; sed 's/^/  /' "$ALERTS"
           grep -q 'can neither open nor create the repository' "$ALERTS" || { echo "OFFBOX FAIL: the failed backup posted nothing"; exit 1; }
           grep -q 'will not open with this RESTIC_PASSWORD' "$ALERTS" || { echo "OFFBOX FAIL: the failed check posted nothing"; exit 1; }
+          # That value set in .env stops the warning, so a passing check posts nothing.
+          echo "$id" >> .env
+          : > "$ALERTS"
+          ./backup.sh --check-restore
+          [ ! -s "$ALERTS" ] || { echo "OFFBOX FAIL: with $id set, a passing check still posted: $(cat "$ALERTS")"; exit 1; }
+          echo "ok   $id in .env stops the master-key warning"
           echo "OFFBOX BACKUP PASS"
 
       - name: Web's log on failure
