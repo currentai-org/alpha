@@ -20,6 +20,7 @@ No database migration. New optional `.env` keys: `QWEN3GUARD_URL`, `SAFETY_SCREE
 ### Bug Fixes
 
 * **safety:** a check that could not finish is recorded as `screen_unfinished`, not as child safety, so it keeps ordinary retention and leaves with a person's wipe ([#670](https://github.com/currentai-org/alpha/pull/670))
+* **models:** Bielik 11B v3.2 replaces v3.0, which the gateway no longer serves, so hosted Alpha's picker and second-opinion panel offer Bielik again ([#674](https://github.com/currentai-org/alpha/pull/674))
 * **deploy:** `smoke.sh` reads the model list as its signed-in session ([#662](https://github.com/currentai-org/alpha/pull/662))
 
 ## [0.3.0-preview.33](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.32...v0.3.0-preview.33) (2026-12-10)
