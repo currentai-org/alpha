@@ -32,6 +32,7 @@ import {
 } from "./modelsCatalog";
 import { extraEndpointEnv, openWebUiExtraEndpoints } from "./env/openWebUiAliases";
 import { evalFingerprint } from "./evalFingerprint";
+import { resolveModelIdentity } from "$lib/chat/identity";
 import type { CatalogEntry, ModelConfig, ModelOverride } from "./models";
 
 // Minimal CatalogEntry fixtures. The shape mirrors the upstream /models payload (id required, the
@@ -95,6 +96,12 @@ describe("an allowlisted id the gateway moved to a new minor version", () => {
 		const [own] = toModelConfigs(selectAllowedModels([entry(V30)], V30), opts);
 		const [sibling] = toModelConfigs(selectAllowedModels([entry(V32)], V30), opts);
 		expect(evalFingerprint(sibling)).not.toBe(evalFingerprint(own));
+	});
+
+	it("is labelled in the picker as the version that answers", () => {
+		const [sibling] = toModelConfigs(selectAllowedModels([entry(V32)], V30), opts);
+		expect(sibling.displayName).toBe(resolveModelIdentity(V32).short);
+		expect(sibling.displayName).not.toBe(resolveModelIdentity(V30).short);
 	});
 
 	it("takes the newest listed minor when more than one passes", () => {

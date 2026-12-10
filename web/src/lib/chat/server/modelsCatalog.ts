@@ -213,7 +213,8 @@ export function toModelConfigs(
 			name: m.id,
 			// The id is a wire name ("swiss-ai/apertus-v1.5-70b"); a visitor reads this one wherever a
 			// model is listed, Settings included. Search still matches on the id.
-			displayName: resolveModelIdentity(m.id).short,
+			// A sibling standing in is labelled as itself, so the picker names the version that answers.
+			displayName: resolveModelIdentity(siblingOf(m) ?? m.id).short,
 			description: m.description,
 			logoUrl,
 			providers: m.providers,

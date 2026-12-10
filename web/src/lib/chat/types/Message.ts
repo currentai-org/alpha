@@ -66,6 +66,9 @@ export type Message = Partial<Timestamps> & {
 		backend?: string;
 		// The host the request was sent to. Absent on messages persisted before it shipped.
 		lane?: string;
+		// The picked model's id when a minor-version sibling answered for it (`model` names the sibling).
+		// The weak-spot and harness profiles applied were measured on this id, not on the sibling.
+		profilesMeasuredOn?: string;
 		// The Vercel region of the app server that ran the turn (`VERCEL_REGION`, e.g. "fra1").
 		// Absent off Vercel and on messages persisted before it shipped.
 		appRegion?: string;
