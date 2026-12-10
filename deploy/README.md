@@ -244,6 +244,11 @@ to the public, put these in front of the stack:
   again. CI's `deploy-public-service` job runs this shape: an nginx edge in front of web, and Otari between
   web and the model (`.github/public-service.compose.yaml`).
 - The image screen (the `image-screen` service) if guests may upload pictures.
+- gVisor, if the stack runs the code sandbox (the `sandbox` profile). A public stack's sandbox refuses to
+  start on Docker's default runtime, since guests' code would run on the host's own kernel. Install gVisor as
+  [../selfhost/README.md](../selfhost/README.md), "Private and public stacks", says, and add
+  `AGENT_SANDBOX_RUNTIME=runsc` to `.env`. The same holds when open sign-up, a mailer, or a Google, GitHub or
+  Hugging Face login lets strangers make an account.
 
 ## Message limits
 
@@ -511,6 +516,11 @@ Keep `.env` and `keys/` safe apart from the backups: `BETTER_AUTH_SECRET` signs 
 `./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
 and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
 unattended updater renames it on its next run, within the hour.
+
+**If guests chat on your stack, or strangers can make an account, and it runs the sandbox:** from this
+release the sandbox refuses to start on Docker's default runtime there, and chat's code tools are off until
+it runs under gVisor. Web and chat keep working. Install gVisor and add `AGENT_SANDBOX_RUNTIME=runsc` to
+`.env`, as [Guest chat](#guest-chat) says, then run `docker compose up -d`.
 
 **From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
 `.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or
