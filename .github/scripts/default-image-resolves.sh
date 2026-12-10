@@ -9,22 +9,29 @@
 # Exit 0 and state:
 #   published   every pinned tag resolves.
 #   pending     an alpha tag is missing, but every missing tag was pinned more recently than the grace a
-#               tag and its image build may take, and every other image resolves.
-# Exit 1 and state missing: an alpha tag is missing past the grace, or another pinned image is missing, so a
-# stranger's pull fails today. Exit 2
+#               tag and its image build may take, no Publish image run for it has failed, and every other
+#               image resolves.
+# Exit 1 and state missing: an alpha tag is missing past the grace, or inside it while the tag's latest
+# Publish image run (image.yml on the v<tag> push) has failed, so no build is coming; or another pinned image
+# is missing. Either way a stranger's pull fails today. Exit 2
 # and state unread: no pin was found, or the registry answered something other than 200 or 404. Each
 # state also goes to $GITHUB_OUTPUT with missing (the tags) and age_hours (the oldest missing pin's).
 #
 # The grace is two hours: an image build takes about ten minutes once its release tag is pushed, so a pin
-# still missing after two hours is a tag nobody pushed, not a build in progress.
+# still missing after two hours is a tag nobody pushed, not a build in progress. Inside the grace the tag's
+# Publish image runs are read from GitHub's public API (GITHUB_TOKEN, when set, only lifts the rate limit); one
+# that ended failure, cancelled or timed_out is a build that is not coming, so the grace ends there. Runs that
+# cannot be read leave the grace as it was.
 #
-#   [PIN_GRACE_HOURS=2] [REGISTRY=https://ghcr.io] .github/scripts/default-image-resolves.sh
+#   [PIN_GRACE_HOURS=2] [REGISTRY=https://ghcr.io] [GITHUB_API=https://api.github.com] [GITHUB_TOKEN=…] \
+#     .github/scripts/default-image-resolves.sh
 # Needs git (run inside a clone with the history that pinned the tag), curl and jq.
 set -uo pipefail
 repo=currentai-org/alpha
 registry=${REGISTRY:-https://ghcr.io}
 grace=${PIN_GRACE_HOURS:-2}
-missing="" oldest="" undated="" others_missing=""
+api=${GITHUB_API:-https://api.github.com}
+missing="" oldest="" undated="" others_missing="" publish_failed=""
 accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
 # manifest REPO REF: the registry's HTTP code for REPO's manifest REF (a tag or a digest), with an anonymous
 # pull token for REPO, as `docker pull` asks. When the token request itself is refused, its code (ghcr
@@ -38,6 +45,15 @@ manifest() {
 	[ -n "$t" ] || { echo 000; return; }
 	curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $t" -H "Accept: $accept" \
 		"$registry/v2/$1/manifests/$2" 2>/dev/null || echo 000
+}
+# publish_run TAG: "<conclusion> <url>" of the latest Publish image run on the v<TAG> push, "none" when there
+# is none, empty when GitHub could not be read.
+publish_run() {
+	local body auth=()
+	[ -z "${GITHUB_TOKEN:-}" ] || auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+	body=$(curl -fsS --max-time 20 "${auth[@]}" -H 'Accept: application/vnd.github+json' \
+		"$api/repos/$repo/actions/workflows/image.yml/runs?branch=v$1&event=push&per_page=1" 2>/dev/null) || return 0
+	jq -r '.workflow_runs[0] // empty | "\(.conclusion // "running") \(.html_url)"' <<<"$body" 2>/dev/null | grep . || echo none
 }
 out() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1" >> "$GITHUB_OUTPUT"; }
 finish() { out "state=$1"; out "missing=${missing# }"; out "age_hours=$oldest"; exit "$2"; }
@@ -62,6 +78,17 @@ for tag in $tags; do
 				# The oldest missing pin decides, so a fresh pin never hides one that has been missing for days.
 				{ [ -z "$oldest" ] || [ "$age" -gt "$oldest" ]; } && oldest=$age
 				echo "MISSING $tag, pinned ${age}h ago, is not on the registry ($where)"
+				if [ "$age" -lt "$grace" ]; then
+					run=$(publish_run "$tag")
+					case "$run" in
+						failure* | cancelled* | timed_out*)
+							publish_failed="$publish_failed $tag"
+							echo "  its Publish image run ended ${run%% *}, so no image is coming: ${run#* }" ;;
+						"") echo "  its Publish image runs could not be read, so the ${grace}h grace stands" ;;
+						none) echo "  no Publish image run for v$tag yet" ;;
+						*) echo "  its Publish image run is ${run%% *}: ${run#* }" ;;
+					esac
+				fi
 			else
 				undated=1
 				echo "MISSING $tag is not on the registry, and the commit that pinned it is not in this clone's history, so no grace applies ($where)"
@@ -98,9 +125,13 @@ done
 missing="$missing$others_missing"
 
 [ -n "$missing" ] || finish published 0
-if [ -z "$undated" ] && [ -z "$others_missing" ] && [ "$oldest" -lt "$grace" ]; then
+if [ -z "$undated" ] && [ -z "$others_missing" ] && [ -z "$publish_failed" ] && [ "$oldest" -lt "$grace" ]; then
 	echo "pending: the oldest missing pin is ${oldest}h old, inside the ${grace}h a tag and its image build may take"
 	finish pending 0
 fi
-echo "a stranger following this branch pulls${missing}, which was never published: push its release tag, or move the pins back to a published one"
+if [ -n "$publish_failed" ]; then
+	echo "the Publish image run failed for${publish_failed}, so a stranger following this branch pulls an image that is not coming: fix and rerun the build, or move the pins back to a published one"
+else
+	echo "a stranger following this branch pulls${missing}, which was never published: push its release tag, or move the pins back to a published one"
+fi
 finish missing 1
