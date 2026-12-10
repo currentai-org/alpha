@@ -253,6 +253,9 @@ export type Message = Partial<Timestamps> & {
 		// The input screen could not run (fail-closed UNKNOWN): the turn was held back unchecked and
 		// nothing was flagged. The badge reads "not checked" rather than naming a classifier.
 		unscreened?: boolean;
+		// A self-host's configured screen did not finish on this turn and the turn was answered
+		// unchecked (failed open). The answer says so. Absent when the operator runs no screen.
+		screenUnfinished?: boolean;
 		// A self-harm rule declined this turn, so it carries crisis support: the Support resources card
 		// shows with it whatever words tripped the rule.
 		support?: boolean;

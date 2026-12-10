@@ -396,6 +396,8 @@ interface MessageAgentRouteNoticeUpdate {
 interface MessageInputScreenUpdate {
 	type: MessageUpdateType.InputScreen;
 	screened?: boolean;
+	/** A self-host's configured screen did not finish and the turn went on unchecked. */
+	screenUnfinished?: boolean;
 }
 
 // A self-harm distress rule fired and let the turn through, so the answer leads with the
