@@ -1096,6 +1096,11 @@ docker compose --profile local up -d --build --wait
 Anything written after that backup is lost. The image-only stack in `../deploy/` upgrades the same way;
 its README has the commands.
 
+Migrations are expand-only. CI fails a pull request whose migration drops, renames or retypes something the
+release before still reads, or adds a required column without a default. Such a change ships over two
+releases: the first adds the new shape, and the second, labelled `migration-contract`, removes the old one
+(`.github/workflows/migrations.yml`).
+
 The self-host CI's `upgrade-selfhost` and `upgrade-deploy` jobs run these steps on every pull request,
 from `v0.3.0-preview.6` to the pull request's build: a guest's conversation and a signed-in account's
 must read back unchanged, every migration must be applied once, and the old `.env` must still boot
