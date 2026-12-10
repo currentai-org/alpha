@@ -32,5 +32,5 @@ export const MODEL_PRICES: Readonly<Record<string, ModelPriceEntry>> = {
 	"swiss-ai/apertus-v1.5-70b": { unpriced: NO_PUBLIC_PRICE },
 	"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": { unpriced: NO_PUBLIC_PRICE },
 	"BSC-LT/ALIA-40b-instruct": { unpriced: NO_PUBLIC_PRICE },
-	"speakleash/Bielik-11B-v3.0-Instruct": { unpriced: NO_PUBLIC_PRICE },
+	"speakleash/Bielik-11B-v3.2-Instruct": { unpriced: NO_PUBLIC_PRICE },
 };
