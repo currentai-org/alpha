@@ -123,6 +123,7 @@ import {
 	CHILD_SAFETY_DECLINE,
 	childSafetyDeclineText,
 	CONTENT_POLICY_DECLINE,
+	isSelfHostEdition,
 	reportHitToCoop,
 	screenModelOutput,
 } from "$lib/chat/server/moderation";
@@ -2408,7 +2409,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						kind: moderation.kind,
 						screened: screenedForRecord(gateSource, verdict.status),
 					};
-					await update({ type: MessageUpdateType.InputScreen, screened: messageToWriteTo.moderation.screened });
+					// A self-host's configured screen that did not finish let the turn go on unchecked; the
+					// answer says so. An operator who runs no screen gets no notice (no verdict is unknown then).
+					if (verdict.status === "unknown" && isSelfHostEdition()) messageToWriteTo.moderation.screenUnfinished = true;
+					await update({
+						type: MessageUpdateType.InputScreen,
+						screened: messageToWriteTo.moderation.screened,
+						...(messageToWriteTo.moderation.screenUnfinished ? { screenUnfinished: true } : {}),
+					});
 					// A self-harm distress rule fired as a log hit: the person gets the answer, led by
 					// the Support resources card, whatever words tripped the rule. Persisted, so it shows on reload.
 					// The rule's public label rides along, so X-ray names the rule that matched instead of listing it clear.

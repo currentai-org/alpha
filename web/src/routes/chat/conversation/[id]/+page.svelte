@@ -1392,6 +1392,7 @@ Modified by Current AI from huggingface/chat-ui.
 					messageToWriteTo.moderation = {
 						...(messageToWriteTo.moderation ?? { flagged: false, label: null, score: 0, kind: "content_policy" }),
 						screened: update.screened,
+						...(update.screenUnfinished ? { screenUnfinished: true } : {}),
 					};
 				} else if (update.type === MessageUpdateType.SupportNotice) {
 					// A self-harm distress rule let the turn through, so the answer leads with the

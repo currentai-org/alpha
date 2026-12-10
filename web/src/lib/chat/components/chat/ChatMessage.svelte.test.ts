@@ -690,3 +690,38 @@ describe("ChatMessage — files with identical content", () => {
 		await expect.poll(() => document.querySelector("[aria-label=\"Attached files\"]")?.children.length).toBe(2);
 	});
 });
+
+// A self-host whose configured screen did not finish answers the turn unchecked; the answer says so.
+describe("ChatMessage — an answer given without a finished safety check says so", () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	const answered = (moderation: Message["moderation"]): Message => ({
+		...baseMessage,
+		content: "Paris is the capital of France.",
+		moderation,
+		updates: [{ type: MessageUpdateType.FinalAnswer, text: "Paris is the capital of France.", interrupted: false }],
+	});
+
+	it("shows the notice when the screen did not finish", async () => {
+		await render(ChatMessage, {
+			message: answered({ flagged: false, label: null, score: 0, kind: "content_policy", screened: false, screenUnfinished: true }),
+			loading: false,
+		});
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("The safety check couldn't finish on your message, so this answer was given without it.");
+	});
+
+	it("shows nothing when the operator runs no screen, or the screen finished", async () => {
+		for (const screened of [false, true]) {
+			await render(ChatMessage, {
+				message: answered({ flagged: false, label: null, score: 0, kind: "content_policy", screened }),
+				loading: false,
+			});
+			expect(page.getByText("The safety check couldn't finish").elements()).toHaveLength(0);
+			cleanup();
+		}
+	});
+});
