@@ -233,6 +233,28 @@ describe.sequential("Open WebUI import", () => {
 		expect(userOf(again, "bob@example.org").account).toBe("matched on subject id");
 	});
 
+	it("names each account already in Alpha whose model gateway id moves to its Open WebUI user id, and no account the run made", async () => {
+		// Bob has used Alpha: his sign-in row and his chat account both exist, so the gateway counted him by that account's id.
+		const baId = `ba-${randomUUID()}`;
+		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
+		const shadow = new ObjectId(await shadowUserId(baId));
+		const now = new Date();
+		await collections.users.insertOne({ _id: shadow, name: "Bob Existing", email: "bob@example.org", betterAuthUserId: baId, createdAt: now, updatedAt: now });
+		const report = await run();
+
+		const bob = userOf(report, "bob@example.org");
+		expect(bob.gatewayIdChanged).toEqual({ from: shadow.toString(), to: bob.sourceId });
+		expect(userOf(report, "alice@example.org").gatewayIdChanged).toBeUndefined();
+		const text = formatReport(report);
+		expect(text).toContain(`gateway id:    ${shadow.toString()} -> ${bob.sourceId}`);
+		expect(text).toContain("gateway ids: 1 account(s) already in Alpha now reach the model gateway under their Open WebUI user id");
+
+		// The id moved once; a rerun has nothing new to say.
+		const again = await run();
+		expect(userOf(again, "bob@example.org").gatewayIdChanged).toBeUndefined();
+		expect(formatReport(again)).not.toContain("gateway ids:");
+	});
+
 	it("a rerun on an unchanged source stays at parity after the person deleted an imported message in Alpha", async () => {
 		await run();
 		const bobShadow = await shadowOf("bob@example.org");
