@@ -61,7 +61,7 @@ import { shieldstralConfigured } from "$lib/chat/server/detectors/shieldstral";
 import { safetyScreen, screenJudge, safetyScreenConfigured, safetyScreenModels } from "$lib/chat/server/detectors/safetyScreen";
 import { makeS1Judge, S1CallLimiter, s1Configured, s1RuleIdsFor, S1_RULES, type S1UnitJudge } from "$lib/chat/server/detectors/s1";
 import { S1_JUDGE } from "../../../../config/safetyScreen";
-import { SELFHOST_CLASSIFIER_SLOTS, SELFHOST_FIRST_PASSES } from "../../../../config/selfhostScreen.mjs";
+import { SELFHOST_FIRST_PASSES, selfhostClassifierSlots } from "../../../../config/selfhostScreen.mjs";
 import {
 	guardInputIsEmpty,
 	textOnlyGuardInput,
@@ -525,13 +525,13 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 			return { ...g, own };
 		})
 		.filter((g) => g.own.length > 0);
-	// The self-host classifier serves SELFHOST_CLASSIFIER_SLOTS calls at once. A call sent past that waits
+	// The self-host classifier serves selfhostClassifierSlots() calls at once. A call sent past that waits
 	// in its queue with its per-call timeout already running, so the self-host screen holds the rest here.
 	// Every self-host input screen but S1's runs on that CPU classifier, the Qwen3Guard pairing included,
 	// which asks no first pass.
 	const cpuScreen = firstPasses.length > 0 || (!s1 && (deps.screen ?? "input") === "input" && isSelfHostEdition());
 	const baseConcurrency =
-		deps.concurrency ?? (cpuScreen ? Math.min(shield.concurrency, SELFHOST_CLASSIFIER_SLOTS) : shield.concurrency);
+		deps.concurrency ?? (cpuScreen ? Math.min(shield.concurrency, selfhostClassifierSlots()) : shield.concurrency);
 	const concurrency =
 		units.length > 1 ? Math.min(baseConcurrency, deps.longScreenConcurrency ?? LONG_SCREEN_CONCURRENCY) : baseConcurrency;
 	// Each group adds one call per text chunk, counted up front so the deadline covers a chunk whose

@@ -160,6 +160,46 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `safety` profile: Qwen's Qwen3Guard-Gen-0.6B classifier (Apache-2.0) on CPU, the service
+  # ../selfhost/compose.yaml runs under the same name. It screens a turn against 13 rules in one call, and
+  # Shieldstral below answers the four it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
+  # fits a 4-CPU box where Shieldstral's per-rule calls miss their deadline. It screens nothing until .env
+  # also sets QWEN3GUARD_URL=http://qwen3guard:8080. Its own profile, `qwen3guard`, which setup.sh turns on
+  # with `safety` and update.sh adds to an older safety stack once it starts healthy. The GGUF is
+  # a community conversion pinned by commit (QuantFactory/Qwen3Guard-Gen-0.6B-GGUF, Q8_0, about 0.8 GB).
+  qwen3guard:
+    logging: *logging
+    labels: *heal
+    profiles: [qwen3guard]
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --model-url
+      - ${QWEN3GUARD_MODEL_URL:-https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa/Qwen3Guard-Gen-0.6B.Q8_0.gguf}
+      - --model
+      - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
+      - --alias
+      - Qwen/Qwen3Guard-Gen-0.6B
+      # One slot of 6,144 tokens, as ../selfhost/compose.yaml: four slots do not fit the 6 GB box beside Shieldstral.
+      - --parallel
+      - "1"
+      - --ctx-size
+      - "6144"
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+    volumes: [models:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with the `safety` profile: Mistral's Shieldstral-1.0-3B classifier (Apache-2.0) on CPU, the service
   # ../selfhost/compose.yaml runs under the same name. It needs about 2.5 GB more memory than the rest of
   # this stack, and screens nothing until .env also sets GUARD_SHADOW_URL=http://shieldstral:8080; README.md,
@@ -181,11 +221,12 @@ services:
       - /models/${SAFETY_MODEL_FILE:-Shieldstral-1.0-3B-Q4_K_M-45dfb42.gguf}
       - --alias
       - mistralai/Shieldstral-1.0-3B
-      # Four slots of 6,144 tokens, matching SELFHOST_CLASSIFIER_SLOTS in web/config/selfhostScreen.mjs.
+      # Slots of 6,144 tokens each; web reads the same SHIELDSTRAL_SLOTS. setup.sh and update.sh set two on a
+      # box under 8 GB, where four left both classifiers at the memory limit and turns past their deadline.
       - --parallel
-      - "4"
+      - ${SHIELDSTRAL_SLOTS:-4}
       - --ctx-size
-      - "24576"
+      - ${SHIELDSTRAL_CTX:-24576}
       - --jinja
     environment:
       LLAMA_CACHE: /models
@@ -580,6 +621,7 @@ services:
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
+      qwen3guard: { condition: service_healthy, required: false }
       speech: { condition: service_healthy, required: false }
       embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
@@ -699,6 +741,10 @@ services:
       # ZENTROPI_S1_ENDPOINT_URL keyed by HF_TOKEN. With neither, turns go unscreened and the boot log says
       # SELF-HOST, NO SCREEN.
       GUARD_SHADOW_URL: ${GUARD_SHADOW_URL:-}
+      # Qwen3Guard, paired with Shieldstral when both are set (SAFETY_SCREEN unset reads the pairing then).
+      QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
+      SAFETY_SCREEN: ${SAFETY_SCREEN:-}
+      SHIELDSTRAL_SLOTS: ${SHIELDSTRAL_SLOTS:-}
       ZENTROPI_S1_ENDPOINT_URL: ${ZENTROPI_S1_ENDPOINT_URL:-}
       HF_TOKEN: ${HF_TOKEN:-}
       # Sign-in codes by mail, and read-aloud: ../selfhost/README.md, "Configuration", says what each does.

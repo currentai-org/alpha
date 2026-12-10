@@ -181,11 +181,16 @@ asks the tree question in a browser. It then runs the block on a different CSV a
 Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SCREEN` and every turn
 reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
 
-- **Shieldstral on this machine.** Mistral's Shieldstral-1.0-3B (Apache-2.0) on CPU, the `safety`
-  profile. It holds about 4.5 GB on its own, so a machine with 4 CPUs and 6 GB: in CI that size screened
-  each turn in 13 to 17 s. On 2 CPUs its checks miss their 20 s deadline and turns go on unscreened.
-  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. In
-  `.env`, set `COMPOSE_PROFILES=search,rerank,safety` and `GUARD_SHADOW_URL=http://shieldstral:8080`.
+- **Qwen3Guard and Shieldstral on this machine.** Qwen3Guard-Gen-0.6B answers most rules in one call,
+  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the four it cannot, on CPU: the `safety`
+  and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
+  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
+  in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.
+  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. By
+  hand, in `.env`: `COMPOSE_PROFILES=search,rerank,safety,qwen3guard`,
+  `GUARD_SHADOW_URL=http://shieldstral:8080` and `QWEN3GUARD_URL=http://qwen3guard:8080`. A stack set up
+  with Shieldstral alone gets Qwen3Guard from `update.sh` once it starts healthy; with
+  `SAFETY_SCREEN=shieldstral` in `.env` it stays on Shieldstral alone.
 - **An endpoint you run.** `GUARD_SHADOW_URL` takes any OpenAI-compatible server that serves
   `mistralai/Shieldstral-1.0-3B` (vLLM on a GPU, for example), with `HF_TOKEN` as its bearer key. Set
   `HF_TOKEN` even for a keyless server: unset, the screen sends `OPENAI_API_KEY`, your provider's key. Or
