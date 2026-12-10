@@ -958,6 +958,31 @@ come back healthy on its own (`.github/selfhost-crash-restart-smoke.sh`). It als
 healthcheck without stopping its container, and requires `heal` to restart it through `heal-proxy`, and
 `heal-proxy` to refuse a container create (`.github/selfhost-heal-smoke.sh`).
 
+## Alerts
+
+Set `ALERT_URL` in `.env` to a URL that takes a plain-text POST, and the stack tells you when it needs
+you rather than waiting for you to look. An [ntfy](https://ntfy.sh) topic sends it to your phone, a
+[Healthchecks](https://healthchecks.io) check's `/fail` URL emails you, and any chat webhook that
+accepts text works too.
+
+- `update.sh` posts one line whenever it fails: a release that would not start and was rolled back onto
+  its backup, a rollback that did not come up, a backup or a pull that failed, a full disk. A good update
+  posts nothing.
+- `docker compose --profile monitor up -d` adds `monitor`
+  ([Gatus](https://github.com/TwiN/gatus), Apache-2.0). It asks web's `/healthcheck` every 30 s and
+  posts once that has failed twice in a row, then again when web answers. Since `/healthcheck` also
+  fails while the model provider is down, a dead provider reaches you as well. Its checks are in
+  `../deploy/gatus.yaml`, shared with the image-only stack; add an endpoint there to check more, such as
+  your certificate's expiry.
+
+Both run on this machine, so a machine that is down, or has lost its network, sends nothing. Only a
+check from somewhere else notices that, such as a Healthchecks check pinged by a cron job on another
+machine, which alerts when the pings stop.
+
+Public CI starts a receiver, runs `update.sh` where it must fail and starts `monitor` with no web, and
+requires both posts to arrive (`.github/selfhost-alert-smoke.sh`). `deploy/update.test.sh` requires
+a rolled-back update to post, and a good one not to.
+
 ### Pinned images
 
 Every image `compose.yaml` pulls is pinned by digest, Postgres (`postgres:17-alpine@sha256:...`) included,

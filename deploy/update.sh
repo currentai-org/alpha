@@ -69,8 +69,18 @@ case "${1:-}" in
 esac
 
 log() { echo "update: $*"; }
+# ALERT_URL in .env (or the environment): every failure below, a rollback included, is POSTed to it as one
+# line of text, so an hourly timer run that went wrong reaches the operator. An ntfy topic, a Healthchecks
+# /fail URL or any webhook that takes a plain-text POST will do (README.md, "Alerts").
+alert() {
+	local url=${ALERT_URL:-$(sed -n 's/^[[:space:]]*ALERT_URL=//p' .env 2> /dev/null | tail -n 1 | sed -E "s/^[\"']//; s/[\"']$//")}
+	[ -n "$url" ] || return 0
+	curl -fsS --max-time 10 --retry 2 -H 'Content-Type: text/plain' --data-binary "Alpha update.sh on ${HOSTNAME:-$(uname -n)}: $1" "$url" > /dev/null 2>&1 ||
+		echo "update: could not post this failure to ALERT_URL" >&2
+}
 fail() {
 	echo "update: $*" >&2
+	alert "$*"
 	exit 1
 }
 

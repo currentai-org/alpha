@@ -83,6 +83,14 @@ esac
 EOF
 cat > "$dir/bin/curl" <<'EOF'
 #!/usr/bin/env bash
+# A POST is update.sh's alert to ALERT_URL: kept in $FAKE/alerts as "<url> <body>".
+for a in "$@"; do
+	if [ "$a" = --data-binary ]; then
+		shift $(($# - 2))
+		echo "$2 $1" >> "$FAKE/alerts"
+		exit 0
+	fi
+done
 [ -s "$FAKE/serving" ] || exit 7
 printf '{"version":"%s"}' "$(cat "$FAKE/serving")"
 EOF
@@ -170,10 +178,11 @@ host "$new"
 run
 check "a host on the newest release changes nothing" '[ "$(rc)" = 0 ] && out "the newest preview release" && ! called "compose up"'
 
-host "$old"
+host "$old" "ALERT_URL=https://alerts.example.org/alpha"
 run
 check "a newer signed release is backed up, checked out and started by its verified digest" \
 	'[ "$(rc)" = 0 ] && [ "$(serving)" = "$new" ] && at "$new" && pinned "ghcr.io/currentai-org/alpha@$(digest "$new")" && called "backup backups/pre-$new-" && [ ! -e "$dir/host/deploy/.update-state" ]'
+check "an update that succeeds posts nothing to ALERT_URL" '[ ! -e "$FAKE/alerts" ]'
 check "a copied-in update.sh does not stop the checkout of a release that tracks it" '[ -x "$dir/host/deploy/update.sh" ] && at "$new"'
 check "everything that writes stops before the backup, and the new release starts after it" \
 	'first "compose pull" "compose stop web" && first "compose stop web" "backup backups/pre-$new-" && first "backup backups/pre-$new-" "compose up"'
@@ -194,9 +203,11 @@ touch "$FAKE/unsigned"
 run
 check "a release with no signature from the image workflow waits, untouched" '[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup'
 
-host "$old" "ALPHA_IMAGE=ghcr.io/currentai-org/alpha@$(digest "$old")"
+host "$old" "ALPHA_IMAGE=ghcr.io/currentai-org/alpha@$(digest "$old")" "ALERT_URL=https://alerts.example.org/alpha"
 touch "$FAKE/broken-$new"
 run
+check "a rollback is posted to ALERT_URL, naming the release that failed and the one serving" \
+	'grep -q "^https://alerts.example.org/alpha Alpha update.sh on .*rolled back to $old .*$new failed to start" "$FAKE/alerts"'
 check "a release that does not start is rolled back onto the backup, with only the database volume emptied" \
 	'[ "$(rc)" = 1 ] && out "rolled back to $old from the backup" && first "volume rm alpha_db" "restore backups/pre-$new-" && ! called "down -v" && ! called "volume rm alpha_models" && [ "$(serving)" = "$old" ] && at "$old" && pinned "ghcr.io/currentai-org/alpha@$(digest "$old")"'
 check "the copied-in update.sh survives putting back a release that lacks it" '[ -x "$dir/host/deploy/update.sh" ]'

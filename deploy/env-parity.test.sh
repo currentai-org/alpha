@@ -17,8 +17,9 @@ trap 'rm -rf "$dir"' EXIT
 	grep -oE '`[A-Z][A-Z0-9_]{2,}`' "$root/selfhost/README.md" | tr -d '`'
 	grep -oE '^[[:space:]]*[A-Z][A-Z0-9_]{2,}=' "$root/selfhost/README.md" | tr -d ' \t='
 } | sort -u |
-	# Read on the host, never by the app: COMPOSE_FILE by Compose to find its files, ALPHA_UPDATE_* by update.sh.
-	grep -vE '^(COMPOSE_FILE|ALPHA_UPDATE_[A-Z0-9_]+)$' > "$dir/keys"
+	# Read on the host, never by the app: COMPOSE_FILE by Compose to find its files, ALPHA_UPDATE_* by update.sh,
+	# ALERT_URL by update.sh and the monitor profile.
+	grep -vE '^(COMPOSE_FILE|ALPHA_UPDATE_[A-Z0-9_]+|ALERT_URL)$' > "$dir/keys"
 [ -s "$dir/keys" ] || { echo "FAIL no settings found in selfhost/README.md" >&2; exit 1; }
 # "1" is a value every key accepts where Compose reads it itself (a port, a replica count, a profile).
 sed 's/$/=1/' "$dir/keys" > "$dir/env"

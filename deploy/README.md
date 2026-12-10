@@ -419,6 +419,14 @@ Each container's log is Docker's json-file, capped at five files of 20 MB. Set `
 `50m` say) or `LOG_MAX_FILE` (how many) in `.env`, then `docker compose up -d` recreates each container with
 the new cap.
 
+## Alerts
+
+Set `ALERT_URL` in `.env` to a URL that takes a plain-text POST (an ntfy topic, a Healthchecks `/fail`
+URL, a webhook). `update.sh` posts each failure to it, a rollback included, and
+`docker compose --profile monitor up -d` adds Gatus, which posts when web's `/healthcheck` fails twice in
+a row and again when it answers. Its checks are in `gatus.yaml`. `../selfhost/README.md`, "Alerts", has
+the details and what neither can see.
+
 ## Back up and restore
 
 `../selfhost/backup.sh` backs this stack up too. Run it from here:
