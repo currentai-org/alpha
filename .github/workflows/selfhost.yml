@@ -13,6 +13,9 @@
 # conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
 # `backup-selfhost` and `backup-deploy`: two conversations, an uploaded document and the IP pepper
 # survive the README's backup, `down -v` and restore.
+# `backup-offbox`: backup.sh's daily timer pushes a restic snapshot to a repository on the runner, the
+# weekly check restores it into a throwaway stack, the same data comes back from that snapshot alone into
+# a fresh stack, and a failed backup and a failed check each post to ALERT_URL.
 # `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
@@ -2431,6 +2434,151 @@ jobs:
       - name: Conversations, document and pepper read back
         working-directory: selfhost
         run: ../.github/selfhost-backup-walk.sh check
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local logs --no-color --tail 150 web || true
+
+  # selfhost/README.md, "Off this machine": the daily timer, installed as the README says, pushes a restic
+  # snapshot of the backup to a repository (a directory on the runner here, a server elsewhere in real use);
+  # the weekly check restores it into a throwaway stack; the stack is destroyed with its local backups, and
+  # the README's restore from the repository alone brings back a guest's and an account's conversation and
+  # an uploaded document (.github/selfhost-backup-walk.sh). Then a backup to a repository it cannot reach
+  # and a check with the wrong password must each post to ALERT_URL, read at a receiver on the runner.
+  # Budget: 45 minutes, most of it the image build and the first model start, as in backup-selfhost.
+  backup-offbox:
+    name: backup.sh's timer sends snapshots off the machine and a restore from them reads back
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      ALERT_PORT: "18767"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Model directory
+        run: |
+          {
+            echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models"
+            echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk"
+            echo "ALERTS=$RUNNER_TEMP/alerts"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      # The operator's alert URL: a receiver that keeps every POST body, one per line.
+      - name: Install restic and start an alert receiver
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q restic
+          restic version
+          : > "$ALERTS"
+          python3 -I -c '
+          import http.server, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8", "replace")
+                  with open(sys.argv[2], "a") as f:
+                      f.write(body.replace("\n", " ") + "\n")
+                  self.send_response(204)
+                  self.end_headers()
+              def log_message(self, *a):
+                  pass
+          http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+          ' "$ALERT_PORT" "$ALERTS" > /dev/null 2>&1 &
+          sleep 1
+          curl -fsS -o /dev/null -X POST --data-binary ready "http://127.0.0.1:$ALERT_PORT/" && grep -qx ready "$ALERTS"
+          : > "$ALERTS"
+
+      - name: Install as the README says, with a restic repository and ALERT_URL in .env
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          {
+            echo "RESTIC_REPOSITORY=$RUNNER_TEMP/restic-repo"
+            echo "RESTIC_PASSWORD=$(openssl rand -hex 24)"
+            echo "ALERT_URL=http://127.0.0.1:$ALERT_PORT/"
+          } >> .env
+          docker compose --profile local up -d --wait db
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations and an uploaded document
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      # selfhost/README.md, "Off this machine".
+      - name: The daily timer's run pushes a snapshot, and the weekly check restores it
+        working-directory: selfhost
+        run: |
+          sudo ./backup.sh --install-timer
+          systemctl list-timers 'alpha-backup*' --no-pager
+          systemctl is-enabled alpha-backup.timer alpha-backup-check.timer
+          sudo systemctl start alpha-backup.service || { sudo journalctl -u alpha-backup --no-pager -o cat | tail -n 30; exit 1; }
+          sudo journalctl -u alpha-backup --no-pager -o cat | tail -n 15
+          RESTIC_REPOSITORY=$(sed -n 's/^RESTIC_REPOSITORY=//p' .env) RESTIC_PASSWORD=$(sed -n 's/^RESTIC_PASSWORD=//p' .env)
+          export RESTIC_REPOSITORY RESTIC_PASSWORD
+          snapshots=$(restic snapshots --json | jq length)
+          [ "$snapshots" = 1 ] || { echo "OFFBOX FAIL: the timer's run left $snapshots snapshots, not 1"; exit 1; }
+          echo "ok   the daily timer's run pushed 1 snapshot"
+          sudo systemctl start alpha-backup-check.service || { sudo journalctl -u alpha-backup-check --no-pager -o cat | tail -n 30; exit 1; }
+          sudo journalctl -u alpha-backup-check --no-pager -o cat | grep 'RESTORE CHECK PASS'
+          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=alpha-restore-check)" ] ||
+            { echo "OFFBOX FAIL: the throwaway stack is still there"; exit 1; }
+          grep -q 'warning: keys/master.json' "$ALERTS" ||
+            { echo "OFFBOX FAIL: no warning reached ALERT_URL that keys/master.json is on this machine only"; exit 1; }
+          echo "ok   ALERT_URL was warned that keys/master.json has no copy off this machine"
+
+      - name: Destroy the stack and its local backups, restore from the repository alone
+        working-directory: selfhost
+        run: |
+          docker compose --profile local down -v
+          sudo rm -rf backups
+          docker compose --profile local up -d --wait
+          RESTIC_REPOSITORY=$(sed -n 's/^RESTIC_REPOSITORY=//p' .env) RESTIC_PASSWORD=$(sed -n 's/^RESTIC_PASSWORD=//p' .env)
+          export RESTIC_REPOSITORY RESTIC_PASSWORD
+          restic restore latest --target "$RUNNER_TEMP/from-restic"
+          ./restore.sh "$(dirname "$(find "$RUNNER_TEMP/from-restic" -name db.sql.gz)")"
+
+      - name: Conversations and document read back
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: A failed backup and a failed restore check post to ALERT_URL
+        working-directory: selfhost
+        run: |
+          # The value the master-key warning printed in the steps before, kept for the last check below.
+          id=$(grep -oE 'MASTER_KEY_OFFBOX=[0-9]+-[0-9]+' "$ALERTS" | tail -n 1)
+          [ -n "$id" ] || { echo "OFFBOX FAIL: the master-key warning named no MASTER_KEY_OFFBOX value"; exit 1; }
+          : > "$ALERTS"
+          touch "$RUNNER_TEMP/not-a-repository"
+          if RESTIC_REPOSITORY=$RUNNER_TEMP/not-a-repository/repo ./backup.sh; then echo "OFFBOX FAIL: a backup to an unreachable repository succeeded"; exit 1; fi
+          if RESTIC_PASSWORD=wrong ./backup.sh --check-restore; then echo "OFFBOX FAIL: a check with the wrong password passed"; exit 1; fi
+          echo "received:"; sed 's/^/  /' "$ALERTS"
+          grep -q 'can neither open nor create the repository' "$ALERTS" || { echo "OFFBOX FAIL: the failed backup posted nothing"; exit 1; }
+          grep -q 'will not open with this RESTIC_PASSWORD' "$ALERTS" || { echo "OFFBOX FAIL: the failed check posted nothing"; exit 1; }
+          # That value set in .env stops the warning, so a passing check posts nothing.
+          echo "$id" >> .env
+          : > "$ALERTS"
+          ./backup.sh --check-restore
+          [ ! -s "$ALERTS" ] || { echo "OFFBOX FAIL: with $id set, a passing check still posted: $(cat "$ALERTS")"; exit 1; }
+          echo "ok   $id in .env stops the master-key warning"
+          echo "OFFBOX BACKUP PASS"
 
       - name: Web's log on failure
         if: failure()
