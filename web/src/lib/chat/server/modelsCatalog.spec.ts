@@ -73,6 +73,42 @@ describe("selectAllowedModels", () => {
 	});
 });
 
+// A gateway that moves a model to a new minor version keeps it on the picker: the probe-passing sibling
+// answers under the configured id, so the profiles keyed on that id still apply, and its lane asks for
+// the sibling by name, the id a turn records. Bielik v3.0, v3.1 and v3.2 all pass the tool-call probe.
+describe("an allowlisted id the gateway moved to a new minor version", () => {
+	const V30 = "speakleash/Bielik-11B-v3.0-Instruct";
+	const V31 = "speakleash/Bielik-11B-v3.1-Instruct";
+	const V32 = "speakleash/Bielik-11B-v3.2-Instruct";
+	const opts = { baseURL: "https://gateway.example/v1", isHFRouter: false, multimodalEnabled: false };
+
+	it("is answered by its probe-passing sibling, under the configured id, with the sibling's id on the lane", () => {
+		const allowed = selectAllowedModels([entry("mistral/large"), entry(V32)], `mistral/large, ${V30}`);
+		expect(allowed.map((m) => m.id)).toEqual(["mistral/large", V30]);
+		const [, bielik] = toModelConfigs(allowed, opts);
+		expect(bielik.id).toBe(V30);
+		expect(bielik.endpoints?.[0]).toMatchObject({ baseURL: "https://gateway.example/v1", modelId: V32 });
+	});
+
+	it("takes the newest listed minor when more than one passes", () => {
+		const allowed = selectAllowedModels([entry(V31), entry(V32)], V30);
+		expect((allowed[0] as { siblingId?: string }).siblingId).toBe(V32);
+	});
+
+	it("asks for its own id when the gateway still lists it", () => {
+		const [m] = toModelConfigs(selectAllowedModels([entry(V30), entry(V32)], V30), opts);
+		expect(m.endpoints?.[0]).not.toHaveProperty("modelId");
+	});
+
+	it("stays off when the listed sibling has no passing probe", () => {
+		expect(selectAllowedModels([entry("mistral/large"), entry("acme/widget-v1.1-chat")], "mistral/large, acme/widget-v1.0-chat").map((m) => m.id)).toEqual(["mistral/large"]);
+	});
+
+	it("stays off when only a new major version is listed", () => {
+		expect(selectAllowedModels([entry("mistral/large"), entry("speakleash/Bielik-11B-v4.0-Instruct")], `mistral/large, ${V30}`).map((m) => m.id)).toEqual(["mistral/large"]);
+	});
+});
+
 describe("toModelConfigs", () => {
 	const opts = { baseURL: "https://api.example/v1", isHFRouter: true, multimodalEnabled: false };
 
