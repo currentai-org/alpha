@@ -1692,7 +1692,8 @@ jobs:
   tier1-dictation:
     name: the dictation profile transcribes a spoken sentence through web with no Hugging Face token
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
       contents: read
@@ -1767,7 +1768,8 @@ jobs:
   tier1-data:
     name: a question about your own data is answered from its rows through Datasette
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -1830,7 +1832,8 @@ jobs:
   tier1-deploy-data:
     name: deploy's data choice answers a question from your own file's rows
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -2039,7 +2042,8 @@ jobs:
   # required check's name. Budget: 10 minutes wall per leg.
   tier1-agent:
     name: a long task runs code in the chat sandbox (${{ matrix.part }})
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -2783,7 +2787,8 @@ jobs:
   files-selfhost:
     name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
