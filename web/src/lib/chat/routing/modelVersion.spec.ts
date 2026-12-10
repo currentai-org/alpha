@@ -17,5 +17,6 @@ describe("versionedName: a label naming the version that answers", () => {
 		expect(versionedName("Bielik 11B v3.0", "speakleash/Bielik-11B-v3.2-Instruct")).toBe("Bielik 11B v3.2");
 		expect(versionedName("Bielik", "speakleash/Bielik-11B-v3.2-Instruct")).toBe("Bielik v3.2");
 		expect(versionedName("Bielik 11B v3", "gpt-4o")).toBe("Bielik 11B v3");
+		expect(versionedName("Apertus 1.5 70B", "swiss-ai/Apertus-v1.6-70B", "swiss-ai/Apertus-v1.5-70B")).toBe("Apertus 1.6 70B");
 	});
 });

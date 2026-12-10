@@ -12,8 +12,8 @@
 // persona.ts (server) imports resolveModelIdentity from here so the prompt and
 // the badge can never disagree about who made the model.
 
-import { catalog, catalogByGatewayId, orgs } from "./routing/catalog";
-import { isMinorSibling, versionedName } from "./routing/modelVersion";
+import { catalogByGatewayId, orgs } from "./routing/catalog";
+import { standInFor } from "./routing/standIns";
 
 export type ModelIdentity = {
 	short: string; // display headline — version brand + served size, e.g. "Apertus 70B"
@@ -150,7 +150,9 @@ export function pickerDisplayName(model: { id: string; displayName: string }): s
 // checkpoint (e.g. Apertus-70B-Instruct-2509) is still carried in `served` and surfaced
 // to technical users — badge tooltip, the map node's HF link, a persona precision note.
 export function resolveModelIdentity(rawId?: string): ModelIdentity {
-	const normalizedId = rawId ? stripLocalIdPrefix(rawId) : rawId;
+	// A configured id a sibling answers for is named as the sibling (standIns.ts).
+	const stripped = rawId ? stripLocalIdPrefix(rawId) : rawId;
+	const normalizedId = standInFor(stripped) ?? stripped;
 	const lo = (normalizedId ?? "").toLowerCase();
 	const served = normalizedId?.split("/").pop() || undefined;
 
@@ -314,19 +316,6 @@ export function resolveModelIdentity(rawId?: string): ModelIdentity {
 			served,
 			maker: orgs[entry.maker].name,
 			makerShort: orgs[entry.maker].name,
-			openness: "open weights",
-			training: "",
-		};
-	}
-	// A listed minor-version sibling of a catalogued model (one standing in for it, modelsCatalog.ts) is
-	// that model at another version: the catalog's maker, and its name with the served version.
-	const kin = normalizedId ? catalog.find((m) => m.gatewayId && isMinorSibling(m.gatewayId, normalizedId)) : undefined;
-	if (kin) {
-		return {
-			short: versionedName(kin.name, normalizedId!),
-			served,
-			maker: orgs[kin.maker].name,
-			makerShort: orgs[kin.maker].name,
 			openness: "open weights",
 			training: "",
 		};

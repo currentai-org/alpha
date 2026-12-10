@@ -1,5 +1,7 @@
 import { modelIdServedAs } from '../../../../config/picker';
 import { HF_PROVIDER_PIN } from '../shared/hfProviderPin';
+import { versionedName } from './modelVersion';
+import { standInFor, standingInFor } from './standIns';
 /**
  * Who makes each model Alpha can route to, and who runs it — the facts behind the model picker and
  * the provenance panel. Plain data, safe on client and server.
@@ -658,7 +660,23 @@ export const MODEL_HOSTS: Record<string, OrgId> = {
 	)
 };
 
-export const catalog: CatalogModel[] = models.map((m) => ({ ...m, provider: MODEL_HOSTS[m.id] }));
+/**
+ * The catalog, each entry's `name` read through the deployment's stand-ins (standIns.ts): a model the
+ * gateway serves through a listed minor-version sibling is named at the sibling's version everywhere
+ * the app names it, picker, panels, routing notes and receipts alike.
+ */
+export const catalog: CatalogModel[] = models.map((m) => {
+	const entry = { ...m, provider: MODEL_HOSTS[m.id] };
+	const recorded = m.name;
+	Object.defineProperty(entry, 'name', {
+		enumerable: true,
+		get: () => {
+			const sibling = standInFor(m.gatewayId);
+			return sibling ? versionedName(recorded, sibling, m.gatewayId) : recorded;
+		}
+	});
+	return entry;
+});
 
 /** Where the provider serving a gateway id is recorded, for provenance on persisted answers. */
 /**
@@ -700,7 +718,8 @@ export function servedIdOf(gatewayId: string | undefined, servedIds: readonly st
 // `mistral-medium-3.5-128b`, and X-ray must not read "Not in Alpha's catalogue yet" for it.
 export function catalogByGatewayId(gatewayId: string | undefined): CatalogModel | undefined {
 	if (!gatewayId) return undefined;
-	const key = catalogKey(gatewayId);
+	// A stand-in's served id resolves to the entry it answers for, so a receipt names it.
+	const key = catalogKey(standingInFor(gatewayId) ?? gatewayId);
 	return catalog.find((m) => m.gatewayId && catalogKey(m.gatewayId) === key);
 }
 

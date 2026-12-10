@@ -27,7 +27,7 @@
 		pendingAutoRoute,
 		recentLanguageGap
 	} from '$lib/chat/routing/state';
-	import { describeLocalServer, isLocalModelId, pickerDisplayName, resolveModelIdentity } from '$lib/chat/identity';
+	import { describeLocalServer, isLocalModelId, pickerDisplayName } from '$lib/chat/identity';
 	import { serverModels } from '$lib/chat/routing/serverModels';
 	import { page } from '$app/state';
 	import { useSettingsStore } from '$lib/chat/stores/settings';
@@ -146,21 +146,6 @@
 	});
 
 	const isServed = (gatewayId?: string) => !!servedIdOf(gatewayId, servedIds);
-	// A model the gateway serves through a listed minor-version sibling is named by the version that
-	// answers (modelsCatalog.ts), never by the version the catalog entry records.
-	const standIns = $derived(
-		new Map(
-			((page.data.models ?? []) as { id: string; answeredBy?: string }[])
-				.filter((sm) => sm.answeredBy)
-				.map((sm) => [catalogKey(sm.id), sm.answeredBy as string])
-		)
-	);
-	const nameOf = (m: CatalogModel | undefined) => {
-		if (!m) return undefined;
-		const standIn = m.gatewayId ? standIns.get(catalogKey(m.gatewayId)) : undefined;
-		// The same name the answer badge gives the served id, so the two agree.
-		return standIn ? resolveModelIdentity(standIn).short : m.name;
-	};
 	const servedId = (m: CatalogModel | undefined) => servedIdOf(m?.gatewayId, servedIds);
 	// Which served models read images, from the same list the composer offers photos by. A model that
 	// doesn't is marked "Text only", but only where photos can be attached here and some model reads
@@ -465,7 +450,7 @@
 	const pillLabel = $derived.by(() => {
 		if (pickedServerModel) return pickedServerModel.name;
 		// With Auto off the pill names the exact model (two Apertus sizes share a family).
-		if (!autoOn) return started ? (next?.family ?? m.product_model()) : (nameOf(manual) ?? nameOf(current) ?? m.product_model());
+		if (!autoOn) return started ? (next?.family ?? m.product_model()) : (manual?.name ?? current?.name ?? m.product_model());
 		if (manual) return manual.family;
 		if (started) return switching && next ? `${m.product_auto()} · ${next.family}` : (current?.family ?? m.product_model());
 		const lang = decision ? shownLanguage(decision) : 'und';
@@ -671,7 +656,7 @@
 		{@const sameFamily = next.family === current.family}
 		<p class="flex items-center gap-2 px-2 py-2 type-caption text-fg-2" data-model-next-switch>
 			<OrgLogo org={orgs[next.maker]} size="sm" />
-			<span>Next message goes to <span class="text-fg-1">{sameFamily ? nameOf(next) : next.family}</span>, not {sameFamily ? nameOf(current) : current.family}.</span>
+			<span>Next message goes to <span class="text-fg-1">{sameFamily ? next.name : next.family}</span>, not {sameFamily ? current.name : current.family}.</span>
 		</p>
 	{/if}
 {/snippet}
@@ -691,7 +676,7 @@
 	>
 		<OrgLogo org={orgs[m.maker]} size="sm" />
 		<span class="flex min-w-0 flex-1 flex-col">
-			<span class="truncate type-body text-fg-1">{nameOf(m)}</span>
+			<span class="truncate type-body text-fg-1">{m.name}</span>
 			<span class="min-w-0 type-caption text-fg-3"
 				><Ticker>{orgs[m.maker].name}{enabled ? textOnlyMark(m) : ` · ${statusLabel[m.status]}`}</Ticker></span
 			>
@@ -730,7 +715,7 @@
 			<Menu.RadioItem value={m.id} data-model-id={m.gatewayId}>
 				<OrgLogo org={orgs[m.maker]} size="sm" />
 				<span class="flex min-w-0 flex-col">
-					<span class="truncate">{nameOf(m)}</span>
+					<span class="truncate">{m.name}</span>
 					<span class="min-w-0 type-caption text-fg-3"><Ticker>{orgs[m.maker].name}{textOnlyMark(m)}</Ticker></span>
 					{#if isBusy(m.gatewayId)}<span class="type-caption text-caution-text" data-model-busy data-model-unavailable>{busyRowNote}</span>{/if}
 				</span>
@@ -827,7 +812,7 @@
 									>
 										<OrgLogo org={orgs[lastUsed.maker]} size="sm" />
 										<span class="flex min-w-0 flex-1 flex-col">
-											<span class="type-body text-fg-1">{nameOf(lastUsed)}</span>
+											<span class="type-body text-fg-1">{lastUsed.name}</span>
 											<span class="type-caption text-fg-3">{m.product_lastUsed()}</span>
 										</span>
 										{#if $modelChoice === lastUsed.id}<span class="size-1.5 bg-fg-1 rounded-pill" aria-hidden="true"></span>{/if}
@@ -927,7 +912,7 @@
 								<Menu.RadioItem value={lastUsed.id} data-model-last-used>
 									<OrgLogo org={orgs[lastUsed.maker]} size="sm" />
 									<span class="flex min-w-0 flex-col">
-										<span class="truncate">{nameOf(lastUsed)}</span>
+										<span class="truncate">{lastUsed.name}</span>
 										<span class="truncate type-caption text-fg-3">{m.product_lastUsed()}</span>
 									</span>
 								</Menu.RadioItem>
@@ -1083,13 +1068,13 @@
 		<!-- the next message goes to a model that is getting no answers through (picked by hand,
 		     or every other model is unavailable too). Said before sending; the pick itself never moves. -->
 		<ComposerAccessory.Notice icon={RiErrorWarningLine} data-model-unavailable-notice>
-			{m.routing_unavailablePick({ model: nameOf(next) ?? next.name })}
+			{m.routing_unavailablePick({ model: next.name })}
 		</ComposerAccessory.Notice>
 	{/if}
 	{#if photoSwitch}
 		<!-- Auto moved off a model that can't read the attached photo; say so where the composer is. -->
 		<ComposerAccessory.Notice icon={RiImageLine} data-testid="auto-photo-switch">
-			{m.product_autoPickedForPhoto({ model: nameOf(photoSwitch.to) ?? photoSwitch.to.name, from: nameOf(photoSwitch.from) ?? photoSwitch.from.name })}
+			{m.product_autoPickedForPhoto({ model: photoSwitch.to.name, from: photoSwitch.from.name })}
 		</ComposerAccessory.Notice>
 	{/if}
 	{@render children?.(modelPicker)}

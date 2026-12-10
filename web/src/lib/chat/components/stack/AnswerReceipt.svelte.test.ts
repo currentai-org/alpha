@@ -3,6 +3,8 @@ import { render, cleanup } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, afterEach } from "vitest";
 import type { Message } from "$lib/chat/types/Message";
+import { catalog } from "$lib/chat/routing/catalog";
+import { setStandIns } from "$lib/chat/routing/standIns";
 import { MessageUpdateStatus, MessageUpdateType } from "$lib/chat/types/MessageUpdate";
 
 // The receipt's "Looked up" line said a search ran and found nothing whenever a
@@ -154,5 +156,26 @@ describe("AnswerReceipt — a file the visitor attached counts as looked up", ()
 		});
 		await expect.element(page.getByText("Read the file you attached: a.txt.")).toBeVisible();
 		await expect.element(page.getByText("Read the file you attached: b.pdf.")).toBeVisible();
+	});
+});
+
+// A model the gateway serves through a listed minor-version sibling: the answer's routing record names
+// the sibling, which has no catalog entry of its own. The receipt read "Not in Alpha's catalogue yet".
+describe("AnswerReceipt — an answer a stand-in wrote", () => {
+	afterEach(() => {
+		cleanup();
+		setStandIns([]);
+	});
+
+	it("names the entry it answered for at the sibling's version, never as missing from the catalogue", async () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, "v3.9");
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: sibling }]);
+		const { container } = await render(AnswerReceipt, {
+			message: answer({ routerMetadata: { route: "", model: sibling, provider: "scaleway" as never } }),
+			conversationModelId: bielik.gatewayId!,
+		});
+		expect(container.textContent).toContain("Bielik 11B v3.9");
+		expect(container.textContent).not.toMatch(/Not in Alpha.s catalogue yet/);
 	});
 });
