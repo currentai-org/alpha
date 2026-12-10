@@ -305,7 +305,7 @@ export default defineConfig({
 									// fixed, so every other component test is enforced. Remove a line once its file passes.
 									'**/ChatIntroduction.svelte.test.ts',
 									'**/google-note.svelte.test.ts',
-									'**/account-reauth.svelte.test.ts',
+									'**/account-reauth.svelte.test.ts'
 								],
 								setupFiles: ['./scripts/setups/vitest-setup-client.ts'],
 								// Browser mode defaults to 15s (vitest resolves `testTimeout ??= browser.enabled ?
