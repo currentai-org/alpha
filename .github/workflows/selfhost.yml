@@ -662,7 +662,8 @@ jobs:
     # The code sandbox's runtime (sandbox/api/sandbox_docker.py; selfhost/README.md, "Code sandbox").
     # .github/selfhost-sandbox-gvisor-smoke.sh builds the sandbox image and starts the sandbox service three ways:
     # with AGENT_SANDBOX_RUNTIME=runsc before gVisor is installed, it must fail at start naming the install; on a
-    # stack open to the public (guest chat on) with the default runtime, it must fail at start naming gVisor;
+    # stack open to the public (guest chat on, or a Google, GitHub or Hugging Face login) with the default runtime, it
+    # must fail at start naming gVisor;
     # then, with gVisor installed from its apt repository as the README says, the public stack
     # must start, the sandbox contract tests must pass under runc and under runsc through the socket proxy (both wall
     # times printed on a timing: line), and a sandbox

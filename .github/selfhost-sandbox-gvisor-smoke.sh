@@ -3,7 +3,8 @@
 # profile). Fails unless, in this order:
 #   1. With AGENT_SANDBOX_RUNTIME=runsc on a host without gVisor, the sandbox service fails at start and says how
 #      to install it.
-#   2. On a stack open to the public (guest chat on) with the default runtime, it fails at start and names gVisor.
+#   2. On a stack open to the public (guest chat on, or a Google, GitHub or Hugging Face login) with the default
+#      runtime, it fails at start and names gVisor and what made the stack public.
 #   3. With gVisor installed (its signed apt repository, as selfhost/README.md says), the same public stack starts
 #      with AGENT_SANDBOX_RUNTIME=runsc, the sandbox contract tests pass through the socket proxy under runsc, and a
 #      sandbox container shows Runtime runsc in `docker inspect` and gVisor's kernel inside.
@@ -78,6 +79,11 @@ if command -v runsc >/dev/null 2>&1; then
 fi
 expect_refusal "runsc set but not installed" "no runtime named runsc" AGENT_SANDBOX_RUNTIME=runsc
 expect_refusal "public stack on the default runtime" "AGENT_SANDBOX_RUNTIME=runsc" AUTOMATIC_LOGIN=false
+# A social login makes the stack public just as guest chat does. A placeholder client id is enough: the
+# sandbox reads only which logins are on (AGENT_SANDBOX_SIGN_IN_ROUTES), and no provider is called.
+expect_refusal "Google sign-in on the default runtime" "anyone with a Google account can sign in" GOOGLE_CLIENT_ID=placeholder-google
+expect_refusal "GitHub sign-in on the default runtime" "anyone with a GitHub account can sign in" GITHUB_CLIENT_ID=placeholder-github
+expect_refusal "Hugging Face sign-in on the default runtime" "anyone with a Hugging Face account can sign in" OPENID_CLIENT_ID=placeholder-hf
 
 # gVisor, as selfhost/README.md installs it.
 setup bash -c 'curl -fsSL https://gvisor.dev/archive.key | sudo -n gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg'
@@ -96,6 +102,15 @@ if [ "$out" = healthy ]; then
 	compose logs --no-color agent 2>&1 | grep -m1 -oE 'sandbox.runtime_checked[^}]*' || true
 else
 	echo "FAIL public stack under gVisor: the sandbox service did not start:"
+	tail -n 30 <<<"$out"
+	fail=1
+fi
+# The same with a social login as the only thing that makes it public; the contract tests below run on this stack.
+out=$(start_agent AGENT_SANDBOX_RUNTIME=runsc GOOGLE_CLIENT_ID=placeholder-google)
+if [ "$out" = healthy ]; then
+	echo "PASS Google sign-in stack under gVisor: the sandbox service started healthy"
+else
+	echo "FAIL Google sign-in stack under gVisor: the sandbox service did not start:"
 	tail -n 30 <<<"$out"
 	fail=1
 fi
