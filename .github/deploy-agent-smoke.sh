@@ -64,13 +64,11 @@ trap cleanup EXIT
 
 # runsc: the stack is public through a Google login, so its sandbox must run under gVisor, installed as
 # ../selfhost/README.md says. Only the first long task runs, and its sandbox containers must show runtime runsc.
+# Installing gVisor restarts Docker, which would stop anything the caller runs beside the stack (CI's local
+# registry), so the caller installs it first.
 if [ "$part" = runsc ]; then
-	command -v runsc > /dev/null 2>&1 || {
-		curl -fsSL https://gvisor.dev/archive.key | sudo -n gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
-		echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" |
-			sudo -n tee /etc/apt/sources.list.d/gvisor.list > /dev/null
-		sudo -n apt-get update -qq && sudo -n apt-get install -y -qq runsc && sudo -n runsc install && sudo -n systemctl restart docker
-	} || fail "could not install gVisor"
+	docker info --format '{{json .Runtimes}}' | grep -q '"runsc"' ||
+		fail "the runsc part needs gVisor installed and registered with Docker first (../selfhost/README.md)"
 	echo "gvisor: $(runsc --version | head -n 1)" | tee -a "$summary"
 fi
 

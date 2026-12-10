@@ -2085,6 +2085,19 @@ jobs:
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # gVisor as selfhost/README.md installs it. Before the registry, since registering it restarts Docker.
+      - name: Install gVisor (runsc leg)
+        if: steps.scope.outputs.run == 'true' && matrix.part == 'runsc'
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}'
+
       # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
       # A step, not a job service: services are pulled before any step, so before the mirror is set.
       - name: Local registry
