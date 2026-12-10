@@ -842,7 +842,7 @@ export const safetyEvents = pgTable(
 		sessionId: text("session_id"),
 		// which gate fired: Coop child-safety, in-app prompt-injection, or Coop content policy.
 		kind: text("kind", {
-			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity"],
+			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity", "screen_unfinished"],
 		}).notNull(),
 		label: text("label"),
 		score: real("score"),
