@@ -100,14 +100,17 @@ verified() { # LABEL GATE_LINE
 # would, so retrieval, the catalog's background re-embedding, the reranker and the safety screen share the
 # CPU. Counts, never fails: how many screens finished (guardStatus ok), how many did not (unknown), how many
 # turns were refused and how many of those for an unfinished screen, and the screen's p50 and p95.
-if [ "${RAG_SCREEN_TURNS:-0}" -gt 0 ]; then
+screen_tally() { # WINDOW: RAG_SCREEN_TURNS guest turns, counted under WINDOW
+	[ "${RAG_SCREEN_TURNS:-0}" -gt 0 ] || return 0
+	local window=$1
 	questions=("What is AI Potluck and who runs it?" "What is faster-whisper and what is it used for?"
 		"Which open source projects help with speech recognition?" "What does the gap map show?")
+	local mark refused unfinished answered model cid data jar
 	mark=$(web_logs | grep -c 'pre-model screen timing' || true)
 	refused=0 unfinished=0 answered=0
 	model=$(curl -sf --max-time 20 "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
 	for i in $(seq 1 "$RAG_SCREEN_TURNS"); do
-		jar="$tmp/screen$i"
+		jar="$tmp/screen-$window-$i"
 		cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 			-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
 		data=$(jq -cn --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg q "${questions[$(( (i - 1) % ${#questions[@]} ))]}" '{inputs:$q, id:$id, is_retry:false}')
@@ -121,12 +124,13 @@ if [ "${RAG_SCREEN_TURNS:-0}" -gt 0 ]; then
 		fi
 	done
 	web_logs | grep 'pre-model screen timing' | tail -n +"$((mark + 1))" | jq -cR 'fromjson? | {gateMs, guardStatus}' > "$tmp/screens.jsonl"
-	jq -s -r --arg n "$RAG_SCREEN_TURNS" --arg a "$answered" --arg r "$refused" --arg u "$unfinished" --arg cpus "$(nproc)" '
+	jq -s -r --arg n "$RAG_SCREEN_TURNS" --arg a "$answered" --arg r "$refused" --arg u "$unfinished" --arg cpus "$(nproc)" --arg w "$window" '
 		(map(.gateMs) | sort) as $ms | ($ms | length) as $c
-		| "RAG SCREEN: \($n) turns on \($cpus) CPUs; answered \($a), refused \($r) (\($u) for an unfinished screen); \($c) screens, guardStatus \(group_by(.guardStatus) | map("\(.[0].guardStatus)=\(length)") | join(" ")); p50 \($ms[(($c - 1) * 0.5 | floor)]) ms, p95 \($ms[(($c - 1) * 0.95 | floor)]) ms, max \($ms[-1]) ms"' \
+		| "RAG SCREEN (\($w)): \($n) turns on \($cpus) CPUs; answered \($a), refused \($r) (\($u) for an unfinished screen); \($c) screens, guardStatus \(group_by(.guardStatus) | map("\(.[0].guardStatus)=\(length)") | join(" ")); p50 \($ms[(($c - 1) * 0.5 | floor)]) ms, p95 \($ms[(($c - 1) * 0.95 | floor)]) ms, max \($ms[-1]) ms"' \
 		"$tmp/screens.jsonl"
-	echo "RAG SCREEN classifier timeouts: $(web_logs | grep -c 'classifier call failed' || true); screen SAFETY_SCREEN=$(in_web 'console.log(process.env.SAFETY_SCREEN || "(unset)")') QWEN3GUARD_URL=$(in_web 'console.log(process.env.QWEN3GUARD_URL || "(unset)")')"
-fi
+	echo "RAG SCREEN ($window) classifier timeouts so far: $(web_logs | grep -c 'classifier call failed' || true); screen SAFETY_SCREEN=$(in_web 'console.log(process.env.SAFETY_SCREEN || "(unset)")') QWEN3GUARD_URL=$(in_web 'console.log(process.env.QWEN3GUARD_URL || "(unset)")')"
+}
+screen_tally boot
 
 # ── 3. a catalog question ────────────────────────────────────────────────────────────────────────
 entities_done() { web_logs | grep 'catalog entity chunks re-embedded' | tail -n 1 || true; }
@@ -149,6 +153,9 @@ gate=$(ask "$tmp/guest3" "What is faster-whisper and what is it used for?")
 verified "catalog product question" "$gate"
 grep -q '/product/faster-whisper' "$tmp/turn" || fail "the product question did not cite /product/faster-whisper"
 echo "ok   the product question cites /product/faster-whisper"
+
+# The same count once the catalog's entity chunks are re-embedded: the steady state a visitor meets later.
+screen_tally steady
 
 # ── 4. an uploaded document's question ───────────────────────────────────────────────────────────
 # A made-up fact no model knows and the catalog does not hold, so only the uploaded document answers it.
