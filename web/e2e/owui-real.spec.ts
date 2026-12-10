@@ -5,6 +5,8 @@
 //   1. The first import reports parity and stores every folder, memory, note and share link the source holds.
 //   2. The seeded person signs in by email code and finds their folder in the sidebar, their memory as a
 //      memory note, their note as a Markdown file in My files, and their shared chat at /r/<the same token>.
+//      Open WebUI's own addresses keep working: /c/<chat id> opens the conversation for its owner (and is
+//      not found signed out), and /s/<share id> opens the shared chat.
 //   3. A turn added to one of their chats through Open WebUI's API is the only change a rerun writes: the
 //      chat shows the new turn, and no folder, memory note, share link or conversation is lost.
 //
@@ -136,6 +138,12 @@ test.describe.serial('A real Open WebUI 0.12.5 install moves to Alpha', () => {
 			).toBe(folderId);
 			await page.screenshot({ path: test.info().outputPath('sidebar.png'), fullPage: true });
 
+			// The chat's old Open WebUI address opens the conversation it became.
+			await page.goto(`/c/${owuiChat1}`, { waitUntil: 'domcontentloaded' });
+			await page.waitForURL(new RegExp(`/conversation/${run.conversationId}$`), {
+				timeout: 30_000
+			});
+
 			await page.goto('/settings/memory', { waitUntil: 'domcontentloaded' });
 			await expect(
 				page.getByTestId('memory-note-title').filter({ hasText: `${marker} a remembered fact` }),
@@ -169,6 +177,16 @@ test.describe.serial('A real Open WebUI 0.12.5 install moves to Alpha', () => {
 				timeout: 30_000
 			});
 			await page.screenshot({ path: test.info().outputPath('share.png'), fullPage: true });
+
+			// Its old Open WebUI address goes to the same viewer; the chat's own old address does not open
+			// for a signed-out reader.
+			await page.goto(`/s/${token}`, { waitUntil: 'domcontentloaded' });
+			await page.waitForURL(new RegExp(`/r/${token}$`), { timeout: 30_000 });
+			await expect(page.getByTestId('shared-chat')).toContainText(`${marker} user text 0`, {
+				timeout: 30_000
+			});
+			const chat = await page.goto(`/c/${run.chatId}`, { waitUntil: 'domcontentloaded' });
+			expect(chat?.status(), "a signed-out reader asking for the chat's old address").toBe(404);
 		} finally {
 			await reader.close();
 		}

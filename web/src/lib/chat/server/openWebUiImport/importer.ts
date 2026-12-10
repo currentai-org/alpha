@@ -34,7 +34,8 @@
  *
  * Folders, memories, notes and share links follow (personal.ts), and `open_webui_import_ids` keeps
  * each person's Open WebUI user id beside their Alpha account, so the model gateway goes on counting
- * them as the person it already knew (gatewayFallbackGate.ts).
+ * them as the person it already knew (gatewayFallbackGate.ts). It also maps each chat id to the
+ * conversation it became, per owner, so Open WebUI's `/c/<chat id>` opens it (oldLinks.ts).
  *
  * History is stored unscreened: no message carries a moderation verdict, and `meta.imported.screened`
  * says so, so a missing verdict is never read as a screen that failed open.
@@ -201,7 +202,7 @@ async function writeChat(
 	sealing: Exclude<OwnerSealing, { kind: "refused" }>,
 	/** The chat's folder, when it is one of the owner's now. */
 	folderId: string | null
-): Promise<"imported" | "updated" | "unchanged"> {
+): Promise<{ outcome: "imported" | "updated" | "unchanged"; conversationId: string }> {
 	const key = { userId: owner, syncClientId: chat.id, syncOrigin: IMPORT_ORIGIN };
 	const existing = await collections.conversations.findOne(key);
 	if (!existing) {
@@ -231,9 +232,10 @@ async function writeChat(
 			...(chat.tags.length ? { tags: chat.tags } : {}),
 			...(folderId ? { folderId } : {}),
 		});
-		return "imported";
+		return { outcome: "imported", conversationId: _id.toString() };
 	}
-	if (existing.meta?.imported?.fingerprint === converted.fingerprint) return "unchanged";
+	const conversationId = existing._id.toString();
+	if (existing.meta?.imported?.fingerprint === converted.fingerprint) return { outcome: "unchanged", conversationId };
 	const ours = new Set(converted.messages.map((m) => m.id));
 	const kept = existing.messages.filter((m) => !ours.has(m.id));
 	const keptIds = new Set(kept.map((m) => m.id));
@@ -257,7 +259,7 @@ async function writeChat(
 		updatedAt: existing.updatedAt > converted.updatedAt ? existing.updatedAt : converted.updatedAt,
 	});
 	await collections.conversations.updateOne({ _id: existing._id, userId: owner }, { $set: { meta: { ...existing.meta, ...importedMeta(converted.fingerprint) } } });
-	return "updated";
+	return { outcome: "updated", conversationId };
 }
 
 /** How many of the converted messages (not the root) are stored now. */
@@ -392,7 +394,9 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 			continue;
 		}
 		const folderId = chat.folderId && folders.get(ownerId)?.has(chat.folderId) ? chat.folderId : null;
-		const outcome = await writeChat(owner.shadow, chat, c, opts, sealing, folderId);
+		const { outcome, conversationId } = await writeChat(owner.shadow, chat, c, opts, sealing, folderId);
+		// Every outcome, so a rerun maps the chats an earlier import wrote before chats were mapped.
+		await recordImportId("chat", ownerId, chat.id, conversationId);
 		if (outcome === "imported") report.conversations.imported += 1;
 		else if (outcome === "updated") report.conversations.updated += 1;
 		else report.conversations.unchanged += 1;
