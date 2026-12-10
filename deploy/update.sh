@@ -168,6 +168,11 @@ if grep -qx 'GUARD_SHADOW_URL=http://shieldstral:8080' .env && ! grep -Eq '^[[:s
 	if [ "${free_mb:-0}" -ge 2048 ] && docker compose --profile qwen3guard up -d --no-deps --wait --wait-timeout 900 qwen3guard > /dev/null 2>&1; then
 		sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/$/,qwen3guard/' .env
 		echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> .env
+		# Under 8 GB, two Shieldstral slots leave room for both classifiers (setup.sh writes the same).
+		if [ "$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)" -lt 8192 ] && ! grep -q '^[[:space:]]*SHIELDSTRAL_SLOTS=' .env; then
+			printf 'SHIELDSTRAL_SLOTS=2\nSHIELDSTRAL_CTX=12288\n' >> .env
+			docker compose up -d --no-deps --wait shieldstral > /dev/null 2>&1 || true
+		fi
 		docker compose up -d --no-deps web > /dev/null 2>&1 || true
 		log "safety screen: Qwen3Guard now screens beside Shieldstral (qwen3guard profile and QWEN3GUARD_URL added to .env)"
 	else

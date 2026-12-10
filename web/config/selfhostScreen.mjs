@@ -17,6 +17,14 @@
  *  Change both together. */
 export const SELFHOST_CLASSIFIER_SLOTS = 4;
 
+/** The slot count this stack's Shieldstral runs with: SHIELDSTRAL_SLOTS, which deploy/ sets to two on a
+ *  box under 8 GB and passes to both Shieldstral and web, else SELFHOST_CLASSIFIER_SLOTS.
+ *  @param {Record<string, string | undefined>} [env] */
+export function selfhostClassifierSlots(env = typeof process === "undefined" ? {} : process.env) {
+	const n = Number.parseInt(env.SHIELDSTRAL_SLOTS ?? "", 10);
+	return Number.isInteger(n) && n >= 1 ? n : SELFHOST_CLASSIFIER_SLOTS;
+}
+
 /** @typedef {{ name: string, query: string, threshold: number, rules: readonly string[] }} FirstPassGroup */
 
 /** @type {readonly FirstPassGroup[]} */
