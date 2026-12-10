@@ -2034,19 +2034,24 @@ jobs:
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   # It also runs in the merge queue, on the merged tree, because the sandbox and worker paths it covers are
   # where two pull requests that each pass alone can break together.
-  # Three parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
-  # worker, cards or browser parts, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
+  # Four parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
+  # worker, cards or browser parts; the runsc leg instead makes the stack public with a Google login, installs gVisor,
+  # and checks the long task's code ran in sandboxes under runsc, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
   # required check's name. Budget: 10 minutes wall per leg.
   tier1-agent:
     name: a long task runs code in the chat sandbox (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Every turn here comes from an account the smoke signs up, so guest chat stays off: with it on, the stack is
+    # public and its sandbox refuses Docker's default runtime (sandbox_docker.py public_reasons).
+    env:
+      AUTOMATIC_LOGIN: "true"
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        part: [worker, cards, browser]
+        part: [worker, cards, browser, runsc]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -2079,6 +2084,19 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # gVisor as selfhost/README.md installs it. Before the registry, since registering it restarts Docker.
+      - name: Install gVisor (runsc leg)
+        if: steps.scope.outputs.run == 'true' && matrix.part == 'runsc'
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}'
 
       # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
       # A step, not a job service: services are pulled before any step, so before the mirror is set.

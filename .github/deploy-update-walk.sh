@@ -163,6 +163,9 @@ install)
 	if [ "$stack" = agent ]; then
 		# Older releases name the code sandbox's profile agent; newer ones name it sandbox.
 		grep -Eq '^COMPOSE_PROFILES=.*\b(agent|sandbox)\b' .env || fail "setup.sh at $from did not add the code sandbox's profile"
+		# Guests chat here, so the stack is public: its sandbox runs under gVisor (deploy/README.md, "Guest chat").
+		# A release from before the public-stack check ignores the line.
+		echo "AGENT_SANDBOX_RUNTIME=runsc" >> .env
 	fi
 	sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 	# update.sh takes pre-releases only on the preview channel (deploy/README.md, "Upgrade by itself").

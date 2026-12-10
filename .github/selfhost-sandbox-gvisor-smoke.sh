@@ -8,23 +8,37 @@
 #   3. With gVisor installed (its signed apt repository, as selfhost/README.md says), the same public stack starts
 #      with AGENT_SANDBOX_RUNTIME=runsc, the sandbox contract tests pass through the socket proxy under runsc, and a
 #      sandbox container shows Runtime runsc in `docker inspect` and gVisor's kernel inside.
+# deploy/ (setup.sh's stack) gets the guest-chat and Google legs of 2, and a public deploy/ stack must start under 3.
 # Run from the repository root by the self-host CI workflow (job sandbox-gvisor). Linux with sudo -n and systemd.
 set -euo pipefail
 
 root=$(pwd)
-cd selfhost
-project=alpha-sandbox-gvisor
 export DOCKER_SOCK_GID=${DOCKER_SOCK_GID:-$(stat -c %g /var/run/docker.sock)}
 export BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-unused-by-this-check}
-compose() { docker compose -p "$project" --profile sandbox "$@"; }
+# deploy/'s web requires a model endpoint to render; the sandbox service never reads it.
+export OPENAI_BASE_URL=${OPENAI_BASE_URL:-http://unused.invalid/v1}
 setup() { "$@" || { echo "SANDBOX GVISOR SETUP FAIL: $*" >&2; exit 2; }; }
-[ ! -e .env ] || { echo "SANDBOX GVISOR SETUP FAIL: selfhost/.env exists; run this on a throwaway checkout"; exit 2; }
-# env_file names .env and compose renders only with it present; every value here comes from the environment.
-: > .env
+# Both stacks a self-hoster can run: selfhost/ and deploy/ (setup.sh). Each gets the same public-stack legs.
+for dir in selfhost deploy; do
+	[ ! -e "$root/$dir/.env" ] || { echo "SANDBOX GVISOR SETUP FAIL: $dir/.env exists; run this on a throwaway checkout"; exit 2; }
+done
+stack=
+# Switches to a stack: takes the current one down, then works in the other's directory and compose project.
+use_stack() {
+	[ -z "$stack" ] || compose down -v >/dev/null 2>&1 || true
+	stack=$1
+	project=alpha-sandbox-gvisor-$stack
+	cd "$root/$stack"
+	# env_file names .env and compose renders only with it present; every value here comes from the environment.
+	: > .env
+}
+compose() { docker compose -p "$project" --profile sandbox "$@"; }
 cleanup() {
 	docker ps -aq --filter label=org.aipotluck.sandbox=1 | xargs -r docker rm -f >/dev/null 2>&1 || true  # leakguard:allow: the label sandbox_docker.py puts on every sandbox
-	compose down -v >/dev/null 2>&1 || true
-	rm -f .env
+	for dir in selfhost deploy; do
+		(cd "$root/$dir" && docker compose -p "alpha-sandbox-gvisor-$dir" --profile sandbox down -v >/dev/null 2>&1) || true
+		rm -f "$root/$dir/.env"
+	done
 }
 trap cleanup EXIT
 fail=0
@@ -71,6 +85,9 @@ expect_refusal() {
 	fi
 }
 
+use_stack deploy
+setup compose build agent-init
+use_stack selfhost
 setup compose build agent-init
 
 if command -v runsc >/dev/null 2>&1; then
@@ -84,6 +101,10 @@ expect_refusal "public stack on the default runtime" "AGENT_SANDBOX_RUNTIME=runs
 expect_refusal "Google sign-in on the default runtime" "anyone with a Google account can sign in" GOOGLE_CLIENT_ID=placeholder-google
 expect_refusal "GitHub sign-in on the default runtime" "anyone with a GitHub account can sign in" GITHUB_CLIENT_ID=placeholder-github
 expect_refusal "Hugging Face sign-in on the default runtime" "anyone with a Hugging Face account can sign in" OPENID_CLIENT_ID=placeholder-hf
+use_stack deploy
+expect_refusal "deploy/: guest chat on the default runtime" "guest chat is on" AUTOMATIC_LOGIN=false
+expect_refusal "deploy/: Google sign-in on the default runtime" "anyone with a Google account can sign in" GOOGLE_CLIENT_ID=placeholder-google
+use_stack selfhost
 
 # gVisor, as selfhost/README.md installs it.
 setup bash -c 'curl -fsSL https://gvisor.dev/archive.key | sudo -n gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg'
@@ -174,6 +195,16 @@ else
 	fail=1
 fi
 
+# deploy/ under gVisor: a public stack starts once AGENT_SANDBOX_RUNTIME=runsc is in its .env.
+use_stack deploy
+out=$(start_agent AGENT_SANDBOX_RUNTIME=runsc AUTOMATIC_LOGIN=false)
+if [ "$out" = healthy ]; then
+	echo "PASS deploy/: public stack under gVisor: the sandbox service started healthy"
+else
+	echo "FAIL deploy/: public stack under gVisor: the sandbox service did not start:"
+	tail -n 30 <<<"$out"
+	fail=1
+fi
 if [ "$fail" -ne 0 ]; then
 	echo "sockguard denials:"
 	compose logs --no-color sockguard 2>/dev/null | grep -o '"reason":"[^"]*' | sort | uniq -c || true
