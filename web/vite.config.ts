@@ -301,12 +301,7 @@ export default defineConfig({
 									}
 								},
 								include: [svelteSpecs, alphaDsSvelteSpecs],
-								exclude: [
-									'src/lib/chat/server/**',
-									// Failing when CI first ran this project, and older than that job: kept out until
-									// fixed, so every other component test is enforced. Remove a line once its file passes.
-									'**/google-note.svelte.test.ts'
-								],
+								exclude: ['src/lib/chat/server/**'],
 								setupFiles: ['./scripts/setups/vitest-setup-client.ts'],
 								// Browser mode defaults to 15s (vitest resolves `testTimeout ??= browser.enabled ?
 								// 15e3 : 5e3`), so the 30s here is explicit and matches ci-local.sh.
