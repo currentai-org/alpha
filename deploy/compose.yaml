@@ -804,6 +804,25 @@ services:
     networks: [heal]
     restart: unless-stopped
 
+  # --profile monitor: Gatus asks web's /healthcheck every 30 s and posts to ALERT_URL when it fails twice
+  # in a row and when it answers again (deploy/gatus.yaml, README.md "Alerts"). It runs on this box, so a box that is
+  # down sends nothing: only a check from outside, such as a Healthchecks ping, notices that.
+  monitor:
+    logging: *logging
+    profiles: [monitor]
+    image: docker.io/twinproduction/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: gatus_config
+        target: /config/config.yaml
+    environment:
+      ALERT_URL: ${ALERT_URL:-}
+    # So ALERT_URL can name a receiver on this host itself (http://host.docker.internal:<port>/…).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
 networks:
   # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out. Its subnet is fixed
   # and outside Docker's default pools, so `default` gets the same subnet whichever network is created first:
@@ -827,6 +846,9 @@ configs:
   # The master-key service's writer (master-key.mjs).
   master_key_writer:
     file: ./master-key.mjs
+  # --profile monitor's checks and where its alerts go.
+  gatus_config:
+    file: gatus.yaml
   # SearXNG's defaults, plus the json format the app reads, with the bot limiter and image proxy off.
   # Its default web engines are DuckDuckGo and Google CSE only, and both answer a cloud host's address
   # with a CAPTCHA or "too many requests", which empties every search. Brave, Bing and Yahoo, off by
