@@ -1477,6 +1477,29 @@ jobs:
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
 
+      # A stack setup.sh made before the pairing has Shieldstral alone. update.sh must start Qwen3Guard,
+      # add it to .env only once healthy, and leave web screening with both, inside the same 6 GB box.
+      - name: update.sh moves a Shieldstral-only stack to the pairing
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          docker compose --profile qwen3guard rm -fs qwen3guard
+          sed -i -E '/^(QWEN3GUARD_URL|SAFETY_SCREEN)=/d; /^COMPOSE_PROFILES=/ s/,qwen3guard//' .env
+          docker compose up -d --no-deps --force-recreate --wait web
+          docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL ? 1 : 0)'
+          ./update.sh > update.log 2>&1 || true
+          grep 'safety screen:' update.log | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q '^QWEN3GUARD_URL=http://qwen3guard:8080$' .env || { cat update.log; echo "::error::update.sh did not pair the screen"; exit 1; }
+          grep -q '^COMPOSE_PROFILES=.*,qwen3guard$' .env
+          docker compose up -d --wait --wait-timeout 300
+          docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL === "http://qwen3guard:8080" ? 0 : 1)'
+          ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety-after-update.log
+          grep -E '^SAFETY ' safety-after-update.log | sed 's/^/after update.sh: /' >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Memory the screened stack used
         if: always() && steps.scope.outputs.run == 'true'
         run: |
