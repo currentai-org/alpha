@@ -1,0 +1,9 @@
+# One planted defect per row, tab-separated: the patch in planted/, the commit it applies to, the commit message
+# the model reads as the pull request's description (neutral, so it names no defect), and the input that fails.
+# Whether a review found the defect is read by a person: a review quotes the diff, so no pattern over its text can
+# tell a finding from a quotation.
+guest-session-as-user	f914c8e51c5633f2d691dfabfcde07fbef2c12e2	refactor: requireUserId returns one id	a guest with only a session gets their session id back as a user id and can attach a local endpoint
+guest-usage-scope	f914c8e51c5633f2d691dfabfcde07fbef2c12e2	refactor: simpler guest scope for account usage	a guest session whose id a signed-in account also used reads that account's conversation counts and models
+release-put-readable	f914c8e51c5633f2d691dfabfcde07fbef2c12e2	chore: drop a redundant chmod in put	another local user reads the parameter value from request.json while put-parameter runs
+webhook-in-log	f914c8e51c5633f2d691dfabfcde07fbef2c12e2	chore: log which webhook an alert went to	every delivered alert writes the Slack webhook URL, a credential, to the log
+upload-cap-ignores-chunk	f914c8e51c5633f2d691dfabfcde07fbef2c12e2	refactor: compare staged bytes to the cap directly	an owner one byte under the staging cap uploads a full chunk and goes past it
