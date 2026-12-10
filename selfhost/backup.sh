@@ -114,7 +114,8 @@ restic_ready() {
 		fail "RESTIC_REPOSITORY is set but RESTIC_PASSWORD is not: add it to .env, and keep a copy apart from the repository"
 	restic_run cat config > /dev/null 2> "$work/open.log" && return 0
 	if ! restic_run init > "$work/init.log" 2>&1; then
-		grep -q 'already exists' "$work/init.log" &&
+		# restic 0.13 and later say "config file already exists"; earlier ones "already initialized".
+		grep -qE 'already (exists|initialized)' "$work/init.log" &&
 			fail "the restic repository $shown exists but will not open with this RESTIC_PASSWORD: $(tail -n 1 "$work/open.log")"
 		fail "restic can neither open nor create the repository $shown: $(tail -n 2 "$work/init.log" | tr '\n' ' ')"
 	fi
@@ -218,12 +219,11 @@ if [ -n "$dburl" ] && [ "$dbhost" != db ]; then external=$dbhost; fi
 
 sql() { docker compose exec -T db psql -U alpha -d alpha -tA -F '	' -v ON_ERROR_STOP=1 -c "$1"; }
 # How many conversations and accounts there are, and the account conversation least recently touched as a
-# digest of its whole row: the one a restore should give back unchanged.
-readback() {
-	sql "select (select count(*) from conversations), (select count(*) from users),
-		coalesce((select c.id || ' ' || md5(c::text) from conversations c where c.user_id is not null
-			order by c.updated_at nulls first, c.id limit 1), '-')"
-}
+# digest of its whole row: the one a restore should give back unchanged. One line, tab-separated.
+readback_sql="select (select count(*) from conversations), (select count(*) from users),
+	coalesce((select c.id || ' ' || md5(c::text) from conversations c where c.user_id is not null
+		order by c.updated_at nulls first, c.id limit 1), '-')"
+readback() { sql "$readback_sql"; }
 
 if [ "$mode" = check ]; then
 	[ -n "$repo" ] || fail "--check-restore restores the newest restic snapshot: set RESTIC_REPOSITORY in .env"
@@ -246,7 +246,7 @@ if [ "$mode" = check ]; then
 	src=$(dirname "$src")
 	echo "ok   restored the newest snapshot ($(basename "$src")) from $shown"
 	if [ -n "$external" ]; then
-		for f in "$src"/*.tar.gz; do gzip -t "$f" || fail "$(basename "$f") in the newest snapshot is damaged"; done
+		for f in "$src"/*.tar.gz; do [ -e "$f" ] || continue; gzip -t "$f" || fail "$(basename "$f") in the newest snapshot is damaged"; done
 		echo "RESTORE CHECK PASS in $(($(date +%s) - started)) s: the volume archives are whole; the database on $external is that server's to check"
 		exit 0
 	fi
@@ -264,7 +264,7 @@ if [ "$mode" = check ]; then
 		sleep 2
 	done
 	docker compose exec -T db pg_isready -U alpha -d alpha > /dev/null 2>&1 || fail "the throwaway stack's database did not finish starting in 120 s"
-	for f in "$src"/*.tar.gz; do docker volume create "${throwaway}_$(basename "$f" .tar.gz)" > /dev/null; done
+	for f in "$src"/*.tar.gz; do [ -e "$f" ] || continue; docker volume create "${throwaway}_$(basename "$f" .tar.gz)" > /dev/null; done
 	ALPHA_COMPOSE_DIR=$dir "$here/restore.sh" "$src" > "$work/restore-sh.log" 2>&1 ||
 		fail "restore.sh could not load the newest snapshot into a throwaway stack: $(tail -n 2 "$work/restore-sh.log" | tr '\n' ' ')"
 	got=$(readback) || fail "the restored database cannot be read"
@@ -307,9 +307,22 @@ started=$(date +%s)
 if [ -n "$external" ]; then
 	echo "skip database: DATABASE_URL points at a Postgres outside this stack ($external); back it up with that server's own tools, such as pg_dump run against it"
 else
-	readback > "$out/readback.tsv" || fail "the database cannot be read"
-	docker compose exec -T db pg_dump -U alpha -d alpha --clean --if-exists --exclude-schema=pgboss | gzip > "$out/db.sql.gz.part" ||
-		fail "pg_dump failed"
+	# The counts and the dump read one snapshot, so a write while the app serves reaches both or neither:
+	# this session holds a repeatable-read transaction open, exports its snapshot and reads the counts in
+	# it, and pg_dump dumps that same snapshot.
+	coproc hold { docker compose exec -T db psql -U alpha -d alpha -tA -F '	' -q -v ON_ERROR_STOP=1; }
+	printf '%s\n' 'begin isolation level repeatable read;' 'select pg_export_snapshot();' >&"${hold[1]}"
+	read -r -t 60 snapshot <&"${hold[0]}" || fail "the database did not export a snapshot"
+	printf '%s;\n' "$readback_sql" >&"${hold[1]}"
+	read -r -t 60 counts <&"${hold[0]}" || fail "the database cannot be read"
+	printf '%s\n' "$counts" > "$out/readback.tsv"
+	docker compose exec -T db pg_dump -U alpha -d alpha --snapshot="$snapshot" --clean --if-exists --exclude-schema=pgboss |
+		gzip > "$out/db.sql.gz.part" || fail "pg_dump failed"
+	printf 'commit;\n' >&"${hold[1]}"
+	holdin=${hold[1]}
+	exec {holdin}>&-
+	# shellcheck disable=SC2154 # coproc sets hold_PID
+	wait "$hold_PID" || true
 	# pg_dump ends a whole dump with this line, so a truncated one fails here too.
 	gzip -dc "$out/db.sql.gz.part" | tail -n 5 | grep -q '^-- PostgreSQL database dump complete' ||
 		fail "the database dump is incomplete"
