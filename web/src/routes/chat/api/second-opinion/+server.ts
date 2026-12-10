@@ -1,4 +1,5 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
+import { isMinorSibling } from "$lib/chat/server/modelVersion";
 import { saveConversationMessages, snapshotConversation } from "$lib/chat/server/chat/conversationWrites";
 import { json } from "$lib/chat/server/api/utils/json";
 import { ObjectId } from "bson";
@@ -234,9 +235,9 @@ async function askPanelist(
 					onServed: ({ backend, provider, model }) => {
 						if (backend) served.backend = backend;
 						if (provider) served.provider = provider;
-						// A sibling standing in for this seat's id asks for its own; the take names it. A
-						// case difference is the same model (the HF router capitalises Apertus).
-						if (model && model.toLowerCase() !== modelId.toLowerCase()) served.servedModel = model;
+						// A sibling standing in for this seat's id asks for its own; the take names it. Only a
+						// minor-version sibling counts: a dated or provider-suffixed id is the seat's own model.
+						if (model && isMinorSibling(modelId, model)) served.servedModel = model;
 					},
 					locals,
 				})

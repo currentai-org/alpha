@@ -20,6 +20,7 @@ import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { configKey } from "$lib/chat/server/endpointKey";
 import { config } from "$lib/chat/server/config";
 import { mistralChatLane } from "$lib/chat/server/mistralKey";
+import { VERSIONED, isMinorSibling } from "$lib/chat/server/modelVersion";
 
 /** The listed sibling a catalog entry stands in for, set by selectAllowedModels. */
 const siblingOf = (m: CatalogEntry): string | undefined => (m as { siblingId?: string }).siblingId;
@@ -64,14 +65,16 @@ export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: strin
 		.map((id) => {
 			const listed = byId.get(id);
 			if (listed) return listed;
-			const sibling = probedSibling(id, data);
+			const sibling = probedSibling(id, data.filter((m) => !allowSet.has(m.id)));
 			if (!sibling) return undefined;
 			substituted.push({ configured: id, served: sibling.id });
 			return { ...sibling, id, siblingId: sibling.id } as CatalogEntry;
 		})
 		.filter((m): m is CatalogEntry => Boolean(m));
 	if (substituted.length) {
-		logger.warn({ substituted }, "[models] allowlisted ids are in no catalog; a listed sibling answers for each");
+		// Logged as an error, as a missing id is: config still names an id the gateway dropped, and the alerts on
+		// this line (by its text, and by level) keep firing until config names the new one.
+		logger.error({ substituted }, "[models] allowlisted ids are in no catalog; a listed sibling answers for each");
 	}
 	// A picker id the catalog does not hold is dropped from the picker without a word, so a typo in
 	// config/inference.ts or an id the gateway stopped serving would look like a smaller picker.
@@ -100,21 +103,17 @@ export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: strin
 	return [];
 }
 
-// An id's version as `<prefix>v<major>.<minor><suffix>`; ids without one have no siblings.
-const VERSIONED = /^(.*[-_/]v)(\d+)\.(\d+)(.*)$/i;
 
 /**
  * The listed model that differs from `id` only in its minor version, with a passing tool-call probe:
  * the newest such minor, or undefined. A new major version is a different model and never stands in.
  */
 export function probedSibling(id: string, listed: CatalogEntry[]): CatalogEntry | undefined {
-	const want = VERSIONED.exec(id);
-	if (!want) return undefined;
-	const family = (v: RegExpExecArray) => `${v[1]}${v[2]}.${v[4]}`.toLowerCase();
+	if (!VERSIONED.test(id)) return undefined;
 	let best: { entry: CatalogEntry; minor: number } | undefined;
 	for (const entry of listed) {
 		const v = VERSIONED.exec(entry.id);
-		if (!v || family(v) !== family(want) || v[3] === want[3] || !probedToolCalls(entry.id)) continue;
+		if (!v || !isMinorSibling(id, entry.id) || !probedToolCalls(entry.id)) continue;
 		const minor = Number(v[3]);
 		if (!best || minor > best.minor) best = { entry, minor };
 	}

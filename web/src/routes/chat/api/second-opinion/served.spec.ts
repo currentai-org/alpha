@@ -6,12 +6,12 @@ vi.mock("$lib/chat/server/chat/rateLimit", () => ({ enforceRequestRateLimits: vi
 vi.mock("$lib/chat/server/models", () => ({
 	models: [
 		{ id: "panelist-a", displayName: "Panelist A" },
-		{ id: "panelist-b", displayName: "Panelist B" },
+		{ id: "panelist-b-v1.0", displayName: "Panelist B" },
 		{ id: "aggregator", displayName: "Aggregator" },
 	],
 }));
 vi.mock("$lib/chat/server/config", () => ({
-	config: { COMPARE_PANEL: "panelist-a,panelist-b", AGGREGATOR_MODEL: "aggregator" },
+	config: { COMPARE_PANEL: "panelist-a,panelist-b-v1.0", AGGREGATOR_MODEL: "aggregator" },
 }));
 vi.mock("$lib/chat/server/tuning", () => ({ getTuning: vi.fn(async () => ({})) }));
 const saved: { messages: Message[] }[] = [];
@@ -42,7 +42,9 @@ vi.mock("$lib/chat/server/generateFromDefaultEndpoint", () => ({
 		opts.onServed?.({ requestedModel: opts.modelId });
 		if (opts.modelId === "panelist-a") opts.onServed?.({ backend: "router.huggingface.co", provider: "scaleway" });
 		// Panelist B's seat is answered by a listed sibling, which its call asked for by its own id.
-		if (opts.modelId === "panelist-b") opts.onServed?.({ model: "panelist-b-v1.2" });
+		if (opts.modelId === "panelist-b-v1.0") opts.onServed?.({ model: "panelist-b-v1.2" });
+		// Panelist A's upstream reports a dated id for its own model, which is no sibling.
+		if (opts.modelId === "panelist-a") opts.onServed?.({ model: "panelist-a-2024-08-06" });
 		return (async function* () {
 			yield* [];
 			return opts.modelId === "aggregator" ? "AGREES" : "Canberra.";
@@ -71,8 +73,8 @@ describe("POST /chat/api/second-opinion — where each take ran", () => {
 			const done = await askPanel();
 			const byModel = new Map((done.opinions ?? []).map((o) => [o.model, o]));
 			expect(byModel.get("panelist-a")).toMatchObject({ backend: "router.huggingface.co", provider: "scaleway" });
-			expect(byModel.get("panelist-b")?.backend).toBeUndefined();
-			expect(byModel.get("panelist-b")?.provider).toBeUndefined();
+			expect(byModel.get("panelist-b-v1.0")?.backend).toBeUndefined();
+			expect(byModel.get("panelist-b-v1.0")?.provider).toBeUndefined();
 
 			const stored = saved.at(-1)?.messages.find((m) => m.id === "a1")?.opinions ?? [];
 			expect(stored.find((o) => o.model === "panelist-a")).toMatchObject({ provider: "scaleway" });
@@ -85,10 +87,10 @@ describe("POST /chat/api/second-opinion — where each take ran", () => {
 		async () => {
 			const done = await askPanel();
 			const byModel = new Map((done.opinions ?? []).map((o) => [o.model, o]));
-			expect(byModel.get("panelist-b")?.servedModel).toBe("panelist-b-v1.2");
+			expect(byModel.get("panelist-b-v1.0")?.servedModel).toBe("panelist-b-v1.2");
 			expect(byModel.get("panelist-a")?.servedModel).toBeUndefined();
 			const stored = saved.at(-1)?.messages.find((m) => m.id === "a1")?.opinions ?? [];
-			expect(stored.find((o) => o.model === "panelist-b")?.servedModel).toBe("panelist-b-v1.2");
+			expect(stored.find((o) => o.model === "panelist-b-v1.0")?.servedModel).toBe("panelist-b-v1.2");
 		},
 		90_000
 	);

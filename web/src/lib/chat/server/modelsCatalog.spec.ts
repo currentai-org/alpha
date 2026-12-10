@@ -111,6 +111,10 @@ describe("an allowlisted id the gateway moved to a new minor version", () => {
 		expect(selectAllowedModels([entry("mistral/large"), entry("acme/widget-v1.1-chat")], "mistral/large, acme/widget-v1.0-chat").map((m) => m.id)).toEqual(["mistral/large"]);
 	});
 
+	it("is never answered by a sibling the allowlist names itself, so one model is not offered twice", () => {
+		expect(selectAllowedModels([entry(V32)], `${V30}, ${V32}`).map((m) => m.id)).toEqual([V32]);
+	});
+
 	it("stays off when only a new major version is listed", () => {
 		expect(selectAllowedModels([entry("mistral/large"), entry("speakleash/Bielik-11B-v4.0-Instruct")], `mistral/large, ${V30}`).map((m) => m.id)).toEqual(["mistral/large"]);
 	});
