@@ -297,7 +297,7 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		reports.set(u.id, r);
 		if (opts.owner) {
 			r.account = "the signed-in account";
-			owners.set(u.id, { shadow: opts.owner, how: r.account });
+			owners.set(u.id, { shadow: opts.owner, how: r.account, existed: true });
 			continue;
 		}
 		if (!u.email.trim()) {
