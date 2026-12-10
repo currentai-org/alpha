@@ -38,7 +38,8 @@ jobs:
   personas:
     name: Personas against a local copy of chat
     environment: qa
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
       postgres:
