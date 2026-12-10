@@ -527,8 +527,11 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 		.filter((g) => g.own.length > 0);
 	// The self-host classifier serves SELFHOST_CLASSIFIER_SLOTS calls at once. A call sent past that waits
 	// in its queue with its per-call timeout already running, so the self-host screen holds the rest here.
+	// Every self-host input screen but S1's runs on that CPU classifier, the Qwen3Guard pairing included,
+	// which asks no first pass.
+	const cpuScreen = firstPasses.length > 0 || (!s1 && (deps.screen ?? "input") === "input" && isSelfHostEdition());
 	const baseConcurrency =
-		deps.concurrency ?? (firstPasses.length > 0 ? Math.min(shield.concurrency, SELFHOST_CLASSIFIER_SLOTS) : shield.concurrency);
+		deps.concurrency ?? (cpuScreen ? Math.min(shield.concurrency, SELFHOST_CLASSIFIER_SLOTS) : shield.concurrency);
 	const concurrency =
 		units.length > 1 ? Math.min(baseConcurrency, deps.longScreenConcurrency ?? LONG_SCREEN_CONCURRENCY) : baseConcurrency;
 	// Each group adds one call per text chunk, counted up front so the deadline covers a chunk whose
@@ -563,7 +566,7 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 		// On the self-host CPU classifier a request can wait inside llama.cpp for a slot before it starts,
 		// and that wait counts against its timer, so there the screen's own deadline bounds each call
 		// instead of 8 s.
-		timeoutMs: deps.timeoutMs ?? (firstPasses.length > 0 ? deadlineMs : GUARD_TIMEOUT_MS),
+		timeoutMs: deps.timeoutMs ?? (cpuScreen ? deadlineMs : GUARD_TIMEOUT_MS),
 		log,
 	};
 	const sem = new Semaphore(concurrency);

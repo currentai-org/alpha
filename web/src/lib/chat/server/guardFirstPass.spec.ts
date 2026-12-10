@@ -102,6 +102,26 @@ describe("the self-host screen's first pass makes fewer calls without changing a
 		expect(most).toBe(SELFHOST_CLASSIFIER_SLOTS);
 	});
 
+	it("the self-host pairing (SAFETY_SCREEN=qwen3guard) keeps the CPU rules: no more calls than slots, each may run to the deadline", async () => {
+		// Under the pairing there is no first pass, and on a 4-CPU box Shieldstral's child-rule calls then
+		// queued past an 8 s per-call cutoff and refused ordinary turns.
+		const { SELFHOST_CLASSIFIER_SLOTS } = await import("../../../../config/selfhostScreen.mjs");
+		let inFlight = 0;
+		let most = 0;
+		const seen = new Set<number>();
+		const judge = vi.fn<JudgeFn>(async (_t, _q, _th, ctx) => {
+			seen.add(ctx.timeoutMs);
+			most = Math.max(most, ++inFlight);
+			await new Promise((r) => setTimeout(r, 5));
+			inFlight--;
+			return answer(false);
+		});
+		await screenAs("selfhost", judge, "qwen3guard");
+		expect(most).toBeLessThanOrEqual(SELFHOST_CLASSIFIER_SLOTS);
+		expect([...seen]).toHaveLength(1);
+		expect([...seen][0]).toBeGreaterThanOrEqual(20000);
+	});
+
 	it("a self-host call may run to the screen's deadline, and a hosted call stops at 8 s", async () => {
 		const timeouts = async (edition: "selfhost" | "hosted") => {
 			const seen = new Set<number>();
