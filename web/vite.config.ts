@@ -260,7 +260,9 @@ export default defineConfig({
 							// (svelte plugin) serves these fine — turn discovery off for tests.
 							optimizeDeps: {
 								noDiscovery: true,
-								include: []
+								// CommonJS with no .svelte inside, so pre-bundling it is safe; served raw, the
+								// browser finds no default export and every test importing APIClient fails.
+								include: ['bson-objectid']
 							},
 							test: {
 								name: 'client',
@@ -304,8 +306,7 @@ export default defineConfig({
 									// Failing when CI first ran this project, and older than that job: kept out until
 									// fixed, so every other component test is enforced. Remove a line once its file passes.
 									'**/ChatIntroduction.svelte.test.ts',
-									'**/google-note.svelte.test.ts',
-									'**/account-reauth.svelte.test.ts'
+									'**/google-note.svelte.test.ts'
 								],
 								setupFiles: ['./scripts/setups/vitest-setup-client.ts'],
 								// Browser mode defaults to 15s (vitest resolves `testTimeout ??= browser.enabled ?
