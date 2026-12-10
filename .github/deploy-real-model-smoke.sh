@@ -6,7 +6,7 @@
 #     explicit-image screen), and the stack comes up from the .env it wrote;
 #   - a person signs up, signs out and signs in with a password;
 #   - as that member, deploy/smoke.sh gets an answer to a plain question, and then one that searched the
-#     web and cites a source;
+#     web and cites a source, with neither Wikimedia nor arXiv refusing this cloud host (403, 429);
 #   - a turn with a document attached is answered from a fact only that document holds.
 #
 #   MISTRAL_API_KEY=... .github/deploy-real-model-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
@@ -81,6 +81,17 @@ echo "chat: $(grep -m1 '^ok   answer' "$work/chat.log" | cut -c1-200)" | tee -a 
 SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_WEB_SEARCH=always ./smoke.sh | tee "$work/search.log" ||
 	fail "the web search turn failed: $(tail -n 3 "$work/search.log")"
 echo "web search: $(grep -m1 '^ok   cited' "$work/search.log")" | tee -a "$summary"
+# Wikimedia and arXiv refuse requests from cloud hosts that do not follow their API policy (429, 403).
+# This runner is a cloud host, so a refusal of either here is the one a cloud self-host would see.
+docker compose logs --no-color --no-log-prefix web 2>/dev/null |
+	jq -cR 'fromjson? | objects | select(((.message // .msg) // "") | startswith("[search] engine failed"))' \
+	> "$work/engines-failed.jsonl" || true
+failed=$(jq -rs 'map("\(.engine) \(.status // .errName // "error")") | join(", ")' "$work/engines-failed.jsonl")
+echo "search engines that failed: ${failed:-none}" | tee -a "$summary"
+# Only a refusal fails the run: a slow engine timing out is not what a cloud host gets refused for.
+refused=$(jq -rs 'map(select((.engine | test("^(wikipedia|wikinews|arxiv)")) and (.status == 403 or .status == 429))) | length' \
+	"$work/engines-failed.jsonl")
+[ "$refused" -eq 0 ] || fail "Wikimedia or arXiv refused this cloud host's search: $failed"
 
 # Upload: a document attached to a turn, as the composer sends one (its bytes in base64, named
 # "base64;<name>"), holding a fact the model cannot know from anywhere else.
