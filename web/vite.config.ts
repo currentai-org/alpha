@@ -305,7 +305,6 @@ export default defineConfig({
 									'src/lib/chat/server/**',
 									// Failing when CI first ran this project, and older than that job: kept out until
 									// fixed, so every other component test is enforced. Remove a line once its file passes.
-									'**/ChatIntroduction.svelte.test.ts',
 									'**/google-note.svelte.test.ts'
 								],
 								setupFiles: ['./scripts/setups/vitest-setup-client.ts'],
