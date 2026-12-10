@@ -1453,8 +1453,11 @@ jobs:
           SAFETY_DIR: deploy
           SAFETY_COMPOSE_ARGS: ""
         run: |
-          ./setup.sh
+          # Inside the 6 GB slice, setup.sh reads the box's memory as a reader's machine would and sizes
+          # Shieldstral to two slots; run from the runner's own shell it saw 16 GB and wrote four.
+          sudo --preserve-env systemd-run --quiet --scope --slice=box.slice --uid="$(id -u)" --gid="$(id -g)" ./setup.sh
           grep -q '^COMPOSE_PROFILES=search,rerank,safety,qwen3guard$' .env
+          grep -q '^SHIELDSTRAL_SLOTS=2$' .env || { echo "::error::setup.sh in a 6 GB box did not size Shieldstral to two slots"; exit 1; }
           grep -q '^GUARD_SHADOW_URL=http://shieldstral:8080$' .env
           started=$(date +%s)
           docker compose up -d --wait --wait-timeout 1500
