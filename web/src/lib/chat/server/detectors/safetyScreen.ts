@@ -5,7 +5,8 @@
 //                    SHIELDSTRAL_PAIRED_RULES, and every rule of a picture.
 //   qwen3guard-only  qwen3guard.ts alone. A picture is unknown.
 // The default is committed config keyed by edition (web/config/safetyScreen.ts); SAFETY_SCREEN overrides
-// it. An unrecognised value is an error, never a quiet default.
+// it. An unrecognised value is an error, never a quiet default. One exception to the edition default: a
+// self-host with no QWEN3GUARD_URL keeps Shieldstral, so a stack set up before the pairing keeps screening.
 import {
 	SAFETY_SCREENS,
 	SAFETY_SCREEN_DEFAULT,
@@ -18,17 +19,22 @@ import type { JudgeFn } from "$lib/chat/server/guardScreenTypes";
 import { makeQwen3GuardJudge, QWEN3GUARD_MODEL, qwen3guardConfigured } from "./qwen3guard";
 import { SHIELDSTRAL_MODEL, shieldstralConfigured, shieldstralJudge } from "./shieldstral";
 
-/** The screen for a SAFETY_SCREEN value and an edition. Pure, so the default is testable. */
-export function resolveSafetyScreen(value: string | undefined, selfHost: boolean): SafetyScreen {
+/** The screen for a SAFETY_SCREEN value and an edition. Pure, so the default is testable. With no value, a
+ *  self-host whose QWEN3GUARD_URL is unset reads shieldstral: the pairing would need an endpoint that stack
+ *  never had, and the gate would answer every turn unscreened. An explicit value is taken as written. */
+export function resolveSafetyScreen(value: string | undefined, selfHost: boolean, qwen3guardSet = true): SafetyScreen {
 	const v = (value ?? "").trim().toLowerCase();
-	if (v === "") return SAFETY_SCREEN_DEFAULT[selfHost ? "selfhost" : "hosted"];
+	if (v === "") {
+		const d = SAFETY_SCREEN_DEFAULT[selfHost ? "selfhost" : "hosted"];
+		return d === "qwen3guard" && !qwen3guardSet ? "shieldstral" : d;
+	}
 	if ((SAFETY_SCREENS as readonly string[]).includes(v)) return v as SafetyScreen;
 	throw new Error(`SAFETY_SCREEN="${value}" is not one of ${SAFETY_SCREENS.join(", ")}`);
 }
 
 /** This process's screen. Throws on an unrecognised SAFETY_SCREEN. */
 export function safetyScreen(): SafetyScreen {
-	return resolveSafetyScreen(process.env.SAFETY_SCREEN, selfHostEdition());
+	return resolveSafetyScreen(process.env.SAFETY_SCREEN, selfHostEdition(), qwen3guardConfigured());
 }
 
 /** Is the screen's endpoint set? shieldstral and the pair need GUARD_SHADOW_URL (the Shieldstral base,

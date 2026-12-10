@@ -38,6 +38,7 @@ describe("the default screen by edition", () => {
 
 	it("reads the edition from ALPHA_EDITION: selfhost gets qwen3guard, hosted and unset get shieldstral", () => {
 		vi.stubEnv("SAFETY_SCREEN", "");
+		vi.stubEnv("QWEN3GUARD_URL", "http://q");
 		cfg.ALPHA_EDITION = "selfhost";
 		expect(safetyScreen()).toBe("qwen3guard");
 		cfg.ALPHA_EDITION = "hosted";
@@ -50,6 +51,24 @@ describe("the default screen by edition", () => {
 		expect(resolveSafetyScreen(" Shieldstral ", true)).toBe("shieldstral");
 		expect(resolveSafetyScreen("qwen3guard-only", false)).toBe("qwen3guard-only");
 		expect(resolveSafetyScreen("qwen3guard", false)).toBe("qwen3guard");
+	});
+
+	it("keeps a self-host that set only Shieldstral on Shieldstral, so an upgrade never leaves it unscreened", () => {
+		// A stack set up before the pairing (deploy/, or a selfhost/ .env from before it) has GUARD_SHADOW_URL
+		// and no QWEN3GUARD_URL. The pairing as its default would need an endpoint it never had, and the
+		// gate would then answer every turn unscreened (selfHostWithoutScreen).
+		vi.stubEnv("SAFETY_SCREEN", "");
+		vi.stubEnv("GUARD_SHADOW_URL", "http://s");
+		vi.stubEnv("QWEN3GUARD_URL", "");
+		cfg.ALPHA_EDITION = "selfhost";
+		expect(safetyScreen()).toBe("shieldstral");
+		expect(safetyScreenConfigured()).toBe(true);
+		vi.stubEnv("QWEN3GUARD_URL", "http://q");
+		expect(safetyScreen()).toBe("qwen3guard");
+		// An explicit choice is never second-guessed: the pairing without its endpoint is unconfigured.
+		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
+		vi.stubEnv("QWEN3GUARD_URL", "");
+		expect(safetyScreenConfigured()).toBe(false);
 	});
 
 	it("is an error for an unrecognised value, never a default", () => {

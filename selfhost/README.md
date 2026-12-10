@@ -119,9 +119,11 @@ The first variable's name is historical: with it set, the screen **enforces**. E
 against the rules in `web/src/lib/chat/server/rules.json`, and a block stops the turn before the model
 answers (`inputGate.ts`, `guardGate.ts`). The profile alone, without the lines, screens nothing.
 
-**`SAFETY_SCREEN` picks who screens.** A self-host reads `qwen3guard` when it is unset; Current AI's own
-deployments read `shieldstral` (`web/config/safetyScreen.ts`). One value per row, and no value falls back
-to another:
+**`SAFETY_SCREEN` picks who screens.** A self-host reads `qwen3guard` when it is unset and
+`QWEN3GUARD_URL` is set; Current AI's own deployments read `shieldstral` (`web/config/safetyScreen.ts`).
+A self-host with `GUARD_SHADOW_URL` and no `QWEN3GUARD_URL`, such as a stack set up before the pairing,
+keeps `shieldstral` until you add the second line above. One value per row, and no value falls back to
+another:
 
 | `SAFETY_SCREEN` | Who answers | Needs |
 | --- | --- | --- |
