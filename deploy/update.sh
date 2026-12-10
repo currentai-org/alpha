@@ -134,9 +134,13 @@ if jq -e '.services.web.build' <<< "$(stack_config)" > /dev/null 2>&1; then
 	fail "web here is built from this checkout, so there is no signed image to move it to: add COMPOSE_FILE=compose.yaml:compose.release.yaml to .env (README.md, \"Upgrade\"), or upgrade by hand"
 fi
 
-# One run at a time: an hourly timer and a run by hand must not overlap.
+# One run at a time: an hourly timer and a run by hand must not overlap, and a nightly backup.sh --scheduled
+# holds the same lock while it stops and starts services, so an update waits for it to finish.
 exec 9> .update.lock
-flock -n 9 || fail "another update.sh is running"
+if ! flock -n 9; then
+	log "waiting for the update.sh or scheduled backup.sh that holds .update.lock"
+	flock -w 3600 9 || fail "another update.sh or a scheduled backup.sh held .update.lock for an hour"
+fi
 
 # The compose profile `agent` became `sandbox`. The update that brings that change is run by the
 # previous release's update.sh, which leaves .env naming a profile no service has any more, so the

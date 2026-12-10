@@ -968,6 +968,8 @@ accepts text works too.
 - `update.sh` posts one line whenever it fails: a release that would not start and was rolled back onto
   its backup, a rollback that did not come up, a backup or a pull that failed, a full disk. A good update
   posts nothing.
+- `backup.sh` posts when a backup, its push to the restic repository or the weekly restore check fails,
+  and warns while `keys/master.json` has no copy off this machine (Off this machine, below).
 - `docker compose --profile monitor up -d` adds `monitor`
   ([Gatus](https://github.com/TwiN/gatus), Apache-2.0). It asks web's `/healthcheck` every 30 s and
   posts once that has failed twice in a row, then again when web answers. Since `/healthcheck` also
@@ -975,7 +977,7 @@ accepts text works too.
   `../deploy/gatus.yaml`, shared with the image-only stack; add an endpoint there to check more, such as
   your certificate's expiry.
 
-Both run on this machine, so a machine that is down, or has lost its network, sends nothing. Only a
+All of them run on this machine, so a machine that is down, or has lost its network, sends nothing. Only a
 check from somewhere else notices that, such as a Healthchecks check pinged by a cron job on another
 machine, which alerts when the pings stop.
 
@@ -1024,8 +1026,8 @@ It holds `db.sql.gz`, a `pg_dump --clean --if-exists` of the database taken whil
 but the worker's job queue, schema `pgboss`, which the worker sets up again when it starts), and a
 tarball of each of these volumes the stack has: `files`, `objects` (the `s3` profile), `agent-secrets`
 and `agent-data` (the `sandbox` profile). The services that write to those volumes stop for the seconds
-the copy takes, then start again. The `models` volume is not copied: the model downloads again. Run it
-from cron for a nightly copy, and keep copies somewhere other than this machine.
+the copy takes, then start again. The `models` volume is not copied: the model downloads again. A copy
+that stays on this machine goes with it, so send them elsewhere every night (Off this machine, below).
 
 To restore, start a fresh stack from the same release with the profiles you run, then load the backup:
 
@@ -1045,13 +1047,71 @@ request: a guest conversation and a file in the `files` volume, `backup.sh`, `do
 guest's conversation, an account's conversation and a document the account uploaded, and the stored IP
 pepper must come back too, so per-address limits carry over (`.github/selfhost-backup-walk.sh`).
 
+### Off this machine
+
+`backup.sh` hands each backup to [restic](https://restic.net) (BSD-2-Clause) once `.env` names a
+repository, and a timer takes one every night and checks once a week that the newest restores. Install
+restic on the host (`apt install restic`), then add to `.env`:
+
+```sh
+RESTIC_REPOSITORY=sftp:backup@backup-host:/srv/alpha   # any restic repository: s3:, b2:, rest:, a path
+RESTIC_PASSWORD=...                                     # openssl rand -hex 24; keep a copy apart from the repository
+ALERT_URL=https://ntfy.sh/your-topic                    # optional: failures reach you (Alerts, above)
+```
+
+A backend that needs credentials of its own (S3, B2) reads them from a file named by `RESTIC_ENV_FILE`,
+which only restic sees, so they never mix with the stack's settings in `.env`. The first backup creates
+the repository. Then install the timers, which run as whoever owns `.env`:
+
+```sh
+sudo ./backup.sh --install-timer
+systemctl list-timers 'alpha-backup*'
+sudo systemctl start alpha-backup      # take one now rather than waiting for the night
+```
+
+- **Every night** (`alpha-backup.timer`, 03:30 plus up to 30 minutes) `backup.sh` writes `backups/<UTC
+  time>/` as above, pushes it to the repository as a snapshot, and keeps only the newest three here
+  (`ALPHA_BACKUP_KEEP_LOCAL`). It waits for a running `update.sh` to finish first, and an update waits for
+  it.
+- **Every Sunday** (`alpha-backup-check.timer`) `backup.sh --check-restore` thins the repository to 7
+  daily, 5 weekly and 12 monthly snapshots (`RESTIC_FORGET` changes that), runs `restic check`, restores
+  the newest snapshot, and loads it with `restore.sh` into a stack of its own, `alpha-restore-check`,
+  with only a database. The restored database must hold as many conversations and accounts as it did when
+  the backup was taken, and the account conversation touched least recently must read back unchanged.
+  The throwaway stack is removed afterwards. The serving stack is not touched.
+- Any failure of either is posted to `ALERT_URL` in one line, as `update.sh` posts its own, and is in
+  `journalctl -u alpha-backup -u alpha-backup-check`.
+
+To restore on a machine that has lost everything, put `.env` and `keys/` back first, from where you keep
+them, start a fresh stack, and restore the newest snapshot:
+
+```sh
+docker compose --profile local up -d --wait
+RESTIC_REPOSITORY=... RESTIC_PASSWORD=... restic restore latest --target /tmp/alpha-restore
+./restore.sh "$(dirname "$(find /tmp/alpha-restore -name db.sql.gz)")"
+```
+
+The repository never holds `.env`, `RESTIC_PASSWORD` or `keys/`: `backup.sh` copies none of them, so
+whoever reaches the repository still cannot open it or a sealed file. Keep those apart from it and from
+each other, as the table below says. Until `.env` says where your copy of `keys/master.json` is
+(`MASTER_KEY_OFFBOX=`, any text, such as "the team password manager"), every run warns, on its output and
+at `ALERT_URL`, that the key exists only on this machine. The file is root's (the `master-key` service
+writes it), so copy it with `sudo cat keys/master.json`.
+
+The self-host CI's `backup-offbox` job installs the timers as above against a repository on the runner,
+runs the nightly backup and the weekly check, destroys the stack and its local backups, restores from the
+repository alone and reads both conversations and the document back
+(`.github/selfhost-backup-walk.sh`). A backup to a repository it cannot reach and a check with the wrong
+password must each post to `ALERT_URL`.
+
 ### What to keep safe
 
 | What | Where | What you lose without it |
 | --- | --- | --- |
 | The database | `db.sql.gz` from `backup.sh` | Every account, conversation, setting and workspace. |
 | People's files | `files.tar.gz`, or `objects.tar.gz` on the `s3` profile | Every file in My files and every chat upload. Each person's file key lives here too, under `_keys/`. |
-| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
+| The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says where your copy is | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
+| `RESTIC_PASSWORD` | `.env` only | Every snapshot in the restic repository: restic encrypts them with it and cannot open them without it. |
 | `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 

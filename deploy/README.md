@@ -437,8 +437,19 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
 serves, and `local-files.tar.gz`, the volume that holds people's files. It stops `web` and `worker` for the
-seconds the volume copy takes. Keep copies somewhere other than this
-machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
+seconds the volume copy takes. Keep `.env` and `keys/` apart from the backups: `CONTRIBUTION_IP_PEPPER`,
+`BETTER_AUTH_SECRET` and `RESTIC_PASSWORD` live only in `.env`, and the sealing master key only in `keys/`.
+
+To send every backup off this machine, install restic, set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD` in
+`.env`, and install the timers, which back up nightly and restore the newest snapshot into a throwaway
+stack weekly, posting any failure to `ALERT_URL`:
+
+```sh
+sudo ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh --install-timer
+```
+
+`../selfhost/README.md` ("Off this machine") has the settings, what each timer checks and the restore from
+the repository alone.
 
 To restore, start a fresh stack and load the backup into it:
 
