@@ -2537,9 +2537,16 @@ jobs:
           key: ${{ env.MODEL_CACHE_KEY }}
 
       # The operator's alert URL: a receiver that keeps every POST body, one per line.
+      # The pinned release binary, not apt: the runner's package index sometimes cannot find restic, which
+      # failed the job before backup.sh ran. /usr/local/bin is on sudo's path, where the timer runs it.
       - name: Install restic and start an alert receiver
+        env:
+          RESTIC_VERSION: 0.20.0
+          RESTIC_SHA256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q restic
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/restic.bz2" "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
+          echo "${RESTIC_SHA256}  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bunzip2 -c "$RUNNER_TEMP/restic.bz2" | sudo install -m 0755 /dev/stdin /usr/local/bin/restic
           restic version
           : > "$ALERTS"
           python3 -I -c '
