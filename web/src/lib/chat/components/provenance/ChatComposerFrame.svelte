@@ -8,7 +8,6 @@
 	import { dev } from '$app/env';
 	import { Badge, ComposerAccessory, Menu, Sheet, Ticker, buttonRecipe, cn, useCompact } from '@aipotluck/alpha-ds';
 	import { catalog, catalogByGatewayId, catalogKey, orgs, servedIdOf, type CatalogModel } from '$lib/chat/routing/catalog';
-	import { versionedName } from '$lib/chat/routing/modelVersion';
 	import { DIFFICULTY_LABEL } from '$lib/chat/routing/classifier';
 	import { localLanguageName } from '$lib/chat/routing/languages';
 	import { route, shownLanguage, stillLearning } from '$lib/chat/routing/router';
@@ -28,7 +27,7 @@
 		pendingAutoRoute,
 		recentLanguageGap
 	} from '$lib/chat/routing/state';
-	import { describeLocalServer, isLocalModelId, pickerDisplayName } from '$lib/chat/identity';
+	import { describeLocalServer, isLocalModelId, pickerDisplayName, resolveModelIdentity } from '$lib/chat/identity';
 	import { serverModels } from '$lib/chat/routing/serverModels';
 	import { page } from '$app/state';
 	import { useSettingsStore } from '$lib/chat/stores/settings';
@@ -159,7 +158,8 @@
 	const nameOf = (m: CatalogModel | undefined) => {
 		if (!m) return undefined;
 		const standIn = m.gatewayId ? standIns.get(catalogKey(m.gatewayId)) : undefined;
-		return standIn ? versionedName(m.name, standIn) : m.name;
+		// The same name the answer badge gives the served id, so the two agree.
+		return standIn ? resolveModelIdentity(standIn).short : m.name;
 	};
 	const servedId = (m: CatalogModel | undefined) => servedIdOf(m?.gatewayId, servedIds);
 	// Which served models read images, from the same list the composer offers photos by. A model that
@@ -671,7 +671,7 @@
 		{@const sameFamily = next.family === current.family}
 		<p class="flex items-center gap-2 px-2 py-2 type-caption text-fg-2" data-model-next-switch>
 			<OrgLogo org={orgs[next.maker]} size="sm" />
-			<span>Next message goes to <span class="text-fg-1">{sameFamily ? next.name : next.family}</span>, not {sameFamily ? current.name : current.family}.</span>
+			<span>Next message goes to <span class="text-fg-1">{sameFamily ? nameOf(next) : next.family}</span>, not {sameFamily ? nameOf(current) : current.family}.</span>
 		</p>
 	{/if}
 {/snippet}
@@ -827,7 +827,7 @@
 									>
 										<OrgLogo org={orgs[lastUsed.maker]} size="sm" />
 										<span class="flex min-w-0 flex-1 flex-col">
-											<span class="type-body text-fg-1">{lastUsed.name}</span>
+											<span class="type-body text-fg-1">{nameOf(lastUsed)}</span>
 											<span class="type-caption text-fg-3">{m.product_lastUsed()}</span>
 										</span>
 										{#if $modelChoice === lastUsed.id}<span class="size-1.5 bg-fg-1 rounded-pill" aria-hidden="true"></span>{/if}
@@ -927,7 +927,7 @@
 								<Menu.RadioItem value={lastUsed.id} data-model-last-used>
 									<OrgLogo org={orgs[lastUsed.maker]} size="sm" />
 									<span class="flex min-w-0 flex-col">
-										<span class="truncate">{lastUsed.name}</span>
+										<span class="truncate">{nameOf(lastUsed)}</span>
 										<span class="truncate type-caption text-fg-3">{m.product_lastUsed()}</span>
 									</span>
 								</Menu.RadioItem>
@@ -1083,13 +1083,13 @@
 		<!-- the next message goes to a model that is getting no answers through (picked by hand,
 		     or every other model is unavailable too). Said before sending; the pick itself never moves. -->
 		<ComposerAccessory.Notice icon={RiErrorWarningLine} data-model-unavailable-notice>
-			{m.routing_unavailablePick({ model: next.name })}
+			{m.routing_unavailablePick({ model: nameOf(next) ?? next.name })}
 		</ComposerAccessory.Notice>
 	{/if}
 	{#if photoSwitch}
 		<!-- Auto moved off a model that can't read the attached photo; say so where the composer is. -->
 		<ComposerAccessory.Notice icon={RiImageLine} data-testid="auto-photo-switch">
-			{m.product_autoPickedForPhoto({ model: photoSwitch.to.name, from: photoSwitch.from.name })}
+			{m.product_autoPickedForPhoto({ model: nameOf(photoSwitch.to) ?? photoSwitch.to.name, from: nameOf(photoSwitch.from) ?? photoSwitch.from.name })}
 		</ComposerAccessory.Notice>
 	{/if}
 	{@render children?.(modelPicker)}

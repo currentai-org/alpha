@@ -4,7 +4,7 @@ import { cleanup, render } from 'vitest-browser-svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Harness from './ChatComposerFrame.harness.svelte';
 import { catalog, catalogByGatewayId } from '$lib/chat/routing/catalog';
-import { versionedName } from '$lib/chat/routing/modelVersion';
+import { resolveModelIdentity } from '$lib/chat/identity';
 import { AUTO, modelChoice } from '$lib/chat/routing/choice';
 
 // The model menu opens on press and rises over the button that opened it, its rows under the pointer.
@@ -456,6 +456,7 @@ describe('a model the gateway serves through a listed minor-version sibling', ()
 		render(Harness, { props: {} });
 		await modelButton().click();
 		const row = page.getByRole('menu').element().querySelector<HTMLElement>(`[data-model-id="${bielik.gatewayId}"]`);
-		expect(row?.textContent).toContain(versionedName(bielik.name, sibling));
+		expect(row?.textContent).toContain(resolveModelIdentity(sibling).short);
+		expect(row?.textContent).toContain('v3.9');
 	});
 });
