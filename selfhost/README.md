@@ -1225,6 +1225,47 @@ volume.
 
 CI: the `move-files-selfhost` job in `.github/workflows/selfhost.yml`.
 
+### Rotate the bucket's key
+
+Web and the worker read the key pair in block S of `.env` once, when they start, so a new key means
+restarting both. Nothing in `selfhost/` stands in front of web, so for the few seconds that restart takes
+web answers nothing: a page load or a turn sent in that moment fails and has to be retried. Pick a quiet
+moment. The steps keep the old key working until web and the worker run on the new one, so no read or
+write of a file is refused because of the key.
+
+With your own bucket (AWS S3, R2, B2 or any S3-compatible store):
+
+1. In the provider's console, make a second key with the same access to the bucket. Leave the first one
+   active.
+2. Put the new pair in `.env` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, keeping a copy of the
+   old file.
+3. Restart web and the worker on it, with the profiles you usually start:
+   `docker compose --profile local up -d --no-deps --wait web worker`.
+4. Upload a file in My files and download it.
+5. Delete or deactivate the old key in the provider's console.
+
+With the `s3` profile's SeaweedFS, which issues the key as well as holding the bucket:
+
+1. Add a second key to the running SeaweedFS:
+
+   ```sh
+   NEW_KEY=alpha-$(openssl rand -hex 4); NEW_SECRET=$(openssl rand -hex 32)
+   echo "s3.configure -access_key=$NEW_KEY -secret_key=$NEW_SECRET -user=alpha-rotated -actions=Read,Write,List,Tagging,Admin -apply" \
+     | docker compose --profile s3 exec -T seaweedfs weed shell -master=127.0.0.1:9333
+   ```
+
+2. Put `$NEW_KEY` and `$NEW_SECRET` in `.env` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+3. Restart web and the worker on it:
+   `docker compose --profile local --profile s3 up -d --no-deps --wait web worker`.
+4. Upload a file in My files and download it.
+5. Restart SeaweedFS on the new key, which drops the old one:
+   `docker compose --profile local --profile s3 up -d --wait seaweedfs`. File reads and writes fail
+   for the few seconds it takes to start, so do this in the same quiet moment.
+
+CI: the `move-files-selfhost` job runs the SeaweedFS steps on a stack holding an uploaded document
+(`.github/selfhost-key-rotation-walk.sh`). It downloads the document every quarter second through step 3
+and fails on any refused download.
+
 ## Every service a request passes through
 
 With the files here unchanged and the local profile running, these are all the network services

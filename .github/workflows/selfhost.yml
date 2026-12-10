@@ -71,6 +71,12 @@ on:
         default: none
         type: choice
         options: [none, drop-object]
+      rotate_injure:
+        description: "Files move job: skip adding the new key to SeaweedFS before web restarts on it, so the key rotation step must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, skip-add]
       files_injure:
         description: "Files job: leave block S out of .env, so the s3 upload step must fail"
         required: false
@@ -2531,7 +2537,9 @@ jobs:
   # selfhost/move-files.sh, which backs up first and checks every file's checksum in the bucket. Then web
   # must run with CUSTODIAL_STORAGE_BACKEND=s3 and the walk's conversations and document must read back
   # (.github/selfhost-backup-walk.sh). The dispatch input move_files_injure deletes the document from the
-  # bucket after the move, which must fail.
+  # bucket after the move, which must fail. Then the README's key rotation runs on the same stack
+  # (.github/selfhost-key-rotation-walk.sh); rotate_injure=skip-add restarts web on a key SeaweedFS never
+  # issued, which must fail.
   move-files-selfhost:
     name: a self-host stack keeps every file when its files move from the volume to an S3 bucket
     if: github.event_name != 'merge_group'
@@ -2541,6 +2549,7 @@ jobs:
       contents: read
     env:
       MOVE_FILES_INJURE: ${{ inputs.move_files_injure || 'none' }}
+      ROTATE_INJURE: ${{ inputs.rotate_injure || 'none' }}
       BACKUP_PROFILES: --profile local --profile s3
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
@@ -2604,6 +2613,12 @@ jobs:
       - name: Conversations and document read back, the document from the bucket
         working-directory: selfhost
         run: ../.github/selfhost-backup-walk.sh check
+
+      # selfhost/README.md, "Rotate the bucket's key": the SeaweedFS steps on this running stack, with no
+      # download of the document refused while web and the worker restart on the new key.
+      - name: Rotate the bucket's key as the README says
+        working-directory: selfhost
+        run: ../.github/selfhost-key-rotation-walk.sh
 
       - name: Web's log on failure
         if: failure()
