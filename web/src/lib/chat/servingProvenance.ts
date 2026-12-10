@@ -181,7 +181,7 @@ const PUBLIC_MODEL_PAGES = new Map(
 		"mistralai/Mistral-Small-4-119B-2603",
 		// Public: Bielik is behind the same click-through as Apertus. ALIA's
 		// served BSC-LT/ALIA-40b-instruct answers 401, so it is left off.
-		"speakleash/Bielik-11B-v3.0-Instruct",
+		"speakleash/Bielik-11B-v3.2-Instruct",
 		// 200 and ungated. It is in the picker, and without this entry its X-ray row names
 		// the model with nothing to check it against.
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
