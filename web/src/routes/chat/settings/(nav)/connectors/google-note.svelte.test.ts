@@ -45,7 +45,7 @@ describe("Settings → Connectors, the Google callback's note", () => {
 
 describe("Settings → Connectors, a connection made before Drive", () => {
 	it("offers a reconnect for Drive and says chat reads Gmail and Calendar only, while the connection stays", async () => {
-		const old = { ...data, google: { ...data.google, driveMissing: true } };
+		const old = { ...data, google: { ...data.google, driveMissing: true, driveReads: false } };
 		render(Page, { props: { data: old as unknown as PageData, form: null } });
 		await expect.element(page.getByText("Connected as person@example.org")).toBeInTheDocument();
 		await expect.element(page.getByRole("link", { name: "Reconnect for Drive" })).toHaveAttribute("href", `${CHAT_API_PATH}/connectors/google/connect`);
