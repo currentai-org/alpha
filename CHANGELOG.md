@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.3.0-preview.32](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.31...v0.3.0-preview.32) (2026-12-10)
+
+v0.3.0-preview.31 published no image, so this is the first release with an image since v0.3.0-preview.30. This release adds one database migration (`0059_open_webui_import_ids`), which `pnpm db:migrate` applies. It adds three optional `.env` keys: `ALERT_URL`, `AGENT_SANDBOX_RUNTIME` and `GOOGLE_PICKER_API_KEY`.
+
+### ⚠ BREAKING CHANGES
+
+* **selfhost:** a stack strangers can reach (guest chat, open sign-up, a mailer, or Google, GitHub or Hugging Face sign-in) refuses to start the docker sandbox backend on runc. Install gVisor and set `AGENT_SANDBOX_RUNTIME=runsc`, or pick the e2b backend ([#647](https://github.com/currentai-org/alpha/pull/647))
+
+### Features
+
+* **import:** Open WebUI folders, memories, notes and share links come across, and a member's Open WebUI user id is kept ([#637](https://github.com/currentai-org/alpha/pull/637))
+* **selfhost:** one `ALERT_URL` receives a line when `update.sh` fails, and an optional Gatus monitor (`--profile monitor`) posts when web stops answering ([#651](https://github.com/currentai-org/alpha/pull/651))
+* **selfhost:** the code sandbox runs under gVisor when `AGENT_SANDBOX_RUNTIME=runsc` ([#647](https://github.com/currentai-org/alpha/pull/647))
+* **skills:** a skill runs when a message asks for what it does, without typing its `/name` ([#630](https://github.com/currentai-org/alpha/pull/630))
+* **skills:** download a skill as a `.skill` file that re-imports unchanged ([#623](https://github.com/currentai-org/alpha/pull/623))
+* **chat:** Connect Google reads only the Drive files a person picks in the Google Picker ([#619](https://github.com/currentai-org/alpha/pull/619))
+* **chart:** migrations run in a hook Job before web and the worker start, and web can scale with an optional HPA ([#643](https://github.com/currentai-org/alpha/pull/643))
+* **chat:** hosted's daily cleanup also runs as a Vercel cron ([#640](https://github.com/currentai-org/alpha/pull/640))
+
+### Bug Fixes
+
+* **build:** the serving image moves to the distroless base with the libc6 fix that kept v0.3.0-preview.31 from publishing ([#648](https://github.com/currentai-org/alpha/pull/648))
+* **import:** the import report says when imported share links are off on this stack, and names the setting that turns them on ([#645](https://github.com/currentai-org/alpha/pull/645))
+* **picker:** Apertus 1.5 70B and Bielik 11B v3 each carry a note that they often ignore Alpha instructions ([#635](https://github.com/currentai-org/alpha/pull/635))
+
 ## [0.3.0-preview.31](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.30...v0.3.0-preview.31) (2026-12-09)
 
 This release adds one database migration (`0058_conversations_temporary`), which `pnpm db:migrate` applies. It adds one optional `.env` key, `MODEL_GATEWAY_USER_HEADER`.
