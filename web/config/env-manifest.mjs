@@ -145,7 +145,7 @@ export const ENV_MANIFEST = {
 		desc: "Model that plans each turn and answers arithmetic, when the math-routing flag is on; unset, those turns stay on the default model. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	AUTOMATIC_LOGIN: {
-		desc: "\"true\" makes sign-in mandatory, turning guest chat off: with sign-in configured (always on a self-host), a visitor who isn't signed in is sent to sign-in, gets no guest session or cookie, and spends no guest-session mint (auth.ts guestSessionRefused). Unset, guests chat as before.",
+		desc: "\"true\" makes sign-in mandatory, turning guest chat off: with sign-in configured (always on a self-host), a visitor who isn't signed in is sent to sign-in, gets no guest session or cookie, and spends no guest-session mint (auth.ts guestSessionRefused). Unset, guests chat; deploy/ and selfhost/ compose set it to \"true\" unless .env says \"false\".",
 	},
 	AUTO_LARGE_TASK_MODEL: {
 		desc: "Self-host: a served model id where Auto sends a turn it grades as a large task, such as a frontier model listed in OPENAI_API_BASE_URLS. It applies only when Auto has no catalogued model to rank; unset, every turn stays on the default model. A name no endpoint serves is logged as an error and ignored.",
@@ -707,6 +707,9 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Client secret for GOOGLE_CONNECT_CLIENT_ID. Stays in the web service; the Google connector never sees it.",
 	},
+	GOOGLE_PICKER_API_KEY: {
+		desc: "Self-host only: a browser API key from the same Google Cloud project as GOOGLE_CONNECT_CLIENT_ID, with the Google Picker API enabled. With it, Settings → Connectors offers Choose Drive files, and chat reads only the files picked there. Unset, Drive reads nothing for connections made with drive.file.",
+	},
 	MCP_OAUTH_CLIENTS: {
 		secret: true,
 		desc: 'OAuth apps the operator registered with MCP servers whose sign-in offers no dynamic client registration (GitHub\'s and Slack\'s hosted servers), as a JSON array of {"issuer","client_id","client_secret","scope"}. Each app\'s redirect URI is <PUBLIC_ORIGIN>/chat/api/connectors/mcp/callback. Unset: those servers show "only lets in apps registered with it" in Settings → Connectors; servers with dynamic registration (Linear, Notion) need nothing here.',
@@ -801,6 +804,9 @@ export const ENV_MANIFEST = {
 	MODEL_GATEWAY_SENDS_USER: {
 		desc: "\"true\" sends the account id, or a guest's session id (a hash of the cookie), as `user` on calls to OPENAI_BASE_URL, so a gateway the operator runs can limit each guest. Pseudonymous but stable per person: pointed at a provider, it leaves the stack. Unset sends nothing.",
 	},
+	MODEL_GATEWAY_USER_HEADER: {
+		desc: "With MODEL_GATEWAY_SENDS_USER=true, also sends the same id in a header of this name, for a gateway that reads who a call is for from a header. A LiteLLM gateway set up for Open WebUI reads X-OpenWebUI-User-Id and creates each person's budget only from it. Only the id, never an email or a name. Unset sends no header.",
+	},
 	MULTILINGUAL_EMBEDDING_ENDPOINT_URL: {
 		desc: "Dedicated endpoint for the multilingual embedding model the self-identity check uses. Unset, calls go to Hugging Face serverless, which can queue for many seconds under load.",
 	},
@@ -826,7 +832,7 @@ export const ENV_MANIFEST = {
 		desc: "Kept from upstream chat-ui (retired model ids). Nothing reads it; retired ids are listed in code.",
 	},
 	OPENAI_API_BASE_URLS: {
-		desc: "Open WebUI's name for the model endpoint: ';'-separated base URLs. Read only while OPENAI_BASE_URL is unset; Alpha serves one endpoint, so the first is used and the rest are logged as ignored. Keys pair with URLs by position in OPENAI_API_KEYS.",
+		desc: "Open WebUI's name for the model endpoint: ';'-separated base URLs. Read only while OPENAI_BASE_URL is unset. The first is the primary endpoint; chat also offers the models every later one lists, each sent to its own endpoint. Keys pair with URLs by position in OPENAI_API_KEYS.",
 	},
 	OPENAI_API_KEY: {
 		req: true,
@@ -1081,6 +1087,9 @@ export const ENV_MANIFEST = {
 	RATE_LIMIT: {
 		desc: "Messages per minute per session. Default 20.",
 	},
+	GUEST_SESSIONS_PER_HOUR_PER_IP: {
+		desc: "New guest sessions one address may start in an hour. Default 600, enough for a venue on one NAT address; an event with more people behind one address raises it. 0 turns the limit off.",
+	},
 	RATE_LIMIT_IP_MULTIPLIER: {
 		desc: "Per-IP limit as a multiple of RATE_LIMIT. Default 200, so 4,000 a minute from one address. 0 turns the per-IP limit off.",
 	},
@@ -1144,6 +1153,12 @@ export const ENV_MANIFEST = {
 	SCENARIO_FAILURES_AXIOM_TOKEN: {
 		secret: true,
 		desc: "CI only: Axiom token for the dataset where failing scenario tests are recorded and read back. The app does not read it.",
+	},
+	SAFETY_SCREEN: {
+		desc: "Which detector screens chat text: \"shieldstral\" (one yes/no call per rule), \"qwen3guard\" (Qwen3Guard-Gen-0.6B in one call for 13 rules, Shieldstral for the child rules, self-harm method and anthro), or \"qwen3guard-only\" (Qwen3Guard alone; no crisis message, no child fail-closed, no anthro). Unset: web/config/safetyScreen.ts decides by edition, qwen3guard for ALPHA_EDITION=selfhost and shieldstral otherwise. An unrecognised value is an error and every screen answers unknown. The operator's override, never needed on our hosted deployments (detectors/safetyScreen.ts).",
+	},
+	QWEN3GUARD_URL: {
+		desc: "OpenAI-compatible base URL of the Qwen3Guard-Gen-0.6B endpoint (the self-host compose safety profile's http://qwen3guard:8080). Read when SAFETY_SCREEN resolves to qwen3guard or qwen3guard-only; unset there, every screen answers unknown and a turn fails closed. Privacy note: this endpoint receives the full text of every message.",
 	},
 	SAFETY_SCREEN_TOKEN: {
 		secret: true,
@@ -1325,6 +1340,9 @@ export const ENV_MANIFEST = {
 	},
 	WORKER_LONG_TASK_CONCURRENCY: {
 		desc: "The worker (scripts/worker.ts) only: how many long tasks it runs at once. Each is a chat turn that may run code in the sandbox for up to 15 minutes. Default 2; anything but a whole number from 1 to 16 is 2.",
+	},
+	USER_SCHEDULE_MIN_INTERVAL_MINUTES: {
+		desc: "The shortest gap, in minutes, between two runs of one person's recurring run (worker/userSchedules.ts); a schedule that would run more often is refused. Default 60; anything but a whole number from 1 is 60. CI sets 1 to see a run land within a minute.",
 	},
 	// Optional deploy knob for the per-inviting-user workspace-invite counter
 	// (db/workspaceInviteRate.ts). Unset -> 20/24h, the default is correct with no committed

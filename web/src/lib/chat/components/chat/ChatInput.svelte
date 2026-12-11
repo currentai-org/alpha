@@ -181,6 +181,46 @@ Modified by Current AI from huggingface/chat-ui.
 	let fileInputEl: HTMLInputElement | undefined = $state();
 	let isDropdownOpen = $state(false);
 
+	// Saved prompts and skills: typing / at the start of an empty message lists the person's skills
+	// (Settings → Skills), and picking one writes "/name " for them, which skills/forTurn.ts runs.
+	// The list is fetched once, the first time a / is typed.
+	type SkillChoice = { name: string; description: string };
+	let skillChoices = $state<SkillChoice[] | null>(null);
+	let skillsFetching = false;
+	let skillPickerDismissed = $state(false);
+	let activeSkill = $state(0);
+	const slashQuery = $derived(/^\/([a-z0-9-]*)$/.exec(value)?.[1] ?? null);
+	const skillMatches = $derived(
+		slashQuery === null || !skillChoices
+			? []
+			: skillChoices.filter((s) => s.name.startsWith(slashQuery)).slice(0, 8)
+	);
+	const skillPickerOpen = $derived(
+		skillMatches.length > 0 && !skillPickerDismissed && !loading && !disabled
+	);
+	$effect(() => {
+		if (slashQuery === null || skillChoices || skillsFetching || !page.data.skillsEnabled) return;
+		skillsFetching = true;
+		fetch(`${base}/api/v2/user/skills`)
+			.then((res) => (res.ok ? res.json() : { skills: [] }))
+			.then((body: { skills?: SkillChoice[] }) => (skillChoices = body.skills ?? []))
+			.catch(() => (skillsFetching = false));
+	});
+	$effect(() => {
+		void slashQuery;
+		untrack(() => (activeSkill = 0));
+		if (slashQuery === null) untrack(() => (skillPickerDismissed = false));
+	});
+	function pickSkill(name: string) {
+		value = `/${name} `;
+		skillPickerDismissed = true;
+		void tick().then(() => {
+			if (!textareaElement) return;
+			textareaElement.focus();
+			textareaElement.setSelectionRange(value.length, value.length);
+		});
+	}
+
 	// One picker for every type on offer: text always, photos when the model reads them, PDF and Word
 	// where the server opens them. The dialog's own filter shows what can be chosen.
 	function openFilePicker() {
@@ -373,6 +413,24 @@ Modified by Current AI from huggingface/chat-ui.
 	});
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (skillPickerOpen && !isCompositionOn) {
+			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+				event.preventDefault();
+				const n = skillMatches.length;
+				activeSkill = (activeSkill + (event.key === 'ArrowDown' ? 1 : n - 1)) % n;
+				return;
+			}
+			if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+				event.preventDefault();
+				pickSkill(skillMatches[Math.min(activeSkill, skillMatches.length - 1)].name);
+				return;
+			}
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				skillPickerDismissed = true;
+				return;
+			}
+		}
 		if (
 			event.key === 'Enter' &&
 			!event.shiftKey &&
@@ -477,6 +535,36 @@ Modified by Current AI from huggingface/chat-ui.
 	     falsely imply you can compose/send a second turn mid-answer. On submit the draft is cleared
 	     (ChatWindow handleSubmit sets draft="") and the field locks — together an honest "sent". -->
 	<div class="relative">
+		{#if skillPickerOpen}
+			<ul
+				id="composer-skill-picker"
+				role="listbox"
+				aria-label="Your skills"
+				data-testid="skill-picker"
+				class="absolute bottom-full left-0 z-20 mb-1 flex max-h-64 w-full max-w-md flex-col overflow-y-auto rounded-card border border-line-2 bg-surface-2 py-1 shadow-popover"
+			>
+				{#each skillMatches as skill, i (skill.name)}
+					<li
+						id={`composer-skill-${skill.name}`}
+						role="option"
+						aria-selected={i === activeSkill}
+						data-skill-name={skill.name}
+						class={[
+							'flex cursor-pointer flex-col gap-0.5 px-3 py-1.5',
+							i === activeSkill ? 'bg-surface-3' : ''
+						]}
+						onmousedown={(e) => {
+							e.preventDefault();
+							pickSkill(skill.name);
+						}}
+						onmouseenter={() => (activeSkill = i)}
+					>
+						<span class="type-body text-fg-1"><code>/{skill.name}</code></span>
+						<span class="type-caption truncate text-fg-2">{skill.description}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
 		{#if mirrored}
 			<!-- Segments are written with no whitespace between tags: this layer is pre-wrap, so any
 			     would render and push it out of line with the textarea. -->
@@ -505,6 +593,11 @@ Modified by Current AI from huggingface/chat-ui.
 			bind:value
 			bind:this={textareaElement}
 			onkeydown={handleKeydown}
+			aria-controls={skillPickerOpen ? 'composer-skill-picker' : undefined}
+			aria-autocomplete={skillPickerOpen ? 'list' : undefined}
+			aria-activedescendant={skillPickerOpen && skillMatches[activeSkill]
+				? `composer-skill-${skillMatches[activeSkill].name}`
+				: undefined}
 			oninput={() => {
 				compactTypedLinks();
 				pingWarm();

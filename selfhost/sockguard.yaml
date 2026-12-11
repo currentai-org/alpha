@@ -70,6 +70,9 @@ request_body:
     deny_unconfined_apparmor: true
     require_no_new_privileges: true
     allow_sysctls: false
+    # gVisor, for AGENT_SANDBOX_RUNTIME=runsc. Any other runtime a create names is refused; a create that names
+    # none gets Docker's default.
+    allowed_runtimes: [runsc]
     image_trust:
       mode: "off"
   exec:

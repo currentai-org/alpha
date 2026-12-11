@@ -1,4 +1,5 @@
 import { ObjectId } from "bson";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import type { env as publicEnv } from "$env/dynamic/public";
 import { seesDeveloperTools } from "$lib/chat/server/adminRoles";
@@ -22,6 +23,7 @@ import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { pastChatSearchEnabled } from "$lib/chat/server/pastChatSearchGate";
 import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
+import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
 import { historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
@@ -156,6 +158,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		memoryNotesEnabled: Boolean(accountId) && memoryNotesEnabled(),
 		// Settings → Skills and the /name a message runs. Skills belong to an account, so signed out it never shows.
 		skillsEnabled: Boolean(accountId) && skillsEnabled(),
+		// Settings → Scheduled runs. A schedule belongs to an account and its runs need a worker beside this web.
+		scheduledRunsEnabled: Boolean(accountId) && longTasksAvailable(),
 		streamFollowEnabled: streamFollowEnabled(),
 		// The settings list's and an error notice's status links lead here, and are left out when it is null.
 		statusPageUrl: statusPageUrl(),
@@ -216,6 +220,12 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 	};
 }
 
+/** The id of a minor-version sibling the model's own lane asks for in its place, if any. */
+export function standIn(model: { id: string; endpoints?: unknown[] }): string | undefined {
+	const wire = (model.endpoints?.[0] as { modelId?: string } | undefined)?.modelId;
+	return wire && isMinorSibling(model.id, wire) ? wire : undefined;
+}
+
 export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsResponse> {
 	try {
 		const { models: registry } = await import("$lib/chat/server/models");
@@ -240,6 +250,8 @@ export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsRes
 				// model would advertise a field that only a local one can ever have a value for.
 				// Present only where it means something.
 				...(model.localEndpointKind ? { localEndpointKind: model.localEndpointKind } : {}),
+				// A listed sibling answering for this id (modelsCatalog.ts), so the picker can name its version.
+				...(standIn(model) ? { answeredBy: standIn(model) } : {}),
 				description: model.description,
 				knownWeakSpot: knownWeakSpotFor(model.id),
 				logoUrl: model.logoUrl,
@@ -418,6 +430,8 @@ export async function getLayoutConversations(
 		...authCondition(locals),
 		...workspaceListFilter(scope),
 		archived: view === "archived",
+		// A temporary chat is in no list, archived or not.
+		temporary: false,
 		...(tag ? { tags: tag } : {}),
 		...(folder ? { folderId: folder } : view === "active" && !tag ? { folderId: { $exists: false } } : {}),
 	};

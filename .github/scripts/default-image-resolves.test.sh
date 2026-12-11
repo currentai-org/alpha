@@ -6,13 +6,22 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 # The stand-in answers 200 for a tag or digest listed in $dir/published, 404 for any other, and $dir/code if
-# set. Its token endpoint refuses (401) a repository listed in $dir/refused, as ghcr does a private one.
+# set. Its token endpoint refuses (401) a repository listed in $dir/refused, as ghcr does a private one. It also
+# stands in for GitHub's API: a workflow-runs query gets $dir/runs (no runs when absent), or $dir/apicode if set.
 python3 -I -c '
 import sys, http.server, pathlib
 d = pathlib.Path(sys.argv[2])
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
+        if self.path.startswith("/repos/"):
+            apicode = int((d / "apicode").read_text()) if (d / "apicode").exists() else 200
+            runs = (d / "runs").read_text() if (d / "runs").exists() else "{\"workflow_runs\":[]}"
+            (d / "api-path").write_text(self.path)
+            body = runs.encode() if apicode == 200 else b"{}"
+            self.send_response(apicode); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/token"):
             refused = (d / "refused").read_text().split() if (d / "refused").exists() else []
             code = 401 if any(("repository:" + r + ":") in self.path for r in refused) else 200
@@ -31,7 +40,8 @@ trap 'kill $pid; rm -rf "$dir"' EXIT
 for _ in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:18403/token && break; sleep 0.1; done
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
-export REGISTRY=http://127.0.0.1:18403 GITHUB_OUTPUT="$dir/out"
+export REGISTRY=http://127.0.0.1:18403 GITHUB_API=http://127.0.0.1:18403 GITHUB_OUTPUT="$dir/out"
+unset GITHUB_TOKEN
 git init -q "$dir/work"
 # pin TAG [DATE]: commit a compose default and a README line pinning TAG, dated DATE.
 pin() {
@@ -79,6 +89,25 @@ resolve
 check "an unpublished pin inside the grace is pending, exit 0" '[ "$rc" = 0 ] && [ "$state" = pending ]'
 PIN_GRACE_HOURS=0 resolve
 check "with no grace the same pin is missing" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+check "the publish runs asked for are the tag's push" 'grep -q "workflows/image.yml/runs?branch=v1.2.0-preview.11&event=push" "$dir/api-path"'
+run() { printf '{"workflow_runs":[{"status":"%s","conclusion":%s,"html_url":"https://example.invalid/run/1"}]}' "$1" "$2" > "$dir/runs"; }
+run completed '"failure"'
+resolve
+check "inside the grace, a failed Publish image run is missing, exit 1" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+check "the log names the failed run" 'grep -q "Publish image run ended failure, .*https://example.invalid/run/1" "$dir/log"'
+run completed '"cancelled"'
+resolve
+check "inside the grace, a cancelled Publish image run is missing" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+run in_progress null
+resolve
+check "inside the grace, a Publish image run still going is pending" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+run completed '"success"'
+resolve
+check "inside the grace, a run that passed while the tag is not up yet is pending" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+run completed '"failure"'; echo 503 > "$dir/apicode"
+resolve
+check "inside the grace, unreadable publish runs leave it pending" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+rm -f "$dir/runs" "$dir/apicode"
 
 echo 500 > "$dir/code"
 resolve

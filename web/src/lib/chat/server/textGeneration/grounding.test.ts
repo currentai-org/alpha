@@ -531,7 +531,7 @@ describe("hardenLastUserTurn() — the rule after the fence goes only to the mod
 	});
 
 	it("names Bielik in any case or provider suffix, and not the models it was not measured to help", () => {
-		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.0-Instruct:plgrid")).toBe(true);
+		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.2-Instruct:plgrid")).toBe(true);
 		for (const id of ["BSC-LT/ALIA-40b-instruct", "aisingapore/Gemma-SEA-LION-v4-27B-IT", "mistral-large-2512", "swiss-ai/apertus-v1.5-70b", "aisingapore/Qwen-SEA-LION-v4-32B-IT", "zai-org/GLM-5.2", undefined]) {
 			expect(restatesRuleAfterFence(id)).toBe(false);
 		}

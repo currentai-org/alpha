@@ -1,7 +1,8 @@
 # CI only (.github/deploy-org-sign-in.sh): an OpenID Connect provider beside deploy/compose.yaml, so the
 # check can sign in through org sign-in as a self-hoster's people would. It is mock-oidc/ served over
 # https at https://idp:8443 with a certificate from a throwaway CA, since the app refuses a plain-http
-# issuer anywhere but localhost. Added through COMPOSE_FILE after deploy-aimock.compose.yaml.
+# issuer anywhere but localhost. Added through COMPOSE_FILE after deploy-aimock.compose.yaml. Web does
+# not wait for it: the check starts it only once web is up, the way a slow or rebooted IdP would come.
 services:
   idp:
     # The node:24-trixie-slim the repo's Dockerfiles pin.
@@ -29,6 +30,3 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-  web:
-    depends_on:
-      idp: { condition: service_healthy }

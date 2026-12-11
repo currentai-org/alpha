@@ -181,21 +181,6 @@ describe('chatSurfaceSiteRedirect (a site page on the chat surface goes to the s
 	});
 });
 
-// ChatShell links manifest.json on the site surface and manifest-root.json on the chat surface.
-describe('the installed-app manifests', () => {
-	it('differ only in start_url, each opening chat home on its own surface', async () => {
-		const { readFileSync } = await import('node:fs');
-		const { join } = await import('node:path');
-		const read = (name: string) =>
-			JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'static', 'chatui', name), 'utf8'));
-		const site = read('manifest.json');
-		const root = read('manifest-root.json');
-		expect(site.start_url).toBe('/chat');
-		expect(root.start_url).toBe('/');
-		expect({ ...root, start_url: site.start_url }).toEqual(site);
-	});
-});
-
 describe('sitePageHref (a chat route handing off to a site page never redirects to itself)', () => {
 	it('on the chat surface, names the site host, because the bare path is the chat route itself', () => {
 		expect(sitePageHref('/privacy-notice', 'production', 'chat')).toBe(

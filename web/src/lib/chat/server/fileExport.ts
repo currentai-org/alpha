@@ -36,7 +36,7 @@ export async function fileExportResponse(
 		if (request?.headers.get("sec-fetch-mode") === "navigate") redirect(303, `${base}/settings/account`);
 		error(429, "You have already downloaded this file recently. Please wait 10 minutes before trying again.");
 	}
-	const conversations = await collections.conversations.find({ ...authCondition(locals) }).toArray();
+	const conversations = await collections.conversations.find({ ...authCondition(locals), temporary: false }).toArray();
 	const file = build(conversations, now);
 	await collections.messageEvents.insertOne({
 		userId: user._id,

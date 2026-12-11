@@ -12,9 +12,7 @@
  */
 import postgres from "postgres";
 import { UnsupportedSourceError } from "../../shared/openWebUiImport/sourceSchema";
-import { checkSource, groupMessages, sourceQueries, toChat, toFile, toTag, toUser, type Row, type SourceData } from "./sourceRows";
-
-const TABLES = ["user", "chat", "chat_message", "file", "tag"] as const;
+import { assemble, checkSource, QUERY_TABLE, SOURCE_TABLES, sourceQueries, type QueryName, type Row, type SourceData } from "./sourceRows";
 
 /** True when `source` names a Postgres database rather than a file. */
 export const isPostgresUrl = (source: string): boolean => /^postgres(ql)?(\+[a-z0-9_]+)?:\/\//i.test(source);
@@ -49,7 +47,7 @@ export async function readOpenWebUiPostgres(url: string, opts: { schema?: string
 			}
 			const columnRows = await tx<{ table_name: string; column_name: string }[]>`
 				SELECT table_name, column_name FROM information_schema.columns
-				WHERE table_schema = ${schema} AND table_name IN ${tx([...TABLES])}
+				WHERE table_schema = ${schema} AND table_name IN ${tx([...SOURCE_TABLES])}
 				ORDER BY ordinal_position`;
 			const columns = new Map<string, string[]>();
 			for (const r of columnRows) columns.set(r.table_name, [...(columns.get(r.table_name) ?? []), r.column_name]);
@@ -63,15 +61,11 @@ export async function readOpenWebUiPostgres(url: string, opts: { schema?: string
 				epoch: (c) => `${quoteIdent(c)}::float8`,
 				table,
 			});
-			const all = async (q: string) => (await tx.unsafe(q)) as unknown as Row[];
-			return {
-				revision,
-				users: (await all(queries.users)).map(toUser),
-				chats: (await all(queries.chats)).map(toChat),
-				messageRows: columns.has("chat_message") ? groupMessages(await all(queries.messages)) : new Map(),
-				files: columns.has("file") ? (await all(queries.files)).map(toFile) : [],
-				tags: columns.has("tag") ? (await all(queries.tags)).map(toTag) : [],
-			};
+			const rows: Partial<Record<QueryName, Row[]>> = {};
+			for (const [name, t] of Object.entries(QUERY_TABLE) as [QueryName, string][]) {
+				if (columns.has(t)) rows[name] = (await tx.unsafe(queries[name])) as unknown as Row[];
+			}
+			return assemble(revision, rows);
 		});
 	} catch (e) {
 		if (e instanceof UnsupportedSourceError) throw e;

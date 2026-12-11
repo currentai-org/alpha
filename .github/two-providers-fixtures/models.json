@@ -1,0 +1,15 @@
+{
+  "providers": [
+    { "name": "first", "api_base": "http://aimock:4010/v1", "api_key_env": "OPENAI_API_KEY", "lists_models": true },
+    { "name": "second", "api_base": "http://aimock-second:4010/v1", "api_key_env": "SECOND_PROVIDER_KEY", "lists_models": true }
+  ],
+  "model_list": [
+    { "model_name": "mistral-large-2610", "litellm_params": { "model": "mistral-large-2610", "provider": "first" } },
+    { "model_name": "second-provider-model", "litellm_params": { "model": "second-provider-model", "provider": "second" } }
+  ],
+  "roles": {
+    "default_chat": "mistral-large-2610",
+    "task": "mistral-large-2610",
+    "picker": ["mistral-large-2610", "second-provider-model"]
+  }
+}

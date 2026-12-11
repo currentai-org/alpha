@@ -255,6 +255,9 @@ export interface MessageRouterMetadataUpdate {
 	lane?: string;
 	// The Vercel region of the app server that ran the turn (`VERCEL_REGION`).
 	appRegion?: string;
+	// The picked model's id when a minor-version sibling answered for it: the profiles applied to the
+	// turn were measured on this id, not on the model that answered.
+	profilesMeasuredOn?: string;
 	// the sandbox service's verify tier — "" (unverified) | "execution" | "judge" | "execution+judge".
 	// Absent (key not present) means this update carries no opinion on it; present-and-"" is a real,
 	// meaningful "checked, unverified" signal. Consumers must branch on presence, not truthiness.
@@ -396,6 +399,8 @@ interface MessageAgentRouteNoticeUpdate {
 interface MessageInputScreenUpdate {
 	type: MessageUpdateType.InputScreen;
 	screened?: boolean;
+	/** A self-host's configured screen did not finish and the turn went on unchecked. */
+	screenUnfinished?: boolean;
 }
 
 // A self-harm distress rule fired and let the turn through, so the answer leads with the
@@ -694,6 +699,8 @@ export interface MessageFootprintUpdate {
 	/** The model that served the answer. */
 	model: string;
 	outputTokens: number;
+	/** The provider's prompt-token count, when it reported one. */
+	inputTokens?: number;
 	estimated: boolean;
 	/** Watt-hours, including datacentre overhead. */
 	energyWh: FootprintRange | null;

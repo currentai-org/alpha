@@ -28,6 +28,12 @@ function applyOperatorModelsFile(env: Record<string, string | undefined>) {
 	console.info(
 		`[config] model list from ${loaded.path} (ALPHA_MODELS_FILE): ${loaded.env.MODEL_ALLOWLIST.split(",").length} model(s) offered, endpoint ${new URL(loaded.env.OPENAI_BASE_URL).host}`
 	);
+	const extraHosts = Object.entries(loaded.env)
+		.filter(([k, v]) => /^OWUI_ENDPOINT_\d+_URL$/.test(k) && v)
+		.map(([, v]) => new URL(v).host);
+	if (extraHosts.length) {
+		console.info(`[config] the picker also offers models from ${extraHosts.length} more provider(s): ${extraHosts.join(", ")}`);
+	}
 	if (loaded.replaced.length) {
 		console.warn(`[config] ALPHA_MODELS_FILE replaces these settings, which are ignored: ${loaded.replaced.join(", ")}`);
 	}
@@ -265,6 +271,8 @@ type ExtraConfigKeys =
 	| "GOOGLE_CONNECT_CLIENT_ID"
 	| "GOOGLE_CONNECT_CLIENT_SECRET"
 	| "GOOGLE_CONNECTOR_URL"
+	// The operator's browser API key for the Google Picker, which chooses the Drive files Alpha may read.
+	| "GOOGLE_PICKER_API_KEY"
 	// The datasette-mcp endpoint of a Datasette on the operator's network (the self-host `data` profile),
 	// offered as the `datasette` MCP server (mcp/servers.ts).
 	| "DATASETTE_MCP_URL"
@@ -354,6 +362,9 @@ type ExtraConfigKeys =
 	// The value is pseudonymous (never the cookie) but stable per person, so only for a gateway the operator
 	// runs: pointed at a provider, it leaves the stack. Unset sends nothing (gatewayFallbackGate.ts's gatewayEndUser).
 	| "MODEL_GATEWAY_SENDS_USER"
+	// MODEL_GATEWAY_USER_HEADER names a header that carries the same id as `user`, for a gateway that reads it from a
+	// header (a LiteLLM set up for Open WebUI reads X-OpenWebUI-User-Id). Needs MODEL_GATEWAY_SENDS_USER=true.
+	| "MODEL_GATEWAY_USER_HEADER"
 	// Warm-leg debounce test seam (warm.ts): when set, REPLACES every leg's throttle window so the spec
 	// can pick one large enough that real elapsed time cannot reach it. Config, not a flag — nothing is
 	// gated on it and it only widens a debounce. Unset in every deployed config (per-leg defaults stand);

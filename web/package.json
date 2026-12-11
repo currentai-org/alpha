@@ -2,7 +2,7 @@
 	"name": "aipotluck-web",
 	"private": true,
 	"license": "MIT AND Apache-2.0",
-	"version": "0.3.0-preview.28",
+	"version": "0.3.0-preview.34",
 	"packageManager": "pnpm@11.0.8",
 	"type": "module",
 	"scripts": {
@@ -26,6 +26,7 @@
 		"ds:change": "node scripts/ds-version.mjs change",
 		"lint:quality": "eslint --no-config-lookup -c ./eslint.quality.config.js --pass-on-unpruned-suppressions --cache --cache-strategy content --cache-location .cache/eslint-quality 'src/**/*.{js,mjs,ts}' 'scripts/**/*.{js,mjs,ts}' 'evals/**/*.{js,mjs,ts}' 'config/**/*.{js,mjs,ts}'",
 		"backup:custodial": "vite-node --options.transformMode.ssr='/.*/' scripts/backup-custodial.ts --",
+		"rewrap:custodial-kms": "vite-node --options.transformMode.ssr='/.*/' scripts/rewrap-custodial-kms.ts --",
 		"audit:async": "eslint --no-config-lookup -c eslint.async-audit.mjs --pass-on-unpruned-suppressions 'src/lib/chat/server/**/*.ts'",
 		"security:sast": "semgrep scan --config p/javascript --config p/typescript --config p/security-audit --config p/owasp-top-ten --config p/nodejs --exclude .vendor-refs --exclude stub --error",
 		"security:secrets": "gitleaks detect --source .. --no-banner",

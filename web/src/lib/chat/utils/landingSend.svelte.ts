@@ -18,6 +18,8 @@ export interface LandingSend {
 	/** Called after the pending bubble shows, so a slow pick (Auto routing) doesn't delay it. */
 	pickModel: () => string;
 	setLoading: (on: boolean) => void;
+	/** A temporary chat (stores/temporaryChat.ts): never shown in the sidebar. */
+	temporary?: boolean;
 }
 
 /**
@@ -57,7 +59,7 @@ export function createLandingSend(draft: { get: () => string; set: (text: string
 			const files = send.files.length > 0 ? await encodeMessageFiles(send.files).catch(() => undefined) : undefined;
 			pendingMessages = [{ id: "pending-user-message", content: message, from: "user", files }];
 			const model = send.pickModel();
-			const conversationId = await requestNewConversation(model, send.settings);
+			const conversationId = await requestNewConversation(model, send.settings, { temporary: send.temporary });
 			if (!conversationId) {
 				// No conversation was made, so nothing will ever answer the bubble. Left shown, "Working on
 				// it…" counted forever and the typed text was gone.
@@ -75,7 +77,7 @@ export function createLandingSend(draft: { get: () => string; set: (text: string
 			// default title; the real one arrives as a Title stream update.
 			// A timestamp handed to the store, never mutated here, so it needs no SvelteDate.
 			// eslint-disable-next-line svelte/prefer-svelte-reactivity
-			send.convsStore.prepend({ id: conversationId, title: "New Chat", model, updatedAt: new Date() });
+			if (!send.temporary) send.convsStore.prepend({ id: conversationId, title: "New Chat", model, updatedAt: new Date() });
 			await goto(`${base}/conversation/${conversationId}`, {
 				// SvelteKit scrolls to the top on navigation, and sending a first message is an in-place
 				// action: on the marketing-embedded page the jump yanked the just-sent turn off screen.

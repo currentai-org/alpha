@@ -100,6 +100,7 @@ describe("the fenced user turn (guardFor) with answer preferences", () => {
 			expect(turn).toContain(fixedLanguageSentence("Portuguese"));
 			expect(turn).not.toContain(SAME_LANGUAGE_RULE);
 		}
+		expect(await fencedTurn({ ...ANSWER_DEFAULTS, answerLanguage: "gsw" }, true)).toContain(fixedLanguageSentence("Swiss German"));
 		expect(await fencedTurn(ANSWER_DEFAULTS, true)).toContain(SAME_LANGUAGE_RULE);
 		expect(await fencedTurn(ANSWER_DEFAULTS, false)).not.toContain(SAME_LANGUAGE_RULE);
 	});

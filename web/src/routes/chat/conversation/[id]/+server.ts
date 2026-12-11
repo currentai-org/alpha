@@ -57,6 +57,8 @@ import {
 	watchdogDeadlineMs,
 } from "$lib/chat/server/textGeneration/faultInjection";
 import {
+	gatewayBudgetSpentMessage,
+	gatewayCapNeedsOperator,
 	gatewayLimitMessage,
 	gatewayNewUsersPausedMessage,
 	upstreamBusyMessage,
@@ -121,6 +123,7 @@ import {
 	CHILD_SAFETY_DECLINE,
 	childSafetyDeclineText,
 	CONTENT_POLICY_DECLINE,
+	isSelfHostEdition,
 	reportHitToCoop,
 	screenModelOutput,
 } from "$lib/chat/server/moderation";
@@ -208,7 +211,7 @@ import { webSearchPlan } from "$lib/chat/search/webSearchPlan";
 import type { AttachmentKind } from "$lib/chat/server/search/classifierPrompt";
 import { asksForTheLatest, isRecencyQueryDenoised, isUnservableLiveQuery } from "$lib/chat/search/recency";
 import { classifyQueryIntent } from "$lib/chat/search/queryIntent";
-import { logDeclineSafe } from "$lib/chat/server/db/safetyEvents";
+import { declineKind as recordedKind, logDeclineSafe } from "$lib/chat/server/db/safetyEvents";
 import { resolveProbeMarker } from "$lib/chat/server/probeMarker";
 import { usageLimits } from "$lib/chat/server/usageLimits";
 import { textGeneration } from "$lib/chat/server/textGeneration";
@@ -2297,7 +2300,9 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// JSONB. Best-effort + fire-and-forget so a log hiccup never fails the user's turn; stores
 					// verdict metadata only, never the user's text.
 					logDeclineSafe({
-						kind: moderation.kind,
+						// A check that could not finish declines as child safety, but nothing fired: it is
+						// recorded as screen_unfinished, never as a child-safety violation.
+						kind: recordedKind(moderation),
 						// The operator audit sink records the RAW Coop action (the rule that fired) when there is
 						// one — that's the diagnostic operators cross-check — falling back to the safe label
 						// otherwise. This is server→DB only, never the client.
@@ -2404,7 +2409,14 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						kind: moderation.kind,
 						screened: screenedForRecord(gateSource, verdict.status),
 					};
-					await update({ type: MessageUpdateType.InputScreen, screened: messageToWriteTo.moderation.screened });
+					// A self-host's configured screen that did not finish let the turn go on unchecked; the
+					// answer says so. An operator who runs no screen gets no notice (no verdict is unknown then).
+					if (verdict.status === "unknown" && isSelfHostEdition()) messageToWriteTo.moderation.screenUnfinished = true;
+					await update({
+						type: MessageUpdateType.InputScreen,
+						screened: messageToWriteTo.moderation.screened,
+						...(messageToWriteTo.moderation.screenUnfinished ? { screenUnfinished: true } : {}),
+					});
 					// A self-harm distress rule fired as a log hit: the person gets the answer, led by
 					// the Support resources card, whatever words tripped the rule. Persisted, so it shows on reload.
 					// The rule's public label rides along, so X-ray names the rule that matched instead of listing it clear.
@@ -3467,6 +3479,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// model's: the composer's limit copy, Send held for the gateway's wait, no busy mark.
 					const ownLimit = isGatewayPolicyLimit(err);
 					const waitSeconds = ownLimit ? retryAfterSeconds(err) : undefined;
+					if (gatewayCapNeedsOperator(err, retryAfterSeconds(err)))
+						logger.error(
+							{ event: "money-cap-no-room" },
+							"[money-cap] the gateway refused a request with no reset time: MONEY_CAP_USD is below one long answer's price (the gateway's estimate is in the error logged with this turn), or the budget never resets (MONEY_CAP_RESET) and this person has spent it"
+						);
 					await update({
 						type: MessageUpdateType.Status,
 						status: MessageUpdateStatus.Error,
@@ -3477,6 +3494,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						message:
 							messageTooLongMessage(err, model.displayName ?? model.name) ??
 							gatewayLimitMessage(err, waitSeconds) ??
+							gatewayBudgetSpentMessage(err, retryAfterSeconds(err)) ??
 							gatewayNewUsersPausedMessage(err) ??
 							upstreamSilentMessage(err, model.displayName ?? model.name) ??
 							upstreamBusyMessage(err, model.displayName ?? model.name) ??

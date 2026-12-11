@@ -100,6 +100,8 @@
 		conversationCount: number;
 		messageCount: number;
 		lastActiveAt: string | null;
+		/** From the operator's gateway under the money-cap profile; null when nothing counts spend. */
+		spend?: { spendUsd: number; tokens: number; requests: number; resetsAt: string | null } | null;
 	};
 	type WorkspaceUsage = {
 		totalConversations: number;
@@ -1097,6 +1099,14 @@
 											{u?.messageCount === 1 ? m.usage_oneMessage() : m.usage_nMessages({ count: u?.messageCount ?? 0 })} ·
 											{m.workspace_lastActive({ date: fmtLastActive(u?.lastActiveAt ?? null) })}
 										</div>
+										{#if u?.spend}
+											<div class="type-caption text-fg-3" data-testid="member-spend">
+												{m.workspace_memberSpend({
+													amount: `$${u.spend.spendUsd.toFixed(u.spend.spendUsd < 1 ? 4 : 2)}`,
+													tokens: u.spend.tokens.toLocaleString(),
+												})}
+											</div>
+										{/if}
 									{/if}
 								</div>
 								{#if isAdmin}

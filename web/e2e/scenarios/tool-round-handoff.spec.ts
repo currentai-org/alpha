@@ -30,7 +30,8 @@ test(
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await startChattingPastWelcome(welcomeDialog);
 		});
-		await signInWithEmailOtp(page, databaseUrl, freshTestEmail());
+		// Only the signed-in state matters here, not whether the pending label beat a fast redirect.
+		await signInWithEmailOtp(page, databaseUrl, freshTestEmail(), { skipPendingLabelCheck: true });
 		// mock-model-e2e.sh hands its token over only as MOCK_E2E_FAULT_TOKEN.
 		await installFaultInjectionHeader(
 			page,

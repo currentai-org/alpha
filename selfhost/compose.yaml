@@ -97,11 +97,54 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with --profile safety (or safety-qwen3guard-only): Qwen's Qwen3Guard-Gen-0.6B safety classifier
+  # (Apache-2.0), served on CPU by the llama.cpp image the local profile pins. It screens every turn in
+  # one call (SAFETY_SCREEN=qwen3guard, the self-host default), and Shieldstral below answers the four
+  # rules it cannot. Nothing screens until .env also sets QWEN3GUARD_URL=http://qwen3guard:8080 and
+  # GUARD_SHADOW_URL (README.md, "A safety screen"). The GGUF is a community conversion
+  # (QuantFactory/Qwen3Guard-Gen-0.6B-GGUF, Q8_0, sha256 a5108bc2...d2cc) pinned by commit; Qwen publishes
+  # no GGUF. The alias is the model id the app asks for, which its health probe expects back.
+  qwen3guard:
+    profiles: [safety, safety-qwen3guard-only]
+    logging: *logging
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      # Without --model, this llama.cpp build ignores --model-url and starts as a model router.
+      - --model-url
+      - ${QWEN3GUARD_MODEL_URL:-https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa/Qwen3Guard-Gen-0.6B.Q8_0.gguf}
+      - --model
+      - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
+      - --alias
+      - Qwen/Qwen3Guard-Gen-0.6B
+      # One slot of 6,144 tokens: a screened chunk is at most 12,000 characters. The pairing makes one
+      # Qwen3Guard call per chunk, and four slots' KV cache (about 2.7 GiB in f16) put the safety stack
+      # past the 6 GB box the tier-1 screen leg holds it to; one slot is about 0.7 GiB.
+      - --parallel
+      - "1"
+      - --ctx-size
+      - "6144"
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+    volumes: ["${LOCAL_MODELS_DIR:-models}:/models"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with --profile safety: Mistral's Shieldstral-1.0-3B safety classifier (Apache-2.0), served on CPU
-  # by the llama.cpp image the local profile pins. It does nothing until .env also sets
-  # GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for every turn (guardGate.ts) and
-  # it then blocks, it does not just log. With the URL set and this service down or too slow, a turn fails
-  # closed: README.md, "A safety screen", has the latency this costs on CPU.
+  # by the llama.cpp image the local profile pins. In the default pairing it answers four rules per turn
+  # (the two child rules, self-harm method, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
+  # does nothing until .env sets GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for
+  # every turn (guardGate.ts) and it then blocks, it does not just log. With the URL set and this service
+  # down or too slow, a turn fails closed: README.md, "A safety screen", has the latency this costs.
   # Mistral publishes no GGUF, so this pins a community conversion by commit (Abiray/Shieldstral-1.0-3B-GGUF,
   # Q4_K_M, sha256 c76cb8e1...33b3), text only: no vision projector is loaded, so a picture is not screened
   # and its turn fails closed. The alias is the model id the app asks for, which its health probe expects back.
@@ -383,6 +426,9 @@ services:
     build:
       context: ../sandbox
       dockerfile: deploy/Dockerfile
+      labels:
+        # update.sh rebuilds the image when the checkout's sandbox/ tree differs from this.
+        org.currentai.agent-service-tree: ${AGENT_SERVICE_TREE:-}
     image: alpha-selfhost-agent
     entrypoint:
       - python
@@ -426,6 +472,13 @@ services:
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
       AGENT_DB_PATH: /data/tasks.db
+      # runsc runs each sandbox under gVisor; README.md, "Private and public stacks", says how to install it.
+      AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
+      # Whether strangers can use this stack (sandbox_docker.py public_reasons): a public stack refuses to run code
+      # on the default runc. Only whether each sign-in route is set reaches the sandbox, never its secret.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
+      ALPHA_OPEN_SIGNUP: ${ALPHA_OPEN_SIGNUP:-}
+      AGENT_SANDBOX_SIGN_IN_ROUTES: "${RESEND_API_KEY:+email-code }${SMTP_URL:+email-code }${GOOGLE_CLIENT_ID:+google }${GITHUB_CLIENT_ID:+github }${OPENID_CLIENT_ID:+hugging-face}"
     volumes: [agent-secrets:/secrets:ro, agent-data:/data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8731/healthz').status==200 else 1)"]
@@ -435,7 +488,7 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # Only with --profile google: Connect Google, a person's own Gmail, Calendar and Drive, read-only, in chat.
+  # Only with --profile google: Connect Google, a person's own Gmail, Calendar and picked Drive files, read-only, in chat.
   # taylorwilsdon/google_workspace_mcp (MIT) as an MCP server in external-provider mode: the web service
   # runs the OAuth with your Google client, keeps each person's refresh token sealed in Postgres, and sends
   # the connector a short-lived access token per turn. The connector holds no client secret and stores
@@ -449,8 +502,14 @@ services:
     profiles: [google]
     image: ${GOOGLE_CONNECTOR_IMAGE:-ghcr.io/taylorwilsdon/google_workspace_mcp:2.7.0@sha256:02d62876993f24de7e2268edd1bae8aef34d1bbd3991eeeca4d32ee8046b3cc6}
     # The image's entrypoint is `sh -c`, so this is the script it runs.
+    # Drive is drive.file (web/src/lib/chat/server/connectors/google.ts): a person reaches only the files
+    # they picked in the Google Picker. The connector's Drive read tools ask for drive.readonly, which its
+    # scope table lets only full drive cover, so the first line teaches it that drive.file covers it too;
+    # Google still answers only for picked files. Written for the pinned digest: if a new image moves
+    # SCOPE_HIERARCHY the container exits and says so, rather than serve Drive with the check unpatched.
     command:
       - |
+        /app/.venv/bin/python -c "import pathlib,sys;p=pathlib.Path('/app/auth/scopes.py');s=p.read_text();a='SCOPE_HIERARCHY = {\n';b=a+'    DRIVE_FILE_SCOPE: {DRIVE_READONLY_SCOPE},\n';sys.exit('auth/scopes.py changed: the drive.file patch no longer applies') if a not in s else (b in s or p.write_text(s.replace(a,b,1)))" || exit 1
         export FASTMCP_SERVER_AUTH_GOOGLE_JWT_SIGNING_KEY="$$(/app/.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
         exec /app/.venv/bin/python main.py --transport streamable-http --tool-tier core --tools gmail calendar drive
     environment:
@@ -529,6 +588,7 @@ services:
       shieldstral: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
+      qwen3guard: { condition: service_healthy, required: false }
       seaweedfs: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
@@ -550,6 +610,9 @@ services:
       # Required under DEPLOY_ENV=production (web/config/env-manifest.mjs). Never "hosted" here: CSAM_SCAN=off is
       # honoured only for an edition that is set and is not hosted.
       ALPHA_EDITION: ${ALPHA_EDITION:-selfhost}
+      # Guest chat is off: a visitor who isn't signed in is sent to sign-in. AUTOMATIC_LOGIN=false in .env lets
+      # guests chat; deploy/README.md, "Guest chat", lists what to put in front of the stack first.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
       # "off" stores uploads unscanned; the operator then owns detecting and reporting CSAM. See README.
       CSAM_SCAN: ${CSAM_SCAN:-}
       DATABASE_URL: ${DATABASE_URL:-postgres://alpha:${POSTGRES_PASSWORD:-alpha}@db:5432/alpha}
@@ -632,6 +695,8 @@ services:
       # questions about a similarly named organisation grounded on its page (README.md, "Document RAG and the full web search engine").
       RAG_RERANK_MIN_SCORE: ${RAG_RERANK_MIN_SCORE:-0.005}
       RAG_RERANK_RELATIVE_RATIO: ${RAG_RERANK_RELATIVE_RATIO:-0.05}
+      QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
+      SAFETY_SCREEN: ${SAFETY_SCREEN:-}
       CSAM_SCAN_PROVIDER: ${CSAM_SCAN_PROVIDER:-}
       CSAM_SCAN_BASE_URL: ${CSAM_SCAN_BASE_URL:-}
       CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
@@ -644,6 +709,8 @@ services:
       # the two client values is what turns it on (README.md, Connect Google).
       GOOGLE_CONNECT_CLIENT_ID: ${GOOGLE_CONNECT_CLIENT_ID:-}
       GOOGLE_CONNECT_CLIENT_SECRET: ${GOOGLE_CONNECT_CLIENT_SECRET:-}
+      # The Picker's browser key: with it, Connect asks for Drive and Settings offers Choose Drive files.
+      GOOGLE_PICKER_API_KEY: ${GOOGLE_PICKER_API_KEY:-}
       GOOGLE_CONNECTOR_URL: ${GOOGLE_CONNECTOR_URL:-http://google:8000/mcp}
       # Your own data (--profile data): the bundled Datasette's MCP endpoint, http://datasette:8001/-/mcp.
       # Unset, no turn reaches Datasette, with the profile running or not.
@@ -730,15 +797,43 @@ services:
     networks: [heal]
     restart: unless-stopped
 
+  # --profile monitor: Gatus asks web's /healthcheck every 30 s and posts to ALERT_URL when it fails twice
+  # in a row and when it answers again (deploy/gatus.yaml, README.md "Alerts"). It runs on this box, so a box that is
+  # down sends nothing: only a check from outside, such as a Healthchecks ping, notices that.
+  monitor:
+    logging: *logging
+    profiles: [monitor]
+    image: docker.io/twinproduction/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: gatus_config
+        target: /config/config.yaml
+    environment:
+      ALERT_URL: ${ALERT_URL:-}
+    # So ALERT_URL can name a receiver on this host itself (http://host.docker.internal:<port>/…).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
 networks:
-  # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out.
+  # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out. Its subnet is fixed
+  # and outside Docker's default pools, so `default` gets the same subnet whichever network is created first:
+  # web counts a guest by a hash of their address, and a guest reaching web through a different gateway
+  # after a restart or restore would start a new count. Set HEAL_SUBNET if this range is taken on your host.
   heal:
     internal: true
+    ipam:
+      config:
+        - subnet: ${HEAL_SUBNET:-10.253.247.0/29}
 
 configs:
   # The master-key service's writer, shared with deploy/compose.yaml.
   master_key_writer:
     file: ../deploy/master-key.mjs
+  # --profile monitor's checks and where its alerts go.
+  gatus_config:
+    file: ../deploy/gatus.yaml
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot
   # limiter and image proxy off. Its default web engines are DuckDuckGo and Google CSE only, and both
   # answer a cloud host's address with a CAPTCHA or "too many requests", which empties every search.

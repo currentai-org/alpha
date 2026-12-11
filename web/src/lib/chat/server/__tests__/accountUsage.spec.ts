@@ -42,4 +42,35 @@ describe.sequential("getAccountUsage", () => {
 
 		expect(totals.characters).toBe(16);
 	});
+	it("totals answers and provider tokens per model over the window, leaving out older answers", async () => {
+		const locals = createTestLocals();
+		const now = new Date();
+		const old = new Date(Date.now() - 60 * 86_400_000);
+		const answer = (model: string | undefined, tokens: Message["tokens"], createdAt = now): Message => ({
+			...msg("assistant", "an answer"),
+			createdAt,
+			...(model ? { routerMetadata: { route: "", model } } : {}),
+			...(tokens ? { tokens } : {}),
+		});
+		await createTestConversation(locals, {
+			model: "mistral-large-2610",
+			messages: [
+				msg("user", "q"),
+				answer(undefined, { input: 900, output: 120 }),
+				answer(undefined, { input: 1000, output: 80 }),
+				answer("apertus-70b", { input: 50, output: 5 }),
+				// No usage report: a turn, no tokens.
+				answer("apertus-70b", undefined),
+				// Older than the window.
+				answer("apertus-70b", { input: 7, output: 7 }, old),
+			],
+		});
+
+		const { byModel } = await getAccountUsage(locals);
+
+		expect(byModel.map(({ name: _name, ...row }) => row)).toEqual([
+			{ model: "apertus-70b", turns: 2, inputTokens: 50, outputTokens: 5 },
+			{ model: "mistral-large-2610", turns: 2, inputTokens: 1900, outputTokens: 200 },
+		]);
+	});
 });

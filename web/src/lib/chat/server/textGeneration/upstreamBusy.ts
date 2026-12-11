@@ -14,7 +14,13 @@
 // does contain "too many messages", so the page holds Send and counts down as for our own limit.
 
 import { retryAfterWords } from "../retryAfterWords";
-import { isGatewayNewUsersPaused, isGatewayPolicyLimit, isRateLimited } from "../endpoints/retryPolicy";
+import {
+	isBodyBudgetRefusal,
+	isGatewayBudgetSpent,
+	isGatewayNewUsersPaused,
+	isGatewayPolicyLimit,
+	isRateLimited,
+} from "../endpoints/retryPolicy";
 
 /** The visitor-facing message for a generation error, or null when the error is not a model host
  *  refusing on rate. */
@@ -35,4 +41,37 @@ export function gatewayLimitMessage(err: unknown, waitSeconds: number | undefine
 export function gatewayNewUsersPausedMessage(err: unknown): string | null {
 	if (!isGatewayNewUsersPaused(err)) return null;
 	return "This service isn't taking new guests right now. Sign in, or try again later.";
+}
+
+/** Shown when the operator's gateway refuses with no reset time, so waiting will not help. Otari does that in
+ *  two cases: the request's worst case (its input plus the whole answer allowance, held before the model is
+ *  called) is more than the whole cap, or the budget never resets and this person has spent it. Either way
+ *  only the operator can change it, and this copy is true of both. */
+export const CAP_NO_ROOM =
+	"This service can't answer this: its spending cap per person has no room for this request, and waiting won't free any. Whoever runs it can raise the cap.";
+
+/** Shown when a gateway that never names a reset time (LiteLLM) refuses a spent person. */
+export const BUDGET_SPENT_UNTIMED =
+	"Budget used up: this service caps what each person can spend, and yours is spent until the cap resets. Whoever runs it can say when, or raise it.";
+
+/** True when the operator's gateway refused a spend with no reset time: something only the operator can fix.
+ *  Only Otari's refusal says so; LiteLLM never names a reset time, so its silence means nothing. */
+export function gatewayCapNeedsOperator(err: unknown, resetSeconds: number | undefined): boolean {
+	return isGatewayBudgetSpent(err) && !isBodyBudgetRefusal(err) && !resetSeconds;
+}
+
+/** The message for the operator's gateway refusing this person's spend, or null for any other error.
+ *  `resetSeconds` is the gateway's Retry-After, the time left until the budget resets; the clock time is
+ *  given in UTC, since the server does not know the reader's zone. */
+export function gatewayBudgetSpentMessage(
+	err: unknown,
+	resetSeconds: number | undefined,
+	now: Date = new Date()
+): string | null {
+	if (!isGatewayBudgetSpent(err)) return null;
+	if (!resetSeconds && isBodyBudgetRefusal(err)) return BUDGET_SPENT_UNTIMED;
+	// No reset time: waiting will not help (CAP_NO_ROOM says why; gatewayCapNeedsOperator logs it).
+	if (!resetSeconds) return CAP_NO_ROOM;
+	const at = new Date(now.getTime() + resetSeconds * 1000).toISOString().slice(0, 16).replace("T", " ");
+	return `Budget used up: this service caps what each person can spend. It resets at ${at} UTC, ${retryAfterWords(resetSeconds)}.`;
 }

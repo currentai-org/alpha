@@ -1,4 +1,4 @@
-# Security updates only, but for the compose files' images. Every other ecosystem below allows no
+# Security updates only, but for the compose files' images and the app image's base. Every other entry below allows no
 # version-update pull requests, so Dependabot opens one only for a dependency with a published advisory. "Dependabot security updates" must also be on in
 # the repository's Code security settings, or nothing opens at all.
 #
@@ -29,9 +29,17 @@ updates:
     open-pull-requests-limit: 0
     cooldown:
       default-days: 7
+  # The app image's base images (web/Dockerfile), one pull request at a time: an image carries no advisory, so
+  # a security-only entry would never move them, and a stale base fails the release image's vulnerability gate.
+  - package-ecosystem: docker
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directories:
-      - /web
       - /sandbox/deploy
       - /selfhost/datasette
       - /storage-backup

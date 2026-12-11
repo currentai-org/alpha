@@ -12,8 +12,9 @@
 # the reasoned ignore list). The signed index is then pulled by digest into the self-host stack
 # (selfhost/compose.release.yaml, no local build) and must answer a guest chat turn. Before it is attested
 # and signed, the index's SBOM is read back from the registry and must list packages on every platform
-# (deploy/check-sbom.sh). Only after the blocking gates does the last job put the version tags on that
-# same digest, so a version tag never names an image that was not scanned and booted.
+# (deploy/check-sbom.sh). Only after the blocking gates does a job put the version tags on that same digest,
+# so a version tag never names an image that was not scanned and booted, and only then does the last job
+# publish the tag's GitHub release, a draft until then.
 #
 # It runs only when asked for: on a version tag vX.Y.Z, which gives `X.Y.Z`, `X.Y` and `stable` (a pre-release tag such as vX.Y.Z-rc.1 gets only its own version), and
 # on a manual run (workflow_dispatch) from main, which gives `main` and `sha-<commit>`. A manual run from
@@ -39,6 +40,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # A shipped stack has guest chat off; this workflow's stacks are chatted with as guests, so it turns it on.
+  # Compose reads the job's environment ahead of .env.
+  AUTOMATIC_LOGIN: "false"
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
@@ -147,9 +151,9 @@ jobs:
           set -o pipefail
           ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Blocking. .grype.yaml excuses the base image's libssl3t64 only while the image's node bundles an
-      # OpenSSL below the version its entries name; once node reports that version or later, this fails
-      # and names the entries to remove (deploy/check-openssl-ignores.sh).
+      # Blocking. An entry in .grype.yaml marked node-openssl-below holds only while the image's node bundles
+      # an OpenSSL below the version it names; once node reports that version or later, this fails and names
+      # the entries to remove (deploy/check-openssl-ignores.sh). With no marked entries it passes.
       - name: The libssl ignores still have their reason
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -455,3 +459,41 @@ jobs:
           got=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
           [ "$got" = "$DIGEST" ] || { echo "update.sh would pin $got for ${VERSION#v}, not the released $DIGEST" >&2; exit 1; }
           echo "update.sh's cosign check verifies $IMAGE:${VERSION#v} as $DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The tag's GitHub release stays a draft (github-release.yml) until this job: it runs only after the digest
+  # is tagged and update.sh's signature check passed, so a tag whose image fails any gate leaves its release
+  # unpublished. It waits for the draft, since github-release.yml runs from the same tag, writes the digest
+  # into the notes and publishes it.
+  github-release:
+    name: publish the tag's GitHub release
+    needs: [publish, release-tags]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # publish the draft release
+    steps:
+      - name: Publish the draft with its image's digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          draft=""
+          for _ in $(seq 1 30); do
+            draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) || draft=""
+            [ -n "$draft" ] && break
+            sleep 30
+          done
+          case "$draft" in
+          true) ;;
+          false) echo "::notice title=GitHub release::$TAG was already published; left as it is."; exit 0 ;;
+          *) echo "::error title=no release::github-release.yml wrote no release for $TAG within 15 minutes"; exit 1 ;;
+          esac
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          tick='`'
+          printf '\n\nImage: %s\n' "${tick}ghcr.io/$GITHUB_REPOSITORY@$DIGEST${tick}" >> "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft \
+            --jq '"published \(.url) (draft: \(.isDraft)) with ghcr.io/\(env.GITHUB_REPOSITORY)@\(env.DIGEST)"' | tee -a "$GITHUB_STEP_SUMMARY"

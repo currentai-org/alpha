@@ -31,7 +31,8 @@ concurrency:
 jobs:
   mock-model:
     name: scenario suite against a mock model
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -73,8 +74,10 @@ jobs:
         working-directory: web
         run: ./scripts/mock-model-e2e.sh --output=test-results/mock-model-playwright
 
+      # Also when a test passed only on its retry: the run is green, and app.log is the record of what
+      # its failed attempt's turn did.
       - name: Upload the report and logs
-        if: failure()
+        if: failure() || hashFiles('web/test-results/flaky.jsonl') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mock-model-e2e
@@ -93,7 +96,8 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       github.triggering_actor != 'dependabot[bot]' &&
       !startsWith(github.event.merge_group.head_ref || github.ref_name, 'dependabot/')
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: merge-queue-e2e
     permissions:
@@ -243,8 +247,10 @@ jobs:
           RERANK_TIMEOUT_MS: "10000"
         run: ./scripts/mock-model-e2e.sh --output=test-results/provider-contract-playwright
 
+      # Also when a test passed only on its retry: the run is green, and app.log is the record of what
+      # its failed attempt's turn did.
       - name: Upload the report and logs
-        if: failure()
+        if: failure() || hashFiles('web/test-results/flaky.jsonl') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: provider-contract-e2e

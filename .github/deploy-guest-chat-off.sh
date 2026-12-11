@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Guest chat turned off on deploy/compose.yaml with one line in .env, AUTOMATIC_LOGIN=true, for a
-# members-only group:
+# Guest chat is off by default on deploy/compose.yaml, for a members-only group:
 #
+#   - with no AUTOMATIC_LOGIN in .env, deploy/compose.yaml alone gives web AUTOMATIC_LOGIN=true;
 #   - a cookie-less page load and a cookie-less turn are both sent to sign-in, and neither response sets
 #     the session cookie (hf-chat), so no guest session is started;
 #   - a person who signs up and signs in still opens a conversation and gets an answer.
@@ -10,6 +10,8 @@
 #
 # Run it only on a throwaway host: it writes deploy/.env, and at the end it removes the stack and its volumes.
 set -euo pipefail
+# The selfhost workflow turns guest chat on for its other jobs; this one boots the shipped default.
+unset AUTOMATIC_LOGIN
 root=$PWD
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
@@ -20,7 +22,6 @@ work=$(mktemp -d)
 	echo "OPENAI_API_KEY=mock-model-no-key"
 	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
 	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
-	echo "AUTOMATIC_LOGIN=true"
 } > .env
 export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml"
 cleanup() {
@@ -32,6 +33,11 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "GUEST CHAT OFF FAIL: $*" >&2; exit 1; }
 
+shipped=$(docker compose -f compose.yaml config --format json | jq -r '.services.web.environment.AUTOMATIC_LOGIN')
+[ "$shipped" = true ] || fail "deploy/compose.yaml gives web AUTOMATIC_LOGIN=$shipped with no setting in .env, not true"
+echo "ok   shipped default: AUTOMATIC_LOGIN=true with no setting in .env"
+# The CI overlay turns guest chat on for the other smokes, so this stack sets the shipped value back.
+echo "AUTOMATIC_LOGIN=true" >> .env
 docker compose up -d --wait --wait-timeout 600
 BASE=http://localhost:3000
 newid() { cat /proc/sys/kernel/random/uuid; }

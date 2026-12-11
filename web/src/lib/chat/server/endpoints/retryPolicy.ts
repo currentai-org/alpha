@@ -73,6 +73,19 @@ export function isGatewayNewUsersPaused(err: unknown): boolean {
 	return gatewayErrorCode(err) === "end_user_limit_reached";
 }
 
+/** The gateway refused this person because their spend budget for the period is used up. Not the
+ *  model being busy and not worth a retry: the gateway answers the same until the budget resets. Otari
+ *  names it in its header; LiteLLM in its error body's `type` (HTTP 422), with no reset time. */
+export function isGatewayBudgetSpent(err: unknown): boolean {
+	return gatewayErrorCode(err) === "budget_exceeded" || isBodyBudgetRefusal(err);
+}
+
+/** A budget refusal named only in the error body, as LiteLLM sends it: no header, so no reset time. */
+export function isBodyBudgetRefusal(err: unknown): boolean {
+	const type = typeof err === "object" && err !== null ? (err as { type?: unknown }).type : undefined;
+	return gatewayErrorCode(err) === undefined && type === "budget_exceeded";
+}
+
 /** The whole seconds the host asked us to wait, or undefined when it named no wait. */
 export function retryAfterSeconds(err: unknown): number | undefined {
 	const ms = retryAfterMs(err);

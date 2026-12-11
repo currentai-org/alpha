@@ -12,7 +12,7 @@ import { hasSealedFields } from "$lib/chat/crypto/sealedShape";
 // owner can already read one conversation at a time.
 export const GET: RequestHandler = async ({ locals }) => {
 	requireExportUser(locals.user);
-	const conversations = await collections.conversations.find({ ...authCondition(locals) }).toArray();
+	const conversations = await collections.conversations.find({ ...authCondition(locals), temporary: false }).toArray();
 	return superjsonResponse(
 		{
 			conversations: conversations.filter(hasSealedFields).map((c) => ({

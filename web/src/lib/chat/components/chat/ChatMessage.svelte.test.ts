@@ -650,3 +650,78 @@ describe("ChatMessage — search found nothing notice", () => {
 		await expect.element(page.getByText(emptyNote)).not.toBeInTheDocument();
 	});
 });
+
+// Two files with the same bytes carry the same content hash in `value`: an agent run that writes two
+// empty `__init__.py` files, or a person who attaches one file twice. Both stay listed, and the
+// message renders instead of throwing on a repeated key.
+describe("ChatMessage — files with identical content", () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+	it("lists both of an answer's files that share a content hash", async () => {
+		const message: Message = {
+			...baseMessage,
+			content: "All 3 tests passed.",
+			files: [
+				{ type: "hash", mime: "application/octet-stream", name: "__init__.py", value: EMPTY_SHA256, agentPath: "shapes/__init__.py" },
+				{ type: "hash", mime: "application/octet-stream", name: "__init__.py", value: EMPTY_SHA256, agentPath: "shapes/tests/__init__.py" },
+			],
+		};
+		await render(ChatMessage, { message, loading: false });
+		await expect.element(page.getByText("All 3 tests passed.")).toBeInTheDocument();
+		await expect.poll(() => document.querySelector("[aria-label=\"Attached files\"]")?.children.length).toBe(2);
+	});
+
+	it("lists both copies of a file a person attached twice", async () => {
+		const message: Message = {
+			from: "user",
+			id: "22222222-2222-4222-8222-222222222222",
+			content: "Compare these",
+			files: [
+				{ type: "hash", mime: "text/plain", name: "notes.txt", value: EMPTY_SHA256 },
+				{ type: "hash", mime: "text/plain", name: "notes.txt", value: EMPTY_SHA256 },
+			],
+		};
+		await render(ChatMessage, { message, loading: false });
+		await expect.element(page.getByText("Compare these")).toBeInTheDocument();
+		await expect.poll(() => document.querySelector("[aria-label=\"Attached files\"]")?.children.length).toBe(2);
+	});
+});
+
+// A self-host whose configured screen did not finish answers the turn unchecked; the answer says so.
+describe("ChatMessage — an answer given without a finished safety check says so", () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	const answered = (moderation: Message["moderation"]): Message => ({
+		...baseMessage,
+		content: "Paris is the capital of France.",
+		moderation,
+		updates: [{ type: MessageUpdateType.FinalAnswer, text: "Paris is the capital of France.", interrupted: false }],
+	});
+
+	it("shows the notice when the screen did not finish", async () => {
+		await render(ChatMessage, {
+			message: answered({ flagged: false, label: null, score: 0, kind: "content_policy", screened: false, screenUnfinished: true }),
+			loading: false,
+		});
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("The safety check couldn't finish on your message, so this answer was given without it.");
+	});
+
+	it("shows nothing when the operator runs no screen, or the screen finished", async () => {
+		for (const screened of [false, true]) {
+			await render(ChatMessage, {
+				message: answered({ flagged: false, label: null, score: 0, kind: "content_policy", screened }),
+				loading: false,
+			});
+			expect(page.getByText("The safety check couldn't finish").elements()).toHaveLength(0);
+			cleanup();
+		}
+	});
+});

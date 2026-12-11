@@ -41,6 +41,8 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	const { userId, conversation } = await ownConversation(locals, params.id);
 	// A chat the output guard ended on a flagged answer is not passed on.
 	if (conversation.crisisEndedAt) error(403, "This conversation can't be shared.");
+	// A share link would outlive a temporary chat, which is deleted when its tab leaves it.
+	if (conversation.temporary) error(403, "A temporary chat can't be shared.");
 	const body = (await request.json().catch(() => ({}))) as {
 		leafId?: unknown;
 		history?: unknown;

@@ -32,6 +32,11 @@
  * their chats are refused: each is skipped with that reason and the person is marked `sealRefused`, which
  * the CLI reports and exits 1 on. Signing in once makes the key; a rerun then imports them.
  *
+ * Folders, memories, notes and share links follow (personal.ts), and `open_webui_import_ids` keeps
+ * each person's Open WebUI user id beside their Alpha account, so the model gateway goes on counting
+ * them as the person it already knew (gatewayFallbackGate.ts). It also maps each chat id to the
+ * conversation it became, per owner, so Open WebUI's `/c/<chat id>` opens it (oldLinks.ts).
+ *
  * History is stored unscreened: no message carries a moderation verdict, and `meta.imported.screened`
  * says so, so a missing verdict is never read as a screen that failed open.
  */
@@ -50,8 +55,13 @@ import { convertChat, epochToMs, IMPORT_ORIGIN, type ConvertedConversation } fro
 import type { SourceChat, SourceData, SourceUser } from "./sourceRows";
 import { importFiles, type FileDeps, type FileOwner, type ImportedFile } from "./files";
 import { emptyUserReport, type ImportReport, type UserReport } from "./report";
+import { gatewayUserId } from "$lib/chat/server/gatewayFallbackGate";
 import { ensureTags } from "$lib/chat/server/db/conversationTags";
 import { conversationSealWritesOn, ownerSealer, type ConversationSealer } from "$lib/chat/server/chat/sealedTurn";
+import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
+import { recordImportId } from "./idMap";
+import { CHAT_FILE_OWNER_ID } from "./readChatFile";
+import { importFolders, importMemories, importNotes, importShares, type OwnerOf } from "./personal";
 
 export interface ImportOptions {
 	/** The model every imported conversation is stored under; Alpha's default for new chats. */
@@ -68,6 +78,8 @@ export interface ImportOptions {
 	sealerFor?: (owner: { userId: ObjectId }) => Promise<((conversationId: string) => ConversationSealer) | null>;
 	/** Whether this deployment seals history. Defaults to the `history-seal-writes` flag. */
 	sealWritesOn?: () => boolean;
+	/** Whether this deployment serves share links. Defaults to the `share-links` flag. */
+	shareLinksOn?: () => boolean;
 	/** The signed-in account a person's own upload belongs to. Every chat in the source is written to it,
 	 *  and no account is looked up or created. */
 	owner?: ObjectId;
@@ -98,7 +110,8 @@ function subjectOf(user: Pick<SourceUser, "oauth">, provider: string): string | 
 	return typeof sub === "string" && sub !== "" ? sub : null;
 }
 
-type Resolved = { shadow: ObjectId; how: UserReport["account"] };
+// existed: the account was in Alpha before this run, so the model gateway may already count it under its Alpha id.
+type Resolved = { shadow: ObjectId; how: UserReport["account"]; existed: boolean };
 
 async function findBySubject(sub: string): Promise<string | null> {
 	const [row] = await getDb()
@@ -155,7 +168,8 @@ async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promis
 		}
 	}
 	const shadow = new ObjectId(await shadowUserId(baId));
-	if (!(await collections.users.findOne({ _id: shadow }))) {
+	const existed = (await collections.users.findOne({ _id: shadow })) !== null;
+	if (!existed) {
 		await collections.users.insertOne({
 			_id: shadow,
 			name: u.name || email,
@@ -166,7 +180,23 @@ async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promis
 			updatedAt: now,
 		});
 	}
-	return { shadow, how };
+	return { shadow, how, existed };
+}
+
+/**
+ * Keeps the person's Open WebUI user id with their account: in the id map, and on the account the gateway is
+ * told about. Returns the gateway id it replaced when it set one: the account's own id, which the gateway counted
+ * this person's spend under until now.
+ */
+async function rememberSourceUser(shadow: ObjectId, sourceUserId: string): Promise<string | null> {
+	// A chat file, ChatGPT or Claude export names its one person with a shared placeholder, not an Open WebUI id.
+	if (sourceUserId === CHAT_FILE_OWNER_ID) return null;
+	await recordImportId("user", shadow.toString(), sourceUserId, shadow.toString());
+	const doc = await collections.users.findOne({ _id: shadow });
+	// The first install a person was imported from stays theirs: a second one does not change who the gateway counts.
+	if (!doc || doc.openWebUiUserId) return null;
+	await collections.users.updateOne({ _id: shadow }, { $set: { openWebUiUserId: sourceUserId } });
+	return gatewayUserId(doc) ?? null;
 }
 
 const importedMeta = (fingerprint: string): NonNullable<Conversation["meta"]> => ({
@@ -178,8 +208,10 @@ async function writeChat(
 	chat: SourceChat,
 	converted: ConvertedConversation,
 	opts: ImportOptions,
-	sealing: Exclude<OwnerSealing, { kind: "refused" }>
-): Promise<"imported" | "updated" | "unchanged"> {
+	sealing: Exclude<OwnerSealing, { kind: "refused" }>,
+	/** The chat's folder, when it is one of the owner's now. */
+	folderId: string | null
+): Promise<{ outcome: "imported" | "updated" | "unchanged"; conversationId: string }> {
 	const key = { userId: owner, syncClientId: chat.id, syncOrigin: IMPORT_ORIGIN };
 	const existing = await collections.conversations.findOne(key);
 	if (!existing) {
@@ -207,10 +239,12 @@ async function writeChat(
 			...(chat.pinned ? { pinned: true } : {}),
 			...(chat.archived ? { archived: true } : {}),
 			...(chat.tags.length ? { tags: chat.tags } : {}),
+			...(folderId ? { folderId } : {}),
 		});
-		return "imported";
+		return { outcome: "imported", conversationId: _id.toString() };
 	}
-	if (existing.meta?.imported?.fingerprint === converted.fingerprint) return "unchanged";
+	const conversationId = existing._id.toString();
+	if (existing.meta?.imported?.fingerprint === converted.fingerprint) return { outcome: "unchanged", conversationId };
 	const ours = new Set(converted.messages.map((m) => m.id));
 	const kept = existing.messages.filter((m) => !ours.has(m.id));
 	const keptIds = new Set(kept.map((m) => m.id));
@@ -234,7 +268,7 @@ async function writeChat(
 		updatedAt: existing.updatedAt > converted.updatedAt ? existing.updatedAt : converted.updatedAt,
 	});
 	await collections.conversations.updateOne({ _id: existing._id, userId: owner }, { $set: { meta: { ...existing.meta, ...importedMeta(converted.fingerprint) } } });
-	return "updated";
+	return { outcome: "updated", conversationId };
 }
 
 /** How many of the converted messages (not the root) are stored now. */
@@ -265,7 +299,7 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		reports.set(u.id, r);
 		if (opts.owner) {
 			r.account = "the signed-in account";
-			owners.set(u.id, { shadow: opts.owner, how: r.account });
+			owners.set(u.id, { shadow: opts.owner, how: r.account, existed: true });
 			continue;
 		}
 		if (!u.email.trim()) {
@@ -280,6 +314,9 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 			continue;
 		}
 		const resolved = await resolveUser(u, sub, now);
+		const replaced = await rememberSourceUser(resolved.shadow, u.id);
+		// An account made by this run had no spend under its own id, so only one that was already here changes.
+		if (replaced && resolved.existed) r.gatewayIdChanged = { from: replaced, to: u.id };
 		r.account = resolved.how;
 		owners.set(u.id, resolved);
 	}
@@ -314,6 +351,17 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		if (owner !== "dry") await ensureTags(owner.shadow.toString(), [{ id: t.id, name: t.name, meta: t.meta }]);
 		r.tags.stored += 1;
 	}
+
+	const ownerOf: OwnerOf = (userId) => {
+		const o = owners.get(userId);
+		if (o === "dry") return "dry";
+		if (o) return o.shadow;
+		const r = reports.get(userId);
+		return { skip: r ? (r.accountNote ?? "the owner was not created") : "the row's user_id matches no user row" };
+	};
+	const reportOf = (userId: string) => reports.get(userId) ?? orphan;
+	// Folders before conversations, so a chat's folder is a row that exists.
+	const folders = await importFolders(source.folders, reportOf, ownerOf);
 
 	const sealings = new Map<string, OwnerSealing>();
 	for (const chat of source.chats) {
@@ -356,7 +404,10 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 			report.sealRefused = sealing.reason;
 			continue;
 		}
-		const outcome = await writeChat(owner.shadow, chat, c, opts, sealing);
+		const folderId = chat.folderId && folders.get(ownerId)?.has(chat.folderId) ? chat.folderId : null;
+		const { outcome, conversationId } = await writeChat(owner.shadow, chat, c, opts, sealing, folderId);
+		// Every outcome, so a rerun maps the chats an earlier import wrote before chats were mapped.
+		await recordImportId("chat", ownerId, chat.id, conversationId);
 		if (outcome === "imported") report.conversations.imported += 1;
 		else if (outcome === "updated") report.conversations.updated += 1;
 		else report.conversations.unchanged += 1;
@@ -369,6 +420,12 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		}
 	}
 
-	const users = [...reports.values(), ...(orphan.conversations.in || orphan.files.in || orphan.tags.in ? [orphan] : [])];
-	return { revision: source.revision, dryRun: Boolean(opts.dryRun), users };
+	await importMemories(source.memories, reportOf, ownerOf);
+	await importNotes(source.notes, reportOf, ownerOf, opts.files);
+	// After conversations: a link is written onto the conversation its chat became.
+	await importShares(source.shares, reportOf, ownerOf, opts.model);
+
+	const orphanHas = [orphan.conversations, orphan.files, orphan.tags, orphan.folders, orphan.memories, orphan.notes, orphan.shares].some((t) => t.in);
+	const users = [...reports.values(), ...(orphanHas ? [orphan] : [])];
+	return { revision: source.revision, dryRun: Boolean(opts.dryRun), users, shareLinksOff: !(opts.shareLinksOn ?? shareLinksEnabled)() };
 }

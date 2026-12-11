@@ -44,7 +44,8 @@ export const SKELETON_MESSAGE_FIELDS = [
 	'sealed',
 	'sealedRev',
 	'sealedMac',
-	'chars'
+	'chars',
+	'tokens'
 ] as const satisfies readonly (keyof Message)[];
 
 type SkeletonMessageField = (typeof SKELETON_MESSAGE_FIELDS)[number];

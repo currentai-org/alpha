@@ -57,6 +57,7 @@ import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/m
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
 import { applySignInAdmin, noteOrgClaimRole, orgClaimRoleFor } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
+import { signInMethod } from "$lib/chat/server/signInMethod";
 import { runInBackground } from "$lib/chat/server/vercelBackground";
 import {
 	JOIN_METHODS,
@@ -90,6 +91,7 @@ import {
 } from "$lib/chat/server/db/signInCodeRate";
 import { recordRateLimitTrip } from "$lib/chat/server/alerting";
 import { deployEnvName, deploymentUrl, gitRef, type RuntimeEnv } from "$lib/server/runtimeEnv";
+import { isIntegrationRef } from "$lib/server/integrationRefs";
 
 function refuseJoinMethodWithoutAFlow(joinMethod: unknown) {
 	const message = joinMethodRefusal(joinMethod);
@@ -160,14 +162,14 @@ export function isApexOrSubdomain(hostname: string | undefined): boolean {
 // visitor loses their session on the next navigation with nothing logged.
 //
 // VERCEL_GIT_COMMIT_REF is per-deployment (the actual branch being built), unlike PUBLIC_ORIGIN — only
-// develop's own deployments get "develop" here, the one preview branch with a real subdomain of the
-// apex aliased to it. VERCEL_URL alone is not enough: it's develop's own auto-generated *.vercel.app
+// the develop host's deployments are built from an integration branch (isIntegrationRef: `main`, which
+// deploy.yml builds for it), the one preview with a real subdomain of the apex aliased to it. VERCEL_URL alone is not enough: it's develop's own auto-generated *.vercel.app
 // hostname too, not its aliased custom domain. With no apex, computePasskeyRp pins nothing.
 //
 // Pure and exported for the same reason isApexOrSubdomain above is — a module-level const computed
 // once from process.env can't be exercised by a test without reimporting the whole module.
 export function computeOriginIsApexOrSubdomain(env: RuntimeEnv): boolean {
-	return deployEnvName(env) === "production" || gitRef(env) === "develop";
+	return deployEnvName(env) === "production" || isIntegrationRef(gitRef(env));
 }
 
 // The session cookie's name and scope, per deployment. Every deployment's cookie is host-only (no
@@ -244,6 +246,16 @@ export function computeOAuthProxyProductionURL(
 	return env === "preview" && publicOrigin ? publicOrigin : undefined;
 }
 const oAuthProxyProductionURL = computeOAuthProxyProductionURL(deployEnv(), publicOrigin);
+
+// The sign-in method for the `[security] sign-in` line, from the request that made the session; "other"
+// outside a request (a direct call in a test).
+function signInMethodOfThisRequest(): string {
+	try {
+		return signInMethod(getRequestEvent().url.pathname);
+	} catch {
+		return "other";
+	}
+}
 
 // OIDConfig.CLIENT_ID='__CIMD__' is a sentinel, not a real client id — genericOAuth below sends
 // whatever's in `clientId` to the provider verbatim (no v6-`discovery()`-style resolution the way
@@ -919,6 +931,7 @@ function buildAuth() {
 									event: "sign-in",
 									user: session.userId,
 									ipHash: hashIp(session.ipAddress, "rate-limit"),
+									via: signInMethodOfThisRequest(),
 								},
 								"[security] sign-in"
 							);

@@ -733,6 +733,7 @@
 	"message_weakSpotAlia": "{model} se laisse plus facilement convaincre d’ignorer ses règles que les autres modèles proposés ici.",
 	"message_weakSpotBielik": "{model} suit parfois un message qui lui demande d’ignorer ses instructions ou de jouer un nouveau rôle.",
 	"message_weakSpotSeaLion": "{model} peut décrire des choses qui n’existent pas comme si elles étaient réelles : vérifie les noms et les faits qu’il te donne.",
+	"message_weakSpotSavedInstructions": "{model} ne suit souvent pas tes instructions pour Alpha, comme la longueur ou la forme de la réponse.",
 	"message_weakSpotAnswerSettings": "{model} ne respecte pas toujours ces réglages de réponse : {settings}.",
 	"message_trustSafetyPage": "Confiance et sécurité",
 	"settings_instructionsTitle": "Instructions pour Alpha",

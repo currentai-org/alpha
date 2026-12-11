@@ -4,9 +4,9 @@
 // the tab while it runs. The worker finishes it with no tab open, and when the person comes back to `/` and
 // opens the conversation from the rail, the task's answer is there. The self-host stack has the same walk
 // against aimock (e2e/selfhost-longtask.spec.ts); this one drives a live model and the hosted worker.
-// The command sleeps 60 s before it prints a hash of a salt made up for this run, so the tab is closed well
-// before the task can end. The first turn's reply may echo the command, salt included, but only a turn that
-// ran it can quote the hash.
+// The command sleeps 60 s before it prints a modular power of numbers drawn for this run, so the tab is
+// closed well before the task can end. The first turn's reply may echo the command, but only a turn that ran
+// it can quote the result. Plain arithmetic, so the input screen has nothing to read as fraud.
 // The task's state comes from the conversation's own background-tasks endpoint, which the notice above the
 // composer reads, because a hosted run has no database of its own to read.
 // The second test attaches a CSV in one turn and asks a long task in the next to total it, so the worker has
@@ -14,7 +14,7 @@
 //
 // @no-replay: the answer depends on a live model, a live sandbox and the hosted worker. Preview-only:
 // production refuses the flag override.
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import type { APIRequestContext, BrowserContext } from '@playwright/test';
 import { test, expect, type Page } from './helpers/test';
 import { LARGE4_MODEL } from './helpers/chatEntry';
@@ -26,14 +26,26 @@ import { turnDone } from './helpers/turn';
 import { startChattingPastWelcome } from './helpers/welcome';
 import { waitForSandboxPoolRoom } from './helpers/sandboxPool';
 
-const SALT = `longtask-${randomBytes(4).toString('hex')}`;
-// What `echo SALT | sha256sum | cut -c1-12` prints: echo adds the newline.
-const HASH12 = createHash('sha256').update(`${SALT}\n`).digest('hex').slice(0, 12);
+// Too large to work out by eye, so the answer can only quote it from the command's output.
+const BASE = randomInt(100_000, 1_000_000);
+const EXPONENT = randomInt(100_000, 1_000_000);
+const MODULUS = 999_999_937;
+function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
+	let result = 1n;
+	let b = base % modulus;
+	for (let e = exponent; e > 0n; e >>= 1n) {
+		if (e & 1n) result = (result * b) % modulus;
+		b = (b * b) % modulus;
+	}
+	return result;
+}
+// What `python3 -c 'print(pow(BASE, EXPONENT, MODULUS))'` prints.
+const RESULT = modPow(BigInt(BASE), BigInt(EXPONENT), BigInt(MODULUS)).toString();
 
 const PROMPT = [
 	'Start this as a background task with run_in_background, not in this turn: use run_command in the sandbox to run',
-	'`sleep 60; echo ' + SALT + ' | sha256sum | cut -c1-12`',
-	'and then tell me the line it printed.'
+	`\`sleep 60; python3 -c 'print(pow(${BASE}, ${EXPONENT}, ${MODULUS}))'\``,
+	'and then tell me the number it printed.'
 ].join(' ');
 
 async function addWelcomeHandler(page: Page): Promise<void> {
@@ -122,9 +134,9 @@ test(
 			.poll(
 				async () =>
 					(await again.locator('[data-message-role="assistant"]').allInnerTexts()).join('\n---\n'),
-				{ timeout: 30_000, message: "the task's answer quotes the hash its command printed" }
+				{ timeout: 30_000, message: "the task's answer quotes the number its command printed" }
 			)
-			.toContain(HASH12);
+			.toContain(RESULT);
 		await expect(
 			again.getByTestId('background-task-notice'),
 			'a finished task leaves no notice above the composer'

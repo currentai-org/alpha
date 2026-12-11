@@ -57,6 +57,16 @@ describe("requestNewConversation", () => {
 		expect(get(errorHeld)).toBe(false);
 	});
 
+	it("asks for a temporary chat only when the landing's switch is on", async () => {
+		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ conversationId: "c1" }), { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		await requestNewConversation("m", settings, { temporary: true });
+		await requestNewConversation("m", settings);
+		const bodies = fetchMock.mock.calls.map((call) => JSON.parse((call as unknown as [string, RequestInit])[1].body as string));
+		expect(bodies[0].temporary).toBe(true);
+		expect(bodies[1]).not.toHaveProperty("temporary");
+	});
+
 	it("returns the new conversation's id when the server makes one", async () => {
 		respond(200, { conversationId: "abc123" });
 		await expect(requestNewConversation("m", settings)).resolves.toBe("abc123");

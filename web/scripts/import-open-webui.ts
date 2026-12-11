@@ -1,5 +1,6 @@
 /**
- * Brings an Open WebUI install's people, conversations and uploaded files into Alpha.
+ * Brings an Open WebUI install's people, conversations, uploaded files, folders, memories, notes and share
+ * links into Alpha.
  *
  *   pnpm import:open-webui <webui.db> --dry-run              read and convert, write nothing
  *   pnpm import:open-webui <webui.db>                        write into the database DATABASE_URL names
@@ -14,7 +15,7 @@
  *   --data-dir <dir>           Open WebUI's DATA_DIR, where uploads/ lives (default: the folder holding webui.db)
  *   --storage-provider <name>  Open WebUI's STORAGE_PROVIDER (default: $STORAGE_PROVIDER, else local);
  *                              s3 reads s3:// paths with the install's S3_* env
- *   --no-files                 leave uploaded files out of this run (they are reported as skipped)
+ *   --no-files                 leave uploaded files and notes out of this run (they are reported as skipped)
  *   --as <email>               for a chat file: the account its chats go to (matched on email, created if absent)
  *   --model <id>               the model the conversations are stored under (default: Alpha's default model)
  *
@@ -22,7 +23,12 @@
  * transaction. A database at a revision this importer has not been checked against is refused,
  * naming the revision found. Files go through Alpha's upload path, so each passes the safety scan and
  * gets a text sidecar. Safe to rerun: a conversation already imported is left alone unless the source
- * changed, and a file already stored is not uploaded again. Prints a parity report; exits 1 when in
+ * changed, and a file already stored is not uploaded again. A memory, note or share link edited in Open WebUI
+ * since is brought up to date, unless the person changed or removed it in Alpha, which the report names.
+ * A person's Open WebUI user id is kept on their account, and the model gateway is told that id from then
+ * on (MODEL_GATEWAY_SENDS_USER). The report's "gateway id: <old> -> <new>" line names each account that was
+ * already in Alpha and so moves at the gateway (deploy/README.md, "A spending cap per person").
+ * Prints a parity report; exits 1 when in
  * does not equal out, 2 when the source is refused or the arguments are wrong.
  */
 import "./setups/harnessEnv"; // FIRST: strip blank scaffold env so `??` reads default correctly
@@ -99,8 +105,19 @@ async function main(): Promise<number> {
 				);
 	// Loaded after the source is accepted, so a refused source never touches Alpha's database or its env.
 	const { runImport } = await import("../src/lib/chat/server/openWebUiImport/importer");
+	// Alpha's default model exists only once its model list has loaded from OPENAI_BASE_URL.
 	const model =
-		value("--model") ?? (dryRun ? "dry-run" : (await import("../src/lib/chat/server/models")).defaultModel.id);
+		value("--model") ?? (dryRun ? "dry-run" : (await import("../src/lib/chat/server/models")).defaultModel?.id);
+	if (!model) {
+		console.error(
+			"import:open-webui: no model to store the conversations under. Pass --model <id>, or set OPENAI_BASE_URL " +
+				"so Alpha's model list loads and its default model is used."
+		);
+		return 2;
+	}
+	// Flags the import reads (sealed history, share links) come from PostHog when it is configured; poll once
+	// so they read the deployment's answer rather than a cold default.
+	await (await import("../src/lib/chat/server/flags")).ensureFlagsPolled();
 	const report = await runImport(source, { model, oauthProvider, dryRun, files });
 	console.log(formatReport(report));
 	if (!dryRun) await (await import("../src/lib/chat/server/db/client")).closeDb();

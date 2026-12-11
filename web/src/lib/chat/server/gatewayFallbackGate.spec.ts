@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
 	crossModelRouterURL,
 	gatewayEndUser,
+	gatewayEndUserHeader,
+	gatewayUserId,
 	gatewayFallbackOverride,
 	gatewayNoCache,
 	gatewayRetryDelayMs,
@@ -137,5 +139,20 @@ describe("gatewayEndUser — the `user` a self-hoster's gateway counts each gues
 	});
 	it("sends nothing to a host that is not OPENAI_BASE_URL, such as a person's own endpoint", () => {
 		expect(gatewayEndUser("true", "http://192.168.1.5:8080/v1", gw, { sessionId: "s-hash" })).toEqual({});
+	});
+});
+
+describe("gatewayUserId — the id the gateway already knows a person by", () => {
+	const gw = "http://otari:4000/v1";
+	it("sends an account imported from Open WebUI under its Open WebUI user id, so a gateway that counted them there keeps their budget", () => {
+		const imported = { _id: { toString: () => "doc-id" }, openWebUiUserId: "owui-user-7" };
+		expect(gatewayEndUserHeader("X-OpenWebUI-User-Id", "true", gw, gw, { userId: gatewayUserId(imported), sessionId: "s" })).toEqual({
+			"X-OpenWebUI-User-Id": "owui-user-7",
+		});
+		expect(gatewayEndUser("true", gw, gw, { userId: gatewayUserId(imported) })).toEqual({ user: "owui-user-7" });
+	});
+	it("sends any other account under its doc-store id, and a guest under nothing of an account's", () => {
+		expect(gatewayUserId({ _id: { toString: () => "doc-id" } })).toBe("doc-id");
+		expect(gatewayUserId(undefined)).toBeUndefined();
 	});
 });
