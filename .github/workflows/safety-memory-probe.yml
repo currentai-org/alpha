@@ -4,6 +4,8 @@ on:
     branches: [probe/safety-memory]
 permissions:
   contents: read
+env:
+  AUTOMATIC_LOGIN: "false"
 jobs:
   tier1-safety:
     name: ${{ matrix.variant }} ${{ matrix.rep }}
@@ -11,8 +13,8 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        variant: [base, norepackshield, norepack, kvq8]
-        rep: [1, 2, 3]
+        variant: [base, norepackshield, norepack]
+        rep: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -149,6 +151,7 @@ jobs:
         if: always()
         working-directory: deploy
         run: |
+          lscpu | grep -E 'Model name'; lscpu | grep -oE 'amx_int8|avx512_vnni|avx_vnni|avx2' | sort -u | paste -sd, -
           sudo dmesg | grep -iE 'out of memory|oom-kill|killed process' || echo "no kill in dmesg"
           docker compose --profile safety --profile qwen3guard logs --no-color shieldstral qwen3guard 2>&1 | grep -iE 'buffer size|prompt cache|cache state|n_ctx |repack|n_parallel|sampler|model loaded' | cut -c1-200 | head -80
           cat "$RUNNER_TEMP/mem.log"
