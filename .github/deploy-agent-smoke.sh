@@ -144,12 +144,15 @@ echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
 mcp_sbx=$n_sbx
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the code ran: /' | tee -a "$summary"
 
-jar="$work/a.jar"
-code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
-	-H 'content-type: application/json' \
-	-d "{\"email\":\"longtask-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
-	"$BASE/chat/api/auth/sign-up/email")
-[ "$code" = 200 ] || fail "sign-up answered $code: $(head -c 300 "$work/signup")"
+sign_up() { # <cookie jar>: a new account, which every call after this one uses.
+	jar=$1
+	code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
+		-H 'content-type: application/json' \
+		-d "{\"email\":\"longtask-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
+		"$BASE/chat/api/auth/sign-up/email")
+	[ "$code" = 200 ] || fail "sign-up answered $code: $(head -c 300 "$work/signup")"
+}
+sign_up "$work/a.jar"
 
 newid() { cat /proc/sys/kernel/random/uuid; }
 model=$(curl -sf --max-time 20 -b "$jar" "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
@@ -236,6 +239,8 @@ if [ "$part" = runsc ]; then
 	# turn and on a long task; the other is offered no code.
 	echo "ALPHA_MODELS_FILE=/config/models.json" >> .env
 	docker compose up -d --wait --wait-timeout 300 web worker > /dev/null
+	# Its own account: a new one may hold two sandboxes at once, and the first long task's still counts.
+	sign_up "$work/own.jar"
 	code_turn() { # <model>: one turn that asks for code; prints the conversation.
 		local c d
 		c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
