@@ -289,6 +289,19 @@ case "$(choice safety)" in
 	*) screen="$(choice safety)" ;;
 esac
 
+# Does the provider refuse this key? Asks for its model list, which web needs to start, and sets code to the
+# HTTP status. Only a 401 or 403 counts: a provider that can't be reached never stops an install. curl reads
+# the key from its standard input, so it is never on a command line.
+code=""
+key_refused() {
+	local line=${key//[$'\r\n']/}
+	line=${line//\\/\\\\} line=${line//\"/\\\"}
+	provider=${base_url#*://} provider=${provider%%/*} provider=${provider##*@}
+	code=$(printf '%s' "${line:+header = \"Authorization: Bearer $line\"}" |
+		curl -q -s -o /dev/null -w '%{http_code}' --max-time 10 -K - "${base_url%/}/models" 2>/dev/null) || code=000
+	case "$code" in 401 | 403) return 0 ;; *) return 1 ;; esac
+}
+
 # --- Write .env -------------------------------------------------------------------------------------
 profiles=() lines=()
 add() { lines+=("$@"); }
@@ -337,7 +350,16 @@ if [ "$(choice chat)" = local ]; then
 	add "SILENCE_TIMEOUT_MS=150000"
 else
 	key=${ALPHA_API_KEY-}
-	if [ -z "${ALPHA_API_KEY+set}" ]; then ask key "API key for $base_url (input hidden; empty for a keyless server): " secret; fi
+	if [ -z "${ALPHA_API_KEY+set}" ]; then
+		ask key "API key for $base_url (input hidden; empty for a keyless server): " secret
+		while key_refused; do
+			say "$provider refused that key ($code). Check you copied all of it, and that the account is active."
+			ask again "API key (input hidden; Enter to keep that one): " secret
+			[ -n "$again" ] || break
+			key=$again
+		done
+	fi
+	if [ -z "$code" ]; then key_refused || true; fi
 fi
 
 files_access=$(openssl rand -hex 16) files_secret=$(openssl rand -hex 32)
@@ -492,3 +514,9 @@ case "$screen" in
 esac
 [ "$(choice data)" != local ] || say "Your own data is on: put a CSV or SQLite file in deploy/data, as README.md, \"Answer from your own data\", shows, and chat answers signed-in people's questions about it from its rows."
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."
+case "$code" in 401 | 403)
+	say ""
+	say "Warning: $provider refused the API key ($code), so Alpha won't start with it."
+	say "  Put a working key in deploy/.env as OPENAI_API_KEY before docker compose up."
+	;;
+esac

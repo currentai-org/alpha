@@ -1384,13 +1384,13 @@ jobs:
           grep -F 'No safety screen: turns go unscreened' "$log"
 
       # The walk names a stand-in server, so it never shows the pick a reader with a Mistral key gets.
-      # setup.sh decides from the answers alone and calls no provider, so a placeholder key shows that
-      # pick on this 2 CPU, 2 GB box without spending anything; nothing is started from this copy.
+      # setup.sh decides from the answers alone, and asks Mistral only whether it takes the key, so a
+      # placeholder shows that pick on this 2 CPU, 2 GB box without spending anything; nothing starts here.
       - name: With a Mistral key on 2 CPUs and 2 GB, setup.sh recommends Mistral for chat
         env:
           ALPHA_PRESET: box-provider
           ALPHA_KEYS: mistral
-          ALPHA_API_KEY: placeholder-never-sent
+          ALPHA_API_KEY: placeholder-not-a-key
           ALPHA_UPLOADS: "off"
         run: |
           cp -r deploy "$RUNNER_TEMP/mistral" && rm -f "$RUNNER_TEMP/mistral/.env"

@@ -11,6 +11,9 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# setup.sh asks the provider whether it takes the key; here no provider is called.
+mkdir "$work/bin" && printf '#!/bin/sh\nexit 7\n' >"$work/bin/curl" && chmod +x "$work/bin/curl"
+export PATH="$work/bin:$PATH"
 url=https://models.example.test/v1 key=sk-own-endpoint-test models=model-one,model-two
 
 fresh() { mkdir "$work/$1" && cp "$here"/deploy/{setup.sh,features.tsv,presets.tsv} "$work/$1/"; }
