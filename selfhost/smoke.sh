@@ -28,6 +28,7 @@ logs() {
 		docker compose --profile local ps -a >&2 || true
 		docker compose --profile local logs --no-color --tail 120 web llama >&2 || true
 	fi
+	rm -f "${own_jar:-}" # it holds a signed-in session
 	if [ -n "${SMOKE_DOWN:-}" ]; then docker compose --profile local down -v >&2 || true; fi
 	exit "$code"
 }
@@ -43,20 +44,21 @@ fi
 # first turn on a CPU model reads the whole system prompt first; allow for it. The second turn, in the same
 # conversation, times the README's claim that later turns reuse the cached prompt; llama.cpp's prompt eval line
 # for it (printed on exit) shows how much of the prompt it read again.
-jar=${SMOKE_JAR:-$(mktemp)}
+[ -n "${SMOKE_JAR:-}" ] || own_jar=$(mktemp)
+jar=${SMOKE_JAR:-$own_jar}
 SMOKE_JAR="$jar" SMOKE_CHAT_PATH="" SMOKE_TURN_TIMEOUT="${SMOKE_TURN_TIMEOUT:-300}" \
 	SMOKE_SECOND_PROMPT="${SMOKE_SECOND_PROMPT-And of Italy?}" ../deploy/smoke.sh
 
 # The app takes uploads up to 4.5 MB per request (PLATFORM_BODY_BYTES in uploadLimits.ts), well past
 # adapter-node's 512 kB default. The size check runs when a route reads the body, so the probe posts JSON
-# to a route that does (POST /conversation, in the session the turn above used). A 4 MB body must get past the check (the
+# to a route that does (POST /conversation, at the address and in the session of the turn above). A 4 MB body must get past the check (the
 # route may then answer anything but 413), and one over the limit must still be refused with 413.
 body_status() {
 	# From a file, so curl sends a Content-Length.
 	local f; f=$(mktemp)
 	{ printf '{"pad":"'; head -c "$1" /dev/zero | tr '\0' 'A'; printf '"}'; } > "$f"
-	curl -s -o /dev/null -w '%{http_code}' -X POST -b "$jar" -H "origin: http://127.0.0.1:${PORT:-3000}" \
-		-H 'content-type: application/json' --data-binary @"$f" "http://127.0.0.1:${PORT:-3000}/conversation" || true
+	curl -s -o /dev/null -w '%{http_code}' -X POST -b "$jar" -H "origin: http://localhost:${PORT:-3000}" \
+		-H 'content-type: application/json' --data-binary @"$f" "http://localhost:${PORT:-3000}/conversation" || true
 	rm -f "$f"
 }
 under=$(body_status 4000000)
