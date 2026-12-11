@@ -23,11 +23,13 @@ export const GOOGLE_CONNECTOR_FLAG = "google-connector";
 /** The server's name, and so the `google__` prefix of its tools. Reserved: no person's own server takes it. */
 export const GOOGLE_SERVER_NAME = "google";
 /**
- * What Connect Google asks for: read-only Gmail, Calendar and Drive, plus who the account is. These are
- * the scopes the connector asks of each tool set when started with `--read-only` and
- * `--tools gmail calendar drive` (its auth/scopes.py, TOOL_READONLY_SCOPES_MAP). It checks them per
- * tool, so a token without Drive still serves Gmail and Calendar, and a Drive tool answers that the
- * permission is missing.
+ * What Connect Google asks for: read-only Gmail and Calendar, Drive files the person picks, and who the
+ * account is. Drive is `drive.file`, not `drive.readonly`: Google rates it non-sensitive, and it reaches
+ * only the files the person chose in the Google Picker (the picker route), so no whole-Drive read is
+ * ever granted. The connector checks scopes per tool (its auth/scopes.py), so a token without Drive
+ * still serves Gmail and Calendar. Its Drive read tools ask for `drive.readonly`, which it lets only
+ * full `drive` cover; the compose `google` service patches its scope table so `drive.file` covers it
+ * too, and Google then limits each read to the picked files.
  */
 export const GOOGLE_SCOPES = [
 	"openid",
@@ -35,16 +37,37 @@ export const GOOGLE_SCOPES = [
 	"profile",
 	"https://www.googleapis.com/auth/gmail.readonly",
 	"https://www.googleapis.com/auth/calendar.readonly",
-	"https://www.googleapis.com/auth/drive.readonly",
+	"https://www.googleapis.com/auth/drive.file",
 ];
 /** Drive came after Gmail and Calendar: a connection made before it, or with Drive unticked, lacks it. */
-const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+/** What a connection made before the Picker holds for Drive; it still reads, so it is not "missing". */
+const GOOGLE_DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 /** What a connect must be granted. Drive is asked for but not required, so unticking it still connects. */
 const REQUIRED_SCOPES = GOOGLE_SCOPES.filter((s) => s.startsWith("https://") && s !== GOOGLE_DRIVE_SCOPE);
 
 /** True when a stored connection's grant leaves out Drive, so the settings page offers a reconnect. */
 export function googleGrantLacksDrive(scopes: string): boolean {
-	return !scopes.split(/\s+/).includes(GOOGLE_DRIVE_SCOPE);
+	const granted = scopes.split(/\s+/);
+	return !granted.includes(GOOGLE_DRIVE_SCOPE) && !granted.includes(GOOGLE_DRIVE_READONLY_SCOPE);
+}
+
+/** True when chat can read Drive through this grant: a whole-Drive grant from before the Picker, or a
+ *  drive.file grant where the Picker is set up for picking the files it reads. */
+export function googleGrantReadsDrive(scopes: string, picker = googlePickerApp() !== null): boolean {
+	const granted = scopes.split(/\s+/);
+	return granted.includes(GOOGLE_DRIVE_READONLY_SCOPE) || (picker && granted.includes(GOOGLE_DRIVE_SCOPE));
+}
+
+/** True for a grant from before the Picker: it reads every file in the person's Drive. */
+export function googleGrantReadsWholeDrive(scopes: string): boolean {
+	return scopes.split(/\s+/).includes(GOOGLE_DRIVE_READONLY_SCOPE);
+}
+
+/** What a connect asks for. Drive only where the Picker is set up: drive.file reads nothing until a
+ *  person picks, so without it the grant would promise Drive and read none of it. */
+export function googleConnectScopes(picker = googlePickerApp() !== null): string[] {
+	return picker ? GOOGLE_SCOPES : GOOGLE_SCOPES.filter((s) => s !== GOOGLE_DRIVE_SCOPE);
 }
 
 /** The cookie carrying one connect's state and PKCE verifier to the callback, bound to the account. */
@@ -79,6 +102,21 @@ export function googleConnectApp(): GoogleConnectApp | null {
 	};
 }
 
+export type GooglePickerApp = { apiKey: string; appId: string };
+
+/**
+ * What the Google Picker needs beyond the connect client: the operator's browser API key, and the Cloud
+ * project number as its app id. Google files a picked file under that app id, and only a token from a
+ * client in the same project can then read it. A Google client id begins with its project number
+ * (`<number>-<hash>.apps.googleusercontent.com`), so the app id comes from it. Null while the key is
+ * unset, or when the client id carries no project number.
+ */
+export function googlePickerApp(clientId = config.GOOGLE_CONNECT_CLIENT_ID, apiKey = config.GOOGLE_PICKER_API_KEY): GooglePickerApp | null {
+	const appId = /^(\d+)-/.exec(clientId ?? "")?.[1];
+	if (!apiKey || !appId) return null;
+	return { apiKey, appId };
+}
+
 export type OidcDeps = {
 	/** openid-client's discovery, replaced in specs by a configuration built offline. */
 	discover?: (app: GoogleConnectApp) => Promise<oidc.Configuration>;
@@ -101,14 +139,15 @@ function discoverGoogle(app: GoogleConnectApp): Promise<oidc.Configuration> {
 /** A fresh state and PKCE verifier for one connect, and the consent URL that carries them. */
 export async function startConnect(
 	app: GoogleConnectApp,
-	deps: OidcDeps = {}
+	deps: OidcDeps = {},
+	scopes: string[] = googleConnectScopes()
 ): Promise<{ url: URL; state: string; verifier: string }> {
 	const cfg = await (deps.discover ?? discoverGoogle)(app);
 	const state = oidc.randomState();
 	const verifier = oidc.randomPKCECodeVerifier();
 	const url = oidc.buildAuthorizationUrl(cfg, {
 		redirect_uri: app.redirectUri,
-		scope: GOOGLE_SCOPES.join(" "),
+		scope: scopes.join(" "),
 		code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
 		code_challenge_method: "S256",
 		state,

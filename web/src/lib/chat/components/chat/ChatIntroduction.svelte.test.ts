@@ -1,10 +1,11 @@
 import ChatIntroduction from "./ChatIntroduction.svelte";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { catalog } from "$lib/chat/routing/catalog";
+import { setStandIns } from "$lib/chat/routing/standIns";
 import type { Model } from "$lib/chat/types/Model";
 import { AUTO, modelChoice } from "$lib/chat/routing/choice";
-import { createRawSnippet } from "svelte";
 
 // The Auto line reads the `auto-routing` flag off the layout data (autoRoutingEnabled).
 const appState = vi.hoisted(() => ({ page: { data: {} as { autoRoutingEnabled?: boolean } } }));
@@ -107,43 +108,14 @@ describe("ChatIntroduction shows the picked model's known weak spot, and only th
 	});
 });
 
-// Potluck Run is found through five quick clicks on the empty state's mark. The game covers the
-// window without unmounting the chat under it, so the composer (ChatIntroduction's children) keeps
-// what was typed, and focus goes back to the mark on the way out. The game's own screens are in
-// src/lib/potluck-run/PotluckRun.svelte.test.ts.
-// e2e-moved: scenarios/potluck-run.spec.ts › five clicks open a start screen that waits for Start; the run then moves, and Back to chat returns with the draft intact
-// e2e-moved: scenarios/potluck-run.spec.ts › on the start screen, the sound toggle and Back to chat answer clicks, not just Start
-describe("ChatIntroduction opens Potluck Run on five clicks of the mark", () => {
-	it("five clicks open the game's start screen, and Back to chat returns to the draft with the mark focused", async () => {
-		localStorage.setItem("alpha.potluckRun.muted", "1");
-		const composer = createRawSnippet(() => ({
-			render: () => `<textarea aria-label="Message AI Potluck"></textarea>`,
-		}));
-		await render(ChatIntroduction, { currentModel: fakeModel("swiss-ai/apertus-v1.5-70b"), children: composer });
-		const draft = page.getByLabelText("Message AI Potluck");
-		await draft.fill("a draft that should survive the game");
+// A stand-in: the gateway answers an allowlisted id through a listed minor-version sibling.
+describe("ChatIntroduction names a model a listed sibling answers for at the version that answers", () => {
+	afterEach(() => setStandIns([]));
 
-		const mark = page.getByRole("button", { name: "AI Potluck" });
-		for (let i = 0; i < 4; i++) await mark.click({ force: true });
-		const game = page.getByRole("dialog", { name: "Potluck Run, a hidden game" });
-		expect(game.query(), "four clicks already opened the game").toBeNull();
-		await mark.click({ force: true });
-		await expect
-			.element(game.getByRole("button", { name: "Start" }), {
-				timeout: 20_000,
-				message: "the fifth click did not open the start screen",
-			})
-			.toBeVisible();
-
-		await game.getByRole("button", { name: "Back to chat" }).click();
-		await expect
-			.element(game, { timeout: 10_000, message: "Back to chat left the game on screen" })
-			.not.toBeInTheDocument();
-		await expect
-			.element(draft, { message: "the draft typed before the game was lost on the way back" })
-			.toHaveValue("a draft that should survive the game");
-		await expect
-			.element(mark, { message: "focus did not return to the mark the game was opened from" })
-			.toHaveFocus();
+	it("reads the sibling's version on the serving line", async () => {
+		const bielik = catalog.find((m) => m.id === "bielik-11b")!;
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: bielik.gatewayId!.replace(/v3\.\d+/, "v3.9") }]);
+		await render(ChatIntroduction, { currentModel: fakeModel(bielik.gatewayId!) });
+		await expect.element(page.getByText(/^Running on /)).toHaveTextContent(/Bielik 11B v3\.9/);
 	});
 });

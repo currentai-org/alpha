@@ -99,6 +99,9 @@ rm -f /usr/local/sbin/$1-* /etc/systemd/system/$1.service /etc/systemd/system/$1
 tar -xzPf \$b
 systemctl daemon-reload
 mount -a || true
+# The disable above took the bot's own timers out of timers.target.wants, which the copy does not hold: enable each
+# timer the copy restored.
+for t in \$(tar -tzPf \$b | grep -E '^/etc/systemd/system/$1-[a-z-]+\\.timer\$'); do systemctl enable --now \$(basename \$t); done
 systemctl enable --now currentbot-heal.timer 2>/dev/null || true
 systemctl restart $1.service
 for i in \$(seq 36); do [ \"\$(docker inspect -f '{{.State.Health.Status}}' $1 2>/dev/null)\" = healthy ] && break; sleep 5; done
@@ -219,8 +222,7 @@ prd)
 	old=$(old_host)
 	# The module's run script reads every secret and starts nothing if one is missing: refuse before touching the host.
 	have=$(aws_ ssm get-parameters-by-path --path /currentbot-prd --query 'Parameters[].Name' --output text | tr '\t' '\n')
-	gap=""
-	for k in $SECRETS config; do grep -qx "/currentbot-prd/$k" <<<"$have" || gap="$gap $k"; done
+	gap=$(required_gap /currentbot-prd "$have")
 	[ -z "$gap" ] || { echo "/currentbot-prd/ lacks:$gap; nothing changed. Write them first: DOPPLER_CONFIG=prd release.sh --env prd secrets" >&2; exit 2; }
 	vol=$(tofu output -json data_volume_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"].replace("-", ""))')
 	bucket=$(tofu output -json images_bucket | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')

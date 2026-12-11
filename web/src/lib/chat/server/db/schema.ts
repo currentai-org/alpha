@@ -73,6 +73,10 @@ export const conversations = pgTable(
 		// Open WebUI import is a straight copy of `chat.pinned` / `chat.archived`.
 		pinned: boolean("pinned").notNull().default(false),
 		archived: boolean("archived").notNull().default(false),
+		// A temporary chat: in no list, no search and no export, and deleted when its tab leaves it or by
+		// the daily sweep once it has been idle a day (temporaryChat.ts). A real column so every list can
+		// filter it out and the sweep can find it.
+		temporary: boolean("temporary").notNull().default(false),
 		// The ids of the person's own tags on this chat (conversation_tags.id), typed by the person, never
 		// by a model. A real column with a GIN index so the sidebar and search can filter on one tag, and
 		// an Open WebUI import is a copy of `chat.meta.tags`.
@@ -838,7 +842,7 @@ export const safetyEvents = pgTable(
 		sessionId: text("session_id"),
 		// which gate fired: Coop child-safety, in-app prompt-injection, or Coop content policy.
 		kind: text("kind", {
-			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity"],
+			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity", "screen_unfinished"],
 		}).notNull(),
 		label: text("label"),
 		score: real("score"),
@@ -1041,16 +1045,58 @@ export const backgroundTasks = pgTable(
 		/** The rounds the parked turn ran before its card: the messages the resumed turn sends again after the
 		 *  prompt and the round it reached, so the answer picks up where it stopped. Cleared with the card. */
 		pausedRounds: jsonb("paused_rounds").$type<PausedRounds>(),
+		/** The schedule that queued the task, for a scheduled run; null for one asked for in chat. */
+		scheduleId: text("schedule_id").references(() => userSchedules.id, { onDelete: "set null" }),
 		/** Set when the person dismissed a failed task's notice. */
 		dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
 		/** Set at each state change and while the turn runs, so a dead worker's task can be told apart. */
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 	},
-	(t) => [index("background_tasks_conversation_idx").on(t.conversationId), index("background_tasks_state_idx").on(t.state, t.updatedAt)]
+	(t) => [
+		index("background_tasks_conversation_idx").on(t.conversationId),
+		index("background_tasks_state_idx").on(t.state, t.updatedAt),
+		index("background_tasks_schedule_idx").on(t.scheduleId, t.createdAt),
+	]
 );
 
 export type BackgroundTaskRow = typeof backgroundTasks.$inferSelect;
+
+// ── user_schedules (a person's recurring run) ───────────────────────────────────────────
+// A prompt the worker queues as a long task on a cron, in the person's timezone, into one of their
+// conversations (worker/userSchedules.ts). pg-boss keeps the timing, keyed on this row's id; this row is
+// whose it is, what it runs and whether it was stopped, and it is what survives a restore, since
+// pg-boss's schema is left out of backups. Its runs are the background_tasks rows naming it.
+export const userSchedules = pgTable(
+	"user_schedules",
+	{
+		id: text("id").primaryKey(),
+		/** The shadow `users.id`, as on conversations. */
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		conversationId: text("conversation_id")
+			.notNull()
+			.references(() => conversations.id, { onDelete: "cascade" }),
+		/** Five-field cron, read in `tz`. */
+		cron: text("cron").notNull(),
+		/** IANA timezone, e.g. Europe/Paris. */
+		tz: text("tz").notNull(),
+		prompt: text("prompt").notNull(),
+		/** The search setting the runs keep, as a long task does. */
+		webSearchMode: text("web_search_mode", { enum: ["off", "auto", "always"] }).notNull().default("off"),
+		/** Set when the person stopped it; no run is queued after. */
+		stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+		/** The last firing that queued nothing, and why: its last run was still going, or the owner's long-task
+		 *  budget or task limit refused it. Settings shows it, so a run that never came is explained. */
+		lastSkippedAt: timestamp("last_skipped_at", { withTimezone: true }),
+		lastSkipReason: text("last_skip_reason", { enum: ["busy", "refused"] }),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [index("user_schedules_user_idx").on(t.userId, t.createdAt)]
+);
+
+export type UserScheduleRow = typeof userSchedules.$inferSelect;
 
 // ── rag_documents (admin RAG upload — parent item) ───────────────────────────────
 // First-class normalized table (NOT the Mongo-shaped doc-store): the admin-authored
@@ -1597,6 +1643,33 @@ export const memoryNotes = pgTable(
 );
 
 export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
+
+// ── open_webui_import_ids (what an Open WebUI import made of each source row) ───────────────────
+// One row per Open WebUI person, chat, memory, note, share or folder an import wrote, naming the Alpha row it
+// became. It is how a rerun finds what it already wrote (a memory note's id is Alpha's own, so nothing
+// else could tell) and whether the source changed since, and how an old Open WebUI id is traced to its Alpha id. For a person (`kind` user)
+// `source_id` is their Open WebUI user id, which the model gateway keeps counting them by
+// (gatewayFallbackGate.ts). Ids only, never content. Cascades with the shadow users row; wipeUserData
+// also deletes these rows on Forget everything.
+export const openWebUiImportIds = pgTable(
+	"open_webui_import_ids",
+	{
+		kind: text("kind").$type<"user" | "chat" | "folder" | "memory" | "note" | "share">().notNull(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		sourceId: text("source_id").notNull(),
+		alphaId: text("alpha_id").notNull(),
+		// A hash of what was written from the source (a memory's text, a note's Markdown, a share's
+		// snapshot), so a rerun can tell a row edited in Open WebUI since from one that was not.
+		sourceHash: text("source_hash"),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.kind, t.userId, t.sourceId] })]
+);
+
+export type OpenWebUiImportIdRow = typeof openWebUiImportIds.$inferSelect;
 
 // ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
 // A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,

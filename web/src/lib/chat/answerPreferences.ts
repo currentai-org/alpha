@@ -15,8 +15,9 @@ export type Tone = (typeof TONES)[number];
 export const LENGTHS = ["short", "normal", "detailed"] as const;
 export type Length = (typeof LENGTHS)[number];
 
-/** `auto` is the language of the question. The fixed list grows with A2. */
-export const ANSWER_LANGUAGES = ["auto", "en", "fr", "de", "es", "it", "pt", "ca", "pl", "ar"] as const;
+/** `auto` is the language of the question. The fixed list grows with A2. A dialect with its own
+ *  ISO 639-3 code (Swiss German `gsw`) is listed by that code; the routing catalog names it. */
+export const ANSWER_LANGUAGES = ["auto", "en", "fr", "de", "gsw", "es", "it", "pt", "ca", "pl", "ar"] as const;
 export type AnswerLanguage = (typeof ANSWER_LANGUAGES)[number];
 
 /** The answer's shape. `auto` is today's rule (each list item on its own line, plain bullets

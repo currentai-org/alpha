@@ -122,8 +122,10 @@ export MISTRAL_MODELS="$CHAT_ID"
 # Connect Google, configured as an operator would (selfhost/.env.example), which turns its flag on under
 # the self-host defaults. Nothing here reaches Google or a connector: google-drive-connect.spec.ts asks
 # for the `google_connector_stub` fault, which answers both inside the app, and these placeholders
-# only make Settings → Connectors offer Connect Google.
-export GOOGLE_CONNECT_CLIENT_ID=mock-model-e2e.apps.googleusercontent.com
+# only make Settings → Connectors offer Connect Google. The Picker's key makes Connect ask for Drive; the
+# client id's leading number is the Picker's app id, as in a real Google client id.
+export GOOGLE_CONNECT_CLIENT_ID=100000000000-mock-model-e2e.apps.googleusercontent.com
+export GOOGLE_PICKER_API_KEY=mock-model-no-picker-key
 export GOOGLE_CONNECT_CLIENT_SECRET=mock-model-no-secret
 export GOOGLE_CONNECTOR_URL=https://google-connector.e2e.invalid/mcp
 # A fault token for this run alone, so a spec can ask for a named fault (DEPLOY_ENV=development above is
@@ -143,11 +145,29 @@ cleanup() {
 		docker rm -f mock-model-e2e-app > /dev/null 2>&1 || true
 	fi
 	[ -n "${APP_PID:-}" ] && kill -- "-$APP_PID" 2>/dev/null || true
-	# A failed run prints the app's warnings and errors, since the job keeps no artifact of app.log.
+	# A failed run prints the app's warnings and errors, and the last of its log at every level, where a
+	# stalled turn's [search] and [rerank] lines are.
 	if [ "$code" != 0 ] && [ -f "$LOG_DIR/app.log" ]; then
 		echo "::group::app.log warnings and errors (last 40)"
 		grep -E '"level":"?(warn|error|fatal|40|50|60)"?' "$LOG_DIR/app.log" | cut -c1-800 | tail -n 40 || true
 		echo "::endgroup::"
+		echo "::group::app.log, last 200 lines at every level"
+		tail -n 200 "$LOG_DIR/app.log" | cut -c1-800 || true
+		echo "::endgroup::"
+	fi
+	# A test that failed and then passed on its retry leaves the run green, so the lines above never print
+	# for it. The flaky reporter writes when its failed attempt ran (e2e/reporters/flakyTests.ts), and
+	# this prints the app's log from that window, every level, beside the test's name.
+	local flaky="$WEB_DIR/test-results/flaky.jsonl"
+	if [ -s "$flaky" ] && [ -f "$LOG_DIR/app.log" ]; then
+		jq -c 'select(.firstFailureStart != null)' "$flaky" 2> /dev/null | while read -r rec; do
+			from=$(jq -r '.firstFailureStart' <<< "$rec")
+			to=$(jq -r '.firstFailureStart + (.firstFailureMs // 0) + 1000' <<< "$rec")
+			echo "::group::app.log during the failed first attempt of $(jq -r '.title' <<< "$rec")"
+			jq -Rc --argjson from "$from" --argjson to "$to" 'fromjson? | select(type == "object" and (.time // 0) >= $from and (.time // 0) <= $to)' \
+				"$LOG_DIR/app.log" | cut -c1-800 || true
+			echo "::endgroup::"
+		done
 	fi
 }
 trap cleanup EXIT

@@ -10,10 +10,11 @@
 // deployments set it for that. So it counts as this provider's issuer only beside Open WebUI's
 // OAUTH_CLIENT_ID. Nothing of ours sets that one.
 //
-// The provider registers through genericOAuth with a discoveryUrl. Better Auth (1.7.10+) fetches it at
-// startup and, when the fetch fails, logs the provider by id and skips it, so an unreachable issuer
-// costs only its own button and never the other sign-in methods. ID tokens are verified
-// against the issuer's JWKS, and a discovery document without one skips the provider too.
+// The provider registers through genericOAuth with a discoveryUrl. Better Auth fetches it at startup
+// and, when the fetch fails, logs the provider by id and holds it for a retry: a sign-in naming it
+// fetches the document again, so an issuer that starts after web works from its first sign-in, and an
+// unreachable one never costs the other sign-in methods. ID tokens are verified against the issuer's
+// JWKS, and a discovery document without one fails that retry too.
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 
 export const ORG_OIDC_PROVIDER_ID = "org-oidc";

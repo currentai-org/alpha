@@ -159,9 +159,17 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "CUR-5321: the Google account a person connected in Settings → Connectors, with our sealed copy of its refresh token. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
 	},
+	open_webui_import_ids: {
+		verdict: "wiped",
+		why: "which Alpha rows an Open WebUI import made of a person's rows, their old user id included. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
+	},
 	memory_notes: {
 		verdict: "wiped",
 		why: "memory notes a person wrote in Settings → Memory. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
+	},
+	user_schedules: {
+		verdict: "wiped",
+		why: "a person's recurring runs, with the prompt each runs. Cascades from users and from the conversation, and deleted explicitly by wipeUserData (step 2d).",
 	},
 	skills: {
 		verdict: "wiped",

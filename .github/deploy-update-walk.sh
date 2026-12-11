@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A deploy/ host on an older release moved to this build by that release's own deploy/update.sh, run
-# unmodified, the way the hourly timer runs it (.github/workflows/deploy-update.yml). Each mode is one step:
+# unmodified, the way the hourly timer runs it (.github/workflows/deploy-update.yml). The selfhost stack is
+# a selfhost/ host on the published image (compose.release.yaml), moved by update.sh as selfhost/README.md
+# says: a release from before selfhost/update.sh gets this build's copied in once. Each mode is one step:
 #
 #   deploy-update-walk.sh plan       # prints the release under test and the starting releases, for the matrix
 #   deploy-update-walk.sh prepare    # builds this commit as the release under test, serves it, tags it
@@ -23,7 +25,7 @@
 # while .env names that digest. Every other docker call, the pull of every other image included, is the
 # real one. The signature check itself is the one step not exercised here.
 #
-# Env: UPDATE_FROM (vX.Y.Z tag), UPDATE_STACK (default or agent), RUNNER_TEMP, GITHUB_ENV, GITHUB_PATH,
+# Env: UPDATE_FROM (vX.Y.Z tag), UPDATE_STACK (default, agent or selfhost), RUNNER_TEMP, GITHUB_ENV, GITHUB_PATH,
 # GITHUB_WORKSPACE. Linux only. Needs git, docker compose, curl, jq and openssl.
 set -euo pipefail
 
@@ -61,6 +63,9 @@ candidate() {
 		echo "$a.$b.$((c + 1))"
 	fi
 }
+# The stack's directory in the host's checkout, and the guest smoke it runs from there.
+stack_dir=deploy smoke=./smoke.sh
+if [ "${UPDATE_STACK:-}" = selfhost ]; then stack_dir=selfhost smoke=../deploy/smoke.sh; fi
 serving() { curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 
 case "$mode" in
@@ -69,8 +74,17 @@ plan)
 	# release a host is most likely on (the newest tag before it) and the oldest that ships update.sh.
 	cand=$(candidate)
 	version=$(jq -r '."."' "$repo_root/.release-please-manifest.json")
-	previous=$(release_tags | grep -vx "$cand" | newest_first | sed -n 1p)
-	[ -n "$previous" ] || fail "no release tag before $cand"
+	# A tag whose image never published is one no host can be on: update.sh waits on its signed image and
+	# stays where it is. So the walk starts from the newest tag with an image, as a host would.
+	previous=
+	for t in $(release_tags | grep -vx "$cand" | newest_first); do
+		if docker manifest inspect "ghcr.io/currentai-org/alpha:$t" > /dev/null 2>&1; then
+			previous=$t
+			break
+		fi
+		echo "v$t has no published image, so no host is on it; skipping it" >&2
+	done
+	[ -n "$previous" ] || fail "no release tag with a published image before $cand"
 	echo "candidate=$cand"
 	echo "release=$([ "$cand" = "$version" ] && echo true || echo false)"
 	echo "previous=v$previous"
@@ -97,12 +111,20 @@ prepare)
 	mkdir -p "$work/shim"
 	cp "$repo_root/.github/deploy-update-docker-shim.sh" "$work/shim/docker"
 	chmod +x "$work/shim/docker"
+	# aimock answers in place of a provider on every stack; deploy/ adds the agent profile's CI overlay.
+	ws=${GITHUB_WORKSPACE:?}
+	if [ "${UPDATE_STACK:-}" = selfhost ]; then
+		compose_file="compose.yaml:compose.release.yaml:$ws/.github/deploy-aimock.compose.yaml"
+	else
+		compose_file="compose.yaml:$ws/.github/deploy-aimock.compose.yaml:$ws/.github/deploy-agent.compose.yaml"
+	fi
 	{
 		echo "UPDATE_CANDIDATE=$cand"
 		echo "UPDATE_DIGEST=$digest"
 		echo "UPDATE_LOCAL_REPO=$LOCAL_REPO"
 		echo "UPDATE_REAL_DOCKER=$(command -v docker)"
-		echo "UPDATE_HOST=$host/deploy"
+		echo "UPDATE_HOST=$host/$stack_dir"
+		echo "COMPOSE_FILE=$compose_file"
 	} >> "$GITHUB_ENV"
 	echo "$work/shim" >> "$GITHUB_PATH"
 	echo "release under test: this commit as $cand, $LOCAL_REPO@$digest" | tee -a "$summary"
@@ -113,6 +135,23 @@ install)
 	stack=${UPDATE_STACK:?}
 	git clone -q "file://$origin" "$host"
 	git -C "$host" -c advice.detachedHead=false checkout -q "$from"
+	if [ "$stack" = selfhost ]; then
+		cd "$host/selfhost"
+		# selfhost/README.md at that release: .env from .env.example with a fresh secret, the published image
+		# by compose.release.yaml (named in COMPOSE_FILE here, as update.sh needs), and a provider in place of
+		# the local model; aimock is that provider.
+		sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
+			-e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' \
+			-e 's|^OPENAI_API_KEY=.*|OPENAI_API_KEY=mock-model-no-key|' \
+			-e 's|^MODEL_ALLOWLIST=.*|MODEL_ALLOWLIST=mistral-large-2610|' .env.example > .env
+		printf 'COMPOSE_FILE=compose.yaml:compose.release.yaml\nALPHA_UPDATE_CHANNEL=preview\n' >> .env
+		started=$(date +%s)
+		docker compose up -d --wait --wait-timeout 1500
+		SMOKE_CHAT_PATH="" "$smoke"
+		[ "$(serving)" = "${from#v}" ] || fail "the installed stack reports $(serving), not ${from#v}"
+		echo "$from installed (selfhost, published image) and answering in $(($(date +%s) - started)) s" | tee -a "$summary"
+		exit 0
+	fi
 	cd "$host/deploy"
 	# deploy/README.md at that release: ./setup.sh, then docker compose up -d --wait. aimock stands in for
 	# the provider (.github/deploy-aimock.compose.yaml), as in the deploy smokes.
@@ -124,6 +163,9 @@ install)
 	if [ "$stack" = agent ]; then
 		# Older releases name the code sandbox's profile agent; newer ones name it sandbox.
 		grep -Eq '^COMPOSE_PROFILES=.*\b(agent|sandbox)\b' .env || fail "setup.sh at $from did not add the code sandbox's profile"
+		# Guests chat here, so the stack is public: its sandbox runs under gVisor (deploy/README.md, "Guest chat").
+		# A release from before the public-stack check ignores the line.
+		echo "AGENT_SANDBOX_RUNTIME=runsc" >> .env
 	fi
 	sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 	# update.sh takes pre-releases only on the preview channel (deploy/README.md, "Upgrade by itself").
@@ -173,13 +215,19 @@ seed | check)
 		grep -q 6 <<< "$got" || fail "run_code answered without the expected 6 after the update: $got"
 		echo "code ran in the sandbox after the update" | tee -a "$summary"
 	fi
-	SMOKE_CHAT_PATH="" SMOKE_EXPECT="$EXPECT" ./smoke.sh
+	SMOKE_CHAT_PATH="" SMOKE_EXPECT="$EXPECT" "$smoke"
 	echo "data intact and a first answer after the update" | tee -a "$summary"
 	;;
 
 update)
 	cd "${UPDATE_HOST:?}"
 	from=$(serving)
+	# A release from before selfhost/update.sh: the operator copies it in once (selfhost/README.md,
+	# "Upgrade"), untracked, and it keeps itself across checkouts as deploy's copy does.
+	if [ "${UPDATE_STACK:-}" = selfhost ] && [ ! -e update.sh ]; then
+		cp "$repo_root/deploy/update.sh" update.sh
+		echo "$from has no selfhost/update.sh; copied this build's in, as the README says" | tee -a "$summary"
+	fi
 	started=$(date +%s)
 	# The starting release's own update.sh, as the timer runs it. Its exit code and its words both count.
 	set +e
@@ -196,6 +244,16 @@ update)
 	[ "$(serving)" = "$UPDATE_CANDIDATE" ] || fail "web reports $(serving), not $UPDATE_CANDIDATE"
 	[ "$(git describe --tags --exact-match)" = "v$UPDATE_CANDIDATE" ] || fail "the checkout is not at v$UPDATE_CANDIDATE"
 	echo "update.sh moved $from to $UPDATE_CANDIDATE in $took s, no rollback" | tee -a "$summary"
+	if [ "${UPDATE_STACK:-}" = selfhost ]; then
+		# The release's own selfhost/update.sh, a link to deploy/update.sh, now runs the next timer run.
+		[ -L update.sh ] && [ "$(readlink update.sh)" = ../deploy/update.sh ] ||
+			fail "selfhost/update.sh at $UPDATE_CANDIDATE is not the link to ../deploy/update.sh"
+		./update.sh > "$work/update-next.log" 2>&1 || fail "the next run of selfhost/update.sh failed: $(tail -n 3 "$work/update-next.log" | tr '\n' ' ')"
+		cat "$work/update-next.log"
+		grep -qx "update: serving $UPDATE_CANDIDATE, the newest preview release" "$work/update-next.log" ||
+			fail "the next run of selfhost/update.sh did not report $UPDATE_CANDIDATE as the newest: $(tail -n 3 "$work/update-next.log" | tr '\n' ' ')"
+		echo "the release's own selfhost/update.sh finds nothing newer" | tee -a "$summary"
+	fi
 	if [ "${UPDATE_STACK:-}" = agent ] && grep -q '^COMPOSE_PROFILES=.*\bagent\b' .env; then
 		# The starting release's update.sh can't know the agent profile became sandbox; the next timer
 		# run, now this release's update.sh, renames it. Run it as the timer would.

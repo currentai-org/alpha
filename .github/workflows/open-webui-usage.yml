@@ -1,0 +1,59 @@
+name: Open WebUI usage counts
+
+# selfhost/open-webui-usage/counts.sh is handed to an Open WebUI operator to run on their own database, so it must
+# print counts and nothing a person wrote. This seeds a throwaway Open WebUI 0.12.5 on Postgres through its API with
+# marked text and made-up people, runs the script, and fails if any marked text or address reaches the output or a
+# count misses what was seeded.
+on:
+  pull_request:
+    paths:
+      - "selfhost/open-webui-usage/**"
+      - ".github/workflows/open-webui-usage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: open-webui-usage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  counts:
+    name: Usage counts print counts only
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+        env:
+          POSTGRES_PASSWORD: owui
+          POSTGRES_DB: owui
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      OPEN_WEBUI_URL: http://127.0.0.1:8080
+      DATABASE_URL: postgresql://postgres:owui@127.0.0.1:5432/owui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The release chat.publicai.co's import is written for, pinned by digest, on the Postgres service.
+      - name: Start Open WebUI 0.12.5
+        run: |
+          docker run -d --name open-webui --network host \
+            -e DATABASE_URL="$DATABASE_URL" -e WEBUI_SECRET_KEY="$(openssl rand -hex 32)" -e OFFLINE_MODE=true \
+            -e ENABLE_OLLAMA_API=false -e ENABLE_OPENAI_API=false -e ENABLE_VERSION_UPDATE_CHECK=false \
+            ghcr.io/open-webui/open-webui:v0.12.5@sha256:03443b8de6b617da9d900edd09b4bf1cb0ddbfdcba6afb42c548336a0b821ded
+          for _ in $(seq 1 120); do
+            curl -fsS "$OPEN_WEBUI_URL/health" > /dev/null 2>&1 && { echo "Open WebUI answered /health"; exit 0; }
+            sleep 3
+          done
+          docker logs open-webui 2>&1 | tail -n 100
+          exit 1
+      - name: Seed, count, and check the output
+        run: bash selfhost/open-webui-usage/check.sh
+      - name: Open WebUI log on failure
+        if: failure()
+        run: docker logs open-webui 2>&1 | tail -n 200

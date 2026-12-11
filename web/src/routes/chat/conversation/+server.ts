@@ -41,6 +41,8 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		.object({
 			model: await getEffectiveValidModelIdSchema(locals),
 			preprompt: z.string().optional(),
+			// A temporary chat (temporaryChat.ts): in no list, deleted when its tab leaves it.
+			temporary: z.boolean().optional(),
 		})
 		.safeParse(JSON.parse(body));
 
@@ -148,6 +150,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 		messages,
 		model: values.model,
 		preprompt: values.preprompt,
+		...(values.temporary ? { temporary: true } : {}),
 		...sealedPreprompt?.fields,
 		createdAt: new Date(),
 		updatedAt: new Date(),

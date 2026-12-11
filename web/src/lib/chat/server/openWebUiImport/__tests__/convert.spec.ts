@@ -197,7 +197,11 @@ describe("parity report", () => {
 		messageSkips: [],
 		attachmentSkips: [],
 		files: { in: 2, imported: 1, unchanged: 0, skipped: [{ id: "f2", reason: "why" }], sidecars: 1, sidecarNotes: [] },
-		tags: { in: 2, stored: 1, skipped: [{ id: "t2", reason: "why" }] },
+		tags: { in: 2, stored: 1, updated: 0, skipped: [{ id: "t2", reason: "why" }], kept: [] as { id: string; reason: string }[] },
+		folders: { in: 1, stored: 1, updated: 0, skipped: [] as { id: string; reason: string }[], kept: [] as { id: string; reason: string }[] },
+		memories: { in: 2, stored: 2, updated: 1, skipped: [] as { id: string; reason: string }[], kept: [{ id: "m2", reason: "edited on both sides" }] },
+		notes: { in: 1, stored: 0, updated: 0, skipped: [{ id: "n1", reason: "why" }], kept: [] as { id: string; reason: string }[] },
+		shares: { in: 0, stored: 0, updated: 0, skipped: [] as { id: string; reason: string }[], kept: [] as { id: string; reason: string }[] },
 		droppedBlocks: 0,
 		parityFailures: [] as string[],
 	});
@@ -208,7 +212,26 @@ describe("parity report", () => {
 		const u = base();
 		u.tags.stored = 0;
 		expect(userParity(u)).toBe(false);
-		expect(formatReport({ revision: "r", dryRun: false, users: [u] })).toContain("tags:          2 in, 0 stored, 1 skipped");
+		expect(formatReport({ revision: "r", dryRun: false, users: [u] })).toContain("tags:          2 in, 0 stored, 0 updated, 1 skipped");
+	});
+	it("reports a mismatch when a memory is neither stored nor skipped, and names one Alpha kept", () => {
+		const u = base();
+		const report = formatReport({ revision: "r", dryRun: false, users: [u] });
+		expect(report).toContain("memories:      2 in, 2 stored, 1 updated, 0 skipped");
+		expect(report).toContain("kept Alpha's memory m2: edited on both sides");
+		expect(report).toContain("skipped note n1: why");
+		u.memories.stored = 1;
+		expect(userParity(u)).toBe(false);
+	});
+	it("says when the run brought share links this deployment does not serve yet, and the setting that turns them on", () => {
+		const u = base();
+		u.shares = { in: 2, stored: 2, updated: 0, skipped: [], kept: [] };
+		const off = formatReport({ revision: "r", dryRun: false, users: [u], shareLinksOff: true });
+		expect(off).toContain("share links: 2 brought across, but share links are off here");
+		expect(off).toContain("ALPHA_FLAGS=+share-links");
+		expect(formatReport({ revision: "r", dryRun: false, users: [u], shareLinksOff: false })).not.toContain("share links:");
+		u.shares = { in: 0, stored: 0, updated: 0, skipped: [], kept: [] };
+		expect(formatReport({ revision: "r", dryRun: false, users: [u], shareLinksOff: true })).not.toContain("share links:");
 	});
 	it("reports a mismatch when a message is neither stored nor skipped", () => {
 		const u = base();

@@ -72,6 +72,10 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/openWebUiImport/__tests__/importer.spec.ts',
 	// the Open WebUI Postgres source reader agrees with the SQLite one, against real Postgres.
 	'src/lib/chat/server/openWebUiImport/__tests__/readPostgres.spec.ts',
+	// the Open WebUI importer's folders, memories, notes, share links and id map, against real Postgres.
+	'src/lib/chat/server/openWebUiImport/__tests__/personal.spec.ts',
+	// old Open WebUI /c and /s addresses resolve only to the asker's own chat, or a share the import wrote.
+	'src/lib/chat/server/openWebUiImport/__tests__/oldLinks.spec.ts',
 	// the history seal backfill and the unsealed count, against real Postgres.
 	'src/lib/chat/server/chat/sealBackfill.spec.ts',
 	// two owners' history keys stay apart on the real key bucket and advisory lock.
@@ -256,7 +260,9 @@ export default defineConfig({
 							// (svelte plugin) serves these fine — turn discovery off for tests.
 							optimizeDeps: {
 								noDiscovery: true,
-								include: []
+								// CommonJS with no .svelte inside, so pre-bundling it is safe; served raw, the
+								// browser finds no default export and every test importing APIClient fails.
+								include: ['bson-objectid']
 							},
 							test: {
 								name: 'client',

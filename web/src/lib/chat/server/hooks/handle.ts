@@ -126,6 +126,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					p.endsWith("/api/contribute") ||
 					p.endsWith("/api/cms/invalidate") ||
 					p.endsWith("/api/v2/public-config") ||
+					p === `${CHAT_ROUTE_ROOT}/manifest.webmanifest` ||
 					// The incident banner's state: a status page is read most while something is down.
 					p === `${CHAT_ROUTE_ROOT}/api/status` ||
 					p.includes("/.well-known/") ||
@@ -298,6 +299,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				if (
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/login`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/healthcheck`) &&
+					routePath !== `${CHAT_ROUTE_ROOT}/manifest.webmanifest` &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/admin`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/api/auth`)
 				) {

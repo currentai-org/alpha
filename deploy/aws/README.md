@@ -130,5 +130,5 @@ S3 by use, and 0.40 for the env secret.
     deploy/aws/stack.sh destroy -var disposable=true
 
 The apply turns deletion protection off and lets the bucket go with its files; destroy then removes everything, the
-env secret included. Destroying without `disposable` keeps a final snapshot `<name>-final` and stops at
+env secret included. Each shows its plan and asks for a typed yes; `APPLY=1` with no terminal answers it for both. Destroying without `disposable` keeps a final snapshot `<name>-final` and stops at
 the bucket while it holds files.

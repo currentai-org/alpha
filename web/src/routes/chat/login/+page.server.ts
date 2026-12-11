@@ -34,16 +34,22 @@ function safeNext(raw: string | null): string | undefined {
 }
 
 /**
- * The organisation login's button name, offered only when Better Auth actually registered that
- * provider. Its discovery runs at auth startup and a failed fetch or a JWKS-less document skips it
- * (orgOidc.ts), so complete env alone would draw a button whose click finds no provider.
+ * The organisation login's button name, offered when Better Auth registered that provider or holds it
+ * for a discovery retry. Discovery runs at auth startup, and a provider whose fetch failed (an issuer
+ * that starts after web) waits in genericOAuth's pending list, which a sign-in naming it fetches again.
+ * The button is what sends that sign-in, so it shows for a pending provider too: once the issuer is up,
+ * the next click signs the person in with no restart, and a click before then shows the error.
  */
 async function orgProviderName(): Promise<string | null> {
 	const org = orgOidcProvider(Object.fromEntries(ORG_OIDC_ENV_KEYS.map((k) => [k, config[k]])));
 	if (!org.register) return null;
+	const id = org.config.providerId;
 	try {
-		const ctx = (await getAuth().$context) as { socialProviders?: Array<{ id: string }> };
-		return ctx.socialProviders?.some((p) => p.id === org.config.providerId) ? org.name : null;
+		const ctx = (await getAuth().$context) as {
+			socialProviders?: Array<{ id: string }>;
+			genericOAuthPendingDiscovery?: Map<string, unknown>;
+		};
+		return ctx.socialProviders?.some((p) => p.id === id) || ctx.genericOAuthPendingDiscovery?.has(id) ? org.name : null;
 	} catch {
 		return null;
 	}

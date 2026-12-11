@@ -136,6 +136,16 @@ export function gatewayRetryDelayMs(
 }
 
 /**
+ * The id the operator's gateway knows a signed-in person by: their Open WebUI user id when their account
+ * was imported from Open WebUI, so a gateway that counted them there (a LiteLLM keyed on
+ * `X-OpenWebUI-User-Id`) keeps their budget and spend rather than meeting a new person; else the
+ * account's doc-store id.
+ */
+export function gatewayUserId(user: { _id?: { toString(): string }; openWebUiUserId?: string } | null | undefined): string | undefined {
+	return user?.openWebUiUserId || user?._id?.toString();
+}
+
+/**
  * The OpenAI `user` field naming who a model call is for, sent only when the operator turns it on with
  * MODEL_GATEWAY_SENDS_USER=true and only to OPENAI_BASE_URL.
  *
@@ -156,4 +166,27 @@ export function gatewayEndUser(
 	if (norm(baseURL) !== norm(gatewayBaseURL)) return {};
 	const user = who.userId || who.sessionId;
 	return user ? { user } : {};
+}
+
+/**
+ * The same id as {@link gatewayEndUser}, also sent in a header named by MODEL_GATEWAY_USER_HEADER, for
+ * a gateway that reads who a call is for from a header rather than from `user`.
+ *
+ * @remarks
+ * A LiteLLM gateway set up for Open WebUI reads `X-OpenWebUI-User-Id`: its custom auth creates each
+ * person's budget only when that header is present, and its `user_header_mappings` key the per-person
+ * rate limit on it. The header goes wherever `user` goes and nowhere else, and carries only the id, never
+ * an email or a name. An unset or malformed name sends nothing.
+ */
+export function gatewayEndUserHeader(
+	headerName: string | undefined,
+	enabled: string | undefined,
+	baseURL: string | undefined,
+	gatewayBaseURL: string | undefined,
+	who: { userId?: string; sessionId?: string }
+): Record<string, string> {
+	const name = headerName?.trim();
+	if (!name || !/^[A-Za-z0-9-]+$/.test(name)) return {};
+	const { user } = gatewayEndUser(enabled, baseURL, gatewayBaseURL, who);
+	return user ? { [name]: user } : {};
 }

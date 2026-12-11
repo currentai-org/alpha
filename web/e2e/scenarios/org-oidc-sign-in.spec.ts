@@ -70,3 +70,33 @@ test(
 		expect(session?.user?.email).toBe(ORG_IDENTITY_EMAIL);
 	}
 );
+
+// While the organisation's provider is down or misconfigured, Better Auth answers the button's sign-in
+// with 404 PROVIDER_NOT_FOUND (.github/deploy-org-sign-in.sh proves that against a stack whose provider
+// is stopped). The page must turn that into copy naming the login and where to look, never the bare
+// "Provider not found". This stands the same answer in front of the page.
+test(
+	"a click while the organisation's login is unreachable names it and says to check its settings",
+	{ tag: '@local-mock' },
+	async ({ page }) => {
+		await page.route('**/api/auth/sign-in/social', (route) =>
+			route.fulfill({
+				status: 404,
+				contentType: 'application/json',
+				body: JSON.stringify({ code: 'PROVIDER_NOT_FOUND', message: 'Provider not found' })
+			})
+		);
+		await page.goto('/login', { waitUntil: 'load' });
+		const button = page.getByRole('button', { name: `Continue with ${ORG_NAME}` });
+		await expect(button).toBeVisible({ timeout: 15_000 });
+		const alert = page.getByRole('alert');
+		// A click before hydration does nothing, so keep clicking until the alert shows.
+		await expect(async () => {
+			await button.click({ timeout: 5_000 });
+			await expect(alert).toBeVisible({ timeout: 2_000 });
+		}).toPass({ timeout: 60_000 });
+		await expect(alert).toContainText(`${ORG_NAME} can't be reached right now`);
+		await expect(alert).toContainText('OIDC_ISSUER');
+		await expect(alert).not.toContainText('Provider not found');
+	}
+);

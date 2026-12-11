@@ -66,6 +66,9 @@ export type Message = Partial<Timestamps> & {
 		backend?: string;
 		// The host the request was sent to. Absent on messages persisted before it shipped.
 		lane?: string;
+		// The picked model's id when a minor-version sibling answered for it (`model` names the sibling).
+		// The weak-spot and harness profiles applied were measured on this id, not on the sibling.
+		profilesMeasuredOn?: string;
 		// The Vercel region of the app server that ran the turn (`VERCEL_REGION`, e.g. "fra1").
 		// Absent off Vercel and on messages persisted before it shipped.
 		appRegion?: string;
@@ -253,6 +256,9 @@ export type Message = Partial<Timestamps> & {
 		// The input screen could not run (fail-closed UNKNOWN): the turn was held back unchecked and
 		// nothing was flagged. The badge reads "not checked" rather than naming a classifier.
 		unscreened?: boolean;
+		// A self-host's configured screen did not finish on this turn and the turn was answered
+		// unchecked (failed open). The answer says so. Absent when the operator runs no screen.
+		screenUnfinished?: boolean;
 		// A self-harm rule declined this turn, so it carries crisis support: the Support resources card
 		// shows with it whatever words tripped the rule.
 		support?: boolean;
@@ -483,6 +489,9 @@ export type Message = Partial<Timestamps> & {
 		 *  when the call reported neither, and then the take says so rather than naming a planned host. */
 		backend?: string;
 		provider?: string;
+		/** The id the call ran under when it differs from `model`: a listed sibling standing in for an
+		 *  allowlisted id the gateway no longer lists. Absent when the model answered under its own id. */
+		servedModel?: string;
 	}[];
 
 	// Panelists the panel listed that gave no take (empty, failed, or still running at the deadline), so a
@@ -525,6 +534,11 @@ export type Message = Partial<Timestamps> & {
 	// skeleton, so the usage counts in Settings can sum it without opening anything. Absent on a
 	// message stored in plaintext, whose `content` is counted instead.
 	chars?: number;
+
+	// The provider's token counts for this answer, summed over its generations (a Continue adds to
+	// them). Plaintext, like `chars`, so Settings can total a member's usage per model without opening
+	// anything. Absent when the provider reported no usage.
+	tokens?: { input: number; output: number };
 
 	// TRANSIENT, client-render-only, never persisted: why a sealed message shows no text. "locked" = this
 	// browser has not unlocked the history key; "unreadable" = the blob did not open for this message's

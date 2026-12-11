@@ -146,5 +146,6 @@ describe("languageName", () => {
 		}
 		expect(languageName("pt")).toBe("Portuguese");
 		expect(languageName("ca")).toBe("Catalan");
+		expect(languageName("gsw")).toBe("Swiss German");
 	});
 });

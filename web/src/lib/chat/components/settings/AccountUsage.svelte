@@ -199,6 +199,36 @@
 			</details>
 		</figure>
 
+		<!-- Answers and tokens per model -->
+		<div class="flex flex-col gap-2 border border-line-2 p-4 rounded-card" data-usage-by-model>
+			<h3 class="type-label text-fg-1">{m.usage_byModelTitle({ days: days.length })}</h3>
+			<p class="type-caption text-fg-3">{m.usage_byModelHelp()}</p>
+			{#if usage.byModel.length}
+				<table class="w-full type-body tabular-nums">
+					<thead class="type-caption text-fg-3">
+						<tr class="text-left">
+							<th class="font-normal">{m.usage_model()}</th>
+							<th class="text-right font-normal">{m.usage_answers()}</th>
+							<th class="text-right font-normal">{m.usage_tokensIn()}</th>
+							<th class="text-right font-normal">{m.usage_tokensOut()}</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line-2 text-fg-1">
+						{#each usage.byModel as row (row.model)}
+							<tr data-model={row.model}>
+								<td class="py-2 text-fg-2">{row.name}</td>
+								<td class="py-2 text-right">{nf.format(row.turns)}</td>
+								<td class="py-2 text-right">{nf.format(row.inputTokens)}</td>
+								<td class="py-2 text-right">{nf.format(row.outputTokens)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{:else}
+				<p class="type-body text-fg-2">{m.usage_byModelEmpty({ days: days.length })}</p>
+			{/if}
+		</div>
+
 		<!-- Limits -->
 		<div class="flex flex-col gap-3 border border-line-2 p-4 rounded-card">
 			<h3 class="type-label text-fg-1">{m.usage_limits()}</h3>

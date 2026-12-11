@@ -215,7 +215,7 @@ export const ROLE_MODELS = {
 	COMPARE_PANEL: [
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
 		"swiss-ai/apertus-v1.5-70b",
-		"speakleash/Bielik-11B-v3.0-Instruct",
+		"speakleash/Bielik-11B-v3.2-Instruct",
 	],
 	/** Writes the second-opinion verdict. */
 	AGGREGATOR_MODEL: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",

@@ -134,6 +134,11 @@ expired. The host runs its own loaded copy of the image, so a restart, reboot or
 never reads the bucket. Every release uploads the image afresh, and the host loads the file only if its sha256 matches
 the one `release.sh` computed for the archive it uploaded.
 
+A host made before its scripts were named per environment has no `currentbot-<env>-release`, so `release` uploads the
+image and then stops with exit 127. `release.sh --env <env> release-script` shows the script it would install, and
+`INSTALL=1` installs it. That copies one file and restarts nothing. Then run `release` again. `run-script` is a separate
+step, because a newer run script also turns on the log driver, which needs the log group and the host's log permissions.
+
 ## A stack from before environments
 
 A stack applied before environments has its resources at the root's top level, and may hold its SSM parameters in
@@ -205,18 +210,25 @@ that role in the account, as AWS does for every service-linked role.
 
 ### Slack
 
-The topic reaches Slack through Amazon Q Developer in chat applications. Authorizing a Slack workspace for an AWS
-account is a click only a Slack admin can make, once per account:
+Each environment in `slack_alert_envs` (`prd` by default) also posts its alarm changes to a Slack channel, through a
+Slack Workflow Builder webhook trigger whose one variable is `text`. An EventBridge rule per environment matches its
+five alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
+No Slack app and no admin approval are needed: anyone who can build a workflow in the channel can make the trigger.
 
-1. In the account, open the console for Amazon Q Developer in chat applications (it runs in US East (Ohio)), choose
-   Slack and **Configure client**, and approve the AWS app for the workspace in Slack.
-2. Copy the workspace id (`T…`) the console shows, and the channel id (`C…`) from the channel's details in Slack.
-3. In Slack, add the `@aws` app to that channel.
-4. Apply with `-var slack_team_id=T… -var slack_channel_id=C…`.
+The destination holds the webhook's URL, so `slack-destination.sh` makes it outside OpenTofu and only its ARN reaches
+state:
 
-The channel configuration has no permissions of its own, and its guardrail lets a command from the channel do no more
-than read this stack's alarms, so the channel only receives notices. `alert_email` adds an email subscriber instead or
-as well; the address must confirm before mail arrives.
+```sh
+# The URL on stdin, never on a command line. On a re-run with a new URL the ARN stays the same.
+<webhook URL> | AWS_PROFILE=<admin profile> deploy/aws/currentbot/slack-destination.sh
+# Then apply with what it printed.
+deploy/aws/standup/step8-currentbot.sh apply -var slack_destination_arn=arn:aws:events:...:api-destination/currentbot-slack/...
+```
+
+Run the script with `REGION` set to the root's `region` (both default to `eu-central-1`): a rule targets only a
+destination in its own region. GuardDuty findings go to the topic and `alert_email` only, never to Slack.
+
+`alert_email` adds an email subscriber to the topic instead or as well; the address must confirm before mail arrives.
 
 GuardDuty findings name IP addresses, access keys' principals and resource ids. Use a private channel whose members
 may see those, and for `alert_email` a mailbox the organization owns, never a person's own address. The GuardDuty rule
@@ -227,7 +239,8 @@ only fires where a detector is enabled in the stack's region; without one the ru
 After the apply, in the account (prd shown):
 
 ```sh
-# The alarms reach the channel: force one into ALARM; it returns to its real state at the next evaluation. Use the
+# The alarms reach the topic and the channel: force one into ALARM. It returns to its real state at the next
+# evaluation, and each change posts. Use the
 # attached-EBS alarm, which only notifies: forcing the instance or system check reboots or recovers the host.
 aws --region "$REGION" cloudwatch set-alarm-state --alarm-name currentbot-prd-attached-ebs-check \
   --state-value ALARM --state-reason "alert path check"

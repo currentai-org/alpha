@@ -43,10 +43,12 @@ export interface ConversationSearchHit {
 
 export type SearchOwner = { userId?: string; sessionId?: string };
 
+/** The owner's chats, without their temporary chats: search never finds one. */
 function ownerCondition({ userId, sessionId }: SearchOwner): SQL | undefined {
-	if (userId) return eq(schema.conversations.userId, userId);
+	const kept = eq(schema.conversations.temporary, false);
+	if (userId) return and(eq(schema.conversations.userId, userId), kept);
 	if (sessionId)
-		return and(eq(schema.conversations.sessionId, sessionId), isNull(schema.conversations.userId));
+		return and(eq(schema.conversations.sessionId, sessionId), isNull(schema.conversations.userId), kept);
 	return undefined;
 }
 

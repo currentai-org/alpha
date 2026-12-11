@@ -1,0 +1,16 @@
+# CI only (.github/deploy-two-providers.sh): a second aimock, playing a second model provider with a model
+# of its own, beside the first (.github/deploy-aimock.compose.yaml). Added through COMPOSE_FILE.
+services:
+  aimock-second:
+    # The same aimock digest as deploy-aimock.compose.yaml. Bump both together.
+    image: ghcr.io/copilotkit/aimock@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d
+    command: ["--fixtures", "/fixtures/fixtures.json", "--host", "0.0.0.0", "--validate-on-load"]
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/two-providers-fixtures:/fixtures:ro"]
+  web:
+    # The models file sits outside deploy/config, which a self-hoster's own stack owns.
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/two-providers-fixtures/models.json:/two-providers/models.json:ro"]
+    depends_on:
+      aimock-second: { condition: service_started }
+  # The worker runs web's image with web's env, so it reads the same models file.
+  worker:
+    volumes: ["${GITHUB_WORKSPACE:-..}/.github/two-providers-fixtures/models.json:/two-providers/models.json:ro"]
