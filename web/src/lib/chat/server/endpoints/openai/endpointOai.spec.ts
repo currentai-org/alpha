@@ -666,16 +666,21 @@ describe("routerModel/routerProvider — seeding routerMetadata with no gateway 
 describe("a direct host's answer records the model its own body names", () => {
 	const MISTRAL = "https://api.mistral.ai/v1";
 
-	async function runDirect(bodyModel: string, extra: Record<string, unknown> = {}) {
+	async function runDirect(
+		bodyModel: string,
+		extra: Record<string, unknown> = {},
+		settings: Record<string, string> = { OPENAI_BASE_URL: GATEWAY },
+		headers: Record<string, string> = {}
+	) {
 		const realGet = config.get.bind(config);
-		vi.spyOn(config, "get").mockImplementation((key) => (key === "OPENAI_BASE_URL" ? GATEWAY : realGet(key)));
+		vi.spyOn(config, "get").mockImplementation((key) => settings[key] ?? realGet(key));
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(
 				async () =>
 					new Response(sseBody(bodyModel), {
 						status: 200,
-						headers: { "content-type": "text/event-stream" },
+						headers: { "content-type": "text/event-stream", ...headers },
 					})
 			)
 		);
@@ -731,6 +736,30 @@ describe("a direct host's answer records the model its own body names", () => {
 			servedAs: "mistral-large-2610",
 		});
 		expect(meta?.model).toBe("mistral-medium-2604");
+	});
+
+	// A self-host's one provider sits at OPENAI_BASE_URL, where hosted Alpha's gateway sits.
+	const SELF_HOST = { OPENAI_BASE_URL: MISTRAL, ALPHA_EDITION: "selfhost" };
+
+	it("records the body's model and the host for a self-host's provider at OPENAI_BASE_URL", async () => {
+		const meta = await runDirect("mistral-large-2512", { routerProvider: undefined }, SELF_HOST);
+		expect(meta).toMatchObject({ model: "mistral-large-2512", backend: MISTRAL });
+	});
+
+	it("records nothing from the body at OPENAI_BASE_URL on hosted Alpha, whose gateway is there", async () => {
+		const meta = await runDirect("mistral-large-2512", {}, { ...SELF_HOST, ALPHA_EDITION: "hosted" });
+		expect(meta?.backend).toBeUndefined();
+	});
+
+	it("leaves a self-host's own LiteLLM gateway to its headers", async () => {
+		const named = await runDirect("mistral-large-2512", {}, SELF_HOST, {
+			"x-litellm-model-group": "mistral-large-2512",
+			"x-litellm-model-api-base": CSCS,
+		});
+		expect(named).toMatchObject({ model: "mistral-large-2512", backend: CSCS });
+		vi.restoreAllMocks();
+		const unnamed = await runDirect("mistral-large-2512", {}, SELF_HOST, { "x-litellm-call-id": "c1" });
+		expect(unnamed?.backend).toBeUndefined();
 	});
 
 	it("leaves a local endpoint's chosen label alone", async () => {

@@ -34,6 +34,7 @@ import { getRequestContext } from "$lib/chat/server/requestContext";
 import { budgetedRetry, meterRoundTokens } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { modelPrice } from "$lib/chat/server/modelPrice";
 import { isDirectLane } from "./directLane";
+import { selfHostEdition } from "$lib/chat/server/edition";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { dropsReasoning, reasoningOffRequest } from "./thinkFilter";
 import { contextTokensFor, takesStrictLane } from "../../harnessProfiles";
@@ -586,7 +587,11 @@ export async function endpointOai(
 				} else {
 					logger.info(fields, "[serving] litellm route");
 				}
-			} else if (response.ok && !routerModel && isDirectLane(baseURL, config.OPENAI_BASE_URL)) {
+			} else if (
+				response.ok &&
+				!routerModel &&
+				isDirectLane(baseURL, config.OPENAI_BASE_URL, selfHostEdition(), response.headers)
+			) {
 				// A direct host sends no provenance header, so without this a direct turn would persist no
 				// served model and its badge could never show a measured marker. The body's own model id is
 				// the host's report of what answered, the same evidence the gateway branch above reads; the
