@@ -320,7 +320,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [data]
-    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.35} # x-release-please-version
+    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.34} # x-release-please-version
     volumes:
       - ${DATASETTE_DIR:-./data}:/data:ro
     healthcheck:
@@ -486,7 +486,7 @@ services:
   # app's user.
   master-key:
     logging: *logging
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.35} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.34} # x-release-please-version
     # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
     pull_policy: missing
     user: "0:0"
@@ -610,7 +610,7 @@ services:
   web:
     logging: *logging
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.35} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.34} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
@@ -788,7 +788,7 @@ services:
   worker:
     logging: *logging
     labels: *heal
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.35} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.34} # x-release-please-version
     pull_policy: always
     command: ["build/cli/worker.mjs"]
     # After web is healthy, so web's start has applied the database migrations first.
