@@ -33,6 +33,7 @@ it), or on and checked by a hash-matching scanner you run. With no terminal to a
 this machine in or out, and recommends one choice per piece from [`features.json`](features.json): what
 it costs, where your data goes, and what is lost for each piece it leaves off or that doesn't fit. Accept
 it, or press `c` to choose each piece. It writes `.env` with fresh random secrets and never overwrites one.
+It also asks your provider for its model list, and says so when the provider refuses the key.
 When it can't read the machine's size, it assumes 2 CPUs and 2 GB.
 
 The presets are saved answers to those questions, with `ALPHA_PRESET` (generated from `features.json`):
