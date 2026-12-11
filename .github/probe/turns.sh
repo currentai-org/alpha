@@ -10,5 +10,5 @@ while IFS=$'\t' read -r k t; do
 	data=$(jq -cn --arg p "$t" --arg id "$(cat /proc/sys/kernel/random/uuid)" '{inputs:$p,id:$id,is_retry:false}')
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	curl -sN --max-time 300 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$data" "$BASE/conversation/$cid" < /dev/null >/dev/null
-	echo "FIX $k $(cd selfhost && docker compose logs --no-color --no-log-prefix --since "$since" web < /dev/null | grep -A3 -B12 'support-signal' | grep -oE '"?outcome"?: ?"?[a-z]+"?' | head -1)"
+	echo "FIX $k $(cd selfhost && docker compose logs --no-color --no-log-prefix --since "$since" web < /dev/null | jq -cR 'fromjson? | select((.message // .msg // "") | contains("[support-signal] input")) | [.outcome, .ms]' | head -1)"
 done < "$RUNNER_TEMP/fx.tsv"

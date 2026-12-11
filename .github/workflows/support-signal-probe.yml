@@ -4,6 +4,8 @@ on:
     branches: [probe/support-signal]
 permissions:
   contents: read
+env:
+  AUTOMATIC_LOGIN: "false"
 jobs:
   time:
     name: ${{ matrix.variant }} ${{ matrix.rep }}
@@ -37,9 +39,12 @@ jobs:
           [ "$VARIANT" = off ] && echo "ALPHA_FLAGS=-support-signal-classifier" >> selfhost/.env
           (cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1800) > up.log 2>&1 || { tail -40 up.log; exit 1; }
           mkdir -p smoke-logs
-          ./.github/selfhost-safety-smoke.sh 2>&1 | grep -E '^SAFETY' | cut -c1-110
+          ./.github/selfhost-safety-smoke.sh 2>&1 | grep -E '^SAFETY' | cut -c1-110 | tee smoke.txt
           (cd selfhost && docker compose logs --no-color --no-log-prefix web) > web.log
-          echo "== support-signal lines"; grep -B14 -A3 'support-signal' web.log | grep -E 'outcome|"?ms"?:|support-signal' | cut -c1-300
-          echo "== screen timing"; grep -E 'pre-model screen timing|failopen|TASK_MODEL' web.log | cut -c1-300
+          echo "== support check"
+          jq -cR 'fromjson? | select((.message // .msg // "") | contains("[support-signal] input")) | {outcome, ms, lang}' web.log
+          echo "== TASK_MODEL on web: $(cd selfhost && docker compose exec -T web node -p "process.env.TASK_MODEL || '(unset)'")"
+          grep -E 'pre-model screen timing|failopen' web.log | cut -c1-120 | wc -l
+          grep -q 'SAFETY benign: answered' smoke.txt || { echo "::error::no turn was answered"; exit 1; }
           [ "$VARIANT" = on ] && ./.github/probe/turns.sh
           exit 0
