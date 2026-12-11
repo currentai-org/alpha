@@ -7,7 +7,7 @@
 # batch. A head no review key could read fails too, unless it is Dependabot's or someone with write access
 # approved it.
 # As on the pull request, a failure is a warning unless PR_REVIEW_ENFORCE is true.
-# Env: GH_TOKEN, REPO, BASE_SHA, HEAD_SHA, ENFORCE.
+# Env: GH_TOKEN, REPO, BASE_SHA, HEAD_SHA, HEAD_REF, ENFORCE.
 set -euo pipefail
 
 level=warning
@@ -18,25 +18,7 @@ fail() {
 	exit 0
 }
 
-# The queue writes each pull request as a new squash commit, which GitHub may not yet map back to its pull
-# request, so the batch's pull requests are read three ways and joined: the commit's pull requests, the
-# "(#N)" a squash commit's subject ends with, and the pr-N in the queue branch's name (HEAD_REF, which arrives as refs/heads/…). Only those
-# still open, as every pull request in a batch is, count.
-candidates=$(
-	gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --paginate --jq '.commits[] | "\(.sha) \(.commit.message | split("\n")[0])"' |
-		while read -r sha subject; do
-			gh api "repos/$REPO/commits/$sha/pulls" --jq '.[].number'
-			sed -nE 's/.*\(#([0-9]+)\)$/\1/p' <<< "$subject"
-			sleep 1
-		done
-	sed -nE 's#^(refs/heads/)?gh-readonly-queue/[^/]+/pr-([0-9]+)-.*#\2#p' <<< "${HEAD_REF:-}"
-)
-prs=""
-while read -r pr; do
-	[ -n "$pr" ] || continue
-	[ "$(gh api "repos/$REPO/pulls/$pr" --jq .state)" = open ] && prs="$prs $pr"
-	sleep 1
-done <<< "$(sort -un <<< "$candidates")"
+prs=$("$(dirname "$0")/merge-queue-prs.sh")
 [ -n "$prs" ] || fail "No open pull request found in this batch, so no review could be matched to it."
 
 # The newest Code review run on one commit, as "<conclusion> <run id> <annotation count>", or "none 0 0". A

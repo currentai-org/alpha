@@ -326,6 +326,8 @@ jobs:
         run: .github/pr-reviewer/decide.test.sh
       - name: the open-model reviewer's status fails when no review was posted, or no key could run one
         run: .github/pr-reviewer/outcome.test.sh
+      - name: the open-model review is red in the merge queue for a head with no passing review
+        run: .github/pr-reviewer/queue.test.sh
       - name: the reviewer replay counts a review with a focus area or security concern as a finding, and an unfinished one as unknown
         run: .github/pr-reviewer/replay-grade.test.sh
       - name: actionlint
