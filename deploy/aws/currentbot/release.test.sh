@@ -2,13 +2,19 @@
 # Offline test of release.sh release against stub aws, cosign and docker: that only an image cosign verifies as
 # signed by the bot's CI on main is released, and whether a host already on the tag, healthy, is released again. The stub's get-command-invocation prints a command's output as the AWS CLI does with --output text: the
 # output, then a newline of its own (measured: "f690c2a989a1\nhealthy\n\n").
-# Also secrets with PLACEHOLDER=1: the word for every secret but the optional ones, which it leaves unset.
+# Also secrets: with PLACEHOLDER=1, the word for every secret but the optional ones, which it leaves unset; with ONLY,
+# the named parameters alone; and never a config that loses a live setting unless CONFIG_DROP_OK names it.
 # Run: ./release.test.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
+# doppler: holds STORE's keys, each with the value "v", and no other.
+cat > "$work/bin/doppler" <<'S'
+#!/bin/bash
+case " $STORE " in *" $3 "*) printf v ;; *) exit 1 ;; esac
+S
 cat > "$work/bin/aws" <<'S'
 #!/bin/bash
 case " $* " in
@@ -22,6 +28,9 @@ case " $* " in
 *" get-command-invocation "*"StandardOutputContent"*) printf '%s\n' "$HOST_OUT" ;;
 *" get-command-invocation "*"StandardErrorContent"*) echo ;;
 *" get-command-invocation "*"ResponseCode"*) echo 0 ;;
+*" ssm get-parameter --name /currentbot-dev/config "*) [ -z "${CONFIG_ERR:-}" ] || { echo "$CONFIG_ERR" >&2; exit 254; }
+	[ -n "${LIVE:-}" ] || { echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254; }
+	printf '%s\n' "$LIVE" ;;
 *" ssm get-parameter "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254 ;;
 *" ssm put-parameter "*) a="$*"; f=${a##*file://}; python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["Name"]); d["Name"].endswith("/config") and open(sys.argv[2], "w").write(d["Value"])' "${f%% *}" "$WORK/config" >> "$WORK/put" ;;
 *) echo "stub aws: unexpected $*" >&2; exit 99 ;;
@@ -42,7 +51,7 @@ case "$1 $2" in
 *) printf '%s\n' "$*" >> "$WORK/docker" ;;
 esac
 S
-chmod +x "$work/bin/aws" "$work/bin/cosign" "$work/bin/docker"
+chmod +x "$work/bin/aws" "$work/bin/doppler" "$work/bin/cosign" "$work/bin/docker"
 DIGEST=ghcr.io/currentai-org/currentbot@sha256:$(printf 'a%.0s' $(seq 64))
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -89,4 +98,37 @@ check "its config holds what the bot needs to start" \
 	"$(grep -cxE 'SLACK_WORKSPACE_URL=https://example\.slack\.com|CURRENTBOT_GUARD_TEAMS=TEST|CURRENTBOT_GUARD_ORG=example' "$work/config")" 3
 check "it leaves each optional one unset, and says so" \
 	"$(grep -c '^skip: /currentbot-dev/LINEAR_CLIENT_[A-Z]* is optional; PLACEHOLDER=1 leaves it unset$' <<<"$out")" 2
+
+ALL="$(tr '\n' ' ' < modules/bot/secrets.txt) SLACK_HOME_CHANNEL"
+secrets() { # secrets VAR=VALUE...: runs it against a store holding ALL; $wrote is the parameters written, in order
+	rm -f "$work/put"; rc=0
+	out=$(env PATH="$work/bin:$PATH" WORK="$work" STORE="$ALL" DOPPLER_PROJECT=p DOPPLER_CONFIG=c "$@" \
+		bash ./release.sh --env dev secrets 2>&1) || rc=$?
+	wrote=$(if [ -f "$work/put" ]; then sort "$work/put" | tr '\n' ' '; fi)
+}
+LIVE_OK="# written by release.sh${nl}SLACK_HOME_CHANNEL=old"
+LIVE_MORE="$LIVE_OK${nl}OLD_SETTING=x${nl}OTHER_SETTING=y"
+
+secrets ONLY="TAFEREEL_KEY TAFEREEL_DEPLOY_KEY" LIVE="$LIVE_MORE"
+check "ONLY writes the named secrets and nothing else" "$rc $wrote" "0 /currentbot-dev/TAFEREEL_DEPLOY_KEY /currentbot-dev/TAFEREEL_KEY "
+secrets ONLY=config LIVE="$LIVE_OK"
+check "ONLY=config writes the config alone" "$rc $wrote" "0 /currentbot-dev/config "
+secrets ONLY="TAFEREEL_KEY TAFEREEL_KYE"
+check "ONLY naming an unknown parameter writes nothing" "$rc $wrote" "2 "
+secrets ONLY=" "
+check "a blank ONLY writes nothing" "$rc $wrote" "2 "
+secrets ONLY=TAFEREEL_KEY STORE=OSO_API_KEY
+check "ONLY naming an optional key the store lacks fails" "$rc $wrote" "1 "
+
+secrets LIVE="$LIVE_MORE"
+check "a config that would lose live settings writes nothing" "$rc $wrote" "2 "
+check "it names each" "$(grep -c 'would lose: OLD_SETTING OTHER_SETTING\.' <<<"$out")" 1
+secrets LIVE="$LIVE_MORE" CONFIG_DROP_OK=OLD_SETTING
+check "CONFIG_DROP_OK allows only the settings it names" "$rc $wrote" "2 "
+secrets LIVE="$LIVE_MORE" CONFIG_DROP_OK="OLD_SETTING OTHER_SETTING"
+check "with all of them named, it writes the config" "$rc $(grep -c '/config$' "$work/put")" "0 1"
+secrets LIVE="$LIVE_OK"
+check "a changed value alone is written" "$rc $(grep -c '/config$' "$work/put")" "0 1"
+secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
+check "a config it cannot read writes nothing" "$rc $wrote" "1 "
 exit $fail
