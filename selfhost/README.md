@@ -21,11 +21,13 @@ unpacked release:
 cd selfhost
 sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
   -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
 
-`up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and chat as a guest, or
-run `SMOKE_NO_UP=1 ./smoke.sh` to send one guest turn and print the answer without a browser. The first start builds the app image (under 3 minutes
+`up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and create
+the first account with the address you put in `ALPHA_ADMIN_EMAILS`. It is the admin, and sign-up closes after it. Or
+run `SMOKE_NO_UP=1 SMOKE_EMAIL=you@example.org ./smoke.sh`, which asks for a password, creates that account, sends one turn and prints the answer. The first start builds the app image (under 3 minutes
 in CI on 2 CPUs and 8 GB) and downloads the model (about 490 MB). Later starts take seconds.
 
 It runs the same on arm64, such as an Apple Silicon Mac (in Docker Desktop) or an ARM server. Every
@@ -97,8 +99,9 @@ the profile:
 docker compose up --build
 ```
 
-`./smoke.sh` brings the local stack up, sends one chat turn as a guest and checks that an answer
-comes back. It exits non-zero on any failure, and the self-host CI's `smoke` job runs it on every pull
+`SMOKE_EMAIL=you@example.org ./smoke.sh` brings the local stack up, sends one chat turn from that account
+and checks that an answer comes back. Without `SMOKE_EMAIL` it chats as a guest, for a stack that lets
+guests in. It exits non-zero on any failure, and the self-host CI's `smoke` job runs it on every pull
 request.
 
 ## A safety screen (optional)
@@ -1433,7 +1436,7 @@ throwaway container in its namespaces:
 
 ## What is not here yet
 
-- **Sign-in.** Guests can chat, and "Log in" in the account menu works on a fresh stack. Which email
+- **Sign-in.** A fresh stack opens on the sign-in page. Which email
   sign-in it offers depends on the mail you set up (`mailer.ts`), checked in this order:
   1. `RESEND_API_KEY`: codes go through Resend's API. This is how our hosted Alpha sends.
   2. `SMTP_URL`: codes go through your SMTP server, from `SMTP_FROM`. Any provider's SMTP relay works.

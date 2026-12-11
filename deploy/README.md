@@ -15,9 +15,13 @@ a model provider whose API ends in `/v1`:
 ```sh
 cd deploy
 ./setup.sh
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env   # your own address: the first admin
+docker compose pull
 docker compose up -d --wait
-SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
+SMOKE_CHAT_PATH= SMOKE_EMAIL=you@example.org ./smoke.sh   # creates that account and sends one turn
 ```
+
+The smoke test asks for a password. Or open http://localhost:3000 and create the account there.
 
 `setup.sh` asks three things first: what may leave this machine, which accounts you already have, and
 whether you will pay a provider. A fourth decides uploads. The answer offered first turns them on with every
@@ -72,8 +76,8 @@ Every variable in `.env` reaches web and the worker, so each setting `../selfhos
 "Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`, `ALPHA_ADMIN_EMAILS`,
 `MCP_OAUTH_CLIENTS` and the `GOOGLE_CONNECT_*` keys. `deploy/env-parity.test.sh` fails when one doesn't.
 
-To make yourself the first admin, add `ALPHA_ADMIN_EMAILS=you@example.org` to `.env`, run
-`docker compose up -d`, and sign in (or sign up) with that address: the account gets the admin role as it
+To make yourself the first admin on a stack already running, add `ALPHA_ADMIN_EMAILS=you@example.org` to
+`.env`, run `docker compose up -d`, and sign in (or sign up) with that address: the account gets the admin role as it
 signs in, with no SQL. `../selfhost/README.md`, "Sign-in", says when an address counts.
 
 ## Sign in with your organisation's login
@@ -354,12 +358,13 @@ its database, every 10 seconds by default, so a quick burst can run a little pas
 
 ## Without a browser
 
-`smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as
-`SMOKE_CHAT_PATH= ./smoke.sh`. `GET /api/models` lists the model ids. `POST /conversation` with `{"model": "<id>"}`
+`smoke.sh` is a worked example of a turn over HTTP. Both stacks serve the chat at the root, so run it as
+`SMOKE_CHAT_PATH= SMOKE_EMAIL=you@example.org ./smoke.sh` to sign in first, or without `SMOKE_EMAIL` where
+guests may chat. `GET /api/models` lists the model ids. `POST /conversation` with `{"model": "<id>"}`
 starts a conversation and returns its `conversationId`, and `POST /conversation/<id>` with a multipart
 `data` field (`{"inputs": "...", "id": "<the parent message's id, or a new one for a first turn>", "is_retry": false, "newMessageIds": {"assistant":
 "<another new id>"}}`) sends a message and streams the answer as one JSON object a line, ending in a
-`finalAnswer`. Add `"webSearchMode": "auto"` to let the turn search the web; without it, it never searches. Keep the cookies between requests: they are the guest session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
+`finalAnswer`. Add `"webSearchMode": "auto"` to let the turn search the web; without it, it never searches. Keep the cookies between requests: they are the session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
 with a `finalAnswer` that has `"interrupted": true`. `GET /api/conversation/<id>` reads the conversation
 back, with each saved message. Send an `Origin` header naming this host, as `smoke.sh` does.
 
@@ -502,7 +507,7 @@ undo them. Back up first, every time.
    the seconds the volume copy takes.
 3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
-5. `SMOKE_CHAT_PATH= ./smoke.sh` sends one guest turn to the upgraded stack.
+5. `SMOKE_CHAT_PATH= SMOKE_EMAIL=you@example.org ./smoke.sh` signs in and sends one turn to the upgraded stack.
 
 To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from step 2 into a fresh
 stack. Anything written after that backup is lost:

@@ -122,7 +122,8 @@ defaults:
 
 # A shipped stack has guest chat off (AUTOMATIC_LOGIN defaults to true in deploy/ and selfhost/ compose).
 # These jobs chat as guests, so they turn it on; compose reads the job's environment ahead of .env.
-# deploy-guest-chat-off unsets it to boot the shipped default.
+# deploy-guest-chat-off unsets it to boot the shipped default, and the two README walks set it empty, which
+# compose reads as unset, so they run what a reader gets.
 env:
   AUTOMATIC_LOGIN: "false"
 
@@ -1353,6 +1354,8 @@ jobs:
         uses: ./.github/actions/compose-image
       - name: Walk the README's tier-1 commands
         env:
+          AUTOMATIC_LOGIN: "" # the shipped default: no guests
+          SMOKE_PASSWORD: readme-walk-throwaway # typed at smoke.sh's prompt by a reader
           WALK_SOURCE: ${{ github.workspace }}
           WALK_BLOCK: tier1-walk
           WALK_DIR: deploy
@@ -1367,6 +1370,10 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE/.github/in-box.sh" \
             .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
+
+      - name: The address the README puts in ALPHA_ADMIN_EMAILS is the admin
+        run: |
+          grep -qx 'ok   signed in as you@example.org (admin)' "$RUNNER_TEMP/walk.log"
 
       - name: setup.sh recommended the provider and said turns go unscreened
         run: |
@@ -2296,8 +2303,13 @@ jobs:
 
       - name: Walk the README
         env:
+          AUTOMATIC_LOGIN: "" # the shipped default: no guests
+          SMOKE_PASSWORD: readme-walk-throwaway # typed at smoke.sh's prompt by a reader
           WALK_SOURCE: ${{ github.workspace }}
-        run: .github/selfhost-readme-walk.sh README.md
+        run: |
+          .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
+          # The README's ALPHA_ADMIN_EMAILS line made the account the walk created an admin.
+          grep -qx 'ok   signed in as you@example.org (admin)' "$RUNNER_TEMP/walk.log"
 
   # The stack with OPENAI_BASE_URL on a closed port (.github/selfhost-dead-provider-smoke.sh): the home
   # page and /api/status answer 200, /healthcheck answers 503 with the app up and the registry degraded,
