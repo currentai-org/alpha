@@ -2,6 +2,7 @@ import { fillBrand } from "$lib/chat/server/serverBrand";
 import { describe, it, expect } from "vitest";
 import {
 	accountClause,
+	keepNoteFor,
 	buildPersonaPrompt,
 	resolveDecoding,
 	screeningClause,
@@ -1272,6 +1273,35 @@ describe("CONVERSATION_EXPORT_FACT", () => {
 
 	it("stays out when the caller passes no features (the tuning tools)", () => {
 		expect(buildPersonaPrompt("m")).not.toContain(CONVERSATION_EXPORT_FACT);
+	});
+});
+
+// Asked to remember something for every chat, a model with no word on it says "Got it" and nothing is saved.
+describe("a request to remember something for later chats", () => {
+	const SIGNED_IN = { loginOffered: true, signedIn: true };
+	const SIGNED_OUT = [GUEST, { loginOffered: false, signedIn: false }];
+	const ASK = "Please remember this for all our future chats: I prefer metric units.";
+
+	it("tells the model that nothing said in a chat carries over, whoever is asking", () => {
+		for (const f of [SIGNED_IN, ...SIGNED_OUT]) expect(accountClause(f)).toMatch(/Nothing said in a chat is kept for other chats/);
+	});
+
+	it("says where a signed-in person can keep it, and sends a signed-out one nowhere", () => {
+		const where = /Settings → Personalization, under "Alpha instructions"/;
+		expect(accountClause(SIGNED_IN)).toMatch(where);
+		expect(keepNoteFor(ASK, SIGNED_IN)).toMatch(where);
+		for (const f of SIGNED_OUT) {
+			expect(accountClause(f)).not.toMatch(/Alpha instructions/);
+			expect(keepNoteFor(ASK, f)).toBeDefined();
+			expect(keepNoteFor(ASK, f)).not.toMatch(/Settings/);
+		}
+	});
+
+	it("adds the note beside a question that asks for it, and beside no other", () => {
+		for (const q of [ASK, "Remember that I prefer metric units.", "Always use metric, in every chat.", "Merk dir: ich bin Lehrer."])
+			expect(keepNoteFor(q, SIGNED_IN), q).toBeDefined();
+		for (const q of ["Help me remember the order of the planets.", "Why do people remember smells so well?", "Do you remember that film with the shark?", "What is the capital of Peru?"])
+			expect(keepNoteFor(q, SIGNED_IN), q).toBeUndefined();
 	});
 });
 

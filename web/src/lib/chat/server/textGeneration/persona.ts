@@ -683,6 +683,13 @@ const PAST_CHATS_SEALED =
 // (db/cleanup.ts).
 const GUEST_RETENTION = `Conversations made without signing in are deleted automatically after ${RETENTION_DAYS} days of inactivity; asked how long they are kept, give that number, and never say they are kept until the visitor deletes them.`;
 
+// Asked to "remember this for all our future chats", a model told nothing answers "Got it", and nothing
+// is saved. A signed-in person can keep it themselves, so they are told where; a guest is not.
+export function keptOnlyInSettings(facts: AccountFacts): string {
+	const how = facts.signedIn ? ' unless they add it at Settings → Personalization, under "Alpha instructions"' : "";
+	return `Nothing said in a chat is kept for other chats. Asked to remember something, or to do it always or from now on, do it in this conversation and say in one sentence that new chats won't know it${how}. Never say or imply that you will remember it, or do it, in later chats.`;
+}
+
 // Asked whether a second sign-in method opens the same account, native models that skip
 // search_catalog answer from guesswork. The authored fact, also in the RAG index, is
 // stated wherever sign-in is offered.
@@ -694,10 +701,10 @@ export function accountClause(facts: AccountFacts): string {
 	const controls = dataControlsSentence(facts);
 	const methods = SIGN_IN_METHODS ? ` ${inThisInstall(SIGN_IN_METHODS)}` : "";
 	if (!facts.loginOffered)
-		return `Sign-in is not offered on this deployment, so conversations here are not tied to an account. ${GUEST_RETENTION} ${ONLY_THIS_CONVERSATION} ${controls}`;
+		return `Sign-in is not offered on this deployment, so conversations here are not tied to an account. ${GUEST_RETENTION} ${ONLY_THIS_CONVERSATION} ${keptOnlyInSettings(facts)} ${controls}`;
 	return facts.signedIn
-		? `This app has accounts, and the visitor is signed in: their conversations are saved to their account and kept until they delete them or the account.${methods} ${facts.pastChats === "sealed" ? PAST_CHATS_SEALED : facts.pastChats ? PAST_CHATS_SEARCHABLE : ONLY_THIS_CONVERSATION} ${noDenial} ${controls}`
-		: `This app has optional accounts, and the visitor is not signed in. Their conversations are stored on this app's servers and tied to this browser, so they are still there after the tab is closed. ${GUEST_RETENTION} Signing in moves them, this one included, onto their account, where they are kept until deleted, so yes, this conversation survives signing in.${methods} ${ONLY_THIS_CONVERSATION} ${noDenial} ${controls}`;
+		? `This app has accounts, and the visitor is signed in: their conversations are saved to their account and kept until they delete them or the account.${methods} ${facts.pastChats === "sealed" ? PAST_CHATS_SEALED : facts.pastChats ? PAST_CHATS_SEARCHABLE : ONLY_THIS_CONVERSATION} ${keptOnlyInSettings(facts)} ${noDenial} ${controls}`
+		: `This app has optional accounts, and the visitor is not signed in. Their conversations are stored on this app's servers and tied to this browser, so they are still there after the tab is closed. ${GUEST_RETENTION} Signing in moves them, this one included, onto their account, where they are kept until deleted, so yes, this conversation survives signing in.${methods} ${ONLY_THIS_CONVERSATION} ${keptOnlyInSettings(facts)} ${noDenial} ${controls}`;
 }
 
 /** What the composer offers this visitor on this turn, read from the same gates that show it. */
@@ -1209,4 +1216,17 @@ export function resolveDecoding(
 	override?: Partial<typeof GROUNDED_DECODING>
 ): typeof GROUNDED_DECODING {
 	return { ...GROUNDED_DECODING, ...(override ?? {}) };
+}
+
+// Phrases that ask for something to be kept, in the languages people most often write Alpha in. A
+// match only adds a conditional note, so a wrong one costs a sentence; a miss leaves the account clause.
+const ASKS_TO_KEEP =
+	/\b((?<!you )remember (that|this|it|i|i'm|my|to|for)|from now on|(future|every|all (our|my)?) ?(chats?|conversations?|answers?)|merk(e)? dir|ab jetzt|souviens-toi|retiens|désormais|recuerda|a partir de ahora|ricorda(ti)?|d'ora in poi|lembre-se|a partir de agora)\b/i;
+
+/** The account clause's rule beside the question, for a model that reads the system prompt poorly
+ *  (Apertus promises "all our future chats" with only the clause). Undefined when nothing asks. */
+export function keepNoteFor(question: string, facts: AccountFacts): string | undefined {
+	if (!ASKS_TO_KEEP.test(question)) return undefined;
+	const how = facts.signedIn ? ' unless you add it at Settings → Personalization, under "Alpha instructions"' : "";
+	return `If the message below asks you to remember something or to do it in every chat, you can do it in this chat only. Reply in their language with the equivalent of: "In this chat, I'll do that. New chats won't know it${how}." Put what they asked for in place of "that", and don't write that you'll do it in future chats, always or from now on.`;
 }
