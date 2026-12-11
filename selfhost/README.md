@@ -822,7 +822,7 @@ and the other role settings in `.env` are ignored, and the log names any that he
 service refuses to start, with the file's path in the error, when the file is not valid JSON, when a role
 names a model the file does not list, when a model with a role is on a provider other than
 `default_chat`'s, when a second provider has `"lists_models": false`, when
-`languages` names a code Alpha can't detect or a model outside `picker`, when `model_name` differs from the
+`languages` has a key that isn't a language code or a model outside `picker`, when `model_name` differs from the
 id the server reports, or when a provider's key variable is unset (set `OPENAI_API_KEY=none` for a
 keyless server).
 

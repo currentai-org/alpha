@@ -82,10 +82,13 @@
 					files.some((file) => file.type.startsWith('image/')) &&
 					photoReaders.length > 0;
 				const routeIds = photoRouting ? photoReaders : validModels;
-				const analysis = analysisFor(message);
+				const analysis =
+					$modelChoice === AUTO
+						? ((await readBeforeRouting(message, analysisFor(message), page.data.autoLanguageModels)) ?? analysisFor(message))
+						: undefined;
 				const resolved = page.data.autoRoutingEnabled
 					? resolveModel($modelChoice, message, routeIds, {
-							analysis: (await readBeforeRouting(message, analysis, page.data.autoLanguageModels)) ?? analysis,
+							analysis,
 							benchmarks: $activeBenchmarks,
 							config: $activeRoutingConfig,
 							// The same busy list the composer's forecast routed around.

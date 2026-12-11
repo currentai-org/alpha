@@ -48,8 +48,8 @@ describe('a self-host that names a model for a language (roles.languages)', () =
 		expect(readBeforeRouting(YORUBA, undefined, {})).toBeUndefined();
 	});
 
-	it('accepts the codes a person writes, and refuses one the detectors never report', () => {
-		expect(['yo', 'yor', 'YOR', 'pt-BR', 'ara'].map(detectedTagFor)).toEqual(['yor', 'yor', 'yor', 'por-BR', 'arb']);
+	it('accepts the codes a person writes, and refuses one that is not a three-letter code', () => {
+		expect(['yo', 'YOR', 'pt-br', 'cat-Valencia', 'ara'].map(detectedTagFor)).toEqual(['yor', 'yor', 'por-BR', 'cat-valencia', 'arb']);
 		expect(['ha', 'Yoruba', 'und', ''].filter(detectedTagFor)).toEqual([]);
 	});
 });
