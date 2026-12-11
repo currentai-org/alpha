@@ -1,0 +1,29 @@
+name: Support tool shape probe
+on:
+  push:
+    branches: [probe/support-tool-shape]
+permissions:
+  contents: read
+jobs:
+  shape:
+    name: ${{ matrix.m }}
+    strategy:
+      fail-fast: false
+      matrix:
+        m: ["Qwen/Qwen2.5-0.5B-Instruct-GGUF qwen2.5-0.5b-instruct-q4_k_m.gguf", "Qwen/Qwen2.5-1.5B-Instruct-GGUF qwen2.5-1.5b-instruct-q4_k_m.gguf"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - env:
+          M: ${{ matrix.m }}
+        run: |
+          set -- $M
+          nproc; lscpu | grep 'Model name'
+          img=$(grep -oE 'ghcr.io/ggml-org/llama.cpp:server@sha256:[0-9a-f]{64}' selfhost/compose.yaml | head -1)
+          docker run -d --name l -p 8080:8080 "$img" --host 0.0.0.0 --port 8080 --hf-repo "$1" --hf-file "$2" --ctx-size 16384 --jinja > /dev/null
+          timeout 900 bash -c 'until curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; do sleep 3; done' || { docker logs l | tail -30; exit 1; }
+          node .github/probe/shape.mjs
+          docker logs l 2>&1 | grep -i "wrong type" | sort | uniq -c | head -3
