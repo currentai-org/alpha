@@ -125,6 +125,37 @@ test(
 );
 
 test(
+	'deleting a shared chat closes its link, and the page tells search engines not to list it',
+	{ tag: ['@preview-only'] },
+	async ({ page, context, browser, baseURL }) => {
+		test.setTimeout(240_000);
+		await setFlagOverrides(context, baseURL!, { 'share-links': true });
+		await signInAsFreshUser(page);
+		const prompt = `Deleted share check ${Date.now()}: name one fjord`;
+		const id = await chatWithOneTurn(page, prompt);
+		const url = await shareFromMenu(page, id);
+
+		const reader = await strangerOpening(browser, baseURL!, url);
+		try {
+			expect(reader.status, 'the link did not open for a signed-out reader').toBe(200);
+			const open = await reader.context.request.get(url);
+			expect(open.headers()['x-robots-tag'], 'the page may be listed by a search engine').toMatch(
+				/noindex/
+			);
+
+			const deleted = await page.request.delete(chatPath(`/api/v2/conversations/${id}`));
+			expect(deleted.ok(), `DELETE conversation answered ${deleted.status()}`).toBe(true);
+
+			const again = await reader.page.reload({ waitUntil: 'load' });
+			expect(again?.status(), "the deleted chat's link still opens").toBe(404);
+			await expect(reader.page.getByText(prompt)).toHaveCount(0);
+		} finally {
+			await reader.context.close();
+		}
+	}
+);
+
+test(
 	'a stranger whose browser is in French is told in French that an AI model wrote the answers',
 	{ tag: ['@preview-only', '@C1'] },
 	async ({ page, context, browser, baseURL }) => {

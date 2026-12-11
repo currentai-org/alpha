@@ -55,7 +55,10 @@ test(
 		).toBeTruthy();
 		test.setTimeout(300_000);
 		const email = freshTestEmail();
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 
 		// From /chat, through the rail's Log in, as a person would.
@@ -377,7 +380,10 @@ test(
 			'SCENARIO_DATABASE_URL is unset, so the stored row cannot be read'
 		).toBeTruthy();
 		test.setTimeout(300_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		await freshAccountWithHistoryKey(page);
 
