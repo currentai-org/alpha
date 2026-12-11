@@ -15,7 +15,7 @@
 #   ALPHA_LEAVE     nothing, or providers (turns and searches may go to the providers you have accounts with)
 #   ALPHA_KEYS      the accounts you have, comma-separated: mistral, publicai, own-model-server, postgres, s3, hf
 #   ALPHA_PAY       yes or no
-#   ALPHA_UPLOADS   off, unscanned or hma: whether people may upload pictures and files, and how they are checked
+#   ALPHA_UPLOADS   screen, off, unscanned or hma: whether people may upload pictures and files, and how they are checked
 #                   for child sexual abuse material (unset with no terminal to ask on: off). hma takes
 #                   ALPHA_CSAM_SCAN_URL and, if it needs one, ALPHA_CSAM_SCAN_TOKEN
 #   ALPHA_PICK      your own choice for some pieces, as piece=choice,...: e.g. safety=shieldstral,search=off
@@ -113,7 +113,7 @@ uploads=${ALPHA_UPLOADS:-}
 if [ -z "$uploads" ]; then
 	if [ "$tty" = 1 ]; then
 		say "4. May people upload pictures and files? Each picture can be checked for child sexual abuse material (CSAM)."
-		say "  1) Yes, each picture checked on this machine by an explicit-image screen (no hash bank; nothing leaves)"
+		say "  1) Yes, each picture checked on this machine by an explicit-image screen (no hash bank, nothing leaves; you still own detecting and reporting CSAM)"
 		say "  2) No: uploads off"
 		say "  3) Yes, with no scan: you own detecting and reporting CSAM"
 		say "  4) Yes, checked by a hash-matching scanner you run (HMA)"
@@ -492,7 +492,7 @@ fi
 [ "${tools:-no}" != yes ] || say "Wrote deploy/config/models.json too, marking ${models//,/, } tool-capable, so each gets the tool loop."
 case "$(choice uploads)" in
 	off) say "Uploads are off (MULTIMODAL_ENABLED=false). To turn them on, decide how pictures are checked: features.json, \"uploads\"." ;;
-	screen) say "Uploads are on, and each picture is checked on this machine by the explicit-image screen; an explicit one is refused, and so is any upload when the screen cannot answer. It holds no known-CSAM hash bank." ;;
+	screen) say "Uploads are on, and each picture is checked on this machine by the explicit-image screen; an explicit one is refused, and so is any upload when the screen cannot answer. It holds no known-CSAM hash bank, so you still own detecting and reporting CSAM." ;;
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac

@@ -466,11 +466,11 @@ async function screenUpload(owner: Owner, relativePath: string, content: Blob, o
 		);
 		throw new CsamMatchError();
 	}
-	if (scanResult.status === "explicit") throw new ExplicitImageError();
-
 	// The hash check above only knows pictures already in a bank. Shieldstral's child-tier
-	// rules judge what a new picture shows. ImageScreenUnavailableError and TooManyImagesToScreenError
-	// propagate and refuse the file, like the hash scanner being down.
+	// rules judge what a new picture shows, and run before refusing an `explicit` classifier hit so a
+	// deployment running both still quarantines and reports a child-safety hit.
+	// ImageScreenUnavailableError and TooManyImagesToScreenError propagate and refuse the file, like
+	// the hash scanner being down.
 	const pictures = scanTarget === "image" ? [new Uint8Array(await content.arrayBuffer())] : collected;
 	try {
 		await screenStoredImages(pictures);
@@ -489,6 +489,7 @@ async function screenUpload(owner: Owner, relativePath: string, content: Blob, o
 		);
 		throw new CsamMatchError();
 	}
+	if (scanResult.status === "explicit") throw new ExplicitImageError();
 }
 
 /**

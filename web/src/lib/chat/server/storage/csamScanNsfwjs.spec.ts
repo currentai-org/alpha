@@ -90,6 +90,54 @@ describe("nsfwjs provider — fails closed on every answer it cannot read", () =
 		}
 	});
 
+	it("fails closed when Porn or Hentai is missing, a probability is outside [0, 1], or a class repeats", async () => {
+		const { CsamScannerUnreachableError } = await import("./csamScan");
+		const malformed = [
+			// Missing both explicit classes (e.g. an unrelated classifier's response)
+			{ prediction: [{ className: "Neutral", probability: 1 }] },
+			// Missing Hentai
+			{
+				prediction: [
+					{ className: "Neutral", probability: 0.9 },
+					{ className: "Porn", probability: 0.1 },
+				],
+			},
+			// Missing Porn
+			{
+				prediction: [
+					{ className: "Neutral", probability: 0.9 },
+					{ className: "Hentai", probability: 0.1 },
+				],
+			},
+			// Negative probability canceling out an explicit score
+			{
+				prediction: [
+					{ className: "Porn", probability: 0.9 },
+					{ className: "Hentai", probability: -0.8 },
+				],
+			},
+			// Probability above 1
+			{
+				prediction: [
+					{ className: "Porn", probability: 1.2 },
+					{ className: "Hentai", probability: 0 },
+				],
+			},
+			// Duplicate class names (case-insensitive)
+			{
+				prediction: [
+					{ className: "Porn", probability: 0.1 },
+					{ className: "porn", probability: 0.1 },
+					{ className: "Hentai", probability: 0 },
+				],
+			},
+		];
+		for (const body of malformed) {
+			fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify(body)));
+			await expect(scan()).rejects.toBeInstanceOf(CsamScannerUnreachableError);
+		}
+	});
+
 	it("refuses when the screen cannot be reached twice in a row, and takes a 503 then a clean answer", async () => {
 		const { CsamScannerUnreachableError } = await import("./csamScan");
 		fetchMock.mockRejectedValue(new TypeError("fetch failed"));
