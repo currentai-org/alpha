@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        variant: [four]
-        rep: [1]
+        variant: [four, seven, eight, combined]
+        rep: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -42,13 +42,6 @@ jobs:
           echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> selfhost/.env
           echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> selfhost/.env
           cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500
-      - name: Why a conversation can't be opened
-        run: |
-          curl -s --max-time 20 http://localhost:3000/api/models -o models.json -w 'DIAG models %{http_code}\n'
-          jq -c '[.[]|{id,name}]' models.json | head -c 400; echo
-          m=$(jq -r '.[0].id // .[0].name // empty' models.json)
-          curl -s -i --max-time 20 -H 'origin: http://localhost:3000' -H 'content-type: application/json' -d "{\"model\":\"$m\"}" http://localhost:3000/conversation | head -c 1200; echo
-          (cd selfhost && docker compose --profile local --profile safety logs --no-color web) | grep -iE 'error|warn|fail|refus|origin|guest' | tail -40 | cut -c1-400
       - name: Screens, one person at a time, then with the chat model kept busy
         run: |
           echo "PROBE ${{ matrix.variant }} $(lscpu | sed -n 's/^Model name: *//p') $(nproc) CPUs $(free -g | awk '/^Mem:/{print $2}') GiB"
