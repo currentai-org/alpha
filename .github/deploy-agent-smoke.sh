@@ -13,7 +13,8 @@
 # follows: worker (interrupt, resume, restarts, cancel, expiry, error, refusal), cards (parked cards, their
 # deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs, and a
 # schedule that runs every minute until Settings stops it), runsc (the stack is public through a Google login and runs
-# its sandbox under gVisor; nothing follows the first long task, whose sandboxes must show runtime runsc), or
+# its sandbox under gVisor: after the first long task, whose sandboxes must show runtime runsc, a model from your
+# own server runs code and one it does not mark as calling tools is offered none), or
 # all (the default: worker, cards and browser), in that order. CI runs the three parts as parallel legs of one job.
 #
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host whose
@@ -24,6 +25,7 @@ part=${LONG_TASK_PART:-all}
 case "$part" in all | worker | cards | browser | runsc) ;; *) echo "LONG_TASK_PART is all, worker, cards, browser or runsc, not $part" >&2; exit 2 ;; esac
 in_part() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 cd deploy
+[ ! -f config/models.json ] || { echo "deploy/config/models.json exists; refusing to overwrite a real stack's models" >&2; exit 2; }
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 BASE="http://localhost:${PORT:-3000}"
@@ -57,13 +59,13 @@ cleanup() {
 	fi
 	docker compose down -v > /dev/null 2>&1 || true
 	docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker rm -f > /dev/null 2>&1 || true
-	rm -rf .env "$work"
+	rm -rf .env config/models.json "$work"
 	exit "$code"
 }
 trap cleanup EXIT
 
 # runsc: the stack is public through a Google login, so its sandbox must run under gVisor, installed as
-# ../selfhost/README.md says. Only the first long task runs, and its sandbox containers must show runtime runsc.
+# ../selfhost/README.md says. The first long task's sandbox containers must show runtime runsc.
 # Installing gVisor restarts Docker, which would stop anything the caller runs beside the stack (CI's local
 # registry), so the caller installs it first.
 if [ "$part" = runsc ]; then
@@ -99,6 +101,20 @@ AGENT_SANDBOX_RUNTIME=runsc
 GOOGLE_CLIENT_ID=placeholder-google
 GOOGLE_CLIENT_SECRET=placeholder-google
 ENV
+	# The models file setup.sh writes for a server of your own, naming two models of which one is marked as calling
+	# tools. Written before the first up, which would otherwise make config/ as root; read once web restarts below.
+	mkdir -p config && chmod 755 config
+	cat > config/models.json <<'JSON'
+{
+	"providers": [{ "name": "own", "api_base": "http://aimock:4010/v1", "api_key_env": "OPENAI_API_KEY", "lists_models": true }],
+	"model_list": [
+		{ "model_name": "house-marked", "litellm_params": { "model": "house-marked", "provider": "own" }, "model_info": { "supports_function_calling": true } },
+		{ "model_name": "house-plain", "litellm_params": { "model": "house-plain", "provider": "own" } }
+	],
+	"roles": { "default_chat": "house-marked", "task": "house-marked", "picker": ["house-marked", "house-plain"] }
+}
+JSON
+	chmod 644 config/models.json
 fi
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-agent.compose.yaml"
 
@@ -214,6 +230,38 @@ if [ "$part" = runsc ]; then
 	echo "runsc: a public stack (Google login) ran the long task's code; sandbox runtimes: $runtimes" | tee -a "$summary"
 	[ -z "$(docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker inspect -f '{{.HostConfig.Runtime}}' | grep -vx runsc)" ] ||
 		fail "a sandbox container ran without runsc: $runtimes"
+
+	# Models from a server of your own, which have no harness row and so take the pipeline turn (web
+	# textGeneration/index.ts). The one the models file marks as calling tools runs code in the sandbox, on a chat
+	# turn and on a long task; the other is offered no code.
+	echo "ALPHA_MODELS_FILE=/config/models.json" >> .env
+	docker compose up -d --wait --wait-timeout 300 web worker > /dev/null
+	code_turn() { # <model>: one turn that asks for code; prints the conversation.
+		local c d
+		c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+			-d "{\"model\":\"$1\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
+		[ -n "$c" ] || fail "no conversation on $1: $(curl -s --max-time 20 -b "$jar" "$BASE/api/models" | head -c 300)"
+		d=$(jq -cn --arg id "$(newid)" --arg a "$(newid)" \
+			'{inputs:"OWNMODEL-CODE: run some code", id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
+		curl -sN --max-time 200 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$d" "$BASE/conversation/$c" > "$work/$1.turn"
+		echo "$c"
+	}
+	co=$(code_turn house-marked)
+	grep -qF "The code ran on a model from your own server." <<< "$(last_answer "$co")" ||
+		fail "a marked model from your own server did not run code in a chat turn: $(last_answer "$co" | cut -c1-200)"
+	curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$co" | grep -F 42001 > /dev/null ||
+		fail "the marked model's conversation does not carry the value its code printed (42001)"
+	cp=$(code_turn house-plain)
+	grep -qF "No code tool was offered for this message." <<< "$(last_answer "$cp")" ||
+		fail "a model the models file does not mark was offered code: $(last_answer "$cp" | cut -c1-200)"
+	model=house-marked
+	ct=$(long_turn OWNMODEL-TASK)
+	wait_state "$ct" "done" 120
+	grep -qF "The long task finished on a model from your own server." <<< "$(last_answer "$ct")" ||
+		fail "a marked model's long task is not the conversation's last answer: $(last_answer "$ct" | cut -c1-200)"
+	curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$ct" | grep -F 48001 > /dev/null ||
+		fail "the marked model's long task does not carry the value its code printed (48001)"
+	echo "own models: the marked one ran code in a chat turn and in a long task; the unmarked one was offered none" | tee -a "$summary"
 fi
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
