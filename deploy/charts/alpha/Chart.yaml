@@ -3,4 +3,4 @@ name: alpha
 description: Alpha's chat web app and its pg-boss worker, from the published signed image, on Kubernetes
 type: application
 version: 0.1.0
-appVersion: "0.3.0-preview.34" # x-release-please-version
+appVersion: "0.3.0-preview.36" # x-release-please-version
