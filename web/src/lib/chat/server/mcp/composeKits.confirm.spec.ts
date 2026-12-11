@@ -12,11 +12,18 @@ vi.mock("./executor", async (importOriginal) => ({
 const { composeKits, mcpServersKit } = await import("./serversKit");
 type KitOptions = Parameters<typeof mcpServersKit>[0];
 
-const server: KitOptions["servers"][number] = { name: "files", url: "https://files.example.test/mcp" };
+const server: KitOptions["servers"][number] = {
+	name: "files",
+	url: "https://files.example.test/mcp",
+	headers: {},
+	origin: "https://files.example.test",
+	fetch,
+};
 const write: KitOptions["tools"][number] = {
 	server: "files",
 	tool: "write",
 	fnName: "files__write",
+	sha256: "",
 	definition: { type: "function", function: { name: "files__write", description: "", parameters: {} } },
 };
 const CALL: StreamedToolCall = { id: "c1", name: "files__write", arguments: '{"path":"a.txt"}' };
