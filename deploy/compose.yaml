@@ -191,6 +191,11 @@ services:
       - --jinja
     environment:
       LLAMA_CACHE: /models
+      # About half the memory for the slots' context. In f16 the safety stack can pass 6 GB, depending on the
+      # CPU: llama.cpp copies the weights into a layout of its own on some. q8_0 values need flash attention.
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
     volumes: [models:/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
@@ -230,6 +235,10 @@ services:
       - --jinja
     environment:
       LLAMA_CACHE: /models
+      # As Qwen3Guard above: about half the memory for the slots' context.
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
     volumes: [models:/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
