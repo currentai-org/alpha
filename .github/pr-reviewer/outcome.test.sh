@@ -36,10 +36,45 @@ check "a revision not due a review keeps the status decide.sh gave it" '[ "$stat
 run REVIEW=no STATUS_NOW=none HAS_KEY= POSTED=
 check "a run for an older revision sets no status" '[ "$state" = none ]'
 
+run SERIOUS=0 SERIOUS_FAILS=1
+check "a review whose findings are all minor is success" '[ "$state" = success ]'
+run SERIOUS=2 SERIOUS_FAILS=1
+check "a serious finding is a failure once serious findings fail" '[ "$state" = failure ] && [[ "$desc" == *"serious findings: 2"* ]]'
+run SERIOUS=2 SERIOUS_FAILS=0
+check "until then a serious finding is named and fails nothing" '[ "$state" = success ] && [[ "$desc" == *"serious findings: 2 (not blocking)"* ]]'
+run SERIOUS= SERIOUS_FAILS=1
+check "findings that could not be read are a failure once serious findings fail" '[ "$state" = failure ]'
+run SERIOUS=2 SERIOUS_FAILS=1 STATUS_IF_POSTED=pending
+check "a serious finding fails an outsider's revision too" '[ "$state" = failure ]'
+
 check "PR-Agent's comment from this run counts" '[ "$(posted "github-actions[bot]" 2026-01-01T12:01:00Z "$guide")" = 1 ]'
 check "the other reviewer's comment does not count, though the same account posts it" '[ "$(posted "github-actions[bot]" 2026-01-01T12:01:00Z "<!-- pr-review --> no blocking findings")" = 0 ]'
 check "the other reviewer quoting PR-Agent's marker does not count" '[ "$(posted "github-actions[bot]" 2026-01-01T12:01:00Z "<!-- pr-review --> saw <!-- pr-agent:review:full -->")" = 0 ]'
 check "PR-Agent's comment from an earlier run does not count" '[ "$(posted "github-actions[bot]" 2026-01-01T11:59:00Z "$guide")" = 0 ]'
 check "a person's comment does not count" '[ "$(posted someone 2026-01-01T12:01:00Z "$guide")" = 0 ]'
+
+# serious FINDING...: how many of a comment's findings count. Each is "STATE HEAD TITLE".
+serious() {
+	local f state='{"findings":[]}'
+	for f in "$@"; do
+		state=$(jq -c --arg f "$f" '($f | split(" ")) as $w | .findings += [{state: $w[0], last_seen_head_sha: $w[1],
+			body: ("**" + ($w[2:] | join(" ")) + "**\n\nWhat breaks.")}]' <<< "$state")
+	done
+	comment "$guide"$'\n\n<!-- pr-agent-review-state:v1\n'"$state"$'\n-->'
+}
+# comment BODY: how many serious findings a comment of PR-Agent's with that body counts as.
+comment() {
+	jq -n --arg b "$1" '[{user: {login: "github-actions[bot]"}, updated_at: "2026-01-01T12:01:00Z", body: $b}]' \
+		| env -i PATH="$PATH" STARTED=2026-01-01T12:00:00Z HEAD_SHA=abc "$here/outcome.sh" serious
+}
+check "a finding the model calls serious counts" '[ "$(serious "ACTIVE abc Serious: Quota bypass")" = 1 ]'
+check "a finding it calls minor does not" '[ "$(serious "ACTIVE abc Minor: Vacuous test")" = 0 ]'
+check "a finding it calls neither counts" '[ "$(serious "ACTIVE abc Minority report")" = 1 ]'
+check "a finding a later push resolved does not count" '[ "$(serious "RESOLVED abc Serious: Quota bypass")" = 0 ]'
+check "a finding last seen on an older revision does not count" '[ "$(serious "ACTIVE old Serious: Quota bypass")" = 0 ]'
+check "each serious finding counts" '[ "$(serious "ACTIVE abc Serious: A" "ACTIVE abc Minor: B" "ACTIVE abc Serious: C")" = 2 ]'
+check "a review with no findings counts none" '[ "$(comment "$guide")" = 0 ]'
+check "a security concern with no finding beside it counts as one" '[ "$(comment "$guide <strong>Security concerns</strong> a token is logged")" = 1 ]'
+check "listed findings whose state cannot be read count as one" '[ "$(comment "$guide Recommended focus areas for review")" = 1 ]'
 
 [ "$failures" = 0 ] || { echo "$failures failed"; exit 1; }
