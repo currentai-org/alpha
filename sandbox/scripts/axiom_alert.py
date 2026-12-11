@@ -55,47 +55,11 @@ def _args():
 # "under" branch in main() is machinery kept for a future one, and VOLUME_APL below says why the only
 # under-check this file ever had was removed rather than retuned.
 #
-# Every check reads an event that code on this branch still emits: `sandbox.pool` and `sandbox.host_busy`
-# come from api/app.py and api/sandbox_e2b.py. The agent-mode run checks (judge, rejected, capped, orphaned)
-# went when agent mode did, since nothing writes `run.*` events any more and a check on a silent event
-# reads ok forever.
+# No event-count checks are defined: the log sink check in main() reads /healthz and needs none. A new check is a dict
+# returned here, and reads an event that code on this branch still emits, since a check on a silent event reads ok
+# forever.
 def checks(dataset: str, window: str) -> list[dict]:
-    d = f"['{dataset}']"
-    return [
-        {
-            # `sandbox.pool` is one line per E2B slot per minute (api/app.py `_sandbox_pool_loop`), with the
-            # slot's running sandboxes and E2B_SLOT_CAPACITY. A host past 80% has little room for a burst, and a full
-            # one answers every new conversation "the sandbox host is full". Threshold 3 readings means at least
-            # three minutes at or above 80%, not one passing spike. With E2B_SLOT_CAPACITY unset (0) no line
-            # qualifies, so this check is silent by design until a deployment names its host's size.
-            "key": "sandbox-host-near-full",
-            "label": "E2B sandbox host readings at 80% or more of its capacity",
-            "mode": "over",
-            "threshold": 3,
-            "apl": f"{d} | where event == 'sandbox.pool' and capacity > 0 and running * 5 >= capacity * 4 "
-                   f"| summarize count()",
-            "runbook": "Read `fly_app`, `slot`, `running` and `capacity` on these `sandbox.pool` events; the dataset "
-                       "holds develop and production together, so `fly_app` says which. Running sandboxes pause "
-                       "after ten idle minutes, so a host that stays high has many live conversations: "
-                       "`sandbox.account_cap` events name an account (a hash) pressing the per-account limit. "
-                       "Add a host (E2B_SLOTS, CUR-4529) before people see 'the sandbox host is full'.",
-        },
-        {
-            # A person turned away because the host was full (api/sandbox_e2b.py `connect`). A connect
-            # waits up to E2B_BUSY_WAIT_SECS for a slot and logs one line when it is done: `waited` got a
-            # sandbox after waiting, which is not a refusal; `gave_up` waited the whole bound; `refused` did not wait.
-            # Three is well past a lone blip. This needs no capacity setting, so it covers a deployment whose size is
-            # not named.
-            "key": "sandbox-host-refusing",
-            "label": "code sandboxes refused because the E2B host is full",
-            "mode": "over",
-            "threshold": 3,
-            "apl": f"{d} | where event == 'sandbox.host_busy' and outcome != 'waited' | summarize count()",
-            "runbook": "People are being told 'the sandbox host is full right now'. Read `fly_app` on these events "
-                       "for the deployment, then `sandbox.pool` for how full each slot is and `sandbox.account_cap` "
-                       "for one account holding many. Add a host (E2B_SLOTS) or take down what is filling it.",
-        },
-    ]
+    return []
 
 
 # VOLUME IS A QUALIFIER, NOT AN ALERT.

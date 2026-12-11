@@ -1,7 +1,7 @@
 name: org-aws negative trust
 
 # deploy/aws/standup/rehearse.sh dispatches this; nobody runs it by hand. It checks that the CI roles a stand-up
-# creates (sandbox/deploy/aws/e2b/ci-role/trust.tf) refuse any GitHub token but the deploy workflow's, from that
+# creates refuse any GitHub token but the deploy workflow's, from that
 # workflow's environment and ref.
 #
 # For the length of the run the rehearsal stores one repository secret, ORG_AWS_NEGATIVE_TRUST:

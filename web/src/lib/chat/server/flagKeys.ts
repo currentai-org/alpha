@@ -925,9 +925,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		// with no user). Hosted reads PostHog's release conditions first, so the code default applies where
 		// PostHog does not define the key. The guards the default rests on, and what enforces each:
 		// - No egress: the Docker backend creates every container with NetworkMode none
-		//   (sandbox/api/sandbox_docker.py, host_config); the E2B backend creates every sandbox with
-		//   deny_out 0.0.0.0/0 (sandbox/api/sandbox_e2b.py, _network), and the E2B host's own firewall is
-		//   checked by .github/workflows/e2b-host-firewall.yml.
+		//   (sandbox/api/sandbox_docker.py, host_config).
 		// - Files screened: a file the model wrote passes the attachment screen, the known-CSAM scan included,
 		//   before it is stored (server/storage/agentFiles.ts, storeAgentFiles).
 		// - Caps: daily runs and live sandboxes per account by usage tier (config/sandboxTiers.ts, read in

@@ -11,10 +11,6 @@ mcp==2.3.0
 # the shared store of old task rows (the service's own Postgres, set by AGENT_TASKS_DATABASE_URL). LGPL-3.0.
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
-# The E2B sandbox backend (api/sandbox_e2b.py), imported only when AGENT_SANDBOX_BACKEND=e2b. MIT.
-e2b==2.64.0
-# Refuses new sandboxes for a cool-off when the E2B host is full. BSD-3-Clause; holds no lock across the call.
-circuitbreaker==2.1.3
 # The docker sandbox backend (sandbox_docker.py) talks to the socket proxy through it (Apache-2.0).
 docker==7.2.0
 # Reads the app's machine ids from Fly's internal DNS for conversation routing (api/home_machine.py). ISC.
@@ -23,7 +19,7 @@ dnspython==2.9.2
 # Baseline data-analysis packages for the bwrap sandbox's run_code tool. Not a dependency of the
 # service's own code — the model reaches for these by default on any "read a CSV, aggregate/analyze"
 # prompt, and without them every such script fails at import. bwrap is the security boundary here, not
-# the package list. deploy/e2b-template/guest-libraries.txt pins the same versions for the E2B guest.
+# the package list.
 pandas==3.0.6
 numpy==2.5.4
 # pandas' Excel writer and reader.

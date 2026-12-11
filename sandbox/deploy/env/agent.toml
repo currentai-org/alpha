@@ -44,7 +44,7 @@
   AGENT_DB_PATH = "/data/tasks.db"
   # Session workdirs (and per-task scratch) live on the persistent /data volume, not the root filesystem's
   # /tmp, so a restart or deploy keeps them. A follow-up whose workdir is gone is told its session expired
-  # (_resolve_workdir), even when its E2B sandbox still holds the files. entrypoint.sh hands /data to the
+  # (_resolve_workdir), even when its sandbox still holds the files. entrypoint.sh hands /data to the
   # server's uid at boot; the boot sweep only reaps `agent-run-*` dirs no session row names.
   AGENT_SCRATCH_ROOT = "/data"
   # ARTIFACT DELIVERY. Files the agent writes during a turn are returned with the result; without this,
@@ -84,10 +84,10 @@
   # Bearer token for /metrics. The counters are aggregate, so an open endpoint would leak traffic volume
   # rather than content, but there is no reason to leave it open.
   AGENT_METRICS_TOKEN = "REPLACE-with-a-random-token"
-  # SANDBOX: AGENT_SANDBOX_BACKEND=e2b (the code default). The run-code tools run in the
-  # conversation's own E2B microVM, never on this host, so the bwrap profile's knobs (AGENT_SANDBOX,
+  # SANDBOX: AGENT_SANDBOX_BACKEND=docker (the code default). The run-code tools run in the
+  # conversation's own container, never on this host, so the bwrap profile's knobs (AGENT_SANDBOX,
   # AGENT_SANDBOX_REQUIRED, AGENT_RLIMIT*, AGENT_TMPFS_BYTES) configure nothing here and are not set.
-  # /healthz `sandbox` names the backend. The E2B key is a Doppler secret and the E2B host comes from the deploy.
+  # /healthz `sandbox` names the backend.
   #
   # EGRESS — this host's own outbound filter, ON (AGENT_EGRESS below). Without it, anything running in
   # the container could reach any host on the internet, which behind an open-signup front door makes the
@@ -152,7 +152,7 @@
   AGENT_CALLER_DAILY_TOKENS = "0"
   # A spend breaker, not a fairness limit: fairness comes from the per-visitor allowance and live cap
   # below, so this sits well above real use and must not be the limit a visitor hits. At this size it is
-  # not what binds: AGENT_MAX_CONCURRENCY's live-task cap below (and the E2B host they run on) refuses a
+  # not what binds: AGENT_MAX_CONCURRENCY's live-task cap below (and the sandbox host they run on) refuses a
   # burst long before the day's count does.
   AGENT_CALLER_DAILY_TASKS = "10000"
   # PER VISITOR inside that ceiling, keyed on the optional X-Agent-Subject header (a chat session id).
@@ -170,14 +170,14 @@
   # runs. They skip the count above and nothing else: AGENT_MAX_TOKENS, AGENT_MAX_CONCURRENCY and
   # AGENT_WALL_CLOCK_SECS still bound every task an exempt sub starts. Empty means nobody is exempt.
   AGENT_OPERATOR_SUBS = "agent-service-smoke"
-  # 32 slots on a 4-CPU, 8GB host. Code runs in each conversation's E2B guest, so this host only orchestrates
+  # 32 slots on a 4-CPU, 8GB host. Code runs in each conversation's sandbox, so this host only orchestrates
   # and the in-process cap, not CPU or memory, is what binds. The scratch cap above makes 32 a 4GB
   # aggregate worst case. Raising it needs the gateway to keep accepting at least one model stream per
   # slot.
   AGENT_MAX_CONCURRENCY = "32"
   # How much history a caller needs before ACP_PERMISSION_POLICY="staged" lets it write files and run code.
   # Zero means every caller writes from its first task. Every signed-in production account can reach agent
-  # mode, and the code runs in the E2B sandbox, so the code defaults (3 tasks over 3 days) would only make a
+  # mode, and the code runs in the sandbox, so the code defaults (3 tasks over 3 days) would only make a
   # new account wait before the agent can write a file.
   # Inert where the policy is not "staged" (develop runs "allow").
   AGENT_TRUST_MIN_TASKS = "0"

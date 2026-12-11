@@ -894,8 +894,8 @@ def test_every_backend_runs_a_sandbox_command_with_only_the_fixed_environment(tm
 
 
 class _WorkspaceBackend:
-    """A remote backend (E2B, Docker) holding one conversation's sandbox, which keeps no workdir row."""
-    name = "e2b"
+    """A remote backend (Docker) holding one conversation's sandbox, which keeps no workdir row."""
+    name = "docker"
 
     def __init__(self, owner, conversation, files):
         self.owner, self.conversation, self.files = owner, conversation, files

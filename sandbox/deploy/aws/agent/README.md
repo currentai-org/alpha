@@ -50,17 +50,15 @@ and writes it to one SecureString parameter, which only the agent's instance can
 
 1. the tracked env table (`deploy/env/agent.toml`), so a limit change lands in one reviewed file;
 2. the Doppler keys named in `agent.keys`, plus the stack's own `agent.<stack>.keys` where one exists, from the Doppler project `agent-service` and the config named by `DOPPLER_CONFIG` (required; there is
-   no default). `agent.production.keys` carries production's staged permission policy, trust thresholds and slot
-   capacity, and the render refuses a production agent env whose policy is `allow` or missing;
-3. this stack's addresses from `tofu output deploy`: the E2B URLs.
+   no default). `agent.production.keys` carries production's staged permission policy, trust thresholds, and the render refuses a production agent env whose policy is `allow` or missing;
+3. settings only this platform knows, from `tofu output deploy`.
 
 A key missing from Doppler stops the deploy and is named; values are never printed. The host keeps the env
 of its current and previous release in a root-only directory on its encrypted volume, so a rollback runs the
 previous release with its own env.
 
 **Before the first deploy**, the Doppler config needs every key `agent.keys` and the stack's
-`agent.<stack>.keys` name: `E2B_TEMPLATE` and the rest. The agent's `E2B_API_KEY` comes from the E2B
-stack's SSM parameter (`tofu output team_key_parameter` in `../e2b`), which `deploy.sh` reads itself. Copy each value into the Doppler config, not into a file.
+`agent.<stack>.keys` name. Copy each value into the Doppler config, not into a file.
 
 ## Stand up
 
@@ -116,10 +114,8 @@ A second stack (production beside a test stack) is the same steps in its own wor
 pair from the `agent-develop` environment, which admits only `main`; a push to `main` that changes `sandbox/` runs
 it, and it can also be run by hand (`workflow_dispatch`). Target
 `production` deploys the `v*` tag the run is on from the `production` environment, which admits only `v*` tags. Each
-environment holds its stack's deploy role and E2B role (`AGENT_AWS_DEPLOY_ROLE_ARN_*`, `E2B_CI_ROLE_ARN_*`), its host
-group (`E2B_HOST_GROUP_*`), the state bucket (`AGENT_AWS_STATE_BUCKET`), and a read-only Doppler service token for the
-stack's one config (`DOPPLER_TOKEN_AGENT_SERVICE_STG` or `_PRD`). It verifies with `scripts/verify-deploy.sh` and, when that fails, runs `deploy.sh --rollback` and verifies the build that was serving. A
-develop deploy then runs the sandbox contract suite on the develop E2B host. A run with any value missing fails.
+environment holds its stack's deploy role (`AGENT_AWS_DEPLOY_ROLE_ARN_*`), the state bucket (`AGENT_AWS_STATE_BUCKET`), and a read-only Doppler service token for the
+stack's one config (`DOPPLER_TOKEN_AGENT_SERVICE_STG` or `_PRD`). It verifies with `scripts/verify-deploy.sh` and, when that fails, runs `deploy.sh --rollback` and verifies the build that was serving. A run with any value missing fails.
 
 ## Changing a host
 

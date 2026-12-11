@@ -15,6 +15,6 @@ os.environ["AGENT_DB_PATH"] = ":memory:"
 os.environ["AGENT_WATCHDOG_SECS"] = "0"
 # tests call /run with no X-Agent-Account; the ones about the refusal turn it on themselves.
 os.environ.setdefault("AGENT_REQUIRE_ACCOUNT", "0")
-# The code defaults to e2b, which refuses to boot without an E2B install; the suite runs the host-local runner.
+# The code defaults to docker, which refuses to boot without a Docker proxy; the suite runs the host-local runner.
 os.environ.setdefault("AGENT_SANDBOX_BACKEND", "bwrap")
 sys.path.insert(0, str(Path(__file__).resolve().parent))

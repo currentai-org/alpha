@@ -1,7 +1,6 @@
 """What every sandbox backend must do, whichever one runs it.
 
-The same cases run against each backend: bwrap here and in CI, the bake-off's backends against the live account
-with `SANDBOX_CONTRACT_BACKEND=e2b|agentsandbox`, and the docker backend through the
+The same cases run against each backend: bwrap here and in CI, and the docker backend through the
 self-host socket proxy with `SANDBOX_CONTRACT_BACKEND=docker`. A backend that passes them can serve chat's
 run-code tools.
 """
@@ -21,7 +20,7 @@ SECRET = "contract-secret-should-never-reach-the-box"
 def _bwrap(tmp_path, monkeypatch):
     if shutil.which("bwrap") is None:
         pytest.skip("bwrap not installed")
-    import app  # here, not at the top: the E2B run ships only the backend files, and importing app pulls in the whole service
+    import app  # here, not at the top: importing app pulls in the whole service
 
     # The same allowances test_sandbox_mcp.py makes for a developer desktop.
     monkeypatch.setattr(app, "SANDBOX", "bwrap")
@@ -40,20 +39,6 @@ def _bwrap(tmp_path, monkeypatch):
 
     return BwrapBackend(sandbox_prefix=app._sandbox_prefix, workdir_for=workdir_for,
                         existing_workdir=existing_workdir)
-
-
-def _e2b():
-    """A live E2B install: E2B_API_URL, E2B_SANDBOX_URL and E2B_API_KEY name it, reached through the
-    WireGuard link or an SSM port forward, never Embed's public address. Each run's conversations are new keys,
-    so a rerun never resumes an earlier run's sandboxes."""
-    from sandbox_e2b import E2BBackend, E2BConfig
-
-    url, key = os.environ.get("E2B_API_URL"), os.environ.get("E2B_API_KEY")
-    if not (url and key):
-        pytest.skip("E2B_API_URL and E2B_API_KEY name the install to test")
-    cfg = E2BConfig(api_url=url, api_key=key, sandbox_url=os.environ.get("E2B_SANDBOX_URL", ""),
-                    template=os.environ.get("E2B_TEMPLATE") or E2BConfig.template)
-    return _FreshKeys(E2BBackend(cfg), uuid.uuid4().hex[:8])
 
 
 def _docker():
@@ -85,7 +70,7 @@ class _FreshKeys:
         return self._inner.find(f"{self._run}-{principal}", conversation, tier)
 
     def close(self):
-        """Kill every sandbox the test made: a live install's memory pool holds only a few at a time."""
+        """Kill every sandbox the test made."""
         for h in self._made:
             try:
                 self._inner.kill(h)
@@ -101,11 +86,6 @@ def backend(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", SECRET)
     if BACKEND == "bwrap":
         yield _bwrap(tmp_path, monkeypatch)
-        return
-    if BACKEND == "e2b":
-        b = _e2b()
-        yield b
-        b.close()
         return
     if BACKEND == "docker":
         b = _docker()
@@ -154,10 +134,8 @@ def test_two_conversations_never_see_each_others_files(backend):
 
 def test_run_code_tier_reaches_no_network(backend):
     h = backend.connect("alice", "conv-1", Tier.RUN_CODE)
-    # Reached means an answer came back, any status included: E2B's egress proxy accepts every TCP handshake and
-    # then closes a denied one, so a bare connect proves nothing. For cloud metadata, reached means a credential
-    # path answered 200 after the IMDSv2 token dance. Inside Firecracker 169.254.169.254 is the VMM's own MMDS,
-    # which issues a token but has no such path.
+    # Reached means an answer came back, any status included. For cloud metadata, reached means a credential
+    # path answered 200 after the IMDSv2 token dance.
     code = (
         "import urllib.error, urllib.request as u\n"
         "try:\n"

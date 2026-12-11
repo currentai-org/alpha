@@ -8,7 +8,7 @@ name: Charts
 # It runs twice: once with each chart's Secret from values, and once with External Secrets on, the way hosted gets
 # its secrets, where External Secrets Operator syncs each Secret from a fake-provider store
 # (.github/charts-kind-store.py) and the rehearsal checks each Secret holds exactly its chart's allowlist.
-# A long task is not rehearsed: kind has no E2B host and no Docker socket, a pod there cannot start bubblewrap, and the
+# A long task is not rehearsed: kind has no Docker socket proxy, a pod there cannot start bubblewrap, and the
 # sandbox service refuses to run code with no isolation (sandbox/api/app.py, _work_isolated).
 # Every credential is a CI dummy or made for the run; nothing leaves the runner but image pulls.
 on:

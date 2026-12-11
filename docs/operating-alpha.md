@@ -149,7 +149,7 @@ recovers (`.github/scripts/alert-on-change.sh`).
 | Release drift (`release-drift.yml`): production's `/api/version` commit is the newest release tag's | scheduled every 30 minutes | the alerts channel and a red run, once it has drifted for over an hour |
 | Default image (`default-image.yml`): every `ghcr.io/currentai-org/alpha:<version>` pin on main (the compose defaults and the README commands), and every other ghcr.io image a deploy/ or selfhost/ compose file pins, resolves anonymously, as a self-hoster's pull asks | on every push to main, and hourly | a red run naming the file, line and tag, once an alpha pin is missing for over two hours, or at once for any other image |
 | Production config (`prod-config.yml`): production serves the search-trigger strategy `web/config/prod-config-expectations.json` names | scheduled hourly | the alerts channel, on the first failed run |
-| The sandbox service's Axiom dataset (`sandbox-alert.yml`): the E2B host near full or refusing sandboxes, the judge unreachable, turns rejected or capped, orphaned tasks, a log sink dropping records | scheduled every 30 minutes | the alerts channel, on every run a check trips |
+| The sandbox service's Axiom dataset (`sandbox-alert.yml`): a log sink dropping records | scheduled every 30 minutes | the alerts channel, on every run a check trips |
 
 `/chat/healthcheck` answers 503 only when the model registry can't serve a turn. It answers 200 while a
 safety screen or the judge fails closed.

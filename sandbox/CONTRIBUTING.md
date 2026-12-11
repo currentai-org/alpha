@@ -1,7 +1,7 @@
 # Contributing
 
-This is the Public AI sandbox service: chat's code sandbox behind an MCP endpoint (an E2B microVM per
-conversation by default, a hardened container per conversation for self-hosting, `bwrap` for local stacks).
+This is the Public AI sandbox service: chat's code sandbox behind an MCP endpoint (a hardened container per
+conversation by default, `bwrap` for local stacks).
 
 ## Dev setup
 
@@ -23,7 +23,7 @@ it). `requirements-dev.txt` adds the test/lint toolchain and is **not** in the i
   the upkeep loops (idle reaper, retention).
 - **Sandbox MCP** (`api/sandbox_mcp.py`) — the tools chat calls: `run_code`, `run_command`, `read_file`,
   `write_file`, `write_table`, `list_files`.
-- **Backends** (`api/sandbox_backend.py`, `sandbox_e2b.py`, `sandbox_docker.py`) — where the code runs.
+- **Backends** (`api/sandbox_backend.py`, `sandbox_docker.py`) — where the code runs.
 
 ## Before you open a PR
 

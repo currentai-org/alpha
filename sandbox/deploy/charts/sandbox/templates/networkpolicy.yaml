@@ -39,7 +39,7 @@ spec:
       ports:
         - { protocol: TCP, port: {{ .Values.port }} }
 ---
-# DNS, the peered E2B host (:3000 and :3002), and public HTTPS (:443, never RFC1918 or link-local, so the
+# DNS, the Docker socket proxy (:2375), and public HTTPS (:443, never RFC1918 or link-local, so the
 # cluster's private services and the instance metadata endpoint stay out of reach).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -66,13 +66,12 @@ spec:
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
-    {{- if and (eq .Values.backend "e2b") $np.e2bCidr }}
+    {{- if and (eq .Values.backend "docker") $np.dockerCidr }}
     - to:
         - ipBlock:
-            cidr: {{ $np.e2bCidr }}
+            cidr: {{ $np.dockerCidr }}
       ports:
-        - { protocol: TCP, port: 3000 }
-        - { protocol: TCP, port: 3002 }
+        - { protocol: TCP, port: 2375 }
     {{- end }}
     {{- if $np.httpsEgress }}
     - to:

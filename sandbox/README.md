@@ -1,8 +1,8 @@
 # Public AI Sandbox Service
 
 When a chat turn runs code, writes a file or lists a conversation's files, it calls
-this service's MCP endpoint, and the code runs in a sandbox of that conversation's own: an E2B microVM by
-default, a hardened container per conversation for self-hosting, or `bwrap` beside the app for local stacks.
+this service's MCP endpoint, and the code runs in a sandbox of that conversation's own: a hardened container
+per conversation by default, or `bwrap` beside the app for local stacks.
 
 It's a component of the [Public AI](https://aipotluck.org) stack that builds and deploys separately
 from the web app, and it consumes the platform's shared auth rather than rebuilding it.
@@ -27,9 +27,10 @@ wrote, which stay only for retention, migration and deletion.
 
 ## Why it's safe to run strangers' code
 
-- **Fail-closed sandbox.** By default (`AGENT_SANDBOX_BACKEND=e2b`) each conversation's code runs in its own
-  E2B microVM, and a deploy missing the E2B config refuses to boot. The docker backend reaches Docker only
-  through a socket proxy and starts each conversation's container unprivileged on a read-only root. The
+- **Fail-closed sandbox.** By default (`AGENT_SANDBOX_BACKEND=docker`) each conversation's code runs in its own
+  container: the backend reaches Docker only through a socket proxy and starts the container unprivileged on a
+  read-only root, and a deploy missing that config refuses to boot. Any other value of the setting than `docker`
+  or `bwrap` is refused at boot. The
   host-local runner (`AGENT_SANDBOX_BACKEND=bwrap`) executes under `bwrap` with `$HOME`, the durable store,
   and the app source replaced by empty tmpfs. With the sandbox off, the service refuses to run code.
 - **No network for code** on every backend.
@@ -48,8 +49,7 @@ make test            # offline suite: pytest + coverage
 ## Deploy
 
 - **`deploy/`** — `Dockerfile` (one image), `entrypoint.sh` (a default-deny egress allowlist around the
-  service, then a drop to an unprivileged uid), `e2b-template/` and `e2b-link/` (the E2B guest image and the
-  link to its hosts), and `aws/`, which stands the service up on EC2 beside the E2B hosts.
+  service, then a drop to an unprivileged uid), and `aws/`, which stands the service up on EC2.
 - **`deploy/env/`** — the runtime settings (the `[env]` table) the AWS deploy renders each container's env
   from, plus Doppler.
 

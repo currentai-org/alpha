@@ -2,8 +2,8 @@
 Public AI sandbox service: a private place for each chat conversation to run code.
 
 Chat calls one MCP server here (`/mcp`, `sandbox_mcp.py`) whose tools run Python and shell commands in a sandbox of
-the conversation's own and read and write its files. The sandbox is an E2B microVM when hosted, a hardened Docker
-container on a self-hosted stack, and a bubblewrap child of this process for local stacks and the tests
+the conversation's own and read and write its files. The sandbox is a hardened Docker
+container, or a bubblewrap child of this process for local stacks and the tests
 (`sandbox_backend.py`). Every sandbox has no network at all and a fixed environment, so neither the internet nor a
 secret of this service is within reach of the code it runs.
 
@@ -73,33 +73,13 @@ SCRATCH_ROOT = os.environ.get("AGENT_SCRATCH_ROOT", "").strip() or None
 SCRATCH_STALE_SECS = float(os.environ.get("AGENT_SCRATCH_STALE_SECS", "7200"))
 
 # ---- the sandbox backend -----------------------------------------------------------------------------------
-# `e2b` (the default, and what the hosted service runs) is the conversation's own microVM on our E2B install
-# (sandbox_e2b.py). `docker` is a hardened container per conversation for a self-hosted stack (sandbox_docker.py).
-# `bwrap` is a child of this process, kept for local stacks and the test suite, which set it explicitly.
-AGENT_SANDBOX_BACKEND = os.environ.get("AGENT_SANDBOX_BACKEND", "e2b").strip().lower()
-E2B_API_URL = os.environ.get("E2B_API_URL", "")
-E2B_SANDBOX_URL = os.environ.get("E2B_SANDBOX_URL", "")
-E2B_TEMPLATE = os.environ.get("E2B_TEMPLATE", "")  # empty takes E2BConfig.template, the one default
-E2B_SLOTS = int(os.environ.get("E2B_SLOTS", "1") or "1")  # hosts the E2B link fronts; ports move 100 per slot
-# Slots taken out by hand, e.g. "2": a dead host stops blocking finds once named here (one secret set, one restart).
-E2B_SLOTS_OFF = frozenset(int(s) for s in os.environ.get("E2B_SLOTS_OFF", "").replace(",", " ").split())
-# A host that has failed every ask for this long stops blocking finds until it answers again; 0 never.
-E2B_SLOT_AUTO_OFF_SECS = int(os.environ.get("E2B_SLOT_AUTO_OFF_SECS", "300") or 0)
-# Sandboxes one account may have running at once, across every host; 0 is no cap.
-E2B_ACCOUNT_MAX_LIVE = int(os.environ.get("E2B_ACCOUNT_MAX_LIVE", "2") or 0)
-# Running sandboxes one E2B host holds before it is full; the pool gauge's alert compares against it, 0 = not named.
-E2B_SLOT_CAPACITY = int(os.environ.get("E2B_SLOT_CAPACITY", "0") or 0)
-# How long a new sandbox waits for a slot on a full host before "the sandbox host is full"; 0 refuses at once.
-E2B_BUSY_WAIT_SECS = float(os.environ.get("E2B_BUSY_WAIT_SECS", "60") or 0)
-# The first pause between asks of a full host while a new sandbox waits for a slot.
-E2B_BUSY_RETRY_SECS = float(os.environ.get("AGENT_CAPACITY_RETRY_AFTER_SECS", "5") or 5)
-# Seconds without a call before a sandbox pauses and gives its memory back to the host. Chat's live window
-# (`liveIdleMinutes`, web/config/sandboxTiers.ts) is the same number in minutes; change both together.
-E2B_RUN_CODE_IDLE_SECS = int(os.environ.get("E2B_RUN_CODE_IDLE_SECS", "120") or 120)
+# `docker` (the default) is a hardened container per conversation through a socket proxy (sandbox_docker.py), what
+# the deploy/ and selfhost/ stacks run. `bwrap` is a child of this process, kept for local stacks and the test suite,
+# which set it explicitly. Any other value is refused at import.
+AGENT_SANDBOX_BACKEND = os.environ.get("AGENT_SANDBOX_BACKEND", "docker").strip().lower()
 # Worker threads for sync endpoints and the sandbox MCP's tool calls, which block on the sandbox host for up to the
 # run timeout each. anyio's default is 40 for the whole process, and /healthz, a sync endpoint, waits behind them.
 THREADPOOL_TOKENS = int(os.environ.get("AGENT_THREADPOOL_TOKENS", "128") or 128)
-SANDBOX_POOL_SECS = int(os.environ.get("AGENT_SANDBOX_POOL_SECS", "60"))
 
 # ---- artifacts -----------------------------------------------------------------------------------------------
 ARTIFACT_MAX_FILES = int(os.environ.get("AGENT_ARTIFACT_MAX_FILES", "20"))   # 0 turns the download route off
@@ -361,27 +341,12 @@ def _build_sandbox_backend():
                             existing_workdir=_existing_sandbox_workdir)
     if AGENT_SANDBOX_BACKEND == "docker":
         return _build_docker_backend()
-    if AGENT_SANDBOX_BACKEND != "e2b":
-        raise RuntimeError(f"AGENT_SANDBOX_BACKEND={AGENT_SANDBOX_BACKEND!r}: bwrap, docker or e2b")
-    missing = [k for k, v in (("E2B_API_URL", E2B_API_URL), ("E2B_API_KEY", os.environ.get("E2B_API_KEY", "")))
-               if not v]
-    if missing:
-        raise RuntimeError(f"AGENT_SANDBOX_BACKEND=e2b needs {', '.join(missing)}")
-    from sandbox_e2b import E2BBackend, E2BConfig
-    return E2BBackend(E2BConfig(api_url=E2B_API_URL, api_key=os.environ["E2B_API_KEY"], sandbox_url=E2B_SANDBOX_URL,
-                                template=E2B_TEMPLATE or E2BConfig.template,
-                                slots=E2B_SLOTS, off=E2B_SLOTS_OFF, account_max_live=E2B_ACCOUNT_MAX_LIVE,
-                                auto_off_secs=E2B_SLOT_AUTO_OFF_SECS,
-                                run_code_idle_secs=E2B_RUN_CODE_IDLE_SECS, busy_wait_secs=E2B_BUSY_WAIT_SECS,
-                                busy_retry_secs=E2B_BUSY_RETRY_SECS),
-                      log_event=lambda event, **fields: _log_event(event, fly_app=os.environ.get("FLY_APP_NAME", ""),
-                                                                   **fields))
+    raise RuntimeError(f"AGENT_SANDBOX_BACKEND={AGENT_SANDBOX_BACKEND!r}: use docker or bwrap")
 
 
 def _build_docker_backend():
-    """A hardened container per conversation through the socket proxy at DOCKER_HOST (sandbox_docker.py), for a
-    self-hosted stack with no E2B install. Every sandbox left by an earlier process is removed here, since this one
-    has lost their last-use times."""
+    """A hardened container per conversation through the socket proxy at DOCKER_HOST (sandbox_docker.py). Every sandbox
+    left by an earlier process is removed here, since this one has lost their last-use times."""
     missing = [k for k, v in (("DOCKER_HOST", os.environ.get("DOCKER_HOST", "")),
                               ("AGENT_SANDBOX_IMAGE", os.environ.get("AGENT_SANDBOX_IMAGE", ""))) if not v]
     if missing:
@@ -503,25 +468,6 @@ def _sweep_sandboxes() -> list[str]:
     return killed
 
 
-def _sandbox_pool_tick() -> dict[int, int]:
-    """One reading of the sandbox hosts' load: a `sandbox.pool` line per host that answered, with its running
-    sandboxes and E2B_SLOT_CAPACITY, which the pool alert reads. A bwrap backend has no hosts."""
-    try:
-        load = SANDBOX_BACKEND.pool_load()
-    except Exception as e:  # noqa: BLE001
-        _log_event("sandbox.pool_failed", error=type(e).__name__)
-        return {}
-    for slot, running in load.items():
-        _log_event("sandbox.pool", fly_app=os.environ.get("FLY_APP_NAME", ""), slot=slot, running=running,
-                   capacity=E2B_SLOT_CAPACITY)
-    return load
-
-
-def _sandbox_pool_loop() -> None:
-    while not _STOP.wait(SANDBOX_POOL_SECS):
-        _sandbox_pool_tick()
-
-
 # A process that stops answering its own /healthz exits, so its supervisor (Fly, systemd) restarts it. Off where
 # nothing would restart it (a plain local run).
 WATCHDOG_SECS = int(os.environ.get("AGENT_WATCHDOG_SECS", "20" if FLY_MACHINE_ID else "0") or 0)
@@ -580,8 +526,6 @@ async def _lifespan(app: FastAPI):
         _prune_once()
         threading.Thread(target=_pruner_loop, daemon=True, name="pruner").start()
     threading.Thread(target=_session_reaper_loop, daemon=True, name="session-reaper").start()
-    if SANDBOX_POOL_SECS > 0 and SANDBOX_BACKEND.name == "e2b":
-        threading.Thread(target=_sandbox_pool_loop, daemon=True, name="sandbox-pool").start()
     if WATCHDOG_SECS > 0:
         threading.Thread(target=_watchdog_loop, daemon=True, name="watchdog").start()
     async with _SANDBOX_MCP.session_manager.run():
@@ -885,10 +829,6 @@ def healthz() -> dict[str, object]:
         # sandbox, sandbox_seccomp, rlimits: what isolates the code, by backend (_isolation_report).
         **_isolation_report(),
         "sandbox_backend": SANDBOX_BACKEND.name,
-        "sandbox_account_max_live": E2B_ACCOUNT_MAX_LIVE or "off",
-        # E2B hosts this machine has taken out for failing every ask past E2B_SLOT_AUTO_OFF_SECS; per machine.
-        "sandbox_slots_auto_off": getattr(SANDBOX_BACKEND, "auto_off_slots", list)(),
-        "sandbox_run_code_idle_s": E2B_RUN_CODE_IDLE_SECS,
         "threadpool_tokens": THREADPOOL_TOKENS,
         "session_idle_s": SESSION_IDLE_SECS,
         "artifacts": "off" if ARTIFACT_MAX_FILES <= 0 else "on",

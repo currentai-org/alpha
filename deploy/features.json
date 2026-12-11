@@ -37,7 +37,6 @@
 		"own-tei": "a text-embeddings-inference endpoint you run",
 		"own-screen": "a GPU server you run for the screen",
 		"own-embedder": "an embeddings endpoint you run",
-		"own-e2b": "self-hosted E2B",
 		"own-speech": "a speech server you run",
 		"speech": "a speech provider key",
 		"own-csam-scan": "a hash-matching CSAM scanner you run (HMA) and its hash banks",
@@ -509,20 +508,6 @@
 					"data": "code and the files it writes stay in a sandbox on this machine",
 					"open": "open source",
 					"setup": "setup.sh, if chosen"
-				},
-				{
-					"id": "e2b",
-					"where": "cloud",
-					"contract": "http",
-					"what": "The sandbox service with self-hosted E2B in your cloud",
-					"keys": [
-						"own-e2b"
-					],
-					"money": "your cloud's bill",
-					"data": "code and its files go to your sandbox hosts",
-					"open": "open source (E2B, Apache-2.0)",
-					"setup": "SANDBOX_URL, AGENT_SERVICE_TOKEN (sandbox/)",
-					"measured_by": "unmeasured"
 				}
 			],
 			"no_saas": "A hosted sandbox has not been checked."

@@ -21,7 +21,7 @@ spec:
       labels:
         {{- include "sandbox.selectorLabels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ toJson (list .Values.env .Values.secretValues .Values.backend .Values.e2b) | sha256sum }}
+        checksum/config: {{ toJson (list .Values.env .Values.secretValues .Values.backend) | sha256sum }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
@@ -54,14 +54,11 @@ spec:
               value: {{ .Values.backend | quote }}
             - name: AGENT_DB_PATH
               value: /data/tasks.db
-            {{- if eq .Values.backend "e2b" }}
-            - name: E2B_API_URL
-              value: {{ required "e2b.apiUrl must be set with the e2b backend" .Values.e2b.apiUrl | quote }}
-            {{- with .Values.e2b.sandboxUrl }}
-            - name: E2B_SANDBOX_URL
-              value: {{ . | quote }}
+            {{- if eq .Values.backend "docker" }}
+            {{- $_ := required "env.DOCKER_HOST must be set with the docker backend" .Values.env.DOCKER_HOST }}
+            {{- $_ := required "env.AGENT_SANDBOX_IMAGE must be set with the docker backend" .Values.env.AGENT_SANDBOX_IMAGE }}
             {{- end }}
-            {{- else }}
+            {{- if eq .Values.backend "bwrap" }}
             - name: AGENT_SANDBOX
               value: bwrap
             {{- end }}

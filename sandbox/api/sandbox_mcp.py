@@ -10,8 +10,8 @@ serves a sandbox of the conversation's own as six MCP tools, so chat's model can
 A seventh tool, `put_file`, is chat's own: it places the person's attachments, as bytes, before the code runs, and
 chat never offers it to the model (web mcp/sandboxAttachments.ts).
 
-The tools reach the code and its files only through a `SandboxBackend` (`sandbox_backend.py`): E2B hosted, Docker
-for self-host, bubblewrap for local stacks and the tests. With `BwrapBackend` the workspace is the conversation's
+The tools reach the code and its files only through a `SandboxBackend` (`sandbox_backend.py`): Docker,
+bubblewrap for local stacks and the tests. With `BwrapBackend` the workspace is the conversation's
 session workdir, so the artifact route serves anything the code writes.
 
 Auth is the service's own: `Authorization: Bearer <token>` checked by `require_user`, `X-Agent-Subject`
@@ -62,7 +62,7 @@ OUTPUT_MAX_CHARS = 6000
 READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
 # Formats that are not text, so a write_file call naming one stores text no spreadsheet, word processor or PDF
-# reader opens. Each maps to the guest library that makes it (sandbox/deploy/e2b-template/guest-libraries.txt).
+# reader opens. Each maps to the library that makes it (sandbox/requirements.txt).
 BINARY_DOCUMENTS = {
     ".xlsx": "openpyxl", ".xlsm": "openpyxl", ".xls": "openpyxl (as .xlsx)",
     ".docx": "python-docx", ".doc": "python-docx (as .docx)",
@@ -341,7 +341,7 @@ def _listing(backend: SandboxBackend, h: Handle, limit: int = 50) -> list[str]:
 
 def _background_hint(backend_name: str) -> str:
     """What a stopped command's reply tells the model to do instead: start the job in the background with its output in
-    a log, and read the log on a later call. A backgrounded job outlives its call on e2b and docker (the backend
+    a log, and read the log on a later call. A backgrounded job outlives its call on docker (the backend
     contract's test_a_backgrounded_job_outlives_its_call_and_its_log_is_read_later); bwrap ends every process with
     the call, so there the hint would send the model after a log that never fills."""
     if backend_name == "bwrap":
@@ -410,8 +410,8 @@ def build_sandbox_server(
         return say
 
     def _existing(ctx: Context) -> Handle | None:
-        """The conversation's sandbox if it has one. A read needs no new sandbox: on E2B that is a microVM held
-        for minutes just to answer "empty", and on a full host a busy error instead."""
+        """The conversation's sandbox if it has one. A read needs no new sandbox: creating one just to answer
+        "empty" would hold a container for nothing."""
         principal, session = _caller(ctx)
         return backend.find(principal, session, Tier.RUN_CODE)
 

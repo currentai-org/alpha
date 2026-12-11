@@ -1,6 +1,6 @@
 apiVersion: v2
 name: sandbox
-description: Alpha's sandbox service (sandbox/api), where chat runs code, backed by E2B microVM sandboxes
+description: Alpha's sandbox service (sandbox/api), where chat runs code, backed by Docker sandboxes
 type: application
 version: 0.3.0
 appVersion: "0.3.0-preview.36" # x-release-please-version

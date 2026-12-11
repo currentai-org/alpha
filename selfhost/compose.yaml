@@ -1,5 +1,5 @@
 # Alpha, self-hosted: the chat app, Postgres, and one OpenAI-compatible model endpoint. No PostHog,
-# Firecrawl, E2B, Doppler or any hosted service of ours. README.md in this directory has the full guide.
+# Firecrawl, Doppler or any hosted service of ours. README.md in this directory has the full guide.
 #
 #   cp .env.example .env            # then pick one of the two model blocks in it
 #   docker compose up --build                     # a hosted OpenAI-compatible provider (Mistral, ...)

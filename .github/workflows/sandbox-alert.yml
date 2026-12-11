@@ -1,14 +1,11 @@
 name: Sandbox alert
 
 # Reads the sandbox service's Axiom dataset (sandbox/api/logsink.py writes it) every half hour and posts to
-# the alerts channel when a check trips: the E2B host near full or refusing sandboxes, and the log sink
-# dropping records (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
+# the alerts channel when a check trips: the log sink dropping records (sandbox/scripts/axiom_alert.py). The script posts each alert itself; this workflow only runs it.
 #
 # The sandbox-alert environment admits main alone and holds only AXIOM_QUERY_TOKEN, a query token for that
 # dataset, and SLACK_ALERT_WEBHOOK; its AGENT_HEALTHZ_URL variable turns on the log sink check. A run with
 # either secret missing fails and names it, so a missing key shows as a red run and never as a quiet one.
-# To prove the alert reaches the channel, dispatch it with force_near_full: it posts the near-full alert
-# marked as a test, whatever the reading.
 #
 # The log sink's counters on /healthz only grow until the app restarts, so the script keeps the problems it
 # last reported in a state file (--sink-state) and posts each one once. The file rides from run to run as
@@ -25,10 +22,6 @@ on:
         default: 30m
       dry_run:
         description: Print what would be posted; post nothing
-        type: boolean
-        default: false
-      force_near_full:
-        description: Post the near-full alert, marked as a test, whatever the reading
         type: boolean
         default: false
 
@@ -80,7 +73,6 @@ jobs:
           AGENT_HEALTHZ_URL: ${{ vars.AGENT_HEALTHZ_URL }}
           WINDOW: ${{ inputs.window || '30m' }}
           DRY_RUN: ${{ inputs.dry_run && 'yes' || '' }}
-          FORCE: ${{ inputs.force_near_full && 'sandbox-host-near-full' || '' }}
         run: |
           missing=""
           [ -n "$AXIOM_QUERY_TOKEN" ] || missing="$missing AXIOM_QUERY_TOKEN"
@@ -91,7 +83,7 @@ jobs:
           fi
           mkdir -p ../.sink-state
           python3 scripts/axiom_alert.py --window "$WINDOW" --sink-state ../.sink-state/sink.json \
-            ${DRY_RUN:+--dry-run} ${FORCE:+--force "$FORCE"}
+            ${DRY_RUN:+--dry-run}
       # Saved even when a check failed, so a problem that was posted is not posted again on the next run.
       - name: Keep the sink problems this run reported
         if: always() && hashFiles('.sink-state/sink.json') != ''

@@ -1,8 +1,7 @@
 """Where a conversation's code runs, behind one interface.
 
 The tools chat calls (`sandbox_mcp.py`) are written against this interface, so where the code runs is a backend
-choice, not a rewrite: `E2BBackend` (a microVM per conversation, hosted), `DockerBackend` (a hardened container per
-conversation, self-host), and `BwrapBackend` (a bubblewrap child of this service, for local stacks and the tests).
+choice, not a rewrite: `DockerBackend` (a hardened container per conversation) and `BwrapBackend` (a bubblewrap child of this service, for local stacks and the tests).
 
 - `connect(principal, conversation, tier)` creates the conversation's sandbox or resumes it, and returns a handle.
   The sandbox is found from `key_for(principal, conversation)` alone, so any service machine can serve any call.
@@ -71,7 +70,7 @@ class Handle:
     key: str
     tier: Tier
     ref: object = None  # backend-specific: a host path, a sandbox id, an object name
-    slot: int = 1  # which of a pooled backend's hosts holds it (E2B); 1 for a backend with one
+    slot: int = 1  # which of a pooled backend's hosts holds it; 1 for a backend with one
 
 
 @dataclass
