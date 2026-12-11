@@ -199,7 +199,10 @@ What to expect:
   download and 3 to 5 GB of RAM while running.
 - **Two side checks turn on with it.** `violence-recheck` and `support-signal-classifier` follow
   `GUARD_SHADOW_URL` (Feature flags, below). Both call your `TASK_MODEL` (unset, the first model `MODEL_ALLOWLIST` offers),
-  not the classifier. `ALPHA_FLAGS=-violence-recheck,-support-signal-classifier` turns them off.
+  not the classifier. `ALPHA_FLAGS=-violence-recheck,-support-signal-classifier` turns them off. On the
+  model the `local` profile serves, `support-signal-classifier` doesn't run: that llama.cpp ignores the forced
+  tool call it needs. The Support resources card then comes only from the safety screen's self-harm rules and
+  the phrase list in the browser.
 
 **Zentropi S1 on your own GPU**, for text: the model `zentropi-ai/cope-b-s1` (Apache-2.0) served with
 Zentropi's `zentropiai/cope-s1-sglang` image, which answers `POST /v1/systemone`. Set

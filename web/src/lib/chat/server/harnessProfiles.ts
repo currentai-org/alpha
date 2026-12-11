@@ -152,6 +152,12 @@ type HarnessProfile = Readonly<{
 	 */
 	titleAfterAnswer?: boolean;
 	/**
+	 * This model's server ignores a `tool_choice` that names a function: the pinned llama.cpp takes only a
+	 * string there, and reads an object as "auto". The bundled 1.5B model then answers in text, so the
+	 * support check (supportSignal.ts) is skipped rather than spending CPU on a verdict that rarely comes.
+	 */
+	ignoresNamedToolChoice?: true;
+	/**
 	 * On a native turn, calculate requires each group's count after every change before the expression
 	 * (calculateTool.ts). Opt-in per model: it took Medium from 0 of 15 to 10 of 10 on a
 	 * regrouping question, and Large 3 from 0 of 5 to 5 of 5 on a three-turn one.
@@ -249,6 +255,7 @@ const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, 
 const LOCAL_CPU: HarnessProfile = {
 	tricks: ["preTurnRetrieval", "groundedDecoding"],
 	titleAfterAnswer: true,
+	ignoresNamedToolChoice: true,
 	compactFence: true,
 	hedges: false,
 };
@@ -420,6 +427,11 @@ function harnessProfileFor(modelId: string | undefined, { requested = true } = {
 /** Whether this model's conversation title waits for the answer (`titleAfterAnswer`). */
 export function titlesAfterAnswer(modelId: string | undefined): boolean {
 	return harnessProfileFor(modelId).titleAfterAnswer === true;
+}
+
+/** Whether this model's server ignores a `tool_choice` that names a function (`ignoresNamedToolChoice`). */
+export function ignoresNamedToolChoice(modelId: string | undefined): boolean {
+	return harnessProfileFor(modelId, { requested: false }).ignoresNamedToolChoice === true;
 }
 
 /** Whether the fenced turn for this model should carry the reply-language sentence. */
