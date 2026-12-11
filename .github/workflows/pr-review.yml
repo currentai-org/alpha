@@ -229,7 +229,7 @@ jobs:
       - name: Dependabot's pull request waits for a person to start its review
         if: >-
           github.event_name == 'pull_request' && steps.key.outputs.has != '1' &&
-          github.actor == 'dependabot[bot]' && (inputs.enforce || vars.PR_REVIEW_ENFORCE) == 'true'
+          github.event.pull_request.user.login == 'dependabot[bot]' && (inputs.enforce || vars.PR_REVIEW_ENFORCE) == 'true'
         run: |
           echo "::error title=Dependabot pull requests need the review label::Nobody has reviewed this head: a run Dependabot starts gets no review key. To review it, add the review label to this pull request. If the label is already on, remove it and add it again. Re-running this job does not help."
           exit 1
