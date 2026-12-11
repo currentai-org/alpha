@@ -12,6 +12,7 @@ import { knownWeakSpotFor } from "$lib/chat/server/modelWeakSpots";
 import { workspaceOrgCreationEnabled } from "$lib/chat/server/workspacesGate";
 import { autoRoutingEnabled } from "$lib/chat/server/autoRoutingGate";
 import { autoLargeTaskModel } from "$lib/chat/server/autoLargeTask";
+import { operatorLanguageModels } from "$lib/chat/server/env/operatorModels";
 import { autoRepickEnabled, autoRepickGiveUpFor } from "$lib/chat/server/autoRepickGate";
 import { clefRoutingEnabled } from "$lib/chat/server/clefRoutingGate";
 import { humanEvalEnabled } from "$lib/chat/server/humanEval/gate";
@@ -197,6 +198,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		autoLargeTaskModel: autoRoutingEnabled()
 			? autoLargeTaskModel(models.filter((m) => !m.unlisted).map((m) => m.id))
 			: undefined,
+		// The models the operator's models file sends each language to (roles.languages), which Auto follows.
+		autoLanguageModels: autoRoutingEnabled() ? operatorLanguageModels() : {},
 		// Auto picks again inside a turn its first choice did not answer (autoRepickGate.ts).
 		autoRepickEnabled: autoRoutingEnabled() && autoRepickEnabled(),
 		// How long Auto waits on each listed model's first word, so the live log can say a model is slow to start

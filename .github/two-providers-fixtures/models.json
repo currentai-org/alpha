@@ -10,6 +10,7 @@
   "roles": {
     "default_chat": "mistral-large-2610",
     "task": "mistral-large-2610",
-    "picker": ["mistral-large-2610", "second-provider-model"]
+    "picker": ["mistral-large-2610", "second-provider-model"],
+    "languages": { "yor": "second-provider-model" }
   }
 }

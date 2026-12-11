@@ -34,6 +34,10 @@ function applyOperatorModelsFile(env: Record<string, string | undefined>) {
 	if (extraHosts.length) {
 		console.info(`[config] the picker also offers models from ${extraHosts.length} more provider(s): ${extraHosts.join(", ")}`);
 	}
+	const languages = Object.entries(loaded.languageModels);
+	if (languages.length) {
+		console.info(`[config] Auto sends ${languages.map(([tag, model]) => `${tag} to ${model}`).join(", ")} (roles.languages)`);
+	}
 	if (loaded.replaced.length) {
 		console.warn(`[config] ALPHA_MODELS_FILE replaces these settings, which are ignored: ${loaded.replaced.join(", ")}`);
 	}

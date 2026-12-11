@@ -1885,10 +1885,14 @@ jobs:
             .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
             web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/ \
             .github/deploy-operator-mcp-smoke.sh .github/deploy-operator-mcp.compose.yaml web/e2e/deploy-operator-mcp.spec.ts \
-            web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts)
+            web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts \
+            .github/deploy-two-providers.sh .github/deploy-two-providers.compose.yaml .github/two-providers-fixtures/ \
+            web/e2e/deploy-two-providers.spec.ts web/e2e/deploy-two-providers.config.ts web/config/inference.ts \
+            web/src/lib/chat/server/env/operatorModels.ts web/src/lib/chat/routing/languageModel.ts \
+            web/src/lib/chat/routing/choice.ts web/src/lib/chat/routing/languages.ts web/src/lib/chat/routing/localClassifier.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+            echo "No data profile, MCP client or per-language model change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # Datasette: the pinned image, or this commit's build while that tag is unpublished.
@@ -1930,6 +1934,11 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-operator-mcp-smoke.sh
 
+      # The models file's per-language model (roles.languages), on the web image and browser this job already has.
+      - name: A models file sends Yoruba to one model and English to another
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-two-providers.sh browser
+
       - name: The data spec's traces
         if: failure() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1938,6 +1947,7 @@ jobs:
           path: |
             web/test-results/selfhost-datasette
             web/test-results/deploy-operator-mcp
+            web/test-results/deploy-two-providers
           if-no-files-found: ignore
 
   # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe

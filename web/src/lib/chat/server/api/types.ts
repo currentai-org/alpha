@@ -103,6 +103,8 @@ export interface FeatureFlags {
 	autoRoutingEnabled: boolean;
 	// A self-host's model for large tasks (AUTO_LARGE_TASK_MODEL), when Auto has no catalogued model to rank.
 	autoLargeTaskModel?: string;
+	// A self-host's model for each language, by detected tag (roles.languages in its models file).
+	autoLanguageModels: Readonly<Record<string, string>>;
 	// Auto picks again inside a turn its first choice did not answer (autoRepickGate.ts).
 	autoRepickEnabled: boolean;
 	// Each listed model's wait for a first word before Auto asks another, in ms; empty while off.
