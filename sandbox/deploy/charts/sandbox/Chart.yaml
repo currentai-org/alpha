@@ -3,4 +3,4 @@ name: sandbox
 description: Alpha's sandbox service (sandbox/api), where chat runs code, backed by E2B microVM sandboxes
 type: application
 version: 0.3.0
-appVersion: "0.3.0-preview.34" # x-release-please-version
+appVersion: "0.3.0-preview.35" # x-release-please-version

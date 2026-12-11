@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.0-preview.35](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.34...v0.3.0-preview.35) (2026-12-11)
+
+No database migration and no breaking change. One new optional `.env` key: `ALPHA_DEMO`. The first update downloads newer images for the embedder, dictation, the s3 profile's SeaweedFS and the sandbox's Docker proxy.
+
+### Features
+
+* **chat:** `ALPHA_DEMO=true` runs a no-data demo: no sign-in, every chat temporary and deleted, and no code sandbox. Off unless set ([#627](https://github.com/currentai-org/alpha/pull/627))
+* **selfhost:** a models file can name the model that answers in a given language, under `roles.languages` ([#688](https://github.com/currentai-org/alpha/pull/688))
+* **selfhost:** the boot log says how to add Qwen3Guard to a Shieldstral stack ([#691](https://github.com/currentai-org/alpha/pull/691))
+* **models:** a model answering through a newer minor version is named at that version everywhere ([#681](https://github.com/currentai-org/alpha/pull/681))
+
+### Bug Fixes
+
+* **selfhost:** the README's first run works again: its steps create the admin account, and `SMOKE_SIGN_IN=1 ./smoke.sh` checks the install with it ([#692](https://github.com/currentai-org/alpha/pull/692))
+* **chat:** Auto recognises Hausa, which it read as Tagalog, Malay or Czech ([#689](https://github.com/currentai-org/alpha/pull/689))
+* **chat:** an answer whose safety check didn't finish and that also paused on an approval shows one Retry, not two ([#685](https://github.com/currentai-org/alpha/pull/685))
+* **models:** a model answering through a newer minor version gets tools when that version is the one shown to call them ([#684](https://github.com/currentai-org/alpha/pull/684))
+
+### Dependencies
+
+* **sandbox:** Sockguard 3.0.0 ([#568](https://github.com/currentai-org/alpha/pull/568), [#571](https://github.com/currentai-org/alpha/pull/571))
+* **selfhost:** Text Embeddings Inference 1.10 ([#567](https://github.com/currentai-org/alpha/pull/567), [#569](https://github.com/currentai-org/alpha/pull/569)), SeaweedFS 4.56 ([#564](https://github.com/currentai-org/alpha/pull/564), [#570](https://github.com/currentai-org/alpha/pull/570)), the Whisper ASR service ([#566](https://github.com/currentai-org/alpha/pull/566)) and Caddy 2.11.9 ([#565](https://github.com/currentai-org/alpha/pull/565))
+
 ## [0.3.0-preview.34](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.33...v0.3.0-preview.34) (2026-12-10)
 
 ### ⚠ BREAKING CHANGES

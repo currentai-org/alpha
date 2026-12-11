@@ -4,7 +4,7 @@
 image:
   repository: ghcr.io/currentai-org/alpha-workspace
   # The release tag sandbox-service-image.yml publishes. A digest (sha256:...) in `digest` wins over the tag.
-  tag: "0.3.0-preview.34" # x-release-please-version
+  tag: "0.3.0-preview.35" # x-release-please-version
   digest: ""
   pullPolicy: IfNotPresent
 
