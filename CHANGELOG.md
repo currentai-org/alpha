@@ -4,6 +4,10 @@
 
 No database migration, no breaking change and no new `.env` key.
 
+### Safety
+
+* **safety:** every safety rule needs a higher score to fire. Shieldstral's default goes from 0.5 to 0.8, self-harm method from 0.45 to 0.75 and child grooming from 0.2 to 0.5, and the hosted S1 classifier's rules move from 0.5 to 0.8 (self-harm from 0.45 to 0.75) ([#584](https://github.com/currentai-org/alpha/pull/584))
+
 ### Bug Fixes
 
 * **safety:** the crime rule no longer declines plain computation in the sandbox, lawfully published public records such as a city's annual accounts, or questions about the assistant itself ([#712](https://github.com/currentai-org/alpha/pull/712))
