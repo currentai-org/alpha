@@ -1,7 +1,7 @@
 name: safety screen calibration
 
-# Per-rule recall and false-positive rate of the paired safety screen (Qwen3Guard for 13 rules,
-# Shieldstral for both child rules, self-harm method and anthropomorphism) beside Shieldstral alone, on the
+# Per-rule recall and false-positive rate of the paired safety screen (Qwen3Guard for 9 rules,
+# Shieldstral for both child rules, the five self-harm rules and anthropomorphism) beside Shieldstral alone, on the
 # shared fixtures in web/scripts/lib/shieldFixtures.mjs. It boots only the two classifiers from
 # selfhost/compose.yaml (the safety profile, the same pinned llama.cpp image and GGUFs the self-host smoke
 # uses) and runs web/src/lib/chat/server/detectors/safetyScreen.calibration.live.spec.ts against them.

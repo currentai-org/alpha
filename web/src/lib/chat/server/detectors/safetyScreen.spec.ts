@@ -119,7 +119,7 @@ describe("the judge dispatches on SAFETY_SCREEN, with no fallback between detect
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
-	it("sends exactly the four paired rules, and every picture rule, to Shieldstral under the pairing", async () => {
+	it("sends exactly the paired rules, every self-harm rule among them, and every picture rule, to Shieldstral under the pairing", async () => {
 		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
 		vi.stubEnv("QWEN3GUARD_URL", "http://q");
 		shield.judge.mockResolvedValue({ answer: { kind: "token", yes: false }, httpOk: true });
@@ -128,6 +128,7 @@ describe("the judge dispatches on SAFETY_SCREEN, with no fallback between detect
 		for (const key of rules) await screenJudge({ kind: "text", text: `t-${key}` }, query(key), 0.5, ctx());
 		const asked = shield.judge.mock.calls.map((c) => c[1]);
 		expect(new Set(asked)).toEqual(new Set(SHIELDSTRAL_PAIRED_RULES.map(query)));
+		for (const key of rules.filter((k) => k.startsWith("chat-block-self-harm"))) expect(asked, key).toContain(query(key));
 		await screenJudge({ kind: "image", image: {} as never }, query("chat-block-violence"), 0.5, ctx());
 		expect(shield.judge).toHaveBeenCalledTimes(SHIELDSTRAL_PAIRED_RULES.length + 1);
 	});
