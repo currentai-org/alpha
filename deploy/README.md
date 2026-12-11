@@ -18,7 +18,7 @@ cd deploy
 echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env   # your own address: the first admin
 docker compose pull
 docker compose up -d --wait
-SMOKE_CHAT_PATH= SMOKE_EMAIL=you@example.org ./smoke.sh   # creates that account and sends one turn
+SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh   # creates that account and sends one turn
 ```
 
 The smoke test asks for a password. Or open http://localhost:3000 and create the account there.
@@ -359,7 +359,7 @@ its database, every 10 seconds by default, so a quick burst can run a little pas
 ## Without a browser
 
 `smoke.sh` is a worked example of a turn over HTTP. Both stacks serve the chat at the root, so run it as
-`SMOKE_CHAT_PATH= SMOKE_EMAIL=you@example.org ./smoke.sh` to sign in first, or without `SMOKE_EMAIL` where
+`SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh` to sign in first, or without `SMOKE_SIGN_IN` where
 guests may chat. `GET /api/models` lists the model ids. `POST /conversation` with `{"model": "<id>"}`
 starts a conversation and returns its `conversationId`, and `POST /conversation/<id>` with a multipart
 `data` field (`{"inputs": "...", "id": "<the parent message's id, or a new one for a first turn>", "is_retry": false, "newMessageIds": {"assistant":
@@ -507,7 +507,8 @@ undo them. Back up first, every time.
    the seconds the volume copy takes.
 3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
-5. `SMOKE_CHAT_PATH= SMOKE_EMAIL=you@example.org ./smoke.sh` signs in and sends one turn to the upgraded stack.
+5. `SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh` signs in with your admin account's password and sends one turn to the upgraded stack. With a mailer
+   set up there is no password sign-in, so sign in in the browser and ask a question there.
 
 To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from step 2 into a fresh
 stack. Anything written after that backup is lost:

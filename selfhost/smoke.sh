@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end smoke for the self-host stack: bring it up with the local model, then send one chat turn
-# as a signed-out guest (as an account, with deploy/smoke.sh's SMOKE_EMAIL) and require a non-empty answer (deploy/smoke.sh, on the chat surface's root
+# as a signed-out guest (as an account, with deploy/smoke.sh's SMOKE_SIGN_IN) and require a non-empty answer (deploy/smoke.sh, on the chat surface's root
 # paths). Exits non-zero on any failure, so CI can run it.
 #
 #   selfhost/smoke.sh                # up --build with --profile local, smoke, leave the stack running

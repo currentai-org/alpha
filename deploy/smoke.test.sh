@@ -52,4 +52,10 @@ SIGNUP_CODE=403 check "a refused sign-up fails saying sign-up may be closed" no-
 check "the password never reaches the output" no-tools 0 "SMOKE PASS"
 if grep -qF "$SMOKE_PASSWORD" "$dir/log"; then echo "FAIL the password is in the output" >&2; failed=1; fi
 SMOKE_PASSWORD="" check "an address with no password and no terminal fails" no-tools 1 "no terminal to ask on" < /dev/null
+unset SMOKE_EMAIL
+# The address comes from the .env beside the stack, so a reader never types a second one that takes the only account.
+run=$dir/run; mkdir "$run"; cp -r smoke.sh smoke-fixtures "$run"; cd "$run" || exit 1
+SMOKE_SIGN_IN=1 check "signing in with no admin address set fails naming the setting" no-tools 1 "add ALPHA_ADMIN_EMAILS=you@example.org"
+echo "ALPHA_ADMIN_EMAILS=first@example.org, second@example.org" > .env
+SMOKE_SIGN_IN=1 check "signing in takes the first admin address in .env" no-tools 0 "ok   signed in as first@example.org"
 exit "$failed"

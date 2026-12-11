@@ -65,7 +65,7 @@ first source. It needs `curl` and `jq`:
 
 <!-- tier1-walk-answer:start -->
 ```sh
-SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always SMOKE_EMAIL=you@example.org ./smoke.sh
+SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always SMOKE_SIGN_IN=1 ./smoke.sh
 ```
 <!-- tier1-walk-answer:end -->
 
@@ -218,7 +218,7 @@ the password, and creates the account if you haven't yet:
 
 <!-- readme-walk-answer:start -->
 ```sh
-SMOKE_NO_UP=1 SMOKE_EMAIL=you@example.org ./smoke.sh
+SMOKE_NO_UP=1 SMOKE_SIGN_IN=1 ./smoke.sh
 ```
 <!-- readme-walk-answer:end -->
 

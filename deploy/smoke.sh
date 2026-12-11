@@ -13,7 +13,8 @@
 #   SMOKE_WEB_SEARCH=always deploy/smoke.sh          # search the web first; the answer must cite a source
 #   SMOKE_DELETE=1 deploy/smoke.sh                   # delete the conversation on every exit, so a scheduled probe leaves no rows
 #   SMOKE_MODEL=mistral-large-2610 deploy/smoke.sh   # ask this model, not the first one the model list names
-#   SMOKE_EMAIL=you@example.org deploy/smoke.sh      # sign in first (guest chat is off on a fresh stack); with no such
+#   SMOKE_SIGN_IN=1 ./smoke.sh                      # sign in first as the first ALPHA_ADMIN_EMAILS address in ./.env
+#   SMOKE_EMAIL=you@example.org deploy/smoke.sh      # ...or as this address (guest chat is off on a fresh stack); with no such
 #                                                    # account yet, create it. Asks for the password, or reads SMOKE_PASSWORD
 #   SMOKE_JAR=jar deploy/smoke.sh                    # send this cookie jar's session, a signed-in member's, not a new guest's
 #
@@ -61,6 +62,10 @@ auth() { # PATH BODY-FILTER: the status of one sign-in call. jq reads the passwo
 		curl -s "${hdr[@]}" -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
 			-H 'content-type: application/json' --data-binary @- "$BASE/chat/api/auth/$1"
 }
+if [ -n "${SMOKE_SIGN_IN:-}" ] && [ -z "${SMOKE_EMAIL:-}" ]; then
+	SMOKE_EMAIL=$(sed -n 's/^ALPHA_ADMIN_EMAILS=//p' .env 2>/dev/null | tail -n 1 | cut -d, -f1 | tr -d '"[:space:]') || SMOKE_EMAIL=""
+	[ -n "$SMOKE_EMAIL" ] || fail "SMOKE_SIGN_IN needs your address: add ALPHA_ADMIN_EMAILS=you@example.org to $PWD/.env, or set SMOKE_EMAIL"
+fi
 if [ -n "${SMOKE_EMAIL:-}" ]; then
 	if [ -z "${SMOKE_PASSWORD:-}" ]; then
 		[ -t 0 ] || fail "SMOKE_EMAIL is set with no SMOKE_PASSWORD, and there is no terminal to ask on"
@@ -83,7 +88,7 @@ fi
 # Sent with the jar: with guest chat off, a request with no session is redirected to sign in, and a
 # redirect's empty body would read as "no model advertised".
 code=$(curl -s "${hdr[@]}" -o "$tmp/models" -w '%{http_code}' --max-time 20 -b "$jar" "$BASE$CHAT/api/models") || fail "GET $CHAT/api/models failed"
-[ "$code" = 200 ] || fail "GET $CHAT/api/models returned $code, not 200 (a 302 means guest chat is off: set SMOKE_EMAIL to sign in, or to create the first account)"
+[ "$code" = 200 ] || fail "GET $CHAT/api/models returned $code, not 200 (a 302 means guest chat is off: set SMOKE_SIGN_IN=1 to sign in, or to create the first account)"
 models=$(cat "$tmp/models")
 model=${SMOKE_MODEL:-$(jq -r '.[0].id // .[0].name // empty' <<<"$models")}
 [ -n "$model" ] || fail "no model advertised: $(head -c 500 <<<"$models")"
