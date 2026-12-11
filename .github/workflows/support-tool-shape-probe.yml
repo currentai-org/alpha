@@ -23,7 +23,7 @@ jobs:
           set -- $M
           nproc; lscpu | grep 'Model name'
           img=$(grep -oE 'ghcr.io/ggml-org/llama.cpp:server@sha256:[0-9a-f]{64}' selfhost/compose.yaml | head -1)
-          docker run -d --name l -p 8080:8080 "$img" --host 0.0.0.0 --port 8080 --hf-repo "$1" --hf-file "$2" --ctx-size 16384 --jinja > /dev/null
-          timeout 900 bash -c 'until curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; do sleep 3; done' || { docker logs l | tail -30; exit 1; }
+          docker run -d --name llm -p 8080:8080 "$img" --host 0.0.0.0 --port 8080 --hf-repo "$1" --hf-file "$2" --ctx-size 16384 --jinja > /dev/null
+          timeout 900 bash -c 'until curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; do sleep 3; done' || { docker logs llm | tail -30; exit 1; }
           node .github/probe/shape.mjs
-          docker logs l 2>&1 | grep -i "wrong type" | sort | uniq -c | head -3
+          docker logs llm 2>&1 | grep -i "wrong type" | sort | uniq -c | head -3
