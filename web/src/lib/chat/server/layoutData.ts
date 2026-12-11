@@ -26,7 +26,7 @@ import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
 import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
-import { historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
+import { historyKeyCreationOffered, historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
 import { statusPageUrl } from "$lib/chat/server/statusPage";
 import { custodialStorageViewEnabledForUser } from "$lib/chat/server/storage/custodialStorageGate";
@@ -178,6 +178,7 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// Enrolling and unlocking the history key in this browser (historyKeyGate.ts): withheld, with an
 		// error logged, where the deployment has nowhere to keep the key.
 		historyKeyEnabled: historyKeyEnrollmentOffered(Boolean(accountId)),
+		historyKeyCreatable: historyKeyCreationOffered(Boolean(accountId)),
 		// The settings nav "Storage" tab, gated on the same per-account read /chat/storage
 		// 404s on.
 		custodialStorageEnabled: custodialStorageAllowed,

@@ -93,7 +93,6 @@ async function cappedText(request: Request): Promise<string> {
 async function sealExistingHistory(locals: App.Locals): Promise<"sealed" | "not_sealed" | undefined> {
 	const userId = locals.user?._id?.toString();
 	if (!userId) return undefined;
-	if (!conversationSealWritesOn()) return "not_sealed";
 	const started = Date.now();
 	try {
 		const report = await sealOwnerHistory(userId);
@@ -164,6 +163,11 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	if (body.format !== WRAP_FORMAT) error(400, "This page is out of date: reload it to change your history key");
 	const wrapped = new Uint8Array(Buffer.from(body.wrapped, "base64"));
 	try {
+		// A new key is a promise that this person's chats are encrypted, so none is kept where new turns
+		// would be stored in plaintext. A key already kept can still be rewrapped: it opens older chats.
+		if (!conversationSealWritesOn() && !(await readHistoryKey(grant, custodialKeyBucket()))) {
+			error(503, "This deployment does not encrypt chats, so there is no history key to make");
+		}
 		const { created } = await storeHistoryKey(grant, custodialKeyBucket(), withAdvisoryLock, {
 			wrapped,
 			recipient: body.recipient,
