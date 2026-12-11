@@ -129,6 +129,9 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					p === `${CHAT_ROUTE_ROOT}/manifest.webmanifest` ||
 					// The incident banner's state: a status page is read most while something is down.
 					p === `${CHAT_ROUTE_ROOT}/api/status` ||
+					// Which build is serving: update.sh reads it to know what it is moving from, and a host whose
+					// model is down is one that may need the update.
+					p === `${CHAT_ROUTE_ROOT}/api/version` ||
 					p.includes("/.well-known/") ||
 					p.startsWith(`${CHAT_ROUTE_ROOT}/admin`);
 				if (!modelFree) {
