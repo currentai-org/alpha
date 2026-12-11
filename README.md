@@ -42,6 +42,8 @@ Face's router.
 git clone --branch v0.3.0-preview.34 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/deploy
 ./setup.sh
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
+docker compose pull
 docker compose up -d --wait
 ```
 <!-- tier1-walk:end -->
@@ -50,18 +52,20 @@ docker compose up -d --wait
 people may upload pictures and files. It then
 recommends one choice per piece, generates the secrets, and writes `.env`. `up --wait` returns once every
 service is healthy. In CI, on 2 CPUs and 2 GB, these commands reach a cited answer in under a minute, with
-a peak of 1.4 to 1.7 GB. On a fresh machine the first `up` also downloads the images, which takes a few
-minutes more. If it stops with `No such image`, a container was created before its download finished: run
-`docker compose up -d --wait` again.
+a peak of 1.4 to 1.7 GB. On a fresh machine the `pull` downloads the images first, which takes a
+few minutes more.
 
-Open http://localhost:3000, choose to chat as a guest, and ask a question.
+Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`. It is
+the admin account, so /admin opens for it. Sign-up closes after that first account, and nobody chats
+without one. [`deploy/README.md`](deploy/README.md#guest-chat) says how to let guests in.
 
-To check the install without a browser, send one guest turn that searches the web first. The command
-prints the answer and its first source, and needs `curl` and `jq`:
+To check the install without a browser, send one turn that searches the web first. The command asks for
+a password, signs in with it (or creates the account, if you haven't yet), and prints the answer and its
+first source. It needs `curl` and `jq`:
 
 <!-- tier1-walk-answer:start -->
 ```sh
-SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always ./smoke.sh
+SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always SMOKE_SIGN_IN=1 ./smoke.sh
 ```
 <!-- tier1-walk-answer:end -->
 
@@ -196,6 +200,7 @@ git clone --branch v0.3.0-preview.34 https://github.com/currentai-org/alpha.git 
 cd alpha/selfhost
 sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
   -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
 <!-- readme-walk:end -->
@@ -207,11 +212,13 @@ The first start builds the image (under 3 minutes in CI on 2 CPUs and 8 GB) and 
 `docker compose logs -f web` shows the app's log while you wait. Answers are slower and weaker than a
 hosted model's. `selfhost/README.md` names a smaller model for a low-memory machine.
 
-To check the install, send one guest turn and print the answer:
+Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`: the
+first account, and the admin. To check the install without a browser, send one turn. The command asks for
+the password, and creates the account if you haven't yet:
 
 <!-- readme-walk-answer:start -->
 ```sh
-SMOKE_NO_UP=1 ./smoke.sh
+SMOKE_NO_UP=1 SMOKE_SIGN_IN=1 ./smoke.sh
 ```
 <!-- readme-walk-answer:end -->
 

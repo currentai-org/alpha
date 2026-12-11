@@ -463,7 +463,7 @@ if [ "${tools:-no}" = yes ]; then
 fi
 
 say ""
-say "Wrote deploy/.env. Next: docker compose up -d --wait"
+say "Wrote deploy/.env. Next: docker compose pull && docker compose up -d --wait"
 if [ -z "$task" ] && [ "$(choice chat)" != local ]; then
 	say "Side calls (titles, whether to search) run on the chat model, since no Mistral Small is listed. If it reasons before answering, set TASK_MODEL in .env to a fast model MODEL_ALLOWLIST names."
 fi
