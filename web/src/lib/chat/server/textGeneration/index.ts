@@ -63,6 +63,7 @@ import {
 } from '$lib/chat/server/mcp/turnKit';
 import { composeKits } from '$lib/chat/server/mcp/serversKit';
 import { config } from '$lib/chat/server/config';
+import { operatorMarksTools } from '$lib/chat/server/env/operatorModels';
 import { logger } from '$lib/chat/server/logger';
 import { servingFor } from '$lib/chat/server/serving';
 import {
@@ -1106,7 +1107,13 @@ export async function* textGenerationWithoutTitle(
 	// data. The single-Space pass above is untouched either way.
 	let turnTools: NativeToolKit | undefined;
 	const runsToolLoop = ctx.model.supportsTools && !answersNativeFirst(ctx.model.id ?? ctx.model.name);
-	const mcpKit = lastUserText && !toolTurn ? await mcpServersKitForTurn(ctx) : undefined;
+	const mcpKit =
+		lastUserText && !toolTurn
+			? await mcpServersKitForTurn(ctx, undefined, undefined, {
+					// The sandbox only on a model the operator's own file marks, never on a hosted pipeline model.
+					withSandbox: runsToolLoop && operatorMarksTools(ctx.model.id ?? ctx.model.name)
+				})
+			: undefined;
 	if (mcpKit && lastUserText) {
 		if (runsToolLoop) {
 			turnTools = composeKits(calculateTool ? CALCULATE_KIT : undefined, mcpKit);
@@ -1320,7 +1327,7 @@ export async function* textGenerationWithoutTitle(
 			reasoningEffort: turnReasoningEffort({
 				chosen: ctx.reasoningEffort,
 				defaultAllowed: ctx.reasoningDefaultAllowed,
-				turnType: (built.kind === 'tools' ? built.kit.turnType : undefined) ?? 'ordinary'
+				turnType: (built.kind === 'tools' ? built.kit : turnTools)?.turnType ?? 'ordinary'
 			}),
 			...(built.kind === 'tools'
 				? { nativeTools: built.kit }
