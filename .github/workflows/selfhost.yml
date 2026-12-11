@@ -30,6 +30,7 @@
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
 # `deploy-guest-chat-off`: deploy/ as shipped, with no AUTOMATIC_LOGIN set, sends visitors to sign-in with no guest session, and answers a member.
+# `deploy-demo-no-code`: with ALPHA_DEMO=true, a member signed in before the demo was turned on asks for a code run and is answered with no sandbox offered.
 # `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, leaves it out of backups, and keeps it across down -v.
 # `selfhost-sealed-by-default`: the same on selfhost/, built from this checkout; neither backup.sh archive holds the key.
 # `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
@@ -969,6 +970,42 @@ jobs:
           if [ "$code" -ne 0 ]; then
             echo "::error title=deploy guest chat off::the guest-chat-off check exited $code. The web log follows."
             cat "$DEPLOY_GUEST_CHAT_OFF_LOG"
+          fi
+          exit "$code"
+
+  deploy-demo-no-code:
+    # The no-data demo runs no code (.github/deploy-demo-no-code.sh): a member signed in before ALPHA_DEMO was
+    # turned on asks for a code run once it is on, and is answered with no sandbox offered. It runs this commit's
+    # image: the refusal is web code (sandboxServerFor).
+    name: the no-data demo runs no code, even for a member signed in before it was turned on
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: The demo answers a run-code request without a sandbox
+        env:
+          DEPLOY_DEMO_NO_CODE_LOG: ${{ runner.temp }}/demo-no-code.log
+        run: |
+          set +e
+          ./.github/deploy-demo-no-code.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy demo no code::the demo no-code check exited $code. The web log follows."
+            cat "$DEPLOY_DEMO_NO_CODE_LOG"
           fi
           exit "$code"
 

@@ -9,6 +9,7 @@ import { config } from "$lib/chat/server/config";
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { z } from "zod";
 import JSON5 from "json5";
+import { demoMode } from "$lib/chat/server/demo";
 
 const stringWithDefault = (value: string) =>
 	z
@@ -67,5 +68,7 @@ export const ACCOUNTS_FLAG = "accounts";
  * false would silently pull sign-in out from under it.
  */
 export function loginEnabled(): boolean {
+	// The no-data demo keeps no account, so it offers no sign-in whatever the flag or OIDC config says.
+	if (demoMode()) return false;
 	return flagEnabledOr(ACCOUNTS_FLAG, () => !!OIDConfig.CLIENT_ID);
 }

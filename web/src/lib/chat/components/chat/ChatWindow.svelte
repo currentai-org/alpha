@@ -1551,7 +1551,8 @@ Modified by Current AI from huggingface/chat-ui.
 			{/if}
 			<!-- Temporary chat: the switch on the landing (a new chat only), and what it means
 			     under the composer for as long as the chat is open. -->
-			{#if !page.params.id && !shared}
+			<!-- The no-data demo (server/demo.ts) makes every chat temporary, so it has no switch. -->
+			{#if !page.params.id && !shared && !page.data.demo}
 				<div class="flex justify-center pt-2">
 					<button
 						type="button"
@@ -1564,7 +1565,11 @@ Modified by Current AI from huggingface/chat-ui.
 					</button>
 				</div>
 			{/if}
-			{#if temporary || (!page.params.id && $temporaryNext)}
+			{#if page.data.demo}
+				<p class="pt-1 text-center type-caption text-fg-2" role="status" data-testid="temporary-chat-line">
+					{m.chat_demoTemporaryLine()}
+				</p>
+			{:else if temporary || (!page.params.id && $temporaryNext)}
 				<p class="pt-1 text-center type-caption text-fg-2" role="status" data-testid="temporary-chat-line">
 					{m.chat_temporaryLine()}
 				</p>

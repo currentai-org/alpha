@@ -20,6 +20,7 @@
 	import ChatAppLayout from '$lib/chat/components/ChatAppLayout.svelte';
 	import { ThemeProvider } from '@aipotluck/alpha-ds';
 	import MaintenanceBanner from '$lib/chat/components/MaintenanceBanner.svelte';
+	import DemoBanner from '$lib/chat/components/DemoBanner.svelte';
 	import StatusBanner from '$lib/chat/components/StatusBanner.svelte';
 	import {
 		CHAT_WINDOW_DEFAULT_MODE,
@@ -613,6 +614,7 @@
 
 {#snippet appBody()}
 	<MaintenanceBanner banner={data.maintenanceBanner} />
+	<DemoBanner />
 	<StatusBanner />
 	<div class="relative min-h-0 flex-1">
 		<ChatAppLayout

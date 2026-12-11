@@ -126,6 +126,9 @@ export const ENV_MANIFEST = {
 		bootReq: "production",
 		desc: "Production must set it to \"hosted\": a production deployment without it refuses to boot, because a process with no PUBLIC_POSTHOG_KEY would otherwise read each flag's self-host default. \"hosted\" keeps those defaults off in a process that has no PUBLIC_POSTHOG_KEY on purpose (the unit suites). A self-host sets \"selfhost\": the self-host compose stack does, and it is what lets a self-host in production mode run without Coop (moderation.ts), keep its own MODEL_ALLOWLIST and role models (committedConfigEnv in config/inference.ts), honour CSAM_SCAN=off, and skip our status page and Hugging Face's embedder. A preview or local process leaves it unset, and then a process with no PUBLIC_POSTHOG_KEY reads each flag's self-host default.",
 	},
+	ALPHA_DEMO: {
+		desc: "\"true\" runs the no-data demo (server/demo.ts): no sign-in is offered and Better Auth refuses every POST, every chat is a temporary chat deleted when its tab leaves it or within the hour after an hour idle, and a banner points to running your own Alpha. Unset or anything else, a normal deployment.",
+	},
 	ALPHA_FLAGS: {
 		desc: "Self-hosted only (read when PUBLIC_POSTHOG_KEY is unset). Comma-separated flag overrides: \"+key\" turns a flag on, \"-key\" turns it off, on top of each key's self-host default in flagKeys.ts. Ignored when PostHog is configured.",
 	},
