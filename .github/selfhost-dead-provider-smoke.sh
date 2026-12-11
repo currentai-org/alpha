@@ -52,6 +52,10 @@ echo "ok   / 200 with the provider down"
 status=$(code /api/status status)
 [ "$status" = 200 ] || fail "GET /api/status answered $status with the provider down (want 200)"
 echo "ok   /api/status 200"
+# update.sh reads the version to learn what it is moving from, and a host with its provider down may need the update.
+served=$(curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true)
+[ -n "$served" ] || fail "update.sh's version check got no version with the provider down"
+echo "ok   update.sh's version check reads $served"
 
 health=$(code /healthcheck health)
 [ "$health" = 503 ] || fail "GET /healthcheck answered $health (want 503: no chat turn can be served)"

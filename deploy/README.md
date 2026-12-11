@@ -567,6 +567,11 @@ sudo ./update.sh --install-timer   # every hour, as the checkout's owner; journa
 ./update.sh --check                # only say what it would do
 ```
 
+A members-only stack (guest chat off, the default since 0.3.0-preview.31) on 0.3.0-preview.37 or earlier
+cannot update itself: its running app sends `update.sh`'s version check to sign-in, so each run stops with
+"nothing answers". Upgrade it once by hand, as "Upgrade" above says, to 0.3.0-preview.38 or later;
+`update.sh` works from then on.
+
 On a release from before `update.sh` existed, copy it into `deploy/` from the repository's main
 branch first; it keeps itself there across checkouts. It takes only X.Y.Z releases unless `.env` sets
 `ALPHA_UPDATE_CHANNEL=preview`. It refuses when `DATABASE_URL` names a Postgres outside this stack,

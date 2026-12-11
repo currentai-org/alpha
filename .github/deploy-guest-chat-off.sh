@@ -4,7 +4,8 @@
 #   - with no AUTOMATIC_LOGIN in .env, deploy/compose.yaml alone gives web AUTOMATIC_LOGIN=true;
 #   - a cookie-less page load and a cookie-less turn are both sent to sign-in, and neither response sets
 #     the session cookie (hf-chat), so no guest session is started;
-#   - a person who signs up and signs in still opens a conversation and gets an answer.
+#   - a person who signs up and signs in still opens a conversation and gets an answer;
+#   - update.sh's version check, which has no session, still reads the version.
 #
 #   .github/deploy-guest-chat-off.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -79,4 +80,9 @@ d=$(jq -cn --arg id "$(newid)" '{inputs:"Reply with one short sentence: what is 
 curl -sN -o "$work/turn" --max-time 200 -b "$jar" -c "$jar" -H "origin: $BASE" -F "data=$d" "$BASE/conversation/$cid" || true
 grep -qF "comes from the mock model" "$work/turn" || fail "a signed-in member's turn got no answer: $(head -c 300 "$work/turn")"
 echo "ok   a signed-in member opens a conversation and is answered"
+
+# update.sh learns what it is moving from with no session, once an account exists: the same request it makes.
+served=$(curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true)
+[ -n "$served" ] || fail "update.sh's version check got no version without a session: $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$BASE/chat/api/version")"
+echo "ok   update.sh's version check reads $served without a session"
 echo "GUEST CHAT OFF PASS"
