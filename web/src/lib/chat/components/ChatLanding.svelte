@@ -13,6 +13,7 @@
 	import NoModelsAvailable from '$lib/chat/components/NoModelsAvailable.svelte';
 	import type { GETModelsResponse } from '$lib/chat/server/api/types';
 	import { AUTO, modelChoice, resolveModel } from '$lib/chat/routing/choice';
+	import { readBeforeRouting } from '$lib/chat/routing/languageModel';
 	import { busyHere, busyNow, serverBusy, serverBusyNow } from '$lib/chat/routing/busyHere';
 	import { m } from '$lib/paraglide/messages.js';
 	import {
@@ -68,7 +69,7 @@
 			// when it matches the message, or a model picked from its Advanced list. Either only ever yields
 			// a SERVED id; when it yields nothing (nothing suitable is served), and always with Auto off, the
 			// rule is $settings.activeModel if valid, else the first model.
-			pickModel: () => {
+			pickModel: async () => {
 				const validModels = models.map((model: GETModelsResponse[number]) => model.id);
 				// A photo goes only to a model that reads photos when Auto chooses, as the composer forecast
 				// said (ChatComposerFrame's photoRouting): a text-only model would answer without it.
@@ -81,15 +82,17 @@
 					files.some((file) => file.type.startsWith('image/')) &&
 					photoReaders.length > 0;
 				const routeIds = photoRouting ? photoReaders : validModels;
+				const analysis = analysisFor(message);
 				const resolved = page.data.autoRoutingEnabled
 					? resolveModel($modelChoice, message, routeIds, {
-							analysis: analysisFor(message),
+							analysis: (await readBeforeRouting(message, analysis, page.data.autoLanguageModels)) ?? analysis,
 							benchmarks: $activeBenchmarks,
 							config: $activeRoutingConfig,
 							// The same busy list the composer's forecast routed around.
 							busy: busyNow(serverBusyNow(page.data.busyModels as string[] | undefined, $serverBusy), $busyHere),
 							// A self-host's model for large tasks, used when Auto has no catalogued model to rank.
-							largeTaskModel: page.data.autoLargeTaskModel as string | undefined
+							largeTaskModel: page.data.autoLargeTaskModel as string | undefined,
+							languageModels: page.data.autoLanguageModels
 						})
 					: undefined;
 				// A pick that isn't served stops the send; sendFromLanding shows this and puts the

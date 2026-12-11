@@ -13,6 +13,7 @@
 	import { route, shownLanguage, stillLearning } from '$lib/chat/routing/router';
 	import { languageSupport } from '$lib/chat/routing/benchmarks';
 	import { AUTO, modelChoice, modelPickRequest, modelPickerOpenRequest, pickerChoice } from '$lib/chat/routing/choice';
+	import { languageModelFor } from '$lib/chat/routing/languageModel';
 	import { useDraftAnalysis } from '$lib/chat/routing/draftAnalysis.svelte';
 	import { mergeClef } from '$lib/chat/routing/clef';
 	import { readWithClef } from '$lib/chat/routing/remoteRead';
@@ -319,7 +320,15 @@
 					busy: busyIds
 				})
 			: undefined;
-	const choice = $derived(routeFor(routedIds));
+	// The model a self-hosted operator named for the draft's language, which Auto uses without scoring any.
+	// A chat on the person's own local model stays there.
+	const languageModels = $derived((page.data.autoLanguageModels ?? {}) as Record<string, string>);
+	const languageModel = $derived(
+		chosenId === AUTO && decision && !(started && isLocalModelId(currentModelId))
+			? languageModelFor(decision, languageModels, routedIds, { config: $activeRoutingConfig, busy: busyIds })
+			: undefined
+	);
+	const choice = $derived(languageModel ? undefined : routeFor(routedIds));
 
 	// A language the model the next message goes to is still learning (Auto's choice or a hand pick,
 	// `stillLearning`) gets a pill left of Private, labelled with the language and following the draft
@@ -387,7 +396,9 @@
 
 	/** The model the next message goes to. */
 	const next = $derived<CatalogModel | undefined>(
-		autoOn
+		languageModel
+			? catalogByGatewayId(languageModel)
+			: autoOn
 			? photoRouting && !readsImages(autoNext)
 				? (photoReader ?? autoNext)
 				: autoNext
@@ -403,7 +414,7 @@
 		return plainBetter ?? (started ? current : plain) ?? current;
 	});
 	const photoSwitch = $derived(
-		photoRouting && next && withoutPhoto && next.id !== withoutPhoto.id && !readsImages(withoutPhoto)
+		photoRouting && !languageModel && next && withoutPhoto && next.id !== withoutPhoto.id && !readsImages(withoutPhoto)
 			? { from: withoutPhoto, to: next }
 			: undefined
 	);
@@ -417,7 +428,7 @@
 			if (!id || id.toLowerCase() === currentModelId.toLowerCase()) return nextTurnModel.set(null);
 			return nextTurnModel.set({ modelId: id });
 		}
-		const id = servedId(next);
+		const id = languageModel ?? servedId(next);
 		if (!id || id.toLowerCase() === currentModelId.toLowerCase()) return nextTurnModel.set(null);
 		// A switch made for the photo holds for whatever is sent with it, like a pick, not only for this draft.
 		nextTurnModel.set(manualServed || photoSwitch ? { modelId: id } : { modelId: id, text: draftAnalysis.text });
@@ -430,6 +441,8 @@
 	$effect(() => {
 		if (!started) return;
 		if (!autoOn || manualServed) return pendingAutoRoute.set(null);
+		// The operator's model for this language: the conversation page routes it as the message is sent.
+		if (languageModel) return pendingAutoRoute.set(null);
 		if (!choice || !draftAnalysis.text) return;
 		pendingAutoRoute.set({ text: draftAnalysis.text, note: autoRouteNote(choice) });
 	});
@@ -529,7 +542,8 @@
 				busy: busyKey ? busyKey.split(',') : []
 			},
 			(tag) => localLanguageName(tag, getLocale()),
-			LAUNCH_LANGUAGES
+			// A language the operator sent to a model of their own is not Auto's pick to show here.
+			LAUNCH_LANGUAGES.filter((tag) => !Object.hasOwn(languageModels, tag))
 		)
 	);
 	const languagesOn = $derived(autoOn && coverage.strong.length > 0);

@@ -794,6 +794,14 @@ never the key), `model_list` (each model's id and provider) and `roles`: `defaul
 `task` (titles and other side calls), `arithmetic_route`, `compare_panel` and `aggregator`. The shape is
 the one hosted Alpha's own `web/config/inference.ts` validates, which follows LiteLLM's `model_list`.
 
+To send one language to a model of its own, add `languages` to `roles`: a language code and a model from
+`picker`, such as `"languages": { "yor": "my-yoruba-model" }` for Yoruba. While the model menu is on Auto, a
+message Alpha reads as that language goes to that model, and every other message is routed as usual. A model
+the person picks from the menu still wins, and a chat stays on the model that answered last until a message
+gives Auto a reason to move it. Use the language's three-letter ISO 639-3 code. Alpha reads the
+language in the browser and is better at some than others: it recognises short Yoruba messages, but can
+take a Hausa one for Tagalog, so try a few real messages in your language first.
+
 To offer models from a second provider, such as Mistral beside your own server, add it to `providers`
 with its own `api_key_env`, put the key in `.env` under that name, give its models `"provider"` set to
 its name, and list them in `roles.picker`. Each model is sent to its own provider with that provider's
@@ -813,7 +821,8 @@ With the file set, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, the Open WebUI names, `M
 and the other role settings in `.env` are ignored, and the log names any that held a value. `OPENAI_BASE_URL` may then be left unset. The web
 service refuses to start, with the file's path in the error, when the file is not valid JSON, when a role
 names a model the file does not list, when a model with a role is on a provider other than
-`default_chat`'s, when a second provider has `"lists_models": false`, when `model_name` differs from the
+`default_chat`'s, when a second provider has `"lists_models": false`, when
+`languages` names a code Alpha can't detect or a model outside `picker`, when `model_name` differs from the
 id the server reports, or when a provider's key variable is unset (set `OPENAI_API_KEY=none` for a
 keyless server).
 

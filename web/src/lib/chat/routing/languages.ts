@@ -53,6 +53,27 @@ export function fromIso1(code: string): string {
 	return ISO1_TO_3[code] ?? code;
 }
 
+/** Codes that name a group of languages, and the member the detectors report for it. */
+const GROUP_CODES: Record<string, string> = {
+	ara: 'arb',
+	fas: 'pes',
+	msa: 'zlm',
+	que: 'quz',
+	swa: 'swh',
+	zho: 'cmn'
+};
+
+/**
+ * A language code as a person writes it (`yo`, `yor`, `pt-BR`), as the tag the detectors report, or
+ * undefined for one they could never report: a two-letter code with no mapping here, or a name.
+ */
+export function detectedTagFor(code: string): string | undefined {
+	const [base, ...variety] = code.trim().split('-');
+	const tag = fromIso1(base.toLowerCase());
+	if (tag === 'und' || !/^[a-z]{3}$/.test(tag)) return undefined;
+	return [GROUP_CODES[tag] ?? tag, ...variety].join('-');
+}
+
 /** 639-3 → 639-1 where one exists, so `Intl.DisplayNames` can name it in the reader's own terms. */
 const ISO3_TO_1 = Object.fromEntries(Object.entries(ISO1_TO_3).map(([a, b]) => [b, a]));
 

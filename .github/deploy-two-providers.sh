@@ -5,10 +5,13 @@
 # model, and each must come back as its own provider's answer. Run from the repository root.
 #
 #   .github/deploy-two-providers.sh
+#   .github/deploy-two-providers.sh browser   # then web/e2e/deploy-two-providers.spec.ts: the models file
+#                                             # sends Yoruba to the second provider, and a browser checks it
 #
 # The models file is .github/two-providers-fixtures/models.json, mounted by the overlay. It writes deploy/.env
 # and removes it, with the stack's volumes, at the end, so never run it on a host whose deploy/ stack is real.
 set -euo pipefail
+root=$(pwd)
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 {
@@ -43,3 +46,7 @@ echo "ok   the picker offers $models"
 SMOKE_CHAT_PATH="" SMOKE_MODEL=mistral-large-2610 SMOKE_EXPECT="comes from the mock model" ./smoke.sh
 SMOKE_CHAT_PATH="" SMOKE_MODEL=second-provider-model SMOKE_EXPECT="comes from the second provider" ./smoke.sh
 echo "ok   two providers each answered a turn from one models file"
+[ "${1:-}" = browser ] || exit 0
+(cd "$root/web" && SELFHOST_BASE_URL="http://localhost:${PORT:-3000}" \
+	pnpm exec playwright test --config=e2e/deploy-two-providers.config.ts)
+echo "ok   Auto sent Yoruba to the second provider and English to the first"
