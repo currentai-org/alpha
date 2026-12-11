@@ -104,6 +104,14 @@ describe("an allowlisted id the gateway moved to a new minor version", () => {
 		expect(sibling.displayName).not.toBe(resolveModelIdentity(V30).short);
 	});
 
+	it("gets tools from its own passing probe when the configured id was never probed", () => {
+		const unprobed = "speakleash/Bielik-11B-v3.9-Instruct";
+		const [own] = toModelConfigs([entry(unprobed)], opts);
+		const [sibling] = toModelConfigs(selectAllowedModels([entry(V32)], unprobed), opts);
+		expect(own.supportsTools).toBe(false);
+		expect(sibling.supportsTools).toBe(true);
+	});
+
 	it("takes the newest listed minor when more than one passes", () => {
 		const allowed = selectAllowedModels([entry(V31), entry(V32)], V30);
 		expect((allowed[0] as { siblingId?: string }).siblingId).toBe(V32);

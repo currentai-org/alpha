@@ -206,7 +206,8 @@ export function toModelConfigs(
 			Boolean((m.providers ?? []).some((p) => p?.supports_tools === true)) ||
 			declaresToolCalls(m.id) ||
 			documentsNativeTools(m.id) ||
-			probedToolCalls(m.id) ||
+			// A sibling standing in is judged on its own probe, since the configured id may have none.
+			probedToolCalls(siblingOf(m) ?? m.id) ||
 			operatorMarksTools(m.id);
 		return {
 			id: m.id,
