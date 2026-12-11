@@ -289,6 +289,8 @@ jobs:
       # A scheduled watcher posts when its check starts failing and when it recovers, never on every run.
       - name: watchers post only on a change
         run: .github/scripts/alert-on-change.test.sh
+      - name: a release image whose build fails, times out or never starts posts an alert
+        run: .github/scripts/image-failure-alert.test.sh
       - name: release drift reads each state
         run: .github/scripts/release-drift.test.sh
       - name: the default image check reads each state
