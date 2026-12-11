@@ -814,11 +814,12 @@ offered only when its `GET /models` lists them, so it needs `"lists_models": tru
 list the same id, the `default_chat` provider serves it. CI runs this with two mock providers
 (`.github/deploy-two-providers.sh`).
 
-A model gets its own tool loop (connected tools, the sandbox, long tasks, `calculate`) only when Alpha
-knows it calls tools. Alpha knows this for the Mistral models it ships with, but an OpenAI-compatible
-server's model list doesn't say. For a model of your own that calls tools, set
-`"model_info": { "supports_function_calling": true }` on its `model_list` entry. Without it, that model's
-connected tools run before the answer instead, picked by the router.
+A model gets its own tool loop (connected tools, the sandbox, long tasks, `calculate`, and loading a
+person's skill when their message asks for what it does) only when Alpha knows it calls tools. Alpha knows
+this for the Mistral models it ships with, but an OpenAI-compatible server's model list doesn't say. For a
+model of your own that calls tools, set `"model_info": { "supports_function_calling": true }` on its
+`model_list` entry. Without it, that model's connected tools run before the answer instead, picked by the
+router, and a skill runs only when a message starts with its `/name`.
 
 With the file set, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, the Open WebUI names, `MODEL_ALLOWLIST`, `TASK_MODEL`
 and the other role settings in `.env` are ignored, and the log names any that held a value. `OPENAI_BASE_URL` may then be left unset. The web
