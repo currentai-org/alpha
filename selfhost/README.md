@@ -799,8 +799,8 @@ To send one language to a model of its own, add `languages` to `roles`: a langua
 message Alpha reads as that language goes to that model, and every other message is routed as usual. A model
 the person picks from the menu still wins, and a chat stays on the model that answered last until a message
 gives Auto a reason to move it. Use the language's three-letter ISO 639-3 code. Alpha reads the
-language in the browser and is better at some than others: it recognises short Yoruba messages, but can
-take a Hausa one for Tagalog, so try a few real messages in your language first.
+language in the browser and is better at some than others. It recognises most short Yoruba and Hausa
+messages, so for any other language try a few real ones first.
 
 To offer models from a second provider, such as Mistral beside your own server, add it to `providers`
 with its own `api_key_env`, put the key in `.env` under that name, give its models `"provider"` set to
