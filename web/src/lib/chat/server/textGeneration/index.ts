@@ -4,6 +4,7 @@
 import { turnReasoningEffort } from '$lib/chat/server/loop/turnBudget';
 import { memoryForTurn, withMemory } from "../memory/forTurn";
 import { skillForTurn, withSkill } from "../skills/forTurn";
+import { skillCatalogForTurn } from "../skills/catalog";
 import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
 import { detectContentFreeChallenge, buildRecomputeMessages } from '../challengeGuard';
@@ -1103,11 +1104,12 @@ export async function* textGenerationWithoutTitle(
 	// The configured MCP servers' tools, when `mcp-servers` is on. A model that runs the tool
 	// loop gets them there; any other model gets the router pre-pass, whose results reach the prompt as
 	// data. The single-Space pass above is untouched either way.
-	let mcpServersTools: NativeToolKit | undefined;
+	let turnTools: NativeToolKit | undefined;
+	const runsToolLoop = ctx.model.supportsTools && !answersNativeFirst(ctx.model.id ?? ctx.model.name);
 	const mcpKit = lastUserText && !toolTurn ? await mcpServersKitForTurn(ctx) : undefined;
 	if (mcpKit && lastUserText) {
-		if (ctx.model.supportsTools && !answersNativeFirst(ctx.model.id ?? ctx.model.name)) {
-			mcpServersTools = composeKits(calculateTool ? CALCULATE_KIT : undefined, mcpKit);
+		if (runsToolLoop) {
+			turnTools = composeKits(calculateTool ? CALCULATE_KIT : undefined, mcpKit);
 			const clause = mcpToolsClause(mcpKit);
 			preprompt = preprompt ? `${preprompt}\n\n${clause}` : clause;
 		} else {
@@ -1117,6 +1119,17 @@ export async function* textGenerationWithoutTitle(
 			const block = [results.length > 0 ? mcpResultsBlock(results) : "", turnedOff].filter(Boolean).join("\n\n");
 			if (block) preprompt = preprompt ? `${preprompt}\n\n${block}` : block;
 		}
+	}
+
+	// The person's skills, listed by description with load_skill to read one, as the native turn offers
+	// them (native.ts). A self-host's own model marked as calling tools takes this turn, not that one.
+	const skills =
+		runsToolLoop && !toolTurn
+			? await skillCatalogForTurn(ctx.locals, ctx.messages.findLast((m) => m.from === 'user')?.content ?? '')
+			: null;
+	if (skills) {
+		turnTools = composeKits(turnTools ?? (calculateTool ? CALCULATE_KIT : undefined), skills.kit);
+		preprompt = preprompt ? `${preprompt}\n\n${skills.clause}` : skills.clause;
 	}
 
 	// World-model pre-pass (heuristic-override mitigation) — INERT unless
@@ -1311,8 +1324,8 @@ export async function* textGenerationWithoutTitle(
 			}),
 			...(built.kind === 'tools'
 				? { nativeTools: built.kit }
-				: mcpServersTools
-					? { nativeTools: mcpServersTools }
+				: turnTools
+					? { nativeTools: turnTools }
 					: {}),
 			...(Object.keys(built.laneRewrites).length ? { laneRewrites: built.laneRewrites } : {})
 		},
