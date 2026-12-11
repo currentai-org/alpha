@@ -16,7 +16,6 @@ import { injectSearchGroundingPrompt } from './searchGrounding';
 import {
 	buildPersonaPrompt,
 	injectSourceFidelityPrompt,
-	keepNoteFor,
 	laneFeatureFacts,
 	personaReplyLanguage,
 	resolveFeatureFacts,
@@ -1257,9 +1256,7 @@ export async function* textGenerationWithoutTitle(
 			// The person's own [1]..[k] sit with the linked-page note, outside the fence.
 			[
 				ctx.linkedPage ? linkedPageNote(ctx.linkedPage) : undefined,
-				visitorSourcesNote(ctx.visitorSourceCount ?? 0),
-				// Beside the question, where a model that skims its system prompt still reads it.
-				keepNoteFor(lastUserText ?? '', { loginOffered: loginEnabled(), signedIn: !!ctx.locals?.user })
+				visitorSourcesNote(ctx.visitorSourceCount ?? 0)
 			]
 				.filter(Boolean)
 				.join('\n\n') || undefined,
