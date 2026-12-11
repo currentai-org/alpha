@@ -217,6 +217,9 @@ jobs:
       # namespaces through AppArmor, which stops bubblewrap from bringing up loopback inside one.
       - name: Install bubblewrap
         run: |
+          # The runner image also lists Microsoft's package server, which nothing here installs from. When it
+          # refuses a request, apt-get update fails.
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0r sudo rm -f
           sudo apt-get -o DPkg::Lock::Timeout=180 update
           sudo apt-get -o DPkg::Lock::Timeout=180 install -y bubblewrap make postgresql
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
