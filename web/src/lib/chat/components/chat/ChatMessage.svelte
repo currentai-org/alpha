@@ -1098,7 +1098,7 @@ Modified by Current AI from huggingface/chat-ui.
 			     too long", "at capacity", etc.) rather than one generic string for every cause. -->
 			<!-- the decline above already says why, so the notice is just its Retry, which
 			     regenerates the stored turn with its photo or file. -->
-			{#if showsUnscreenedNotice || (showsPausedNotice && !showsErrorNotice)}
+			{#if showsUnscreenedNotice || (showsPausedNotice && !showsErrorNotice && !showsScreenUnfinishedNotice)}
 				{@render degradationNotice('')}
 			{/if}
 
