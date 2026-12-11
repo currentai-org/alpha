@@ -1,0 +1,36 @@
+name: update.sh version URL probe
+on:
+  push:
+    branches: [probe/update-version-url]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: README install of ${{ matrix.from }}, uploads ${{ matrix.uploads }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [v0.3.0-preview.36, v0.3.0-preview.37]
+        uploads: [screen, off]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Install as the README does
+        run: |
+          git clone -q --branch "${{ matrix.from }}" https://github.com/currentai-org/alpha.git
+          cd alpha/deploy
+          ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=http://172.17.0.1:8099/v1 ALPHA_API_KEY=x \
+            ALPHA_UPLOADS=${{ matrix.uploads }} ALPHA_PICK=safety=off ./setup.sh < /dev/null > ../../setup.log 2>&1 || { tail -30 ../../setup.log; exit 1; }
+          echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env
+          docker compose pull -q
+          docker compose up -d --wait --wait-timeout 900 || docker compose ps
+      - name: Ask for the version every way
+        run: |
+          cd alpha/deploy
+          echo "PROBE env keys: $(sed -n 's/=.*//p' .env | grep -E '^(PORT|ORIGIN|PUBLIC_ORIGIN|APP_SURFACE|COMPOSE_PROFILES|COMPOSE_FILE)$' | tr '\n' ' ')"
+          echo "PROBE PORT line: $(grep -c '^PORT=' .env)"
+          docker compose ps --format '{{.Service}} {{.Ports}} {{.Status}}'
+          for h in 127.0.0.1 localhost; do for p in /chat/api/version /api/version /healthcheck /chat/healthcheck; do
+            echo "PROBE $h$p $(curl -sS -o body -w '%{http_code} %{redirect_url} %{content_type}' --max-time 10 "http://$h:3000$p" 2>&1) body=$(head -c 160 body | tr '\n' ' ')"
+          done; done
+          bash -x ./update.sh 2>&1 | grep -E 'version_url=|serving|curl|nothing answers|^update' | head -20 || true
