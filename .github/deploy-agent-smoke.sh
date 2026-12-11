@@ -11,17 +11,21 @@
 #
 # Every run boots the stack, runs code through /mcp and runs the first long task. LONG_TASK_PART then picks what
 # follows: worker (interrupt, resume, restarts, cancel, expiry, error, refusal), cards (parked cards, their
-# deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs), or
-# all (the default), in that order. CI runs the three parts as parallel legs of one job.
+# deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs, and a
+# schedule that runs every minute until Settings stops it), runsc (the stack is public through a Google login and runs
+# its sandbox under gVisor: after the first long task, whose sandboxes must show runtime runsc, a model from your
+# own server runs code and one it does not mark as calling tools is offered none), or
+# all (the default: worker, cards and browser), in that order. CI runs the three parts as parallel legs of one job.
 #
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host whose
 # deploy/ stack is real. Linux only. Needs docker compose, curl, jq, openssl, and web/'s dependencies with
 # Playwright's Chromium (pnpm install; pnpm exec playwright install chromium).
 set -euo pipefail
 part=${LONG_TASK_PART:-all}
-case "$part" in all | worker | cards | browser) ;; *) echo "LONG_TASK_PART is all, worker, cards or browser, not $part" >&2; exit 2 ;; esac
+case "$part" in all | worker | cards | browser | runsc) ;; *) echo "LONG_TASK_PART is all, worker, cards, browser or runsc, not $part" >&2; exit 2 ;; esac
 in_part() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 cd deploy
+[ ! -f config/models.json ] || { echo "deploy/config/models.json exists; refusing to overwrite a real stack's models" >&2; exit 2; }
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 BASE="http://localhost:${PORT:-3000}"
@@ -55,10 +59,20 @@ cleanup() {
 	fi
 	docker compose down -v > /dev/null 2>&1 || true
 	docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker rm -f > /dev/null 2>&1 || true
-	rm -rf .env "$work"
+	rm -rf .env config/models.json "$work"
 	exit "$code"
 }
 trap cleanup EXIT
+
+# runsc: the stack is public through a Google login, so its sandbox must run under gVisor, installed as
+# ../selfhost/README.md says. The first long task's sandbox containers must show runtime runsc.
+# Installing gVisor restarts Docker, which would stop anything the caller runs beside the stack (CI's local
+# registry), so the caller installs it first.
+if [ "$part" = runsc ]; then
+	docker info --format '{{json .Runtimes}}' | grep -q '"runsc"' ||
+		fail "the runsc part needs gVisor installed and registered with Docker first (../selfhost/README.md)"
+	echo "gvisor: $(runsc --version | head -n 1)" | tee -a "$summary"
+fi
 
 export ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2610 ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=unscanned
 
@@ -73,11 +87,35 @@ echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|DOCKER_SOCK_GID|CSAM_SCAN)='
 # The chat model becomes aimock; everything else is what setup.sh wrote.
 sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 # A dollar limit per long task (web server/modelPrice.ts), at a price where only the LONGTASK-USD round's reported
-# usage reaches it: aimock's other rounds stay far under $0.50.
+# usage reaches it: aimock's other rounds stay far under $0.50. Schedules may run every minute, so the browser part's
+# scheduled run fires within the smoke rather than after an hour.
 cat >> .env <<'ENV'
 LONG_TASK_USD_PER_TASK=0.5
 MODEL_PRICES_USD_PER_M='{"mistral-large-2610": {"input": 0.1, "output": 0.1}}'
+USER_SCHEDULE_MIN_INTERVAL_MINUTES=1
 ENV
+if [ "$part" = runsc ]; then
+	# A placeholder client: no one signs in with Google here, but its id alone makes the stack public to the sandbox.
+	cat >> .env <<'ENV'
+AGENT_SANDBOX_RUNTIME=runsc
+GOOGLE_CLIENT_ID=placeholder-google
+GOOGLE_CLIENT_SECRET=placeholder-google
+ENV
+	# The models file setup.sh writes for a server of your own, naming two models of which one is marked as calling
+	# tools. Written before the first up, which would otherwise make config/ as root; read once web restarts below.
+	mkdir -p config && chmod 755 config
+	cat > config/models.json <<'JSON'
+{
+	"providers": [{ "name": "own", "api_base": "http://aimock:4010/v1", "api_key_env": "OPENAI_API_KEY", "lists_models": true }],
+	"model_list": [
+		{ "model_name": "house-marked", "litellm_params": { "model": "house-marked", "provider": "own" }, "model_info": { "supports_function_calling": true } },
+		{ "model_name": "house-plain", "litellm_params": { "model": "house-plain", "provider": "own" } }
+	],
+	"roles": { "default_chat": "house-marked", "task": "house-marked", "picker": ["house-marked", "house-plain"] }
+}
+JSON
+	chmod 644 config/models.json
+fi
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-agent.compose.yaml"
 
 started=$(date +%s)
@@ -106,12 +144,15 @@ echo "sandbox containers made through sockguard: $n_sbx" | tee -a "$summary"
 mcp_sbx=$n_sbx
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the code ran: /' | tee -a "$summary"
 
-jar="$work/a.jar"
-code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
-	-H 'content-type: application/json' \
-	-d "{\"email\":\"longtask-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
-	"$BASE/chat/api/auth/sign-up/email")
-[ "$code" = 200 ] || fail "sign-up answered $code: $(head -c 300 "$work/signup")"
+sign_up() { # <cookie jar>: a new account, which every call after this one uses.
+	jar=$1
+	code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
+		-H 'content-type: application/json' \
+		-d "{\"email\":\"longtask-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
+		"$BASE/chat/api/auth/sign-up/email")
+	[ "$code" = 200 ] || fail "sign-up answered $code: $(head -c 300 "$work/signup")"
+}
+sign_up "$work/a.jar"
 
 newid() { cat /proc/sys/kernel/random/uuid; }
 model=$(curl -sf --max-time 20 -b "$jar" "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
@@ -127,12 +168,12 @@ wait_state() { # <conversation> <state> <seconds>
 }
 before_accept=""
 long_turn() { # <tag> [file to attach]: one native turn that queues a long task once the card is answered yes; prints
-	# the conversation
+	# the conversation. turn_text, when set, is the turn's message instead of "<tag>: build the shapes package".
 	local c d attach=()
 	c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 		-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
 	[ -n "$c" ] || fail "no conversation for the $1 turn"
-	d=$(jq -cn --arg p "$1: build the shapes package" --arg id "$(newid)" --arg a "$(newid)" \
+	d=$(jq -cn --arg p "${turn_text:-$1: build the shapes package}" --arg id "$(newid)" --arg a "$(newid)" \
 		'{inputs:$p, id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
 	# An attachment goes as the composer sends one: its bytes in base64, named "base64;<name>".
 	if [ -n "${2:-}" ]; then
@@ -185,6 +226,48 @@ grep -qF "ROWS=6000 SUM=2997000" "$work/c1.json" ||
 	fail "the long task's code did not read the whole attached CSV from attachments/ (want ROWS=6000 SUM=2997000)"
 echo "long task: its code read the conversation's attached CSV whole from the sandbox's attachments/" | tee -a "$summary"
 echo "long task: ran code in $n_sbx sandbox container(s) made through sockguard, wrote shapes/circle.py, and its output reached the conversation" | tee -a "$summary"
+if [ "$part" = runsc ]; then
+	routes=$(docker compose exec -T agent printenv AGENT_SANDBOX_SIGN_IN_ROUTES || true)
+	grep -qw google <<< "$routes" || fail "the sandbox does not see the Google login, so the stack did not read as public to it: '$routes'"
+	runtimes=$(docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker inspect -f '{{.HostConfig.Runtime}}' | sort | uniq -c | tr '\n' ' ')
+	echo "runsc: a public stack (Google login) ran the long task's code; sandbox runtimes: $runtimes" | tee -a "$summary"
+	[ -z "$(docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker inspect -f '{{.HostConfig.Runtime}}' | grep -vx runsc)" ] ||
+		fail "a sandbox container ran without runsc: $runtimes"
+
+	# Models from a server of your own, which have no harness row and so take the pipeline turn (web
+	# textGeneration/index.ts). The one the models file marks as calling tools runs code in the sandbox, on a chat
+	# turn and on a long task; the other is offered no code.
+	echo "ALPHA_MODELS_FILE=/config/models.json" >> .env
+	docker compose up -d --wait --wait-timeout 300 web worker > /dev/null
+	# Its own account: a new one may hold two sandboxes at once, and the first long task's still counts.
+	sign_up "$work/own.jar"
+	code_turn() { # <model>: one turn that asks for code; prints the conversation.
+		local c d
+		c=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+			-d "{\"model\":\"$1\"}" "$BASE/conversation" | jq -r '.conversationId // empty')
+		[ -n "$c" ] || fail "no conversation on $1: $(curl -s --max-time 20 -b "$jar" "$BASE/api/models" | head -c 300)"
+		d=$(jq -cn --arg id "$(newid)" --arg a "$(newid)" \
+			'{inputs:"OWNMODEL-CODE: run some code", id:$id, is_retry:false, newMessageIds:{assistant:$a}}')
+		curl -sN --max-time 200 -c "$jar" -b "$jar" -H "origin: $BASE" -F "data=$d" "$BASE/conversation/$c" > "$work/$1.turn"
+		echo "$c"
+	}
+	co=$(code_turn house-marked)
+	grep -qF "The code ran on a model from your own server." <<< "$(last_answer "$co")" ||
+		fail "a marked model from your own server did not run code in a chat turn: $(last_answer "$co" | cut -c1-200)"
+	curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$co" | grep -F 42001 > /dev/null ||
+		fail "the marked model's conversation does not carry the value its code printed (42001)"
+	cp=$(code_turn house-plain)
+	grep -qF "No code tool was offered for this message." <<< "$(last_answer "$cp")" ||
+		fail "a model the models file does not mark was offered code: $(last_answer "$cp" | cut -c1-200)"
+	model=house-marked
+	ct=$(long_turn OWNMODEL-TASK)
+	wait_state "$ct" "done" 120
+	grep -qF "The long task finished on a model from your own server." <<< "$(last_answer "$ct")" ||
+		fail "a marked model's long task is not the conversation's last answer: $(last_answer "$ct" | cut -c1-200)"
+	curl -sf --max-time 20 -b "$jar" "$BASE/api/v2/conversations/$ct" | grep -F 48001 > /dev/null ||
+		fail "the marked model's long task does not carry the value its code printed (48001)"
+	echo "own models: the marked one ran code in a chat turn and in a long task; the unmarked one was offered none" | tee -a "$summary"
+fi
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
 if in_part worker; then
@@ -323,6 +406,7 @@ used=$(sql "select coalesce(sum((doc->>'tokens')::bigint), 0) from message_event
 sql "delete from message_events where type = 'longTaskTokens'" > /dev/null
 [ "$used" -ge 6000000 ] || fail "the dollar-limit task's first round counted $used tokens, not the 6,000,010 aimock reported"
 a9=$(last_answer "$c9")
+# shellcheck disable=SC2016 # a literal dollar amount in the answer, not a shell expansion
 grep -qF 'This task reached its spending limit of $0.50, so it stopped' <<< "$a9" ||
 	fail "the task past its dollar limit did not end on the limit's closing round (tokens counted: $used): $(cut -c1-300 <<< "$a9")"
 echo "long task: a task past its \$0.50 limit ($used tokens at \$0.10 per million) stopped calling tools and its answer named the limit" | tee -a "$summary"
@@ -413,22 +497,61 @@ fi
 
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -i worker | sed 's/^/worker memory after the long tasks: /' | tee -a "$summary" || true
 if in_part browser; then
+# A scheduled run (web mcp/scheduleKit.ts, worker/userSchedules.ts): a turn asks for a run every minute, the card's
+# yes stores it, and the worker queues each firing as a long task in the conversation. It is set up here and checked
+# after the browser specs, so its minutes of waiting overlap theirs.
+sched_started=$(date +%s)
+cs=$(turn_text="SCHEDULE-SMOKE: every minute, say that the scheduled run landed" long_turn SCHEDULE-SMOKE)
+sid=$(sql "select id from user_schedules where conversation_id = '$cs' and stopped_at is null")
+[ -n "$sid" ] || fail "the card's yes stored no schedule for $cs: $(last_answer "$cs" | cut -c1-200)"
+[ "$(sql "select count(*) from pgboss.schedule where name = 'user-schedule' and key = '$sid'")" = 1 ] ||
+	fail "schedule $sid is stored but pg-boss has no schedule for it, so it would never fire"
+echo "scheduled run: a turn's schedule_run card was answered yes and stored $sid, every minute" | tee -a "$summary"
 # Long tasks in a browser (web/e2e/selfhost-longtask.spec.ts). The first: the person allows it on the card,
 # closes the tab while it runs, comes back through the rail from `/`, and the task's answer is there. The second
 # parks at its own card on the worker: the reopened page shows the card and says the task waits on it, and a yes
 # given after 90 s still finishes the task. The third: a file the model writes in the Docker sandbox in an ordinary
 # chat turn shows on the answer and downloads with the bytes it wrote.
-(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
-	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) ||
-	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its parked card, or a file the model wrote did not download"
-echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task parked at its own card showed the card on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
-
+#
 # The spine, as one path (web/e2e/selfhost-spine.spec.ts): attach a CSV, see the step that reads it, allow the
 # long task that cleans and charts it, close the tab, and find the answer from `/` with the cleaned CSV as a
 # download that passed the upload screen and the chart as a picture.
+# The spine runs beside the long-task specs, since the parked-card spec spends most of its time waiting with
+# its slot given up. Each spec signs up its own account, so at most two tasks hold the worker's two slots.
 (cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
-	pnpm exec playwright test --config=e2e/selfhost-spine.config.ts) ||
+	pnpm exec playwright test --config=e2e/selfhost-spine.config.ts) > "$work/spine.log" 2>&1 &
+spine_pid=$!
+(cd ../web && SELFHOST_DIR=../deploy SELFHOST_COMPOSE_PROFILE='' SELFHOST_BASE_URL="$BASE" \
+	pnpm exec playwright test --config=e2e/selfhost-longtask.config.ts) || longtask_failed=1
+spine_status=0
+wait "$spine_pid" || spine_status=$?
+echo "--- the spine spec" && cat "$work/spine.log"
+[ -z "${longtask_failed:-}" ] ||
+	fail "in a browser, a long task reopened after the tab closed did not show its answer, or its parked card, or a file the model wrote did not download"
+echo "long task in a browser: finished with the tab closed and showed its answer on reopening; a task parked at its own card showed the card on reopening and finished on a yes after 90 s; a file written in the Docker sandbox downloaded with the bytes the model wrote" | tee -a "$summary"
+[ "$spine_status" = 0 ] ||
 	fail "the spine broke: an attached CSV, its step, the long task with the tab closed, or the reopened answer's cleaned CSV and chart"
 echo "spine: an attached CSV was read in a visible step, a long task cleaned and charted it with the tab closed, and the reopened answer had the cleaned CSV as a download and the chart as a picture" | tee -a "$summary"
+# The scheduled run set up before the specs: at least one firing ran to done as the conversation's next turn.
+runs_done() { sql "select count(*) from background_tasks where schedule_id = '$sid' and state = 'done'"; }
+for _ in $(seq 1 150); do [ "$(runs_done)" -ge 1 ] && break; sleep 1; done
+[ "$(runs_done)" -ge 1 ] ||
+	fail "no run of schedule $sid finished $(($(date +%s) - sched_started)) s after it was set up (runs: $(sql "select string_agg(state, ',') from background_tasks where schedule_id = '$sid'"); skipped: $(sql "select coalesce(last_skip_reason, 'never') from user_schedules where id = '$sid'"))"
+grep -qF "The scheduled run landed." <<< "$(last_answer "$cs")" ||
+	fail "the scheduled run's answer is not the conversation's last answer: $(last_answer "$cs" | cut -c1-200)"
+echo "scheduled run: $(runs_done) run(s) landed in the conversation, the first $(($(date +%s) - sched_started)) s or less after it was set up" | tee -a "$summary"
+# Stop, as Settings → Scheduled runs sends it. After it no firing queues a run: one already sent finds the row
+# stopped and is dropped (fireUserSchedule), so the count of runs taken now holds through the next full minute.
+code=$(curl -s -o "$work/stop" -w '%{http_code}' --max-time 20 -b "$jar" -H "origin: $BASE" -H 'accept: application/json' \
+	--data-urlencode "id=$sid" "$BASE/settings/scheduled-runs?/stop")
+if [ "$code" != 200 ] || ! grep -qF '"type":"success"' "$work/stop"; then fail "Stop answered $code: $(head -c 300 "$work/stop")"; fi
+[ -n "$(sql "select stopped_at from user_schedules where id = '$sid'")" ] || fail "Stop answered but schedule $sid has no stopped time"
+[ "$(sql "select count(*) from pgboss.schedule where name = 'user-schedule' and key = '$sid'")" = 0 ] ||
+	fail "schedule $sid is stopped but pg-boss still holds it"
+runs_at_stop=$(sql "select count(*) from background_tasks where schedule_id = '$sid'")
+sleep 75
+runs_after=$(sql "select count(*) from background_tasks where schedule_id = '$sid'")
+[ "$runs_after" = "$runs_at_stop" ] || fail "schedule $sid queued $((runs_after - runs_at_stop)) run(s) in the 75 s after Stop"
+echo "scheduled run: Stop removed it, and no run came in the 75 s after ($runs_at_stop run(s) in all)" | tee -a "$summary"
 fi
 echo "DEPLOY SANDBOX PASS ($part)"

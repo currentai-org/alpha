@@ -21,6 +21,14 @@ describe('mergeRouterMetadata', () => {
 	});
 
 	// The staging router and La Plateforme both report api.mistral.ai; the lane is what differs.
+	it('keeps the id a substituted turn\'s profiles were measured on through later frames', () => {
+		const first = mergeRouterMetadata(undefined, { route: '', model: 'acme/w-v1.2', profilesMeasuredOn: 'acme/w-v1.0' });
+		expect(mergeRouterMetadata(first, { route: '', model: '', provider: 'mistral' as never })).toMatchObject({
+			profilesMeasuredOn: 'acme/w-v1.0'
+		});
+		expect(mergeRouterMetadata(undefined, { route: '', model: 'm' })).not.toHaveProperty('profilesMeasuredOn');
+	});
+
 	it('keeps the lane a frame carries, and a later frame without one does not erase it', () => {
 		const first = mergeRouterMetadata(undefined, {
 			route: '',

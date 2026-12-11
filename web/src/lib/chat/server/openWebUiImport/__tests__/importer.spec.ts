@@ -31,6 +31,7 @@ import { KNOWN_REVISIONS } from "../../../shared/openWebUiImport/sourceSchema";
 import { toOpenWebUiChat } from "../../../shared/openWebUiImport/chatFile";
 import { readOpenWebUiChatFile } from "../readChatFile";
 import { readClaudeExport } from "../readClaudeExport";
+import { openWebUiUserIdOf } from "../idMap";
 import { claudeFixture } from "../../../shared/openWebUiImport/claudeFixture";
 import { branchedConversation, treeShape } from "./alphaFixture";
 import { generateHybridIdentity, identityToRecipient } from "age-encryption";
@@ -167,9 +168,9 @@ describe.sequential("Open WebUI import", () => {
 			"chat-a3",
 		]);
 
-		expect(userOf(report, "alice@example.org").tags).toEqual({ in: 2, stored: 2, skipped: [] });
+		expect(userOf(report, "alice@example.org").tags).toMatchObject({ in: 2, stored: 2, skipped: [] });
 		const ghost = report.users.find((u) => u.sourceId === "(no matching user row)");
-		expect(ghost?.tags).toEqual({ in: 1, stored: 0, skipped: [{ id: "lost", reason: "the tag's user_id matches no user row" }] });
+		expect(ghost?.tags).toMatchObject({ in: 1, stored: 0, skipped: [{ id: "lost", reason: "the tag's user_id matches no user row" }] });
 		expect(reportParity(report)).toBe(true);
 
 		const again = await run();
@@ -232,6 +233,28 @@ describe.sequential("Open WebUI import", () => {
 		expect(userOf(again, "bob@example.org").account).toBe("matched on subject id");
 	});
 
+	it("names each account already in Alpha whose model gateway id moves to its Open WebUI user id, and no account the run made", async () => {
+		// Bob has used Alpha: his sign-in row and his chat account both exist, so the gateway counted him by that account's id.
+		const baId = `ba-${randomUUID()}`;
+		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
+		const shadow = new ObjectId(await shadowUserId(baId));
+		const now = new Date();
+		await collections.users.insertOne({ _id: shadow, name: "Bob Existing", email: "bob@example.org", betterAuthUserId: baId, createdAt: now, updatedAt: now });
+		const report = await run();
+
+		const bob = userOf(report, "bob@example.org");
+		expect(bob.gatewayIdChanged).toEqual({ from: shadow.toString(), to: bob.sourceId });
+		expect(userOf(report, "alice@example.org").gatewayIdChanged).toBeUndefined();
+		const text = formatReport(report);
+		expect(text).toContain(`gateway id:    ${shadow.toString()} -> ${bob.sourceId}`);
+		expect(text).toContain("gateway ids: 1 account(s) already in Alpha now reach the model gateway under their Open WebUI user id");
+
+		// The id moved once; a rerun has nothing new to say.
+		const again = await run();
+		expect(userOf(again, "bob@example.org").gatewayIdChanged).toBeUndefined();
+		expect(formatReport(again)).not.toContain("gateway ids:");
+	});
+
 	it("a rerun on an unchanged source stays at parity after the person deleted an imported message in Alpha", async () => {
 		await run();
 		const bobShadow = await shadowOf("bob@example.org");
@@ -265,7 +288,8 @@ describe.sequential("Open WebUI import", () => {
 		const first = await withFiles();
 		const alice = (await shadowOf("alice@example.org")).toString();
 		const [pdf, md] = [importedPath(FIXTURE_FILES[0]), importedPath(FIXTURE_FILES[1])];
-		expect(uploads.filter((u) => u.startsWith(`${alice}:`))).toEqual([`${alice}:${pdf}`, `${alice}:${sidecarPath(pdf)}`, `${alice}:${md}`]);
+		// Notes are uploaded too (personal.spec.ts); this test is about the files.
+		expect(uploads.filter((u) => u.startsWith(`${alice}:documents/`))).toEqual([`${alice}:${pdf}`, `${alice}:${sidecarPath(pdf)}`, `${alice}:${md}`]);
 		expect(userOf(first, "alice@example.org").files).toMatchObject({ in: 2, imported: 2, unchanged: 0, skipped: [], sidecars: 1 });
 		const ghost = first.users.find((u) => u.sourceId === "(no matching user row)");
 		expect(ghost?.files.skipped).toEqual([{ id: FIXTURE_FILES[3].id, reason: "the file's user_id matches no user row" }]);
@@ -317,7 +341,7 @@ describe.sequential("an install updated past 0.12.0", () => {
 		expect(userOf(report, "alice@example.org").conversations).toMatchObject({ in: 3, imported: 3, skipped: [] });
 		expect(userOf(report, "alice@example.org").messages).toEqual({ in: 11, skipped: 1, stored: 10 });
 		expect(userOf(report, "bob@example.org").conversations).toMatchObject({ in: 1, imported: 1 });
-		expect(userOf(report, "alice@example.org").tags).toEqual({ in: 2, stored: 2, skipped: [] });
+		expect(userOf(report, "alice@example.org").tags).toMatchObject({ in: 2, stored: 2, skipped: [] });
 
 		// A message 0.13.x stored with created_at 0 takes the chat's time; a millisecond one keeps its own.
 		const basics = (await collections.conversations.findOne({ userId: await shadowOf("alice@example.org"), syncClientId: "chat-a1" }))!;
@@ -364,6 +388,18 @@ describe.sequential("Alpha to Open WebUI's chat file and back into a fresh accou
 		// A second run of the same file changes nothing.
 		const again = await runImport(readOpenWebUiChatFile(file, { email: "fresh@example.org" }), { model: "fixture-model" });
 		expect(userOf(again, "fresh@example.org").conversations).toMatchObject({ in: 2, imported: 0, unchanged: 2 });
+	});
+
+	it("a chat file names no Open WebUI person, so the account the gateway counts stays the account's own", async () => {
+		const { locals } = await createTestUser();
+		await createTestConversation(locals, branchedConversation());
+		const stored = await collections.conversations.find({ userId: locals.user!._id }).toArray();
+		const file = JSON.stringify(stored.map((c) => toOpenWebUiChat(c)));
+		await runImport(readOpenWebUiChatFile(file, { email: "fresh@example.org" }), { model: "fixture-model" });
+
+		const fresh = await shadowOf("fresh@example.org");
+		expect((await collections.users.findOne({ _id: fresh }))?.openWebUiUserId).toBeUndefined();
+		expect(await openWebUiUserIdOf(fresh.toString())).toBeNull();
 	});
 });
 

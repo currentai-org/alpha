@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Message } from '$lib/chat/types/Message';
 	import { provenanceFacts } from '$lib/chat/utils/trace/provenanceFacts';
-	import { catalogByGatewayId } from '$lib/chat/routing/catalog';
+	import { catalogForAnswer } from '$lib/chat/routing/catalog';
 	import { servedModelId } from '$lib/chat/identity';
 	import { ranOn } from '$lib/chat/provenanceLine';
 	import { deriveMessageStatus } from '$lib/chat/utils/generationState';
@@ -130,7 +130,7 @@
 					</p>
 				{:else if servedId}
 					<ProvenanceBreakdown
-						model={catalogByGatewayId(servedId)}
+						model={catalogForAnswer(servedId)}
 						mode="answer"
 						ran={ranOn(message.routerMetadata?.backend, message.routerMetadata?.provider)}
 						{signedIn}

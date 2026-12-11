@@ -576,6 +576,25 @@ describe("generate — provenance/agent forwarding branches (all silently blind 
 		expect(updates.some((u) => u.type === MessageUpdateType.RouterMetadata)).toBe(false);
 	});
 
+	it("marks a turn a minor-version sibling answered with the picked id its profiles were measured on, and no other turn", async () => {
+		const picked = { ...testModel(), id: "acme/widget-v1.0-chat" } as ProcessedModel;
+		const run = (served: string) =>
+			collect(
+				testCtx({
+					model: picked,
+					endpoint: endpointYielding([
+						{ token: normalToken(""), generated_text: null, routerMetadata: { model: served } },
+						{ token: specialToken(), generated_text: "done" },
+					]),
+				})
+			);
+		expect(await run("acme/widget-v1.2-chat")).toContainEqual(
+			expect.objectContaining({ type: MessageUpdateType.RouterMetadata, model: "acme/widget-v1.2-chat", profilesMeasuredOn: "acme/widget-v1.0-chat" })
+		);
+		const own = (await run("acme/widget-v1.0-chat")).find((u) => u.type === MessageUpdateType.RouterMetadata);
+		expect(own).not.toHaveProperty("profilesMeasuredOn");
+	});
+
 	it("forwards the lane the request was sent to, since `backend` alone can't tell a router turn from a direct one", async () => {
 		const updates = await collect(
 			testCtx({

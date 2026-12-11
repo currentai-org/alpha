@@ -49,14 +49,18 @@ variable "alert_email" {
   default     = null
 }
 
-variable "slack_team_id" {
-  description = "The Slack workspace (T…) authorized for Amazon Q Developer in chat applications in this account, or null for no Slack delivery (README, Alerts)."
+variable "slack_destination_arn" {
+  description = "The EventBridge API destination slack-destination.sh printed, or null for no Slack delivery (README, Slack)."
   type        = string
   default     = null
 }
 
-variable "slack_channel_id" {
-  description = "The channel (C…) the alerts go to; the workspace's @aws app must be a member of it."
-  type        = string
-  default     = null
+variable "slack_alert_envs" {
+  description = "The environments whose alarm changes go to Slack, when slack_destination_arn is set. Each must be a key of bots."
+  type        = list(string)
+  default     = ["prd"]
+  validation {
+    condition     = var.slack_destination_arn == null || alltrue([for e in var.slack_alert_envs : contains(keys(var.bots), e)])
+    error_message = "Every slack_alert_envs entry must be an environment in bots."
+  }
 }

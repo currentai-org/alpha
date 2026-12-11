@@ -3,6 +3,7 @@
 	import '../../../styles/main.css';
 
 	import { onDestroy, onMount, untrack } from 'svelte';
+	import { on } from 'svelte/events';
 	import BrowserChromeSync from './BrowserChromeSync.svelte';
 	import { goto, afterNavigate, invalidateAll, preloadData } from '$app/navigation';
 	import { base, CHAT_HOST } from '$lib/chat/paths';
@@ -19,6 +20,7 @@
 	import ChatAppLayout from '$lib/chat/components/ChatAppLayout.svelte';
 	import { ThemeProvider } from '@aipotluck/alpha-ds';
 	import MaintenanceBanner from '$lib/chat/components/MaintenanceBanner.svelte';
+	import DemoBanner from '$lib/chat/components/DemoBanner.svelte';
 	import StatusBanner from '$lib/chat/components/StatusBanner.svelte';
 	import {
 		CHAT_WINDOW_DEFAULT_MODE,
@@ -363,8 +365,7 @@
 			}
 		};
 
-		window.addEventListener('keydown', onKeydown, { capture: true });
-		return () => window.removeEventListener('keydown', onKeydown, { capture: true });
+		return on(window, 'keydown', onKeydown, { capture: true });
 	});
 
 	onMount(async () => {
@@ -597,8 +598,8 @@
 		<link rel="icon" href="{publicConfig.assetPath}/favicon-dev.svg" type="image/svg+xml" />
 	{/if}
 	<link rel="apple-touch-icon" href="{publicConfig.assetPath}/apple-touch-icon.png" />
-	<!-- the installed app opens chat's home, `/chat` here or `/` on the chat surface. -->
-	<link rel="manifest" href="{publicConfig.assetPath}/{base ? 'manifest.json' : 'manifest-root.json'}" />
+	<!-- the installed app carries this install's name and opens chat's home (manifest.webmanifest). -->
+	<link rel="manifest" href="{base}/manifest.webmanifest" />
 
 	{#if publicConfig.PUBLIC_PLAUSIBLE_SCRIPT_URL}
 		<script async src={publicConfig.PUBLIC_PLAUSIBLE_SCRIPT_URL}></script>
@@ -613,6 +614,7 @@
 
 {#snippet appBody()}
 	<MaintenanceBanner banner={data.maintenanceBanner} />
+	<DemoBanner />
 	<StatusBanner />
 	<div class="relative min-h-0 flex-1">
 		<ChatAppLayout

@@ -3,7 +3,7 @@
     python scripts/mcp_call.py BASE_URL SESSION TOOL '{"code": "print(1)"}'
 
 Exit 0 when the tool answered, 2 when it answered with an error (the text is printed either way), 1 when the
-call itself failed. For the shell checks (smoke.sh, sandbox-test.sh, fly/verify-deploy.sh). BEARER in the env is
+call itself failed. For the shell checks (smoke.sh, sandbox-test.sh, verify-deploy.sh). BEARER in the env is
 sent as the bearer token if set, and MCP_ACCOUNT as X-Agent-Account (a deployment that requires an account wants
 "user").
 """

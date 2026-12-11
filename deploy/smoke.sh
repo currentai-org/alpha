@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke one running Alpha web container: the health check, the model list, then one chat
-# turn as a signed-out guest, requiring a non-empty answer that no safety screen declined. Exits 3
+# turn as a signed-out guest (or, with SMOKE_EMAIL, as that account), requiring a non-empty answer that no safety screen declined. Exits 3
 # when a safety screen declined the turn and 1 on any other failure, so a caller can retry an error
 # without retrying a decline.
 #
@@ -13,6 +13,10 @@
 #   SMOKE_WEB_SEARCH=always deploy/smoke.sh          # search the web first; the answer must cite a source
 #   SMOKE_DELETE=1 deploy/smoke.sh                   # delete the conversation on every exit, so a scheduled probe leaves no rows
 #   SMOKE_MODEL=mistral-large-2610 deploy/smoke.sh   # ask this model, not the first one the model list names
+#   SMOKE_SIGN_IN=1 ./smoke.sh                      # sign in first as the first ALPHA_ADMIN_EMAILS address in ./.env
+#   SMOKE_EMAIL=you@example.org deploy/smoke.sh      # ...or as this address (guest chat is off on a fresh stack); with no such
+#                                                    # account yet, create it. Asks for the password, or reads SMOKE_PASSWORD
+#   SMOKE_JAR=jar deploy/smoke.sh                    # send this cookie jar's session, a signed-in member's, not a new guest's
 #
 # Each turn prints how long its first word and its whole answer took, measured from the request.
 #
@@ -33,7 +37,7 @@ else
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-jar="$tmp/jar"
+jar="${SMOKE_JAR:-$tmp/jar}"
 out="$tmp/turn"
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 declined() { echo "SMOKE FAIL: $*" >&2; exit 3; }
@@ -50,13 +54,47 @@ done
 [ "$code" = 200 ] || { head -c 500 "$tmp/health" >&2 || true; fail "GET $CHAT/healthcheck never returned 200 (last: $code)"; }
 echo "ok   $CHAT/healthcheck 200"
 
+# 1a. With SMOKE_EMAIL, a session for that account. A stack with no mailer lets one password account be created,
+#     the operator's, so an address with no account is signed up and then signed in.
+auth() { # PATH BODY-FILTER: the status of one sign-in call. jq reads the password from its environment, and the body goes in on stdin.
+	# Better Auth answers under /chat/api/auth on both surfaces.
+	EMAIL="$SMOKE_EMAIL" PASSWORD="$SMOKE_PASSWORD" jq -cn "$2" |
+		curl -s "${hdr[@]}" -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
+			-H 'content-type: application/json' --data-binary @- "$BASE/chat/api/auth/$1"
+}
+if [ -n "${SMOKE_SIGN_IN:-}" ] && [ -z "${SMOKE_EMAIL:-}" ]; then
+	SMOKE_EMAIL=$(sed -n 's/^ALPHA_ADMIN_EMAILS=//p' .env 2>/dev/null | tail -n 1 | cut -d, -f1 | tr -d '"[:space:]') || SMOKE_EMAIL=""
+	[ -n "$SMOKE_EMAIL" ] || fail "SMOKE_SIGN_IN needs your address: add ALPHA_ADMIN_EMAILS=you@example.org to $PWD/.env, or set SMOKE_EMAIL"
+fi
+if [ -n "${SMOKE_EMAIL:-}" ]; then
+	if [ -z "${SMOKE_PASSWORD:-}" ]; then
+		[ -t 0 ] || fail "SMOKE_EMAIL is set with no SMOKE_PASSWORD, and there is no terminal to ask on"
+		read -rsp "Password for $SMOKE_EMAIL: " SMOKE_PASSWORD && echo
+	fi
+	login='{email: env.EMAIL, password: env.PASSWORD}'
+	code=$(auth sign-in/email "$login") || true
+	if [ "$code" = 401 ]; then
+		code=$(auth sign-up/email '{email: env.EMAIL, password: env.PASSWORD, name: (env.EMAIL | split("@")[0])}') || true
+		[ "$code" = 200 ] || fail "could not sign in as $SMOKE_EMAIL or create that account: a wrong password, or sign-up is closed because the stack already has an account (HTTP $code: $(jq -r '.message // empty' "$tmp/auth" 2>/dev/null || true))"
+		echo "ok   created the account $SMOKE_EMAIL"
+		code=$(auth sign-in/email "$login") || true
+	fi
+	[ "$code" = 200 ] || fail "signing in as $SMOKE_EMAIL answered HTTP $code"
+	role=$(curl -s "${hdr[@]}" --max-time 20 -b "$jar" "$BASE/chat/api/auth/get-session" | jq -r '.user.role // "user"' 2>/dev/null) || role=""
+	echo "ok   signed in as $SMOKE_EMAIL (${role:-role unknown})"
+fi
+
 # 2. The model list.
-models=$(curl -sf "${hdr[@]}" --max-time 20 "$BASE$CHAT/api/models") || fail "GET $CHAT/api/models failed"
+# Sent with the jar: with guest chat off, a request with no session is redirected to sign in, and a
+# redirect's empty body would read as "no model advertised".
+code=$(curl -s "${hdr[@]}" -o "$tmp/models" -w '%{http_code}' --max-time 20 -b "$jar" "$BASE$CHAT/api/models") || fail "GET $CHAT/api/models failed"
+[ "$code" = 200 ] || fail "GET $CHAT/api/models returned $code, not 200 (a 302 means guest chat is off: set SMOKE_SIGN_IN=1 to sign in, or to create the first account)"
+models=$(cat "$tmp/models")
 model=${SMOKE_MODEL:-$(jq -r '.[0].id // .[0].name // empty' <<<"$models")}
 [ -n "$model" ] || fail "no model advertised: $(head -c 500 <<<"$models")"
 echo "ok   model $model"
 
-# 3. A guest conversation. The POST mints the session cookie.
+# 3. A conversation. A guest's POST mints the session cookie.
 cid=$(curl -sf "${hdr[@]}" --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 	-d "{\"model\":\"$model\"}" "$BASE$CHAT/conversation" | jq -r '.conversationId // empty') \
 	|| fail "POST $CHAT/conversation failed"

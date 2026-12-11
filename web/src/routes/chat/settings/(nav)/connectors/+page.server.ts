@@ -29,6 +29,9 @@ import {
 	googleConnectApp,
 	googleConnectorEnabled,
 	googleGrantLacksDrive,
+	googleGrantReadsDrive,
+	googleGrantReadsWholeDrive,
+	googlePickerApp,
 	googleServerFor,
 } from "$lib/chat/server/connectors/google";
 import { sandboxServerFor, withSandboxDefaults } from "$lib/chat/server/mcp/sandboxServer";
@@ -60,6 +63,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	const sandbox = sandboxServerFor("settings-listing", locals);
 	const servers = sandbox ? [sandbox, ...withGoogle.filter((s) => s.name !== sandbox.name)] : withGoogle;
 	const googleRow = googleOn && accountId ? await getUserGoogleConnection(accountId) : null;
+	const picker = googlePickerApp() !== null;
 	const ownIdByName = new Map(ownRows.map((r) => [r.name, r.id]));
 	// An OAuth server with no tokens yet offers Connect; one whose sign-in stopped working offers
 	// Reconnect. Neither is in `general`, which holds only servers a turn can reach.
@@ -87,7 +91,14 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 					available: googleConnectApp() !== null,
 					email: googleRow?.email ?? null,
 					// A connection from before Drive, or with Drive unticked: it still serves Gmail and Calendar.
-					driveMissing: googleRow ? googleGrantLacksDrive(googleRow.scopes) : false,
+					// Reconnecting adds Drive only where the Picker is set up, so it is offered only there.
+					driveMissing: googleRow && picker ? googleGrantLacksDrive(googleRow.scopes) : false,
+					// Whether chat reads Drive for this person (for one not yet connected: whether a connect would give it).
+					driveReads: googleRow ? googleGrantReadsDrive(googleRow.scopes, picker) : picker,
+					// A grant from before the Picker reads the whole Drive, so picking files changes nothing for it.
+					driveWhole: googleRow ? googleGrantReadsWholeDrive(googleRow.scopes) : false,
+					// The operator set the Picker's key: Choose Drive files is offered to a connected person.
+					picker,
 				}
 			: null,
 		servers: [

@@ -86,7 +86,7 @@ export function buildProvenanceEnvelope(
 	// honest field in it. Fall back to the requested id when no header arrived — absent
 	// evidence must not read as a mismatch — and publish `measured` so a consumer can tell them apart.
 	const servedModelId = message.routerMetadata?.model || modelId;
-	const id = resolveModelIdentity(servedModelId);
+	const id = resolveModelIdentity(servedModelId, { recorded: true });
 	const web = message.webSearch?.sources ?? [];
 	const rag = message.rag?.sources ?? [];
 	// Match the server's citation numbering: community/RAG is numbered first ([1..k]) and open web

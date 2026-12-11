@@ -72,6 +72,13 @@ describe("every usage limit enforces the number web/config/usageLimits.ts gives 
 		expect(ipMultiplierFrom("0")).toBe(0);
 	});
 
+	it("guest sessions an hour from one address: the index's number, and GUEST_SESSIONS_PER_HOUR_PER_IP changes it", async () => {
+		const { guestSessionsPerHourFrom } = await import("$lib/chat/server/db/guestSessionMintAllowance");
+		expect(guestSessionsPerHourFrom(undefined)).toBe(limits.GUEST_SESSIONS_PER_HOUR_PER_IP);
+		expect(guestSessionsPerHourFrom("3000")).toBe(3000);
+		expect(guestSessionsPerHourFrom("0")).toBe(0);
+	});
+
 	it("requests a day across the deployment: the index's default, and GLOBAL_DAILY_REQUEST_CAP changes it", async () => {
 		const { globalDailyCapFrom } = await import("$lib/chat/server/chat/rateLimit");
 		expect(globalDailyCapFrom(undefined)).toBe(limits.GLOBAL_DAILY_REQUESTS);

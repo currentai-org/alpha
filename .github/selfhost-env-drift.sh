@@ -4,7 +4,8 @@
 #     cannot find the setting (AGENT_MODEL was one);
 #   - a key .env.example offers that no compose file reads and the web app does not declare in
 #     web/config/env-manifest.mjs, so setting it does nothing. The web service loads all of .env
-#     (`env_file`), so a key the web app reads needs no compose line.
+#     (`env_file`), so a key the web app reads needs no compose line, and selfhost/backup.sh reads its own
+#     (RESTIC_REPOSITORY and the rest) on the host, through its `setting` helper.
 # A key commented out in .env.example (`# NAME=`) counts as mentioned. Then `docker compose config -q`
 # must render for each profile, and for the GPU override, with nothing but a placeholder
 # BETTER_AUTH_SECRET.
@@ -36,7 +37,9 @@ for f in selfhost/compose*.yaml; do
 done | sort -u >"$work/compose"
 grep -oE '^#?[[:space:]]*[A-Z][A-Z0-9_]*=' "$example" | sed -E 's/^#?[[:space:]]*//; s/=$//' | sort -u >"$work/example"
 grep -oE '^[[:space:]]+[A-Z][A-Z0-9_]*: \{' "$manifest" | sed -E 's/^[[:space:]]+//; s/: \{$//' | sort -u >"$work/manifest"
-sort -u "$work/compose" "$work/manifest" >"$work/read"
+# backup.sh runs on the host and reads its own settings from .env through `setting NAME`.
+grep -oE '\bsetting [A-Z][A-Z0-9_]+' selfhost/backup.sh | cut -d' ' -f2 | sort -u >"$work/host"
+sort -u "$work/compose" "$work/manifest" "$work/host" >"$work/read"
 
 while read -r name; do
 	echo "DRIFT: compose reads \${$name}; $example never mentions it"
@@ -57,7 +60,7 @@ fi
 cd selfhost
 export BETTER_AUTH_SECRET=env-drift-placeholder
 set -f # `--profile *` is compose's every-profile wildcard, not a file glob
-for args in "" "--profile local" "--profile s3" "--profile sandbox" "--profile safety" "--profile rag" "--profile *" \
+for args in "" "--profile local" "--profile s3" "--profile sandbox" "--profile safety" "--profile safety-qwen3guard-only" "--profile rag" "--profile *" \
 	"-f compose.yaml -f compose.gpu.yaml --profile local"; do
 	# shellcheck disable=SC2086 # split on purpose: each entry is several arguments
 	if docker compose $args config -q >"$work/config.err" 2>&1; then

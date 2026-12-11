@@ -44,12 +44,14 @@ export const psql = (database: string, input: string) =>
 		input
 	});
 
+/** Runs one query on Alpha's database and returns its unaligned output. */
+export type AlphaQuery = (sql: string) => string;
+
 /** The sign-in code Better Auth stored for `email`; the row is "<code>:<attempts>". */
-async function readSignInCode(email: string): Promise<string> {
+async function readSignInCode(email: string, query: AlphaQuery): Promise<string> {
 	const identifier = `sign-in-otp-${email.toLowerCase()}`;
 	for (let attempt = 0; attempt < 20; attempt++) {
-		const value = psql(
-			'alpha',
+		const value = query(
 			`select value from verification where identifier = '${identifier}' order by created_at desc limit 1;`
 		).trim();
 		if (value) return value.slice(0, 6);
@@ -58,11 +60,13 @@ async function readSignInCode(email: string): Promise<string> {
 	throw new Error(`no sign-in code reached the stack's verification table for ${email}`);
 }
 
-/** Signs `email` in through the real email-code routes; a new address makes a new account. */
+/** Signs `email` in through the real email-code routes; a new address makes a new account. The code is read
+ *  from the compose stack's database unless `query` reads Alpha's database some other way. */
 export async function signInByEmailCode(
 	request: APIRequestContext,
 	base: string,
-	email: string
+	email: string,
+	query: AlphaQuery = (sql) => psql('alpha', sql)
 ): Promise<void> {
 	const headers = { 'Content-Type': 'application/json', Origin: base };
 	const sent = await request.post('/chat/api/auth/email-otp/send-verification-otp', {
@@ -72,7 +76,7 @@ export async function signInByEmailCode(
 	expect(sent.status(), 'the code request is accepted').toBe(200);
 	const signedIn = await request.post('/chat/api/auth/sign-in/email-otp', {
 		headers,
-		data: { email, otp: await readSignInCode(email) }
+		data: { email, otp: await readSignInCode(email, query) }
 	});
 	expect(signedIn.status(), `the code signs ${email} in`).toBe(200);
 	const session = await (await request.get('/chat/api/auth/get-session')).json();

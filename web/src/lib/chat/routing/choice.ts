@@ -7,6 +7,7 @@ import { writable } from 'svelte/store';
 import { browser } from '$app/env';
 import { catalog, servedIdOf } from './catalog';
 import { heuristicClassify } from './heuristic';
+import { languageModelFor } from './languageModel';
 import type { DraftAnalysis } from './classifier';
 import { route, type RouteChoice, type RouteOptions } from './router';
 
@@ -64,12 +65,13 @@ export interface Resolution {
  * @param opts.largeTaskModel the served id a self-hosted operator names for large tasks
  *   (AUTO_LARGE_TASK_MODEL). Auto ranks catalogued models only, so on a stack serving none of them it
  *   would otherwise keep every turn on the default model, the frontier endpoint included.
+ * @param opts.languageModels the models a self-hosted operator names for languages (languageModel.ts).
  */
 export function resolveModel(
 	choice: string,
 	message: string,
 	servedIds: string[],
-	opts: RouteOptions & { analysis?: DraftAnalysis; largeTaskModel?: string } = {}
+	opts: RouteOptions & { analysis?: DraftAnalysis; largeTaskModel?: string; languageModels?: Readonly<Record<string, string>> } = {}
 ): Resolution {
 	if (choice !== AUTO) {
 		const picked = catalog.find((m) => m.id === choice);
@@ -81,6 +83,8 @@ export function resolveModel(
 		return id ? { modelId: id } : { unavailable: picked?.name ?? choice };
 	}
 	const analysis = opts.analysis ?? heuristicClassify(message);
+	const forLanguage = languageModelFor(analysis, opts.languageModels, servedIds, opts);
+	if (forLanguage) return { modelId: forLanguage, analysis };
 	const r = route(analysis, servedIds, opts);
 	const id = servedIdOf(r?.model.gatewayId, servedIds);
 	if (id) return { modelId: id, analysis, route: r };

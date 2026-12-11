@@ -22,6 +22,7 @@ import RiPlugLine from '~icons/ri/plug-line';
 import RiArchiveLine from '~icons/ri/archive-line';
 import RiStickyNoteLine from '~icons/ri/sticky-note-line';
 import RiToolsLine from '~icons/ri/tools-line';
+import RiTimeLine from '~icons/ri/time-line';
 
 /**
  * The settings section list, shared by the places that render it: the sidebar (which becomes the
@@ -65,6 +66,8 @@ export interface SettingsSectionInput {
 	memoryNotesEnabled?: boolean;
 	/** The `skills` flag for a signed-in account (layout data's `skillsEnabled`): Skills opens /chat/settings/skills. */
 	skillsEnabled?: boolean;
+	/** Layout data's `scheduledRunsEnabled`: Scheduled runs opens /chat/settings/scheduled-runs. */
+	scheduledRunsEnabled?: boolean;
 }
 
 /** The active model for the settings nav, from the layout data every chat page already carries. */
@@ -102,6 +105,7 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		googleConnectorEnabled?: boolean;
 		memoryNotesEnabled?: boolean;
 		skillsEnabled?: boolean;
+		scheduledRunsEnabled?: boolean;
 	};
 	return {
 		signedIn: Boolean(data.loginEnabled && data.user),
@@ -113,7 +117,8 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		humanEvalEnabled: data.humanEvalEnabled === true,
 		connectorsEnabled: data.mcpServersEnabled === true || data.googleConnectorEnabled === true,
 		memoryNotesEnabled: data.memoryNotesEnabled === true,
-		skillsEnabled: data.skillsEnabled === true
+		skillsEnabled: data.skillsEnabled === true,
+		scheduledRunsEnabled: data.scheduledRunsEnabled === true
 	};
 }
 
@@ -153,7 +158,8 @@ const SECTION_SLUGS = new Set([
 	'evaluate',
 	'connectors',
 	'memory',
-	'skills'
+	'skills',
+	'scheduled-runs'
 ]);
 
 export function settingsSections(input: SettingsSectionInput): SettingsSection[] {
@@ -178,6 +184,8 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 		...(input.signedIn && input.memoryNotesEnabled ? [entry('memory', m.product_memory(), RiStickyNoteLine)] : []),
 		// The person's skills, which /name in a message runs.
 		...(input.signedIn && input.skillsEnabled ? [entry('skills', m.product_skills(), RiToolsLine)] : []),
+		// The person's recurring runs, which chat sets up, with a Stop for each.
+		...(input.signedIn && input.scheduledRunsEnabled ? [entry('scheduled-runs', m.product_scheduledRuns(), RiTimeLine)] : []),
 		entry('appearance', m.product_appearance(), RiPaletteLine),
 		entry('data', m.product_dataPrivacy(), RiShieldUserLine),
 		// What this visitor reported and what the team decided. A guest's are kept by session.

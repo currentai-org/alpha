@@ -46,6 +46,8 @@ const rolesSchema = z.object({
 	fallback: z.string().min(1).optional(),
 	/** The models a visitor can choose, in picker order. The first is the default chat model. */
 	picker: z.array(z.string().min(1)).default([]),
+	/** Language code to the model Auto sends that language's messages to. Self-hosts only (operatorModels.ts). */
+	languages: z.record(z.string().min(1), z.string().min(1)).default({}),
 });
 
 const inferenceConfigSchema = z
@@ -88,11 +90,12 @@ export type InferenceConfig = z.infer<typeof inferenceConfigSchema>;
 export type InferenceConfigInput = z.input<typeof inferenceConfigSchema>;
 type RoleName = keyof InferenceConfig["roles"];
 
-/** Every (role, model) pair, with the compare panel expanded to one pair per panelist. */
+/** Every (role, model) pair, with a list or a per-language map expanded to one pair per model. */
 function roleAssignments(roles: z.input<typeof rolesSchema>): { role: RoleName; model: string }[] {
 	const out: { role: RoleName; model: string }[] = [];
-	for (const [role, value] of Object.entries(roles) as [RoleName, string | string[] | undefined][]) {
-		for (const model of Array.isArray(value) ? value : value ? [value] : []) out.push({ role, model });
+	for (const [role, value] of Object.entries(roles) as [RoleName, string | string[] | Record<string, string> | undefined][]) {
+		const models = typeof value === "string" ? [value] : Object.values(value ?? {});
+		for (const model of models) if (model) out.push({ role, model });
 	}
 	return out;
 }
@@ -215,7 +218,7 @@ export const ROLE_MODELS = {
 	COMPARE_PANEL: [
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
 		"swiss-ai/apertus-v1.5-70b",
-		"speakleash/Bielik-11B-v3.0-Instruct",
+		"speakleash/Bielik-11B-v3.2-Instruct",
 	],
 	/** Writes the second-opinion verdict. */
 	AGGREGATOR_MODEL: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",

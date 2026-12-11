@@ -27,7 +27,7 @@ const PRODUCTION_PICKER = [
 	"swiss-ai/apertus-v1.5-70b",
 	"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
 	"BSC-LT/ALIA-40b-instruct",
-	"speakleash/Bielik-11B-v3.0-Instruct",
+	"speakleash/Bielik-11B-v3.2-Instruct",
 ] as const;
 
 /** A model taken off every site's picker for a while, kept in the lists below so restoring it is one deletion. */
@@ -43,8 +43,8 @@ export const WITHDRAWN: readonly Withdrawal[] = [
 	{
 		model: "BSC-LT/ALIA-40b-instruct",
 		ticket: "CUR-4228",
-		until: "2026-12-05",
-		why: "hand-picked ALIA turns can end failed and empty at about 60 s; it comes back once a picker probe answers 9 of 9",
+		until: "2027-01-31",
+		why: "held pending a decision outside engineering; restore only on the owners' word",
 		specTag: "needs-alia",
 	},
 ];
@@ -65,7 +65,7 @@ export const PICKER_BEFORE_WITHDRAWALS: Readonly<Record<PickerSite, readonly str
 		"swiss-ai/apertus-v1.5-70b",
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
 		"BSC-LT/ALIA-40b-instruct",
-		"speakleash/Bielik-11B-v3.0-Instruct",
+		"speakleash/Bielik-11B-v3.2-Instruct",
 	],
 	production: PRODUCTION_PICKER,
 	lasagne: PRODUCTION_PICKER,

@@ -14,6 +14,8 @@ export type GETModelsResponse = Array<{
 	description?: string;
 	/** One measured weak spot for the picker to show, from modelWeakSpots.ts. */
 	knownWeakSpot?: string;
+	/** A listed minor-version sibling answering for this id when the gateway no longer lists it. */
+	answeredBy?: string;
 	logoUrl?: string;
 	providers?: Array<{ provider: string } & Record<string, unknown>>;
 	promptExamples?: { title: string; prompt: string }[];
@@ -45,6 +47,8 @@ export interface FeatureFlags {
 	// a login redirect (requireAuthUser) MUST check both fields too, or it forces sign-in on a deployment
 	// that only offers it.
 	automaticLogin: boolean;
+	/** The no-data demo (server/demo.ts): every chat is temporary and a banner says nothing is kept. */
+	demo: boolean;
 	isAdmin: boolean;
 	transcriptionEnabled: boolean;
 	/** A CSAM scanner is configured, so uploads can be accepted and the attach control shows. */
@@ -64,6 +68,8 @@ export interface FeatureFlags {
 	// Settings → Memory and the account menu's Memory entry (memory/forTurn.ts), for a signed-in account.
 	memoryNotesEnabled: boolean;
 	skillsEnabled: boolean;
+	/** Settings → Scheduled runs, for a signed-in account where a worker runs (worker/userSchedules.ts). */
+	scheduledRunsEnabled: boolean;
 	/** The page may follow a dropped turn through the generation follow route (stream-follow flag). */
 	streamFollowEnabled: boolean;
 	/** Where the status links lead (statusPage.ts statusPageUrl()); null on a self-host with no STATUS_PAGE_URL, and then no link shows. */
@@ -99,6 +105,8 @@ export interface FeatureFlags {
 	autoRoutingEnabled: boolean;
 	// A self-host's model for large tasks (AUTO_LARGE_TASK_MODEL), when Auto has no catalogued model to rank.
 	autoLargeTaskModel?: string;
+	// A self-host's model for each language, by detected tag (roles.languages in its models file).
+	autoLanguageModels: Readonly<Record<string, string>>;
 	// Auto picks again inside a turn its first choice did not answer (autoRepickGate.ts).
 	autoRepickEnabled: boolean;
 	// Each listed model's wait for a first word before Auto asks another, in ms; empty while off.

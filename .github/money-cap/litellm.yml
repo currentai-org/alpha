@@ -1,0 +1,30 @@
+# CI only (.github/deploy-money-cap.sh with MONEY_CAP_GATEWAY=litellm): deploy/litellm.yml with aimock behind two
+# provider adapters, LiteLLM's Mistral one and its OpenAI one, so one stack serves two providers. Prices are
+# .github/money-cap/otari.yml's: input $0.01 per million, so two or three turns spend the probe's $0.0001 cap.
+model_list:
+  - model_name: mistral-large-2610
+    litellm_params:
+      model: mistral/mistral-large-2610
+      api_base: http://aimock:4010/v1
+      api_key: mock-model-no-key
+    model_info:
+      input_cost_per_token: 0.00000001
+      output_cost_per_token: 0.000000001
+  - model_name: mistral-small-2603
+    litellm_params:
+      model: openai/mistral-small-2603
+      api_base: http://aimock:4010/v1
+      api_key: mock-model-no-key
+    model_info:
+      input_cost_per_token: 0.00000001
+      output_cost_per_token: 0.000000001
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  # End-user spend reaches the budget check on this flush, every 10 s by default; 1 s keeps the probe short.
+  proxy_batch_write_at: 1
+
+litellm_settings:
+  max_end_user_budget_id: per-person
+  turn_off_message_logging: true

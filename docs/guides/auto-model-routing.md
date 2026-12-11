@@ -22,6 +22,7 @@ the local one (below).
 | `clef-routing` flag | The hosted draft read. Needs `auto-routing` too (`server/clefRoutingGate.ts`) | off; a self-host defaults it on when `CLEF_BASE_URL` and `CLEF_API_KEY` are set |
 | `auto-repick` flag | Auto picks again inside a turn its first choice did not answer (below) (`server/autoRepickGate.ts`) | off; a self-host defaults it on |
 | `AUTO_LARGE_TASK_MODEL` | A self-hosted operator's model for tasks Auto grades large, used only when no catalogued model is served (`server/autoLargeTask.ts`, `routing/choice.ts`) | unset |
+| `roles.languages` in `ALPHA_MODELS_FILE` | A self-hosted operator's model for a language. Auto sends a message in it there before scoring any model (`routing/languageModel.ts`) | none |
 
 All three flags are in `server/flagKeys.ts`. With `auto-routing` off, a new chat starts on the model
 chosen in settings, or the first model.

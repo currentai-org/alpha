@@ -20,6 +20,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { useConversationsStore } from "$lib/chat/stores/conversations.svelte";
 	import LinkPromptGate from "$lib/chat/components/LinkPromptGate.svelte";
 	import { createLandingSend } from "$lib/chat/utils/landingSend.svelte";
+	import { temporaryNext } from "$lib/chat/stores/temporaryChat";
 	import { catalogByGatewayId } from "$lib/chat/routing/catalog";
 	import { modelPickRequest } from "$lib/chat/routing/choice";
 
@@ -69,6 +70,7 @@ Modified by Current AI from huggingface/chat-ui.
 				);
 			},
 			setLoading: (on) => (loading = on),
+			temporary: $temporaryNext,
 		});
 	}
 

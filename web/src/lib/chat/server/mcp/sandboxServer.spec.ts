@@ -29,7 +29,7 @@ afterEach(() => {
 	flags.off.clear();
 });
 
-const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false };
+const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false, demo: () => false };
 const locals = { sessionId: "visitor-1", user: { _id: "account-1" } } as unknown as App.Locals;
 
 describe("sandboxServerFor", () => {
@@ -53,6 +53,11 @@ describe("sandboxServerFor", () => {
 		expect(s?.headers?.["x-agent-sandbox-timeout"]).toBe("120");
 		expect(s?.callTimeoutMs).toBe(203_000);
 		expect(sandboxServerFor("conv-9", locals, deps)?.headers?.["x-agent-sandbox-timeout"]).toBe("7");
+	});
+
+	it("offers nothing in the no-data demo, even to a session that is signed in", () => {
+		expect(sandboxServerFor("conv-9", locals, { ...deps, demo: () => true })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, deps)).toBeDefined();
 	});
 
 	it("offers nothing to a guest even with the flag on, since running code is for signed-in accounts", () => {
@@ -219,6 +224,23 @@ describe("the turn kit with the sandbox", () => {
 		const taskTurn = { ...ctx, locals: { ...locals, backgroundTask: { id: "t1" } } as App.Locals };
 		const fromTask = await mcpServersKitForTurn(taskTurn, async () => ({}), async () => [], { ...opts, longTasks: { available: () => true } });
 		expect(names(fromTask)).not.toContain("run_in_background");
+	});
+
+	it("offers schedule_run beside run_in_background to a signed-in account only, never to a guest or on a task's own turn", async () => {
+		const { SCHEDULE_RUN_CLAUSE } = await import("./scheduleKit");
+		const fx = fixtureSandbox();
+		const schedules = { check: async () => ({ ok: true as const, next: [] }), create: async () => ({ id: "s1" }) };
+		const opts = { withSandbox: true, sandboxFor: () => fx.server, longTasks: { available: () => true }, schedules };
+		const names = (k: Awaited<ReturnType<typeof mcpServersKitForTurn>>) => k?.definitions.map((d) => d.function.name) ?? [];
+		const signedIn = await mcpServersKitForTurn(ctx, async () => ({}), async () => [], opts);
+		expect(names(signedIn)).toEqual(expect.arrayContaining(["run_in_background", "schedule_run"]));
+		expect(mcpToolsClause(signedIn!)).toContain(SCHEDULE_RUN_CLAUSE);
+		const guest = { ...ctx, locals: { sessionId: "visitor-1" } as App.Locals };
+		const asGuest = await mcpServersKitForTurn(guest, async () => ({}), async () => [], opts);
+		expect(names(asGuest)).toContain("run_in_background");
+		expect(names(asGuest)).not.toContain("schedule_run");
+		const taskTurn = { ...ctx, locals: { ...locals, backgroundTask: { id: "t1" } } as App.Locals };
+		expect(names(await mcpServersKitForTurn(taskTurn, async () => ({}), async () => [], opts))).not.toContain("schedule_run");
 	});
 
 	it("is not offered to a caller that did not ask for it (the router pre-pass)", async () => {

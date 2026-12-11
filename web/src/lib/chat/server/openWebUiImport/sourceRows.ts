@@ -8,7 +8,18 @@
  * for identical rows. The idempotence keys and the parity report are built from that data, so they
  * cannot differ between the two either.
  */
-import { assertKnownRevision, FILE_TABLE_COLUMNS, MESSAGE_TABLE_COLUMNS, REQUIRED_COLUMNS, TAG_TABLE_COLUMNS, UnsupportedSourceError } from "../../shared/openWebUiImport/sourceSchema";
+import {
+	assertKnownRevision,
+	FILE_TABLE_COLUMNS,
+	FOLDER_TABLE_COLUMNS,
+	MEMORY_TABLE_COLUMNS,
+	MESSAGE_TABLE_COLUMNS,
+	NOTE_TABLE_COLUMNS,
+	REQUIRED_COLUMNS,
+	SHARED_CHAT_TABLE_COLUMNS,
+	TAG_TABLE_COLUMNS,
+	UnsupportedSourceError,
+} from "../../shared/openWebUiImport/sourceSchema";
 
 export interface SourceUser {
 	id: string;
@@ -41,6 +52,44 @@ export interface SourceTag {
 	userId: string;
 	name: string;
 	meta: Record<string, unknown> | null;
+}
+
+/** One of a person's chat folders. `parentId` names the folder it sits in, or null at the top. */
+export interface SourceFolder {
+	id: string;
+	userId: string;
+	parentId: string | null;
+	name: string;
+	createdAt: number | null;
+}
+
+/** One thing a person asked Open WebUI to remember: free text, no title. */
+export interface SourceMemory {
+	id: string;
+	userId: string;
+	content: string;
+	createdAt: number | null;
+	updatedAt: number | null;
+}
+
+/** One of a person's notes: a title and Markdown (`data.content.md`). */
+export interface SourceNote {
+	id: string;
+	userId: string;
+	title: string;
+	markdown: string;
+	createdAt: number | null;
+	updatedAt: number | null;
+}
+
+/** A share link: `id` is the token in the `/s/<id>` URL, `blob` the chat as it was when shared. */
+export interface SourceShare {
+	id: string;
+	chatId: string;
+	userId: string;
+	title: string;
+	blob: unknown;
+	createdAt: number | null;
 }
 
 export interface SourceMessageRow {
@@ -80,6 +129,11 @@ export interface SourceData {
 	files: SourceFile[];
 	/** Every person's tags. Empty when the database has no `tag` table. */
 	tags: SourceTag[];
+	/** Every person's folders. Empty when the database has no `folder` table; likewise below. */
+	folders: SourceFolder[];
+	memories: SourceMemory[];
+	notes: SourceNote[];
+	shares: SourceShare[];
 }
 
 export type Row = Record<string, unknown>;
@@ -113,6 +167,10 @@ export function sourceQueries(d: { json: (col: string) => string; epoch: (col: s
 		messages: `SELECT id, chat_id, role, parent_id, ${d.json("content")} AS content, ${d.json("files")} AS files, model_id, ${d.epoch("created_at")} AS created_at FROM ${d.table("chat_message")} ORDER BY created_at, id`,
 		files: `SELECT id, user_id, filename, path, ${d.json("data")} AS data, ${d.json("meta")} AS meta, ${d.epoch("created_at")} AS created_at FROM ${d.table("file")} ORDER BY created_at, id`,
 		tags: `SELECT id, name, user_id, ${d.json("meta")} AS meta FROM ${d.table("tag")} ORDER BY user_id, id`,
+		folders: `SELECT id, parent_id, user_id, name, ${d.epoch("created_at")} AS created_at FROM ${d.table("folder")} ORDER BY user_id, created_at, id`,
+		memories: `SELECT id, user_id, content, ${d.epoch("created_at")} AS created_at, ${d.epoch("updated_at")} AS updated_at FROM ${d.table("memory")} ORDER BY user_id, created_at, id`,
+		notes: `SELECT id, user_id, title, ${d.json("data")} AS data, ${d.epoch("created_at")} AS created_at, ${d.epoch("updated_at")} AS updated_at FROM ${d.table("note")} ORDER BY user_id, created_at, id`,
+		shares: `SELECT id, chat_id, user_id, title, ${d.json("chat")} AS chat, ${d.epoch("created_at")} AS created_at FROM ${d.table("shared_chat")} ORDER BY created_at, id`,
 	};
 }
 
@@ -135,10 +193,92 @@ export function checkSource(revisions: readonly string[], columns: ReadonlyMap<s
 		}
 	};
 	for (const [table, wanted] of Object.entries(REQUIRED_COLUMNS)) want(table, wanted, true);
-	want("chat_message", MESSAGE_TABLE_COLUMNS, false);
-	want("file", FILE_TABLE_COLUMNS, false);
-	want("tag", TAG_TABLE_COLUMNS, false);
+	for (const [table, cols] of Object.entries(OPTIONAL_TABLES)) want(table, cols, false);
 	return revision;
+}
+
+/** The tables read when present, beside the required ones, by the reader's query name. */
+export const OPTIONAL_TABLES = {
+	chat_message: MESSAGE_TABLE_COLUMNS,
+	file: FILE_TABLE_COLUMNS,
+	tag: TAG_TABLE_COLUMNS,
+	folder: FOLDER_TABLE_COLUMNS,
+	memory: MEMORY_TABLE_COLUMNS,
+	note: NOTE_TABLE_COLUMNS,
+	shared_chat: SHARED_CHAT_TABLE_COLUMNS,
+} as const;
+
+/** Every table a reader looks for. */
+export const SOURCE_TABLES = ["user", "chat", ...Object.keys(OPTIONAL_TABLES)] as const;
+
+export const toFolder = (r: Row): SourceFolder => ({
+	id: text(r.id),
+	userId: text(r.user_id),
+	parentId: textOrNull(r.parent_id),
+	name: text(r.name),
+	createdAt: num(r.created_at),
+});
+
+export const toMemory = (r: Row): SourceMemory => ({
+	id: text(r.id),
+	userId: text(r.user_id),
+	content: text(r.content),
+	createdAt: num(r.created_at),
+	updatedAt: num(r.updated_at),
+});
+
+/** A note's Markdown is `data.content.md`; anything else there is no text. */
+export function toNote(r: Row): SourceNote {
+	const md = (parseJson(r.data) as { content?: { md?: unknown } } | null)?.content?.md;
+	return {
+		id: text(r.id),
+		userId: text(r.user_id),
+		title: text(r.title),
+		markdown: typeof md === "string" ? md : "",
+		createdAt: num(r.created_at),
+		updatedAt: num(r.updated_at),
+	};
+}
+
+export const toShare = (r: Row): SourceShare => ({
+	id: text(r.id),
+	chatId: text(r.chat_id),
+	userId: text(r.user_id),
+	title: text(r.title),
+	blob: parseJson(r.chat),
+	createdAt: num(r.created_at),
+});
+
+/** Which query reads which table. */
+export const QUERY_TABLE = {
+	users: "user",
+	chats: "chat",
+	messages: "chat_message",
+	files: "file",
+	tags: "tag",
+	folders: "folder",
+	memories: "memory",
+	notes: "note",
+	shares: "shared_chat",
+} as const satisfies Record<keyof ReturnType<typeof sourceQueries>, string>;
+
+export type QueryName = keyof typeof QUERY_TABLE;
+
+/** Builds {@link SourceData} from each query's rows; a query whose table is absent has no entry. */
+export function assemble(revision: string, rows: Partial<Record<QueryName, Row[]>>): SourceData {
+	const list = <T>(name: QueryName, map: (r: Row) => T): T[] => (rows[name] ?? []).map(map);
+	return {
+		revision,
+		users: list("users", toUser),
+		chats: list("chats", toChat),
+		messageRows: rows.messages ? groupMessages(rows.messages) : new Map(),
+		files: list("files", toFile),
+		tags: list("tags", toTag),
+		folders: list("folders", toFolder),
+		memories: list("memories", toMemory),
+		notes: list("notes", toNote),
+		shares: list("shares", toShare),
+	};
 }
 
 export const toUser = (r: Row): SourceUser => ({

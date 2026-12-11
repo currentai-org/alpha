@@ -4,8 +4,8 @@
  * @remarks
  * Open WebUI versions its database with Alembic, so the `alembic_version` table names the revision a
  * database is at. A revision is listed here only after its migrations were read for any change to the
- * columns the reader selects from `user`, `chat`, `chat_message`, `file` and `tag`, and to the `auth`
- * and `folder` tables beside them. Every
+ * columns the reader selects from `user`, `chat`, `chat_message`, `file`, `tag`, `folder`, `memory`,
+ * `note` and `shared_chat`, and to the `auth` table beside them. Every
  * other revision, a newer one included, is refused, and the message names the one found, so a newer
  * install fails loudly instead of being half-read.
  *
@@ -58,6 +58,18 @@ export const FILE_TABLE_COLUMNS = ["id", "user_id", "filename", "path", "data", 
 
 /** The `tag` table's columns: a person's tags, keyed (id, user_id). Checked when the table exists. */
 export const TAG_TABLE_COLUMNS = ["id", "name", "user_id", "meta"] as const;
+
+/** The `folder` table's columns: a person's chat folders, nested by `parent_id`. Checked when the table exists. */
+export const FOLDER_TABLE_COLUMNS = ["id", "parent_id", "user_id", "name", "created_at"] as const;
+
+/** The `memory` table's columns: what a person asked Open WebUI to remember. Checked when the table exists. */
+export const MEMORY_TABLE_COLUMNS = ["id", "user_id", "content", "created_at", "updated_at"] as const;
+
+/** The `note` table's columns: a person's notes, Markdown in `data.content.md`. Checked when the table exists. */
+export const NOTE_TABLE_COLUMNS = ["id", "user_id", "title", "data", "created_at", "updated_at"] as const;
+
+/** The `shared_chat` table's columns: one share link per chat, `id` its `/s/<id>` token, `chat` the snapshot. */
+export const SHARED_CHAT_TABLE_COLUMNS = ["id", "chat_id", "user_id", "title", "chat", "created_at"] as const;
 
 export class UnsupportedSourceError extends Error {
 	constructor(message: string) {

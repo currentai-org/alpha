@@ -105,7 +105,7 @@ describe("the rows reproduce the turn each model had before its tricks moved int
 		expect([...tricksFor(id)].sort()).toEqual(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval").sort());
 	});
 	it("Bielik plans scaffolded with pre-turn retrieval even with tool support, since its tool turn skipped search", () => {
-		const id = "speakleash/bielik-11b-v3.0-instruct";
+		const id = "speakleash/bielik-11b-v3.2-instruct";
 		expect([...tricksFor(id)].sort()).toEqual([...ALL_TRICKS].sort());
 		expect(resolveHarness({ id, supportsTools: true })).toEqual(SCAFFOLDED);
 	});

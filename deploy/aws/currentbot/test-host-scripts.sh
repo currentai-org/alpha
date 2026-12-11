@@ -51,6 +51,12 @@ check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got $2, w
 : > "$STUBLOG"; rc=0; MP_RC=1 bash "$work/run.sh" 2>"$work/err" || rc=$?
 # The console prints one blank line after the heredoc that is not part of the value.
 check "render.py renders the template as OpenTofu does" "$(sed '$ {/^$/d}' "$work/rendered.sh" | cmp -s - "$work/render-py.sh" && echo same)" same
+# What run-script and release-script install on an older host: each section alone, as OpenTofu renders it.
+for w in RUN REL; do
+  python3 modules/bot/render.py modules/bot/host-setup.sh.tftpl --section "$w" region=r prefix=/p secrets="A B" optional="B" \
+    bucket=b bot=currentbot-dev log_group=/currentbot/dev > "$work/section.sh"
+  check "render.py --section $w is that script as OpenTofu renders it" "$(extract "$w" | cmp -s - "$work/section.sh" && echo same)" same
+done
 check "run: mount missing -> exit 3" "$rc" 3
 check "run: mount missing -> message" "$(grep -c 'not a mounted volume' "$work/err")" 1
 check "run: mount missing -> docker untouched" "$(wc -c < "$STUBLOG")" 0

@@ -43,6 +43,7 @@ export const collections = {
 			organizationId: text("organizationId"),
 			pinned: bool("pinned"),
 			archived: bool("archived"),
+			temporary: bool("temporary"),
 			tags: textArray("tags"),
 			folderId: text("folderId"),
 		},

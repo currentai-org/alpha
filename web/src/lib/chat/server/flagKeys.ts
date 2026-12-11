@@ -1129,7 +1129,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "skills.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:
@@ -1174,7 +1174,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		class: "feature",
 		owner: "chat",
 		gates:
-			"read-only share links (shareLinksGate.ts): the \"Share chat\" row in a conversation's menu, the share API (api/v2/conversations/[id]/share, api/v2/shares), the Shared links list in Settings → Data & privacy, and the signed-out viewer at /r/<id>, which reads the deployment snapshot (CUR-2632)",
+			"read-only share links (shareLinksGate.ts): the \"Share chat\" row in a conversation's menu, the share API (api/v2/conversations/[id]/share, api/v2/shares), the Shared links list in Settings → Data & privacy, the signed-out viewer at /r/<id>, which reads the deployment snapshot, and the redirect from an imported Open WebUI /s/<id> to it (CUR-2632)",
 		whenAbsent:
 			"dark: no Share chat row, the share API and the viewer answer 404, and existing links stop opening until it is back on. Production enable: CUR-4882",
 		ticket: "CUR-2632",

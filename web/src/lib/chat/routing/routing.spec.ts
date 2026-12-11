@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setStandIns } from './standIns';
 import { MODEL_HOSTS, catalog, catalogByGatewayId, orgs } from './catalog';
 import { detectLanguage, detectSkills, estimateDifficulty, heuristicClassify } from './heuristic';
 import { draftIn, type DraftAnalysis, type Difficulty } from './classifier';
@@ -264,7 +265,7 @@ describe('router', () => {
 	// Medium answers a small or medium Polish draft, and on a medium one its rating alone outweighs Bielik's
 	// hand-set Polish lead even with no measured scores loaded. Bielik stays in the picker for anyone who chooses it.
 	it('sends a small or medium Polish draft to Medium 3.5 under Auto, not Bielik', () => {
-		expect(PICKER.production).toContain('speakleash/Bielik-11B-v3.0-Instruct');
+		expect(PICKER.production).toContain('speakleash/Bielik-11B-v3.2-Instruct');
 		for (const size of ['S', 'M'] as const) {
 			expect(route(analysis('pol', size), [...PICKER.production])?.model.id, size).toBe('mistral-medium');
 		}
@@ -413,6 +414,19 @@ describe('router', () => {
 		expect(choice.model.gatewayId).toBe('swiss-ai/apertus-v1.5-70b');
 		expect(choice.ideal?.id).toBe('sea-lion-nemotron-120b');
 		expect(choice.explanation).toMatch(/isn’t available in Alpha yet/);
+	});
+
+	it('names a model a listed sibling answers for at the version that answers, in the explanation', () => {
+		const before = route(analysis('eng', 'L'), ['mistral-medium-2604'], { languageScores: NO_SCORES })!;
+		const ideal = before.ideal!;
+		setStandIns([{ id: ideal.gatewayId!, answeredBy: `${ideal.gatewayId}-v9.1` }]);
+		try {
+			const choice = route(analysis('eng', 'L'), ['mistral-medium-2604'], { languageScores: NO_SCORES })!;
+			expect(choice.explanation).toContain(`${ideal.name}`);
+			expect(ideal.name).toMatch(/v9\.1$/);
+		} finally {
+			setStandIns([]);
+		}
 	});
 
 	it('names the better model itself when it shares a family with the pick, never "Mistral would suit this" under a Mistral answer', () => {
@@ -633,8 +647,8 @@ describe('per-turn switching', () => {
 		nextTurnModel.set({ text: 'hola amics', modelId: 'BSC-LT/ALIA-40b-instruct' });
 		expect(turnModelFor(' hola amics ')).toBe('BSC-LT/ALIA-40b-instruct');
 		expect(turnModelFor('hola amics, què tal?')).toBeUndefined();
-		nextTurnModel.set({ modelId: 'speakleash/Bielik-11B-v3.0-Instruct' });
-		expect(turnModelFor('anything at all')).toBe('speakleash/Bielik-11B-v3.0-Instruct');
+		nextTurnModel.set({ modelId: 'speakleash/Bielik-11B-v3.2-Instruct' });
+		expect(turnModelFor('anything at all')).toBe('speakleash/Bielik-11B-v3.2-Instruct');
 		nextTurnModel.set(null);
 		expect(turnModelFor('anything')).toBeUndefined();
 	});
@@ -762,7 +776,7 @@ const ALIAS_HOST = [
 	'mistralai/mistral-large-2610',
 	'mistralai/mistral-medium-3-5',
 	'mistralai/mistral-small-2603',
-	'speakleash/Bielik-11B-v3.0-Instruct',
+	'speakleash/Bielik-11B-v3.2-Instruct',
 	'swiss-ai/apertus-v1.5-70b',
 	'swiss-ai/apertus-v1.5-8b'
 ];

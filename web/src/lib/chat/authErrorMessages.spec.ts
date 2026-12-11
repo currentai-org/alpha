@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendlyAuthErrorMessage, friendlyPasskeyError } from "./authErrorMessages";
+import { friendlyAuthErrorMessage, friendlyOrgSignInError, friendlyPasskeyError } from "./authErrorMessages";
 
 describe("friendlyAuthErrorMessage", () => {
 	it("explains a state_mismatch as an expired link, not a raw code", () => {
@@ -41,5 +41,18 @@ describe("friendlyPasskeyError", () => {
 		expect(friendlyPasskeyError({ code: "TOO_MANY_REQUESTS", message: "Too many requests" }, ["Google"])).toBe(
 			"Too many requests"
 		);
+	});
+});
+
+describe("friendlyOrgSignInError", () => {
+	it("names the organisation's login and says to check its settings when its provider is not found, never Better Auth's bare text", () => {
+		const message = friendlyOrgSignInError({ code: "PROVIDER_NOT_FOUND", message: "Provider not found" }, "Example Org");
+		expect(message).toContain("Example Org");
+		expect(message).toContain("OIDC_ISSUER");
+		expect(message).not.toBe("Provider not found");
+	});
+
+	it("keeps the server's own message for any other failure", () => {
+		expect(friendlyOrgSignInError({ code: "SOMETHING_ELSE", message: "Too many requests" }, "Example Org")).toBe("Too many requests");
 	});
 });

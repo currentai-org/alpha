@@ -1,0 +1,29 @@
+name: Open-model review request
+
+# Tells the open-model reviewer a pull request changed. It holds no secret and reads nothing:
+# pr-review-open-model.yml runs when this finishes, on main's copy of itself, and decides there what to do
+# (.github/pr-reviewer/decide.sh). It runs for a new revision, for the review-ok label, and for a submitted
+# or dismissed review, since an outside author's status waits for approval from someone with write access.
+# A run for an outside contributor's pull request waits for a maintainer to approve it, under the
+# repository's policy for fork pull requests. A draft is skipped until it is marked ready.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize, labeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  request:
+    name: request an open-model review
+    if: >-
+      !github.event.pull_request.draft &&
+      (github.event.action != 'labeled' || github.event.label.name == 'review-ok')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request
+        run: echo "The open-model reviewer runs from main once this finishes."

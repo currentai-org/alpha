@@ -158,6 +158,7 @@ describe("settingsSchema answer preferences", () => {
 		expect(settingsSchema().safeParse({ tone: "warm" }).success).toBe(false);
 		expect(settingsSchema().safeParse({ answerLength: "huge" }).success).toBe(false);
 		expect(settingsSchema().safeParse({ answerLanguage: "xx" }).success).toBe(false);
+		expect(settingsSchema().safeParse({ answerLanguage: "gsw" }).success).toBe(true);
 		expect(settingsSchema().safeParse({ suggestions: "no" }).success).toBe(false);
 	});
 

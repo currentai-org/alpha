@@ -668,6 +668,10 @@ Modified by Current AI from huggingface/chat-ui.
 	// An input screen that didn't finish declines with "send it again"; its notice carries the
 	// Retry for that, so the footer's icon drops here too.
 	const showsUnscreenedNotice = $derived(!loading && !!message.moderation?.unscreened);
+	// A self-host's screen that did not finish let this turn through unchecked: the answer says so.
+	const showsScreenUnfinishedNotice = $derived(
+		!loading && !!message.moderation?.screenUnfinished && !message.moderation?.unscreened
+	);
 	// An agent turn that paused at an approval card nobody answered: the answer says it paused, and
 	// this notice is its Retry, which runs the turn again from the start.
 	const showsPausedNotice = $derived(
@@ -679,6 +683,7 @@ Modified by Current AI from huggingface/chat-ui.
 			showsInterruptedNotice ||
 			showsEmptyAnswerNotice ||
 			showsUnscreenedNotice ||
+			showsScreenUnfinishedNotice ||
 			showsPausedNotice
 	);
 
@@ -836,7 +841,7 @@ Modified by Current AI from huggingface/chat-ui.
 			{/if}
 			{#if message.files?.length}
 				<Attachment.Row aria-label="Attached files">
-					{#each message.files as file (file.value)}
+					{#each message.files as file, i (i)}
 						<UploadedFile {file} canClose={false} />
 					{/each}
 				</Attachment.Row>
@@ -1093,8 +1098,12 @@ Modified by Current AI from huggingface/chat-ui.
 			     too long", "at capacity", etc.) rather than one generic string for every cause. -->
 			<!-- the decline above already says why, so the notice is just its Retry, which
 			     regenerates the stored turn with its photo or file. -->
-			{#if showsUnscreenedNotice || (showsPausedNotice && !showsErrorNotice)}
+			{#if showsUnscreenedNotice || (showsPausedNotice && !showsErrorNotice && !showsScreenUnfinishedNotice)}
 				{@render degradationNotice('')}
+			{/if}
+
+			{#if showsScreenUnfinishedNotice && !showsErrorNotice}
+				{@render degradationNotice(m.message_screenUnfinished())}
 			{/if}
 
 			{#if showsErrorNotice}
@@ -1380,7 +1389,7 @@ Modified by Current AI from huggingface/chat-ui.
 		<div class="flex w-full flex-col items-end gap-2">
 			{#if message.files?.length}
 				<Attachment.Row aria-label="Attached files" class="w-auto max-w-full">
-					{#each message.files as file (file.value)}
+					{#each message.files as file, i (i)}
 						<UploadedFile {file} canClose={false} />
 					{/each}
 				</Attachment.Row>

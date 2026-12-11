@@ -1185,7 +1185,7 @@ step6() {
 		flag=false
 	fi
 	mapfile -t vv < <(vals "$l")
-	vv+=("keys-profile=${A_PROFILE[$l]}" "keys-state-bucket=${A_BUCKET[$l]}" "keys-vars=$RUN/keys-vars"
+	vv+=("keys-profile=${A_PROFILE[$l]}" "keys-state-bucket=${A_BUCKET[$l]}" "keys-state-region=$REGION" "keys-vars=$RUN/keys-vars"
 		"kms-stack=rehearsal" "kms-workspace=rehearsal" "vercel-team=$VERCEL_TEAM" "vercel-projects=$VERCEL_PROJECTS"
 		"vercel-environment=preview" "alarm-email=${ALARM_EMAIL:-}" "create-oidc-provider=$flag")
 	KEYS_VALS=("${vv[@]}")

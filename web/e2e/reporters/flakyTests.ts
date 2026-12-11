@@ -27,6 +27,10 @@ interface FlakyRecord {
 	line: number;
 	attempts: number;
 	firstFailure: string;
+	/** When the first failed attempt started (epoch ms) and how long it ran, so a log reader can take the
+	 *  app server's lines from exactly that attempt (mock-model-e2e.sh prints them). */
+	firstFailureStart: number | undefined;
+	firstFailureMs: number | undefined;
 	runId: string | undefined;
 	sha: string | undefined;
 	at: string;
@@ -39,6 +43,15 @@ export function firstFailureLine(results: TestResult[]): string {
 	const failed = results.find((r) => r.status !== 'passed' && r.status !== 'skipped');
 	const raw = failed?.error?.message ?? failed?.status ?? 'unknown';
 	return String(raw).replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+/** The first failed attempt's time window, or undefined fields when no attempt failed. */
+export function firstFailureWindow(results: TestResult[]): {
+	start: number | undefined;
+	ms: number | undefined;
+} {
+	const failed = results.find((r) => r.status !== 'passed' && r.status !== 'skipped');
+	return { start: failed?.startTime.getTime(), ms: failed?.duration };
 }
 
 /** GitHub resolves an annotation's `file=` against the REPOSITORY root, while this suite runs with
@@ -69,6 +82,8 @@ export default class FlakyTestsReporter implements Reporter {
 			line: test.location.line,
 			attempts: result.retry + 1,
 			firstFailure: firstFailureLine(test.results),
+			firstFailureStart: firstFailureWindow(test.results).start,
+			firstFailureMs: firstFailureWindow(test.results).ms,
 			runId: process.env.GITHUB_RUN_ID,
 			sha: process.env.GITHUB_SHA,
 			at: new Date().toISOString()

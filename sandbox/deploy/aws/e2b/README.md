@@ -47,7 +47,7 @@ Inputs: `stack` (default `develop`), `region` (`eu-central-1`; the agent pair mu
 `project`, `backend` and `stack` tags are fixed because IAM conditions match them), `state_kms_key`.
 
 `step2-e2b-host.sh` passes `sandbox_image` as this checkout's image pinned to its digest
-(`../../e2b-template/wait-for-image.sh`), and the host-config association builds the `hermes` template from it on
+(`../../e2b-template/wait-for-image.sh`), and the host-config association builds the `sandbox` template from it on
 every host, a replacement included: it checks the image's cosign signature against `sandbox-image.yml` on main with
 the trusted root pinned beside it, so a booting host needs ghcr.io and no Sigstore service. Then run the contract suite
 (below).
@@ -78,7 +78,7 @@ image baked before templates came from the signed image keeps that image's key o
 `-var ami=<that image>` and `-var team_key_from_stack=<the live stack's name>`, which reads the key from the live
 stack's parameter. Then:
 
-1. Check the new host: the `<new stack name>-host-config` association shows **Success**, `hermes` is listed, the
+1. Check the new host: the `<new stack name>-host-config` association shows **Success**, `sandbox` is listed, the
    contract suite passes.
 2. Re-apply the agent root with `-var e2b_name=<new stack name>` (`step3-agent-pair.sh apply -var e2b_name=...`; a
    later `-var` wins) and run its `deploy.sh`. That moves the peering, the agent's E2B URLs and the team key's

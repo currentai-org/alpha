@@ -160,6 +160,51 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with the `safety` profile: Qwen's Qwen3Guard-Gen-0.6B classifier (Apache-2.0) on CPU, the service
+  # ../selfhost/compose.yaml runs under the same name. It screens a turn against 13 rules in one call, and
+  # Shieldstral below answers the four it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
+  # fits a 4-CPU box where Shieldstral's per-rule calls miss their deadline. It screens nothing until .env
+  # also sets QWEN3GUARD_URL=http://qwen3guard:8080. Its own profile, `qwen3guard`, which setup.sh turns on
+  # with `safety` and update.sh adds to an older safety stack once it starts healthy. The GGUF is
+  # a community conversion pinned by commit (QuantFactory/Qwen3Guard-Gen-0.6B-GGUF, Q8_0, about 0.8 GB).
+  qwen3guard:
+    logging: *logging
+    labels: *heal
+    profiles: [qwen3guard]
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --model-url
+      - ${QWEN3GUARD_MODEL_URL:-https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa/Qwen3Guard-Gen-0.6B.Q8_0.gguf}
+      - --model
+      - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
+      - --alias
+      - Qwen/Qwen3Guard-Gen-0.6B
+      # One slot of 6,144 tokens, as ../selfhost/compose.yaml: four slots do not fit the 6 GB box beside Shieldstral.
+      - --parallel
+      - "1"
+      - --ctx-size
+      - "6144"
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+      # About half the memory for the slots' context. In f16 the safety stack can pass 6 GB, depending on the
+      # CPU: llama.cpp copies the weights into a layout of its own on some. q8_0 values need flash attention.
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
+    volumes: [models:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with the `safety` profile: Mistral's Shieldstral-1.0-3B classifier (Apache-2.0) on CPU, the service
   # ../selfhost/compose.yaml runs under the same name. It needs about 2.5 GB more memory than the rest of
   # this stack, and screens nothing until .env also sets GUARD_SHADOW_URL=http://shieldstral:8080; README.md,
@@ -181,14 +226,19 @@ services:
       - /models/${SAFETY_MODEL_FILE:-Shieldstral-1.0-3B-Q4_K_M-45dfb42.gguf}
       - --alias
       - mistralai/Shieldstral-1.0-3B
-      # Four slots of 6,144 tokens, matching SELFHOST_CLASSIFIER_SLOTS in web/config/selfhostScreen.mjs.
+      # Slots of 6,144 tokens each; web reads the same SHIELDSTRAL_SLOTS. setup.sh and update.sh set two on a
+      # box under 8 GB, where four left both classifiers at the memory limit and turns past their deadline.
       - --parallel
-      - "4"
+      - ${SHIELDSTRAL_SLOTS:-4}
       - --ctx-size
-      - "24576"
+      - ${SHIELDSTRAL_CTX:-24576}
       - --jinja
     environment:
       LLAMA_CACHE: /models
+      # As Qwen3Guard above: about half the memory for the slots' context.
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
     volumes: [models:/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
@@ -228,7 +278,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rag]
-    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
+    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f}
     command:
       - --model-id
       - ${EMBEDDER_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
@@ -255,7 +305,7 @@ services:
     labels: *heal
     profiles: [dictation]
     # onerahmet/openai-whisper-asr-webservice v2.0.0, the multi-arch index, pinned by digest.
-    image: ${TRANSCRIBE_IMAGE:-onerahmet/openai-whisper-asr-webservice@sha256:f68b19f7a3e1ef156dd1a8ca8b4029f4614cd6a7bb8f199362bdf6dd5db99b03}
+    image: ${TRANSCRIBE_IMAGE:-onerahmet/openai-whisper-asr-webservice@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b}
     environment:
       ASR_ENGINE: faster_whisper
       ASR_MODEL: base
@@ -279,7 +329,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [data]
-    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.28} # x-release-please-version
+    image: ${DATASETTE_IMAGE:-ghcr.io/currentai-org/alpha-datasette:0.3.0-preview.34} # x-release-please-version
     volumes:
       - ${DATASETTE_DIR:-./data}:/data:ro
     healthcheck:
@@ -324,7 +374,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -400,6 +450,13 @@ services:
       AGENT_SANDBOX_IMAGE: alpha-deploy-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
       AGENT_DB_PATH: /data/tasks.db
+      # runsc runs each sandbox under gVisor; ../selfhost/README.md, "Private and public stacks", says how to install it.
+      AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
+      # Whether strangers can use this stack (sandbox_docker.py public_reasons): a public stack refuses to run code
+      # on the default runc. Only whether each sign-in route is set reaches the sandbox, never its secret.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
+      ALPHA_OPEN_SIGNUP: ${ALPHA_OPEN_SIGNUP:-}
+      AGENT_SANDBOX_SIGN_IN_ROUTES: "${RESEND_API_KEY:+email-code }${SMTP_URL:+email-code }${GOOGLE_CLIENT_ID:+google }${GITHUB_CLIENT_ID:+github }${OPENID_CLIENT_ID:+hugging-face}"
     volumes: [agent-secrets:/secrets:ro, agent-data:/data]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8731/healthz').status==200 else 1)"]
@@ -426,7 +483,7 @@ services:
   files:
     logging: *logging
     profiles: [retired]
-    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     pull_policy: never
     entrypoint: ["true"]
 
@@ -438,7 +495,7 @@ services:
   # app's user.
   master-key:
     logging: *logging
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.34} # x-release-please-version
     # web's `always` already pulls this same image; `missing` also lets a locally built ALPHA_IMAGE run here.
     pull_policy: missing
     user: "0:0"
@@ -498,10 +555,71 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # The same cap with the LiteLLM proxy instead of Otari, under the `money-cap-litellm` profile, configured in
+  # litellm.yml, with its own Postgres. money-cap-litellm-init writes the budget and Alpha's key into its
+  # database. Point OPENAI_BASE_URL at it and set MODEL_GATEWAY_SENDS_USER=true (README.md, "A spending cap
+  # per person"). Neither port is published.
+  money-cap-litellm:
+    logging: *logging
+    labels: *heal
+    profiles: [money-cap-litellm]
+    # BerriAI/litellm v1.112.3 (2026-12-07), pinned by digest.
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799}
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    configs:
+      - source: litellm_config
+        target: /app/config.yaml
+    environment:
+      DATABASE_URL: postgresql://litellm:${MONEY_CAP_DB_PASSWORD:-litellm}@money-cap-litellm-db:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      MONEY_CAP_PROVIDER_KEY: ${MONEY_CAP_PROVIDER_KEY:-}
+    depends_on:
+      money-cap-litellm-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  money-cap-litellm-db:
+    logging: *logging
+    labels: *heal
+    profiles: [money-cap-litellm]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0}
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${MONEY_CAP_DB_PASSWORD:-litellm}
+      POSTGRES_DB: litellm
+    volumes: [money-cap-litellm-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  money-cap-litellm-init:
+    logging: *logging
+    profiles: [money-cap-litellm]
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799}
+    entrypoint: ["python", "/app/litellm-init.py"]
+    configs:
+      - source: litellm_init
+        target: /app/litellm-init.py
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      MONEY_CAP_ALPHA_KEY: ${MONEY_CAP_ALPHA_KEY:-}
+      MONEY_CAP_USD: ${MONEY_CAP_USD:-5}
+      MONEY_CAP_LITELLM_PERIOD: ${MONEY_CAP_LITELLM_PERIOD:-30d}
+    depends_on:
+      money-cap-litellm: { condition: service_healthy }
+    restart: "no"
+
   web:
     logging: *logging
     # A release tag, never a moving one. Change it to upgrade (README.md, "Upgrade").
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.34} # x-release-please-version
     # Every `up` checks the registry, so a local image that once took this tag (an older `--build`)
     # is replaced by the signed one rather than run under its name. A start needs the registry.
     pull_policy: always
@@ -512,6 +630,7 @@ services:
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       shieldstral: { condition: service_healthy, required: false }
+      qwen3guard: { condition: service_healthy, required: false }
       speech: { condition: service_healthy, required: false }
       embedder: { condition: service_healthy, required: false }
       transcribe: { condition: service_healthy, required: false }
@@ -519,6 +638,7 @@ services:
       image-screen: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
+      money-cap-litellm-init: { condition: service_completed_successfully, required: false }
     ports: ["127.0.0.1:${PORT:-3000}:3000"]
     # The server drains open chat streams and background work on SIGTERM.
     stop_grace_period: 30s
@@ -536,6 +656,9 @@ services:
       # turn when no safety classifier is configured. With it, a stack with no classifier answers
       # unscreened and says so in its boot log; ../selfhost/README.md, "A safety screen", adds one.
       ALPHA_EDITION: ${ALPHA_EDITION:-selfhost}
+      # Guest chat is off: a visitor who isn't signed in is sent to sign-in. AUTOMATIC_LOGIN=false in .env lets
+      # guests chat; deploy/README.md, "Guest chat", lists what to put in front of the stack first.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (openssl rand -hex 32)}
@@ -564,6 +687,9 @@ services:
       # (200 when empty). ../selfhost/README.md, "Configuration", says when to lower the multiplier.
       RATE_LIMIT: ${RATE_LIMIT:-}
       RATE_LIMIT_IP_MULTIPLIER: ${RATE_LIMIT_IP_MULTIPLIER:-}
+      # New guest sessions one address may start in an hour (600 when empty, 0 is no limit). An event with
+      # more people than that behind one address raises it; README.md, "Message limits", says when.
+      GUEST_SESSIONS_PER_HOUR_PER_IP: ${GUEST_SESSIONS_PER_HOUR_PER_IP:-}
       # Database connections this process may hold (1 when empty). SIZING.md: set 10 or so here.
       PG_POOL_MAX: ${PG_POOL_MAX:-}
       # People's files stay on this machine, in the `local-files` volume. CUSTODIAL_STORAGE_BACKEND=s3 keeps them in
@@ -624,6 +750,10 @@ services:
       # ZENTROPI_S1_ENDPOINT_URL keyed by HF_TOKEN. With neither, turns go unscreened and the boot log says
       # SELF-HOST, NO SCREEN.
       GUARD_SHADOW_URL: ${GUARD_SHADOW_URL:-}
+      # Qwen3Guard, paired with Shieldstral when both are set (SAFETY_SCREEN unset reads the pairing then).
+      QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
+      SAFETY_SCREEN: ${SAFETY_SCREEN:-}
+      SHIELDSTRAL_SLOTS: ${SHIELDSTRAL_SLOTS:-}
       ZENTROPI_S1_ENDPOINT_URL: ${ZENTROPI_S1_ENDPOINT_URL:-}
       HF_TOKEN: ${HF_TOKEN:-}
       # Sign-in codes by mail, and read-aloud: ../selfhost/README.md, "Configuration", says what each does.
@@ -667,7 +797,7 @@ services:
   worker:
     logging: *logging
     labels: *heal
-    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.28} # x-release-please-version
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.34} # x-release-please-version
     pull_policy: always
     command: ["build/cli/worker.mjs"]
     # After web is healthy, so web's start has applied the database migrations first.
@@ -697,7 +827,7 @@ services:
   # group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f
+    image: docker.io/codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true
@@ -736,6 +866,25 @@ services:
     networks: [heal]
     restart: unless-stopped
 
+  # --profile monitor: Gatus asks web's /healthcheck every 30 s and posts to ALERT_URL when it fails twice
+  # in a row and when it answers again (deploy/gatus.yaml, README.md "Alerts"). It runs on this box, so a box that is
+  # down sends nothing: only a check from outside, such as a Healthchecks ping, notices that.
+  monitor:
+    logging: *logging
+    profiles: [monitor]
+    image: docker.io/twinproduction/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: gatus_config
+        target: /config/config.yaml
+    environment:
+      ALERT_URL: ${ALERT_URL:-}
+    # So ALERT_URL can name a receiver on this host itself (http://host.docker.internal:<port>/…).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
 networks:
   # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out. Its subnet is fixed
   # and outside Docker's default pools, so `default` gets the same subnet whichever network is created first:
@@ -751,9 +900,17 @@ configs:
   # The money-cap profile's Otari settings.
   otari_config:
     file: ./otari.yml
+  # The money-cap-litellm profile's LiteLLM settings and its one-shot setup.
+  litellm_config:
+    file: ./litellm.yml
+  litellm_init:
+    file: ./litellm-init.py
   # The master-key service's writer (master-key.mjs).
   master_key_writer:
     file: ./master-key.mjs
+  # --profile monitor's checks and where its alerts go.
+  gatus_config:
+    file: gatus.yaml
   # SearXNG's defaults, plus the json format the app reads, with the bot limiter and image proxy off.
   # Its default web engines are DuckDuckGo and Google CSE only, and both answer a cloud host's address
   # with a CAPTCHA or "too many requests", which empties every search. Brave, Bing and Yahoo, off by
@@ -781,6 +938,7 @@ configs:
 volumes:
   db:
   money-cap-db:
+  money-cap-litellm-db:
   local-files:
   models:
   speech:

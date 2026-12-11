@@ -1,0 +1,50 @@
+name: Image failure alert
+
+# A release tag whose image fails to publish leaves its GitHub release a draft and self-hosters on the last
+# release, and nothing else turns red. This posts one line to the alerts channel when a tag's "Publish image"
+# run (image.yml) ends any way but success, naming the tag, the job and step it stopped at, and the run. GitHub
+# can end a run that passed its time limit as cancelled, so a run someone cancels posts too. What it posts is
+# decided by .github/scripts/image-failure-alert.sh.
+#
+# It runs on workflow_run, which runs from main, because the watchers environment that holds
+# SLACK_ALERT_WEBHOOK admits main alone and a tag run could not read it. To prove the post, dispatch it with
+# an earlier image.yml run id: a failed run posts its line marked as a test, and a passing one posts nothing.
+
+on:
+  # zizmor: ignore[dangerous-triggers] Publish image runs only on a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and reads the run only through the API
+  workflow_run:
+    workflows: ["Publish image"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: An image.yml run id to report on, as a test
+        required: true
+
+permissions: {}
+
+jobs:
+  alert:
+    name: A release tag's image failed to publish
+    if: >-
+      github.repository == 'currentai-org/alpha' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'))
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # read the image run's jobs and steps
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Post the failed tag, step and run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
+        run: .github/scripts/image-failure-alert.sh

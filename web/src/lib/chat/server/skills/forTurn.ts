@@ -43,12 +43,20 @@ function asText(data: Buffer): string | null {
 	}
 }
 
-/** The skill as the system prompt carries it. A closing tag inside the skill cannot end the fence early. */
-export function skillMessage(skill: Skill, files: readonly File[]): string {
+/**
+ * The skill as the model reads it: in the system prompt after a leading /name, or as load_skill's result
+ * when the model picked it by its description (catalog.ts). A closing tag inside the skill cannot end the
+ * fence early.
+ */
+export function skillMessage(skill: Skill, files: readonly File[], how: "slash" | "description" = "slash"): string {
 	const inert = (t: string) => t.replace(/<(\/?)(skill|skill_file)\b/gi, "&lt;$1$2");
 	const attr = (t: string) => inert(t).replace(/"/g, "'");
+	const lead =
+		how === "slash"
+			? `The person started this message with /${skill.name}, which runs their skill "${skill.name}".`
+			: `This is the person's skill "${skill.name}", loaded because their message asks for what it does.`;
 	const out = [
-		`The person started this message with /${skill.name}, which runs their skill "${skill.name}". Follow its instructions for this message; where they point at one of the skill's files, use that file's text below.`,
+		`${lead} Follow its instructions for this message; where they point at one of the skill's files, use that file's text below.`,
 		`<skill name="${attr(skill.name)}" description="${attr(skill.description)}">`,
 	];
 	// SKILL.md counts against the cap too: one longer than it is cut, and the model is told so.

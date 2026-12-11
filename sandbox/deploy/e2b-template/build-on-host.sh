@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Make the E2B host's sandbox template this checkout's signed sandbox image, now, over SSM, so nothing runs on a laptop
-# and the team API key never leaves the host. Usage: [E2B_TEMPLATE_ALIAS=hermes] build-on-host.sh <instance-id> [aws profile]
+# and the team API key never leaves the host. Usage: [E2B_TEMPLATE_ALIAS="sandbox hermes"] build-on-host.sh <instance-id> [aws profile]
 # An empty profile ('') uses the ambient credentials, as agent-service-deploy.yml's template job does after
 # assuming its OIDC role.
 #
@@ -19,7 +19,7 @@ script=$(cat <<SH
 set -e
 d=\$(mktemp -d); echo "$bundle" | base64 -d | tar -C "\$d" -xzf -
 s=0
-SANDBOX_IMAGE='$image' E2B_TEMPLATE_ALIAS='${E2B_TEMPLATE_ALIAS:-hermes}' bash "\$d/host-template.sh" "\$d" || s=\$?
+SANDBOX_IMAGE='$image' E2B_TEMPLATE_ALIAS='${E2B_TEMPLATE_ALIAS:-sandbox hermes}' bash "\$d/host-template.sh" "\$d" || s=\$?
 rm -rf "\$d"
 exit \$s
 SH

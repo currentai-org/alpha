@@ -47,7 +47,8 @@ export const IP_CEILING_MULTIPLIER = 200;
 
 /**
  * New guest sessions one address may start in any hour. Read by
- * `src/lib/chat/server/db/guestSessionMintAllowance.ts`. 0 turns the limit off. No env override.
+ * `src/lib/chat/server/db/guestSessionMintAllowance.ts`. 0 turns the limit off. Env override:
+ * `GUEST_SESSIONS_PER_HOUR_PER_IP`.
  *
  * Every per-session allowance (turns a minute, turns a day) starts over with a new guest session, and a
  * visitor who drops the cookie gets one. This bounds how often that can happen from one address. Only a
@@ -56,7 +57,8 @@ export const IP_CEILING_MULTIPLIER = 200;
  *
  * Sized for a venue, like the per-IP ceiling above: a few hundred people arriving on one NAT address in
  * the same hour each start one session, with room for reloads in private windows. A script that drops
- * its cookie on every request is held to ten new sessions a minute.
+ * its cookie on every request is held to ten new sessions a minute. A bigger event behind one address
+ * raises it with the env override.
  */
 export const GUEST_SESSIONS_PER_HOUR_PER_IP = 600;
 
@@ -121,6 +123,21 @@ export const LONG_TASKS_UNFINISHED_PER_ACCOUNT = 2;
  *  `src/lib/chat/server/worker/longTaskQueue.ts`. */
 export const WORKER_LONG_TASKS_AT_ONCE = 2;
 export const WORKER_LONG_TASKS_AT_ONCE_MAX = 16;
+
+// ---- Scheduled runs -------------------------------------------------------------------------------
+// A person's recurring run: a prompt the worker queues as a long task on a cron, in their conversation.
+// Read by `src/lib/chat/server/worker/userSchedules.ts`. Each firing is a long task like any other, so the
+// long-task budget and the unfinished-task limit above apply to it, and a firing they refuse is skipped.
+//
+// What it trades: a schedule spends model tokens with nobody watching. An hour between runs keeps one
+// account's schedules from crowding the worker's slots; a person who needs a check more often than hourly
+// is better served by asking in chat.
+
+/** Schedules (not stopped) one account may have at once. No env override. */
+export const USER_SCHEDULES_PER_ACCOUNT = 10;
+/** The shortest gap, in minutes, between two runs of one schedule. Env override:
+ *  `USER_SCHEDULE_MIN_INTERVAL_MINUTES`, a whole number from 1; anything else is this default. CI sets 1. */
+export const USER_SCHEDULE_MIN_INTERVAL_MINUTES = 60;
 
 // ---- Workspace invitations ----------------------------------------------------------------------
 // Read by `src/lib/chat/server/db/workspaceInviteRate.ts`.

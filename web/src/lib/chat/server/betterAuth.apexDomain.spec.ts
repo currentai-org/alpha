@@ -148,6 +148,18 @@ describe("computePasskeyRp", () => {
 		expect(rp.origins).not.toContain("https://aipotluck-dev.vercel.app");
 	});
 
+	// deploy.yml builds the develop host from main, so its deployments carry main as their ref, never
+	// develop. Read as a per-PR preview, main names the deployment's vercel.app host, which the browser
+	// on the develop host refuses, and every passkey registration there fails.
+	it("keeps the apex on the develop host's deployment, built from main", () => {
+		const rp = computePasskeyRp(
+			{ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "main", VERCEL_URL: "app-x1.vercel.app" },
+			develop
+		);
+		expect(rp.rpID).toBe(APEX_DOMAIN);
+		expect(rp.origins).not.toContain("https://app-x1.vercel.app");
+	});
+
 	it("keeps the apex on production", () => {
 		expect(
 			computePasskeyRp({ VERCEL_ENV: "production", VERCEL_URL: "x.vercel.app" }, "https://www.example.test").rpID

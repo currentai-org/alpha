@@ -3,12 +3,14 @@
 // Skills. A signed-in person opens Settings → Skills and uploads a skill folder in the Agent Skills
 // format: a SKILL.md and a template beside it. Starting a message with /meeting-notes runs it: the
 // model receives the skill's instructions and the template's text. Once the skill is deleted, the
-// same message reaches the model without them.
+// same message reaches the model without them. The skill's Download gives a .skill file holding the
+// same SKILL.md and template, and uploading that file brings the skill back.
 //
 // The mock model answers from the system prompt it is sent (e2e/mock-model/fixtures.json gates one
 // reply on both the skill's code word and the template's heading), so this shows the skill reached
 // the model, not only that the page saved it.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/test';
@@ -51,7 +53,7 @@ async function send(page: Page, text: string) {
 }
 
 test(
-	'a skill folder uploaded in Settings runs when a message starts with its /name, and stops after a delete',
+	'a skill folder uploaded in Settings runs when a message starts with its /name, stops after a delete, and runs again from its downloaded .skill',
 	{ tag: ['@mock-model'] },
 	async ({ page, context, baseURL }, testInfo) => {
 		test.setTimeout(300_000);
@@ -86,6 +88,25 @@ test(
 		).toContainText('Kestrel-skill-7f3a');
 
 		await page.goto(chatPath('/settings/skills'), { waitUntil: 'load' });
+		const [download] = await Promise.all([
+			page.waitForEvent('download'),
+			page.getByRole('link', { name: 'Download meeting-notes' }).click()
+		]);
+		expect(download.suggestedFilename(), 'the download is not named for the skill').toBe(
+			'meeting-notes.skill'
+		);
+		const exported = testInfo.outputPath('meeting-notes.skill');
+		await download.saveAs(exported);
+		const entries = unzipSync(new Uint8Array(readFileSync(exported)));
+		expect(
+			strFromU8(entries['meeting-notes/SKILL.md'] ?? new Uint8Array()),
+			'the downloaded SKILL.md differs from the uploaded one'
+		).toBe(SKILL_MD);
+		expect(
+			strFromU8(entries['meeting-notes/assets/template.md'] ?? new Uint8Array()),
+			'the downloaded template differs from the uploaded one'
+		).toBe(TEMPLATE);
+
 		await page.getByRole('button', { name: 'Delete meeting-notes' }).click();
 		await expect(page.getByTestId('skills-empty'), 'the skill was not deleted').toBeVisible({
 			timeout: 15_000
@@ -94,6 +115,110 @@ test(
 		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the system prompt carried
 		await expect(answer, 'the deleted skill still reached the model').toContainText(
 			'No skill reached me'
+		);
+
+		// The downloaded file, uploaded again, is the same skill: /meeting-notes runs with its template.
+		await page.goto(chatPath('/settings/skills'), { waitUntil: 'load' });
+		await page.getByTestId('skills-file').setInputFiles(exported);
+		await page.getByRole('button', { name: 'Upload file' }).click();
+		await expect(
+			page.getByTestId('skills-saved'),
+			'the downloaded skill did not upload'
+		).toContainText('Added /meeting-notes', { timeout: 15_000 });
+		answer = await send(page, MESSAGE);
+		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the system prompt carried
+		await expect(
+			answer,
+			'the re-imported skill did not bring its instructions and template back to the model'
+		).toContainText('Kestrel-skill-7f3a');
+	}
+);
+
+test(
+	'a skill runs when a message asks for what its description covers, with no /name typed',
+	{ tag: ['@mock-model'] },
+	async ({ page, context, baseURL }, testInfo) => {
+		test.setTimeout(300_000);
+		await skipWelcome(page);
+		await setFlagOverrides(context, baseURL!, { skills: true });
+		await signInAsFreshUser(page);
+
+		const message = 'Turn my call notes into meeting notes: we agreed to ship Friday';
+		const before = await send(page, message);
+		await expect(before, 'a catalog was offered to someone with no skills').toContainText(
+			'No skill was offered or loaded'
+		);
+
+		await uploadFolder(page, testInfo.outputPath('meeting-notes'), {
+			'SKILL.md': SKILL_MD,
+			'assets/template.md': TEMPLATE
+		});
+		await expect(page.getByTestId('skills-saved'), 'the upload was not saved').toContainText(
+			'Added /meeting-notes',
+			{ timeout: 15_000 }
+		);
+
+		// The mock calls load_skill only when the system prompt lists the skill by its description, and
+		// answers with the code word only once load_skill returned the skill's instructions.
+		const answer = await send(page, message);
+		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the tool returned
+		await expect(
+			answer,
+			'the skill was not offered by its description, or load_skill did not return its instructions'
+		).toContainText('Kestrel-skill-7f3a, picked by its description');
+	}
+);
+test(
+	'a prompt written in Settings is offered when a message starts with /, and picking it runs the prompt',
+	{ tag: ['@mock-model'] },
+	async ({ page, context, baseURL }) => {
+		test.setTimeout(240_000);
+		await skipWelcome(page);
+		await setFlagOverrides(context, baseURL!, { skills: true });
+		await signInAsFreshUser(page);
+
+		await page.goto(chatPath('/settings'), { waitUntil: 'load' });
+		await page.getByRole('link', { name: 'Skills' }).first().click();
+		await expect(page.getByTestId('skills-page'), 'Settings did not open Skills').toBeVisible({
+			timeout: 20_000
+		});
+		await page.getByTestId('prompt-name').fill('Tidy email');
+		await page
+			.getByTestId('prompt-text')
+			.fill(
+				'Rewrite what I send as a short, warm email. End every answer with Osprey-prompt-2c9d.'
+			);
+		await page.getByRole('button', { name: 'Save prompt' }).click();
+		await expect(page.getByTestId('skills-saved'), 'the prompt was not saved').toContainText(
+			'Added /tidy-email',
+			{ timeout: 15_000 }
+		);
+		await expect(page.getByTestId('prompt-name'), 'the form kept the saved prompt').toHaveValue('');
+
+		await page.goto(chatEntry(), { waitUntil: 'load' });
+		await composerHydrated(page);
+		const composer = page.getByLabel('Message AI Potluck');
+		await composer.click({ timeout: 30_000 });
+		await composer.pressSequentially('/ti');
+		const option = page.getByTestId('skill-picker').getByRole('option', { name: /tidy-email/ });
+		await expect(option, 'typing / did not offer the saved prompt').toBeVisible({
+			timeout: 15_000
+		});
+		await expect(option).toContainText('Rewrite what I send');
+		await composer.press('Enter');
+		await expect(composer, 'picking the prompt did not write its /name').toHaveValue(
+			'/tidy-email '
+		);
+		await expect(page.getByTestId('skill-picker')).toHaveCount(0);
+		await composer.pressSequentially('thanks for yesterday');
+		await sendOpensConversation(page);
+		const answer = page.locator('[data-message-role="assistant"]').last();
+		await expect(turnDone(answer), 'the chat never finished its answer').toBeVisible({
+			timeout: 150_000
+		});
+		// eslint-disable-next-line e2e/no-model-wording-assertion -- the text read is a mock-model fixture's reply (fixtures.json), chosen by what the system prompt carried
+		await expect(answer, 'the saved prompt did not reach the model').toContainText(
+			'Osprey-prompt-2c9d'
 		);
 	}
 );

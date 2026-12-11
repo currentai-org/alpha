@@ -787,11 +787,12 @@ export async function authenticateRequest(
 
 	// The cron endpoints carry `Authorization: Bearer ${CRON_SECRET}` (Vercel sends it to EVERY cron
 	// invocation), which is NOT an HF token — let them through instead of trying (and failing → 500)
-	// to resolve it as an API bearer here. Cleanup and probes then run their own CRON_SECRET gate; warm is
+	// to resolve it as an API bearer here. Cleanup, the temporary-chat sweep and probes then run their own CRON_SECRET gate; warm is
 	// deliberately unauthenticated (204-only, fire-and-forget, server-throttled).
 	const cronPath = chatRoutePath(url.pathname);
 	const cronBearerExempt =
 		cronPath === `${CHAT_API_PATH}/cleanup` ||
+		cronPath === `${CHAT_API_PATH}/temporary-sweep` ||
 		cronPath === `${CHAT_API_PATH}/probes` ||
 		cronPath === `${CHAT_API_PATH}/warm`;
 	if (isApi && !cronBearerExempt) {

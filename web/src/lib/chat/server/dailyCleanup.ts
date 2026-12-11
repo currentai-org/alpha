@@ -17,6 +17,7 @@ import {
 	sweepExpiredConversations,
 } from "$lib/chat/server/conversationExpiry";
 import { trimWalkerConversations } from "$lib/chat/server/walkerRetention";
+import { sweepTemporaryConversations } from "$lib/chat/server/temporaryChat";
 
 /** One cleanup run, start to finish. Each step after the database cleanup is its own: a failure there
  *  is logged and reported, and the steps around it still run. */
@@ -66,7 +67,14 @@ export async function runDailyCleanup(now: Date = new Date()) {
 	if (!("mode" in walkerRetention) || walkerRetention.mode !== "off") {
 		logger.info({ walkerRetention }, "[cleanup] walker retention");
 	}
-	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry, walkerRetention };
+	// Temporary chats their tab never deleted (temporaryChat.ts). Its own step, so a failure here leaves
+	// the rest of the report intact.
+	const temporaryChats = await sweepTemporaryConversations(now).catch((e) => {
+		logger.error({ err: e instanceof Error ? e.message : String(e) }, "[cleanup] temporary chat sweep failed");
+		return { error: true as const };
+	});
+	logger.info({ temporaryChats }, "[cleanup] temporary chats");
+	return { deleted: counts, total, guestFiles: guestFiles ?? null, uncollectedPairings, conversationExpiry, walkerRetention, temporaryChats };
 }
 
 /** The worker's run and the in-process timer's: the same cleanup, then one line an operator can look
