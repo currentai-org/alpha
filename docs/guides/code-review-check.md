@@ -28,8 +28,15 @@ An admin then does two things the script leaves alone, because each changes who 
 In the calling repository the check is named `Code review / Code review`, the caller's job and then the
 called one. The caller passes `enforce: "true"`, so a blocking or unfinished review fails the check, and so
 does a missing key. A merge gate reads only the check's colour, and a caller has no merge queue to look
-closer. A pull request from a fork or from Dependabot gets no secrets, so it gets a notice that it was not
-reviewed and a green check, as here.
+closer. A pull request from a fork gets no secrets, so it gets a notice that it was not reviewed and a
+green check, as here.
+
+## Dependabot's pull requests
+
+A run Dependabot starts gets no secrets either, so it cannot review anything, and the check fails. To get
+the review, add the `review` label to the pull request: that run is yours, so it has the key. When
+Dependabot pushes again, remove the label and add it back. Here, the merge queue also refuses a Dependabot
+head nobody reviewed or approved.
 
 The caller runs on pull requests only. A repository with a merge queue needs the `merge_group` step too,
 whose check (`.github/pr-review-queue-check.sh`) looks for checks named `Code review`; no caller uses a
