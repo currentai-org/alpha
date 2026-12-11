@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        variant: [base, norepack]
+        variant: [norepackshield, kvq8, kvq8shield]
         rep: [1, 2, 3]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50

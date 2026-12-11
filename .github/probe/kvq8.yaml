@@ -1,0 +1,11 @@
+services:
+  shieldstral:
+    environment:
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
+  qwen3guard:
+    environment:
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_FLASH_ATTN: "on"
