@@ -177,8 +177,8 @@ jobs:
           if [ "${n:-0}" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
       # When the first model posts nothing (Kimi-K3 ends at finish_reason "length" with an empty answer on a diff
       # past the input budget), Mistral Large on the same gateway, key and endpoint takes one more call. It is not
-      # a reasoning model, so the output budget goes to the review. Over 100 merged pull requests it wrote 11
-      # reviews and 3 serious findings, all false, so its findings never fail the status.
+      # a reasoning model, so the output budget goes to the review. The status names the fallback's serious
+      # findings, and they fail nothing.
       - name: Review with the fallback model
         id: fallback
         if: steps.key.outputs.has == '1' && steps.first.outputs.ok != '1'
