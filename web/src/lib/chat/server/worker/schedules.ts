@@ -3,9 +3,9 @@
 // compose files. pg-boss keeps its queues and schedules in Postgres, in a schema of its own, so any
 // number of worker processes share one schedule and each run goes to exactly one of them.
 //
-// Hosted, the no-data demo, has no worker: web/vercel.json's crons call all three routes instead. A
-// deployment that runs a worker must not also take those crons, because the probes are not safe to run
-// twice (warm.ts throttles them in each process's own memory).
+// Hosted runs them here too, and web/vercel.json's crons also call the daily cleanup and the hourly
+// temporary-chat sweep, so hosted keeps both once the worker is gone. Only those two: each is safe to run
+// twice, and the probes are not.
 import type { PgBoss } from "pg-boss";
 
 /** What one scheduled job does. Each never throws: a failed run is logged and the next one still comes. */

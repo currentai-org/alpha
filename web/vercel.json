@@ -15,10 +15,6 @@
 		{
 			"path": "/chat/api/temporary-sweep",
 			"schedule": "0 * * * *"
-		},
-		{
-			"path": "/chat/api/probes",
-			"schedule": "* * * * *"
 		}
 	]
 }
