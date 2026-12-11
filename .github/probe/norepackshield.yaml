@@ -1,4 +1,0 @@
-services:
-  shieldstral:
-    environment:
-      LLAMA_ARG_REPACK: "0"
