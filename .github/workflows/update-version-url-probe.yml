@@ -6,17 +6,19 @@ permissions:
   contents: read
 jobs:
   probe:
-    name: README install of ${{ matrix.from }}, uploads ${{ matrix.uploads }}
+    name: README install of ${{ matrix.from }}, model ${{ matrix.model }}
     strategy:
       fail-fast: false
       matrix:
-        from: [v0.3.0-preview.36, v0.3.0-preview.37]
-        uploads: [screen, off]
+        from: [v0.3.0-preview.36]
+        uploads: [screen]
+        model: [up, down]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - name: Install as the README does
         run: |
+          [ ${{ matrix.model }} = up ] && { python3 .github/probe-model.py & }
           git clone -q --branch "${{ matrix.from }}" https://github.com/currentai-org/alpha.git
           cd alpha/deploy
           ALPHA_PRESET=box-provider ALPHA_KEYS=own-model-server ALPHA_BASE_URL=http://172.17.0.1:8099/v1 ALPHA_API_KEY=x \
