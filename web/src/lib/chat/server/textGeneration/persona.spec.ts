@@ -1087,7 +1087,7 @@ describe("facts a builder asks about", () => {
 			{ id: "mistral-large-2512" },
 			{ id: "swiss-ai/apertus-v1.5-70b" },
 			{ id: "BSC-LT/ALIA-40b-instruct" },
-			{ id: "speakleash/Bielik-11B-v3.0-Instruct" },
+			{ id: "speakleash/Bielik-11B-v3.2-Instruct" },
 			{ id: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B" },
 		];
 		const lane = laneFeatureFacts(NONE, "mistral-large-2512", listed);
@@ -1106,7 +1106,7 @@ describe("facts a builder asks about", () => {
 	// Licences must not contradict Large 3's, Bielik's and SEA-LION v4.8's cards, and Small 4,
 	// which the picker does not offer on www, must not get a made-up huggingface.co/mistralai/Mistral-Small-4 link.
 	it("states each card's own licence beside it, and gives no link for a model the list leaves out", () => {
-		const listed = [{ id: "mistral-large-2512" }, { id: "speakleash/Bielik-11B-v3.0-Instruct" }, { id: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B" }, { id: "BSC-LT/ALIA-40b-instruct" }];
+		const listed = [{ id: "mistral-large-2512" }, { id: "speakleash/Bielik-11B-v3.2-Instruct" }, { id: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B" }, { id: "BSC-LT/ALIA-40b-instruct" }];
 		const lane = laneFeatureFacts(NONE, "mistral-large-2512", listed);
 		const licences = Object.fromEntries([lane.answering!, ...lane.otherModels!].map((m) => [m.name, m.licence]));
 		expect(licences).toEqual({ "Mistral Large 3": "Apache 2.0", "Bielik 11B v3": "Apache 2.0", "SEA-LION v4.8 (Nemotron) 120B": "MIT", "ALIA 40B": undefined });

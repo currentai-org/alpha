@@ -719,6 +719,7 @@
 	"message_tryAnotherModel": "Try another model",
 	"message_continueAnswer": "Continue",
 	"message_answerCutAtTimeLimit": "This answer was cut off at the time limit.",
+	"message_screenUnfinished": "The safety check couldn't finish on your message, so this answer was given without it.",
 	"message_interrupted": "Response was interrupted and may be incomplete.",
 	"message_noAnswer": "No answer was produced for this message.",
 	"message_stoppedBeforeAnswer": "Stopped before any answer arrived.",

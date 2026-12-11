@@ -12,15 +12,16 @@
 # Every run boots the stack, runs code through /mcp and runs the first long task. LONG_TASK_PART then picks what
 # follows: worker (interrupt, resume, restarts, cancel, expiry, error, refusal), cards (parked cards, their
 # deadline and a late yes, the 60 s command, the 7 s stop), browser (the Playwright long-task and spine specs, and a
-# schedule that runs every minute until Settings stops it), or
-# all (the default), in that order. CI runs the three parts as parallel legs of one job.
+# schedule that runs every minute until Settings stops it), runsc (the stack is public through a Google login and runs
+# its sandbox under gVisor; nothing follows the first long task, whose sandboxes must show runtime runsc), or
+# all (the default: worker, cards and browser), in that order. CI runs the three parts as parallel legs of one job.
 #
 # It writes deploy/.env and takes the stack down with its volumes at the end, so never run it on a host whose
 # deploy/ stack is real. Linux only. Needs docker compose, curl, jq, openssl, and web/'s dependencies with
 # Playwright's Chromium (pnpm install; pnpm exec playwright install chromium).
 set -euo pipefail
 part=${LONG_TASK_PART:-all}
-case "$part" in all | worker | cards | browser) ;; *) echo "LONG_TASK_PART is all, worker, cards or browser, not $part" >&2; exit 2 ;; esac
+case "$part" in all | worker | cards | browser | runsc) ;; *) echo "LONG_TASK_PART is all, worker, cards, browser or runsc, not $part" >&2; exit 2 ;; esac
 in_part() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 cd deploy
 [ ! -f .env ] || { echo "deploy/.env exists; refusing to overwrite a real stack's settings" >&2; exit 2; }
@@ -61,6 +62,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# runsc: the stack is public through a Google login, so its sandbox must run under gVisor, installed as
+# ../selfhost/README.md says. Only the first long task runs, and its sandbox containers must show runtime runsc.
+# Installing gVisor restarts Docker, which would stop anything the caller runs beside the stack (CI's local
+# registry), so the caller installs it first.
+if [ "$part" = runsc ]; then
+	docker info --format '{{json .Runtimes}}' | grep -q '"runsc"' ||
+		fail "the runsc part needs gVisor installed and registered with Docker first (../selfhost/README.md)"
+	echo "gvisor: $(runsc --version | head -n 1)" | tee -a "$summary"
+fi
+
 export ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_MODELS=mistral-large-2610 ALPHA_API_KEY=mock-model-no-key ALPHA_UPLOADS=unscanned
 
 # Uploads are on with no scan (ALPHA_UPLOADS=unscanned above), the answer a self-hoster can give setup.sh's fourth
@@ -81,6 +92,14 @@ LONG_TASK_USD_PER_TASK=0.5
 MODEL_PRICES_USD_PER_M='{"mistral-large-2610": {"input": 0.1, "output": 0.1}}'
 USER_SCHEDULE_MIN_INTERVAL_MINUTES=1
 ENV
+if [ "$part" = runsc ]; then
+	# A placeholder client: no one signs in with Google here, but its id alone makes the stack public to the sandbox.
+	cat >> .env <<'ENV'
+AGENT_SANDBOX_RUNTIME=runsc
+GOOGLE_CLIENT_ID=placeholder-google
+GOOGLE_CLIENT_SECRET=placeholder-google
+ENV
+fi
 export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/deploy-agent.compose.yaml"
 
 started=$(date +%s)
@@ -188,6 +207,14 @@ grep -qF "ROWS=6000 SUM=2997000" "$work/c1.json" ||
 	fail "the long task's code did not read the whole attached CSV from attachments/ (want ROWS=6000 SUM=2997000)"
 echo "long task: its code read the conversation's attached CSV whole from the sandbox's attachments/" | tee -a "$summary"
 echo "long task: ran code in $n_sbx sandbox container(s) made through sockguard, wrote shapes/circle.py, and its output reached the conversation" | tee -a "$summary"
+if [ "$part" = runsc ]; then
+	routes=$(docker compose exec -T agent printenv AGENT_SANDBOX_SIGN_IN_ROUTES || true)
+	grep -qw google <<< "$routes" || fail "the sandbox does not see the Google login, so the stack did not read as public to it: '$routes'"
+	runtimes=$(docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker inspect -f '{{.HostConfig.Runtime}}' | sort | uniq -c | tr '\n' ' ')
+	echo "runsc: a public stack (Google login) ran the long task's code; sandbox runtimes: $runtimes" | tee -a "$summary"
+	[ -z "$(docker ps -aq --filter "label=$SBX_LABEL" | xargs -r docker inspect -f '{{.HostConfig.Runtime}}' | grep -vx runsc)" ] ||
+		fail "a sandbox container ran without runsc: $runtimes"
+fi
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory after the long task: /' | tee -a "$summary"
 
 if in_part worker; then

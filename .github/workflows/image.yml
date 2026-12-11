@@ -151,9 +151,9 @@ jobs:
           set -o pipefail
           ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Blocking. .grype.yaml excuses the base image's libssl3t64 only while the image's node bundles an
-      # OpenSSL below the version its entries name; once node reports that version or later, this fails
-      # and names the entries to remove (deploy/check-openssl-ignores.sh).
+      # Blocking. An entry in .grype.yaml marked node-openssl-below holds only while the image's node bundles
+      # an OpenSSL below the version it names; once node reports that version or later, this fails and names
+      # the entries to remove (deploy/check-openssl-ignores.sh). With no marked entries it passes.
       - name: The libssl ignores still have their reason
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

@@ -776,7 +776,7 @@ const CARD_LICENCES: Record<string, string> = {
 	"https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512": "Apache 2.0",
 	"https://huggingface.co/mistralai/Mistral-Small-4-119B-2603": "Apache 2.0",
 	"https://huggingface.co/swiss-ai/Apertus-v1.5-70B": "Apache 2.0",
-	"https://huggingface.co/speakleash/Bielik-11B-v3.0-Instruct": "Apache 2.0",
+	"https://huggingface.co/speakleash/Bielik-11B-v3.2-Instruct": "Apache 2.0",
 	// Read when its card joined the vetted list.
 	"https://huggingface.co/aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": "MIT",
 };

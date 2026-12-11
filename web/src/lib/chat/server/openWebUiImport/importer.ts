@@ -34,7 +34,8 @@
  *
  * Folders, memories, notes and share links follow (personal.ts), and `open_webui_import_ids` keeps
  * each person's Open WebUI user id beside their Alpha account, so the model gateway goes on counting
- * them as the person it already knew (gatewayFallbackGate.ts).
+ * them as the person it already knew (gatewayFallbackGate.ts). It also maps each chat id to the
+ * conversation it became, per owner, so Open WebUI's `/c/<chat id>` opens it (oldLinks.ts).
  *
  * History is stored unscreened: no message carries a moderation verdict, and `meta.imported.screened`
  * says so, so a missing verdict is never read as a screen that failed open.
@@ -54,6 +55,7 @@ import { convertChat, epochToMs, IMPORT_ORIGIN, type ConvertedConversation } fro
 import type { SourceChat, SourceData, SourceUser } from "./sourceRows";
 import { importFiles, type FileDeps, type FileOwner, type ImportedFile } from "./files";
 import { emptyUserReport, type ImportReport, type UserReport } from "./report";
+import { gatewayUserId } from "$lib/chat/server/gatewayFallbackGate";
 import { ensureTags } from "$lib/chat/server/db/conversationTags";
 import { conversationSealWritesOn, ownerSealer, type ConversationSealer } from "$lib/chat/server/chat/sealedTurn";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
@@ -108,7 +110,8 @@ function subjectOf(user: Pick<SourceUser, "oauth">, provider: string): string | 
 	return typeof sub === "string" && sub !== "" ? sub : null;
 }
 
-type Resolved = { shadow: ObjectId; how: UserReport["account"] };
+// existed: the account was in Alpha before this run, so the model gateway may already count it under its Alpha id.
+type Resolved = { shadow: ObjectId; how: UserReport["account"]; existed: boolean };
 
 async function findBySubject(sub: string): Promise<string | null> {
 	const [row] = await getDb()
@@ -165,7 +168,8 @@ async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promis
 		}
 	}
 	const shadow = new ObjectId(await shadowUserId(baId));
-	if (!(await collections.users.findOne({ _id: shadow }))) {
+	const existed = (await collections.users.findOne({ _id: shadow })) !== null;
+	if (!existed) {
 		await collections.users.insertOne({
 			_id: shadow,
 			name: u.name || email,
@@ -176,17 +180,23 @@ async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promis
 			updatedAt: now,
 		});
 	}
-	return { shadow, how };
+	return { shadow, how, existed };
 }
 
-/** Keeps the person's Open WebUI user id with their account: in the id map, and on the account the gateway is told about. */
-async function rememberSourceUser(shadow: ObjectId, sourceUserId: string): Promise<void> {
+/**
+ * Keeps the person's Open WebUI user id with their account: in the id map, and on the account the gateway is
+ * told about. Returns the gateway id it replaced when it set one: the account's own id, which the gateway counted
+ * this person's spend under until now.
+ */
+async function rememberSourceUser(shadow: ObjectId, sourceUserId: string): Promise<string | null> {
 	// A chat file, ChatGPT or Claude export names its one person with a shared placeholder, not an Open WebUI id.
-	if (sourceUserId === CHAT_FILE_OWNER_ID) return;
+	if (sourceUserId === CHAT_FILE_OWNER_ID) return null;
 	await recordImportId("user", shadow.toString(), sourceUserId, shadow.toString());
 	const doc = await collections.users.findOne({ _id: shadow });
 	// The first install a person was imported from stays theirs: a second one does not change who the gateway counts.
-	if (doc && !doc.openWebUiUserId) await collections.users.updateOne({ _id: shadow }, { $set: { openWebUiUserId: sourceUserId } });
+	if (!doc || doc.openWebUiUserId) return null;
+	await collections.users.updateOne({ _id: shadow }, { $set: { openWebUiUserId: sourceUserId } });
+	return gatewayUserId(doc) ?? null;
 }
 
 const importedMeta = (fingerprint: string): NonNullable<Conversation["meta"]> => ({
@@ -201,7 +211,7 @@ async function writeChat(
 	sealing: Exclude<OwnerSealing, { kind: "refused" }>,
 	/** The chat's folder, when it is one of the owner's now. */
 	folderId: string | null
-): Promise<"imported" | "updated" | "unchanged"> {
+): Promise<{ outcome: "imported" | "updated" | "unchanged"; conversationId: string }> {
 	const key = { userId: owner, syncClientId: chat.id, syncOrigin: IMPORT_ORIGIN };
 	const existing = await collections.conversations.findOne(key);
 	if (!existing) {
@@ -231,9 +241,10 @@ async function writeChat(
 			...(chat.tags.length ? { tags: chat.tags } : {}),
 			...(folderId ? { folderId } : {}),
 		});
-		return "imported";
+		return { outcome: "imported", conversationId: _id.toString() };
 	}
-	if (existing.meta?.imported?.fingerprint === converted.fingerprint) return "unchanged";
+	const conversationId = existing._id.toString();
+	if (existing.meta?.imported?.fingerprint === converted.fingerprint) return { outcome: "unchanged", conversationId };
 	const ours = new Set(converted.messages.map((m) => m.id));
 	const kept = existing.messages.filter((m) => !ours.has(m.id));
 	const keptIds = new Set(kept.map((m) => m.id));
@@ -257,7 +268,7 @@ async function writeChat(
 		updatedAt: existing.updatedAt > converted.updatedAt ? existing.updatedAt : converted.updatedAt,
 	});
 	await collections.conversations.updateOne({ _id: existing._id, userId: owner }, { $set: { meta: { ...existing.meta, ...importedMeta(converted.fingerprint) } } });
-	return "updated";
+	return { outcome: "updated", conversationId };
 }
 
 /** How many of the converted messages (not the root) are stored now. */
@@ -288,7 +299,7 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		reports.set(u.id, r);
 		if (opts.owner) {
 			r.account = "the signed-in account";
-			owners.set(u.id, { shadow: opts.owner, how: r.account });
+			owners.set(u.id, { shadow: opts.owner, how: r.account, existed: true });
 			continue;
 		}
 		if (!u.email.trim()) {
@@ -303,7 +314,9 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 			continue;
 		}
 		const resolved = await resolveUser(u, sub, now);
-		await rememberSourceUser(resolved.shadow, u.id);
+		const replaced = await rememberSourceUser(resolved.shadow, u.id);
+		// An account made by this run had no spend under its own id, so only one that was already here changes.
+		if (replaced && resolved.existed) r.gatewayIdChanged = { from: replaced, to: u.id };
 		r.account = resolved.how;
 		owners.set(u.id, resolved);
 	}
@@ -392,7 +405,9 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 			continue;
 		}
 		const folderId = chat.folderId && folders.get(ownerId)?.has(chat.folderId) ? chat.folderId : null;
-		const outcome = await writeChat(owner.shadow, chat, c, opts, sealing, folderId);
+		const { outcome, conversationId } = await writeChat(owner.shadow, chat, c, opts, sealing, folderId);
+		// Every outcome, so a rerun maps the chats an earlier import wrote before chats were mapped.
+		await recordImportId("chat", ownerId, chat.id, conversationId);
 		if (outcome === "imported") report.conversations.imported += 1;
 		else if (outcome === "updated") report.conversations.updated += 1;
 		else report.conversations.unchanged += 1;

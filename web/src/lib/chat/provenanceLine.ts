@@ -38,7 +38,7 @@ export function provenanceLine(turn: {
 	backend?: string;
 	verifyMethod?: string;
 }): string {
-	const identity = resolveModelIdentity(turn.modelId);
+	const identity = resolveModelIdentity(turn.modelId, { recorded: true });
 	const compute = backendDisplay(turn.backend);
 	const via = providerDisplay(turn.provider);
 	const verify =

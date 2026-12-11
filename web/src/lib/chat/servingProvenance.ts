@@ -181,7 +181,7 @@ const PUBLIC_MODEL_PAGES = new Map(
 		"mistralai/Mistral-Small-4-119B-2603",
 		// Public: Bielik is behind the same click-through as Apertus. ALIA's
 		// served BSC-LT/ALIA-40b-instruct answers 401, so it is left off.
-		"speakleash/Bielik-11B-v3.0-Instruct",
+		"speakleash/Bielik-11B-v3.2-Instruct",
 		// 200 and ungated. It is in the picker, and without this entry its X-ray row names
 		// the model with nothing to check it against.
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
@@ -258,7 +258,7 @@ export function laneVendor(lane?: string): { label: string; country: string } | 
 /** The served model's public Hugging Face card, or undefined when it is not on the known-public list. */
 export function publicModelPage(servedModelId?: string): string | undefined {
 	const publicRepo = servedModelId
-		? (resolveModelIdentity(servedModelId).card ?? servedModelId)
+		? (resolveModelIdentity(servedModelId, { recorded: true }).card ?? servedModelId)
 		: undefined;
 	const canonicalRepo = publicRepo ? PUBLIC_MODEL_PAGES.get(publicRepo.toLowerCase()) : undefined;
 	return canonicalRepo ? `https://huggingface.co/${canonicalRepo}` : undefined;
@@ -358,9 +358,9 @@ export function resolveServing(
 ): ServingProvenance {
 	const laneHost = hostOf(baseURL);
 	const host =
-		STATIC_HOSTS[laneHost]?.forwards?.[resolveModelIdentity(servedModelId).maker] ?? laneHost;
+		STATIC_HOSTS[laneHost]?.forwards?.[resolveModelIdentity(servedModelId, { recorded: true }).maker] ?? laneHost;
 	const routed = ROUTED_VENDORS[laneHost];
-	const routedFacts = routed?.makers[resolveModelIdentity(servedModelId).maker];
+	const routedFacts = routed?.makers[resolveModelIdentity(servedModelId, { recorded: true }).maker];
 	const known = routedFacts ?? STATIC_HOSTS[host] ?? parseSovereignHosts(sovereignHostsSpec)[host];
 	const providerLabel = known?.label ?? (host || "the configured endpoint");
 	const isSovereign = known?.sovereign ?? false;

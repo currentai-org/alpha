@@ -10,8 +10,8 @@ name: Open-model review
 # The model key is the secret PR_REVIEW_MODEL_KEY in the GitHub environment pr-review, which only the
 # review job below names: a capped key on the organization's own model gateway. The environment's variables
 # PR_REVIEW_MODEL_BASE (the endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id,
-# default mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
-# the job says so in a notice, makes no model call and ends green.
+# default mistral-large-latest) choose where the review goes. While the secret is empty the job makes no model
+# call and fails, since green would say a review happened.
 #
 # The call streams. The gateway's edge answers 504 when no byte arrives in 60 s, and a reasoning model thinks
 # longer than that before it writes: non-streamed, Kimi-K3 at 16000 output tokens got that 504, and at 4096 it
@@ -106,7 +106,7 @@ jobs:
           if [ -n "${MODEL_KEY:-}" ]; then
             echo "has=1" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=Open-model review::no model key configured; the reviewer is inert"
+            echo "::notice title=Open-model review::no model key configured, so nothing is reviewed"
           fi
       # The image digest is the multi-arch index of pragent/pr-agent:0.50.0-github_action, which carries a
       # GitHub artifact attestation from The-PR-Agent/pr-agent. Its CLI reviews one pull request by URL; the
@@ -166,14 +166,13 @@ jobs:
           PR: ${{ steps.decide.outputs.number }}
         run: |
           set -uo pipefail
-          # PR-Agent's CLI can end 0 having posted nothing, so the comment itself is the evidence: one from
-          # this workflow's token, created or edited since the job started.
-          started="$(cat "$RUNNER_TEMP/started")"
-          n="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and .updated_at >= \"$started\")] | length" \
-            | awk '{ s += $1 } END { print s + 0 }')"
-          echo "comments from this workflow since $started: $n"
-          if [ "$n" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+          # PR-Agent's CLI can end 0 having posted nothing, so its comment itself is the evidence: one created
+          # or edited since the job started.
+          STARTED="$(cat "$RUNNER_TEMP/started")"
+          export STARTED
+          n="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" | .github/pr-reviewer/outcome.sh posted)"
+          echo "PR-Agent comments since $STARTED: ${n:-unknown}"
+          if [ "${n:-0}" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
       - name: Take review-ok off
         if: always() && steps.decide.outputs.consume == 'yes'
         env:
@@ -194,22 +193,14 @@ jobs:
           POSTED: ${{ steps.posted.outputs.ok }}
         run: |
           set -euo pipefail
-          if [ "$REVIEW" != yes ]; then
-            if [ -z "$STATUS_NOW" ] || [ "$STATUS_NOW" = none ]; then echo "$REASON"; exit 0; fi
-            state="$STATUS_NOW" desc="$REASON"
-          elif [ "$HAS_KEY" != 1 ]; then
-            state="$STATUS_IF_POSTED" desc="No model key configured; the reviewer is inert"
-          elif [ "$POSTED" = 1 ]; then
-            state="$STATUS_IF_POSTED" desc="Review posted"
-            if [ "$state" = pending ]; then desc="Review posted; waits for approval from someone with write access"; fi
-          else
-            state=failure desc="No review was posted; the reason is in the Review step's log"
-          fi
+          out="$(.github/pr-reviewer/outcome.sh status)"
+          state="$(sed -n 's/^state=//p' <<< "$out")" desc="$(sed -n 's/^desc=//p' <<< "$out")"
           echo "$state: $desc"
+          if [ "$state" = none ]; then exit 0; fi
           # A commit status description holds at most 140 characters.
           gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context="Open-model review" \
             -f description="${desc:0:140}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           if [ "$state" = failure ]; then
-            echo "::error title=Open-model review::PR-Agent posted no review; the reason is in the Review step's log."
+            echo "::error title=Open-model review::$desc"
             exit 1
           fi

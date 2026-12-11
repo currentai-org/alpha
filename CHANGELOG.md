@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.3.0-preview.34](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.33...v0.3.0-preview.34) (2026-12-10)
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** a public `deploy/` stack (guest chat, open sign-up, a mailer or a social login) loses chat's code tools after `update.sh`, because its sandbox now refuses Docker's default runtime as `selfhost/`'s does. Install gVisor and put `AGENT_SANDBOX_RUNTIME=runsc` in `.env`; web and chat keep working meanwhile ([#668](https://github.com/currentai-org/alpha/pull/668))
+
+No database migration. New optional `.env` keys: `QWEN3GUARD_URL`, `SAFETY_SCREEN`, `QWEN3GUARD_MODEL_FILE`, `QWEN3GUARD_MODEL_URL`, `SHIELDSTRAL_SLOTS`, `SHIELDSTRAL_CTX`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and `MASTER_KEY_OFFBOX`.
+
+### Features
+
+* **selfhost:** the safety screen pairs Qwen3Guard with Shieldstral on CPU: Qwen3Guard answers most rules in one call, Shieldstral both child rules, self-harm method and anthropomorphism. `SAFETY_SCREEN=shieldstral` keeps Shieldstral alone ([#34](https://github.com/currentai-org/alpha/pull/34))
+* **deploy:** `setup.sh` turns on the pairing with the safety choice, and `update.sh` moves an existing Shieldstral stack to it once Qwen3Guard starts; when it cannot, it keeps Shieldstral and writes `SAFETY_SCREEN=shieldstral`. Under 8 GB, Shieldstral runs two slots ([#672](https://github.com/currentai-org/alpha/pull/672))
+* **safety:** a self-host answer given without a finished safety check says so beside the answer ([#671](https://github.com/currentai-org/alpha/pull/671))
+* **selfhost:** nightly restic backups off the machine, with a weekly restore check ([#656](https://github.com/currentai-org/alpha/pull/656))
+* **selfhost:** rotate the bucket's key with no file request refused ([#658](https://github.com/currentai-org/alpha/pull/658))
+* **import:** the import names each existing account whose gateway id moves to its Open WebUI id ([#654](https://github.com/currentai-org/alpha/pull/654))
+
+### Bug Fixes
+
+* **safety:** a check that could not finish is recorded as `screen_unfinished`, not as child safety, so it keeps ordinary retention and leaves with a person's wipe ([#670](https://github.com/currentai-org/alpha/pull/670))
+* **models:** Bielik 11B v3.2 replaces v3.0, which the gateway no longer serves, so hosted Alpha's picker and second-opinion panel offer Bielik again ([#674](https://github.com/currentai-org/alpha/pull/674))
+* **deploy:** `smoke.sh` reads the model list as its signed-in session ([#662](https://github.com/currentai-org/alpha/pull/662))
+
+## [0.3.0-preview.33](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.32...v0.3.0-preview.33) (2026-12-10)
+
+v0.3.0-preview.32 published no image, so this is the release that carries everything listed under it, with the same migration, `.env` keys and breaking change. Upgrade from v0.3.0-preview.30 straight to this one.
+
+### Bug Fixes
+
+* **image:** the image publishes again: node and the base image both carry OpenSSL 3.5.10, so the scan's libssl ignores are gone ([#659](https://github.com/currentai-org/alpha/pull/659))
+
+## [0.3.0-preview.32](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.31...v0.3.0-preview.32) (2026-12-10)
+
+v0.3.0-preview.31 published no image, so this is the first release with an image since v0.3.0-preview.30. This release adds one database migration (`0059_open_webui_import_ids`), which `pnpm db:migrate` applies. It adds three optional `.env` keys: `ALERT_URL`, `AGENT_SANDBOX_RUNTIME` and `GOOGLE_PICKER_API_KEY`.
+
+### ⚠ BREAKING CHANGES
+
+* **selfhost:** a stack strangers can reach (guest chat, open sign-up, a mailer, or Google, GitHub or Hugging Face sign-in) refuses to start the docker sandbox backend on runc. Install gVisor and set `AGENT_SANDBOX_RUNTIME=runsc`, or pick the e2b backend ([#647](https://github.com/currentai-org/alpha/pull/647))
+
+### Features
+
+* **import:** Open WebUI folders, memories, notes and share links come across, and a member's Open WebUI user id is kept ([#637](https://github.com/currentai-org/alpha/pull/637))
+* **selfhost:** one `ALERT_URL` receives a line when `update.sh` fails, and an optional Gatus monitor (`--profile monitor`) posts when web stops answering ([#651](https://github.com/currentai-org/alpha/pull/651))
+* **selfhost:** the code sandbox runs under gVisor when `AGENT_SANDBOX_RUNTIME=runsc` ([#647](https://github.com/currentai-org/alpha/pull/647))
+* **skills:** a skill runs when a message asks for what it does, without typing its `/name` ([#630](https://github.com/currentai-org/alpha/pull/630))
+* **skills:** download a skill as a `.skill` file that re-imports unchanged ([#623](https://github.com/currentai-org/alpha/pull/623))
+* **chat:** Connect Google reads only the Drive files a person picks in the Google Picker ([#619](https://github.com/currentai-org/alpha/pull/619))
+* **chart:** migrations run in a hook Job before web and the worker start, and web can scale with an optional HPA ([#643](https://github.com/currentai-org/alpha/pull/643))
+* **chat:** hosted's daily cleanup also runs as a Vercel cron ([#640](https://github.com/currentai-org/alpha/pull/640))
+
+### Bug Fixes
+
+* **build:** the serving image moves to the distroless base with the libc6 fix that kept v0.3.0-preview.31 from publishing ([#648](https://github.com/currentai-org/alpha/pull/648))
+* **import:** the import report says when imported share links are off on this stack, and names the setting that turns them on ([#645](https://github.com/currentai-org/alpha/pull/645))
+* **picker:** Apertus 1.5 70B and Bielik 11B v3 each carry a note that they often ignore Alpha instructions ([#635](https://github.com/currentai-org/alpha/pull/635))
+
 ## [0.3.0-preview.31](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.30...v0.3.0-preview.31) (2026-12-09)
 
 This release adds one database migration (`0058_conversations_temporary`), which `pnpm db:migrate` applies. It adds one optional `.env` key, `MODEL_GATEWAY_USER_HEADER`.

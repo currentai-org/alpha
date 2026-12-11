@@ -1,0 +1,13 @@
+diff --git a/web/src/lib/chat/server/db/uploadChunks.ts b/web/src/lib/chat/server/db/uploadChunks.ts
+index 73e3fbc4..42d4be2f 100644
+--- a/web/src/lib/chat/server/db/uploadChunks.ts
++++ b/web/src/lib/chat/server/db/uploadChunks.ts
+@@ -77,7 +77,7 @@ export async function putUploadChunk(ownerId: string, uploadId: string, idx: num
+ 				sql`not (${uploadChunks.uploadId} = ${uploadId} and ${uploadChunks.idx} = ${idx})`
+ 			)
+ 		);
+-	if (Number(staged) + data.length > MAX_STAGED_BYTES_PER_OWNER) throw new StagedBytesExceededError(Number(staged));
++	if (Number(staged) > MAX_STAGED_BYTES_PER_OWNER) throw new StagedBytesExceededError(Number(staged));
+ 	await db
+ 		.insert(uploadChunks)
+ 		.values({ ownerId, uploadId, idx, data })

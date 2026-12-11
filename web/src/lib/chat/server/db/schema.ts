@@ -842,7 +842,7 @@ export const safetyEvents = pgTable(
 		sessionId: text("session_id"),
 		// which gate fired: Coop child-safety, in-app prompt-injection, or Coop content policy.
 		kind: text("kind", {
-			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity"],
+			enum: ["child_safety", "prompt_injection", "content_policy", "toxicity", "screen_unfinished"],
 		}).notNull(),
 		label: text("label"),
 		score: real("score"),
@@ -1645,7 +1645,7 @@ export const memoryNotes = pgTable(
 export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
 
 // ── open_webui_import_ids (what an Open WebUI import made of each source row) ───────────────────
-// One row per Open WebUI person, memory, note, share or folder an import wrote, naming the Alpha row it
+// One row per Open WebUI person, chat, memory, note, share or folder an import wrote, naming the Alpha row it
 // became. It is how a rerun finds what it already wrote (a memory note's id is Alpha's own, so nothing
 // else could tell) and whether the source changed since, and how an old Open WebUI id is traced to its Alpha id. For a person (`kind` user)
 // `source_id` is their Open WebUI user id, which the model gateway keeps counting them by
@@ -1654,7 +1654,7 @@ export type MemoryNoteRow = typeof memoryNotes.$inferSelect;
 export const openWebUiImportIds = pgTable(
 	"open_webui_import_ids",
 	{
-		kind: text("kind").$type<"user" | "folder" | "memory" | "note" | "share">().notNull(),
+		kind: text("kind").$type<"user" | "chat" | "folder" | "memory" | "note" | "share">().notNull(),
 		userId: text("user_id")
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),

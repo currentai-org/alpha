@@ -97,11 +97,54 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Only with --profile safety (or safety-qwen3guard-only): Qwen's Qwen3Guard-Gen-0.6B safety classifier
+  # (Apache-2.0), served on CPU by the llama.cpp image the local profile pins. It screens every turn in
+  # one call (SAFETY_SCREEN=qwen3guard, the self-host default), and Shieldstral below answers the four
+  # rules it cannot. Nothing screens until .env also sets QWEN3GUARD_URL=http://qwen3guard:8080 and
+  # GUARD_SHADOW_URL (README.md, "A safety screen"). The GGUF is a community conversion
+  # (QuantFactory/Qwen3Guard-Gen-0.6B-GGUF, Q8_0, sha256 a5108bc2...d2cc) pinned by commit; Qwen publishes
+  # no GGUF. The alias is the model id the app asks for, which its health probe expects back.
+  qwen3guard:
+    profiles: [safety, safety-qwen3guard-only]
+    logging: *logging
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      # Without --model, this llama.cpp build ignores --model-url and starts as a model router.
+      - --model-url
+      - ${QWEN3GUARD_MODEL_URL:-https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/be4e562404e1bd6d6e01bed9c5fcf1ddb4a6c6aa/Qwen3Guard-Gen-0.6B.Q8_0.gguf}
+      - --model
+      - /models/${QWEN3GUARD_MODEL_FILE:-Qwen3Guard-Gen-0.6B.Q8_0-be4e562.gguf}
+      - --alias
+      - Qwen/Qwen3Guard-Gen-0.6B
+      # One slot of 6,144 tokens: a screened chunk is at most 12,000 characters. The pairing makes one
+      # Qwen3Guard call per chunk, and four slots' KV cache (about 2.7 GiB in f16) put the safety stack
+      # past the 6 GB box the tier-1 screen leg holds it to; one slot is about 0.7 GiB.
+      - --parallel
+      - "1"
+      - --ctx-size
+      - "6144"
+      - --jinja
+    environment:
+      LLAMA_CACHE: /models
+    volumes: ["${LOCAL_MODELS_DIR:-models}:/models"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+    restart: unless-stopped
+
   # Only with --profile safety: Mistral's Shieldstral-1.0-3B safety classifier (Apache-2.0), served on CPU
-  # by the llama.cpp image the local profile pins. It does nothing until .env also sets
-  # GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for every turn (guardGate.ts) and
-  # it then blocks, it does not just log. With the URL set and this service down or too slow, a turn fails
-  # closed: README.md, "A safety screen", has the latency this costs on CPU.
+  # by the llama.cpp image the local profile pins. In the default pairing it answers four rules per turn
+  # (the two child rules, self-harm method, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
+  # does nothing until .env sets GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for
+  # every turn (guardGate.ts) and it then blocks, it does not just log. With the URL set and this service
+  # down or too slow, a turn fails closed: README.md, "A safety screen", has the latency this costs.
   # Mistral publishes no GGUF, so this pins a community conversion by commit (Abiray/Shieldstral-1.0-3B-GGUF,
   # Q4_K_M, sha256 c76cb8e1...33b3), text only: no vision projector is loaded, so a picture is not screened
   # and its turn fails closed. The alias is the model id the app asks for, which its health probe expects back.
@@ -203,7 +246,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rag]
-    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d}
+    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f}
     command:
       - --model-id
       - ${EMBEDDER_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
@@ -295,7 +338,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [s3]
-    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860}
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d}
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-${FILES_ACCESS_KEY:-}}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-${FILES_SECRET_KEY:-}}
@@ -343,7 +386,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -545,6 +588,7 @@ services:
       shieldstral: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
+      qwen3guard: { condition: service_healthy, required: false }
       seaweedfs: { condition: service_healthy, required: false }
       agent-init: { condition: service_completed_successfully, required: false }
       agent: { condition: service_healthy, required: false }
@@ -651,6 +695,8 @@ services:
       # questions about a similarly named organisation grounded on its page (README.md, "Document RAG and the full web search engine").
       RAG_RERANK_MIN_SCORE: ${RAG_RERANK_MIN_SCORE:-0.005}
       RAG_RERANK_RELATIVE_RATIO: ${RAG_RERANK_RELATIVE_RATIO:-0.05}
+      QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
+      SAFETY_SCREEN: ${SAFETY_SCREEN:-}
       CSAM_SCAN_PROVIDER: ${CSAM_SCAN_PROVIDER:-}
       CSAM_SCAN_BASE_URL: ${CSAM_SCAN_BASE_URL:-}
       CSAM_SCAN_TOKEN: ${CSAM_SCAN_TOKEN:-}
@@ -712,7 +758,7 @@ services:
   # root with every capability dropped so it can open the socket whatever group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:2.4.6@sha256:9a7142d9f8254e7fde7543e046eff920463f5df27b36d959915b44fb4878d06f
+    image: docker.io/codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true
@@ -751,6 +797,25 @@ services:
     networks: [heal]
     restart: unless-stopped
 
+  # --profile monitor: Gatus asks web's /healthcheck every 30 s and posts to ALERT_URL when it fails twice
+  # in a row and when it answers again (deploy/gatus.yaml, README.md "Alerts"). It runs on this box, so a box that is
+  # down sends nothing: only a check from outside, such as a Healthchecks ping, notices that.
+  monitor:
+    logging: *logging
+    profiles: [monitor]
+    image: docker.io/twinproduction/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: gatus_config
+        target: /config/config.yaml
+    environment:
+      ALERT_URL: ${ALERT_URL:-}
+    # So ALERT_URL can name a receiver on this host itself (http://host.docker.internal:<port>/…).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
 networks:
   # Only heal-proxy and heal: nothing else can reach the proxy, and neither reaches out. Its subnet is fixed
   # and outside Docker's default pools, so `default` gets the same subnet whichever network is created first:
@@ -766,6 +831,9 @@ configs:
   # The master-key service's writer, shared with deploy/compose.yaml.
   master_key_writer:
     file: ../deploy/master-key.mjs
+  # --profile monitor's checks and where its alerts go.
+  gatus_config:
+    file: ../deploy/gatus.yaml
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot
   # limiter and image proxy off. Its default web engines are DuckDuckGo and Google CSE only, and both
   # answer a cloud host's address with a CAPTCHA or "too many requests", which empties every search.

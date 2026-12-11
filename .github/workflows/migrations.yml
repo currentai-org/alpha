@@ -8,14 +8,18 @@
 # pull request that is itself the contract step, removing what an earlier release stopped reading, carries
 # the `migration-contract` label, and the check then passes with a notice.
 #
-# It warns for one release before it blocks, so a rule that refuses a migration someone needs shows up as a
-# warning first: set BLOCK to "true" once a release has shipped with it.
+# It runs on every pull request and in the merge queue, so it can be a required check, and passes at once when
+# no migration was added. In the queue, where no labels arrive, a finding passes when the pull request that
+# added its file carries the label (.github/migrations-contract-filter.sh).
+#
+# It blocks: a migration that breaks the release before fails here. Set BLOCK to "false" only to try a new
+# squawk rule, for one release, so a rule that refuses a migration someone needs shows up as a warning first.
 name: Migrations
 
 on:
   pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
-    paths: ["web/drizzle/**"]
+  merge_group:
 
 permissions: {}
 
@@ -26,11 +30,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      EVENT: ${{ github.event_name }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      HEAD_REF: ${{ github.event.merge_group.head_ref }}
       CONTRACT: ${{ contains(github.event.pull_request.labels.*.name, 'migration-contract') }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
       SQUAWK: squawk-cli@2.72.0
-      BLOCK: "false"
+      BLOCK: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -62,6 +71,13 @@ jobs:
           if [ "$CONTRACT" = true ]; then
             echo "::notice title=contract migration::labelled migration-contract, so these pass: $hits"
             exit 0
+          fi
+          if [ "$EVENT" = merge_group ]; then
+            hits=$(.github/migrations-contract-filter.sh <<< "$hits")
+            if [ -z "$hits" ]; then
+              echo "every finding is from a pull request labelled migration-contract"
+              exit 0
+            fi
           fi
           level=warning
           if [ "$BLOCK" = true ]; then level=error; fi

@@ -14,6 +14,8 @@ export type GETModelsResponse = Array<{
 	description?: string;
 	/** One measured weak spot for the picker to show, from modelWeakSpots.ts. */
 	knownWeakSpot?: string;
+	/** A listed minor-version sibling answering for this id when the gateway no longer lists it. */
+	answeredBy?: string;
 	logoUrl?: string;
 	providers?: Array<{ provider: string } & Record<string, unknown>>;
 	promptExamples?: { title: string; prompt: string }[];

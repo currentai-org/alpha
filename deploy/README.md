@@ -181,11 +181,16 @@ asks the tree question in a browser. It then runs the block on a different CSV a
 Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SCREEN` and every turn
 reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
 
-- **Shieldstral on this machine.** Mistral's Shieldstral-1.0-3B (Apache-2.0) on CPU, the `safety`
-  profile. It holds about 4.5 GB on its own, so a machine with 4 CPUs and 6 GB: in CI that size screened
-  each turn in 13 to 17 s. On 2 CPUs its checks miss their 20 s deadline and turns go on unscreened.
-  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. In
-  `.env`, set `COMPOSE_PROFILES=search,rerank,safety` and `GUARD_SHADOW_URL=http://shieldstral:8080`.
+- **Qwen3Guard and Shieldstral on this machine.** Qwen3Guard-Gen-0.6B answers most rules in one call,
+  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the four it cannot, on CPU: the `safety`
+  and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
+  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
+  in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.
+  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. By
+  hand, in `.env`: `COMPOSE_PROFILES=search,rerank,safety,qwen3guard`,
+  `GUARD_SHADOW_URL=http://shieldstral:8080` and `QWEN3GUARD_URL=http://qwen3guard:8080`. A stack set up
+  with Shieldstral alone gets Qwen3Guard from `update.sh` once it starts healthy; with
+  `SAFETY_SCREEN=shieldstral` in `.env` it stays on Shieldstral alone.
 - **An endpoint you run.** `GUARD_SHADOW_URL` takes any OpenAI-compatible server that serves
   `mistralai/Shieldstral-1.0-3B` (vLLM on a GPU, for example), with `HF_TOKEN` as its bearer key. Set
   `HF_TOKEN` even for a keyless server: unset, the screen sends `OPENAI_API_KEY`, your provider's key. Or
@@ -196,7 +201,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.31`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.34`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -244,6 +249,11 @@ to the public, put these in front of the stack:
   again. CI's `deploy-public-service` job runs this shape: an nginx edge in front of web, and Otari between
   web and the model (`.github/public-service.compose.yaml`).
 - The image screen (the `image-screen` service) if guests may upload pictures.
+- gVisor, if the stack runs the code sandbox (the `sandbox` profile). A public stack's sandbox refuses to
+  start on Docker's default runtime, since guests' code would run on the host's own kernel. Install gVisor as
+  [../selfhost/README.md](../selfhost/README.md), "Private and public stacks", says, and add
+  `AGENT_SANDBOX_RUNTIME=runsc` to `.env`. The same holds when open sign-up, a mailer, or a Google, GitHub or
+  Hugging Face login lets strangers make an account.
 
 ## Message limits
 
@@ -313,6 +323,13 @@ room for the request, and web logs `money-cap-no-room` for you. `docker compose 
 money-cap` shows each refusal. A workspace admin sees what each member has spent this period, and how many
 tokens, on the workspace page; Alpha reads it from Otari with the key it already holds.
 
+A person brought over from Open WebUI (`pnpm import:open-webui`) is counted by their Open WebUI user id
+instead, so a gateway that already counted them there keeps their budget. That includes someone who already
+had an Alpha account the import matched on email: from that run on, the gateway counts them under the new id,
+and what they spent under their account id stays there. The import's report lists each such account on a
+`gateway id: <old> -> <new>` line; carry the person's spend or budget over in Otari or LiteLLM if they should
+not start the period afresh.
+
 The `money-cap-litellm` profile does the same job with the [LiteLLM proxy](https://github.com/BerriAI/litellm)
 (MIT outside its `enterprise/` directory) in place of Otari. Use one profile or the other, never both. Its
 `.env` lines:
@@ -355,11 +372,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.31 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.34 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.31 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.34 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -367,7 +384,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.31 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.34 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->
@@ -384,9 +401,9 @@ Check a download before you unpack it:
 <!-- x-release-please-start-version -->
 
 ```sh
-gh release download v0.3.0-preview.31 --repo currentai-org/alpha
+gh release download v0.3.0-preview.34 --repo currentai-org/alpha
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.31 \
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.34 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS
 ```
@@ -419,6 +436,14 @@ Each container's log is Docker's json-file, capped at five files of 20 MB. Set `
 `50m` say) or `LOG_MAX_FILE` (how many) in `.env`, then `docker compose up -d` recreates each container with
 the new cap.
 
+## Alerts
+
+Set `ALERT_URL` in `.env` to a URL that takes a plain-text POST (an ntfy topic, a Healthchecks `/fail`
+URL, a webhook). `update.sh` posts each failure to it, a rollback included, and
+`docker compose --profile monitor up -d` adds Gatus, which posts when web's `/healthcheck` fails twice in
+a row and again when it answers. Its checks are in `gatus.yaml`. `../selfhost/README.md`, "Alerts", has
+the details and what neither can see.
+
 ## Back up and restore
 
 `../selfhost/backup.sh` backs this stack up too. Run it from here:
@@ -429,8 +454,19 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
 serves, and `local-files.tar.gz`, the volume that holds people's files. It stops `web` and `worker` for the
-seconds the volume copy takes. Keep copies somewhere other than this
-machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
+seconds the volume copy takes. Keep `.env` and `keys/` apart from the backups: `CONTRIBUTION_IP_PEPPER`,
+`BETTER_AUTH_SECRET` and `RESTIC_PASSWORD` live only in `.env`, and the sealing master key only in `keys/`.
+
+To send every backup off this machine, install restic, set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD` in
+`.env`, and install the timers, which back up nightly and restore the newest snapshot into a throwaway
+stack weekly, posting any failure to `ALERT_URL`:
+
+```sh
+sudo ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh --install-timer
+```
+
+`../selfhost/README.md` ("Off this machine") has the settings, what each timer checks and the restore from
+the repository alone.
 
 To restore, start a fresh stack and load the backup into it:
 
@@ -485,6 +521,11 @@ Keep `.env` and `keys/` safe apart from the backups: `BETTER_AUTH_SECRET` signs 
 `./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
 and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
 unattended updater renames it on its next run, within the hour.
+
+**If guests chat on your stack, or strangers can make an account, and it runs the sandbox:** from this
+release the sandbox refuses to start on Docker's default runtime there, and chat's code tools are off until
+it runs under gVisor. Web and chat keep working. Install gVisor and add `AGENT_SANDBOX_RUNTIME=runsc` to
+`.env`, as [Guest chat](#guest-chat) says, then run `docker compose up -d`.
 
 **From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
 `.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or

@@ -37,11 +37,9 @@ You need:
 AI Initiative). Any other OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging
 Face's router.
 
-> **v0.3.0-preview.31 has no published image**, so `docker compose up` fails on it. Until v0.3.0-preview.32 is out, clone `--branch v0.3.0-preview.30` instead.
-
 <!-- tier1-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.31 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.34 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/deploy
 ./setup.sh
 docker compose up -d --wait
@@ -139,7 +137,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | your cloud | A text-embeddings-inference endpoint you run | the service's own HTTP API | nothing here | a text-embeddings-inference endpoint you run | your cloud's bill | page text goes to your endpoint | open source (Apache-2.0) | `RERANK_ENDPOINT_URL`, `RERANK_ENDPOINT_TOKEN` (deploy/`README`.md) |
 | | a provider | Hugging Face serverless inference | the service's own HTTP API | nothing here | a Hugging Face token | Hugging Face's inference pricing | page text goes to Hugging Face | open weight (Apache-2.0) | `setup.sh` |
 | **Safety screen** | off | | | | | | Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN. | | |
-| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
+| | this machine | Qwen3Guard-Gen-0.6B paired with Shieldstral-1.0-3B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 6 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
 | | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | an OpenAI-compatible /v1 API | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
 | | a provider | none | | | | | No public provider serves Shieldstral or S1 today. | | |
 | **Document search (RAG embedder)** | off | | | | | | Answers don't search the built-in catalog or the documents an editor uploads. | | |
@@ -194,7 +192,7 @@ You need:
 
 <!-- readme-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.31 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.34 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/selfhost
 sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
   -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
