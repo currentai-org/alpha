@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0-preview.37](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.36...v0.3.0-preview.37) (2026-12-11)
+
+No database migration, no breaking change and no new `.env` key.
+
+### Bug Fixes
+
+* **safety:** the crime rule no longer declines plain computation in the sandbox, lawfully published public records such as a city's annual accounts, or questions about the assistant itself ([#712](https://github.com/currentai-org/alpha/pull/712))
+* **selfhost:** an answer from your own model server names the model that wrote it, where it said none was reported ([#710](https://github.com/currentai-org/alpha/pull/710))
+* **deploy:** `setup.sh` says when the provider refuses the key you typed, and asks again at a terminal ([#711](https://github.com/currentai-org/alpha/pull/711))
+* **chat:** a self-host's own model server is never sent LiteLLM-only fields, which a strict server refused ([#713](https://github.com/currentai-org/alpha/pull/713))
+* **uploads:** with the local image screen (`CSAM_SCAN_PROVIDER=nsfwjs`), a malformed classifier answer fails closed instead of passing the image; with Shieldstral too, a child-safety hit is still quarantined and reported when the image is also explicit; and `setup.sh` says the operator still owns detecting and reporting CSAM ([#581](https://github.com/currentai-org/alpha/pull/581))
+* **history:** Settings offers chat encryption only where new chats are really sealed, and with sealing on but no history MAC key, signed-in people without a history key can chat again ([#714](https://github.com/currentai-org/alpha/pull/714))
+
+### Tests
+
+* **history:** the sealed-chat tests turn on sealing, and a deleted shared chat's link is covered ([#709](https://github.com/currentai-org/alpha/pull/709))
+
 ## [0.3.0-preview.36](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.34...v0.3.0-preview.36) (2026-12-11)
 
 There is no v0.3.0-preview.35: that version was never tagged, so update from v0.3.0-preview.34 straight to this one.
