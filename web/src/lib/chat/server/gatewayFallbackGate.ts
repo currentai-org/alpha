@@ -26,19 +26,21 @@
 // refuse rather than substitute earns its keep only where one specific model's identity is the
 // point, which is the turn the user reads.
 
+import { selfHostEdition } from "$lib/chat/server/edition";
+
 /**
- * Hosts that validate a request body strictly and answer 422 `extra_forbidden` on a field they do not
- * know. A LiteLLM field never goes to one, even when it is the URL a self-host names as
- * OPENAI_BASE_URL: setup.sh points that variable straight at the provider, so on a self-host the
- * "gateway" URL is the provider itself.
+ * Whether the server at `url` may be sent LiteLLM's own request fields. A server that checks its
+ * request body strictly refuses the whole turn on a field it does not know, as Mistral does with a 422.
+ *
+ * Hosted's own gateway is LiteLLM, so there every host but Mistral's is taken to understand them. On a
+ * self-host OPENAI_BASE_URL is whatever server the operator named, often a provider, so none is sent them.
  */
-function strictHost(url: string | undefined): boolean {
-	if (!url?.trim()) return false;
+function takesLiteLlmFields(url: string | undefined): boolean {
+	if (selfHostEdition()) return false;
 	try {
-		// Mistral's regional addresses (api.eu.mistral.ai) as well as its main one.
-		return /^api\.([a-z0-9-]+\.)?mistral\.ai$/i.test(new URL(url.trim()).hostname);
+		return !/^api\.([a-z0-9-]+\.)?mistral\.ai$/i.test(new URL(url?.trim() ?? "").hostname);
 	} catch {
-		return false;
+		return true;
 	}
 }
 
@@ -68,8 +70,9 @@ export function gatewayFallbackOverride(
 	const gateways = (typeof gatewayBaseURLs === "string" ? [gatewayBaseURLs] : (gatewayBaseURLs ?? []))
 		.filter((u): u is string => Boolean(u?.trim()))
 		.map(norm);
-	if (strictHost(baseURL)) return {};
-	if (!baseURL && gateways.length > 0 && gateways.every(strictHost)) return {};
+	if (baseURL || gateways.length === 0) {
+		if (!takesLiteLlmFields(baseURL)) return {};
+	} else if (!gateways.some(takesLiteLlmFields)) return {};
 	if (baseURL && gateways.length > 0 && !gateways.includes(norm(baseURL))) return {};
 	return { disable_fallbacks: true };
 }
@@ -89,7 +92,7 @@ export function gatewayNoCache(
 	baseURL: string | undefined,
 	gatewayBaseURLs: readonly (string | undefined)[]
 ): Record<string, unknown> {
-	if (!skipCache || !baseURL || strictHost(baseURL)) return {};
+	if (!skipCache || !baseURL || !takesLiteLlmFields(baseURL)) return {};
 	const norm = (u: string) => u.trim().replace(/\/+$/, "");
 	const gateways = gatewayBaseURLs.filter((u): u is string => Boolean(u?.trim())).map(norm);
 	return gateways.includes(norm(baseURL)) ? { cache: { "no-cache": true } } : {};
