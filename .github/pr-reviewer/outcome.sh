@@ -7,7 +7,8 @@
 #
 # `status` reads REVIEW, STATUS_NOW, STATUS_IF_POSTED and REASON, as decide.sh wrote them, HAS_KEY (1 when a
 # model key is configured), POSTED (1 when `posted` found a comment), SERIOUS (what `serious` printed) and
-# SERIOUS_FAILS (1 when serious findings fail the status). A review that was due and did not happen, for want
+# FALLBACK (1 when the fallback model wrote the review: its serious findings are named and fail nothing).
+# A review that was due and did not happen, for want
 # of a key or of an answer, is a failure: green means a review was posted.
 set -uo pipefail
 
@@ -52,18 +53,19 @@ status)
 		desc="No review was posted; the reason is in the Review step's log"
 	else
 		state=${STATUS_IF_POSTED:-pending} desc="Review posted"
-		if [ "$state" = pending ]; then desc="Review posted; waits for approval from someone with write access"; fi
+		if [ "${FALLBACK:-}" = 1 ]; then desc="Review posted by the fallback model, not the main one"; fi
+		if [ "$state" = pending ]; then desc="$desc; waits for approval from someone with write access"; fi
 		case "${SERIOUS:-}" in
 		0) ;;
 		'' | *[!0-9]*)
 			echo "could not count the review's serious findings" >&2
-			if [ "${SERIOUS_FAILS:-}" = 1 ]; then state=failure desc="Review posted, but its findings could not be read"; fi
+			if [ "${FALLBACK:-}" != 1 ]; then state=failure desc="Review posted, but its findings could not be read"; fi
 			;;
 		*)
-			if [ "${SERIOUS_FAILS:-}" = 1 ]; then
-				state=failure desc="$desc; serious findings: $SERIOUS"
-			else
+			if [ "${FALLBACK:-}" = 1 ]; then
 				desc="$desc; serious findings: $SERIOUS (not blocking)"
+			else
+				state=failure desc="$desc; serious findings: $SERIOUS"
 			fi
 			;;
 		esac

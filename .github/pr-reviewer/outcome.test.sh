@@ -9,7 +9,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; failures=$((fa
 # run KEY=VALUE...: the status for an insider's revision that was reviewed, with these changes.
 run() {
 	local out
-	out=$(env -i PATH="$PATH" REVIEW=yes STATUS_NOW=none STATUS_IF_POSTED=success HAS_KEY=1 POSTED=1 "$@" "$here/outcome.sh" status)
+	out=$(env -i PATH="$PATH" REVIEW=yes STATUS_NOW=none STATUS_IF_POSTED=success HAS_KEY=1 POSTED=1 SERIOUS=0 "$@" "$here/outcome.sh" status)
 	state=$(sed -n 's/^state=//p' <<< "$out") desc=$(sed -n 's/^desc=//p' <<< "$out")
 }
 # posted LOGIN UPDATED BODY: how many comments count for a run that started at 12:00.
@@ -36,16 +36,26 @@ check "a revision not due a review keeps the status decide.sh gave it" '[ "$stat
 run REVIEW=no STATUS_NOW=none HAS_KEY= POSTED=
 check "a run for an older revision sets no status" '[ "$state" = none ]'
 
-run SERIOUS=0 SERIOUS_FAILS=1
-check "a review whose findings are all minor is success" '[ "$state" = success ]'
-run SERIOUS=2 SERIOUS_FAILS=1
-check "a serious finding is a failure once serious findings fail" '[ "$state" = failure ] && [[ "$desc" == *"serious findings: 2"* ]]'
-run SERIOUS=2 SERIOUS_FAILS=0
-check "until then a serious finding is named and fails nothing" '[ "$state" = success ] && [[ "$desc" == *"serious findings: 2 (not blocking)"* ]]'
-run SERIOUS= SERIOUS_FAILS=1
-check "findings that could not be read are a failure once serious findings fail" '[ "$state" = failure ]'
-run SERIOUS=2 SERIOUS_FAILS=1 STATUS_IF_POSTED=pending
+run SERIOUS=0
+check "a review whose findings are all minor is success" '[ "$state" = success ] && [ "$desc" = "Review posted" ]'
+run SERIOUS=2
+check "a serious finding is a failure" '[ "$state" = failure ] && [[ "$desc" == *"serious findings: 2"* ]]'
+run SERIOUS=
+check "findings that could not be read are a failure" '[ "$state" = failure ]'
+run SERIOUS=2 STATUS_IF_POSTED=pending
 check "a serious finding fails an outsider's revision too" '[ "$state" = failure ]'
+run SERIOUS=2 FALLBACK=1
+check "the fallback model's serious finding is named and fails nothing" '[ "$state" = success ] && [[ "$desc" == *"serious findings: 2 (not blocking)"* ]]'
+run SERIOUS=0 FALLBACK=1
+check "a pass from the fallback model says the main one did not review" '[ "$state" = success ] && [[ "$desc" == *"fallback model, not the main one"* ]]'
+run SERIOUS=0 FALLBACK=1 STATUS_IF_POSTED=pending
+check "so does a wait for approval after the fallback model" '[ "$state" = pending ] && [[ "$desc" == *"fallback model"*approval* ]]'
+run SERIOUS= FALLBACK=1
+check "the fallback model's unreadable findings fail nothing" '[ "$state" = success ]'
+run SERIOUS=2 FALLBACK=1 STATUS_IF_POSTED=pending
+check "the status text fits in a commit status" '[ "${#desc}" -le 140 ]'
+run POSTED= FALLBACK=1
+check "neither model posting is a failure" '[ "$state" = failure ]'
 
 check "PR-Agent's comment from this run counts" '[ "$(posted "github-actions[bot]" 2026-01-01T12:01:00Z "$guide")" = 1 ]'
 check "the other reviewer's comment does not count, though the same account posts it" '[ "$(posted "github-actions[bot]" 2026-01-01T12:01:00Z "<!-- pr-review --> no blocking findings")" = 0 ]'
