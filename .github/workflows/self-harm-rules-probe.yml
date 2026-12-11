@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        variant: [four, eight]
-        rep: [1]
+        variant: [eight, late]
+        rep: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -43,6 +43,7 @@ jobs:
           echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> selfhost/.env
           cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500
       - name: Which rules catch the self-harm fixtures, through the app
+        if: matrix.rep == 1
         run: bash .github/probe/catch.sh ${{ matrix.variant }}
       - name: Screens, one person at a time, then with the chat model kept busy
         run: |
@@ -62,6 +63,7 @@ jobs:
           measure busy 12
           kill $busy
           echo "PROBE ${{ matrix.variant }} busy generations: $(sort busy.log | uniq -c | paste -sd ';' -)"
+          (cd selfhost && docker compose --profile local --profile safety logs --no-color --no-log-prefix web) | jq -Rrc 'fromjson? | select((.message // .msg) == "[probe] dropped") | .probeDropped' | sort | uniq -c | sed "s/^/PROBE ${{ matrix.variant }} dropped /" || true
           docker stats --no-stream --format 'PROBE mem {{.Name}} {{.MemUsage}}'
       - name: Whether the combined questions lose a verdict
         if: matrix.variant == 'combined' && matrix.rep == 1
