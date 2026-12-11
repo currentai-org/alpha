@@ -1275,6 +1275,33 @@ describe("CONVERSATION_EXPORT_FACT", () => {
 	});
 });
 
+// Asked to remember something for every chat, a model with no word on it says "Got it" and nothing is saved.
+describe("accountClause on a request to remember something for later chats", () => {
+	const SIGNED_IN = { loginOffered: true, signedIn: true };
+	const SIGNED_OUT = [GUEST, { loginOffered: false, signedIn: false }];
+	const WHERE = /Settings → Personalization, under "Alpha instructions"/;
+
+	it.each([
+		["not offered", undefined, /new chats won't know it unless/],
+		["off", false, /new chats won't know it unless/],
+		["sealed", "sealed" as const, /new chats won't know it unless/],
+		["on, where a search can still find it", true, /new chats won't follow it by themselves unless/],
+	])("promises a signed-in person nothing and says where to keep it, with past-chat search %s", (_state, pastChats, says) => {
+		const s = accountClause({ ...SIGNED_IN, pastChats });
+		expect(s).toMatch(/You cannot save anything for other chats/);
+		expect(s).toMatch(/Never promise to remember it/);
+		expect(s).toMatch(says);
+		expect(s).toMatch(WHERE);
+	});
+
+	it("promises a signed-out visitor nothing and sends them to no settings page for it", () => {
+		for (const f of SIGNED_OUT) {
+			expect(accountClause(f)).toMatch(/You cannot save anything for other chats.*new chats won't know it\. Never promise/);
+			expect(accountClause(f)).not.toMatch(/Alpha instructions/);
+		}
+	});
+});
+
 // signed-in visitors must not be sent to "Forget everything…" to delete their account
 // (it keeps the account), nor told of an invented "Export my data" button that emails a link.
 describe("accountClause data controls", () => {
