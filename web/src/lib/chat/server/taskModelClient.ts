@@ -3,13 +3,15 @@ import type OpenAI from "openai";
 import { config } from "$lib/chat/server/config";
 import { configKey, endpointApiKey } from "$lib/chat/server/endpointKey";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
+import { ignoresNamedToolChoice } from "$lib/chat/server/harnessProfiles";
 
 /**
  * A client on TASK_MODEL's own registered lane, with the model id to send. null when TASK_MODEL is
  * unset, or names no registered model with a usable endpoint whose own key is set. With
  * `selfHostLane`, an unset TASK_MODEL means the first registered model, as it does for titles
  * (resolveTaskModel in models.ts), and an endpoint that names no key of its own, as OPENAI_BASE_URL's
- * models do (modelsCatalog.ts), gets the key endpointOai would send it.
+ * models do (modelsCatalog.ts), gets the key endpointOai would send it. That lane is null on the bundled
+ * llama.cpp's model, whose server ignores the forced tool choice (harnessProfiles.ts).
  *
  * The forced-tool side calls that must run on that lane (violenceRecheck, groundcheck) open their
  * client here rather than each re-deriving the lane.
@@ -24,6 +26,7 @@ async function taskModelClient(
 	// callers that never reach this path should not pay for it.
 	const { models, taskModel } = await import("$lib/chat/server/models");
 	const modelId = wanted || taskModel?.id;
+	if (selfHostLane && ignoresNamedToolChoice(modelId)) return null;
 	const ep = models.find((m) => m.id === modelId)?.endpoints?.[0] as
 		| { baseURL?: string; apiKeyEnv?: string; modelId?: string }
 		| undefined;

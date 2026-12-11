@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // differently, and the violence re-check then fails closed.
 const sent: Record<string, unknown>[] = [];
 const keys: string[] = [];
+let modelId = "mistral-small-2603";
 let endpoint: { baseURL: string; apiKeyEnv?: string; modelId?: string };
 
 const config: Record<string, string | undefined> = { TASK_LANE_KEY: "k" };
@@ -13,9 +14,11 @@ const config: Record<string, string | undefined> = { TASK_LANE_KEY: "k" };
 vi.mock("$lib/chat/server/config", () => ({ config }));
 vi.mock("$lib/chat/server/models", () => ({
 	get models() {
-		return [{ id: "mistral-small-2603", endpoints: [endpoint] }];
+		return [{ id: modelId, endpoints: [endpoint] }];
 	},
-	taskModel: { id: "mistral-small-2603" },
+	get taskModel() {
+		return { id: modelId };
+	},
 }));
 vi.mock("$lib/chat/server/openaiClient", () => ({
 	createOpenAIClient: async ({ apiKey }: { apiKey: string }) => ({
@@ -48,6 +51,8 @@ describe("forcedTaskModelToolCall", () => {
 	beforeEach(() => {
 		sent.length = 0;
 		keys.length = 0;
+		modelId = "mistral-small-2603";
+		config.LOCAL_MODEL_ALIAS = undefined;
 		config.OPENAI_API_KEY = "gateway-key";
 		config.TASK_MODEL = "mistral-small-2603";
 	});
@@ -79,6 +84,17 @@ describe("forcedTaskModelToolCall", () => {
 		expect(sent).toHaveLength(0);
 		expect(await call({ selfHostLane: true })).not.toBeNull();
 		expect(keys).toEqual(["gateway-key"]);
+	});
+
+	it("on the model the bundled llama.cpp serves, a self-host's lane makes no call, and the same model on another server does", async () => {
+		endpoint = { baseURL: "http://llama:8080/v1" };
+		modelId = "qwen2.5-1.5b-instruct";
+		config.TASK_MODEL = undefined;
+		config.LOCAL_MODEL_ALIAS = modelId;
+		expect(await call({ selfHostLane: true })).toBeNull();
+		expect(sent).toHaveLength(0);
+		config.LOCAL_MODEL_ALIAS = undefined;
+		expect(await call({ selfHostLane: true })).not.toBeNull();
 	});
 
 	it("an endpoint whose own key is blank gets no call, whoever asks", async () => {
