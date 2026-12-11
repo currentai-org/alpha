@@ -296,7 +296,7 @@ services:
     labels: *heal
     profiles: [dictation]
     # onerahmet/openai-whisper-asr-webservice v2.0.0, the multi-arch index, pinned by digest.
-    image: ${TRANSCRIBE_IMAGE:-onerahmet/openai-whisper-asr-webservice@sha256:f68b19f7a3e1ef156dd1a8ca8b4029f4614cd6a7bb8f199362bdf6dd5db99b03}
+    image: ${TRANSCRIBE_IMAGE:-onerahmet/openai-whisper-asr-webservice@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b}
     environment:
       ASR_ENGINE: faster_whisper
       ASR_MODEL: base
