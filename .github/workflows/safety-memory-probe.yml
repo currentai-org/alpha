@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        variant: [base, cacheram0, norepack]
-        rep: [1, 2, 3, 4]
+        variant: [base, norepackshield, norepack, kvq8]
+        rep: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+
+      - uses: ./.github/actions/compose-image
 
       - name: Hold the reader's containers to 4 CPUs and 6 GB
         run: |
