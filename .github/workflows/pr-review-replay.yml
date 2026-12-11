@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       count:
-        description: How many of the newest merged pull requests to review
+        description: How many of the newest merged pull requests to review (0 for the planted defects alone)
         type: number
         default: 30
 
