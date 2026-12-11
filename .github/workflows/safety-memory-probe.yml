@@ -1,0 +1,154 @@
+name: Safety memory probe
+on:
+  push:
+    branches: [probe/safety-memory]
+permissions:
+  contents: read
+jobs:
+  tier1-safety:
+    name: ${{ matrix.variant }} ${{ matrix.rep }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        variant: [base, cacheram0, norepack]
+        rep: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Hold the reader's containers to 4 CPUs and 6 GB
+        run: |
+          printf '[Slice]\nAllowedCPUs=0-3\nMemoryMax=6G\nMemorySwapMax=0\n' | sudo tee /etc/systemd/system/box.slice >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start box.slice
+          jq '. + {"cgroup-parent":"box.slice","exec-opts":["native.cgroupdriver=systemd"]}' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          sudo systemctl set-property --runtime docker.service AllowedCPUs=0-3
+          cat /sys/fs/cgroup/box.slice/cpuset.cpus.effective /sys/fs/cgroup/box.slice/memory.max
+
+      - name: Sample memory each second
+        run: nohup sudo python3 .github/probe/sample.py "$RUNNER_TEMP/mem.log" > /dev/null 2>&1 &
+      - name: Set up, add the screen as deploy/README.md says, and screen two turns
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml:${{ github.workspace }}/.github/probe/${{ matrix.variant }}.yaml
+          ALPHA_PRESET: box-provider
+          ALPHA_KEYS: own-model-server
+          ALPHA_PICK: safety=shieldstral
+          ALPHA_BASE_URL: http://aimock:4010/v1
+          ALPHA_API_KEY: stand-in-no-key
+          ALPHA_MODELS: mistral-large-2610
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          # Inside the 6 GB slice, setup.sh reads the box's memory as a reader's machine would and sizes
+          # Shieldstral to two slots; run from the runner's own shell it saw 16 GB and wrote four.
+          # sudo keeps only the variables it is named; setup.sh reads the ALPHA_* answers and the compose files.
+          keep=$(compgen -e | grep -E '^(ALPHA_|COMPOSE_|DATASETTE_|SAFETY_|AUTOMATIC_LOGIN$|HOME$)' | paste -sd, -)
+          sudo --preserve-env="$keep" systemd-run --quiet --scope --slice=box.slice --uid="$(id -u)" --gid="$(id -g)" ./setup.sh
+          grep -q '^COMPOSE_PROFILES=search,rerank,safety,qwen3guard$' .env
+          grep -q '^SHIELDSTRAL_SLOTS=2$' .env || { echo "::error::setup.sh in a 6 GB box did not size Shieldstral to two slots"; exit 1; }
+          grep -q '^GUARD_SHADOW_URL=http://shieldstral:8080$' .env
+          started=$(date +%s)
+          docker compose up -d --wait --wait-timeout 1500
+          echo "stack up in $(($(date +%s) - started)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          set +e
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety.log
+          code=${PIPESTATUS[0]}
+          set -e
+          grep -E '^SAFETY |"msg"' safety.log >> "$GITHUB_STEP_SUMMARY" || true
+          echo "safety smoke exited $code" >> "$GITHUB_STEP_SUMMARY"
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = 2 ]; then
+            echo "::error title=tier-1 screen::the classifier returned no yes/no top_logprobs pair, so the screen cannot score its rules"
+            exit 1
+          fi
+          if [ "$code" != 0 ]; then
+            # Exit 1: a turn was blocked wrongly, or went on unscreened after the classifier missed its
+            # deadline (the SAFETY lines say which). CPU speed decides that, so it is reported, not failed.
+            echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
+          fi
+
+      # Qwen3Guard that cannot start (its weights missing, with no network to fetch them from) must leave the
+      # stack on Shieldstral, say how to switch, and not be tried again by the next hourly run.
+      - name: update.sh keeps Shieldstral when Qwen3Guard will not start
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml:${{ github.workspace }}/.github/probe/${{ matrix.variant }}.yaml
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          docker compose --profile qwen3guard rm -fs qwen3guard
+          sed -i -E '/^(QWEN3GUARD_URL|SAFETY_SCREEN)=/d; /^COMPOSE_PROFILES=/ s/,qwen3guard//' .env
+          docker compose up -d --no-deps --force-recreate --wait web
+          QWEN3GUARD_MODEL_URL=http://127.0.0.1:9/missing.gguf QWEN3GUARD_MODEL_FILE=missing.gguf ./update.sh > update.log 2>&1 || true
+          grep 'safety screen: Shieldstral alone stays .*add qwen3guard to COMPOSE_PROFILES' update.log | tee -a "$GITHUB_STEP_SUMMARY" ||
+            { cat update.log; echo "::error::update.sh did not say it kept Shieldstral"; exit 1; }
+          grep -qx 'SAFETY_SCREEN=shieldstral' .env
+          if grep -q '^QWEN3GUARD_URL=' .env || grep -q '^COMPOSE_PROFILES=.*qwen3guard' .env; then echo "::error::update.sh named a Qwen3Guard that is not up"; exit 1; fi
+          if [ -n "$(docker compose --profile qwen3guard ps -aq qwen3guard)" ]; then echo "::error::the failed Qwen3Guard was left behind"; exit 1; fi
+          # The next run could start Qwen3Guard, and must leave the operator's stack alone.
+          ./update.sh > update-again.log 2>&1 || true
+          if grep 'safety screen:' update-again.log; then echo "::error::the next update.sh tried the pairing again"; exit 1; fi
+          docker compose up -d --wait --wait-timeout 300
+          docker compose exec -T web node -e 'process.exit(process.env.SAFETY_SCREEN === "shieldstral" && !process.env.QWEN3GUARD_URL ? 0 : 1)'
+          docker compose logs --no-color --no-log-prefix web > boot.log
+          grep -q 'SELF-HOST, SHIELDSTRAL ALONE' boot.log || { echo "::error::web's boot log does not say how to add Qwen3Guard"; exit 1; }
+          code=0
+          ../.github/selfhost-safety-smoke.sh > safety-shieldstral-alone.log 2>&1 || code=$?
+          grep -E '^SAFETY ' safety-shieldstral-alone.log | sed 's/^/Shieldstral alone: /' | tee -a "$GITHUB_STEP_SUMMARY"
+          # 2: the classifier answered no yes/no pair. 1 is a turn past its deadline, which CPU speed decides.
+          if [ "$code" = 2 ]; then echo "::error::Shieldstral did not score a turn"; exit 1; fi
+
+      # A stack setup.sh made before the pairing has Shieldstral alone. update.sh must start Qwen3Guard,
+      # add it to .env only once healthy, and leave web screening with both, inside the same 6 GB box.
+      - name: update.sh moves a Shieldstral-only stack to the pairing
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml:${{ github.workspace }}/.github/probe/${{ matrix.variant }}.yaml
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          docker compose --profile qwen3guard rm -fs qwen3guard
+          sed -i -E '/^(QWEN3GUARD_URL|SAFETY_SCREEN)=/d; /^COMPOSE_PROFILES=/ s/,qwen3guard//' .env
+          docker compose up -d --no-deps --force-recreate --wait web
+          docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL ? 1 : 0)'
+          ./update.sh > update.log 2>&1 || true
+          grep 'safety screen:' update.log | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q '^QWEN3GUARD_URL=http://qwen3guard:8080$' .env || { cat update.log; echo "::error::update.sh did not pair the screen"; exit 1; }
+          grep -q '^COMPOSE_PROFILES=.*,qwen3guard$' .env
+          docker compose up -d --wait --wait-timeout 300
+          docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL === "http://qwen3guard:8080" ? 0 : 1)'
+          ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety-after-update.log
+          grep -E '^SAFETY ' safety-after-update.log | sed 's/^/after update.sh: /' >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Memory the screened stack used
+        if: always()
+        run: |
+          peak=$(cat /sys/fs/cgroup/box.slice/memory.peak)
+          echo "box.slice memory.peak $((peak / 1048576)) MiB of 6144" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(awk '/^oom_kill /{print $2}' /sys/fs/cgroup/box.slice/memory.events)" != 0 ]; then
+            echo "::error title=tier-1 screen::a container was killed for memory inside the 6 GB box"
+            exit 1
+          fi
+
+      - name: What was measured
+        if: always()
+        working-directory: deploy
+        run: |
+          sudo dmesg | grep -iE 'out of memory|oom-kill|killed process' || echo "no kill in dmesg"
+          docker compose --profile safety --profile qwen3guard logs --no-color shieldstral qwen3guard 2>&1 | grep -iE 'buffer size|prompt cache|cache state|n_ctx |repack|n_parallel|sampler|model loaded' | cut -c1-200 | head -80
+          cat "$RUNNER_TEMP/mem.log"
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
