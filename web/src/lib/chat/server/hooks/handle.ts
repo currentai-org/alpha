@@ -302,6 +302,8 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				if (
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/login`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/healthcheck`) &&
+					// Public by design, and update.sh reads it with no session to learn what it is moving from.
+					routePath !== `${CHAT_ROUTE_ROOT}/api/version` &&
 					routePath !== `${CHAT_ROUTE_ROOT}/manifest.webmanifest` &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/admin`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/api/auth`)

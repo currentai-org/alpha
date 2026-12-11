@@ -73,4 +73,11 @@ describe("with sign-in mandatory, a visitor refused a guest session gets no cook
 		expect(refreshSessionCookie).not.toHaveBeenCalled();
 		expect(resolve).not.toHaveBeenCalled();
 	});
+
+	it("answers update.sh's version check without a session instead of sending it to sign-in", async () => {
+		const res = await throughHook("/chat/api/version", "GET", "*/*").catch((e: unknown) => e as Response);
+
+		expect((res as { status: number }).status).toBe(200);
+		expect(resolve).toHaveBeenCalledOnce();
+	});
 });
