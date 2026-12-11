@@ -32,12 +32,11 @@
  * OPENAI_BASE_URL: setup.sh points that variable straight at the provider, so on a self-host the
  * "gateway" URL is the provider itself.
  */
-const STRICT_HOSTS: ReadonlySet<string> = new Set(["api.mistral.ai"]);
-
 function strictHost(url: string | undefined): boolean {
 	if (!url?.trim()) return false;
 	try {
-		return STRICT_HOSTS.has(new URL(url.trim()).hostname.toLowerCase());
+		// Mistral's regional addresses (api.eu.mistral.ai) as well as its main one.
+		return /^api\.([a-z0-9-]+\.)?mistral\.ai$/i.test(new URL(url.trim()).hostname);
 	} catch {
 		return false;
 	}

@@ -34,6 +34,12 @@ describe("gatewayFallbackOverride — which calls are allowed to make the gatewa
 	const GATEWAY = "https://gateway.example/v1";
 	it("sends nothing to a host that is not the gateway, which would reject the unknown field", () => {
 		expect(gatewayFallbackOverride(true, "https://api.mistral.ai/v1", GATEWAY)).toEqual({});
+		// A self-host may name Mistral's EU address as its own model server: one URL, unknown to the app.
+		expect(gatewayFallbackOverride(true, "https://api.eu.mistral.ai/v1", "https://api.eu.mistral.ai/v1")).toEqual({});
+		// A name that only contains Mistral's is somebody else's host.
+		expect(gatewayFallbackOverride(true, "https://api.mistral.ai.example.com/v1", "https://api.mistral.ai.example.com/v1")).toEqual({
+			disable_fallbacks: true,
+		});
 	});
 
 	it("still asks the gateway itself, trailing slash or not", () => {
