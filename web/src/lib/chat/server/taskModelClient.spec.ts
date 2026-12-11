@@ -5,22 +5,25 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // router's wire id. Sending the TASK_MODEL id as written draws a 400 from a router that names the model
 // differently, and the violence re-check then fails closed.
 const sent: Record<string, unknown>[] = [];
-let endpoint: { baseURL: string; apiKeyEnv: string; modelId?: string };
+const keys: string[] = [];
+let endpoint: { baseURL: string; apiKeyEnv?: string; modelId?: string };
 
-vi.mock("$lib/chat/server/config", () => ({
-	config: { TASK_MODEL: "mistral-small-2603", TASK_LANE_KEY: "k" },
-}));
+const config: Record<string, string | undefined> = { TASK_LANE_KEY: "k" };
+
+vi.mock("$lib/chat/server/config", () => ({ config }));
 vi.mock("$lib/chat/server/models", () => ({
 	get models() {
 		return [{ id: "mistral-small-2603", endpoints: [endpoint] }];
 	},
+	taskModel: { id: "mistral-small-2603" },
 }));
 vi.mock("$lib/chat/server/openaiClient", () => ({
-	createOpenAIClient: async () => ({
+	createOpenAIClient: async ({ apiKey }: { apiKey: string }) => ({
 		chat: {
 			completions: {
 				create: async (body: Record<string, unknown>) => {
 					sent.push(body);
+					keys.push(apiKey);
 					return { choices: [{ message: { tool_calls: [{ function: { name: "t", arguments: "{}" } }] } }] };
 				},
 			},
@@ -30,7 +33,7 @@ vi.mock("$lib/chat/server/openaiClient", () => ({
 
 const { forcedTaskModelToolCall } = await import("./taskModelClient");
 
-const call = () =>
+const call = (over: { selfHostLane?: boolean } = {}) =>
 	forcedTaskModelToolCall({
 		system: "s",
 		user: "u",
@@ -38,11 +41,15 @@ const call = () =>
 		maxTokens: 8,
 		timeoutMs: 1_000,
 		signal: new AbortController().signal,
+		...over,
 	});
 
 describe("forcedTaskModelToolCall", () => {
 	beforeEach(() => {
 		sent.length = 0;
+		keys.length = 0;
+		config.OPENAI_API_KEY = "gateway-key";
+		config.TASK_MODEL = "mistral-small-2603";
 	});
 
 	it("sends the endpoint's wire id, not the TASK_MODEL id, when the host names the model differently", async () => {
@@ -55,5 +62,28 @@ describe("forcedTaskModelToolCall", () => {
 		endpoint = { baseURL: "https://api.mistral.ai/v1", apiKeyEnv: "TASK_LANE_KEY" };
 		await call();
 		expect(sent[0]?.model).toBe("mistral-small-2603");
+	});
+
+	it("with TASK_MODEL unset, calls the first registered model for a caller that asks for it, and nothing for one that doesn't", async () => {
+		endpoint = { baseURL: "http://localai:8080/v1", apiKeyEnv: "TASK_LANE_KEY" };
+		config.TASK_MODEL = undefined;
+		expect(await call()).toBeNull();
+		expect(sent).toHaveLength(0);
+		expect(await call({ selfHostLane: true })).not.toBeNull();
+		expect(sent[0]?.model).toBe("mistral-small-2603");
+	});
+
+	it("on an endpoint that names no key, as OPENAI_BASE_URL's models are, calls only for a caller that asks for a self-host's lane", async () => {
+		endpoint = { baseURL: "http://localai:8080/v1" };
+		expect(await call()).toBeNull();
+		expect(sent).toHaveLength(0);
+		expect(await call({ selfHostLane: true })).not.toBeNull();
+		expect(keys).toEqual(["gateway-key"]);
+	});
+
+	it("an endpoint whose own key is blank gets no call, whoever asks", async () => {
+		endpoint = { baseURL: "https://api.mistral.ai/v1", apiKeyEnv: "UNSET_KEY" };
+		expect(await call({ selfHostLane: true })).toBeNull();
+		expect(sent).toHaveLength(0);
 	});
 });
