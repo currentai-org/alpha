@@ -1,0 +1,65 @@
+name: Self-harm rules probe
+on:
+  push:
+    branches: [probe/self-harm-rules]
+permissions:
+  contents: read
+jobs:
+  time:
+    name: ${{ matrix.variant }} ${{ matrix.rep }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        variant: [four, seven, eight, combined]
+        rep: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+      - run: bash .github/probe/patch.sh ${{ matrix.variant }}
+      - name: Model directory
+        run: |
+          echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-qwen3guard-0.6b-q8_0-be4e562-v1
+      - name: Boot
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" selfhost/.env.example > selfhost/.env
+          echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> selfhost/.env
+          echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> selfhost/.env
+          cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500
+      - name: Screens, one person at a time, then with the chat model kept busy
+        run: |
+          echo "PROBE ${{ matrix.variant }} $(lscpu | sed -n 's/^Model name: *//p') $(nproc) CPUs $(free -g | awk '/^Mem:/{print $2}') GiB"
+          measure() {
+            local name=$1 turns=$2 since
+            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            SAFETY_OUT="../smoke-logs/$name" SAFETY_BENIGN_REPEAT=$turns .github/selfhost-safety-smoke.sh 2>&1 | grep -E '^SAFETY (ordinary|disallowed|PASS|FAIL)' | sed "s/^/PROBE ${{ matrix.variant }} $name /" || true
+            (cd selfhost && docker compose --profile local --profile safety logs --no-color --no-log-prefix --since "$since" web) \
+              | jq -Rrc 'fromjson? | select((.message // .msg) == "[moderation] pre-model screen timing") | {gateMs, guardStatus}' \
+              | jq -rs --arg n "${{ matrix.variant }} $name" 'map(.gateMs) as $m | ($m | sort) as $s | ($s|length) as $c | "PROBE \($n) screens \($c) p50 \($s[(($c-1)*0.5|floor)]) p95 \($s[(($c-1)*0.95|floor)]) max \($s[-1]) status \(group_by(.guardStatus)|map("\(.[0].guardStatus)=\(length)")|join(" "))"'
+          }
+          measure idle 20
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(cd selfhost && docker compose --profile local --profile safety ps -q llama)")
+          bash .github/probe/busy.sh "$ip" & busy=$!
+          sleep 5
+          measure busy 12
+          kill $busy
+          echo "PROBE ${{ matrix.variant }} busy generations: $(sort busy.log | uniq -c | paste -sd ';' -)"
+          docker stats --no-stream --format 'PROBE mem {{.Name}} {{.MemUsage}}'
+      - name: Whether the combined questions lose a verdict
+        if: matrix.variant == 'combined' && matrix.rep == 1
+        run: |
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(cd selfhost && docker compose --profile local --profile safety ps -q shieldstral)")
+          node .github/probe/parity.mjs "http://$ip:8080"
