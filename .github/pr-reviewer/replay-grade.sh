@@ -20,3 +20,18 @@ flagged() {
 		echo unknown
 	fi
 }
+
+# serious REVIEW_FILE prints how many of a local-mode review's findings the model's title does not call minor. A
+# finding's title is a bold line of its own below the focus areas heading. A security concern beside no counted
+# finding is one. The status counts the same way (outcome.sh serious).
+serious() {
+	local f=$1
+	if [ ! -s "$f" ]; then
+		echo unknown
+		return
+	fi
+	awk '/Recommended focus areas for review/ { areas = 1 }
+		areas && /^\*\*.+\*\* *$/ && tolower($0) !~ /^\*\*minor[^a-z]/ { n++ }
+		/Security concerns/ && !/No security/ { sec = 1 }
+		END { print (n ? n : sec + 0) }' "$f"
+}

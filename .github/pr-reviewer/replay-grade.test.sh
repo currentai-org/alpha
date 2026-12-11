@@ -48,4 +48,36 @@ cat >"$work/unfinished" <<'EOF'
 EOF
 check unfinished unknown
 
+check_serious() {
+	local name=$1 want=$2 got
+	got=$(serious "$work/$name")
+	if [ "$got" = "$want" ]; then
+		echo "ok   $name: $got serious"
+	else
+		echo "FAIL $name: want $want serious, got $got"
+		fail=1
+	fi
+}
+
+cat >"$work/three-findings" <<'EOF'
+### ⚡ Recommended focus areas for review
+
+#### 
+**Serious: Quota bypass**
+
+The cap ignores the chunk.
+
+**Minor: Vacuous test**
+
+It asserts nothing.
+
+**Serious: Lost release**
+
+The exit code is dropped.
+EOF
+check_serious three-findings 2
+check_serious clean 0
+check_serious security-only 1
+check_serious missing unknown
+
 exit "$fail"

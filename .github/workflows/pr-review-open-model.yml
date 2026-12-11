@@ -40,7 +40,8 @@ name: Open-model review
 #
 # A workflow_run job is not listed on the pull request, so this job sets the commit status
 # "Open-model review" on the pull request's head: pending while it runs or waits for approval, then
-# success, or failure when no review was posted.
+# success, or failure when no review was posted. The status names the findings the model called serious, and
+# SERIOUS_FAILS on its last step decides whether they fail it. A push gets a new review, which can clear them.
 
 on:
   # zizmor: ignore[dangerous-triggers] nothing checks out or runs the pull request's code; an outside author's pull request is read only after review-ok from someone with write access
@@ -158,7 +159,9 @@ jobs:
           PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
             Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
             comments already state is not a finding. A value the operator sets in their own .env is not an
-            injection risk. If nothing qualifies, say "no issues".
+            injection risk. If nothing qualifies, say "no issues". Begin each issue_header with "Serious: " when the
+            defect would, in ordinary use, lose or expose data, let someone past a permission or limit, break a
+            release, or stop a feature working; begin it with "Minor: " for any other defect.
       - name: Was a review posted
         id: posted
         if: steps.key.outputs.has == '1'
@@ -173,6 +176,9 @@ jobs:
           n="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" | .github/pr-reviewer/outcome.sh posted)"
           echo "PR-Agent comments since $STARTED: ${n:-unknown}"
           if [ "${n:-0}" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+          serious="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" | .github/pr-reviewer/outcome.sh serious)"
+          echo "serious findings: ${serious:-unknown}"
+          echo "serious=$serious" >> "$GITHUB_OUTPUT"
       - name: Take review-ok off
         if: always() && steps.decide.outputs.consume == 'yes'
         env:
@@ -191,6 +197,9 @@ jobs:
           REASON: ${{ steps.decide.outputs.reason }}
           HAS_KEY: ${{ steps.key.outputs.has }}
           POSTED: ${{ steps.posted.outputs.ok }}
+          SERIOUS: ${{ steps.posted.outputs.serious }}
+          # 1 makes a serious finding fail the status. 0 only names the count in it.
+          SERIOUS_FAILS: "0"
         run: |
           set -euo pipefail
           out="$(.github/pr-reviewer/outcome.sh status)"

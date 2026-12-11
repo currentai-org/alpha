@@ -27,7 +27,7 @@ trap 'git -C "$root" worktree prune; rm -rf "$work"' EXIT
 settings=()
 while IFS= read -r name; do settings+=(-e "$name"); done < <(compgen -e | grep -E '^(OPENAI|CONFIG|LITELLM|PR_REVIEWER)__' || true)
 
-printf 'name\tkind\tflagged\tseconds\n' >"$out/summary.tsv"
+printf 'name\tkind\tflagged\tserious\tseconds\n' >"$out/summary.tsv"
 
 # review NAME KIND HEAD BASE: reviews HEAD against BASE and records the result.
 review() {
@@ -45,7 +45,8 @@ review() {
 		-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
 		--entrypoint python "$image" /app/pr_agent/cli.py --pr_url="replay-base-$name" review \
 		</dev/null >"$out/logs/$name.log" 2>&1 || echo "PR-Agent ended $? for $name" >>"$out/logs/$name.log"
-	printf '%s\t%s\t%s\t%s\n' "$name" "$kind" "$(flagged "$out/reviews/$name.md")" "$(($(date +%s) - started))" >>"$out/summary.tsv"
+	printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$kind" "$(flagged "$out/reviews/$name.md")" \
+		"$(serious "$out/reviews/$name.md")" "$(($(date +%s) - started))" >>"$out/summary.tsv"
 	git -C "$root" worktree remove --force "$w"
 	git -C "$root" branch -D "replay-base-$name" >/dev/null
 }
@@ -69,8 +70,8 @@ while IFS=$'\t' read -r name base message _; do
 	review "planted-$name" planted "$head" "$base"
 done <"$here/replay/planted.tsv"
 
-awk -F'\t' 'NR > 1 { n[$2]++; if ($3 == "yes") y[$2]++; if ($3 == "unknown") u[$2]++ }
+awk -F'\t' 'NR > 1 { n[$2]++; if ($3 == "yes") y[$2]++; if ($3 == "unknown") u[$2]++; if ($4 + 0 > 0) s[$2]++ }
 	END {
-		printf "merged pull requests: %d reviewed, %d with a finding, %d unknown\n", n["merged"], y["merged"], u["merged"]
-		printf "planted defects: %d reviewed, %d with a finding, %d unknown\n", n["planted"], y["planted"], u["planted"]
+		printf "merged pull requests: %d reviewed, %d with a finding, %d with a serious one, %d unknown\n", n["merged"], y["merged"], s["merged"], u["merged"]
+		printf "planted defects: %d reviewed, %d with a finding, %d with a serious one, %d unknown\n", n["planted"], y["planted"], s["planted"], u["planted"]
 	}' "$out/summary.tsv"

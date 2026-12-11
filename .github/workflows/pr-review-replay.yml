@@ -2,7 +2,8 @@ name: Open-model review replay
 
 # Measures the open-model reviewer (pr-review-open-model.yml) before it gates anything: PR-Agent reviews the last
 # pull requests merged into main and the planted defects in .github/pr-reviewer/replay/planted.tsv, in its local
-# mode, and the job counts the reviews that raise a finding. Nothing is posted on any pull request. Started by hand.
+# mode, and the job counts the reviews that raise a finding and those that raise a serious one. Nothing is posted on
+# any pull request. Started by hand.
 #
 # It reads the model key from the pr-review environment, which admits main alone, so it runs only on main. The model
 # settings below are the Review step's in pr-review-open-model.yml and change with it. The reviews, their logs and
@@ -14,7 +15,7 @@ on:
       count:
         description: How many of the newest merged pull requests to review (0 for the planted defects alone)
         type: number
-        default: 30
+        default: 100
 
 permissions: {}
 
@@ -27,8 +28,8 @@ jobs:
     name: replay the open-model reviewer
     environment: pr-review
     runs-on: ubuntu-latest
-    # About a minute a review, 35 reviews.
-    timeout-minutes: 60
+    # About a minute a review, 105 reviews.
+    timeout-minutes: 180
     permissions:
       contents: read
     env:
@@ -56,7 +57,9 @@ jobs:
       PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
         Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
         comments already state is not a finding. A value the operator sets in their own .env is not an
-        injection risk. If nothing qualifies, say "no issues".
+        injection risk. If nothing qualifies, say "no issues". Begin each issue_header with "Serious: " when the
+        defect would, in ordinary use, lose or expose data, let someone past a permission or limit, break a
+        release, or stop a feature working; begin it with "Minor: " for any other defect.
     steps:
       - name: Main only
         if: github.ref != 'refs/heads/main'
