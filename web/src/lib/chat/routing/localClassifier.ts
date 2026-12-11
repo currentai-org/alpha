@@ -26,6 +26,7 @@ interface Detectors {
 	francAll: FrancAll;
 	eld: Eld;
 	detectLowResource: (text: string) => string | null;
+	nearestProfile: (text: string) => string | null;
 }
 
 let detectors: Promise<Detectors> | undefined;
@@ -38,7 +39,8 @@ export function loadDetectors(): Promise<Detectors> {
 	]).then(([franc, eld, fallback]) => ({
 		francAll: franc.francAll as FrancAll,
 		eld: eld.eld,
-		detectLowResource: fallback.detectLowResourceLanguage
+		detectLowResource: fallback.detectLowResourceLanguage,
+		nearestProfile: fallback.nearestProfile
 	}));
 	return detectors;
 }
@@ -110,6 +112,13 @@ export function refineLanguage(text: string, heuristic: LanguageDecision, d: Det
 	const ranked = d.francAll(t, { minLength: 3 }).filter(([code]) => code !== 'und' && !excluded.has(code));
 	if (!ranked.length) return heuristic;
 	const [[top], second] = ranked;
+
+	// eld has no Hausa and reads it as Tagalog, Malay or Czech, and franc alone is too unsure of short
+	// text to overrule it. Franc and the UDHR trigram profiles are trained apart, so both naming Hausa
+	// settles it. Basque is the one other language both were seen to take for Hausa; eld knows Basque.
+	if (top === 'hau' && d.nearestProfile(t) === 'hau' && d.eld.detect(t).language !== 'eu') {
+		return { value: 'hau', confidence: 0.8, alternatives: [], signal: 'ngram' };
+	}
 
 	// The heuristic's base language (before any dialect) is what franc can agree with.
 	const heuristicBase = heuristic.signal === 'dialect' ? heuristic.alternatives[0]?.value : heuristic.value;
