@@ -85,6 +85,7 @@ jobs:
           sparse-checkout: |
             web/scripts
             .github/pr-review-queue-check.sh
+            .github/merge-queue-prs.sh
             .nvmrc
       - name: Every pull request in the batch was reviewed at its head
         if: github.event_name == 'merge_group'
@@ -125,6 +126,7 @@ jobs:
           sparse-checkout: |
             web/scripts
             .github/pr-review-queue-check.sh
+            .github/merge-queue-prs.sh
             .nvmrc
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         if: steps.key.outputs.has == '1'
