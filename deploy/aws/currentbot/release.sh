@@ -158,7 +158,7 @@ secrets)
 			[ "$k" != config ] || want_config=1
 		done
 		SECRETS=$(for k in $SECRETS; do case " ${ONLY//[[:space:]]/ } " in *" $k "*) echo "$k" ;; esac; done)
-		OPTIONAL="" # a key asked for by name must be in the store
+		[ "${PLACEHOLDER:-}" = 1 ] || OPTIONAL="" # a key asked for by name must be in the store
 	fi
 	if [ -n "$want_config" ]; then
 		cfg=$(new_config)

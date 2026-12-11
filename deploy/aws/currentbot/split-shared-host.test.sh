@@ -52,6 +52,7 @@ cat > "$work/bin2/aws" <<'S'
 #!/bin/bash
 case " $* " in
 *" describe-instances "*) printf 'i-0\talias/currentbot-dev-secrets\n' ;;
+*" get-parameter "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254 ;;
 *" put-parameter "*)
   for a in "$@"; do case "$a" in file://*) req=${a#file://} ;; esac; done
   [ "$(stat -c %a "$req")" = 600 ] || { echo "stub aws: request file not 0600" >&2; exit 98; }

@@ -120,6 +120,9 @@ check "a blank ONLY writes nothing" "$rc $wrote" "2 "
 secrets ONLY=TAFEREEL_KEY STORE=OSO_API_KEY
 check "ONLY naming an optional key the store lacks fails" "$rc $wrote" "1 "
 
+secrets ONLY=LINEAR_CLIENT_ID PLACEHOLDER=1
+check "ONLY leaves an optional secret unset under PLACEHOLDER=1" "$rc $wrote" "0 "
+
 secrets LIVE="$LIVE_MORE"
 check "a config that would lose live settings writes nothing" "$rc $wrote" "2 "
 check "it names each" "$(grep -c 'would lose: OLD_SETTING OTHER_SETTING\.' <<<"$out")" 1
