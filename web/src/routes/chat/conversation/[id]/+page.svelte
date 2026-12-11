@@ -12,6 +12,8 @@ Modified by Current AI from huggingface/chat-ui.
 	import { busyHere, busyNow, markBusyHere, serverBusy, serverBusyNow } from "$lib/chat/routing/busyHere";
 	import { AUTO, modelChoice, resolveModel } from "$lib/chat/routing/choice";
 	import { catalogByGatewayId } from "$lib/chat/routing/catalog";
+	import { isLocalModelId } from "$lib/chat/identity";
+	import { readBeforeRouting } from "$lib/chat/routing/languageModel";
 	import { failureMarksModelBusy, repickedNote, shouldRepick } from "$lib/chat/routing/repick";
 	import { repickWait } from "$lib/chat/stores/repickWait";
 	import { onDestroy, onMount, untrack } from "svelte";
@@ -25,6 +27,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import type { SealableConversation } from "$lib/chat/crypto/sealedShape";
 	import { trackEvent } from "$lib/analytics";
 	import { beforeNavigate, replaceState } from "$app/navigation";
+	import { deleteTemporaryChat } from "$lib/chat/stores/temporaryChat";
 	import { UrlDependency } from "$lib/chat/types/UrlDependency";
 	import { safeInvalidate } from "$lib/chat/utils/safeInvalidate";
 	import { continuedAnswerStart, visibleAnswerText } from "$lib/chat/utils/continueAnswer";
@@ -242,6 +245,16 @@ Modified by Current AI from huggingface/chat-ui.
 	// Set when the page is unloading (beforeNavigate's "leave", or pagehide), so a turn torn down by a
 	// reload keeps its pending-turn note.
 	let leavingPage = false;
+
+	// A temporary chat is deleted once, the moment its page goes: another route, another chat,
+	// a reload or a closed tab. The daily sweep catches one whose request never arrived.
+	let temporaryDeleted: string | null = null;
+	function leaveTemporary(): void {
+		const id = page.params.id;
+		if (!id || !data.temporary || temporaryDeleted === id) return;
+		temporaryDeleted = id;
+		deleteTemporaryChat(id);
+	}
 
 	let cacheFallbackConvId = $state<string | null>(null);
 	let cacheFallbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1381,6 +1394,7 @@ Modified by Current AI from huggingface/chat-ui.
 					messageToWriteTo.moderation = {
 						...(messageToWriteTo.moderation ?? { flagged: false, label: null, score: 0, kind: "content_policy" }),
 						screened: update.screened,
+						...(update.screenUnfinished ? { screenUnfinished: true } : {}),
 					};
 				} else if (update.type === MessageUpdateType.SupportNotice) {
 					// A self-harm distress rule let the turn through, so the answer leads with the
@@ -2036,7 +2050,7 @@ Modified by Current AI from huggingface/chat-ui.
 	// published for its text. Route it here, as the landing page does for a first message, so the turn
 	// goes where Auto would send it and its X-ray can say why. A photo turn stays with the composer,
 	// whose photo routing already holds for whatever is sent with it.
-	function routeAtSend(content: string): AutoRouteNote | undefined {
+	function routeAtSend(content: string, analysis = analysisFor(content)): AutoRouteNote | undefined {
 		if (page.data.autoRoutingEnabled !== true || get(modelChoice) !== AUTO) return undefined;
 		if (files.some((file) => file.type.startsWith("image/"))) return undefined;
 		const onNow = (switchedModel?.conv === page.params.id ? switchedModel?.model : undefined) ?? data.model;
@@ -2045,17 +2059,18 @@ Modified by Current AI from huggingface/chat-ui.
 			content,
 			data.models.map((model) => model.id),
 			{
-				analysis: analysisFor(content),
+				analysis,
 				benchmarks: get(activeBenchmarks),
 				config: get(activeRoutingConfig),
 				stickTo: catalogByGatewayId(onNow)?.id,
 				busy: busyNow(serverBusyNow(page.data.busyModels as string[] | undefined, get(serverBusy)), get(busyHere)),
 				largeTaskModel: page.data.autoLargeTaskModel as string | undefined,
+				languageModels: isLocalModelId(onNow) ? undefined : page.data.autoLanguageModels,
 			}
 		);
 		if (!resolved.modelId) return undefined;
-		// A self-host's large-task model has no catalog entry for X-ray to explain, so the turn moves without
-		// a note.
+		// The operator chose a large-task or per-language model, so X-ray has no score to explain and the turn
+		// moves without a note.
 		if (!resolved.route) {
 			nextTurnModel.set({ modelId: resolved.modelId, text: content.trim() });
 			return undefined;
@@ -2069,7 +2084,14 @@ Modified by Current AI from huggingface/chat-ui.
 
 	async function onMessage(content: string) {
 		// Read now: switching the model awaits a PATCH, and by then the cleared draft has dropped Auto's choice.
-		const autoRoute = autoRouteFor(content) ?? routeAtSend(content);
+		let autoRoute = autoRouteFor(content);
+		if (!autoRoute) {
+			const read =
+				get(modelChoice) === AUTO && !files.some((file) => file.type.startsWith("image/"))
+					? readBeforeRouting(content, analysisFor(content), page.data.autoLanguageModels)
+					: undefined;
+			autoRoute = read ? routeAtSend(content, await read) : routeAtSend(content);
+		}
 		await applyTurnModel(content);
 		// The composer stays open after a failed turn. When that turn failed before the server
 		// stored its question, the page's copy is the only one, and a send built on it names a parent the
@@ -2332,6 +2354,7 @@ Modified by Current AI from huggingface/chat-ui.
 		// This page is reused from one conversation to the next, so files attached here and
 		// never sent would otherwise ride along into the next one.
 		if (navigatingAway) files = [];
+		if (navigatingAway) leaveTemporary();
 
 		$isAborted = true;
 		$loading = false;
@@ -2359,7 +2382,10 @@ Modified by Current AI from huggingface/chat-ui.
 	);
 </script>
 
-<svelte:window onkeydown={handleKeydown} onpagehide={() => (leavingPage = true)} />
+<svelte:window onkeydown={handleKeydown} onpagehide={() => {
+		leavingPage = true;
+		leaveTemporary();
+	}} />
 
 <svelte:head>
 	<!-- an unanswered agent confirmation prefixes the tab, because the card that asks for it
@@ -2380,6 +2406,7 @@ Modified by Current AI from huggingface/chat-ui.
 		formerWorkspace={data.formerWorkspace ?? null}
 		crisisEnded={Boolean(data.crisisEnded) || liveEndedId === data.id}
 		expiresAt={data.expiresAt ?? null}
+		temporary={Boolean(data.temporary)}
 		preprompt={data.preprompt}
 		bind:files
 		onmessage={onMessage}

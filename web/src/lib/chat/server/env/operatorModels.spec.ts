@@ -27,6 +27,25 @@ const reader = (body: unknown) => () => (typeof body === "string" ? body : JSON.
 const selfhost = { ALPHA_EDITION: "selfhost", DEPLOY_ENV: "production", OPENAI_API_KEY: "none" };
 
 describe("operator model list file (ALPHA_MODELS_FILE)", () => {
+	describe("roles.languages", () => {
+		const withLanguages = (languages: Record<string, string>) =>
+			file({ roles: { ...file().roles, languages } });
+
+		it("keeps a model per language, under the tag the language detector reports", () => {
+			const loaded = loadOperatorModels(PATH, selfhost, reader(withLanguages({ yo: "small", ara: "large" })));
+			expect(loaded.languageModels).toEqual({ yor: "small", arb: "large" });
+		});
+
+		it.each([
+			[{ yor: "missing" }, /role languages names missing, which is not in model_list/],
+			[{ yor: "far" }, /yor to far, which is not in roles.picker/],
+			[{ ha: "small" }, /names ha, which is not a language code/],
+			[{ yo: "small", yor: "large" }, /names one language twice/],
+		])("fails boot on %j", (languages, problem) => {
+			expect(() => loadOperatorModels(PATH, selfhost, reader(withLanguages(languages)))).toThrow(problem);
+		});
+	});
+
 	it("fails boot with the file path when a role names a model the file does not list", () => {
 		const bad = file({ roles: { default_chat: "large", task: "missing-model", picker: ["large"] } });
 		expect(() => loadOperatorModels(PATH, selfhost, reader(bad))).toThrow(PATH);

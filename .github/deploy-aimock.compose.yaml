@@ -13,4 +13,7 @@ services:
       aimock: { condition: service_started }
     environment:
       MODEL_ALLOWLIST: mistral-large-2610
+      # The smokes that boot through this file chat as guests, so guest chat is on unless .env says otherwise.
+      # .github/deploy-guest-chat-off.sh checks the shipped default, which is off.
+      AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-false}
       TASK_MODEL: mistral-large-2610

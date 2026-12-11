@@ -2,6 +2,19 @@
 	"fixtures": [
 		{
 			"match": {
+				"userMessage": "Plan a Tern-usage-41c8 picnic"
+			},
+			"response": {
+				"content": "Bring sandwiches, fruit and a blanket for six. Tern-usage-41c8",
+				"usage": {
+					"prompt_tokens": 4321,
+					"completion_tokens": 87,
+					"total_tokens": 4408
+				}
+			}
+		},
+		{
+			"match": {
 				"model": "mistral-large-2610",
 				"userMessage": "3 workshops. Each has 14 people",
 				"toolName": "calculate",
@@ -161,6 +174,108 @@
 		},
 		{
 			"match": {
+				"model": "house-marked",
+				"userMessage": "OWNMODEL-CODE",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(6 * 7000 + 1)"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "house-marked",
+				"userMessage": "OWNMODEL-CODE",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The code ran on a model from your own server."
+			}
+		},
+		{
+			"match": {
+				"model": "house-plain",
+				"userMessage": "OWNMODEL-CODE",
+				"toolName": "sandbox__run_code"
+			},
+			"response": {
+				"content": "A code tool was offered to a model the models file does not mark."
+			}
+		},
+		{
+			"match": {
+				"userMessage": "OWNMODEL-CODE"
+			},
+			"response": {
+				"content": "No code tool was offered for this message."
+			}
+		},
+		{
+			"match": {
+				"model": "house-marked",
+				"userMessage": "OWNMODEL-TASK: build the shapes package",
+				"toolName": "run_in_background",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "run_in_background",
+						"arguments": {
+							"task": "OWNMODEL-TASK-RUN: print a number from code."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "house-marked",
+				"userMessage": "OWNMODEL-TASK: build the shapes package",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "It is queued and runs as the next turn of this conversation; you can close this page."
+			}
+		},
+		{
+			"match": {
+				"model": "house-marked",
+				"userMessage": "OWNMODEL-TASK-RUN",
+				"toolName": "sandbox__run_code",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "sandbox__run_code",
+						"arguments": {
+							"code": "print(6 * 8000 + 1)"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "house-marked",
+				"userMessage": "OWNMODEL-TASK-RUN",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "The long task finished on a model from your own server."
+			}
+		},
+		{
+			"match": {
 				"model": "mistral-large-2610",
 				"userMessage": "LONGTASK-SMOKE: build the shapes package",
 				"toolName": "run_in_background",
@@ -241,6 +356,47 @@
 			},
 			"response": {
 				"content": "The long task finished on the worker."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SCHEDULE-SMOKE: every minute, say that the scheduled run landed",
+				"toolName": "schedule_run",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"name": "schedule_run",
+						"arguments": {
+							"cron": "* * * * *",
+							"timezone": "UTC",
+							"when": "every minute",
+							"prompt": "SCHEDULE-SMOKE-RUN: say that the scheduled run landed."
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SCHEDULE-SMOKE: every minute, say that the scheduled run landed",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "Scheduled: it runs every minute, each run's answer appears here, and Settings → Scheduled runs has a Stop."
+			}
+		},
+		{
+			"match": {
+				"model": "mistral-large-2610",
+				"userMessage": "SCHEDULE-SMOKE-RUN",
+				"hasToolResult": false
+			},
+			"response": {
+				"content": "The scheduled run landed."
 			}
 		},
 		{
@@ -1071,6 +1227,23 @@
 		},
 		{
 			"match": {
+				"userMessage": "/tidy-email thanks for yesterday",
+				"systemMessage": ["Osprey-prompt-2c9d"]
+			},
+			"response": {
+				"content": "Thank you for yesterday. Osprey-prompt-2c9d"
+			}
+		},
+		{
+			"match": {
+				"userMessage": "/tidy-email thanks for yesterday"
+			},
+			"response": {
+				"content": "No saved prompt reached me for this message."
+			}
+		},
+		{
+			"match": {
 				"userMessage": "/meeting-notes We agreed to ship Friday",
 				"systemMessage": ["Kestrel-skill-7f3a", "## Decisions (from the template)"]
 			},
@@ -1084,6 +1257,46 @@
 			},
 			"response": {
 				"content": "No skill reached me for this message."
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Turn my call notes into meeting notes: we agreed to ship Friday",
+				"hasToolResult": true,
+				"toolResultContains": "Kestrel-skill-7f3a"
+			},
+			"response": {
+				"content": "## Decisions (from the template)\n- Ship on Friday. Kestrel-skill-7f3a, picked by its description"
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Turn my call notes into meeting notes: we agreed to ship Friday",
+				"toolName": "load_skill",
+				"hasToolResult": false,
+				"systemMessage": [
+					"<available_skills>",
+					"Turns what was agreed in a call into meeting notes"
+				]
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"id": "call_skill1",
+						"name": "load_skill",
+						"arguments": {
+							"name": "meeting-notes"
+						}
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Turn my call notes into meeting notes: we agreed to ship Friday"
+			},
+			"response": {
+				"content": "No skill was offered or loaded for this message."
 			}
 		},
 		{

@@ -9,7 +9,9 @@ const m = vi.hoisted(() => ({
 	guests: vi.fn(() => true),
 	error: vi.fn(),
 	warn: vi.fn(),
+	sealing: vi.fn(() => true),
 }));
+vi.mock("./chat/sealedTurn", () => ({ historySealingReady: m.sealing }));
 vi.mock("./flags", () => ({ flagEnabledOr: m.flag }));
 vi.mock("./logger", () => ({ logger: { error: m.error, warn: m.warn, info: vi.fn() } }));
 vi.mock("./storage/custodialStorage", () => ({ custodialStorageConfigured: m.configured }));
@@ -26,6 +28,7 @@ beforeEach(() => {
 	m.guests.mockReset().mockReturnValue(true);
 	m.error.mockReset();
 	m.warn.mockReset();
+	m.sealing.mockReset().mockReturnValue(true);
 });
 
 describe("historyKeyEnrollmentOffered", () => {
@@ -66,5 +69,26 @@ describe("historyKeyEnrollmentOffered", () => {
 		expect(historyKeyEnrollmentOffered(false)).toBe(false);
 		expect(historyKeyEnrollmentOffered(true)).toBe(true);
 		expect(m.warn).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("historyKeyCreationOffered", () => {
+	it("offers a new key only where new chats are sealed too, logging the mismatch once, and leaves unlocking on", async () => {
+		m.flag.mockReturnValue(true);
+		const { historyKeyCreationOffered, historyKeyEnrollmentOffered } = await freshGate();
+		expect(historyKeyCreationOffered(true)).toBe(true);
+		m.sealing.mockReturnValue(false);
+		expect(historyKeyCreationOffered(true)).toBe(false);
+		expect(historyKeyCreationOffered(false)).toBe(false);
+		expect(historyKeyEnrollmentOffered(true)).toBe(true);
+		expect(m.error).toHaveBeenCalledTimes(1);
+		expect(m.error.mock.calls[0][0]).toMatchObject({ event: "history-key-enrollment-no-sealing" });
+	});
+
+	it("is off, and logs nothing, where enrollment itself is off", async () => {
+		m.sealing.mockReturnValue(false);
+		const { historyKeyCreationOffered } = await freshGate();
+		expect(historyKeyCreationOffered(true)).toBe(false);
+		expect(m.error).not.toHaveBeenCalled();
 	});
 });

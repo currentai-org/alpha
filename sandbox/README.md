@@ -9,7 +9,7 @@ from the web app, and it consumes the platform's shared auth rather than rebuild
 
 > **Local dev:** `make venv && make test` (offline test suite, no network/model/Docker).
 >
-> **In the public snapshot:** `docs/`, `fly/` and `deploy/aws/` hold the hosted deployment's notes and
+> **In the public snapshot:** `docs/` and `deploy/aws/` hold the hosted deployment's notes and
 > config and are left out, so the paths under them named in this README are not in that copy.
 
 ## What it serves
@@ -52,8 +52,6 @@ make test            # offline suite: pytest + coverage
   link to its hosts), and `aws/`, which stands the service up on EC2 beside the E2B hosts.
 - **`deploy/env/`** — the runtime settings (the `[env]` table) the AWS deploy renders each container's env
   from, plus Doppler.
-- **`fly/`** — scripts kept from when the service ran on Fly. No Fly app runs it now; the AWS deploy still
-  uses `fly/verify-deploy.sh`, which checks the deployed build and runs one piece of code through `/mcp`.
 
 ## Platform integration
 

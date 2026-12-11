@@ -249,7 +249,6 @@ jobs:
         id: verify
         working-directory: sandbox
         env:
-          AGENT_APP: aws-${{ steps.want.outputs.stack }}
           AGENT_BASE: ${{ steps.prior.outputs.url }}
           EXPECT_SHA: ${{ steps.deploy.outputs.sha }}
           EXPECT_FULL_SHA: ${{ steps.deploy.outputs.sha }}
@@ -259,7 +258,7 @@ jobs:
           AGENT_SMOKE_TOKEN=$(doppler secrets get AGENT_SMOKE_TOKEN --project agent-service --config "$DOPPLER_CONFIG_NAME" --plain)
           echo "::add-mask::$AGENT_SMOKE_TOKEN"
           export AGENT_SMOKE_TOKEN
-          fly/verify-deploy.sh
+          scripts/verify-deploy.sh
 
       - name: Roll back to the previous release
         id: rollback
@@ -282,7 +281,7 @@ jobs:
           AGENT_SMOKE_TOKEN=$(doppler secrets get AGENT_SMOKE_TOKEN --project agent-service --config "$DOPPLER_CONFIG_NAME" --plain)
           echo "::add-mask::$AGENT_SMOKE_TOKEN"
           export AGENT_SMOKE_TOKEN
-          (cd ../../.. && AGENT_APP="aws-$STACK" EXPECT_SHA="$PRIOR_BUILD" EXPECT_FULL_SHA="$PRIOR_BUILD" fly/verify-deploy.sh)
+          (cd ../../.. && EXPECT_SHA="$PRIOR_BUILD" EXPECT_FULL_SHA="$PRIOR_BUILD" scripts/verify-deploy.sh)
           echo "held=true" >> "$GITHUB_OUTPUT"
           echo "== rollback held: the $STACK agent serves build $PRIOR_BUILD again"
 

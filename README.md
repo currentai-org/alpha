@@ -39,9 +39,11 @@ Face's router.
 
 <!-- tier1-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.28 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.36 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/deploy
 ./setup.sh
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
+docker compose pull
 docker compose up -d --wait
 ```
 <!-- tier1-walk:end -->
@@ -50,18 +52,20 @@ docker compose up -d --wait
 people may upload pictures and files. It then
 recommends one choice per piece, generates the secrets, and writes `.env`. `up --wait` returns once every
 service is healthy. In CI, on 2 CPUs and 2 GB, these commands reach a cited answer in under a minute, with
-a peak of 1.4 to 1.7 GB. On a fresh machine the first `up` also downloads the images, which takes a few
-minutes more. If it stops with `No such image`, a container was created before its download finished: run
-`docker compose up -d --wait` again.
+a peak of 1.4 to 1.7 GB. On a fresh machine the `pull` downloads the images first, which takes a
+few minutes more.
 
-Open http://localhost:3000, choose to chat as a guest, and ask a question.
+Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`. It is
+the admin account, so /admin opens for it. Sign-up closes after that first account, and nobody chats
+without one. [`deploy/README.md`](deploy/README.md#guest-chat) says how to let guests in.
 
-To check the install without a browser, send one guest turn that searches the web first. The command
-prints the answer and its first source, and needs `curl` and `jq`:
+To check the install without a browser, send one turn that searches the web first. The command asks for
+a password, signs in with it (or creates the account, if you haven't yet), and prints the answer and its
+first source. It needs `curl` and `jq`:
 
 <!-- tier1-walk-answer:start -->
 ```sh
-SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always ./smoke.sh
+SMOKE_CHAT_PATH= SMOKE_WEB_SEARCH=always SMOKE_SIGN_IN=1 ./smoke.sh
 ```
 <!-- tier1-walk-answer:end -->
 
@@ -137,7 +141,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | | your cloud | A text-embeddings-inference endpoint you run | the service's own HTTP API | nothing here | a text-embeddings-inference endpoint you run | your cloud's bill | page text goes to your endpoint | open source (Apache-2.0) | `RERANK_ENDPOINT_URL`, `RERANK_ENDPOINT_TOKEN` (deploy/`README`.md) |
 | | a provider | Hugging Face serverless inference | the service's own HTTP API | nothing here | a Hugging Face token | Hugging Face's inference pricing | page text goes to Hugging Face | open weight (Apache-2.0) | `setup.sh` |
 | **Safety screen** | off | | | | | | Turns go unscreened, and the boot log says SELF-HOST, NO SCREEN. | | |
-| | this machine | Shieldstral-1.0-3B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 4.5 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
+| | this machine | Qwen3Guard-Gen-0.6B paired with Shieldstral-1.0-3B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 6 GB, 4 CPUs (`tier1-safety`) | nothing | none | turns stay on this machine. On 2 CPUs the classifier misses its 20 s deadline and the turn goes on unscreened; in 4 GB it is killed for memory. | open weight (Apache-2.0), a community GGUF | `setup.sh` |
 | | your cloud | Shieldstral or Zentropi S1 on a GPU server you run (vLLM) | an OpenAI-compatible /v1 API | nothing here | a GPU server you run for the screen | your cloud's GPU bill | turns go to your endpoint | open weight | `GUARD_SHADOW_URL` and `HF_TOKEN`, or `ZENTROPI_S1_ENDPOINT_URL` (deploy/`README`.md) |
 | | a provider | none | | | | | No public provider serves Shieldstral or S1 today. | | |
 | **Document search (RAG embedder)** | off | | | | | | Answers don't search the built-in catalog or the documents an editor uploads. | | |
@@ -192,10 +196,11 @@ You need:
 
 <!-- readme-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.28 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.36 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/selfhost
 sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
   -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
 <!-- readme-walk:end -->
@@ -207,11 +212,13 @@ The first start builds the image (under 3 minutes in CI on 2 CPUs and 8 GB) and 
 `docker compose logs -f web` shows the app's log while you wait. Answers are slower and weaker than a
 hosted model's. `selfhost/README.md` names a smaller model for a low-memory machine.
 
-To check the install, send one guest turn and print the answer:
+Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`: the
+first account, and the admin. To check the install without a browser, send one turn. The command asks for
+the password, and creates the account if you haven't yet:
 
 <!-- readme-walk-answer:start -->
 ```sh
-SMOKE_NO_UP=1 ./smoke.sh
+SMOKE_NO_UP=1 SMOKE_SIGN_IN=1 ./smoke.sh
 ```
 <!-- readme-walk-answer:end -->
 

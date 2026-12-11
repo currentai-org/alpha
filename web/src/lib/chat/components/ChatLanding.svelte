@@ -3,6 +3,7 @@
 
 	import ChatWindow from '$lib/chat/components/chat/ChatWindow.svelte';
 	import { createLandingSend } from '$lib/chat/utils/landingSend.svelte';
+	import { temporaryFromUrl, temporaryNext } from '$lib/chat/stores/temporaryChat';
 	import { newChatRequests } from '$lib/chat/stores/newChat';
 	import { useSettingsStore } from '$lib/chat/stores/settings.js';
 	import { useConversationsStore } from '$lib/chat/stores/conversations.svelte';
@@ -12,6 +13,7 @@
 	import NoModelsAvailable from '$lib/chat/components/NoModelsAvailable.svelte';
 	import type { GETModelsResponse } from '$lib/chat/server/api/types';
 	import { AUTO, modelChoice, resolveModel } from '$lib/chat/routing/choice';
+	import { readBeforeRouting } from '$lib/chat/routing/languageModel';
 	import { busyHere, busyNow, serverBusy, serverBusyNow } from '$lib/chat/routing/busyHere';
 	import { m } from '$lib/paraglide/messages.js';
 	import {
@@ -49,6 +51,11 @@
 
 	const settings = useSettingsStore();
 
+	// `?temporary=1` opens the landing with the temporary-chat switch on.
+	$effect(() => {
+		if (temporaryFromUrl(page.url)) temporaryNext.set(true);
+	});
+
 	const landing = createLandingSend({ get: () => draft, set: (text) => (draft = text) });
 
 	function createConversation(message: string) {
@@ -62,7 +69,7 @@
 			// when it matches the message, or a model picked from its Advanced list. Either only ever yields
 			// a SERVED id; when it yields nothing (nothing suitable is served), and always with Auto off, the
 			// rule is $settings.activeModel if valid, else the first model.
-			pickModel: () => {
+			pickModel: async () => {
 				const validModels = models.map((model: GETModelsResponse[number]) => model.id);
 				// A photo goes only to a model that reads photos when Auto chooses, as the composer forecast
 				// said (ChatComposerFrame's photoRouting): a text-only model would answer without it.
@@ -75,15 +82,20 @@
 					files.some((file) => file.type.startsWith('image/')) &&
 					photoReaders.length > 0;
 				const routeIds = photoRouting ? photoReaders : validModels;
+				const analysis =
+					$modelChoice === AUTO
+						? ((await readBeforeRouting(message, analysisFor(message), page.data.autoLanguageModels)) ?? analysisFor(message))
+						: undefined;
 				const resolved = page.data.autoRoutingEnabled
 					? resolveModel($modelChoice, message, routeIds, {
-							analysis: analysisFor(message),
+							analysis,
 							benchmarks: $activeBenchmarks,
 							config: $activeRoutingConfig,
 							// The same busy list the composer's forecast routed around.
 							busy: busyNow(serverBusyNow(page.data.busyModels as string[] | undefined, $serverBusy), $busyHere),
 							// A self-host's model for large tasks, used when Auto has no catalogued model to rank.
-							largeTaskModel: page.data.autoLargeTaskModel as string | undefined
+							largeTaskModel: page.data.autoLargeTaskModel as string | undefined,
+							languageModels: page.data.autoLanguageModels
 						})
 					: undefined;
 				// A pick that isn't served stops the send; sendFromLanding shows this and puts the
@@ -103,6 +115,7 @@
 				return models[0].id;
 			},
 			setLoading: (on) => (loading = on),
+			temporary: $temporaryNext,
 		});
 	}
 

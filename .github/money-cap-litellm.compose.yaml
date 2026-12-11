@@ -1,0 +1,20 @@
+# CI only (.github/deploy-money-cap.sh with MONEY_CAP_GATEWAY=litellm): deploy/compose.yaml's money-cap-litellm
+# profile in front of aimock. Added through COMPOSE_FILE after .github/deploy-aimock.compose.yaml, so the rest
+# of deploy/compose.yaml is what runs.
+configs:
+  litellm_config:
+    file: ${GITHUB_WORKSPACE:-..}/.github/money-cap/litellm.yml
+services:
+  money-cap-litellm:
+    depends_on:
+      aimock: { condition: service_started }
+  # The job builds this commit's image, since the stack needs web to send each person's id and to read
+  # LiteLLM's refusal; deploy/compose.yaml pulls a published one always.
+  web:
+    pull_policy: never
+    environment:
+      MODEL_ALLOWLIST: mistral-large-2610,mistral-small-2603
+    depends_on:
+      money-cap-litellm-init: { condition: service_completed_successfully }
+  worker:
+    pull_policy: never

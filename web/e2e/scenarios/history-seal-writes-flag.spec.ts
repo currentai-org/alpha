@@ -3,8 +3,8 @@
 // Whether a turn is sealed is the `history-seal-writes` flag, read per account. It replaced
 // the CONVERSATION_SEAL_WRITES env var, so it can be staged to team accounts before everyone. An
 // account turns encryption on in Settings, then sends a turn carrying a canary: with the flag on, the
-// stored row holds no copy of the canary and the question is sealed; with it off, the turn is written
-// in plaintext as before. Both states are forced with the fuzz override, as a team account on
+// stored row holds no copy of the canary and the question is sealed. With it off nobody can turn
+// encryption on, and an account that already had is told its new chats are not encrypted. Both states are forced with the fuzz override, as a team account on
 // production would get them from PostHog.
 import { test, expect, type Page } from './helpers/test';
 import postgres from 'postgres';
@@ -53,7 +53,11 @@ async function canaryTurnStored(page: Page, sealing: boolean): Promise<void> {
 			timeout: 30_000
 		})
 		.toBe(200);
+	await canaryInNewChat(page, sealing);
+}
 
+/** An account that has a history key sends a canary turn in a new chat; see `canaryTurnStored`. */
+async function canaryInNewChat(page: Page, sealing: boolean): Promise<void> {
 	await installCannedReplies(page);
 	await page.goto(chatEntry(), { waitUntil: 'load' });
 	await composerHydrated(page);
@@ -98,16 +102,59 @@ test(
 	}
 );
 
+// A person is told their chats are encrypted only where they are.
 test(
-	'with history-seal-writes off, an account with a history key stores its turn in plaintext as before',
+	'with history-seal-writes off, nobody is offered encryption, and no history key can be made',
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
-		test.setTimeout(240_000);
+		test.setTimeout(120_000);
 		await setFlagOverrides(context, baseURL!, {
 			'history-key-enrollment': true,
 			'history-seal-writes': false
 		});
-		await canaryTurnStored(page, false);
+		await signInAsFreshUser(page);
+		await composerHydrated(page);
+		// Settings reads the account's key before it decides, so the absence below is its answer.
+		const keyRead = page.waitForResponse(
+			(r) => r.url().endsWith('/api/v2/keys/history') && r.request().method() === 'GET'
+		);
+		await page.goto(chatPath('/settings/account'), { waitUntil: 'load' });
+		expect((await keyRead).status()).toBe(404);
+		await expect(page.getByRole('heading', { name: 'Active sessions' })).toBeVisible({
+			timeout: 30_000
+		});
+		await expect(page.getByRole('button', { name: 'Encrypt my chat history' })).toHaveCount(0);
+		await expect(page.getByTestId('history-key-section')).toHaveCount(0);
+	}
+);
+
+test(
+	'when history-seal-writes goes off, an account with a key is told its new chats are not encrypted, and they are not',
+	{ tag: ['@preview-only'] },
+	async ({ page, context, baseURL }) => {
+		test.setTimeout(300_000);
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
+		await canaryTurnStored(page, true);
+		const sealedChat = page.url();
+
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': false
+		});
+		await canaryInNewChat(page, false);
+		await page.goto(chatPath('/settings/account'), { waitUntil: 'load' });
+		const section = page.getByTestId('history-key-section');
+		await expect(section.getByTestId('history-key-not-sealing')).toBeVisible({ timeout: 30_000 });
+		await expect(section, 'a person is told new chats are encrypted').not.toContainText(
+			'Encryption is on'
+		);
+
+		// The chat sealed before still opens: turning the flag off never takes the key away.
+		await page.goto(sealedChat, { waitUntil: 'load' });
+		await expect(page.getByText(/canary-\S+-seal-flag/).first()).toBeVisible({ timeout: 30_000 });
 	}
 );
 

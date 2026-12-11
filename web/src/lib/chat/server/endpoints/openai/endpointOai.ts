@@ -34,6 +34,7 @@ import { getRequestContext } from "$lib/chat/server/requestContext";
 import { budgetedRetry, meterRoundTokens } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { modelPrice } from "$lib/chat/server/modelPrice";
 import { isDirectLane } from "./directLane";
+import { selfHostEdition } from "$lib/chat/server/edition";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { dropsReasoning, reasoningOffRequest } from "./thinkFilter";
 import { contextTokensFor, takesStrictLane } from "../../harnessProfiles";
@@ -57,6 +58,8 @@ import {
 	gatewayFallbackOverride,
 	gatewayNoCache,
 	gatewayEndUser,
+	gatewayEndUserHeader,
+	gatewayUserId,
 	gatewayRetryDelayMs,
 } from "$lib/chat/server/gatewayFallbackGate";
 import {
@@ -584,7 +587,11 @@ export async function endpointOai(
 				} else {
 					logger.info(fields, "[serving] litellm route");
 				}
-			} else if (response.ok && !routerModel && isDirectLane(baseURL, config.OPENAI_BASE_URL)) {
+			} else if (
+				response.ok &&
+				!routerModel &&
+				isDirectLane(baseURL, config.OPENAI_BASE_URL, selfHostEdition(), response.headers)
+			) {
 				// A direct host sends no provenance header, so without this a direct turn would persist no
 				// served model and its badge could never show a measured marker. The body's own model id is
 				// the host's report of what answered, the same evidence the gateway branch above reads; the
@@ -642,7 +649,7 @@ export async function endpointOai(
 	/** Who the call is for, as the operator's own gateway counts per-user limits (gatewayEndUser). */
 	const endUser = (locals: EndpointParameters["locals"]) =>
 		gatewayEndUser(config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
-			userId: locals?.user?._id?.toString(),
+			userId: gatewayUserId(locals?.user),
 			sessionId: locals?.sessionId,
 		});
 
@@ -671,6 +678,11 @@ export async function endpointOai(
 		// Only the HF router reads it; the gateway and direct hosts get no org name. A backup
 		// lane's own bill-to rides in its defaultHeaders (modelsCatalog.ts), which this still overrides.
 		...hfBillToHeader(baseURL, { ownLane: false }, locals?.billingOrganization),
+		// The operator's gateway may read who the call is for from a header (gatewayEndUserHeader).
+		...gatewayEndUserHeader(config.MODEL_GATEWAY_USER_HEADER, config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
+			userId: gatewayUserId(locals?.user),
+			sessionId: locals?.sessionId,
+		}),
 		// A local endpoint's own custom headers, `{{conversationId}}`/etc. expanded — spread
 		// LAST so a user-named header wins over one of ours on a name collision, since it's their own
 		// server they're configuring.

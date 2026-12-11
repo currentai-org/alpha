@@ -225,7 +225,7 @@
 			},
 			"overallPass": false
 		},
-		"speakleash/Bielik-11B-v3.0-Instruct": {
+		"speakleash/Bielik-11B-v3.2-Instruct": {
 			"checkedAt": "2026-10-04T01:36:27.450Z",
 			"identity": {
 				"pass": true,

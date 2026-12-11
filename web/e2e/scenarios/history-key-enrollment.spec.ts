@@ -55,7 +55,10 @@ test(
 		).toBeTruthy();
 		test.setTimeout(300_000);
 		const email = freshTestEmail();
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 
 		// From /chat, through the rail's Log in, as a person would.
@@ -174,7 +177,10 @@ test(
 	async ({ page, context, browser, baseURL }) => {
 		test.setTimeout(240_000);
 		const email = freshTestEmail();
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await page.goto(chatEntry(), { waitUntil: 'load' });
 		await signInWithEmailOtp(page, DATABASE_URL!, email, {
 			viaNavLink: true,
@@ -195,7 +201,10 @@ test(
 
 		const other = await browser.newContext({ baseURL });
 		try {
-			await setFlagOverrides(other, baseURL!, { 'history-key-enrollment': true });
+			await setFlagOverrides(other, baseURL!, {
+				'history-key-enrollment': true,
+				'history-seal-writes': true
+			});
 			const otherPage = await other.newPage();
 			const welcome = otherPage.getByRole('dialog', { name: 'Welcome to Alpha' });
 			await otherPage.addLocatorHandler(welcome, () => startChattingPastWelcome(welcome));
@@ -245,7 +254,10 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page, context, browser, baseURL }) => {
 		test.setTimeout(300_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await signInAsFreshUser(page);
 		await composerHydrated(page);
 
@@ -286,7 +298,10 @@ test(
 		// A fresh browser opens the account's key with tab B's recovery key.
 		const other = await browser.newContext({ baseURL });
 		try {
-			await setFlagOverrides(other, baseURL!, { 'history-key-enrollment': true });
+			await setFlagOverrides(other, baseURL!, {
+				'history-key-enrollment': true,
+				'history-seal-writes': true
+			});
 			await other.addCookies(await context.cookies());
 			const otherPage = await other.newPage();
 			const otherWelcome = otherPage.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -313,7 +328,10 @@ test(
 	{ tag: ['@preview-only'] },
 	async ({ page, context, baseURL }) => {
 		test.setTimeout(180_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		await page.goto(chatEntry(), { waitUntil: 'load' });
 		await composerHydrated(page);
@@ -377,7 +395,10 @@ test(
 			'SCENARIO_DATABASE_URL is unset, so the stored row cannot be read'
 		).toBeTruthy();
 		test.setTimeout(300_000);
-		await setFlagOverrides(context, baseURL!, { 'history-key-enrollment': true });
+		await setFlagOverrides(context, baseURL!, {
+			'history-key-enrollment': true,
+			'history-seal-writes': true
+		});
 		await installCannedReplies(page);
 		await freshAccountWithHistoryKey(page);
 

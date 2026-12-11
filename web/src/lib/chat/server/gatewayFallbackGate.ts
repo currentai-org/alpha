@@ -26,20 +26,21 @@
 // refuse rather than substitute earns its keep only where one specific model's identity is the
 // point, which is the turn the user reads.
 
-/**
- * Hosts that validate a request body strictly and answer 422 `extra_forbidden` on a field they do not
- * know. A LiteLLM field never goes to one, even when it is the URL a self-host names as
- * OPENAI_BASE_URL: setup.sh points that variable straight at the provider, so on a self-host the
- * "gateway" URL is the provider itself.
- */
-const STRICT_HOSTS: ReadonlySet<string> = new Set(["api.mistral.ai"]);
+import { selfHostEdition } from "$lib/chat/server/edition";
 
-function strictHost(url: string | undefined): boolean {
-	if (!url?.trim()) return false;
+/**
+ * Whether the server at `url` may be sent LiteLLM's own request fields. A server that checks its
+ * request body strictly refuses the whole turn on a field it does not know, as Mistral does with a 422.
+ *
+ * Hosted's own gateway is LiteLLM, so there every host but Mistral's is taken to understand them. On a
+ * self-host OPENAI_BASE_URL is whatever server the operator named, often a provider, so none is sent them.
+ */
+function takesLiteLlmFields(url: string | undefined): boolean {
+	if (selfHostEdition()) return false;
 	try {
-		return STRICT_HOSTS.has(new URL(url.trim()).hostname.toLowerCase());
+		return !/^api\.([a-z0-9-]+\.)?mistral\.ai$/i.test(new URL(url?.trim() ?? "").hostname);
 	} catch {
-		return false;
+		return true;
 	}
 }
 
@@ -69,8 +70,9 @@ export function gatewayFallbackOverride(
 	const gateways = (typeof gatewayBaseURLs === "string" ? [gatewayBaseURLs] : (gatewayBaseURLs ?? []))
 		.filter((u): u is string => Boolean(u?.trim()))
 		.map(norm);
-	if (strictHost(baseURL)) return {};
-	if (!baseURL && gateways.length > 0 && gateways.every(strictHost)) return {};
+	if (baseURL || gateways.length === 0) {
+		if (!takesLiteLlmFields(baseURL)) return {};
+	} else if (!gateways.some(takesLiteLlmFields)) return {};
 	if (baseURL && gateways.length > 0 && !gateways.includes(norm(baseURL))) return {};
 	return { disable_fallbacks: true };
 }
@@ -90,7 +92,7 @@ export function gatewayNoCache(
 	baseURL: string | undefined,
 	gatewayBaseURLs: readonly (string | undefined)[]
 ): Record<string, unknown> {
-	if (!skipCache || !baseURL || strictHost(baseURL)) return {};
+	if (!skipCache || !baseURL || !takesLiteLlmFields(baseURL)) return {};
 	const norm = (u: string) => u.trim().replace(/\/+$/, "");
 	const gateways = gatewayBaseURLs.filter((u): u is string => Boolean(u?.trim())).map(norm);
 	return gateways.includes(norm(baseURL)) ? { cache: { "no-cache": true } } : {};
@@ -136,6 +138,16 @@ export function gatewayRetryDelayMs(
 }
 
 /**
+ * The id the operator's gateway knows a signed-in person by: their Open WebUI user id when their account
+ * was imported from Open WebUI, so a gateway that counted them there (a LiteLLM keyed on
+ * `X-OpenWebUI-User-Id`) keeps their budget and spend rather than meeting a new person; else the
+ * account's doc-store id.
+ */
+export function gatewayUserId(user: { _id?: { toString(): string }; openWebUiUserId?: string } | null | undefined): string | undefined {
+	return user?.openWebUiUserId || user?._id?.toString();
+}
+
+/**
  * The OpenAI `user` field naming who a model call is for, sent only when the operator turns it on with
  * MODEL_GATEWAY_SENDS_USER=true and only to OPENAI_BASE_URL.
  *
@@ -156,4 +168,27 @@ export function gatewayEndUser(
 	if (norm(baseURL) !== norm(gatewayBaseURL)) return {};
 	const user = who.userId || who.sessionId;
 	return user ? { user } : {};
+}
+
+/**
+ * The same id as {@link gatewayEndUser}, also sent in a header named by MODEL_GATEWAY_USER_HEADER, for
+ * a gateway that reads who a call is for from a header rather than from `user`.
+ *
+ * @remarks
+ * A LiteLLM gateway set up for Open WebUI reads `X-OpenWebUI-User-Id`: its custom auth creates each
+ * person's budget only when that header is present, and its `user_header_mappings` key the per-person
+ * rate limit on it. The header goes wherever `user` goes and nowhere else, and carries only the id, never
+ * an email or a name. An unset or malformed name sends nothing.
+ */
+export function gatewayEndUserHeader(
+	headerName: string | undefined,
+	enabled: string | undefined,
+	baseURL: string | undefined,
+	gatewayBaseURL: string | undefined,
+	who: { userId?: string; sessionId?: string }
+): Record<string, string> {
+	const name = headerName?.trim();
+	if (!name || !/^[A-Za-z0-9-]+$/.test(name)) return {};
+	const { user } = gatewayEndUser(enabled, baseURL, gatewayBaseURL, who);
+	return user ? { [name]: user } : {};
 }

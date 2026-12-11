@@ -1,0 +1,34 @@
+name: Open-model review queue
+
+# The open-model review's check in the merge queue. The queue tests its own merge commits, which never carry the
+# "Open-model review" status pr-review-open-model.yml sets on a pull request's head, so this job reports there
+# under that name: green when every pull request in the batch has that status green on its head
+# (.github/pr-reviewer/queue.sh). It makes no model call. The job's name is what a ruleset would require.
+
+on:
+  merge_group:
+
+permissions: {}
+
+jobs:
+  queue:
+    name: Open-model review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Every pull request in the batch has a passing review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: .github/pr-reviewer/queue.sh

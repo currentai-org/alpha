@@ -14,6 +14,7 @@
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { agentHttpHostIsLocal, agentServiceHeaders, agentServiceToken, agentServiceUrl } from "$lib/chat/server/agentService";
 import { selfHostEdition } from "$lib/chat/server/edition";
+import { demoMode } from "$lib/chat/server/demo";
 import { logger } from "$lib/chat/server/logger";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 import { originScopedFetch, type McpServerConfig } from "./servers";
@@ -45,20 +46,22 @@ function oneChatSandboxEnabled(): boolean {
  *  deployment has no agent service, or its address is not https. A self-host edition may reach it over
  *  http on its own network only (agentHttpHostIsLocal), as its agent profile does at http://agent:8731. A
  *  guest never gets it, whatever the
- *  flag's release conditions say: running code is for signed-in accounts. */
+ *  flag's release conditions say: running code is for signed-in accounts. The no-data demo (ALPHA_DEMO) never
+ *  gets it either, even for a session signed in before the demo was turned on: the demo runs no code. */
 export function sandboxServerFor(
 	conversationId: string,
 	locals: App.Locals | undefined,
-	deps: { enabled?: () => boolean; url?: () => string; token?: () => string; selfHost?: () => boolean } = {}
+	deps: { enabled?: () => boolean; url?: () => string; token?: () => string; selfHost?: () => boolean; demo?: () => boolean } = {}
 ): McpServerConfig | undefined {
 	if (!locals?.user?._id) return undefined;
-	// The flag off is the operator's choice. Past it, a signed-in turn that still gets no sandbox says
-	// which setting refused it, so an operator whose chat cannot run code sees why.
-	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return undefined;
 	const none = (reason: string) => {
 		logger.info({ leg: "sandbox", reason, backgroundTask: Boolean(locals.backgroundTask) }, "[sandbox] not offered this turn");
 		return undefined;
 	};
+	if ((deps.demo ?? demoMode)()) return none("the no-data demo runs no code");
+	// The flag off is the operator's choice. Past it, a signed-in turn that still gets no sandbox says
+	// which setting refused it, so an operator whose chat cannot run code sees why.
+	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return undefined;
 	const base = (deps.url ?? agentServiceUrl)();
 	if (!base) return none("SANDBOX_URL is unset");
 	if (!conversationId) return none("no conversation id");

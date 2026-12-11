@@ -1129,7 +1129,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		specs: { on: "skills.spec.ts" },
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "feature",
 		owner: "chat",
 		gates:
@@ -1174,7 +1174,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		class: "feature",
 		owner: "chat",
 		gates:
-			"read-only share links (shareLinksGate.ts): the \"Share chat\" row in a conversation's menu, the share API (api/v2/conversations/[id]/share, api/v2/shares), the Shared links list in Settings → Data & privacy, and the signed-out viewer at /r/<id>, which reads the deployment snapshot (CUR-2632)",
+			"read-only share links (shareLinksGate.ts): the \"Share chat\" row in a conversation's menu, the share API (api/v2/conversations/[id]/share, api/v2/shares), the Shared links list in Settings → Data & privacy, the signed-out viewer at /r/<id>, which reads the deployment snapshot, and the redirect from an imported Open WebUI /s/<id> to it (CUR-2632)",
 		whenAbsent:
 			"dark: no Share chat row, the share API and the viewer answer 404, and existing links stop opening until it is back on. Production enable: CUR-4882",
 		ticket: "CUR-2632",
@@ -1188,7 +1188,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		class: "feature",
 		owner: "chat",
 		gates:
-			"enrolling and unlocking the conversation-history key in the browser (historyKeyGate.ts, the browser-key stage of history sealing): a guest's silent device key on the first turn, the signed-in recovery step (recovery key, passkey where PRF works, or accepting loss), the unlock prompt in a browser with no device key, and Settings → Account → Your key. Withheld, with an error logged, on a deployment with no custodial storage",
+			"enrolling and unlocking the conversation-history key in the browser (historyKeyGate.ts, the browser-key stage of history sealing): a guest's silent device key on the first turn, the signed-in recovery step (recovery key, passkey where PRF works, or accepting loss), the unlock prompt in a browser with no device key, and Settings → Account → Your key. Withheld, with an error logged, on a deployment with no custodial storage; making a new key is withheld too while `history-seal-writes` is off or no history MAC key is set",
 		whenAbsent:
 			"dark: no device key is made, no recovery step or unlock prompt shows, and Your key is not in Settings. Nothing is sealed before stage 3, so history reads as it does today. Production enable is its own ticket",
 		ticket: "CUR-4939",

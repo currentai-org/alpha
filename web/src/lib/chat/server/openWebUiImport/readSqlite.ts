@@ -8,7 +8,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { UnsupportedSourceError } from "../../shared/openWebUiImport/sourceSchema";
-import { checkSource, groupMessages, sourceQueries, toChat, toFile, toTag, toUser, type Row, type SourceData } from "./sourceRows";
+import { assemble, checkSource, QUERY_TABLE, SOURCE_TABLES, sourceQueries, type QueryName, type Row, type SourceData } from "./sourceRows";
 
 export type { SourceChat, SourceData, SourceMessageRow } from "./sourceRows";
 
@@ -34,22 +34,18 @@ export function readOpenWebUiSqlite(path: string): SourceData {
 		}
 		const tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[]).map((r) => text(r.name)));
 		const columns = new Map<string, string[]>();
-		for (const t of ["user", "chat", "chat_message", "file", "tag"]) {
+		for (const t of SOURCE_TABLES) {
 			if (tables.has(t)) columns.set(t, (db.prepare(`PRAGMA table_info("${t}")`).all() as Row[]).map((r) => text(r.name)));
 		}
 		const revision = checkSource(
 			versions.map((r) => text(r.version_num)),
 			columns
 		);
-		const all = (sql: string) => db.prepare(sql).all() as Row[];
-		return {
-			revision,
-			users: all(QUERIES.users).map(toUser),
-			chats: all(QUERIES.chats).map(toChat),
-			messageRows: columns.has("chat_message") ? groupMessages(all(QUERIES.messages)) : new Map(),
-			files: columns.has("file") ? all(QUERIES.files).map(toFile) : [],
-			tags: columns.has("tag") ? all(QUERIES.tags).map(toTag) : [],
-		};
+		const rows: Partial<Record<QueryName, Row[]>> = {};
+		for (const [name, table] of Object.entries(QUERY_TABLE) as [QueryName, string][]) {
+			if (columns.has(table)) rows[name] = db.prepare(QUERIES[name]).all() as Row[];
+		}
+		return assemble(revision, rows);
 	} finally {
 		db.close();
 	}

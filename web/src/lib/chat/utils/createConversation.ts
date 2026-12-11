@@ -43,7 +43,8 @@ export function prepromptFor(model: string, settings: PrepromptSettings): string
  */
 export async function requestNewConversation(
 	model: string,
-	settings: PrepromptSettings
+	settings: PrepromptSettings,
+	options: { temporary?: boolean } = {}
 ): Promise<string | null> {
 	const res = await fetch(`${base}/conversation`, {
 		method: "POST",
@@ -53,6 +54,7 @@ export async function requestNewConversation(
 		body: JSON.stringify({
 			model,
 			preprompt: prepromptFor(model, settings),
+			...(options.temporary ? { temporary: true } : {}),
 		}),
 	});
 

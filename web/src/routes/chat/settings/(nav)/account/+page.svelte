@@ -701,7 +701,7 @@
 		{#if page.data.historyKeyEnabled && page.data.user?.id}
 			{@const userId = page.data.user.id}
 			{#await import("$lib/chat/components/historyKey/YourKeySection.svelte") then { default: YourKeySection }}
-				<YourKeySection {userId} />
+				<YourKeySection {userId} creatable={page.data.historyKeyCreatable === true} />
 			{/await}
 		{/if}
 

@@ -38,6 +38,8 @@ interface ConversationData {
 	crisisEnded?: boolean;
 	/** When conversation expiry deletes this chat, for its owner; null when it never does. */
 	expiresAt?: Date | null;
+	/** A temporary chat: deleted when this page leaves it. */
+	temporary?: boolean;
 }
 
 // The last conversation this tab loaded, browser only (on the server a module variable is shared

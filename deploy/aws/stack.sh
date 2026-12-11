@@ -22,7 +22,8 @@
 #   restore-check      the round trip: snapshots the database, restores it to a new instance, compares the
 #                      conversation count, deletes both; and deletes a probe file from the bucket and brings it
 #                      back from its previous version.
-#   destroy [tofu args] the root, the env secret with it.
+#   destroy [tofu args] the root, the env secret with it: shows the destroy plan and applies it like apply does, after a
+#                      typed yes or with APPLY=1 and no terminal (without either it exits 3, nothing destroyed).
 set -euo pipefail
 # The stand-up steps' plan-then-confirm and the private plan directory, deleted on exit (standup/lib.sh).
 . "$(dirname "$0")/standup/lib.sh"
@@ -200,7 +201,7 @@ JS
 
 destroy)
 	init
-	tofu destroy -input=false -var stack="$STACK" "$@"
+	plan_apply destroy -destroy -var stack="$STACK" "$@"
 	;;
 
 *)

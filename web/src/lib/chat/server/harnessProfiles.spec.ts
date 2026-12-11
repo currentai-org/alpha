@@ -45,9 +45,9 @@ describe("harness profiles", () => {
 
 	it("looks up exactly, case-insensitive and with the :provider suffix stripped, and never by prefix", () => {
 		expect(opensReasoningUntagged("BSC-LT/ALIA-40b-instruct:nextbit")).toBe(true);
-		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.0-Instruct:plgrid")).toBe(true);
+		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.2-Instruct:plgrid")).toBe(true);
 		// A sibling build does not inherit a row by sharing a prefix.
-		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.0-Instruct-preview")).toBe(false);
+		expect(restatesRuleAfterFence("speakleash/Bielik-11B-v3.2-Instruct-preview")).toBe(false);
 	});
 
 	it("gives an id with the gateway's publisher prefix the bare id's row, as Auto matches it, so Large 4 picked by Auto keeps its tools", () => {
@@ -135,7 +135,7 @@ describe("firstChunkMsFor", () => {
 
 describe("silentGiveUpMsFor", () => {
 	it("gives the models measured fast on production a give-up past the 8s hedge and under the 45s watchdog", () => {
-		for (const id of ["swiss-ai/apertus-v1.5-8b", "mistral-large-2512", "speakleash/Bielik-11B-v3.0-Instruct"]) {
+		for (const id of ["swiss-ai/apertus-v1.5-8b", "mistral-large-2512", "speakleash/Bielik-11B-v3.2-Instruct"]) {
 			const ms = silentGiveUpMsFor(id);
 			expect(ms, id).toBeGreaterThan(8_000);
 			expect(ms, id).toBeLessThan(45_000);

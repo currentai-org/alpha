@@ -156,13 +156,15 @@ export function createFootprintMeter(
 ) {
 	const startedAt = now();
 	let outputTokens = 0;
+	let inputTokens = 0;
 	let servedModelId: string | undefined;
 	return {
 		noteServedModel(id: string | undefined) {
 			if (id) servedModelId = id;
 		},
-		noteUsage(completionTokens: number | undefined) {
+		noteUsage(completionTokens: number | undefined, promptTokens?: number) {
 			outputTokens = Math.max(outputTokens, completionTokens ?? 0);
+			inputTokens = Math.max(inputTokens, promptTokens ?? 0);
 		},
 		/**
 		 * The turn's one update, as a list so a caller can `yield*` it: empty for a turn that reported no
@@ -172,13 +174,12 @@ export function createFootprintMeter(
 		finish(): MessageFootprintUpdate[] {
 			if (outputTokens <= 0) return [];
 			try {
-				return [
-					price({
-						modelId: servedModelId ?? fallbackModelId,
-						outputTokens,
-						latencySeconds: (now() - startedAt) / 1000,
-					}),
-				];
+				const update = price({
+					modelId: servedModelId ?? fallbackModelId,
+					outputTokens,
+					latencySeconds: (now() - startedAt) / 1000,
+				});
+				return [inputTokens > 0 ? { ...update, inputTokens } : update];
 			} catch (e) {
 				logger.warn({ err: e }, "[footprint] estimate failed");
 				return [];

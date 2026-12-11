@@ -1,9 +1,9 @@
 # What a stranger does with this repository, and the two self-host claims a privacy-minded operator most
 # wants proven. `smoke`: `selfhost/smoke.sh` writes selfhost/.env from .env.example, runs
 # `docker compose --profile local up --build` with a small local model, and sends one chat turn as a
-# signed-out guest; with DEPLOY_ENV, GIT_REF and PUBLIC_ORIGIN set and no VERCEL_* variable, the app reports that environment, ref and origin; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Shieldstral screen beside it (report only). `socket-proxy`: the
-# sandbox profile's socket proxy refuses host-root creates. `heal`: on both stacks, a service whose health check fails is restarted
-# by the watcher through its own socket proxy, which refuses a create, and every container's log is capped. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
+# signed-out guest; with DEPLOY_ENV, GIT_REF and PUBLIC_ORIGIN set and no VERCEL_* variable, the app reports that environment, ref and origin; a guest turn with web search cites the page a keyless Firecrawl stand-in returned; then the daily cleanup deletes an aged guest conversation, and the README's backup and restore run on that stack, and every service must come back by itself after a crash and a daemon restart. Document RAG on the `rag` profile's embedder grounds a catalog and an uploaded document's question, reranked in time. `smoke-arm64` and `deploy-compose-arm64`: the same boot and guest turn on a native arm64 runner, and TEI's arm64 embedder. `safety-profile`: the Qwen3Guard and Shieldstral screen beside it (report only). `socket-proxy`: the
+# sandbox profile's socket proxy refuses host-root creates. `sandbox-gvisor`: the sandbox runs under gVisor (runsc), a stack open to the public refuses to run code on runc, and runsc set without gVisor installed fails at start. `heal`: on both stacks, a service whose health check fails is restarted
+# by the watcher through its own socket proxy, which refuses a create, and every container's log is capped. `alerts`: update.sh and the monitor profile post to ALERT_URL. `s3-secret`: the s3 profile's SeaweedFS refuses a blank
 # secret, and leaving the profile out needs no key. `image-scan`: the pull request's image adds no high or critical
 # finding with a fix available (Grype, `--gate-ours`). No job reads a secret: models download from
 # Hugging Face without a token. `readme-walk`: the top-level README's commands, run as written on a fresh
@@ -13,6 +13,9 @@
 # conversation moves to this build by the README's Upgrade commands and keeps both, migrated once.
 # `backup-selfhost` and `backup-deploy`: two conversations, an uploaded document and the IP pepper
 # survive the README's backup, `down -v` and restore.
+# `backup-offbox`: backup.sh's daily timer pushes a restic snapshot to a repository on the runner, the
+# weekly check restores it into a throwaway stack, the same data comes back from that snapshot alone into
+# a fresh stack, and a failed backup and a failed check each post to ALERT_URL.
 # `move-db-selfhost`: the same data survives selfhost/move-db.sh moving the bundled database to another
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
@@ -26,7 +29,8 @@
 # profile's Datasette, and a question about it is answered from the file's rows, and only from them.
 # `tier1-deploy-data`: the same on deploy/, from setup.sh's data choice and deploy/README.md's block.
 # `deploy-org-sign-in`: deploy/ with only OIDC_* set in .env signs a person in through an https provider.
-# `deploy-guest-chat-off`: deploy/ with AUTOMATIC_LOGIN=true sends visitors to sign-in with no guest session, and answers a member.
+# `deploy-guest-chat-off`: deploy/ as shipped, with no AUTOMATIC_LOGIN set, sends visitors to sign-in with no guest session, and answers a member.
+# `deploy-demo-no-code`: with ALPHA_DEMO=true, a member signed in before the demo was turned on asks for a code run and is answered with no sandbox offered.
 # `deploy-sealed-by-default`: deploy/ with no key in .env makes its own, seals an upload with it, leaves it out of backups, and keeps it across down -v.
 # `selfhost-sealed-by-default`: the same on selfhost/, built from this checkout; neither backup.sh archive holds the key.
 # `deploy-image-screen`: the `screen` profile stores a benign picture and leaves one out when the screen is stopped.
@@ -71,6 +75,12 @@ on:
         default: none
         type: choice
         options: [none, drop-object]
+      rotate_injure:
+        description: "Files move job: skip adding the new key to SeaweedFS before web restarts on it, so the key rotation step must fail"
+        required: false
+        default: none
+        type: choice
+        options: [none, skip-add]
       files_injure:
         description: "Files job: leave block S out of .env, so the s3 upload step must fail"
         required: false
@@ -109,6 +119,13 @@ concurrency:
 defaults:
   run:
     shell: bash
+
+# A shipped stack has guest chat off (AUTOMATIC_LOGIN defaults to true in deploy/ and selfhost/ compose).
+# These jobs chat as guests, so they turn it on; compose reads the job's environment ahead of .env.
+# deploy-guest-chat-off unsets it to boot the shipped default, and the two README walks set it empty, which
+# compose reads as unset, so they run what a reader gets.
+env:
+  AUTOMATIC_LOGIN: "false"
 
 jobs:
   smoke:
@@ -429,9 +446,9 @@ jobs:
         run: docker compose --profile local --profile rag down -v
 
   safety-profile:
-    # The safety profile (selfhost/compose.yaml, service shieldstral): Shieldstral-1.0-3B on llama.cpp on
-    # the runner's CPU beside the local profile, with GUARD_SHADOW_URL pointed at it, so the screen
-    # enforces. .github/selfhost-safety-smoke.sh sends one benign and one clearly disallowed guest turn and
+    # The safety profile (selfhost/compose.yaml, services qwen3guard and shieldstral): Qwen3Guard-Gen-0.6B
+    # and Shieldstral-1.0-3B on llama.cpp on the runner's CPU beside the local profile, with QWEN3GUARD_URL
+    # and GUARD_SHADOW_URL pointed at them (the self-host default pairing), so the screen enforces. .github/selfhost-safety-smoke.sh sends one benign and one clearly disallowed guest turn and
     # reports each verdict from the turn's stream and the web log, plus whether llama.cpp returned the
     # top_logprobs the app scores with, and prints the classifier's timings to the run summary.
     # No secret: both models download from Hugging Face without a token. The two chat turns are report-only:
@@ -446,8 +463,8 @@ jobs:
     permissions:
       contents: read
     env:
-      # The key names both GGUFs compose.yaml defaults to; bump it when either changes.
-      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
+      # The key names the three GGUFs compose.yaml defaults to; bump it when any of them changes.
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-qwen3guard-0.6b-q8_0-be4e562-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -479,6 +496,7 @@ jobs:
           # .env.example as a forker copies it, plus the one line README.md's safety section adds.
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" selfhost/.env.example > selfhost/.env
           echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> selfhost/.env
+          echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> selfhost/.env
           started=$(date +%s)
           (cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500) 2>&1 | tee smoke-logs/up.log
           up=${PIPESTATUS[0]}
@@ -488,7 +506,7 @@ jobs:
             code=${PIPESTATUS[0]}
           else
             code=$up
-            (cd selfhost && docker compose --profile local --profile safety logs --no-color --tail 120 web shieldstral) > smoke-logs/up-failure.log 2>&1
+            (cd selfhost && docker compose --profile local --profile safety logs --no-color --tail 120 web shieldstral qwen3guard) > smoke-logs/up-failure.log 2>&1
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "safety profile smoke exited $code" >> "$GITHUB_STEP_SUMMARY"
@@ -532,7 +550,7 @@ jobs:
 
   gpu-config:
     # selfhost/compose.gpu.yaml without a GPU, since no runner has one: .github/selfhost-gpu-config-check.sh
-    # requires `docker compose -f compose.yaml -f compose.gpu.yaml config` to give llama and shieldstral an
+    # requires `docker compose -f compose.yaml -f compose.gpu.yaml config` to give llama, shieldstral and qwen3guard an
     # NVIDIA device request, the pinned server-cuda image and LLAMA_ARG_N_GPU_LAYERS=all, compose.yaml alone
     # to give them none, and both llama.cpp pins to be the same release. Starts nothing. Whether a model
     # actually runs on a GPU is untested in CI. Blocking: a FAIL line fails the job.
@@ -643,6 +661,48 @@ jobs:
           fi
           exit "$code"
 
+  sandbox-gvisor:
+    # The code sandbox's runtime (sandbox/api/sandbox_docker.py; selfhost/README.md, "Code sandbox").
+    # .github/selfhost-sandbox-gvisor-smoke.sh builds the sandbox image and starts the sandbox service three ways:
+    # with AGENT_SANDBOX_RUNTIME=runsc before gVisor is installed, it must fail at start naming the install; on a
+    # stack open to the public (guest chat on, or a Google, GitHub or Hugging Face login) with the default runtime, it
+    # must fail at start naming gVisor;
+    # then, with gVisor installed from its apt repository as the README says, the public stack
+    # must start, the sandbox contract tests must pass under runc and under runsc through the socket proxy (both wall
+    # times printed on a timing: line), and a sandbox
+    # container must show HostConfig.Runtime runsc. No secret, no model. Budget: 15 minutes, most of it the
+    # image build. Blocking: a FAIL line fails the job.
+    name: the sandbox runs under gVisor, and a public stack refuses runc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Run the sandbox under gVisor and refuse runc on a public stack
+        run: |
+          set +e
+          ./.github/selfhost-sandbox-gvisor-smoke.sh 2>&1 | tee sandbox-gvisor.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### sandbox under gVisor"
+            echo '```'
+            grep -E '^(gvisor:|sandbox container:|timing:|PASS|FAIL|RuntimeError|SANDBOX GVISOR)' sandbox-gvisor.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 2 ]; then
+            echo "::error title=selfhost sandbox gVisor::a setup step failed (the SANDBOX GVISOR SETUP FAIL line names it), so this says nothing about the sandbox."
+          elif [ "$code" -ne 0 ]; then
+            echo "::error title=selfhost sandbox gVisor::the gVisor check exited $code. Read the FAIL lines in sandbox-gvisor.log."
+          fi
+          exit "$code"
+
   heal:
     # The `heal` watcher on both stacks (.github/selfhost-heal-smoke.sh): every service caps its json-file log,
     # heal-proxy refuses a container create, and with db's health check wedged (its socket file removed, the
@@ -680,6 +740,38 @@ jobs:
               echo "::error title=selfhost heal::the heal check exited $code. Read the FAIL lines and the heal log in this step."
             fi
           fi
+          exit "$code"
+
+  alerts:
+    # ALERT_URL from both places that post to it (.github/selfhost-alert-smoke.sh): update.sh run where it
+    # must fail, and --profile monitor (Gatus) started with no web, each read at a receiver on the runner.
+    # Only the Gatus image is pulled, by digest; no secret, no model, no web image. Budget: 5 minutes, most
+    # of it Gatus's two checks 30 s apart. Blocking: a FAIL line fails the job.
+    name: update.sh and the monitor profile post to ALERT_URL
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Post to a local receiver from update.sh and the monitor profile
+        run: |
+          set +e
+          ./.github/selfhost-alert-smoke.sh 2>&1 | tee alert.log
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### alerts"
+            echo '```'
+            grep -E '^(ok|FAIL|received|  /|ALERT)' alert.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" -eq 0 ] || echo "::error title=selfhost alerts::the alert check exited $code. Read the FAIL lines in this step."
           exit "$code"
 
   image-scan:
@@ -847,7 +939,7 @@ jobs:
           exit "$code"
 
   deploy-guest-chat-off:
-    # deploy/compose.yaml with AUTOMATIC_LOGIN=true added to .env (.github/deploy-guest-chat-off.sh): a
+    # deploy/compose.yaml's shipped default, guest chat off (.github/deploy-guest-chat-off.sh): a
     # cookie-less page load and turn are sent to sign-in with no guest session cookie, and a member who signs
     # in is still answered. It runs this commit's image: the guest-session skip is web code.
     name: a deploy stack with guest chat off refuses visitors and still answers members
@@ -879,6 +971,42 @@ jobs:
           if [ "$code" -ne 0 ]; then
             echo "::error title=deploy guest chat off::the guest-chat-off check exited $code. The web log follows."
             cat "$DEPLOY_GUEST_CHAT_OFF_LOG"
+          fi
+          exit "$code"
+
+  deploy-demo-no-code:
+    # The no-data demo runs no code (.github/deploy-demo-no-code.sh): a member signed in before ALPHA_DEMO was
+    # turned on asks for a code run once it is on, and is answered with no sandbox offered. It runs this commit's
+    # image: the refusal is web code (sandboxServerFor).
+    name: the no-data demo runs no code, even for a member signed in before it was turned on
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - name: This commit's image
+        # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
+        run: |
+          docker run -d --restart always --name registry -p 5000:5000 registry:2
+          docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t localhost:5000/alpha:this-commit .
+          docker push localhost:5000/alpha:this-commit
+          echo "ALPHA_IMAGE=localhost:5000/alpha:this-commit" >> "$GITHUB_ENV"
+      - name: The demo answers a run-code request without a sandbox
+        env:
+          DEPLOY_DEMO_NO_CODE_LOG: ${{ runner.temp }}/demo-no-code.log
+        run: |
+          set +e
+          ./.github/deploy-demo-no-code.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy demo no code::the demo no-code check exited $code. The web log follows."
+            cat "$DEPLOY_DEMO_NO_CODE_LOG"
           fi
           exit "$code"
 
@@ -1058,6 +1186,42 @@ jobs:
           fi
           exit "$code"
 
+      # The same stack with the cap below one turn's worst case: Otari refuses the first turn with no reset
+      # time, the guest reads that the cap has no room and waiting will not help (never that their budget is used up), and web logs a
+      # `money-cap-no-room` line for the operator.
+      - name: A cap below one answer's price is blamed on the cap, and the operator is told
+        env:
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-too-small.log
+          MONEY_CAP_CASE: too-small
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap::the too-small probe exited $code. The web and money-cap logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
+      # The same cap with the LiteLLM proxy (the money-cap-litellm profile) serving two providers on the same
+      # runner and image, so the two gateways compare on one stack: each provider's model answers, then a
+      # guest past the cap reads that their budget is used up.
+      - name: LiteLLM serves two providers and refuses a person past their cap
+        env:
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-litellm.log
+          MONEY_CAP_GATEWAY: litellm
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap litellm::the LiteLLM probe exited $code. The web and money-cap-litellm logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
   deploy-compose-arm64:
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
     # the published app image included, and the guest turn must come back as the mock's answer.
@@ -1190,6 +1354,8 @@ jobs:
         uses: ./.github/actions/compose-image
       - name: Walk the README's tier-1 commands
         env:
+          AUTOMATIC_LOGIN: "" # the shipped default: no guests
+          SMOKE_PASSWORD: readme-walk-throwaway # typed at smoke.sh's prompt by a reader
           WALK_SOURCE: ${{ github.workspace }}
           WALK_BLOCK: tier1-walk
           WALK_DIR: deploy
@@ -1205,22 +1371,26 @@ jobs:
           "$GITHUB_WORKSPACE/.github/in-box.sh" \
             .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
 
+      - name: The address the README puts in ALPHA_ADMIN_EMAILS is the admin
+        run: |
+          grep -qx 'ok   signed in as you@example.org (admin)' "$RUNNER_TEMP/walk.log"
+
       - name: setup.sh recommended the provider and said turns go unscreened
         run: |
           log=$RUNNER_TEMP/walk.log
           grep -E '^This machine: 2 CPUs, 2\.0 GB' "$log"
           grep -E '^Chat model +Your OpenAI-compatible server' "$log"
-          grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
+          grep -E 'not chosen: Qwen3Guard-Gen-0\.6B paired with Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
           grep -F 'No safety screen: turns go unscreened' "$log"
 
       # The walk names a stand-in server, so it never shows the pick a reader with a Mistral key gets.
-      # setup.sh decides from the answers alone and calls no provider, so a placeholder key shows that
-      # pick on this 2 CPU, 2 GB box without spending anything; nothing is started from this copy.
+      # setup.sh decides from the answers alone, and asks Mistral only whether it takes the key, so a
+      # placeholder shows that pick on this 2 CPU, 2 GB box without spending anything; nothing starts here.
       - name: With a Mistral key on 2 CPUs and 2 GB, setup.sh recommends Mistral for chat
         env:
           ALPHA_PRESET: box-provider
           ALPHA_KEYS: mistral
-          ALPHA_API_KEY: placeholder-never-sent
+          ALPHA_API_KEY: placeholder-not-a-key
           ALPHA_UPLOADS: "off"
         run: |
           cp -r deploy "$RUNNER_TEMP/mistral" && rm -f "$RUNNER_TEMP/mistral/.env"
@@ -1274,7 +1444,7 @@ jobs:
     name: the tier-1 stack with Shieldstral screens a turn on 4 CPUs and 6 GB
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions:
       contents: read
     steps:
@@ -1327,8 +1497,13 @@ jobs:
           SAFETY_DIR: deploy
           SAFETY_COMPOSE_ARGS: ""
         run: |
-          ./setup.sh
-          grep -q '^COMPOSE_PROFILES=search,rerank,safety$' .env
+          # Inside the 6 GB slice, setup.sh reads the box's memory as a reader's machine would and sizes
+          # Shieldstral to two slots; run from the runner's own shell it saw 16 GB and wrote four.
+          # sudo keeps only the variables it is named; setup.sh reads the ALPHA_* answers and the compose files.
+          keep=$(compgen -e | grep -E '^(ALPHA_|COMPOSE_|DATASETTE_|SAFETY_|AUTOMATIC_LOGIN$|HOME$)' | paste -sd, -)
+          sudo --preserve-env="$keep" systemd-run --quiet --scope --slice=box.slice --uid="$(id -u)" --gid="$(id -g)" ./setup.sh
+          grep -q '^COMPOSE_PROFILES=search,rerank,safety,qwen3guard$' .env
+          grep -q '^SHIELDSTRAL_SLOTS=2$' .env || { echo "::error::setup.sh in a 6 GB box did not size Shieldstral to two slots"; exit 1; }
           grep -q '^GUARD_SHADOW_URL=http://shieldstral:8080$' .env
           started=$(date +%s)
           docker compose up -d --wait --wait-timeout 1500
@@ -1350,6 +1525,61 @@ jobs:
             # deadline (the SAFETY lines say which). CPU speed decides that, so it is reported, not failed.
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
+
+      # Qwen3Guard that cannot start (its weights missing, with no network to fetch them from) must leave the
+      # stack on Shieldstral, say how to switch, and not be tried again by the next hourly run.
+      - name: update.sh keeps Shieldstral when Qwen3Guard will not start
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          docker compose --profile qwen3guard rm -fs qwen3guard
+          sed -i -E '/^(QWEN3GUARD_URL|SAFETY_SCREEN)=/d; /^COMPOSE_PROFILES=/ s/,qwen3guard//' .env
+          docker compose up -d --no-deps --force-recreate --wait web
+          QWEN3GUARD_MODEL_URL=http://127.0.0.1:9/missing.gguf QWEN3GUARD_MODEL_FILE=missing.gguf ./update.sh > update.log 2>&1 || true
+          grep 'safety screen: Shieldstral alone stays .*add qwen3guard to COMPOSE_PROFILES' update.log | tee -a "$GITHUB_STEP_SUMMARY" ||
+            { cat update.log; echo "::error::update.sh did not say it kept Shieldstral"; exit 1; }
+          grep -qx 'SAFETY_SCREEN=shieldstral' .env
+          if grep -q '^QWEN3GUARD_URL=' .env || grep -q '^COMPOSE_PROFILES=.*qwen3guard' .env; then echo "::error::update.sh named a Qwen3Guard that is not up"; exit 1; fi
+          if [ -n "$(docker compose --profile qwen3guard ps -aq qwen3guard)" ]; then echo "::error::the failed Qwen3Guard was left behind"; exit 1; fi
+          # The next run could start Qwen3Guard, and must leave the operator's stack alone.
+          ./update.sh > update-again.log 2>&1 || true
+          if grep 'safety screen:' update-again.log; then echo "::error::the next update.sh tried the pairing again"; exit 1; fi
+          docker compose up -d --wait --wait-timeout 300
+          docker compose exec -T web node -e 'process.exit(process.env.SAFETY_SCREEN === "shieldstral" && !process.env.QWEN3GUARD_URL ? 0 : 1)'
+          docker compose logs --no-color --no-log-prefix web > boot.log
+          grep -q 'SELF-HOST, SHIELDSTRAL ALONE' boot.log || { echo "::error::web's boot log does not say how to add Qwen3Guard"; exit 1; }
+          code=0
+          ../.github/selfhost-safety-smoke.sh > safety-shieldstral-alone.log 2>&1 || code=$?
+          grep -E '^SAFETY ' safety-shieldstral-alone.log | sed 's/^/Shieldstral alone: /' | tee -a "$GITHUB_STEP_SUMMARY"
+          # 2: the classifier answered no yes/no pair. 1 is a turn past its deadline, which CPU speed decides.
+          if [ "$code" = 2 ]; then echo "::error::Shieldstral did not score a turn"; exit 1; fi
+
+      # A stack setup.sh made before the pairing has Shieldstral alone. update.sh must start Qwen3Guard,
+      # add it to .env only once healthy, and leave web screening with both, inside the same 6 GB box.
+      - name: update.sh moves a Shieldstral-only stack to the pairing
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: |
+          docker compose --profile qwen3guard rm -fs qwen3guard
+          sed -i -E '/^(QWEN3GUARD_URL|SAFETY_SCREEN)=/d; /^COMPOSE_PROFILES=/ s/,qwen3guard//' .env
+          docker compose up -d --no-deps --force-recreate --wait web
+          docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL ? 1 : 0)'
+          ./update.sh > update.log 2>&1 || true
+          grep 'safety screen:' update.log | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q '^QWEN3GUARD_URL=http://qwen3guard:8080$' .env || { cat update.log; echo "::error::update.sh did not pair the screen"; exit 1; }
+          grep -q '^COMPOSE_PROFILES=.*,qwen3guard$' .env
+          docker compose up -d --wait --wait-timeout 300
+          docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL === "http://qwen3guard:8080" ? 0 : 1)'
+          ../.github/selfhost-safety-smoke.sh 2>&1 | tee safety-after-update.log
+          grep -E '^SAFETY ' safety-after-update.log | sed 's/^/after update.sh: /' >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Memory the screened stack used
         if: always() && steps.scope.outputs.run == 'true'
@@ -1439,7 +1669,7 @@ jobs:
           grep -E '^Chat model +Qwen2\.5 1\.5B on CPU' "$log"
           grep -E '^Web search +Local only' "$log"
           grep -E 'not chosen: SearXNG: it would leave this machine' "$log"
-          grep -E 'not chosen: Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
+          grep -E 'not chosen: Qwen3Guard-Gen-0\.6B paired with Shieldstral-1\.0-3B on CPU \(llama\.cpp\): it doesn.t fit' "$log"
           grep -F 'No safety screen: turns go unscreened' "$log"
           grep -F 'Search stays on this machine (SEARCH_LOCAL_ONLY=true)' "$log"
           grep -qx 'SEARCH_LOCAL_ONLY=true' .env
@@ -1567,7 +1797,8 @@ jobs:
   tier1-dictation:
     name: the dictation profile transcribes a spoken sentence through web with no Hugging Face token
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
       contents: read
@@ -1642,7 +1873,8 @@ jobs:
   tier1-data:
     name: a question about your own data is answered from its rows through Datasette
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -1705,7 +1937,8 @@ jobs:
   tier1-deploy-data:
     name: deploy's data choice answers a question from your own file's rows
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -1728,10 +1961,14 @@ jobs:
             .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
             web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/ \
             .github/deploy-operator-mcp-smoke.sh .github/deploy-operator-mcp.compose.yaml web/e2e/deploy-operator-mcp.spec.ts \
-            web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts)
+            web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts \
+            .github/deploy-two-providers.sh .github/deploy-two-providers.compose.yaml .github/two-providers-fixtures/ \
+            web/e2e/deploy-two-providers.spec.ts web/e2e/deploy-two-providers.config.ts web/config/inference.ts \
+            web/src/lib/chat/server/env/operatorModels.ts web/src/lib/chat/routing/languageModel.ts \
+            web/src/lib/chat/routing/choice.ts web/src/lib/chat/routing/languages.ts web/src/lib/chat/routing/localClassifier.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+            echo "No data profile, MCP client or per-language model change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # Datasette: the pinned image, or this commit's build while that tag is unpublished.
@@ -1773,6 +2010,11 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-operator-mcp-smoke.sh
 
+      # The models file's per-language model (roles.languages), on the web image and browser this job already has.
+      - name: A models file sends Yoruba to one model and English to another
+        if: steps.scope.outputs.run == 'true'
+        run: .github/deploy-two-providers.sh browser
+
       - name: The data spec's traces
         if: failure() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1781,6 +2023,7 @@ jobs:
           path: |
             web/test-results/selfhost-datasette
             web/test-results/deploy-operator-mcp
+            web/test-results/deploy-two-providers
           if-no-files-found: ignore
 
   # The same profile on an arm64 runner, the architecture of an Apple Silicon laptop: the transcribe
@@ -1904,23 +2147,30 @@ jobs:
   # made through sockguard, leave shapes/circle.py there and carry the value it computed into the conversation; a
   # second task is interrupted and resumed, three more finish through a worker restart with no Resume, Cancel
   # stops another's turn, a stale queued one expires, and one runs in a browser, as does the spine (an attached CSV,
-  # its step, a long task with the tab closed, the reopened answer's file and chart). Prints each service's memory for
+  # its step, a long task with the tab closed, the reopened answer's file and chart), and a schedule set to every minute
+  # runs in its conversation until Settings stops it. Prints each service's memory for
   # features.json's agent row. amd64 only: the sandbox runs on the runner's own Docker.
   # It also runs in the merge queue, on the merged tree, because the sandbox and worker paths it covers are
   # where two pull requests that each pass alone can break together.
-  # Three parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
-  # worker, cards or browser parts, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
+  # Four parallel legs (LONG_TASK_PART): each boots its own stack and runs the first long task, then one of the
+  # worker, cards or browser parts; the runsc leg instead makes the stack public with a Google login, installs gVisor,
+  # and checks the long task's code ran in sandboxes under runsc, so the job takes as long as its slowest leg. tier1-agent-verdict carries the
   # required check's name. Budget: 10 minutes wall per leg.
   tier1-agent:
     name: a long task runs code in the chat sandbox (${{ matrix.part }})
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Every turn here comes from an account the smoke signs up, so guest chat stays off: with it on, the stack is
+    # public and its sandbox refuses Docker's default runtime (sandbox_docker.py public_reasons).
+    env:
+      AUTOMATIC_LOGIN: "true"
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        part: [worker, cards, browser]
+        part: [worker, cards, browser, runsc]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1936,7 +2186,8 @@ jobs:
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
           # The long-task turns also drive web's worker, sandbox and background-task code, the tool loop and
-          # the long-task budget and the model prices it reads each round, the mock model, and the rail's parked-task marker.
+          # the long-task budget and the model prices it reads each round, the mock model, the rail's parked-task marker,
+          # and scheduled runs (the schedule_run card, the worker's firings, Settings' Stop).
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ sandbox/ selfhost/sockguard.yaml .github/workflows/selfhost.yml .github/deploy-agent-smoke.sh .github/deploy-agent.compose.yaml \
             web/src/lib/chat/server/worker/ web/src/lib/chat/server/mcp/sandboxServer.ts web/src/lib/chat/server/agentService.ts \
             'web/src/routes/chat/conversation/[id]/background-tasks/' web/scripts/lib/agentToken.mjs web/scripts/worker.ts web/vite.operator-cli.config.ts web/vite.defines.ts web/e2e/mock-model/ \
@@ -1945,11 +2196,26 @@ jobs:
             web/src/lib/chat/server/loop/ web/src/lib/chat/server/endpoints/openai/calculateTool.ts \
             web/src/lib/chat/server/db/longTaskTokenAllowance.ts web/src/lib/chat/server/db/backgroundTasks.ts \
             web/src/routes/chat/api/v2/background-tasks/ web/src/lib/chat/stores/waitingTasks.svelte.ts \
-            web/src/lib/chat/server/modelPrice.ts web/config/modelPrices.ts web/src/lib/chat/server/endpoints/openai/endpointOai.ts)
+            web/src/lib/chat/server/modelPrice.ts web/config/modelPrices.ts web/src/lib/chat/server/endpoints/openai/endpointOai.ts \
+            web/src/lib/chat/server/mcp/scheduleKit.ts web/src/lib/chat/server/db/userSchedules.ts \
+            'web/src/routes/chat/settings/(nav)/scheduled-runs/')
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/, sandbox/ or long-task change against the base; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # gVisor as selfhost/README.md installs it. Before the registry, since registering it restarts Docker.
+      - name: Install gVisor (runsc leg)
+        if: steps.scope.outputs.run == 'true' && matrix.part == 'runsc'
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq runsc
+          sudo runsc install
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}'
 
       # The image this commit builds is served from here, since web's and the worker's pull_policy is always.
       # A step, not a job service: services are pulled before any step, so before the mirror is set.
@@ -2037,8 +2303,13 @@ jobs:
 
       - name: Walk the README
         env:
+          AUTOMATIC_LOGIN: "" # the shipped default: no guests
+          SMOKE_PASSWORD: readme-walk-throwaway # typed at smoke.sh's prompt by a reader
           WALK_SOURCE: ${{ github.workspace }}
-        run: .github/selfhost-readme-walk.sh README.md
+        run: |
+          .github/selfhost-readme-walk.sh README.md 2>&1 | tee "$RUNNER_TEMP/walk.log"
+          # The README's ALPHA_ADMIN_EMAILS line made the account the walk created an admin.
+          grep -qx 'ok   signed in as you@example.org (admin)' "$RUNNER_TEMP/walk.log"
 
   # The stack with OPENAI_BASE_URL on a closed port (.github/selfhost-dead-provider-smoke.sh): the home
   # page and /api/status answer 200, /healthcheck answers 503 with the app up and the registry degraded,
@@ -2318,6 +2589,158 @@ jobs:
         working-directory: selfhost
         run: docker compose --profile local logs --no-color --tail 150 web || true
 
+  # selfhost/README.md, "Off this machine": the daily timer, installed as the README says, pushes a restic
+  # snapshot of the backup to a repository (a directory on the runner here, a server elsewhere in real use);
+  # the weekly check restores it into a throwaway stack; the stack is destroyed with its local backups, and
+  # the README's restore from the repository alone brings back a guest's and an account's conversation and
+  # an uploaded document (.github/selfhost-backup-walk.sh). Then a backup to a repository it cannot reach
+  # and a check with the wrong password must each post to ALERT_URL, read at a receiver on the runner.
+  # Budget: 45 minutes, most of it the image build and the first model start, as in backup-selfhost.
+  backup-offbox:
+    name: backup.sh's timer sends snapshots off the machine and a restore from them reads back
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      BACKUP_PROFILES: --profile local
+      MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
+      ALERT_PORT: "18767"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Model directory
+        run: |
+          {
+            echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models"
+            echo "BACKUP_STATE=$RUNNER_TEMP/backup-walk"
+            echo "ALERTS=$RUNNER_TEMP/alerts"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/selfhost-models"
+
+      - name: Restore the model cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LOCAL_MODELS_DIR }}
+          key: ${{ env.MODEL_CACHE_KEY }}
+
+      # The operator's alert URL: a receiver that keeps every POST body, one per line.
+      # The pinned release binary, not apt: the runner's package index sometimes cannot find restic, which
+      # failed the job before backup.sh ran. /usr/local/bin is on sudo's path, where the timer runs it.
+      - name: Install restic and start an alert receiver
+        env:
+          RESTIC_VERSION: 0.20.0
+          RESTIC_SHA256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/restic.bz2" "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2"
+          echo "${RESTIC_SHA256}  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bunzip2 -c "$RUNNER_TEMP/restic.bz2" | sudo install -m 0755 /dev/stdin /usr/local/bin/restic
+          restic version
+          : > "$ALERTS"
+          python3 -I -c '
+          import http.server, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8", "replace")
+                  with open(sys.argv[2], "a") as f:
+                      f.write(body.replace("\n", " ") + "\n")
+                  self.send_response(204)
+                  self.end_headers()
+              def log_message(self, *a):
+                  pass
+          http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+          ' "$ALERT_PORT" "$ALERTS" > /dev/null 2>&1 &
+          sleep 1
+          curl -fsS -o /dev/null -X POST --data-binary ready "http://127.0.0.1:$ALERT_PORT/" && grep -qx ready "$ALERTS"
+          : > "$ALERTS"
+
+      - name: Install as the README says, with a restic repository and ALERT_URL in .env
+        working-directory: selfhost
+        run: |
+          sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
+          {
+            echo "RESTIC_REPOSITORY=$RUNNER_TEMP/restic-repo"
+            echo "RESTIC_PASSWORD=$(openssl rand -hex 24)"
+            echo "ALERT_URL=http://127.0.0.1:$ALERT_PORT/"
+          } >> .env
+          docker compose --profile local up -d --wait db
+          docker compose --profile local up --build --wait
+
+      - name: Two conversations and an uploaded document
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh seed
+
+      # selfhost/README.md, "Off this machine".
+      - name: The daily timer's run pushes a snapshot, and the weekly check restores it
+        working-directory: selfhost
+        run: |
+          sudo ./backup.sh --install-timer
+          systemctl list-timers 'alpha-backup*' --no-pager
+          systemctl is-enabled alpha-backup.timer alpha-backup-check.timer
+          sudo systemctl start alpha-backup.service || { sudo journalctl -u alpha-backup --no-pager -o cat | tail -n 30; exit 1; }
+          sudo journalctl -u alpha-backup --no-pager -o cat | tail -n 15
+          RESTIC_REPOSITORY=$(sed -n 's/^RESTIC_REPOSITORY=//p' .env) RESTIC_PASSWORD=$(sed -n 's/^RESTIC_PASSWORD=//p' .env)
+          export RESTIC_REPOSITORY RESTIC_PASSWORD
+          snapshots=$(restic snapshots --json | jq length)
+          [ "$snapshots" = 1 ] || { echo "OFFBOX FAIL: the timer's run left $snapshots snapshots, not 1"; exit 1; }
+          echo "ok   the daily timer's run pushed 1 snapshot"
+          sudo systemctl start alpha-backup-check.service || { sudo journalctl -u alpha-backup-check --no-pager -o cat | tail -n 30; exit 1; }
+          sudo journalctl -u alpha-backup-check --no-pager -o cat | grep 'RESTORE CHECK PASS'
+          [ -z "$(docker ps -aq --filter label=com.docker.compose.project=alpha-restore-check)" ] ||
+            { echo "OFFBOX FAIL: the throwaway stack is still there"; exit 1; }
+          grep -q 'warning: keys/master.json' "$ALERTS" ||
+            { echo "OFFBOX FAIL: no warning reached ALERT_URL that keys/master.json is on this machine only"; exit 1; }
+          echo "ok   ALERT_URL was warned that keys/master.json has no copy off this machine"
+
+      - name: Destroy the stack and its local backups, restore from the repository alone
+        working-directory: selfhost
+        run: |
+          docker compose --profile local down -v
+          sudo rm -rf backups
+          docker compose --profile local up -d --wait
+          RESTIC_REPOSITORY=$(sed -n 's/^RESTIC_REPOSITORY=//p' .env) RESTIC_PASSWORD=$(sed -n 's/^RESTIC_PASSWORD=//p' .env)
+          export RESTIC_REPOSITORY RESTIC_PASSWORD
+          restic restore latest --target "$RUNNER_TEMP/from-restic"
+          ./restore.sh "$(dirname "$(find "$RUNNER_TEMP/from-restic" -name db.sql.gz)")"
+
+      - name: Conversations and document read back
+        working-directory: selfhost
+        run: ../.github/selfhost-backup-walk.sh check
+
+      - name: A failed backup and a failed restore check post to ALERT_URL
+        working-directory: selfhost
+        run: |
+          # The value the master-key warning printed in the steps before, kept for the last check below.
+          id=$(grep -oE 'MASTER_KEY_OFFBOX=[0-9]+-[0-9]+' "$ALERTS" | tail -n 1)
+          [ -n "$id" ] || { echo "OFFBOX FAIL: the master-key warning named no MASTER_KEY_OFFBOX value"; exit 1; }
+          : > "$ALERTS"
+          touch "$RUNNER_TEMP/not-a-repository"
+          if RESTIC_REPOSITORY=$RUNNER_TEMP/not-a-repository/repo ./backup.sh; then echo "OFFBOX FAIL: a backup to an unreachable repository succeeded"; exit 1; fi
+          if RESTIC_PASSWORD=wrong ./backup.sh --check-restore; then echo "OFFBOX FAIL: a check with the wrong password passed"; exit 1; fi
+          echo "received:"; sed 's/^/  /' "$ALERTS"
+          grep -q 'can neither open nor create the repository' "$ALERTS" || { echo "OFFBOX FAIL: the failed backup posted nothing"; exit 1; }
+          grep -q 'will not open with this RESTIC_PASSWORD' "$ALERTS" || { echo "OFFBOX FAIL: the failed check posted nothing"; exit 1; }
+          # That value set in .env stops the warning, so a passing check posts nothing.
+          echo "$id" >> .env
+          : > "$ALERTS"
+          ./backup.sh --check-restore
+          [ ! -s "$ALERTS" ] || { echo "OFFBOX FAIL: with $id set, a passing check still posted: $(cat "$ALERTS")"; exit 1; }
+          echo "ok   $id in .env stops the master-key warning"
+          echo "OFFBOX BACKUP PASS"
+
+      - name: Web's log on failure
+        if: failure()
+        working-directory: selfhost
+        run: docker compose --profile local logs --no-color --tail 150 web || true
+
   # selfhost/README.md, "Move your install": a stack with a guest's and an account's conversation and an
   # uploaded document moves its database to a separate Postgres with selfhost/move-db.sh. The script
   # backs up first and compares every table's row count; then the bundled db must be stopped, web must
@@ -2412,7 +2835,9 @@ jobs:
   # selfhost/move-files.sh, which backs up first and checks every file's checksum in the bucket. Then web
   # must run with CUSTODIAL_STORAGE_BACKEND=s3 and the walk's conversations and document must read back
   # (.github/selfhost-backup-walk.sh). The dispatch input move_files_injure deletes the document from the
-  # bucket after the move, which must fail.
+  # bucket after the move, which must fail. Then the README's key rotation runs on the same stack
+  # (.github/selfhost-key-rotation-walk.sh); rotate_injure=skip-add restarts web on a key SeaweedFS never
+  # issued, which must fail.
   move-files-selfhost:
     name: a self-host stack keeps every file when its files move from the volume to an S3 bucket
     if: github.event_name != 'merge_group'
@@ -2422,6 +2847,7 @@ jobs:
       contents: read
     env:
       MOVE_FILES_INJURE: ${{ inputs.move_files_injure || 'none' }}
+      ROTATE_INJURE: ${{ inputs.rotate_injure || 'none' }}
       BACKUP_PROFILES: --profile local --profile s3
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
@@ -2486,6 +2912,12 @@ jobs:
         working-directory: selfhost
         run: ../.github/selfhost-backup-walk.sh check
 
+      # selfhost/README.md, "Rotate the bucket's key": the SeaweedFS steps on this running stack, with no
+      # download of the document refused while web and the worker restart on the new key.
+      - name: Rotate the bucket's key as the README says
+        working-directory: selfhost
+        run: ../.github/selfhost-key-rotation-walk.sh
+
       - name: Web's log on failure
         if: failure()
         working-directory: selfhost
@@ -2500,7 +2932,8 @@ jobs:
   files-selfhost:
     name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read

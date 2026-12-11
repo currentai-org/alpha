@@ -1,7 +1,9 @@
 # Keeps a release pull request open on main with release-please (googleapis/release-please-action,
 # Apache-2.0). It reads the conventional-commit titles merged since the last release, picks the next
 # semver version, and writes CHANGELOG.md and version.txt. Merging that pull request tags main vX.Y.Z and
-# writes a GitHub release; the tag then starts deploy.yml's production deploy and image.yml's signed image.
+# writes its GitHub release as a draft (release-please-config.json's draft and force-tag-creation, so the tag
+# exists before the release is published); the tag then starts deploy.yml's production deploy and image.yml's
+# signed image, and image.yml publishes the draft once the image is tagged.
 # release-please-config.json and .release-please-manifest.json hold its settings and the current version.
 # release-please finds the current version through the GitHub release named in the manifest, so a release a
 # maintainer tags by hand also needs that GitHub release, created on the tag, and the manifest set to its

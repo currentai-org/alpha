@@ -56,6 +56,9 @@ jobs:
       # chat settings as the ALPHA_KEYS=own-model-server route the README gives.
       - name: setup.sh asks for your own endpoint and writes what the scripted route writes
         run: .github/setup-own-endpoint-test.sh
+      # A key the provider refuses is named as the problem; an unreachable provider stops nothing.
+      - name: setup.sh says when the provider refuses the key
+        run: .github/setup-key-check-test.sh
 
   web-check:
     name: web type check
@@ -105,6 +108,35 @@ jobs:
       - name: Unit tests (server, hermetic)
         working-directory: web
         run: pnpm test:ci:fast
+
+  # The Svelte component tests (vite.config.ts's `client` project, `*.svelte.test.ts`) in headless
+  # Chromium. The project is opt-in locally; here it runs on every pull request.
+  web-client:
+    name: web component tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Compile messages
+        working-directory: web
+        run: pnpm i18n:compile
+      - name: Headless Chromium
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium-headless-shell
+      # vite.config.ts's client project excludes the files that already failed when this job first ran.
+      - name: Component tests
+        working-directory: web
+        run: pnpm test:client
 
   # The specs that need a database: the conversation API, the background-task queue and the guard
   # conformance suite's background-worker path among them. vite.config.ts lists them (STATEFUL_SERVER_SPECS).
@@ -188,6 +220,9 @@ jobs:
       # namespaces through AppArmor, which stops bubblewrap from bringing up loopback inside one.
       - name: Install bubblewrap
         run: |
+          # The runner image also lists Microsoft's package server, which nothing here installs from. When it
+          # refuses a request, apt-get update fails.
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | xargs -0r sudo rm -f
           sudo apt-get -o DPkg::Lock::Timeout=180 update
           sudo apt-get -o DPkg::Lock::Timeout=180 install -y bubblewrap make postgresql
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -260,6 +295,8 @@ jobs:
       # A scheduled watcher posts when its check starts failing and when it recovers, never on every run.
       - name: watchers post only on a change
         run: .github/scripts/alert-on-change.test.sh
+      - name: a release image whose build fails, times out or never starts posts an alert
+        run: .github/scripts/image-failure-alert.test.sh
       - name: release drift reads each state
         run: .github/scripts/release-drift.test.sh
       - name: the default image check reads each state
@@ -278,6 +315,8 @@ jobs:
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data
         run: deploy/update.test.sh
+      - name: in the merge queue, a migration passes only when its own pull request is labelled migration-contract
+        run: .github/migrations-contract-filter.test.sh
       - name: the AWS env step needs no MODEL_ALLOWLIST from a hosted config, and still does from a self-host one
         run: deploy/aws/env-keys.test.sh
       - name: the deploy smoke fails an answer that is only tool narration
@@ -291,8 +330,14 @@ jobs:
         run: deploy/check-openssl-ignores.test.sh
       - name: a snapshot that cannot be made stops the deploy before it migrates
         run: .github/scripts/neon-snapshot.test.sh
-      - name: the open-model reviewer reads no outsider's pull request until a writer labels it
-        run: .github/pr-reviewer/gate.test.sh
+      - name: the open-model reviewer reads an outsider's pull request only after a writer adds review-ok, and a writer approves it
+        run: .github/pr-reviewer/decide.test.sh
+      - name: the open-model reviewer's status fails when no review was posted, or no key could run one
+        run: .github/pr-reviewer/outcome.test.sh
+      - name: the open-model review is red in the merge queue for a head with no passing review
+        run: .github/pr-reviewer/queue.test.sh
+      - name: the reviewer replay counts a review with a focus area or security concern as a finding, and an unfinished one as unknown
+        run: .github/pr-reviewer/replay-grade.test.sh
       - name: actionlint
         run: |
           tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
@@ -421,10 +466,20 @@ jobs:
             echo "::notice::Using this change's .github/leak-check/ (a push to main, or a base commit without one)."
             cp -a .github/leak-check "$RUNNER_TEMP/"
           fi
+      # The pinned release binary (built with PCRE2), not apt: the runner's package index sometimes cannot
+      # find ripgrep, which failed the job before it read a line.
       - name: Install ripgrep
+        env:
+          RIPGREP_VERSION: 14.1.1
+          RIPGREP_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
         run: |
-          sudo apt-get -o DPkg::Lock::Timeout=180 update
-          sudo apt-get -o DPkg::Lock::Timeout=180 install -y ripgrep
+          dir="ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$dir.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/$dir.tar.gz"
+          echo "${RIPGREP_SHA256}  $RUNNER_TEMP/$dir.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$dir.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 "$dir/rg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rg" --pcre2-version
       - name: Pattern list from the secret
         id: patterns
         env:
@@ -482,10 +537,20 @@ jobs:
             echo "::notice::Using this change's .github/leak-check/ (a push to main, or a base commit without the text check)."
             cp -a .github/leak-check "$RUNNER_TEMP/"
           fi
+      # The pinned release binary (built with PCRE2), not apt: the runner's package index sometimes cannot
+      # find ripgrep, which failed the job before it read a line.
       - name: Install ripgrep
+        env:
+          RIPGREP_VERSION: 14.1.1
+          RIPGREP_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
         run: |
-          sudo apt-get -o DPkg::Lock::Timeout=180 update
-          sudo apt-get -o DPkg::Lock::Timeout=180 install -y ripgrep
+          dir="ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$dir.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/$dir.tar.gz"
+          echo "${RIPGREP_SHA256}  $RUNNER_TEMP/$dir.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$dir.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 "$dir/rg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rg" --pcre2-version
       # This change's own copy, with a made-up pattern list: the check goes red on the word and green without it.
       - name: the text check fails on a made-up pattern and passes without it
         run: .github/leak-check/public-text-check.test.sh

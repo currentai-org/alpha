@@ -7,6 +7,11 @@
 #   sudo ./update.sh --install-timer  # an hourly systemd timer, run as whoever owns this checkout
 #   ./update.sh --check          # only say what it would do
 #
+# selfhost/update.sh is a link to this file, so the same script moves either stack: it works on the
+# compose file and .env in the directory it is run from. It moves only a stack that runs the published
+# image (deploy/, or selfhost/ with compose.release.yaml in COMPOSE_FILE); a stack built from this
+# checkout has no signed image to move to, and it says so and stops.
+#
 # Each run:
 #   1. reads the newest vX.Y.Z tag in the repository this checkout came from. ALPHA_UPDATE_CHANNEL=preview
 #      in .env (or the environment) takes pre-releases too; the default, stable, takes X.Y.Z only. It only
@@ -64,8 +69,18 @@ case "${1:-}" in
 esac
 
 log() { echo "update: $*"; }
+# ALERT_URL in .env (or the environment): every failure below, a rollback included, is POSTed to it as one
+# line of text, so an hourly timer run that went wrong reaches the operator. An ntfy topic, a Healthchecks
+# /fail URL or any webhook that takes a plain-text POST will do (README.md, "Alerts").
+alert() {
+	local url=${ALERT_URL:-$(sed -n 's/^[[:space:]]*ALERT_URL=//p' .env 2> /dev/null | tail -n 1 | sed -E "s/^[\"']//; s/[\"']$//")}
+	[ -n "$url" ] || return 0
+	curl -fsS --max-time 10 --retry 2 -H 'Content-Type: text/plain' --data-binary "Alpha update.sh on ${HOSTNAME:-$(uname -n)}: $1" "$url" > /dev/null 2>&1 ||
+		echo "update: could not post this failure to ALERT_URL" >&2
+}
 fail() {
 	echo "update: $*" >&2
+	alert "$*"
 	exit 1
 }
 
@@ -111,9 +126,21 @@ for tool in git curl jq docker; do command -v "$tool" > /dev/null || fail "needs
 [ -s .env ] || fail "no .env here ($here): run setup.sh first"
 git rev-parse --git-dir > /dev/null 2>&1 || fail "$here is not in a git checkout this user can read, so the release's own files cannot be checked out"
 
-# One run at a time: an hourly timer and a run by hand must not overlap.
+# The stack as compose reads it here, profiles and COMPOSE_FILE included. Empty when compose cannot render
+# it, and then the checks that read it pass.
+stack_config() { docker compose config --format json 2> /dev/null || true; }
+# web built from this checkout (selfhost/compose.yaml alone) would never run the image this verifies.
+if jq -e '.services.web.build' <<< "$(stack_config)" > /dev/null 2>&1; then
+	fail "web here is built from this checkout, so there is no signed image to move it to: add COMPOSE_FILE=compose.yaml:compose.release.yaml to .env (README.md, \"Upgrade\"), or upgrade by hand"
+fi
+
+# One run at a time: an hourly timer and a run by hand must not overlap, and a nightly backup.sh --scheduled
+# holds the same lock while it stops and starts services, so an update waits for it to finish.
 exec 9> .update.lock
-flock -n 9 || fail "another update.sh is running"
+if ! flock -n 9; then
+	log "waiting for the update.sh or scheduled backup.sh that holds .update.lock"
+	flock -w 3600 9 || fail "another update.sh or a scheduled backup.sh held .update.lock for an hour"
+fi
 
 # The compose profile `agent` became `sandbox`. The update that brings that change is run by the
 # previous release's update.sh, which leaves .env naming a profile no service has any more, so the
@@ -127,6 +154,34 @@ if grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bagent\b' .env && grep -qx sandbox
 	docker compose up -d --remove-orphans || true
 fi
 
+# The self-host safety screen became Qwen3Guard paired with Shieldstral. A stack that setup.sh gave
+# Shieldstral alone (GUARD_SHADOW_URL=http://shieldstral:8080, no QWEN3GUARD_URL or SAFETY_SCREEN of its
+# own) gets the pairing once its compose has the qwen3guard profile, by the same next-run rule as above.
+# Qwen3Guard starts and must be healthy before .env names its profile and address, so no turn is screened
+# against a classifier still loading. If the host has under 2 GB to spare or it does not come up, .env
+# records SAFETY_SCREEN=shieldstral, so web keeps Shieldstral alone and no later run tries again; the log
+# says how to switch by hand.
+if grep -qx 'GUARD_SHADOW_URL=http://shieldstral:8080' .env && ! grep -Eq '^[[:space:]]*(QWEN3GUARD_URL|SAFETY_SCREEN)=' .env &&
+	grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*\bsafety\b' .env && grep -qx qwen3guard <<< "$(docker compose config --profiles 2> /dev/null || true)"; then
+	switch="remove SAFETY_SCREEN=shieldstral from .env, add qwen3guard to COMPOSE_PROFILES and QWEN3GUARD_URL=http://qwen3guard:8080, then docker compose up -d"
+	free_mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2> /dev/null || echo 0)
+	if [ "${free_mb:-0}" -ge 2048 ] && docker compose --profile qwen3guard up -d --no-deps --wait --wait-timeout 900 qwen3guard > /dev/null 2>&1; then
+		sed -i -E '/^[[:space:]]*COMPOSE_PROFILES=/ s/$/,qwen3guard/' .env
+		echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> .env
+		# Under 8 GB, two Shieldstral slots leave room for both classifiers (setup.sh writes the same).
+		if [ "$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)" -lt 8192 ] && ! grep -q '^[[:space:]]*SHIELDSTRAL_SLOTS=' .env; then
+			printf 'SHIELDSTRAL_SLOTS=2\nSHIELDSTRAL_CTX=12288\n' >> .env
+			docker compose up -d --no-deps --wait shieldstral > /dev/null 2>&1 || true
+		fi
+		docker compose up -d --no-deps web > /dev/null 2>&1 || true
+		log "safety screen: Qwen3Guard now screens beside Shieldstral (qwen3guard profile and QWEN3GUARD_URL added to .env)"
+	else
+		docker compose --profile qwen3guard rm -fs qwen3guard > /dev/null 2>&1 || true
+		echo "SAFETY_SCREEN=shieldstral" >> .env
+		log "safety screen: Shieldstral alone stays (${free_mb} MB free; Qwen3Guard needs about 2 GB and a healthy start). To pair them later, $switch"
+	fi
+fi
+
 # The bundled SeaweedFS (`files`) is retired: a container an earlier release left running is removed. Its
 # volume stays.
 docker compose rm -fs files > /dev/null 2>&1 || true
@@ -134,12 +189,18 @@ docker compose rm -fs files > /dev/null 2>&1 || true
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
 # sandbox/, it is built again and the sandbox restarted on it. Only a host running the sandbox
-# profile builds anything.
+# profile builds anything, and only an agent-init whose build carries that label.
+# agent_image: the name agent-init builds (alpha-deploy-agent, alpha-selfhost-agent), or nothing.
+agent_image() {
+	jq -r '.services["agent-init"] | select(.build.labels["org.currentai.agent-service-tree"] != null) | .image // empty' \
+		<<< "$(stack_config)" 2> /dev/null || true
+}
 sandbox_current() {
-	grep -qx agent-init <<< "$(docker compose config --services 2> /dev/null || true)" || return 0
-	local tree built
+	local tree built image
+	image=$(agent_image)
+	[ -n "$image" ] || return 0
 	tree=$(git rev-parse HEAD:sandbox 2> /dev/null) || return 0
-	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' alpha-deploy-agent 2> /dev/null || true)
+	built=$(docker image inspect -f '{{index .Config.Labels "org.currentai.agent-service-tree"}}' "$image" 2> /dev/null || true)
 	[ "$tree" != "$built" ] || return 0
 	log "building the sandbox image for sandbox/ ${tree:0:12}"
 	if AGENT_SERVICE_TREE=$tree docker compose build agent-init; then
@@ -402,7 +463,8 @@ if came_up "$newest"; then
 	# The sandbox image is rebuilt only when sandbox/ changes, so its build cache mostly
 	# fills the disk. The filter takes entries unused for days, so a build in progress or a recent
 	# one, Alpha's or anyone's, keeps its cache.
-	if [ "$cache_hours" != 0 ] && docker image inspect alpha-deploy-agent > /dev/null 2>&1; then
+	agent=$(agent_image)
+	if [ "$cache_hours" != 0 ] && [ -n "$agent" ] && docker image inspect "$agent" > /dev/null 2>&1; then
 		docker builder prune -f --filter "until=${cache_hours}h" > /dev/null 2>&1 || true
 	fi
 	sandbox_current

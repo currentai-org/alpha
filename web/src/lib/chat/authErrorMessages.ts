@@ -59,3 +59,18 @@ export function friendlyPasskeyError(error: PasskeyError, providers: string[]): 
 	}
 	return error.message ?? "Couldn't start passkey sign-in. Try again in a moment.";
 }
+
+/** The `{code, message}` a failed `authClient.signIn.social()` returns. */
+export type SocialSignInError = { code?: string; message?: string };
+
+// The organisation's own login on a self-host (orgOidc.ts) shows its button while Better Auth still holds
+// it for a discovery retry, so a click while the provider is down or misconfigured (no JWKS, a wrong
+// issuer) gets PROVIDER_NOT_FOUND. That text names neither the login nor what to do, and the person who
+// can fix it is the organisation's admin, so the copy names the login as its operator called it and
+// says where to look. Any other failure keeps the server's own message.
+export function friendlyOrgSignInError(error: SocialSignInError, name: string): string {
+	if (error.code === "PROVIDER_NOT_FOUND") {
+		return `${name} can't be reached right now. Try again in a minute; if it keeps failing, ask whoever runs this Alpha to check that ${name} is up and that its sign-in settings (OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET) are right.`;
+	}
+	return error.message ?? `Couldn't start sign-in with ${name}.`;
+}

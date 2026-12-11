@@ -69,6 +69,8 @@ export const GET: RequestHandler = async ({ locals, params, request }) => {
 		// The Mila output guard ended this conversation: the page shows a status line in place of the composer.
 		crisisEnded: Boolean(conversation.crisisEndedAt),
 		expiresAt,
+		// A temporary chat: the page shows that it goes when the person leaves it, and deletes it then.
+		temporary: Boolean(conversation.temporary),
 	});
 };
 

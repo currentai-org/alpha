@@ -1,7 +1,7 @@
 /**
- * Daily TTL garbage collection endpoint. The worker runs the same cleanup from its queue
- * ($lib/chat/server/worker/schedules.ts), and vercel.json registers no cron; this route is for a
- * deployment with no worker that points a scheduler at it.
+ * Daily TTL garbage collection endpoint. vercel.json's cron calls it at 03:00 UTC, and a worker runs the
+ * same cleanup from its queue ($lib/chat/server/worker/schedules.ts). Running both is harmless: it deletes
+ * only rows already past their expiry. Any other deployment with no worker can point a scheduler at it.
  *
  * Auth: the caller sends `Authorization: Bearer ${CRON_SECRET}` (Vercel's cron sends it when the env var
  * is set: https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs). We require it in production —

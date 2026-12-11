@@ -2,195 +2,242 @@ name: Open-model review
 
 # PR-Agent (github.com/The-PR-Agent/pr-agent) reads each pull request into main through the GitHub API and
 # posts its findings as one comment, edited in place on each later review. An open-weight model answers,
-# through an OpenAI-compatible endpoint. It is advice only: the job ends green whatever the review says,
-# and it is not a required check. A review that never posts (the model refused, timed out, or is not served)
-# fails the job, so a reviewer that has stopped working shows red instead of passing with no comment; it
-# still blocks nothing. pr-review.yml, the reviewer with the verdict, is separate.
+# through an OpenAI-compatible endpoint. A finding the first model calls serious fails the job; one the
+# fallback model calls serious does not. It is not a required check, so it blocks no merge. A review that
+# never posts (the model refused, timed out, or is not served) fails the job too, so a reviewer that has
+# stopped working shows red instead of passing with no comment.
+# pr-review.yml, the reviewer with the verdict, is separate.
 #
 # The model key is the secret PR_REVIEW_MODEL_KEY in the GitHub environment pr-review, which only the
 # review job below names: a capped key on the organization's own model gateway. The environment's variables
 # PR_REVIEW_MODEL_BASE (the endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id,
-# default mistral-large-latest) choose where the review goes. While the secret is empty the reviewer is inert:
-# the job says so in a notice, makes no model call and ends green.
+# default mistral-large-latest) choose where the review goes. While the secret is empty the job makes no model
+# call and fails, since green would say a review happened.
 #
 # The call streams. The gateway's edge answers 504 when no byte arrives in 60 s, and a reasoning model thinks
 # longer than that before it writes: non-streamed, Kimi-K3 at 16000 output tokens got that 504, and at 4096 it
 # spent the whole budget on reasoning and returned nothing. Streamed, its first byte comes in about a second.
 # zai-org/GLM-5.3 is not served on the gateway at all.
 #
-# Its review is advice and blocks nothing. Graded on Kimi-K3 (streamed, about a minute a review): it raised
-# nothing false on the agent-mode deploy pull request, and it missed a planted defect, a test grepping stdout for
-# a notice setup.sh prints to stderr. PR-Agent reads the diff and the lines around it, never the rest of the
+# Graded on Kimi-K3 (streamed, about a minute a review): it raised nothing false on the agent-mode deploy
+# pull request, and it missed a planted defect, a test grepping stdout for a notice setup.sh prints to stderr. PR-Agent reads the diff and the lines around it, never the rest of the
 # repository, so a contract that lives in another file (here, that say() writes to stderr) is invisible to it.
 # Catching that needs a reviewer that can read the repository.
 #
-# It runs on pull_request_target so it can read a fork's pull request, and it never checks out or runs
-# the pull request's code: the gate job checks out only this repository's main for gate.sh, and PR-Agent
-# reads the diff from the API. Because pull_request_target is outside the fork-approval setting, the gate
-# job decides first (.github/pr-reviewer/gate.sh):
-#   - an author with write access (OWNER, MEMBER or COLLABORATOR) is reviewed on open, reopen, ready for
-#     review and each push;
-#   - anyone else is reviewed only when someone with write, maintain or admin access adds the review-ok
-#     label, checked against the API at that moment;
-#   - a push from anyone else takes review-ok off, so each new revision needs a fresh look.
-# PR-Agent reads .pr_agent.toml from main, never from the pull request, so a pull request cannot change
-# how it is reviewed.
+# It runs on workflow_run, after pr-review-request.yml finishes. workflow_run always runs main's copy of
+# this file, which is the one ref the pr-review environment admits, so the key stays reachable from main
+# alone. It never checks out or runs the pull request's code: PR-Agent reads the diff from the API as text,
+# and nothing the model writes is acted on. PR-Agent reads .pr_agent.toml from main, never from the pull
+# request, so a pull request cannot change how it is reviewed. A fork's run of pr-review-request.yml is the
+# fork's own copy, so this job trusts only what it reads from the API: which pull request, its head, its
+# labels, its reviews and each person's permission.
+#
+# What it does is decided by .github/pr-reviewer/decide.sh, tested by decide.test.sh. A pull request from
+# an author with write access is reviewed on every revision. An outside author's is read by the model only
+# after someone with write access adds review-ok, each review uses the label up, and its status turns
+# success only when someone with write access approves the head commit. The model's text is advice for
+# that person and never the gate, since an outsider's diff can carry instructions aimed at the model.
+#
+# A workflow_run job is not listed on the pull request, so this job sets the commit status
+# "Open-model review" on the pull request's head: pending while it runs or waits for approval, then
+# success, or failure when no review was posted or the first model called a finding serious. The status says
+# when the fallback model wrote the review. A push gets a new review, which can clear a failure.
 
 on:
-  # zizmor: ignore[dangerous-triggers] the gate job decides before anything reads the pull request, and nothing checks out or runs its code
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, ready_for_review, synchronize, labeled]
+  # zizmor: ignore[dangerous-triggers] nothing checks out or runs the pull request's code; an outside author's pull request is read only after review-ok from someone with write access
+  workflow_run:
+    workflows: [Open-model review request]
+    types: [completed]
 
 permissions: {}
 
 jobs:
-  gate:
-    name: decide whether to review
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      decision: ${{ steps.gate.outputs.decision }}
-    steps:
-      # The base branch's copy of the gate: pull_request_target checks out main, not the pull request.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/pr-reviewer
-      - name: Gate
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ACTION: ${{ github.event.action }}
-          ASSOCIATION: ${{ github.event.pull_request.author_association }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          LABEL: ${{ github.event.label.name }}
-          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'review-ok') }}
-          SENDER: ${{ github.event.sender.login }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          set -uo pipefail
-          # The sender of a review-ok label is looked up, and the author whenever the event's association
-          # isn't OWNER, MEMBER or COLLABORATOR, since a member whose org membership is private arrives as
-          # CONTRIBUTOR. A failed lookup leaves the permission empty, which the gate reads as no write access.
-          PERMISSION="" AUTHOR_PERMISSION=""
-          if [ "$ACTION" = labeled ] && [ "$LABEL" = review-ok ]; then
-            PERMISSION="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$SENDER/permission" --jq .permission)" || PERMISSION=""
-          fi
-          case "$ASSOCIATION" in
-            OWNER | MEMBER | COLLABORATOR) ;;
-            *) AUTHOR_PERMISSION="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$AUTHOR/permission" --jq .permission)" || AUTHOR_PERMISSION="" ;;
-          esac
-          echo "author association $ASSOCIATION, author permission ${AUTHOR_PERMISSION:-not looked up}"
-          export PERMISSION AUTHOR_PERMISSION
-          verdict="$(.github/pr-reviewer/gate.sh)"
-          echo "$verdict"
-          if [ "$(sed -n 's/^decision=//p' <<< "$verdict")" != run ]; then
-            echo "::notice title=Open-model review did not run::$(sed -n 's/^reason=//p' <<< "$verdict")"
-          fi
-
-  unlabel:
-    name: take review-ok off a new revision
-    needs: gate
-    if: needs.gate.outputs.decision == 'remove-label'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Remove review-ok
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -uo pipefail
-          # A 404 means the label is already off, which is the state this step wants.
-          if gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review-ok" > /dev/null; then
-            echo "::notice title=Open-model review::A new revision came in; review-ok is off until someone with write access looks again."
-          else
-            echo "::notice title=Open-model review::review-ok could not be removed (it may already be off)."
-          fi
-
   review:
     name: Open-model review
-    needs: gate
-    if: needs.gate.outputs.decision == 'run'
+    if: >-
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review') &&
+      github.event.workflow_run.conclusion == 'success'
     environment: pr-review
+    # One run at a time per head branch. GitHub keeps only the newest pending run in a group, so the run
+    # that arrives may be another event's; decide.sh reads the pull request's current state, so the newest
+    # run still does what a dropped one would have.
     concurrency:
-      group: pr-review-open-model-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      group: pr-review-open-model-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      # PR-Agent's settings, the same for both models.
+      # A fixed OpenAI-compatible provider, so the model id reaches the endpoint as it is written, and every
+      # call to an endpoint whose base holds /v1 (each one this job names) streams.
+      LITELLM__CUSTOM_LLM_PROVIDER: openai
+      LITELLM__FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
+      LITELLM__FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'
+      # No fallback inside PR-Agent: nothing it posts says which model answered. The fallback is a step of its own.
+      CONFIG__FALLBACK_MODELS: '[]'
+      CONFIG__NUM_RETRIES: "1"
+      CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: "false"
+      CONFIG__AI_TIMEOUT: "120"
+      # Bounded input and output. A diff past the input budget is clipped to fit the one call. A reasoning
+      # model spends most of its output on thinking: at 4096 Kimi-K3 ran out before writing the review.
+      CONFIG__CUSTOM_MODEL_MAX_TOKENS: "48000"
+      CONFIG__MAX_MODEL_TOKENS: "48000"
+      CONFIG__MAX_OUTPUT_TOKENS: "16000"
+      CONFIG__LARGE_PATCH_POLICY: clip
+      CONFIG__TEMPERATURE: "0.2"
+      CONFIG__PUBLISH_OUTPUT_PROGRESS: "false"
+      PR_REVIEWER__ENABLE_LARGE_PR_CHUNKING: "false"
+      PR_REVIEWER__NUM_MAX_FINDINGS: "5"
+      # One comment, edited in place; no labels and no linked-issue fetch.
+      PR_REVIEWER__PERSISTENT_COMMENT: "true"
+      PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY: "false"
+      PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT: "false"
+      PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW: "false"
+      # Its first reviews flagged trade-offs the diff's own comments state, and an operator's own .env value
+      # as an injection risk. Only a defect tied to a failing input counts.
+      PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
+        Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
+        comments already state is not a finding. A value the operator sets in their own .env is not an
+        injection risk. If nothing qualifies, say "no issues". Begin each issue_header with "Serious: " when the
+        defect would, in ordinary use, lose or expose data, let someone past a permission or limit, break a
+        release, or stop a feature working; begin it with "Minor: " for any other defect.
     steps:
+      # main's copy of the decision, never the pull request's: workflow_run checks out the default branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/pr-reviewer
+      # Everything decide.sh reads comes from the API. A fork's pull request is found by its head owner and
+      # branch, since GitHub names no pull request on a fork's workflow_run.
+      - name: Decide
+        id: decide
+        env:
+          SAME_REPO_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: .github/pr-reviewer/decide-inputs.sh
+      - name: Mark the review pending
+        if: steps.decide.outputs.review == 'yes'
+        env:
+          PR: ${{ steps.decide.outputs.number }}
+        run: |
+          set -euo pipefail
+          date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/started"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=pending -f context="Open-model review" \
+            -f description="Reviewing" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
       - name: Is a model key configured
         id: key
+        if: steps.decide.outputs.review == 'yes'
         env:
           MODEL_KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
         run: |
           if [ -n "${MODEL_KEY:-}" ]; then
             echo "has=1" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=Open-model review::no model key configured; the reviewer is inert"
+            echo "::notice title=Open-model review::no model key configured, so nothing is reviewed"
           fi
       # The image digest is the multi-arch index of pragent/pr-agent:0.50.0-github_action, which carries a
-      # GitHub artifact attestation from The-PR-Agent/pr-agent.
+      # GitHub artifact attestation from The-PR-Agent/pr-agent. Its CLI reviews one pull request by URL; the
+      # image's action entrypoint would read the workflow_run event, which names no pull request it knows.
       - name: Review
         id: review
         if: steps.key.outputs.has == '1'
         continue-on-error: true
         uses: docker://pragent/pr-agent@sha256:548e894a88071180832b2f4233f734d0acd0db1a879e2fcbaa70bac8b8372ebe # 0.50.0-github_action
+        with:
+          entrypoint: python
+          args: /app/pr_agent/cli.py --pr_url=${{ github.server_url }}/${{ github.repository }}/pull/${{ steps.decide.outputs.number }} review
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          OPENAI_KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
-          OPENAI.API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
-          # A fixed OpenAI-compatible provider, so the model id reaches the endpoint as it is written, and every
-          # call to an endpoint whose base holds /v1 (each one this job names) streams.
-          config.model: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
-          LITELLM.CUSTOM_LLM_PROVIDER: openai
-          LITELLM.FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
-          LITELLM.FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'
-          # When the first model posts nothing (Kimi-K3 ends at finish_reason "length" with an empty answer on
-          # a diff past the input budget), Mistral Large on the same gateway, key and endpoint takes one more
-          # call. It is not a reasoning model, so the output budget goes to the review. No chunked review of a
-          # large diff.
-          config.fallback_models: '["mistralai/mistral-large-2512"]'
-          config.num_retries: "1"
-          config.retry_same_model_on_timeout: "false"
-          config.ai_timeout: "120"
-          # Bounded input and output. A diff past the input budget is clipped to fit the one call. A reasoning
-          # model spends most of its output on thinking: at 4096 Kimi-K3 ran out before writing the review.
-          config.custom_model_max_tokens: "48000"
-          config.max_model_tokens: "48000"
-          config.max_output_tokens: "16000"
-          config.large_patch_policy: clip
-          config.temperature: "0.2"
-          config.publish_output_progress: "false"
-          pr_reviewer.enable_large_pr_chunking: "false"
-          pr_reviewer.num_max_findings: "5"
-          # One comment, edited in place; no labels and no linked-issue fetch.
-          pr_reviewer.persistent_comment: "true"
-          pr_reviewer.enable_review_labels_security: "false"
-          pr_reviewer.enable_review_labels_effort: "false"
-          pr_reviewer.require_ticket_analysis_review: "false"
-          # Its first reviews flagged trade-offs the diff's own comments state, and an operator's own .env value
-          # as an injection risk. Only a defect tied to a failing input counts.
-          pr_reviewer.extra_instructions: >-
-            Report only a defect you can tie to a concrete failing input or state. A trade-off the diff or its
-            comments already state is not a finding. A value the operator sets in their own .env is not an
-            injection risk. If nothing qualifies, say "no issues".
-          # The gate already chose this event, so PR-Agent reviews on every action this workflow takes.
-          github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize", "labeled"]'
-          github_action_config.auto_review: "true"
-          github_action_config.auto_describe: "false"
-          github_action_config.auto_improve: "false"
-          github_action_config.fail_on_command_errors: "false"
-      - name: No review was posted
-        if: steps.review.outcome == 'failure'
+          GITHUB__USER_TOKEN: ${{ github.token }}
+          GITHUB__DEPLOYMENT_TYPE: user
+          OPENAI__KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
+          OPENAI__API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
+          CONFIG__MODEL: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+      - name: Did the first model post a review
+        id: first
+        if: steps.key.outputs.has == '1'
+        env:
+          PR: ${{ steps.decide.outputs.number }}
         run: |
-          echo "::error title=Open-model review::PR-Agent posted no review; the reason is in the Review step's log. This check is not required, so the pull request can still merge."
-          exit 1
+          set -uo pipefail
+          # PR-Agent's CLI can end 0 having posted nothing, so its comment itself is the evidence: one created
+          # or edited since the job started.
+          STARTED="$(cat "$RUNNER_TEMP/started")"
+          export STARTED
+          # When the comments can't be read, assume it did: its findings then count, and a missing review still fails.
+          comments="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments")" || { echo "ok=1" >> "$GITHUB_OUTPUT"; exit 0; }
+          n="$(.github/pr-reviewer/outcome.sh posted <<< "$comments")"
+          if [ "${n:-0}" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      # When the first model posts nothing (Kimi-K3 ends at finish_reason "length" with an empty answer on a diff
+      # past the input budget), Mistral Large on the same gateway, key and endpoint takes one more call. It is not
+      # a reasoning model, so the output budget goes to the review. The status names the fallback's serious
+      # findings, and they fail nothing.
+      - name: Review with the fallback model
+        id: fallback
+        if: steps.key.outputs.has == '1' && steps.first.outputs.ok != '1'
+        continue-on-error: true
+        uses: docker://pragent/pr-agent@sha256:548e894a88071180832b2f4233f734d0acd0db1a879e2fcbaa70bac8b8372ebe # 0.50.0-github_action
+        with:
+          entrypoint: python
+          args: /app/pr_agent/cli.py --pr_url=${{ github.server_url }}/${{ github.repository }}/pull/${{ steps.decide.outputs.number }} review
+        env:
+          GITHUB__USER_TOKEN: ${{ github.token }}
+          GITHUB__DEPLOYMENT_TYPE: user
+          OPENAI__KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
+          OPENAI__API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
+          CONFIG__MODEL: mistralai/mistral-large-2512
+      - name: Was a review posted
+        id: posted
+        if: steps.key.outputs.has == '1'
+        env:
+          PR: ${{ steps.decide.outputs.number }}
+        run: |
+          set -uo pipefail
+          STARTED="$(cat "$RUNNER_TEMP/started")"
+          export STARTED
+          n="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" | .github/pr-reviewer/outcome.sh posted)"
+          echo "PR-Agent comments since $STARTED: ${n:-unknown}"
+          if [ "${n:-0}" -gt 0 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+          serious="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" | .github/pr-reviewer/outcome.sh serious)"
+          echo "serious findings: ${serious:-unknown}"
+          echo "serious=$serious" >> "$GITHUB_OUTPUT"
+      - name: Take review-ok off
+        if: always() && steps.decide.outputs.consume == 'yes'
+        env:
+          PR: ${{ steps.decide.outputs.number }}
+        run: |
+          set -uo pipefail
+          # A 404 means the label is already off, which is the state this step wants.
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/review-ok" > /dev/null || true
+          echo "::notice title=Open-model review::review-ok is off; the next revision needs it again"
+      - name: Set the review status
+        if: always() && steps.decide.outputs.number != ''
+        env:
+          REVIEW: ${{ steps.decide.outputs.review }}
+          STATUS_NOW: ${{ steps.decide.outputs.status_now }}
+          STATUS_IF_POSTED: ${{ steps.decide.outputs.status_if_posted }}
+          REASON: ${{ steps.decide.outputs.reason }}
+          HAS_KEY: ${{ steps.key.outputs.has }}
+          POSTED: ${{ steps.posted.outputs.ok }}
+          SERIOUS: ${{ steps.posted.outputs.serious }}
+          FALLBACK: ${{ steps.first.outputs.ok != '1' && '1' || '' }}
+        run: |
+          set -euo pipefail
+          out="$(.github/pr-reviewer/outcome.sh status)"
+          state="$(sed -n 's/^state=//p' <<< "$out")" desc="$(sed -n 's/^desc=//p' <<< "$out")"
+          echo "$state: $desc"
+          if [ "$state" = none ]; then exit 0; fi
+          # A commit status description holds at most 140 characters.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$state" -f context="Open-model review" \
+            -f description="${desc:0:140}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          if [ "$state" = failure ]; then
+            echo "::error title=Open-model review::$desc"
+            exit 1
+          fi

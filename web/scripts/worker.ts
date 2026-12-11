@@ -11,7 +11,8 @@
  * seconds.
  *
  * It also runs the long tasks a person hands off in chat (src/lib/chat/server/worker/longTask.ts), each
- * as the conversation's next turn through the same handler a browser posts to.
+ * as the conversation's next turn through the same handler a browser posts to, and fires people's
+ * recurring runs (src/lib/chat/server/worker/userSchedules.ts), each of which queues one such task.
  *
  * It serves nothing, so its health is a heartbeat: WORKER_HEARTBEAT_FILE (/tmp/alpha-worker-heartbeat by
  * default) is written once the schedules are in place and again after every job, and the minute probes
@@ -39,13 +40,15 @@ if (!env.AWS_SECRET_ACCESS_KEY && env.FILES_SECRET_KEY) env.AWS_SECRET_ACCESS_KE
 await adoptAgentToken(env, (msg: string) => console.log(`[worker] ${msg}`));
 await adoptMasterKey(env, (msg: string) => console.log(`[worker] ${msg}`));
 
-const [{ ready }, { logger }, { SCHEDULED_JOBS, startSchedules }, { startLongTasks }, { stopLongTasksForRestart }] = await Promise.all([
-	import("../src/lib/chat/server/config"),
-	import("../src/lib/chat/server/logger"),
-	import("../src/lib/chat/server/worker/schedules"),
-	import("../src/lib/chat/server/worker/longTaskQueue"),
-	import("../src/lib/chat/server/worker/longTask"),
-]);
+const [{ ready }, { logger }, { SCHEDULED_JOBS, startSchedules }, { startLongTasks }, { stopLongTasksForRestart }, { startUserSchedules }] =
+	await Promise.all([
+		import("../src/lib/chat/server/config"),
+		import("../src/lib/chat/server/logger"),
+		import("../src/lib/chat/server/worker/schedules"),
+		import("../src/lib/chat/server/worker/longTaskQueue"),
+		import("../src/lib/chat/server/worker/longTask"),
+		import("../src/lib/chat/server/worker/userSchedules"),
+	]);
 
 const STOP_TIMEOUT_MS = 20_000;
 const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE?.trim() || "/tmp/alpha-worker-heartbeat";
@@ -82,6 +85,8 @@ const jobs: ScheduledJob[] = SCHEDULED_JOBS.map((job) => ({
 }));
 await startSchedules(boss, jobs);
 await startLongTasks(boss, { onDone: heartbeat });
+// People's recurring runs (worker/userSchedules.ts): each firing queues a long task above.
+await startUserSchedules(boss);
 heartbeat();
 logger.info({ jobs: SCHEDULED_JOBS.map((j) => `${j.name} ${j.cron} UTC`) }, "[worker] started");
 

@@ -16,6 +16,9 @@ create that binds a host path, runs privileged, shares a host namespace, adds a 
   workspaces intact: `adopt`, run at start, keeps each running one with a fresh idle window and removes stopped ones.
   A restart of the Docker daemon or the host stops them, and with them their workspaces.
 - Files go through `exec` (base64 over argv out, base64 on stdout back), so the proxy needs no archive endpoint.
+- `AGENT_SANDBOX_RUNTIME=runsc` runs every sandbox under gVisor (Apache-2.0), which answers the code's system
+  calls in its own user-space kernel instead of the host's. `check_runtime`, run at start, proves Docker has it.
+  A stack open to the public (`public_reasons`) may not run code on the default runc: the service refuses to start.
 
 Nothing imports this module unless `AGENT_SANDBOX_BACKEND=docker`, and the `docker` package is imported only here.
 """
@@ -53,6 +56,49 @@ _CHUNK = 32 * 1024
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
+GVISOR = "runsc"
+_RUNSC_MISSING = (
+    "AGENT_SANDBOX_RUNTIME=runsc, but Docker on this host has no runtime named runsc. Install gVisor and register "
+    "it with Docker (selfhost/README.md, \"Private and public stacks\": `sudo runsc install` then restart Docker), or unset "
+    "AGENT_SANDBOX_RUNTIME on a stack only you and people you trust use."
+)
+
+
+def public_reasons(env: dict[str, str]) -> list[str]:
+    """Why this stack lets strangers drive the sandbox: every setting that lets someone without an account here
+    chat, or make an account. An organisation's own login (OIDC_* / OAUTH_*) admits only its members, so it is not
+    one. Empty for a stack only its operator and the people they add can use."""
+    def v(k: str) -> str:
+        return env.get(k, "").strip()
+
+    reasons = []
+    if v("AUTOMATIC_LOGIN").lower() == "false":
+        reasons.append("guest chat is on (AUTOMATIC_LOGIN=false)")
+    if v("ALPHA_OPEN_SIGNUP").lower() == "true":
+        reasons.append("password sign-up is open to anyone (ALPHA_OPEN_SIGNUP=true)")
+    routes = set(v("AGENT_SANDBOX_SIGN_IN_ROUTES").split())
+    for route, why in (("email-code", "a mailer is set, so anyone with an email address can sign in by code"),
+                       ("google", "anyone with a Google account can sign in"),
+                       ("github", "anyone with a GitHub account can sign in"),
+                       ("hugging-face", "anyone with a Hugging Face account can sign in")):
+        if route in routes:
+            reasons.append(why)
+    return reasons
+
+
+# How a public stack may run code: gVisor is the supported strong isolation.
+SAFE_RUNTIMES = (
+    "Set AGENT_SANDBOX_RUNTIME=runsc to run each sandbox under gVisor (selfhost/README.md, \"Private and public "
+    "stacks\")",
+)
+
+
+def public_refusal(reasons: list[str]) -> str:
+    """The start-up error for a public stack on runc: what makes it public, and how to run it safely."""
+    return (
+        "the code sandbox will not run strangers' code on the host's own kernel: this stack is open to the public ("
+        + "; ".join(reasons) + "). " + "; or ".join(SAFE_RUNTIMES) + "; or close the stack to the public."
+    )
 
 
 @dataclass
@@ -65,6 +111,7 @@ class DockerConfig:
     memory_mb: int = 1024
     pids: int = 256
     tmpfs_mb: int = 512  # the home directory, which holds the workspace
+    runtime: str = ""  # "" is Docker's default (runc); "runsc" is gVisor
     api_version: str = "1.43"  # pinned, so the client never asks /version first
 
     def __post_init__(self) -> None:
@@ -72,6 +119,8 @@ class DockerConfig:
             raise ValueError("DOCKER_HOST for the docker sandbox is the socket proxy's tcp:// address, never a socket")
         if "@sha256:" not in self.image and not self.allow_tag:
             raise ValueError("AGENT_SANDBOX_IMAGE is pinned by digest (name@sha256:...)")
+        if self.runtime not in ("", GVISOR):
+            raise ValueError(f"AGENT_SANDBOX_RUNTIME is {GVISOR} (gVisor) or unset, not {self.runtime!r}")
 
 
 def _status(e: BaseException) -> int | None:
@@ -125,7 +174,35 @@ class DockerBackend:
             # code. `_PID1` reaps instead, started from a clean environment.
             "Init": False,
             "RestartPolicy": {"Name": "no"},
+            **({"Runtime": c.runtime} if c.runtime else {}),
         }
+
+    def check_runtime(self) -> None:
+        """With a runtime set, start one throwaway container under it and remove it, so a stack whose Docker lacks the
+        runtime fails at start with the fix, not on someone's first run of code. Raises RuntimeError."""
+        c = self._cfg
+        if not c.runtime:
+            return
+        import secrets
+
+        name = f"{_PREFIX}runtime-check-{secrets.token_hex(4)}"
+        try:
+            created = self._api.create_container(
+                c.image, entrypoint=["true"], command=[], user=c.user, environment=self._env(), name=name,
+                labels={_LABEL: "1", f"{_LABEL}.role": "runtime-check"}, host_config=self.host_config(Tier.RUN_CODE))
+            self._api.start(created["Id"])
+        except Exception as e:
+            detail = str(e)
+            if "not allowlisted" in detail:
+                raise RuntimeError(f"the socket proxy refuses runtime {c.runtime}: selfhost/sockguard.yaml lists the "
+                                   "runtimes a sandbox may use under allowed_runtimes") from e
+            if "runtime" in detail.lower():
+                raise RuntimeError(_RUNSC_MISSING) from e
+            raise RuntimeError(f"could not start a sandbox under {c.runtime} to check it: {detail[:300]}") from e
+        finally:
+            with contextlib.suppress(Exception):
+                self._api.remove_container(name, force=True)
+        self._log("sandbox.runtime_checked", runtime=c.runtime)
 
     def _labels(self, key: str, tier: Tier, owner: str) -> dict[str, str]:
         return {_LABEL: "1", f"{_LABEL}.key": key, f"{_LABEL}.tier": tier.value, f"{_LABEL}.owner": owner}

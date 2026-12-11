@@ -45,6 +45,7 @@ import {
 	canonicalJson,
 	conversationSealWritesOn,
 	conversationSealer,
+	historySealingReady,
 	parseMacKey,
 	saltedSlotMac,
 	hydratePostedHistory,
@@ -199,6 +200,15 @@ describe("sealing a message", () => {
 		await expect(conversationSealer(CONV, { userId: USER })).rejects.toThrow(/history-seal-writes is on but this deployment has no custodial storage/);
 		expect(error.mock.calls.some((c) => (c[0] as { event?: string }).event === "history-seal-no-storage")).toBe(true);
 		error.mockRestore();
+	});
+
+	it("lets an account with no history key chat where sealing is on and no MAC key is set, as on a self-host that only flipped the flag", async () => {
+		H.cfg.CONVERSATION_HISTORY_MAC_KEY = "";
+		H.recipients.delete(`users:${USER}`);
+		expect(await conversationSealer(CONV, { userId: USER })).toBeNull();
+		expect(historySealingReady()).toBe(false);
+		H.cfg.CONVERSATION_HISTORY_MAC_KEY = MAC_KEY_HEX;
+		expect(historySealingReady()).toBe(true);
 	});
 
 	it("fails loud, never falling back to plaintext, with sealing on and no MAC key, or a key read that fails", async () => {

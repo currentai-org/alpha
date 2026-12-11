@@ -1,0 +1,63 @@
+# The Code review check in another repository
+
+`.github/workflows/pr-review.yml` reviews every pull request into `main` here: a model reads the change,
+posts its findings in one comment, and its verdict is the `Code review` check. Any repository in the
+organization gets the same check by calling that workflow.
+
+## Adding it to a repository
+
+```
+.github/add-code-review.sh <owner>/<repo>
+```
+
+It creates the repository's `review` label and opens a pull request that adds
+`.github/workflows/code-review.yml`, a caller of about twenty lines pinned to the newest release here:
+its commit, with the tag as a comment. The repository's Dependabot, with the `github-actions` ecosystem
+on, moves that pin with each release, as it does for any action pinned that way. A repository without
+that Dependabot entry keeps the reviewer it was set up with. The script refuses a release older than the
+callable reviewer.
+
+An admin then does two things the script leaves alone, because each changes who can do what:
+
+1. Sets the repository secret `DOPPLER_TOKEN_REVIEW` to a new read-only service token of the Doppler
+   config that holds `REVIEW_ANTHROPIC_API_KEY` and nothing else. One token per repository, so one can be
+   revoked without the others. Set it before the caller merges: until it is set, the check fails on every
+   pull request from the repository's own branches.
+2. Adds `Code review / Code review` to the required status checks of the ruleset on the default branch.
+
+In the calling repository the check is named `Code review / Code review`, the caller's job and then the
+called one. The caller passes `enforce: "true"`, so a blocking or unfinished review fails the check, and so
+does a missing key. A merge gate reads only the check's colour, and a caller has no merge queue to look
+closer. A pull request from a fork gets no secrets, so it gets a notice that it was not reviewed and a
+green check, as here.
+
+## Dependabot's pull requests
+
+A run Dependabot starts gets no secrets either, so it cannot review anything, and the check fails. To get
+the review, add the `review` label to the pull request: that run is yours, so it has the key. When
+Dependabot pushes again, remove the label and add it back. Here, the merge queue also refuses a Dependabot
+head nobody reviewed or approved.
+
+The caller runs on pull requests only. A repository with a merge queue needs the `merge_group` step too,
+whose check (`.github/pr-review-queue-check.sh`) looks for checks named `Code review`; no caller uses a
+queue yet.
+
+## How it works
+
+The reviewer runs from the commit that defines the job (`job.workflow_repository` at `job.workflow_sha`),
+checked out sparsely into `.reviewer/`. Here that is this repository's own commit. From a caller it is
+the pinned commit, so a caller runs exactly the reviewer it pinned, whatever `main` holds now. The change
+under review is the caller's own checkout.
+
+## Why a called workflow
+
+Three ways were compared for giving every repository this check:
+
+- **A called workflow (chosen).** One reviewer, a twenty-line caller per repository that pins the
+  reviewer it runs, and a check that works on the organization's current GitHub plan.
+- **An organization ruleset that requires a workflow.** It would need no file in each repository, but the
+  "Require workflows to pass before merging" rule is documented for GitHub Enterprise Cloud only, and the
+  organization is on the Team plan.
+- **A bootstrap script that copies the whole workflow, or a template repository.** Each copy is two hundred
+  lines that drift from this one the day after they are made, and a template only reaches repositories
+  created from it. The script above keeps the one-command setup and copies only the caller.

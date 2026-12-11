@@ -25,6 +25,11 @@ aws_() { aws "$@"; }
 . ./split-shared-host.lib.sh
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
+# required_gap: an optional secret missing is no gap; a required one missing is.
+have=$(printf '%s\n' /p/config /p/A)
+check "optional secret missing -> no gap" "$(SECRETS=$'A\nOPT' OPTIONAL=OPT required_gap /p "$have")" ""
+check "required secret missing -> named" "$(SECRETS=$'A\nB\nOPT' OPTIONAL=OPT required_gap /p "$have")" " B"
+check "config missing -> named" "$(SECRETS=A OPTIONAL= required_gap /p /p/A)" " config"
 # same_as_prd: the hash dev's host reports against prd's OSO_API_KEY.
 oso=$(printf '%s' oso-prd | sha256sum | cut -d' ' -f1)
 check "OSO hash equal to prd's -> match" "$(VAL_prd=oso-prd same_as_prd OSO_API_KEY "$oso" 2>&1)" "dev OSO_API_KEY: match (prd's)"
@@ -47,6 +52,7 @@ cat > "$work/bin2/aws" <<'S'
 #!/bin/bash
 case " $* " in
 *" describe-instances "*) printf 'i-0\talias/currentbot-dev-secrets\n' ;;
+*" get-parameter "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254 ;;
 *" put-parameter "*)
   for a in "$@"; do case "$a" in file://*) req=${a#file://} ;; esac; done
   [ "$(stat -c %a "$req")" = 600 ] || { echo "stub aws: request file not 0600" >&2; exit 98; }

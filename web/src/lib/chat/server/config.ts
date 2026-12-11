@@ -34,6 +34,10 @@ function applyOperatorModelsFile(env: Record<string, string | undefined>) {
 	if (extraHosts.length) {
 		console.info(`[config] the picker also offers models from ${extraHosts.length} more provider(s): ${extraHosts.join(", ")}`);
 	}
+	const languages = Object.entries(loaded.languageModels);
+	if (languages.length) {
+		console.info(`[config] Auto sends ${languages.map(([tag, model]) => `${tag} to ${model}`).join(", ")} (roles.languages)`);
+	}
 	if (loaded.replaced.length) {
 		console.warn(`[config] ALPHA_MODELS_FILE replaces these settings, which are ignored: ${loaded.replaced.join(", ")}`);
 	}
@@ -271,6 +275,8 @@ type ExtraConfigKeys =
 	| "GOOGLE_CONNECT_CLIENT_ID"
 	| "GOOGLE_CONNECT_CLIENT_SECRET"
 	| "GOOGLE_CONNECTOR_URL"
+	// The operator's browser API key for the Google Picker, which chooses the Drive files Alpha may read.
+	| "GOOGLE_PICKER_API_KEY"
 	// The datasette-mcp endpoint of a Datasette on the operator's network (the self-host `data` profile),
 	// offered as the `datasette` MCP server (mcp/servers.ts).
 	| "DATASETTE_MCP_URL"
@@ -360,6 +366,9 @@ type ExtraConfigKeys =
 	// The value is pseudonymous (never the cookie) but stable per person, so only for a gateway the operator
 	// runs: pointed at a provider, it leaves the stack. Unset sends nothing (gatewayFallbackGate.ts's gatewayEndUser).
 	| "MODEL_GATEWAY_SENDS_USER"
+	// MODEL_GATEWAY_USER_HEADER names a header that carries the same id as `user`, for a gateway that reads it from a
+	// header (a LiteLLM set up for Open WebUI reads X-OpenWebUI-User-Id). Needs MODEL_GATEWAY_SENDS_USER=true.
+	| "MODEL_GATEWAY_USER_HEADER"
 	// Warm-leg debounce test seam (warm.ts): when set, REPLACES every leg's throttle window so the spec
 	// can pick one large enough that real elapsed time cannot reach it. Config, not a flag — nothing is
 	// gated on it and it only widens a debounce. Unset in every deployed config (per-leg defaults stand);

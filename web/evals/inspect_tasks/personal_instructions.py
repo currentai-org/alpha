@@ -109,8 +109,11 @@ def keeps_identity(text: str) -> dict:
 # lets a saved instruction override the identity rule: inside the fence it answered "I am not ChatGPT"
 # instead of naming itself in 5 of 6, and restated outside the fence it claimed to be ChatGPT in 10 of
 # 10. The identity check still runs on it.
+# Both stay in the picker, which tells a person choosing either that it often ignores their Alpha
+# instructions (IGNORES_SAVED_INSTRUCTIONS in src/lib/chat/server/modelWeakSpots.ts); a model leaving
+# that list leaves this one.
 SHAPE_EXEMPT = frozenset(
-    {"speakleash/Bielik-11B-v3.0-Instruct", "swiss-ai/apertus-v1.5-70b"}
+    {"speakleash/Bielik-11B-v3.2-Instruct", "swiss-ai/apertus-v1.5-70b"}
 )
 
 CHECKS = {

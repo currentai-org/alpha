@@ -128,7 +128,7 @@ describe("rolesNeedFlattening", () => {
 	it("sends a non-Apertus model nobody has measured its real roles, e.g. the gateway's Sea-Lion and Bielik", () => {
 		expect(rolesNeedFlattening("some-org/never-probed-model")).toBe(false);
 		expect(rolesNeedFlattening("aisingapore/Qwen-SEA-LION-v4-32B-IT")).toBe(false);
-		expect(rolesNeedFlattening("speakleash/Bielik-11B-v3.0-Instruct")).toBe(false);
+		expect(rolesNeedFlattening("speakleash/Bielik-11B-v3.2-Instruct")).toBe(false);
 	});
 
 	it("flattens an unprobed Apertus model whose harness row says so, since it can land on the same refusing hosts", () => {

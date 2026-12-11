@@ -9,7 +9,7 @@
 	import { provenanceFacts } from '$lib/chat/utils/trace/provenanceFacts';
 	import { summarizeToolRun } from '$lib/chat/utils/trace/toolRunSummary';
 	import { DISPOSITION_COPY } from '$lib/chat/utils/responseDisposition';
-	import { catalog, catalogByGatewayId, orgs } from '$lib/chat/routing/catalog';
+	import { catalog, catalogForAnswer, orgs } from '$lib/chat/routing/catalog';
 	import { resolveModelIdentity, servedModelId } from '$lib/chat/identity';
 	import { ranOn } from '$lib/chat/provenanceLine';
 	import { useShowServing } from '$lib/chat/stores/showServing.svelte';
@@ -105,14 +105,14 @@
 	const t = $derived(message.timings);
 
 	const served = $derived(servedModelId(message.routerMetadata, modelId));
-	const model = $derived(catalogByGatewayId(served));
-	const modelName = $derived(model?.name ?? (served ? resolveModelIdentity(served).short : m.message_stepModelFallback()));
+	const model = $derived(catalogForAnswer(served));
+	const modelName = $derived(model?.name ?? (served ? resolveModelIdentity(served, { recorded: true }).short : m.message_stepModelFallback()));
 	const maker = $derived(model ? orgs[model.maker] : undefined);
 	// After a failover the footer says "(backup)"; the write step names the model that was picked too.
 	const backupLine = $derived.by(() => {
 		const fo = message.failover;
 		if (!fo) return undefined;
-		const picked = catalogByGatewayId(fo.from)?.name ?? resolveModelIdentity(fo.from).short;
+		const picked = catalogForAnswer(fo.from)?.name ?? resolveModelIdentity(fo.from, { recorded: true }).short;
 		return fo.reason === 'skipped'
 			? m.message_stepWriteBackupSkipped({ picked, model: modelName })
 			: m.message_stepWriteBackup({ picked, model: modelName });
@@ -182,7 +182,7 @@
 		const entry: AssistedBy | undefined = message.routerMetadata?.assistedBy?.find((e) => e.role === role);
 		if (!entry) return undefined;
 		const copy = ASSIST_COPY[role];
-		const name = resolveModelIdentity(entry.model).short;
+		const name = resolveModelIdentity(entry.model, { recorded: true }).short;
 		const host = entry.provider || entry.backend || '';
 		const hostLabel = assistHostLabel(entry);
 		return {

@@ -1,4 +1,5 @@
 import { ObjectId } from "bson";
+import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import type { env as publicEnv } from "$env/dynamic/public";
 import { seesDeveloperTools } from "$lib/chat/server/adminRoles";
@@ -11,6 +12,7 @@ import { knownWeakSpotFor } from "$lib/chat/server/modelWeakSpots";
 import { workspaceOrgCreationEnabled } from "$lib/chat/server/workspacesGate";
 import { autoRoutingEnabled } from "$lib/chat/server/autoRoutingGate";
 import { autoLargeTaskModel } from "$lib/chat/server/autoLargeTask";
+import { operatorLanguageModels } from "$lib/chat/server/env/operatorModels";
 import { autoRepickEnabled, autoRepickGiveUpFor } from "$lib/chat/server/autoRepickGate";
 import { clefRoutingEnabled } from "$lib/chat/server/clefRoutingGate";
 import { humanEvalEnabled } from "$lib/chat/server/humanEval/gate";
@@ -22,8 +24,9 @@ import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { pastChatSearchEnabled } from "$lib/chat/server/pastChatSearchGate";
 import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
+import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
-import { historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
+import { historyKeyCreationOffered, historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
 import { statusPageUrl } from "$lib/chat/server/statusPage";
 import { custodialStorageViewEnabledForUser } from "$lib/chat/server/storage/custodialStorageGate";
@@ -46,6 +49,7 @@ import { resolveStreamingMode } from "$lib/chat/utils/messageUpdates";
 import { storageRegionLabel } from "$lib/chat/servingRoute";
 import { conversationExpiryEnabled } from "$lib/chat/server/conversationExpiry";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
+import { demoMode } from "$lib/chat/server/demo";
 
 export type LayoutPublicConfig = Record<`PUBLIC_${string}`, string>;
 export type LayoutUser = {
@@ -130,6 +134,7 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// loginEnabled, so client code can't re-derive "configured means required" from loginEnabled
 		// alone — see FeatureFlags.automaticLogin and requireAuthUser.
 		automaticLogin: config.AUTOMATIC_LOGIN === "true",
+		demo: demoMode(),
 		// Only Settings' developer tools read this (settingsSections.ts), so a staff role opens them too.
 		isAdmin: seesDeveloperTools(locals.isAdmin, locals.user?.role),
 		// Both the button and the API read the dictation gate, so the client never shows a
@@ -156,6 +161,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		memoryNotesEnabled: Boolean(accountId) && memoryNotesEnabled(),
 		// Settings → Skills and the /name a message runs. Skills belong to an account, so signed out it never shows.
 		skillsEnabled: Boolean(accountId) && skillsEnabled(),
+		// Settings → Scheduled runs. A schedule belongs to an account and its runs need a worker beside this web.
+		scheduledRunsEnabled: Boolean(accountId) && longTasksAvailable(),
 		streamFollowEnabled: streamFollowEnabled(),
 		// The settings list's and an error notice's status links lead here, and are left out when it is null.
 		statusPageUrl: statusPageUrl(),
@@ -171,6 +178,7 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// Enrolling and unlocking the history key in this browser (historyKeyGate.ts): withheld, with an
 		// error logged, where the deployment has nowhere to keep the key.
 		historyKeyEnabled: historyKeyEnrollmentOffered(Boolean(accountId)),
+		historyKeyCreatable: historyKeyCreationOffered(Boolean(accountId)),
 		// The settings nav "Storage" tab, gated on the same per-account read /chat/storage
 		// 404s on.
 		custodialStorageEnabled: custodialStorageAllowed,
@@ -193,6 +201,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		autoLargeTaskModel: autoRoutingEnabled()
 			? autoLargeTaskModel(models.filter((m) => !m.unlisted).map((m) => m.id))
 			: undefined,
+		// The models the operator's models file sends each language to (roles.languages), which Auto follows.
+		autoLanguageModels: autoRoutingEnabled() ? operatorLanguageModels() : {},
 		// Auto picks again inside a turn its first choice did not answer (autoRepickGate.ts).
 		autoRepickEnabled: autoRoutingEnabled() && autoRepickEnabled(),
 		// How long Auto waits on each listed model's first word, so the live log can say a model is slow to start
@@ -214,6 +224,12 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// same deployment flag the daily sweep reads; null while expiry is off.
 		conversationExpiryDays: conversationExpiryEnabled() ? RETENTION_DAYS : null,
 	};
+}
+
+/** The id of a minor-version sibling the model's own lane asks for in its place, if any. */
+export function standIn(model: { id: string; endpoints?: unknown[] }): string | undefined {
+	const wire = (model.endpoints?.[0] as { modelId?: string } | undefined)?.modelId;
+	return wire && isMinorSibling(model.id, wire) ? wire : undefined;
 }
 
 export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsResponse> {
@@ -240,6 +256,8 @@ export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsRes
 				// model would advertise a field that only a local one can ever have a value for.
 				// Present only where it means something.
 				...(model.localEndpointKind ? { localEndpointKind: model.localEndpointKind } : {}),
+				// A listed sibling answering for this id (modelsCatalog.ts), so the picker can name its version.
+				...(standIn(model) ? { answeredBy: standIn(model) } : {}),
 				description: model.description,
 				knownWeakSpot: knownWeakSpotFor(model.id),
 				logoUrl: model.logoUrl,
@@ -418,6 +436,8 @@ export async function getLayoutConversations(
 		...authCondition(locals),
 		...workspaceListFilter(scope),
 		archived: view === "archived",
+		// A temporary chat is in no list, archived or not.
+		temporary: false,
 		...(tag ? { tags: tag } : {}),
 		...(folder ? { folderId: folder } : view === "active" && !tag ? { folderId: { $exists: false } } : {}),
 	};

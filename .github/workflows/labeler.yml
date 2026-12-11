@@ -1,10 +1,10 @@
-# Adds the path-based release-note labels in .github/labeler.yml to each pull request. It runs on
-# pull_request_target so it can label a fork's pull request too; it never checks out or runs the pull
-# request's code, which is the use that trigger is safe for.
+# Adds the path-based release-note labels in .github/labeler.yml to each pull request from a branch of this
+# repository. A fork's pull request gets a read-only token on pull_request, so it is labelled by hand once a
+# maintainer looks. It never checks out or runs the pull request's code.
 name: Label pull requests
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions: {}
@@ -12,6 +12,7 @@ permissions: {}
 jobs:
   label:
     name: label by changed paths
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

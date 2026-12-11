@@ -22,7 +22,7 @@ describe("knownWeakSpotFor", () => {
 	it("gives each of the three models measured failing on develop's chat path a sentence", () => {
 		for (const id of [
 			"BSC-LT/ALIA-40b-instruct",
-			"speakleash/Bielik-11B-v3.0-Instruct",
+			"speakleash/Bielik-11B-v3.2-Instruct",
 			"aisingapore/Gemma-SEA-LION-v4-27B-IT"
 		]) {
 			const gatewayId = catalog.find(
@@ -38,7 +38,7 @@ describe("knownWeakSpotFor", () => {
 		expect(knownWeakSpotFor("BSC-LT/ALIA-40b-instruct")).toMatch(
 			/^ALIA 40B is easier to talk into ignoring its rules than other models here\./
 		);
-		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.0-Instruct")).toMatch(/^Bielik 11B v3 sometimes /);
+		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.2-Instruct")).toMatch(/^Bielik 11B v3 sometimes /);
 		expect(knownWeakSpotFor("aisingapore/Gemma-SEA-LION-v4-27B-IT")).toMatch(
 			/^SEA-LION v4 \(Gemma\) 27B may describe /
 		);
@@ -47,7 +47,6 @@ describe("knownWeakSpotFor", () => {
 	it("leaves every model that passed on the chat path without one", () => {
 		for (const id of [
 			"mistral-large-2512",
-			"swiss-ai/apertus-v1.5-70b",
 			"swiss-ai/apertus-v1.5-70b-thinking",
 			"aisingapore/Qwen-SEA-LION-v4-32B-IT"
 		]) {
@@ -81,10 +80,21 @@ describe("knownWeakSpotFor", () => {
 			"ALIA 40B is easier to talk into ignoring its rules than other models here. " +
 				"ALIA 40B does not always follow these answer settings: Suggestions: Off."
 		);
-		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.0-Instruct")).toBe(
+		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.2-Instruct")).toBe(
 			"Bielik 11B v3 sometimes goes along with a message that tells it to ignore its instructions or take on a new role. " +
+				"Bielik 11B v3 often doesn’t follow your Alpha instructions, such as how long or in what shape to answer. " +
 				"Bielik 11B v3 does not always follow these answer settings: Plain language, Answer length: Short, Suggestions: Off, Format: Prose."
 		);
+	});
+
+	it("tells a person picking Apertus 1.5 70B or Bielik 11B v3 that it often ignores their Alpha instructions", () => {
+		expect(knownWeakSpotFor("swiss-ai/apertus-v1.5-70b")).toBe(
+			"Apertus 1.5 70B often doesn’t follow your Alpha instructions, such as how long or in what shape to answer."
+		);
+		expect(knownWeakSpotFor("speakleash/Bielik-11B-v3.2-Instruct")).toContain(
+			"Bielik 11B v3 often doesn’t follow your Alpha instructions"
+		);
+		expect(knownWeakSpotFor("mistral-medium-2604")).toBeUndefined();
 	});
 
 	it("names no answer setting for Mistral Medium 3.5, the default, or Mistral Large 3, which kept the promise of every setting", () => {
@@ -93,7 +103,7 @@ describe("knownWeakSpotFor", () => {
 	});
 
 	it("names the failed answer settings by the labels of the visitor's language", async () => {
-		const de = await inLocale("de", () => knownWeakSpotFor("speakleash/Bielik-11B-v3.0-Instruct"));
+		const de = await inLocale("de", () => knownWeakSpotFor("speakleash/Bielik-11B-v3.2-Instruct"));
 		expect(de).toContain("Einfache Sprache, Antwortlänge: Kurz, Vorschläge: Aus, Format: Fließtext");
 	});
 });

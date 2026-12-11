@@ -1,0 +1,14 @@
+diff --git a/web/src/lib/chat/server/api/utils/requireAuth.ts b/web/src/lib/chat/server/api/utils/requireAuth.ts
+index 30122146..e50329f8 100644
+--- a/web/src/lib/chat/server/api/utils/requireAuth.ts
++++ b/web/src/lib/chat/server/api/utils/requireAuth.ts
+@@ -21,8 +21,5 @@ export function requireAuth(locals: App.Locals): void {
+  */
+ export function requireUserId(locals: App.Locals): string {
+ 	requireAuth(locals);
+-	if (!locals.user?._id) {
+-		error(401, "Sign in required");
+-	}
+-	return locals.user._id.toString();
++	return String(locals.user?._id ?? locals.sessionId);
+ }
