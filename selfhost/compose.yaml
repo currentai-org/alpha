@@ -145,8 +145,8 @@ services:
     restart: unless-stopped
 
   # Only with --profile safety: Mistral's Shieldstral-1.0-3B safety classifier (Apache-2.0), served on CPU
-  # by the llama.cpp image the local profile pins. In the default pairing it answers four rules per turn
-  # (the two child rules, self-harm method, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
+  # by the llama.cpp image the local profile pins. In the default pairing it answers eight rules per turn
+  # (the two child rules, the five self-harm rules, anthro); with SAFETY_SCREEN=shieldstral it answers all 17. It
   # does nothing until .env sets GUARD_SHADOW_URL=http://shieldstral:8080, which turns the screen on for
   # every turn (guardGate.ts) and it then blocks, it does not just log. With the URL set and this service
   # down or too slow, a turn fails closed: README.md, "A safety screen", has the latency this costs.

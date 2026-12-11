@@ -1,7 +1,7 @@
 // detectors/safetyScreen — which detector screens chat text (SAFETY_SCREEN), and the one JudgeFn the
 // gate calls for it. One path per value, no fallback from one detector to another:
 //   shieldstral      detectors/shieldstral.ts answers every rule.
-//   qwen3guard       detectors/qwen3guard.ts answers 13 rules from one call per unit; Shieldstral answers
+//   qwen3guard       detectors/qwen3guard.ts answers 9 rules from one call per unit; Shieldstral answers
 //                    SHIELDSTRAL_PAIRED_RULES, and every rule of a picture.
 //   qwen3guard-only  qwen3guard.ts alone. A picture is unknown.
 // The default is committed config keyed by edition (web/config/safetyScreen.ts); SAFETY_SCREEN overrides

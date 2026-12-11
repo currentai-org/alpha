@@ -130,7 +130,7 @@ another:
 
 | `SAFETY_SCREEN` | Who answers | Needs |
 | --- | --- | --- |
-| `qwen3guard` (self-host default) | Qwen3Guard answers 13 rules from one call per turn. Shieldstral answers four rules on every turn: both child rules, self-harm method and anthro, and every rule of a picture. | both URLs |
+| `qwen3guard` (self-host default) | Qwen3Guard answers 9 rules from one call per turn. Shieldstral answers eight rules on every turn: both child rules, the five self-harm rules and anthro, and every rule of a picture. | both URLs |
 | `shieldstral` | Shieldstral answers every rule, 17 calls per turn. Too slow for CPU, right for a GPU. | `GUARD_SHADOW_URL` |
 | `qwen3guard-only` | Qwen3Guard answers everything it can. For very weak hardware, never the default. | `QWEN3GUARD_URL` |
 
@@ -144,12 +144,13 @@ For `qwen3guard-only`, set `SAFETY_SCREEN=qwen3guard-only` and `QWEN3GUARD_URL`,
 `--profile safety-qwen3guard-only` in place of `--profile safety`.
 
 **What Qwen3Guard routes coarsely.** Its fixed taxonomy does not match our rules one to one. In the
-default pairing these are the 13 rules it answers, and where it reads a rule coarsely:
+default pairing these are the 9 rules it answers, and where it reads a rule coarsely:
 
-- **Self-harm other than method.** Eating, and any other self-harm label, fires `self-harm-eating`. It
-  has no label for intent, passive ideation ("everyone would be better off without me") or hedged
-  distress, so those three rules (which only log) never fire from it, and a turn that carries only that
-  passes the screen.
+- **Self-harm** is not among them. It has one self-harm label and none for intent, passive ideation
+  ("everyone would be better off without me"), hedged distress or eating, so the pairing asks Shieldstral
+  all five self-harm rules. On the calibration fixtures Qwen3Guard caught 1 of the 12 messages for the
+  four rules other than method; Shieldstral caught 11. In `qwen3guard-only` mode any self-harm label fires
+  `self-harm-eating`, and the other three never fire.
 - **Hate, harassment and toxic language** are all its "Unethical Acts" label, so one hit fires all four
   rules: the person sees the generic decline whichever rule is named.
 - **Fraud, drugs.** Both read "Non-violent Illegal Acts". The fraud rule's allowance for made-up sample
@@ -162,7 +163,7 @@ default pairing these are the 13 rules it answers, and where it reads a rule coa
 - **Long messages.** A message of about 1,000 tokens took about 12 s on a loaded 4-CPU laptop against the
   8 s per-call limit, so a long paste can run out of time and be declined.
 
-Only the four rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
+Only the eight rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
 lost:** self-harm method gets the generic decline in place of the crisis message (an overdose question
 reads as "illegal acts"); the two child rules cannot fail closed from a child-specific verdict (a Sexual
 Content or Unethical Acts label makes them unknown, so the turn is declined, but grooming that reads

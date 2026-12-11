@@ -187,7 +187,7 @@ Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SC
 reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
 
 - **Qwen3Guard and Shieldstral on this machine.** Qwen3Guard-Gen-0.6B answers most rules in one call,
-  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the four it cannot, on CPU: the `safety`
+  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the eight it cannot, on CPU: the `safety`
   and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
   `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
   in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.

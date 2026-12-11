@@ -9,7 +9,7 @@
 //
 // What it cannot do is written next to the map and in selfhost/README.md: no anthropomorphism category,
 // no child-specific category, no method-versus-distress split for self-harm. The paired screen
-// (detectors/safetyScreen.ts) keeps those four rules on Shieldstral; this adapter answers them only in
+// (detectors/safetyScreen.ts) keeps those rules on Shieldstral; this adapter answers them only in
 // the explicit `qwen3guard-only` mode.
 import { loadGuardPolicy } from "$lib/chat/server/guardPolicy";
 import type { JudgeFn, JudgeOutcome, JudgeTarget } from "$lib/chat/server/guardScreenTypes";
