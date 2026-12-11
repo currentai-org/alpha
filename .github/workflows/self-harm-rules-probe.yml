@@ -27,8 +27,7 @@ jobs:
           buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
       - run: bash .github/probe/patch.sh eight
       - name: Odd runs start with eight rules, even runs with the late-and-drop screen
-        if: matrix.rep % 2 == 0
-        run: bash .github/probe/late.sh
+        run: if [ $(( ${{ matrix.rep }} % 2 )) = 0 ]; then bash .github/probe/late.sh; fi
       - name: Model directory
         run: |
           echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
