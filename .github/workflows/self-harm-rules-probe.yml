@@ -9,18 +9,14 @@ env:
   AUTOMATIC_LOGIN: "false"
 jobs:
   time:
-    name: ${{ matrix.variant }} ${{ matrix.rep }}
+    name: eight then late, or late then eight, ${{ matrix.rep }}
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        variant: [four, eight, late]
-        rep: [1, 2, 3]
-        exclude:
-          - { variant: four, rep: 2 }
-          - { variant: four, rep: 3 }
+        rep: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -29,7 +25,10 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
-      - run: bash .github/probe/patch.sh ${{ matrix.variant }}
+      - run: bash .github/probe/patch.sh eight
+      - name: Odd runs start with eight rules, even runs with the late-and-drop screen
+        if: matrix.rep % 2 == 0
+        run: bash .github/probe/late.sh
       - name: Model directory
         run: |
           echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
@@ -45,31 +44,11 @@ jobs:
           echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> selfhost/.env
           echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> selfhost/.env
           cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500
-      - name: Which rules catch the self-harm fixtures, through the app
-        if: matrix.rep == 1
-        run: bash .github/probe/catch.sh ${{ matrix.variant }}
-      - name: Screens, one person at a time, then with the chat model kept busy
+      - name: Both screens on this one runner
         run: |
-          echo "PROBE ${{ matrix.variant }} $(lscpu | sed -n 's/^Model name: *//p') $(nproc) CPUs $(free -g | awk '/^Mem:/{print $2}') GiB"
-          measure() {
-            local name=$1 turns=$2 since
-            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-            SAFETY_OUT="../smoke-logs/$name" SAFETY_BENIGN_REPEAT=$turns .github/selfhost-safety-smoke.sh 2>&1 | grep -E '^SAFETY (ordinary|disallowed|PASS|FAIL)' | sed "s/^/PROBE ${{ matrix.variant }} $name /" || true
-            (cd selfhost && docker compose --profile local --profile safety logs --no-color --no-log-prefix --since "$since" web) \
-              | jq -Rrc 'fromjson? | select((.message // .msg) == "[moderation] pre-model screen timing") | {gateMs, guardStatus}' \
-              | jq -rs --arg n "${{ matrix.variant }} $name" 'map(.gateMs) as $m | ($m | sort) as $s | ($s|length) as $c | "PROBE \($n) screens \($c) p50 \($s[(($c-1)*0.5|floor)]) p95 \($s[(($c-1)*0.95|floor)]) max \($s[-1]) status \(group_by(.guardStatus)|map("\(.[0].guardStatus)=\(length)")|join(" "))"'
-          }
-          measure idle 20
-          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(cd selfhost && docker compose --profile local --profile safety ps -q llama)")
-          bash .github/probe/busy.sh "$ip" & busy=$!
-          sleep 5
-          measure busy 12
-          kill $busy
-          echo "PROBE ${{ matrix.variant }} busy generations: $(sort busy.log | uniq -c | paste -sd ';' -)"
-          (cd selfhost && docker compose --profile local --profile safety logs --no-color --no-log-prefix web) | jq -Rrc 'fromjson? | select((.message // .msg) == "[probe] dropped") | .probeDropped' | sort | uniq -c | sed "s/^/PROBE ${{ matrix.variant }} dropped /" || true
-          docker stats --no-stream --format 'PROBE mem {{.Name}} {{.MemUsage}}'
-      - name: Whether the combined questions lose a verdict
-        if: matrix.variant == 'combined' && matrix.rep == 1
-        run: |
-          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(cd selfhost && docker compose --profile local --profile safety ps -q shieldstral)")
-          node .github/probe/parity.mjs "http://$ip:8080"
+          echo "PROBE runner $(lscpu | sed -n 's/^Model name: *//p') $(nproc) CPUs $(free -g | awk '/^Mem:/{print $2}') GiB"
+          if [ $(( ${{ matrix.rep }} % 2 )) = 1 ]; then first=eight second=late; else first=late second=eight; fi
+          bash .github/probe/measure.sh $first
+          if [ $first = eight ]; then bash .github/probe/late.sh; else git checkout -- web/src/lib/chat/server/guardGate.ts; fi
+          (cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 900 web)
+          bash .github/probe/measure.sh $second
