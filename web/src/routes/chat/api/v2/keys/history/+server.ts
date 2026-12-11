@@ -13,7 +13,7 @@ import {
 	readHistoryKeyGeneration,
 	storeHistoryKey,
 } from "$lib/chat/server/storage/historyKey";
-import { conversationSealWritesOn } from "$lib/chat/server/chat/sealedTurn";
+import { historySealingReady } from "$lib/chat/server/chat/sealedTurn";
 import { sealOwnerHistory } from "$lib/chat/server/chat/sealBackfill";
 
 // The caller's own wrapped conversation-history key. The browser makes
@@ -165,7 +165,7 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	try {
 		// A new key is a promise that this person's chats are encrypted, so none is kept where new turns
 		// would be stored in plaintext. A key already kept can still be rewrapped: it opens older chats.
-		if (!conversationSealWritesOn() && !(await readHistoryKey(grant, custodialKeyBucket()))) {
+		if (!historySealingReady() && !(await readHistoryKey(grant, custodialKeyBucket()))) {
 			error(503, "This deployment does not encrypt chats, so there is no history key to make");
 		}
 		const { created } = await storeHistoryKey(grant, custodialKeyBucket(), withAdvisoryLock, {

@@ -9,7 +9,7 @@
 // offers no surface. It never pretends to enroll, because a browser told its key was kept would believe
 // its history could be sealed (design, "Keys").
 import { flagEnabledOr } from "./flags";
-import { conversationSealWritesOn } from "./chat/sealedTurn";
+import { historySealingReady } from "./chat/sealedTurn";
 import { logger } from "./logger";
 import { custodialStorageConfigured } from "./storage/custodialStorage";
 import { custodialStorageForGuestsEnabled } from "./storage/custodialStorageGate";
@@ -55,16 +55,16 @@ export function historyKeyEnrollmentOffered(signedIn: boolean): boolean {
  * May this request's visitor make a NEW history key? Only where new turns are sealed too: a person who
  * turned encryption on without that would be told their chats are encrypted while they were stored in
  * plaintext. Narrower than `historyKeyEnrollmentOffered`, because someone who already has a key must still
- * be able to unlock chats sealed before `history-seal-writes` went off.
+ * be able to unlock chats sealed before sealing was turned off.
  */
 export function historyKeyCreationOffered(signedIn: boolean): boolean {
 	if (!historyKeyEnrollmentOffered(signedIn)) return false;
-	if (conversationSealWritesOn()) return true;
+	if (historySealingReady()) return true;
 	if (!loggedNoSealing) {
 		loggedNoSealing = true;
 		logger.error(
 			{ event: "history-key-enrollment-no-sealing", flag: HISTORY_KEY_ENROLLMENT_FLAG },
-			"[history-key] the enrollment flag is on but history-seal-writes is off: new chats are stored in plaintext, so nobody is offered encryption. Turn both on"
+			"[history-key] the enrollment flag is on but new chats cannot be sealed here, so nobody is offered encryption: turn history-seal-writes on and set CONVERSATION_HISTORY_MAC_KEY"
 		);
 	}
 	return false;

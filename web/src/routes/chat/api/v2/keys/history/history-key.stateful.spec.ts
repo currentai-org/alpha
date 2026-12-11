@@ -35,7 +35,7 @@ vi.mock("$lib/chat/server/config", async (importOriginal) => {
 	};
 });
 // A first key is kept only where new chats are sealed. Sealing the existing ones is another spec's.
-vi.mock("$lib/chat/server/chat/sealedTurn", () => ({ conversationSealWritesOn: () => true }));
+vi.mock("$lib/chat/server/chat/sealedTurn", () => ({ historySealingReady: () => true }));
 vi.mock("$lib/chat/server/chat/sealBackfill", () => ({
 	sealOwnerHistory: async () => ({ sealed: { conversations: 0, messages: 0 }, changedMeanwhile: 0 }),
 }));

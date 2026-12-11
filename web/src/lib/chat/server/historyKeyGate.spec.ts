@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
 	warn: vi.fn(),
 	sealing: vi.fn(() => true),
 }));
-vi.mock("./chat/sealedTurn", () => ({ conversationSealWritesOn: m.sealing }));
+vi.mock("./chat/sealedTurn", () => ({ historySealingReady: m.sealing }));
 vi.mock("./flags", () => ({ flagEnabledOr: m.flag }));
 vi.mock("./logger", () => ({ logger: { error: m.error, warn: m.warn, info: vi.fn() } }));
 vi.mock("./storage/custodialStorage", () => ({ custodialStorageConfigured: m.configured }));
