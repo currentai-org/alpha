@@ -714,6 +714,22 @@ describe("ChatMessage — an answer given without a finished safety check says s
 			.toHaveTextContent("The safety check couldn't finish on your message, so this answer was given without it.");
 	});
 
+	it("offers one Retry when the same turn also paused on an unanswered approval", async () => {
+		await render(ChatMessage, {
+			message: {
+				...answered({ flagged: false, label: null, score: 0, kind: "content_policy", screened: false, screenUnfinished: true }),
+				agentConfirmations: [{ taskId: "t1", confirmId: "c1", kind: "execute", title: "Run a command", summary: "ls", decision: "deny", reason: "timeout" }],
+			},
+			loading: false,
+			onretry: () => {},
+		});
+		await expect
+			.element(page.getByRole("alert").getByRole("button", { name: "Retry" }))
+			.toBeInTheDocument();
+		expect(page.getByRole("button", { name: "Retry" }).all()).toHaveLength(1);
+		await expect.element(page.getByRole("alert")).toHaveTextContent("The safety check couldn't finish");
+	});
+
 	it("shows nothing when the operator runs no screen, or the screen finished", async () => {
 		for (const screened of [false, true]) {
 			await render(ChatMessage, {
