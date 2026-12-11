@@ -58,7 +58,8 @@ import {
 	type GuardRule,
 } from "$lib/chat/server/guardPolicy";
 import { shieldstralConfigured } from "$lib/chat/server/detectors/shieldstral";
-import { safetyScreen, screenJudge, safetyScreenConfigured, safetyScreenModels } from "$lib/chat/server/detectors/safetyScreen";
+import { qwen3guardConfigured } from "$lib/chat/server/detectors/qwen3guard";
+import { resolveSafetyScreen, safetyScreen, screenJudge, safetyScreenConfigured, safetyScreenModels } from "$lib/chat/server/detectors/safetyScreen";
 import { makeS1Judge, S1CallLimiter, s1Configured, s1RuleIdsFor, S1_RULES, type S1UnitJudge } from "$lib/chat/server/detectors/s1";
 import { S1_JUDGE } from "../../../../config/safetyScreen";
 import { SELFHOST_FIRST_PASSES, selfhostClassifierSlots } from "../../../../config/selfhostScreen.mjs";
@@ -212,10 +213,27 @@ export function selfHostScreenTooSlow(
 	return true;
 }
 
+/** A self-host edition whose text screen is Shieldstral without Qwen3Guard beside it, as a stack is when
+ *  update.sh could not start Qwen3Guard. The boot log says how to add it. */
+export function selfHostShieldstralAlone(log: Pick<MinimalLogger, "warn"> = defaultLogger): boolean {
+	if (!isSelfHostEdition() || flagEnabledOr(S1_SAFETY_JUDGE_FLAG, () => false) || !shieldstralConfigured()) return false;
+	try {
+		if (resolveSafetyScreen(process.env.SAFETY_SCREEN, true, qwen3guardConfigured()) !== "shieldstral") return false;
+	} catch {
+		return false;
+	}
+	log.warn(
+		{ gateSource: "guard" },
+		"[guard] SELF-HOST, SHIELDSTRAL ALONE: Shieldstral screens chat text without Qwen3Guard, and on a CPU some turns miss its deadline and go through unscreened. To add Qwen3Guard, in .env remove SAFETY_SCREEN, add qwen3guard to COMPOSE_PROFILES and set QWEN3GUARD_URL=http://qwen3guard:8080, then docker compose up -d (deploy/README.md)."
+	);
+	return true;
+}
+
 /** Called once from server init beside logCoopPostureAtBoot, so a self-host with no classifier, or with
- *  one too slow for this machine, says so in the boot log, before the first turn. */
+ *  one too slow for this machine, or with Shieldstral alone, says so in the boot log, before the first turn. */
 export function logGuardPostureAtBoot(): void {
-	if (!selfHostWithoutScreen()) selfHostScreenTooSlow();
+	if (selfHostWithoutScreen()) return;
+	if (!selfHostScreenTooSlow()) selfHostShieldstralAlone();
 }
 
 let s1Judge: S1UnitJudge | undefined;
