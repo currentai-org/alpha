@@ -83,6 +83,8 @@ export interface FeatureFlags {
 	/** May this visitor enroll or unlock a history key here (history-key-enrollment flag, and a
 	 *  deployment with custodial storage)? Guests get only the silent device key. */
 	historyKeyEnabled: boolean;
+	/** May they make a new history key: the above, and new chats are sealed here (history-seal-writes)? */
+	historyKeyCreatable: boolean;
 	// May this caller see their own stored files (custodialStorageGate.ts)? Per-user, not
 	// deployment-wide. Drives the settings nav "Storage" tab; the page 404s on the same gate.
 	custodialStorageEnabled: boolean;

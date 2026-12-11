@@ -1188,7 +1188,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		class: "feature",
 		owner: "chat",
 		gates:
-			"enrolling and unlocking the conversation-history key in the browser (historyKeyGate.ts, the browser-key stage of history sealing): a guest's silent device key on the first turn, the signed-in recovery step (recovery key, passkey where PRF works, or accepting loss), the unlock prompt in a browser with no device key, and Settings → Account → Your key. Withheld, with an error logged, on a deployment with no custodial storage",
+			"enrolling and unlocking the conversation-history key in the browser (historyKeyGate.ts, the browser-key stage of history sealing): a guest's silent device key on the first turn, the signed-in recovery step (recovery key, passkey where PRF works, or accepting loss), the unlock prompt in a browser with no device key, and Settings → Account → Your key. Withheld, with an error logged, on a deployment with no custodial storage; making a new key is withheld too while `history-seal-writes` is off or no history MAC key is set",
 		whenAbsent:
 			"dark: no device key is made, no recovery step or unlock prompt shows, and Your key is not in Settings. Nothing is sealed before stage 3, so history reads as it does today. Production enable is its own ticket",
 		ticket: "CUR-4939",

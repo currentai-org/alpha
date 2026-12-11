@@ -47,7 +47,7 @@ vi.mock("$lib/chat/server/db/eventWindow", () => {
 
 // The opt-in seal of an account's existing chats, stood in for so these tests need no database.
 const sealing = vi.hoisted(() => ({ on: vi.fn(() => true), sealOwnerHistory: vi.fn(async (_userId: string) => ({ sealed: { conversations: 0, messages: 0 }, changedMeanwhile: 0 })) }));
-vi.mock("$lib/chat/server/chat/sealedTurn", () => ({ conversationSealWritesOn: () => sealing.on() }));
+vi.mock("$lib/chat/server/chat/sealedTurn", () => ({ historySealingReady: () => sealing.on() }));
 vi.mock("$lib/chat/server/chat/sealBackfill", () => ({ sealOwnerHistory: (id: string) => sealing.sealOwnerHistory(id) }));
 
 import { GET, PUT } from "./+server";
@@ -426,13 +426,19 @@ describe("history key route: turning encryption on seals the account's existing 
 		expect(logged).toHaveBeenCalledWith(expect.objectContaining({ event: "history-key-opt-in-seal-failed" }), expect.any(String));
 	});
 
-	it("seals nothing for a guest's device key, or where this deployment does not seal", async () => {
+	it("seals nothing for a guest's device key", async () => {
 		storage.guests.mockReturnValue(true);
 		expect((await put(asGuest("some-guest"), await wrapFor())).status).toBe(201);
-		sealing.on.mockReturnValue(false);
-		const bob = await put(asUser(BOB), await wrapFor());
-		expect(bob.status).toBe(201);
-		expect(await bob.json()).toMatchObject({ existingChats: "not_sealed" });
 		expect(sealing.sealOwnerHistory).not.toHaveBeenCalled();
+	});
+
+	it("where new chats are not sealed, refuses a first key with 503 and keeps none, and still takes a rewrap of a key already kept", async () => {
+		const alice = await wrapFor();
+		expect((await put(asUser(ALICE), alice)).status).toBe(201);
+		sealing.on.mockReturnValue(false);
+		await expect(put(asUser(BOB), await wrapFor())).rejects.toMatchObject({ status: 503 });
+		await expect(get(asUser(BOB))).rejects.toMatchObject({ status: 404 });
+		const { hash } = await served(asUser(ALICE));
+		expect((await put(asUser(ALICE), { ...(await wrapFor()), recipient: alice.recipient, replaces: hash })).status).toBe(200);
 	});
 });
