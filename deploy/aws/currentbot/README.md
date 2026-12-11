@@ -107,7 +107,12 @@ policy), and `release.sh run-script`, which shows how the host's run script woul
 
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
-Adding a setting means a line there and a `secrets` run, with no apply.
+Adding a setting means a line there and a `secrets` run, with no apply. `secrets` stops before writing anything when
+the parameter holds a setting the store would drop, and names it: add it to the store, or list it in `CONFIG_DROP_OK`.
+
+`ONLY="<KEY> <KEY>" release.sh --env <env> secrets` writes those parameters and leaves the rest alone (`config` names
+the config parameter). Use it on a live environment: an engineer who cannot decrypt the secrets there cannot compare
+them with the store either, so a full run rewrites every one.
 
 `release.sh` needs no OpenTofu state: it finds the environment's host by its tags (`project=currentbot`,
 `Name=currentbot-<env>`), and reads the bucket and the key from the host's `currentbot:images-bucket` and
