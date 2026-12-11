@@ -11,11 +11,11 @@ jobs:
     name: ${{ matrix.variant }} ${{ matrix.rep }}
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 12
       matrix:
-        variant: [norepackshield, kvq8, kvq8shield]
-        rep: [1, 2, 3]
-    runs-on: ubuntu-24.04-arm
+        variant: [base]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
       contents: read

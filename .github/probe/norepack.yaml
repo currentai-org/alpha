@@ -1,7 +1,0 @@
-services:
-  shieldstral:
-    environment:
-      LLAMA_ARG_REPACK: "0"
-  qwen3guard:
-    environment:
-      LLAMA_ARG_REPACK: "0"
