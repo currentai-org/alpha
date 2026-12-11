@@ -4,6 +4,9 @@ on:
     branches: [probe/self-harm-rules]
 permissions:
   contents: read
+# As selfhost.yml: the smoke sends guest turns, and a shipped stack has guest chat off.
+env:
+  AUTOMATIC_LOGIN: "false"
 jobs:
   time:
     name: ${{ matrix.variant }} ${{ matrix.rep }}
