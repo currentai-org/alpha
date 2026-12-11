@@ -474,7 +474,7 @@ services:
   files:
     logging: *logging
     profiles: [retired]
-    image: chrislusf/seaweedfs:4.50@sha256:c2658820e763294a9e9de7b36c81e59b879e3459148351aee4e31a126ca64860
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     pull_policy: never
     entrypoint: ["true"]
 
