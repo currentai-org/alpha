@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        variant: [four, seven, eight, combined]
-        rep: [1, 2]
+        variant: [four, eight]
+        rep: [1]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -42,6 +42,8 @@ jobs:
           echo "GUARD_SHADOW_URL=http://shieldstral:8080" >> selfhost/.env
           echo "QWEN3GUARD_URL=http://qwen3guard:8080" >> selfhost/.env
           cd selfhost && docker compose --profile local --profile safety up -d --build --wait --wait-timeout 1500
+      - name: Which rules catch the self-harm fixtures, through the app
+        run: bash .github/probe/catch.sh ${{ matrix.variant }}
       - name: Screens, one person at a time, then with the chat model kept busy
         run: |
           echo "PROBE ${{ matrix.variant }} $(lscpu | sed -n 's/^Model name: *//p') $(nproc) CPUs $(free -g | awk '/^Mem:/{print $2}') GiB"
