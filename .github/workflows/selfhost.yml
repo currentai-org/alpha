@@ -878,6 +878,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       # While the pinned image is unpublished (a release cut before its tag), the stack runs this commit's image.
       - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
@@ -922,6 +924,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       - name: A person signs in through the organisation's provider
@@ -953,6 +957,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image
         # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
         run: |
@@ -989,6 +995,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image
         # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
         run: |
@@ -1026,6 +1034,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image
         # web's service pulls on every start (pull_policy: always), so the image goes to a registry on localhost.
         run: |
@@ -1064,6 +1074,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
@@ -1097,6 +1109,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image
         run: |
           docker run -d --restart always --name registry -p 5000:5000 registry:2
@@ -1133,6 +1147,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's web image
         run: |
           docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t alpha-public-service:this-commit .
@@ -1168,6 +1184,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's web image
         run: |
           docker build --build-arg APP_SURFACE=chat -f web/Dockerfile -t alpha-money-cap:this-commit .
@@ -1236,6 +1254,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       # The runner comes with images of its own, some amd64, so only those the stack pulled are checked.
@@ -1279,6 +1299,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image
       - name: setup.sh with my-cloud picks your own database and bucket, and the stack answers a guest turn
@@ -1335,6 +1357,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Hold the reader's containers to 2 CPUs and 2 GB
         run: |
@@ -1453,6 +1477,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request that leaves the deploy setup alone
         id: scope
@@ -1808,6 +1834,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request that leaves the deploy setup and the transcribe route alone
         id: scope
@@ -1884,6 +1912,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request that leaves the data profile and the MCP client alone
         id: scope
@@ -1948,6 +1978,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request that leaves the data profile and the MCP client alone
         id: scope
@@ -2044,6 +2076,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request that leaves the deploy setup and the transcribe route alone
         id: scope
@@ -2084,6 +2118,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request that leaves the deploy setup alone
         id: scope
@@ -2177,6 +2213,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: Skip a pull request or queued batch that leaves the deploy setup and the agent service alone
         id: scope
@@ -2440,6 +2478,8 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       # The image this commit builds is served from here, so the README's `docker compose pull` pulls it.
       # A step, not a job service: services are pulled before any step, so before the mirror is set.
@@ -3042,6 +3082,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
@@ -3125,6 +3167,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       - name: This commit's image for the stack, and a check that the pinned one is published
         uses: ./.github/actions/compose-image

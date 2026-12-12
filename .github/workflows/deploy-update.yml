@@ -111,6 +111,8 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       # The agent stack chats as a guest, so it is public and its sandbox runs under gVisor, as deploy/README.md
       # tells a public stack's operator. Before the registry, since registering runsc restarts Docker.
