@@ -21,25 +21,14 @@ import { multimodalEnabled } from "$lib/chat/server/multimodalMode";
 /** PostHog flag key. Owner: chat. Remove once document attachments are permanently on. */
 export const DOCUMENT_ATTACHMENTS_FLAG = "document-attachments";
 
-/** PostHog flag key for the text-only workaround: where `document-attachments` does not select the
- *  account, a PDF or DOCX is reduced to its text before anything is stored, and its original bytes
- *  and pictures are dropped (storage/documentTextOnly.ts). Owner: chat. */
-export const DOCUMENT_TEXT_ONLY_FLAG = "document-text-only";
-
 /** Is the document-attachment surface on for this account? Sync, never throws. */
 export function documentAttachmentsEnabled(): boolean {
 	return flagEnabledOr(DOCUMENT_ATTACHMENTS_FLAG, () => false);
-}
-
-/** Is a PDF or DOCX accepted as text only for this account? Off where the full surface is on, which
- *  already reads the document whole. Sync, never throws. */
-export function documentTextOnlyEnabled(): boolean {
-	return !documentAttachmentsEnabled() && flagEnabledOr(DOCUMENT_TEXT_ONLY_FLAG, () => false);
 }
 
 /** Should the composer offer PDF and DOCX? Only when a document sent now would be read: the flag is
  *  on and attachments are accepted at all (`multimodal`, else parseRequest answers 415). Offering it
  *  otherwise leads to a file the model never sees. */
 export function documentAttachmentsOffered(): boolean {
-	return (documentAttachmentsEnabled() || documentTextOnlyEnabled()) && multimodalEnabled();
+	return documentAttachmentsEnabled() && multimodalEnabled();
 }

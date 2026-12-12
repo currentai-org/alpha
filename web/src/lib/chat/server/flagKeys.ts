@@ -834,21 +834,6 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-3235",
 	},
 	{
-		key: "document-text-only",
-		// Per account, and read only where `document-attachments` does not select the account.
-		scope: "account",
-		specs: { on: "document-attachments.spec.ts", off: "document-attachments.spec.ts" },
-		codeDefault: "off",
-		selfHost: "off",
-		class: "feature",
-		owner: "chat",
-		gates:
-			"the text-only workaround while pictures in documents cannot be scanned for everyone: a PDF or DOCX from an account outside document-attachments is read for its text in parseRequest.ts, and only a .txt of that text is stored; the original bytes and its pictures are never stored (storage/documentTextOnly.ts)",
-		whenAbsent:
-			"dark — a PDF or DOCX from an account outside document-attachments is refused unopened, as before",
-		ticket: "CUR-987",
-	},
-	{
 		key: "folkways-adapter",
 		scope: "deployment",
 		codeDefault: "env",

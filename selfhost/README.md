@@ -865,7 +865,6 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `custodial-storage-view` | on when all of its env is set | `CUSTODIAL_STORAGE_BACKEND` |
 | `dictation` | on when all of its env is set | `TRANSCRIPTION_MODEL` |
 | `document-attachments` | on | none |
-| `document-text-only` | off | none |
 | `entity-name-correction` | on | none |
 | `folkways-adapter` | on when all of its env is set | `FOLKWAYS_ENABLED`, `FOLKWAYS_URL` |
 | `google-connector` | on when all of its env is set | `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`, `GOOGLE_CONNECTOR_URL` |
