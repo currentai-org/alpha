@@ -258,6 +258,20 @@ aws --region "$REGION" cloudwatch get-metric-statistics --namespace Currentbot -
   --end-time "$(date -u +%FT%TZ)" --period 60 --statistics Maximum --query 'Datapoints[].Maximum'
 ```
 
+## A fixed outbound address
+
+`fixed_address = true` in an environment's `bots` entry gives its host an Elastic IP, which a replaced host keeps. Set
+it before naming the address in the Slack app's IP allow-list: Slack refuses the bot's token from any other address.
+`tofu output fixed_address` prints it. Turning it on changes the running host's address, and the bot reconnects to Slack
+by itself.
+
+Where the address was attached by hand, import it before the next apply, with the same arguments the apply takes:
+
+```sh
+tofu import <apply-args> 'module.bot["prd"].aws_eip.host[0]' <eipalloc-id>
+tofu import <apply-args> 'module.bot["prd"].aws_eip_association.host[0]' <eipassoc-id>
+```
+
 ## Restoring the data volume
 
 A snapshot becomes a new volume that the environment adopts in place of the current one, which stays in the account
