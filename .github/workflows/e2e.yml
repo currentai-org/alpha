@@ -43,6 +43,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       # Postgres in a step, not a job service: services are pulled before any step, so before the mirror is set.
       - name: Postgres
         run: |
@@ -173,6 +175,8 @@ jobs:
           ref: ${{ env.HEAD_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       # Web search with sources, as a self-hoster turns it on (selfhost/README.md, "Web search with
       # sources"): SearXNG and the bundled CPU reranker, from selfhost/compose.yaml's `searxng` and `rerank`
