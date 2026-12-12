@@ -323,6 +323,8 @@ jobs:
         run: deploy/smoke.test.sh
       - name: every setting the self-host README names reaches the published-image stack's web and worker
         run: deploy/env-parity.test.sh
+      - name: a model key the provider refuses stops the start and names OPENAI_API_KEY, without printing the key
+        run: deploy/model-key-check.test.sh
       # image.yml runs only on main, so its vulnerability gate is proven here, on every pull request.
       - name: the image gate fails a fixable high or critical
         run: deploy/grype-summary.test.sh
