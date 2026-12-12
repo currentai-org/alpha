@@ -508,6 +508,22 @@ services:
     volumes: ["./keys:/keys"]
     restart: "no"
 
+  # Asks the provider whether it takes OPENAI_API_KEY, before web starts. A refused key (401 or 403) stops
+  # `docker compose up` within seconds at this service, and `docker compose logs model-key-check` says which
+  # variable to fix; a provider it cannot reach passes. The checker is model-key-check.mjs beside this file.
+  model-key-check:
+    logging: *logging
+    image: ${ALPHA_IMAGE:-ghcr.io/currentai-org/alpha:0.3.0-preview.37} # x-release-please-version
+    pull_policy: missing
+    command: ["/app/web/model-key-check.mjs"]
+    configs:
+      - source: model_key_checker
+        target: /app/web/model-key-check.mjs
+    environment:
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-none}
+    restart: "no"
+
   # A spending cap per person, under the `money-cap` profile: Otari (Apache-2.0) between Alpha and the
   # provider, configured in otari.yml, with its own Postgres. Point OPENAI_BASE_URL at it and set
   # MODEL_GATEWAY_SENDS_USER=true (README.md, "A spending cap per person"). Neither port is published.
@@ -626,6 +642,7 @@ services:
     depends_on:
       db: { condition: service_healthy, required: false }
       master-key: { condition: service_completed_successfully }
+      model-key-check: { condition: service_completed_successfully }
       llama: { condition: service_healthy, required: false }
       searxng: { condition: service_healthy, required: false }
       rerank: { condition: service_healthy, required: false }
@@ -908,6 +925,9 @@ configs:
   # The master-key service's writer (master-key.mjs).
   master_key_writer:
     file: ./master-key.mjs
+  # The model-key-check service's checker (model-key-check.mjs).
+  model_key_checker:
+    file: ./model-key-check.mjs
   # --profile monitor's checks and where its alerts go.
   gatus_config:
     file: gatus.yaml

@@ -70,6 +70,10 @@ unless you point `KIWIX_URL` at one.
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.
 
+Every start first asks the provider whether it takes `OPENAI_API_KEY`. If it refuses the key, `docker compose up`
+stops with `service "model-key-check" didn't complete successfully`, and `docker compose logs model-key-check`
+says what to change. A provider that can't be reached doesn't stop the start.
+
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
 TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
 
