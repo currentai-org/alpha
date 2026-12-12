@@ -106,7 +106,6 @@ describe("a read window is a source the answer can cite", () => {
 		expect(r.rag?.sources).toEqual([
 			expect.objectContaining({ n: 3, title: "Trip to Porto", engine: "PastChat", url: expect.stringContaining("/conversation/alice-trip") }),
 		]);
-		expect(kit.grounding().sources.map((s) => s.n)).toEqual([3]);
 		expect(kit.retrievalOf?.([call("read_chat_window", {})])).toBe("documents");
 	});
 
@@ -114,6 +113,5 @@ describe("a read window is a source the answer can cite", () => {
 		const { kit } = kitFor("alice");
 		const r = await kit.run(call("list_chats", {}));
 		expect(r.rag).toBeUndefined();
-		expect(kit.grounding().sources).toEqual([]);
 	});
 });

@@ -97,14 +97,6 @@ const READ_PAGE_TOOL = {
 
 type WebStamp = NonNullable<Message["webSearch"]>;
 
-/** What a turn's tools retrieved. */
-export type NativeGrounding = {
-	/** The evidence text of every search and page read that returned sources, in call order. */
-	evidence: string[];
-	sources: { n: number; title: string }[];
-	/** calculate ran: its numbers are code-rendered and no source states them. */
-	calculated: boolean;
-};
 type RagStamp = NonNullable<Message["rag"]>;
 
 function queryOf(call: StreamedToolCall): string {
@@ -202,7 +194,7 @@ export function nativeToolKit(opts: {
 	askedLanguage?: string;
 	/** Test seam for reading the query's language. */
 	readLanguage?: LanguageRead;
-}): NativeToolKit & { grounding(): NativeGrounding } {
+}): NativeToolKit {
 	const web = opts.engines?.web ?? runWebRetrieval;
 	const readLanguage = opts.readLanguage ?? readMessageLanguage;
 	// Once per turn, so a model that keeps its language still gets a search rather than a loop.
@@ -220,8 +212,6 @@ export function nativeToolKit(opts: {
 	let webStamp: WebStamp | undefined;
 	let ragStamp: RagStamp | undefined;
 	let queue: Promise<unknown> = Promise.resolve();
-	const evidence: string[] = [];
-	let calculated = false;
 	// Each web search shows on the live log as it starts and again when it comes back, by its number and
 	// never its query.
 	const frames = toolFrames();
@@ -322,7 +312,6 @@ export function nativeToolKit(opts: {
 			const numberedWeb = numberWebSources(r.merged, numbered, r.credibility);
 			numbered += numberedWeb.sources.length;
 			cameBack(numberedWeb.sources.length);
-			evidence.push(numberedWeb.evidence);
 			webStamp = {
 				query: webStamp ? `${webStamp.query}; ${r.query}` : r.query,
 				sources: [...(webStamp?.sources ?? []), ...numberedWeb.sources],
@@ -349,7 +338,6 @@ export function nativeToolKit(opts: {
 			pageRead = true;
 			const { sources, evidence: pageEvidence } = numberWebSources([page], numbered);
 			numbered += sources.length;
-			evidence.push(pageEvidence);
 			webStamp = {
 				query: webStamp ? `${webStamp.query}; ${page.url}` : page.url,
 				sources: [...(webStamp?.sources ?? []), ...sources],
@@ -367,7 +355,6 @@ export function nativeToolKit(opts: {
 			const r = await catalog(query, opts.locals, numbered);
 			if (!r || (!r.sources.length && !r.vaultSynthesis?.trim())) return { content: NOTHING };
 			numbered += r.sources.length;
-			evidence.push(r.evidence || r.vaultSynthesis || "");
 			ragStamp = {
 				query: ragStamp ? `${ragStamp.query}; ${r.query}` : r.query,
 				sources: [...(ragStamp?.sources ?? []), ...r.sources],
@@ -393,7 +380,6 @@ export function nativeToolKit(opts: {
 			logger.info({ ms: Date.now() - started, sources: r?.sources.length ?? 0 }, "[native] search_past_chats timing");
 			if (!r?.sources.length) return { content: NO_PAST_CHAT };
 			numbered += r.sources.length;
-			evidence.push(r.evidence);
 			ragStamp = {
 				query: ragStamp ? `${ragStamp.query}; ${r.query}` : r.query,
 				sources: [...(ragStamp?.sources ?? []), ...r.sources],
@@ -429,7 +415,6 @@ export function nativeToolKit(opts: {
 			numbered += 1;
 			const source = { ...chatWindowSource(window), n: numbered };
 			const text = `[${numbered}] ${window.text}`;
-			evidence.push(text);
 			ragStamp = {
 				query: ragStamp?.query ?? source.title,
 				sources: [...(ragStamp?.sources ?? []), source],
@@ -469,11 +454,6 @@ export function nativeToolKit(opts: {
 		label: "native",
 		definitions,
 		frames,
-		grounding: () => ({
-			evidence: evidence.filter(Boolean),
-			sources: [...(webStamp?.sources ?? []), ...(ragStamp?.sources ?? [])],
-			calculated,
-		}),
 		// A pasted link is what the person asked about, so the first round must call read_page, and the
 		// server runs no search of its own before it.
 		firstRoundTool: linkedUrl ? READ_PAGE_TOOL.function.name : undefined,
@@ -510,7 +490,6 @@ export function nativeToolKit(opts: {
 			if ((call.name === LIST_CHATS_TOOL.function.name || call.name === READ_CHAT_WINDOW_TOOL.function.name) && opts.pastChats)
 				return browsePast(call);
 			if (call.name === CALCULATE_KIT.definitions[0].function.name) {
-				calculated = true;
 				return CALCULATE_KIT.run(call);
 			}
 			if (call.name === DATETIME_TOOL.function.name) return runDatetime(call, opts.locals?.timezone);
