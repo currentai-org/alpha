@@ -68,7 +68,7 @@ async function strangerOpening(browser: Browser, baseURL: string, url: string, l
 
 test(
 	'a shared chat opens signed out in a fresh browser, and after Stop sharing the link is gone',
-	{ tag: ['@preview-only', '@C1'] },
+	{ tag: ['@preview-only', '@C1', '@mock-model'] },
 	async ({ page, context, browser, baseURL }) => {
 		test.setTimeout(240_000);
 		await setFlagOverrides(context, baseURL!, { 'share-links': true });
