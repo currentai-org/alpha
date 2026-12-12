@@ -31,11 +31,9 @@ describe("GET /api/v2/feature-flags", () => {
 		const res = await featureFlagsGET(mockRequestEvent(locals));
 		const data = await parseResponse<FeatureFlags>(res);
 
-		expect(data).toHaveProperty("enableAssistants");
 		expect(data).toHaveProperty("loginEnabled");
 		expect(data).toHaveProperty("isAdmin");
 		expect(data).toHaveProperty("transcriptionEnabled");
-		expect(typeof data.enableAssistants).toBe("boolean");
 		expect(typeof data.loginEnabled).toBe("boolean");
 		expect(typeof data.isAdmin).toBe("boolean");
 		expect(typeof data.transcriptionEnabled).toBe("boolean");

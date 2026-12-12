@@ -128,7 +128,6 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 	const accountId = locals.user?._id?.toString();
 	const custodialStorageAllowed = accountId ? await custodialStorageViewEnabledForUser(accountId) : false;
 	return {
-		enableAssistants: config.ENABLE_ASSISTANTS === "true",
 		loginEnabled: loginEnabled(),
 		// Ships the SAME condition handle.ts's two server-side force-login gates require alongside
 		// loginEnabled, so client code can't re-derive "configured means required" from loginEnabled

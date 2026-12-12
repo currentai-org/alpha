@@ -741,7 +741,7 @@ export async function authenticateRequest(
 			// copied the address once at first login and nothing else about it.
 			user: { ...user, emailVerified: baUser.emailVerified === true, role: baUser.role ?? undefined },
 			// See the comment above: intentionally not the HF token even when the provider IS Hugging
-			// Face — locals.token's few consumers (endpointOai.ts, apiToken.ts, billing-orgs) already
+			// Face — locals.token's few consumers (endpointOai.ts, apiToken.ts) already
 			// treat it as optional and degrade gracefully, the same posture a guest session already gets.
 			token: undefined,
 			sessionId,

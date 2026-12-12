@@ -504,17 +504,11 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Test only: Postgres URL of the database of recorded model replies that preview scenario runs replay. Read only for requests carrying the fault-inject token. Never set in production. Unset on preview, a replayed turn logs the misconfiguration and runs live.",
 	},
-	ENABLE_ASSISTANTS: {
-		desc: "\"true\" turns on chat-ui's assistants feature.",
-	},
 	ENABLE_CONFIG_MANAGER: {
 		desc: "\"true\" lets admins override configuration at run time.",
 	},
 	ENTITY_SCOPE_MODEL: {
 		desc: "The RAG entity-scope guard's model (CUR-4816). models.ts registers it like any side-call model: on the Mistral side-call lane when MISTRAL_MODELS lists it and side-call-own-lane is on (CUR-5024), otherwise on the compare endpoint (SECOND_OPINION_BASE_URL/API_KEY); unregistered, the guard falls back to the default endpoint and logs an error. On a Vercel deployment config.ts serves ROLE_MODELS in config/inference.ts and ignores this var (CUR-2277); it decides only off Vercel (local dev, CI, evals).",
-	},
-	EXPOSE_API: {
-		desc: "Deprecated upstream chat-ui setting. Setting it only logs a deprecation warning.",
 	},
 	FALLBACK_BASE_URL: {
 		desc: "Host for the backup lane. Unset, the backup lane uses HF_BASE_URL with HF_TOKEN and HF_BILL_TO.",
@@ -744,9 +738,6 @@ export const ENV_MANIFEST = {
 	},
 	LLM_ROUTER_ROUTES_PATH: {
 		desc: "chat-ui router: path to the routes policy JSON file. Config, not a switch: its flag turns the router on.",
-	},
-	LLM_SUMMARIZATION: {
-		desc: "Not read. A feature flag decides whether conversations get generated titles.",
 	},
 	LOCALITY_SEMANTIC_ENABLED: {
 		desc: "\"true\" turns on the embedding-based locality check. Default off.",
