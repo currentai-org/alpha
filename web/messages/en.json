@@ -1680,7 +1680,7 @@
 	"aiDisclosure_banner": "You're talking to Alpha, an AI system — not a human.",
 	"aiDisclosure_dismiss": "Dismiss",
 	"share_notFoundTitle": "This shared chat isn't available",
-	"share_notFoundBody": "The person who shared it may have deleted the chat or turned the link off. Chats are deleted after 30 days, and a shared link stops working with them.",
+	"share_notFoundBody": "The person who shared it may have deleted the chat or turned the link off, or the link may have expired. Shared links stop working after a while.",
 	"share_notFoundAction": "Start a new chat",
 	"reports_intro": "Reports you sent from under an answer or from “Report a problem”, newest first, with what the team decided about each one.",
 	"reports_emptyAccount": "You haven’t sent any reports from this account yet.",

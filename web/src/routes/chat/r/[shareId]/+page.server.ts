@@ -5,7 +5,7 @@ import type { PageServerLoad } from "./$types";
 
 // The read-only viewer for a share link. Signed out is the normal case. It shows the
 // snapshot taken when the chat was shared and nothing else: never the live conversation, its files, or
-// who shared it. A revoked or unknown link, or any link while `share-links` is off, is a plain 404.
+// who shared it. A revoked, expired or unknown link, or any link while `share-links` is off, is a plain 404.
 export const load: PageServerLoad = async ({ params, setHeaders }) => {
 	// Never cached anywhere, so a revoke takes effect on the next load, and never indexed.
 	setHeaders({ "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" });

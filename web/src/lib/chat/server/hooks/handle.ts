@@ -51,11 +51,14 @@ let firstChatRequestTimed = false;
 let registryDownLogged = false;
 
 /** Where an unauthenticated forced-login redirect sends someone: the sign-in chooser at `/login`
- *  (upstream chat-ui redirected straight to Hugging Face; this app does not). */
+ *  (upstream chat-ui redirected straight to Hugging Face; this app does not). A shared chat's link goes
+ *  along as `next`, so a member who opens one signed out reads it once they have signed in. */
 async function redirectUnauthenticated(event: RequestEvent): Promise<Response> {
+	const toSharedChat = /^\/[rs]\/[^/]+$/.test(chatRoutePath(event.url.pathname).slice(CHAT_ROUTE_ROOT.length));
+	const query = toSharedChat ? `?next=${encodeURIComponent(event.url.pathname)}` : event.url.search;
 	return new Response(null, {
 		status: 302,
-		headers: { location: `${base}/login${event.url.search}` },
+		headers: { location: `${base}/login${query}` },
 	});
 }
 

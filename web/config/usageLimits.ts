@@ -62,6 +62,16 @@ export const IP_CEILING_MULTIPLIER = 200;
  */
 export const GUEST_SESSIONS_PER_HOUR_PER_IP = 600;
 
+/**
+ * Days a read-only share link opens for, counted from when it was made or last updated. 0 means links
+ * never expire. Env override: `SHARE_LINK_DAYS`. Read by `src/lib/chat/server/share/sharedConversations.ts`.
+ *
+ * A link nobody remembers is the risk: it still opens a chat for whoever finds it in an old thread. 30
+ * days outlasts the conversation a link is usually sent into, matches how long a guest's chat is kept,
+ * and updating the link starts the 30 days again.
+ */
+export const SHARE_LINK_DAYS = 30;
+
 /** Requests a day across the whole deployment. 0 is no cap, and the default: a deployment that pays for
  *  its own compute sets one. Env override: `GLOBAL_DAILY_REQUEST_CAP`. Read by
  *  `src/lib/chat/server/chat/rateLimit.ts`. */

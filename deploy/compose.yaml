@@ -707,6 +707,8 @@ services:
       # New guest sessions one address may start in an hour (600 when empty, 0 is no limit). An event with
       # more people than that behind one address raises it; README.md, "Message limits", says when.
       GUEST_SESSIONS_PER_HOUR_PER_IP: ${GUEST_SESSIONS_PER_HOUR_PER_IP:-}
+      # Days a share link opens for (30 when empty, 0 is for ever). README.md, "Share a chat by link".
+      SHARE_LINK_DAYS: ${SHARE_LINK_DAYS:-}
       # Database connections this process may hold (1 when empty). SIZING.md: set 10 or so here.
       PG_POOL_MAX: ${PG_POOL_MAX:-}
       # People's files stay on this machine, in the `local-files` volume. CUSTODIAL_STORAGE_BACKEND=s3 keeps them in

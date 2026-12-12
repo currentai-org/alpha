@@ -1614,7 +1614,7 @@
 	"aiDisclosure_banner": "Du sprichst mit Alpha, einem KI-System – nicht mit einem Menschen.",
 	"aiDisclosure_dismiss": "Schließen",
 	"share_notFoundTitle": "Dieser geteilte Chat ist nicht verfügbar",
-	"share_notFoundBody": "Die Person, die ihn geteilt hat, hat den Chat möglicherweise gelöscht oder den Link deaktiviert. Chats werden nach 30 Tagen gelöscht, und ein geteilter Link funktioniert dann nicht mehr.",
+	"share_notFoundBody": "Die Person, die ihn geteilt hat, hat den Chat möglicherweise gelöscht oder den Link deaktiviert, oder der Link ist abgelaufen. Geteilte Links funktionieren nach einiger Zeit nicht mehr.",
 	"share_notFoundAction": "Neuen Chat starten",
 	"reports_intro": "Die Meldungen, die du unter einer Antwort oder über „Ein Problem melden“ gesendet hast, die neueste zuerst, mit der Entscheidung des Teams zu jeder.",
 	"reports_emptyAccount": "Du hast von diesem Konto aus noch keine Meldungen gesendet.",

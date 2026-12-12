@@ -1086,6 +1086,9 @@ export const ENV_MANIFEST = {
 	GUEST_SESSIONS_PER_HOUR_PER_IP: {
 		desc: "New guest sessions one address may start in an hour. Default 600, enough for a venue on one NAT address; an event with more people behind one address raises it. 0 turns the limit off.",
 	},
+	SHARE_LINK_DAYS: {
+		desc: "Days a read-only share link opens for, from when it was made or last updated. Default 30. 0 means links never expire.",
+	},
 	RATE_LIMIT_IP_MULTIPLIER: {
 		desc: "Per-IP limit as a multiple of RATE_LIMIT. Default 200, so 4,000 a minute from one address. 0 turns the per-IP limit off.",
 	},

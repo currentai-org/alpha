@@ -6,7 +6,7 @@
 	import { Button, Surface } from '@aipotluck/alpha-ds';
 	import RiArrowRightUpLine from '~icons/ri/arrow-right-up-line';
 
-	type Share = { id: string; conversationId: string; title: string; createdAt: string };
+	type Share = { id: string; conversationId: string; title: string; createdAt: string; expiresAt: string | null };
 
 	let shares = $state<Share[] | null>(null);
 	let errorText = $state('');
@@ -36,7 +36,7 @@
 		}
 	}
 
-	function sharedOn(iso: string): string {
+	function onDate(iso: string): string {
 		const d = new Date(iso);
 		return Number.isNaN(d.getTime())
 			? ''
@@ -67,7 +67,7 @@
 								href="{base}/conversation/{share.conversationId}"
 								class="truncate type-body text-fg-1 hover:underline">{share.title}</a
 							>
-							<span class="type-caption text-fg-3">Shared {sharedOn(share.createdAt)}</span>
+							<span class="type-caption text-fg-3">Shared {onDate(share.createdAt)}{share.expiresAt ? ` · Expires ${onDate(share.expiresAt)}` : ''}</span>
 						</div>
 						<div class="flex items-center gap-2">
 							<a

@@ -48,6 +48,10 @@ async function shareFromMenu(page: Page, id: string): Promise<string> {
 	const field = dialog.getByTestId('share-link-url');
 	await expect(field).toHaveValue(/\/r\/[A-Za-z0-9_-]{24}$/, { timeout: 15_000 });
 	const url = await field.inputValue();
+	await expect(
+		dialog.getByTestId('share-link-expiry'),
+		'the dialog does not say when the link expires'
+	).toContainText(/stops working on .*20\d\d/);
 	await holdForRecording(page);
 	await page.keyboard.press('Escape');
 	return url;
