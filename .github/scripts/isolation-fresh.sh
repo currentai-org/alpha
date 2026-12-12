@@ -17,7 +17,10 @@ title="Isolation check on develop"
 if [ -n "${RUNS_JSON:-}" ]; then
 	runs=$(cat "$RUNS_JSON")
 else
-	runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/no-replay-develop.yml/runs?status=completed&per_page=100") || {
+	# An isolation check is dispatched with grep @on-demand or runs on the weekly schedule. The workflow also
+	# runs after every develop deploy, so the newest 100 runs of every kind can hold no isolation check at all.
+	api="repos/$GITHUB_REPOSITORY/actions/workflows/no-replay-develop.yml/runs?status=completed&per_page=100"
+	runs=$({ gh api "$api&event=workflow_dispatch" && gh api "$api&event=schedule"; } | jq -s '{workflow_runs: map(.workflow_runs[])}') || {
 		say "::warning title=release held::could not list the isolation runs"
 		echo ok=false
 		exit 0
