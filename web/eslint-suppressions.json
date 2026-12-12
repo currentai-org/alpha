@@ -86,7 +86,7 @@
   },
   "e2e/scenarios/document-attachments.spec.ts": {
     "e2e/no-model-wording-assertion": {
-      "count": 10
+      "count": 9
     }
   },
   "e2e/scenarios/empty-answer.spec.ts": {
