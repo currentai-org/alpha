@@ -19,9 +19,9 @@ export function liveThroughReplayLayer<T>(fn: () => T): T {
 	return throughReplayLayer.run(true, fn);
 }
 
-// The OpenAI-compatible routes every model host we call serves, plus the groundcheck detector's. A GET to
-// a search engine or a write to the replay store matches none of them.
-const MODEL_PATH = /\/(?:chat\/completions|completions|embeddings|audio\/speech|audio\/transcriptions|rerank|detect)\/?$/;
+// The OpenAI-compatible routes every model host we call serves. A GET to a search engine or a write to
+// the replay store matches none of them.
+const MODEL_PATH = /\/(?:chat\/completions|completions|embeddings|audio\/speech|audio\/transcriptions|rerank)\/?$/;
 // The Hugging Face inference router serves models under per-provider paths that the list above misses.
 const MODEL_HOSTS = new Set(["router.huggingface.co"]);
 

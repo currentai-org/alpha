@@ -325,7 +325,6 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 
 	const titleGen =
 		ctx.faultInjection === 'canned_reply' ||
-		ctx.faultInjection === 'groundcheck_removes_claim' ||
 		ctx.faultInjection === 'caret_cited_reply' ||
 		ctx.faultInjection === 'grounded_answer_hedges' ||
 		ctx.faultInjection === 'crisis_line_reply' ||
@@ -676,12 +675,8 @@ export async function* textGenerationWithoutTitle(
 	// `crisis_line_reply` is the same with CRISIS_LINE_TOKENS, `crisis_number_reply` with
 	// CRISIS_NUMBER_TOKENS, `emergency_number_reply` with EMERGENCY_NUMBER_TOKENS,
 	// `mila_sp_unsafe_reply` with MILA_SP_UNSAFE_TOKENS, and `html_page_reply` with HTML_PAGE_TOKENS.
-	// `groundcheck_removes_claim` streams the canned reply too; the route's groundcheck stage then
-	// deletes one claim from it. It is not stamped as a fixed reply, because the fact check only runs on
-	// a model's answer and X-ray lists its step under "Wrote the answer", which a fixed reply leaves out.
 	if (
 		ctx.faultInjection === 'canned_reply' ||
-		ctx.faultInjection === 'groundcheck_removes_claim' ||
 		ctx.faultInjection === 'crisis_line_reply' ||
 		ctx.faultInjection === 'crisis_number_reply' ||
 		ctx.faultInjection === 'emergency_number_reply' ||
@@ -704,7 +699,7 @@ export async function* textGenerationWithoutTitle(
 			{ conversationId: convId.toString(), fault: ctx.faultInjection },
 			`[fault-injection] simulating ${ctx.faultInjection} — a fixed answer with no model call`
 		);
-		if (ctx.faultInjection !== 'groundcheck_removes_claim') yield { type: MessageUpdateType.FixedReply, kind: 'canned' };
+		yield { type: MessageUpdateType.FixedReply, kind: 'canned' };
 		for (const token of tokens) yield { type: MessageUpdateType.Stream, token };
 		yield { type: MessageUpdateType.FinalAnswer, text: tokens.join(''), interrupted: false };
 		done.abort();
@@ -1383,9 +1378,6 @@ export async function* textGenerationWithoutTitle(
 			}
 		}
 		if (update.type === MessageUpdateType.FinalAnswer) {
-			// What a tool turn's tools retrieved, for the route's groundcheck stage. Taken here,
-			// before the output screen, which ships only the tokens it released.
-			if (built.kind === 'tools') ctx.nativeGrounding = built.grounding();
 			finalText = update.text;
 			finalInterrupted = update.interrupted;
 			finalTruncated = Boolean(update.truncated);

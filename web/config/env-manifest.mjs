@@ -650,13 +650,6 @@ export const ENV_MANIFEST = {
 	},
 	// Google sign-in — optional: unset means Google is simply absent from the
 	// sign-in screen rather than a failure, same posture as OPENID_CLIENT_ID/loginEnabled below.
-	GROUNDCHECK_TOKEN: {
-		secret: true,
-		desc: "Bearer token for the groundcheck service. Set with GROUNDCHECK_URL.",
-	},
-	GROUNDCHECK_URL: {
-		desc: "Base URL of the groundcheck service, which flags unsupported spans in answers. The groundcheck flag decides whether it is used; the flag on with this unset logs a config error and skips the check.",
-	},
 	GOOGLE_CLIENT_ID: {
 		desc: "Google OAuth client id. Set, sign-in offers Google; unset, Google is absent from the sign-in screen.",
 	},
@@ -1265,7 +1258,7 @@ export const ENV_MANIFEST = {
 		desc: "Limits SyftHub sources to one tag.",
 	},
 	TASK_MODEL: {
-		desc: "Model for side calls such as titles, the search classifier and groundcheck. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
+		desc: "Model for side calls such as titles and the search classifier. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	THIRD_OPINION_DISPLAY_NAME: {
 		desc: "Display name of the second second-opinion model.",

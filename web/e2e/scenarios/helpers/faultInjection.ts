@@ -88,7 +88,6 @@ export type FaultInjectionName =
 	| 'mcp_oauth_stub_expiring'
 	| 'sandbox_host_full'
 	| 'input_screen_unfinished'
-	| 'groundcheck_removes_claim'
 	| 'answer_streams_past_cap'
 	| 'answer_streams_slowly'
 	| 'coop_report_rate_limited'

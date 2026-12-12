@@ -571,7 +571,7 @@ describe("a link the person pasted is opened first, and it is the only page read
 	});
 });
 
-// What the tools retrieved is kept for checking the answer afterwards (groundcheck), and a
+// What the tools retrieved is kept, and a
 // calculate call is recorded, since its numbers come from code and no source states them.
 describe("the turn's grounding", () => {
 	const callOf = (name: string, args: object) => ({ id: "c", name, arguments: JSON.stringify(args) });

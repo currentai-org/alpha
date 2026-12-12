@@ -5,7 +5,6 @@ import { describe, expect, test, vi } from "vitest";
 import { processBlocksSync, processTokensSync } from "./marked";
 import { UNVERIFIED_TITLE } from "$lib/chat/constants/unverifiedHref";
 import { detectFabricatedUrls } from "$lib/chat/server/urlGuard";
-import { groundcheckEmptiedText } from "$lib/chat/server/groundcheck";
 
 function renderHtml(md: string): string {
 	const tokens = processTokensSync(md, []);
@@ -1095,20 +1094,5 @@ describe("answer blocks take their direction from their own text", () => {
 		const html = renderBlocksHtml("Use `<p>` for paragraphs.", false);
 		expect(html).toContain("&lt;p&gt;");
 		expect(html.match(/ dir="/g)).toHaveLength(1); // the paragraph itself
-	});
-});
-
-// The note that replaces an answer groundcheck emptied, rendered the way the chat renders it.
-// Two chunks of one url-less document, as a demo chat retrieves them.
-describe("groundcheck's emptied-answer note, rendered", () => {
-	test("names a url-less source once, with no bracketed copy beside it", () => {
-		const sources = [
-			{ title: "About AI Potluck", link: "" },
-			{ title: "About AI Potluck", link: "" },
-		];
-		const note = groundcheckEmptiedText(sources.map((s, i) => ({ n: i + 1, title: s.title })));
-		const text = renderHtmlWithSources(note, sources).replace(/<[^>]+>/g, "");
-		expect(text.match(/About AI Potluck/g)).toHaveLength(1);
-		expect(text).not.toContain("[About AI Potluck]");
 	});
 });

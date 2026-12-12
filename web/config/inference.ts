@@ -205,7 +205,7 @@ export function pickerSite(vercelEnv: string | undefined, instance: string): Pic
  * of the same name; off Vercel (local dev, CI, evals) the env var alone decides.
  */
 export const ROLE_MODELS = {
-	/** Titles, the search classifier, groundcheck and every other side call. */
+	/** Titles, the search classifier and every other side call. */
 	TASK_MODEL: "mistral-small-2603",
 	/** The math-routing turn planner, and the model that answers the math turns. */
 	ARITHMETIC_ROUTE_MODEL: "mistral-medium-2604",
