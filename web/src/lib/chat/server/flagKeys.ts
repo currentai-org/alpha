@@ -406,7 +406,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		gates:
 			"the model-generated conversation title, one extra call on the first clean turn (conversationTitles.ts, read from textGeneration/title.ts)",
 		whenAbsent:
-			"OFF, unconditionally (CUR-891) — the LLM_SUMMARIZATION mirror only ever mattered for the narrow cold-start window before a first successful PostHog poll, and failing closed there is the safer default",
+			"OFF, also in the cold-start window before a first successful PostHog poll (CUR-891)",
 		ticket: "CUR-258",
 	},
 	{

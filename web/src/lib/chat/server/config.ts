@@ -296,7 +296,6 @@ type ExtraConfigKeys =
 	| "FALLBACK_BASE_URL"
 	| "FALLBACK_API_KEY"
 	| "OLD_MODELS"
-	| "ENABLE_ASSISTANTS"
 	| "METRICS_ENABLED"
 	| "METRICS_PORT"
 	// Service-wide daily request cap (cost/abuse guardrail) — enforced in conversation/[id]/+server.
