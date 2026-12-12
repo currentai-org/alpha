@@ -23,6 +23,7 @@ No database migration and no breaking change. One new optional `.env` key: `SHAR
 
 * **deploy:** `update.sh` reads the running version on a members-only stack, and while the model provider is down ([#719](https://github.com/currentai-org/alpha/pull/719))
 * **selfhost:** the bundled SearXNG no longer looks up a radio directory's server when it starts ([#720](https://github.com/currentai-org/alpha/pull/720))
+* **currentbot:** replacing the bot's host keeps its outbound address. Self-hosted Alpha is unaffected ([#729](https://github.com/currentai-org/alpha/pull/729))
 
 ### Removed
 
