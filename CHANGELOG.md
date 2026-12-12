@@ -27,10 +27,12 @@ No database migration and no breaking change. One new optional `.env` key: `SHAR
 ### Removed
 
 * **chat:** groundcheck, with the X-ray's "Fact check" step it fed ([#723](https://github.com/currentai-org/alpha/pull/723)), the setting that sent attached documents as text only ([#722](https://github.com/currentai-org/alpha/pull/722)), and a record of search sources nothing read ([#724](https://github.com/currentai-org/alpha/pull/724))
+* **chat:** code no page or route reached, and the settings `ENABLE_ASSISTANTS`, `EXPOSE_API` and `LLM_SUMMARIZATION`, which no longer turned anything on. If one is still in your `.env`, you can delete it ([#727](https://github.com/currentai-org/alpha/pull/727))
 
 ### Tests
 
 * **release:** the release gate finds the isolation check behind more than 100 other runs ([#716](https://github.com/currentai-org/alpha/pull/716))
+* **ci:** the stand-in model's image is fetched again when its registry refuses, so a refusal no longer fails the self-host and end-to-end checks on the first try ([#728](https://github.com/currentai-org/alpha/pull/728))
 
 ## [0.3.0-preview.37](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.36...v0.3.0-preview.37) (2026-12-11)
 
