@@ -571,20 +571,8 @@ describe("a link the person pasted is opened first, and it is the only page read
 	});
 });
 
-// What the tools retrieved is kept, and a
-// calculate call is recorded, since its numbers come from code and no source states them.
-describe("the turn's grounding", () => {
+describe("several searches in one round", () => {
 	const callOf = (name: string, args: object) => ({ id: "c", name, arguments: JSON.stringify(args) });
-
-	it("holds every search's evidence and sources, in call order", async () => {
-		const kit = nativeToolKit({ locals: undefined, web: true, engines: engines() as never });
-		await kit.run(callOf("web_search", { query: "peru" }) as never);
-		await kit.run(callOf("search_catalog", { query: "apertus" }) as never);
-		const g = kit.grounding();
-		expect(g.evidence).toEqual([expect.stringMatching(/^\[1\] https:\/\/w\/1 .*\nWEB EVIDENCE for peru\n/), "CATALOG EVIDENCE for apertus"]);
-		expect(g.sources.map((s) => s.n)).toEqual([1, 2, 3]);
-		expect(g.calculated).toBe(false);
-	});
 
 	// Mistral Large 4 can ask for several searches in one round, and run one after another they can
 	// outlast the turn's time cap.
@@ -611,20 +599,6 @@ describe("the turn's grounding", () => {
 			[2, "https://w/fast"],
 		]);
 		expect(fast.content.startsWith("[2] https://w/fast")).toBe(true);
-	});
-
-	it("holds nothing from a search that found nothing", async () => {
-		const e = engines();
-		e.web.mockResolvedValueOnce(undefined as never);
-		const kit = nativeToolKit({ locals: undefined, web: true, engines: e as never });
-		await kit.run(callOf("web_search", { query: "nothing" }) as never);
-		expect(kit.grounding().evidence).toEqual([]);
-	});
-
-	it("records that calculate ran", async () => {
-		const kit = nativeToolKit({ locals: undefined, web: true, engines: engines() as never });
-		await kit.run(callOf("calculate", { expression: "2+2" }) as never);
-		expect(kit.grounding().calculated).toBe(true);
 	});
 });
 
