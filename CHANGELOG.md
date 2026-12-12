@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.0-preview.38](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.37...v0.3.0-preview.38) (2026-12-14)
+
+**Upgrade once by hand if your stack is members-only and on v0.3.0-preview.31 to v0.3.0-preview.37.** Members-only means guest chat is off, which has been the default since v0.3.0-preview.31. On those versions `update.sh` cannot read the version it is moving from, so it stops and changes nothing, and an hourly timer only logs the failure. In `deploy/`, with your own values:
+
+```sh
+ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+# set ALPHA_IMAGE=ghcr.io/currentai-org/alpha:0.3.0-preview.38 in .env, then:
+docker compose pull && docker compose up -d
+```
+
+`update.sh` works from this version on. Stacks with guest chat on can run it as usual.
+
+No database migration and no breaking change. One new optional `.env` key: `SHARE_LINK_DAYS`.
+
+### Features
+
+* **selfhost:** sharing a chat by link is on without any setting, and a link stops working 30 days after it was made or last updated. Expiry ends the link, never the conversation. With guest chat off, a link opens only for people who can sign in. `SHARE_LINK_DAYS` changes the lifetime, and `ALPHA_FLAGS=-share-links` turns sharing off. If you had already turned sharing on, links last updated more than 30 days ago stop opening after this upgrade; set `SHARE_LINK_DAYS=0` first to keep them ([#725](https://github.com/currentai-org/alpha/pull/725))
+* **deploy:** when the provider refuses the model key in `.env`, the start stops and names `OPENAI_API_KEY`, where it said only that web was unhealthy ([#721](https://github.com/currentai-org/alpha/pull/721))
+
+### Bug Fixes
+
+* **deploy:** `update.sh` reads the running version on a members-only stack, and while the model provider is down ([#719](https://github.com/currentai-org/alpha/pull/719))
+* **selfhost:** the bundled SearXNG no longer looks up a radio directory's server when it starts ([#720](https://github.com/currentai-org/alpha/pull/720))
+
+### Removed
+
+* **chat:** groundcheck, with the X-ray's "Fact check" step it fed ([#723](https://github.com/currentai-org/alpha/pull/723)), the setting that sent attached documents as text only ([#722](https://github.com/currentai-org/alpha/pull/722)), and a record of search sources nothing read ([#724](https://github.com/currentai-org/alpha/pull/724))
+
+### Tests
+
+* **release:** the release gate finds the isolation check behind more than 100 other runs ([#716](https://github.com/currentai-org/alpha/pull/716))
+
 ## [0.3.0-preview.37](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.36...v0.3.0-preview.37) (2026-12-11)
 
 No database migration, no breaking change and no new `.env` key.
