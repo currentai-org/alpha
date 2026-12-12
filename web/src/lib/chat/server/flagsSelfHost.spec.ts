@@ -154,8 +154,8 @@ describe("self-host defaults, PostHog not configured", () => {
 		for (const k of awaitingDecision) expect(flagEnabledOr(k, () => true), k).toBe(false);
 	});
 
-	it("with PostHog unset, document-attachments, workspace-org-creation, stream-follow and mcp-servers read on with nothing configured", () => {
-		for (const k of ["document-attachments", "workspace-org-creation", "stream-follow", "mcp-servers"]) {
+	it("with PostHog unset, document-attachments, workspace-org-creation, stream-follow, mcp-servers and share-links read on with nothing configured", () => {
+		for (const k of ["document-attachments", "workspace-org-creation", "stream-follow", "mcp-servers", "share-links"]) {
 			expect(flagEnabledOr(k, () => false), k).toBe(true);
 		}
 	});

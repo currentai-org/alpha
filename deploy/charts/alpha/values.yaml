@@ -35,6 +35,7 @@ config:
   # "Guest chat", lists what to put in front first.
   AUTOMATIC_LOGIN: "true"
   GUEST_SESSIONS_PER_HOUR_PER_IP: ""
+  SHARE_LINK_DAYS: ""
   PG_POOL_MAX: ""
   CUSTODIAL_STORAGE_BACKEND: s3
   CUSTODIAL_S3_ENDPOINT: ""

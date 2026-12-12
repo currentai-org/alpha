@@ -1614,7 +1614,7 @@
 	"aiDisclosure_banner": "Estás hablando con Alpha, un sistema de IA, no con una persona.",
 	"aiDisclosure_dismiss": "Cerrar",
 	"share_notFoundTitle": "Este chat compartido no está disponible",
-	"share_notFoundBody": "Es posible que la persona que lo compartió haya eliminado el chat o desactivado el enlace. Los chats se eliminan a los 30 días, y un enlace compartido deja de funcionar con ellos.",
+	"share_notFoundBody": "Es posible que la persona que lo compartió haya eliminado el chat o desactivado el enlace, o que el enlace haya caducado. Los enlaces compartidos dejan de funcionar al cabo de un tiempo.",
 	"share_notFoundAction": "Iniciar un chat nuevo",
 	"reports_intro": "Los reportes que enviaste desde debajo de una respuesta o desde «Informar de un problema», del más reciente al más antiguo, con lo que decidió el equipo sobre cada uno.",
 	"reports_emptyAccount": "Todavía no has enviado ningún reporte desde esta cuenta.",

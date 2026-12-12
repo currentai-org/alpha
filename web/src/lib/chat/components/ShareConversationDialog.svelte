@@ -4,7 +4,8 @@
 	// with what upstream lacks: a link that can be refreshed and revoked.
 	//
 	// The link shows the chat as it stands when it is created or refreshed. Messages sent afterwards
-	// stay private until the person refreshes the link.
+	// stay private until the person refreshes the link. A link expires (SHARE_LINK_DAYS), and refreshing it
+	// starts its lifetime again.
 	import { page } from '$app/state';
 	import { base } from '$lib/chat/paths';
 	import { historyKeyring } from '$lib/chat/crypto/historyKeyring.svelte';
@@ -19,7 +20,7 @@
 
 	let { open = $bindable(false), conversationId, title }: Props = $props();
 
-	type Share = { id: string; createdAt: string; updatedAt: string };
+	type Share = { id: string; createdAt: string; updatedAt: string; expiresAt: string | null };
 
 	let share = $state<Share | null>(null);
 	let loading = $state(false);
@@ -30,6 +31,15 @@
 	// browser opens it and sends a readable copy for the link, after the disclosure below says so.
 	// The chat itself stays sealed.
 	let sealed = $state(false);
+
+	// Where guest chat is off, hooks/handle.ts sends every signed-out visitor to sign-in, this link's
+	// readers included, so the dialog must not promise otherwise.
+	const membersOnly = $derived(page.data.loginEnabled === true && page.data.automaticLogin === true);
+	const expiresOn = $derived(
+		share?.expiresAt
+			? new Date(share.expiresAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+			: ''
+	);
 
 	const endpoint = $derived(`${base}/api/v2/conversations/${conversationId}/share`);
 	const shareUrl = $derived(share ? `${page.url.origin}${base}/r/${share.id}` : '');
@@ -126,8 +136,12 @@
 			<Dialog.Title>Share chat</Dialog.Title>
 			<Dialog.Description>
 				{#if share}
-					Anyone with this link can read “{title}” as it stood when the link was made or last
-					updated. Messages sent since stay private unless you update the link.
+					{membersOnly ? 'Anyone who can sign in here and has this link' : 'Anyone with this link'} can read
+					“{title}” as it stood when the link was made or last updated. Messages sent since stay private
+					unless you update the link.
+				{:else if membersOnly}
+					Create a link that anyone who can sign in here can use to read “{title}” as it is now. Messages
+					you send after sharing stay private. Files and images are not shared.
 				{:else}
 					Create a link anyone can use to read “{title}” as it is now, without signing in. Messages
 					you send after sharing stay private. Files and images are not shared.
@@ -145,6 +159,11 @@
 						<Field.Label>Link</Field.Label>
 						<Field.Control value={shareUrl} readonly data-testid="share-link-url" />
 					</Field.Root>
+					<p class="type-caption text-fg-2" data-testid="share-link-expiry">
+						{expiresOn
+							? `This link stops working on ${expiresOn}. Updating it starts the time again.`
+							: 'This link works until you stop sharing.'}
+					</p>
 				{/if}
 				{#if errorText}
 					<p class="type-caption text-fg-1" role="alert">{errorText}</p>

@@ -121,6 +121,8 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 		const conversation = await collections.conversations.findOne({ userId: new ObjectId(alice), syncClientId: FIXTURE_SHARE.chatId });
 		expect(row.conversationId).toBe(conversation?._id.toString());
 		expect(row.userId).toBe(alice);
+		// An old link gets its whole lifetime from the import, not from the day it was shared.
+		expect(Date.now() - row.updatedAt.getTime(), "an imported link arrived part-way to expiry").toBeLessThan(10 * 60_000);
 		const snapshot = await readSharedSnapshot(FIXTURE_SHARE.id);
 		expect(snapshot?.title).toBe(FIXTURE_SHARE.title);
 		expect(snapshot?.turns).toEqual([

@@ -1614,7 +1614,7 @@
 	"aiDisclosure_banner": "Tu discutes avec Alpha, un système d’IA, et non un humain.",
 	"aiDisclosure_dismiss": "Fermer",
 	"share_notFoundTitle": "Ce chat partagé n’est pas disponible",
-	"share_notFoundBody": "La personne qui l’a partagé a peut-être supprimé le chat ou désactivé le lien. Les chats sont supprimés après 30 jours, et un lien partagé cesse de fonctionner avec eux.",
+	"share_notFoundBody": "La personne qui l’a partagé a peut-être supprimé le chat ou désactivé le lien, ou le lien a peut-être expiré. Les liens partagés cessent de fonctionner au bout d’un certain temps.",
 	"share_notFoundAction": "Démarrer un nouveau chat",
 	"reports_intro": "Les signalements que tu as envoyés depuis sous une réponse ou depuis « Signaler un problème », du plus récent au plus ancien, avec ce que l’équipe a décidé pour chacun.",
 	"reports_emptyAccount": "Tu n’as encore envoyé aucun signalement depuis ce compte.",

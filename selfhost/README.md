@@ -765,6 +765,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
 | `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the one password account of a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Users page. |
 | `GUEST_SESSIONS_PER_HOUR_PER_IP` | `600` | New guest sessions one address may start in an hour, so a visitor can't reset their allowance by dropping the cookie. People at an event share the venue's address and each start one, so for more than a few hundred people behind one address (a conference on venue Wi-Fi), raise it, for example to `3000`, and restart web. `0` turns the limit off. |
+| `SHARE_LINK_DAYS` | `30` | Days a "Share chat" link opens for, from when it was made or last updated. `0` means links never expire. Sharing is on; `ALPHA_FLAGS=-share-links` turns it off. [Share a chat by link](../deploy/README.md#share-a-chat-by-link) says who can open one. |
 | `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` | `20`, `200` | Messages a minute per session, and the ceiling from one address as a multiple of it: 4,000 a minute, enough for a room on shared Wi-Fi. On an instance open to the public, lower the multiplier (`25` gives 500 a minute) so one address can't take the model's whole capacity. |
 | `LOCAL_INFERENCE_INTERNAL_ADDRESSES` | unset: refused | `allow` lets people add a local model endpoint (Settings, `local-inference`) at a private address, such as an Ollama on `localhost` or your LAN. Unset, only public addresses are accepted, whatever `DEPLOY_ENV` says, because on a shared install a private address reaches this host's network: its databases, and on a cloud VM the instance credentials. Set it only when everyone who can sign in may reach that network, as on a single-user install. Cloud-metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`) stay refused either way. |
 
@@ -901,7 +902,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `s1-safety-judge` | on when all of its env is set | `ZENTROPI_S1_ENDPOINT_URL`, `HF_TOKEN` |
 | `search-query-language` | on | none |
 | `self-harm-distress-declines` | off | none |
-| `share-links` | off | none |
+| `share-links` | on | none |
 | `side-call-own-lane` | on when all of its env is set | `MISTRAL_MODELS` |
 | `skills` | on | none |
 | `source-credibility-filter` | on | none |
@@ -971,7 +972,7 @@ table); without it My files shows your store alone.
 ## Expired guest data
 
 The `worker` service deletes expired data once a day, at 03:00 UTC: guest conversations untouched for 30
-days, guest files 30 days after upload, and the other short-lived records `cleanupExpired` in
+days, guest files 30 days after upload, share links past `SHARE_LINK_DAYS`, and the other short-lived records `cleanupExpired` in
 `web/src/lib/chat/server/db/cleanup.ts` lists. It also runs the health probes every minute. It runs web's
 image with web's settings, keeps its schedule in the database (schema `pgboss`), and needs no cron and no
 `CRON_SECRET`. A web on Vercel has no worker of its own: run one beside it (`deploy/aws/README.md`, "A worker

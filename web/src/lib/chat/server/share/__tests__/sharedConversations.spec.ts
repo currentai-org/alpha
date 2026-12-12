@@ -2,6 +2,7 @@
  * Share links against real Postgres: one link per conversation that a refresh keeps, a
  * revoke that the viewer's read sees at once, and the three wipe paths (chat delete, Forget everything,
  * account delete) each leaving no live link for the account while another account's link survives.
+ * The expiry tests read with a later clock, and set SHARE_LINK_DAYS where a test names a lifetime.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
@@ -17,6 +18,19 @@ vi.mock("$lib/chat/server/deleteAgentServiceData", () => ({
 	deleteAgentSessions: vi.fn(async () => undefined),
 }));
 
+// The real config, with SHARE_LINK_DAYS settable per test; unset is the shipped default.
+const configOverride = vi.hoisted(() => ({}) as Record<string, string>);
+vi.mock("$lib/chat/server/config", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("$lib/chat/server/config")>();
+	return {
+		...actual,
+		config: new Proxy(actual.config, {
+			get: (target, key, receiver) =>
+				typeof key === "string" && key in configOverride ? configOverride[key] : Reflect.get(target, key, receiver),
+		}),
+	};
+});
+
 import { getDb } from "$lib/chat/server/db/client";
 import * as schema from "$lib/chat/server/db/schema";
 import { deleteConversationsCascade } from "$lib/chat/server/db/deleteConversations";
@@ -27,6 +41,7 @@ import {
 	revokeShare,
 	shareConversation,
 	shareForConversation,
+	sweepExpiredShares,
 } from "$lib/chat/server/share/sharedConversations";
 import { cleanupTestData, createTestConversation, createTestUser } from "$lib/chat/server/api/__tests__/testHelpers";
 import type { Message } from "$lib/chat/types/Message";
@@ -53,7 +68,11 @@ async function linkRows(userId: string): Promise<number> {
 	).length;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysAfter = (from: Date, days: number) => new Date(from.getTime() + days * DAY_MS);
+
 afterEach(async () => {
+	delete configOverride.SHARE_LINK_DAYS;
 	await cleanupTestData();
 });
 
@@ -112,5 +131,60 @@ describe("share links", () => {
 		const { share } = await sharedChat(locals, "Gone with the account");
 		await wipeUserData({ userId: locals.user!._id.toString(), deleteAccount: true });
 		expect(await readSharedSnapshot(share.id)).toBeNull();
+	});
+
+	it("a link opens until 30 days after it was made, then reads like one that was never made", async () => {
+		const { locals } = await createTestUser();
+		const owner = locals.user!._id.toString();
+		const { conv, share } = await sharedChat(locals, "Short-lived");
+		expect(share.expiresAt).toEqual(daysAfter(share.updatedAt, 30));
+
+		const lastMinute = new Date(share.expiresAt!.getTime() - 60_000);
+		expect(await readSharedSnapshot(share.id, lastMinute)).not.toBeNull();
+		expect((await shareForConversation(owner, conv._id.toString(), lastMinute))?.expiresAt).toEqual(share.expiresAt);
+
+		expect(await readSharedSnapshot(share.id, share.expiresAt!), "an expired link still opens").toBeNull();
+		expect(await shareForConversation(owner, conv._id.toString(), share.expiresAt!)).toBeNull();
+		expect(await listShares(owner, share.expiresAt!)).toEqual([]);
+	});
+
+	it("updating a link restarts its lifetime on the same address; sharing after it expired makes a new address", async () => {
+		const { locals } = await createTestUser();
+		const owner = locals.user!._id.toString();
+		const { conv, share } = await sharedChat(locals, "Renewed");
+		const updated = await shareConversation(owner, conv, undefined, daysAfter(share.updatedAt, 20));
+		expect(updated.id).toBe(share.id);
+		expect(updated.expiresAt).toEqual(daysAfter(share.updatedAt, 50));
+
+		const later = daysAfter(share.updatedAt, 60);
+		const again = await shareConversation(owner, conv, undefined, later);
+		expect(again.id, "an expired address came back to life with newer messages").not.toBe(share.id);
+		expect(await readSharedSnapshot(share.id, later)).toBeNull();
+		expect(await readSharedSnapshot(again.id, later)).not.toBeNull();
+	});
+
+	it("SHARE_LINK_DAYS sets the lifetime, for links already made too, and 0 keeps them open", async () => {
+		const { locals } = await createTestUser();
+		const { share } = await sharedChat(locals, "Operator's choice");
+		configOverride.SHARE_LINK_DAYS = "7";
+		expect(await readSharedSnapshot(share.id, daysAfter(share.updatedAt, 8))).toBeNull();
+
+		configOverride.SHARE_LINK_DAYS = "0";
+		const tenYears = daysAfter(share.updatedAt, 3650);
+		expect(await readSharedSnapshot(share.id, tenYears)).not.toBeNull();
+		expect((await listShares(locals.user!._id.toString(), tenYears))[0].expiresAt).toBeNull();
+		expect(await sweepExpiredShares(tenYears)).toBe(0);
+	});
+
+	it("the cleanup deletes an expired link's stored copy and leaves a live one", async () => {
+		const { locals } = await createTestUser();
+		const owner = locals.user!._id.toString();
+		const old = await sharedChat(locals, "Old");
+		const fresh = await sharedChat(locals, "Fresh");
+		const now = daysAfter(old.share.updatedAt, 31);
+		await shareConversation(owner, fresh.conv, undefined, daysAfter(now, -1));
+
+		await sweepExpiredShares(now);
+		expect((await getDb().select({ id: schema.sharedConversations.id }).from(schema.sharedConversations).where(eq(schema.sharedConversations.userId, owner))).map((r) => r.id)).toEqual([fresh.share.id]);
 	});
 });

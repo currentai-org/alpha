@@ -5,7 +5,9 @@
 #   - a cookie-less page load and a cookie-less turn are both sent to sign-in, and neither response sets
 #     the session cookie (hf-chat), so no guest session is started;
 #   - a person who signs up and signs in still opens a conversation and gets an answer;
-#   - update.sh's version check, which has no session, still reads the version.
+#   - update.sh's version check, which has no session, still reads the version;
+#   - sharing a chat by link is on with nothing set: a member makes a link that expires in 30 days, another
+#     reader is sent to sign-in and back, and once the 30 days are up the link answers 404.
 #
 #   .github/deploy-guest-chat-off.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
@@ -80,6 +82,28 @@ d=$(jq -cn --arg id "$(newid)" '{inputs:"Reply with one short sentence: what is 
 curl -sN -o "$work/turn" --max-time 200 -b "$jar" -c "$jar" -H "origin: $BASE" -F "data=$d" "$BASE/conversation/$cid" || true
 grep -qF "comes from the mock model" "$work/turn" || fail "a signed-in member's turn got no answer: $(head -c 300 "$work/turn")"
 echo "ok   a signed-in member opens a conversation and is answered"
+
+# share-links is on in a self-host with no setting, so the member shares that chat.
+share=$(curl -sf --max-time 20 -b "$jar" -c "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
+	-d '{}' "$BASE/api/v2/conversations/$cid/share") || fail "sharing a chat was refused on a stack with no share setting"
+sid=$(jq -r '.share.id // empty' <<< "$share")
+[ -n "$sid" ] || fail "sharing a chat made no link: $share"
+days=$(jq -r '.share | ((.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdate) - (.updatedAt | sub("\\.[0-9]+Z$"; "Z") | fromdate)) / 86400' <<< "$share")
+[ "$days" = 30 ] || fail "a new share link expires after $days days, not 30"
+opens() { curl -s -o "$work/shared" -w '%{http_code}' --max-time 20 -b "$jar" -H 'accept: text/html' "$BASE/r/$sid"; }
+code=$(opens)
+[ "$code" = 200 ] || fail "a member opening a fresh share link got HTTP $code"
+grep -qF "comes from the mock model" "$work/shared" || fail "the share link's page does not show the chat"
+refused shared GET "/r/$sid"
+grep -qi "^location:.*login?next=.*$sid" "$work/shared.h" || fail "a signed-out reader is sent to sign-in with no way back to the shared chat"
+echo "ok   sharing is on with nothing set, and a member opens the link"
+# Age the link past its lifetime in the database, the only clock this stack can move.
+aged=$(docker compose exec -T db psql -U alpha -d alpha -tAc \
+	"update shared_conversations set updated_at = updated_at - interval '30 days' where id = '$sid' returning 'aged'" | head -1)
+[ "$aged" = aged ] || fail "could not age the share link in the database"
+code=$(opens)
+[ "$code" = 404 ] || fail "a share link past its 30 days answered HTTP $code, not 404"
+echo "ok   a share link past its 30 days answers 404"
 
 # update.sh learns what it is moving from with no session, once an account exists: the same request it makes.
 served=$(curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true)

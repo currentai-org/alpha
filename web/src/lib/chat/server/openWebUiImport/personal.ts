@@ -273,7 +273,8 @@ export async function importShares(
 			if (existing) {
 				await getDb().update(s).set({ title: snapshot.title, doc, updatedAt: new Date() }).where(and(eq(s.id, share.id), eq(s.userId, owner)));
 			} else {
-				await getDb().insert(s).values({ id: share.id, conversationId, userId: owner, title: snapshot.title, doc, createdAt: sharedAt, updatedAt: sharedAt });
+				// A link's lifetime runs from `updatedAt`, so an imported one gets its full lifetime from today.
+				await getDb().insert(s).values({ id: share.id, conversationId, userId: owner, title: snapshot.title, doc, createdAt: sharedAt, updatedAt: new Date() });
 			}
 			await recordImportId("share", owner, share.id, share.id, hash);
 		});

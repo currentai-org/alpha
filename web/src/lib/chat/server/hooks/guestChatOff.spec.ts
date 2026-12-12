@@ -74,6 +74,18 @@ describe("with sign-in mandatory, a visitor refused a guest session gets no cook
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
+	it.each([["/r/AAAAAAAAAAAAAAAAAAAAAAAA"], ["/s/0b7e8c1a-1111-4222-8333-444455556666"]])(
+		"sends a signed-out visitor on a shared chat's link %s to sign-in and back to the chat afterwards",
+		async (path) => {
+			const res = await throughHook(`/chat${path}`, "GET", "text/html").catch((e: unknown) => e as Response);
+
+			const to = new URL((res as Response).headers.get("location")!, "https://alpha.example.org");
+			expect(to.pathname).toMatch(/\/login$/);
+			expect(to.searchParams.get("next")).toBe(`/chat${path}`);
+			expect(resolve).not.toHaveBeenCalled();
+		}
+	);
+
 	it("answers update.sh's version check without a session instead of sending it to sign-in", async () => {
 		const res = await throughHook("/chat/api/version", "GET", "*/*").catch((e: unknown) => e as Response);
 

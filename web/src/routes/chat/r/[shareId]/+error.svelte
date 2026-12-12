@@ -1,6 +1,6 @@
 <script lang="ts">
-	// The screen for a share link that doesn't open: deleted chat, withdrawn link, or links
-	// switched off. One screen for all three, so it never says whether the id ever existed.
+	// The screen for a share link that doesn't open: deleted chat, withdrawn link, expired
+	// link, or links switched off. One screen for all of them, so it never says whether the id ever existed.
 	import { base } from '$lib/chat/paths';
 	import { m } from '$lib/paraglide/messages.js';
 	import { Button, Stack, Surface } from '@aipotluck/alpha-ds';

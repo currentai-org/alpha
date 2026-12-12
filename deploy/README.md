@@ -264,6 +264,18 @@ to the public, put these in front of the stack:
   `AGENT_SANDBOX_RUNTIME=runsc` to `.env`. The same holds when open sign-up, a mailer, or a Google, GitHub or
   Hugging Face login lets strangers make an account.
 
+## Share a chat by link
+
+A signed-in person can share a chat: "Share chat" in its menu makes a read-only link to the chat as it
+stands, and they can stop sharing there or in Settings, "Data & privacy". While guest chat is off, as
+shipped, the link opens only for people who can sign in to your Alpha; a signed-out member signs in first
+and lands on the chat. With `AUTOMATIC_LOGIN=false` it opens for anyone who has it.
+
+A link stops working 30 days after it was made or last updated, and the dialog shows the date. Change that
+with `SHARE_LINK_DAYS` in `.env` and restart the stack; `0` means links never expire. The new number applies to links
+already made too. To turn sharing off, set `ALPHA_FLAGS=-share-links`: the menu row goes, and existing links
+stop opening.
+
 ## Message limits
 
 Each session, a guest's cookie or a signed-in session, may send `RATE_LIMIT` messages in any 60 seconds
