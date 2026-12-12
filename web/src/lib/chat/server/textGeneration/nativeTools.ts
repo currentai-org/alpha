@@ -97,7 +97,7 @@ const READ_PAGE_TOOL = {
 
 type WebStamp = NonNullable<Message["webSearch"]>;
 
-/** What a turn's tools retrieved, for checking the answer against it afterwards (groundcheck). */
+/** What a turn's tools retrieved. */
 export type NativeGrounding = {
 	/** The evidence text of every search and page read that returned sources, in call order. */
 	evidence: string[];

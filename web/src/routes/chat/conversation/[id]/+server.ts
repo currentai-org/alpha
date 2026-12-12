@@ -30,13 +30,6 @@ import { parseChatRequest } from "$lib/chat/server/chat/parseRequest";
 import { autoRouteForTurn } from "$lib/chat/server/chat/autoRoute";
 import { autoRepickEnabled, autoRepickGiveUpFor } from "$lib/chat/server/autoRepickGate";
 import { createConversationWriteChain } from "$lib/chat/server/chat/conversationWriteChain";
-import {
-	GROUNDCHECK_FAULT_EVIDENCE,
-	groundcheckEnabled,
-	groundcheckEvidence,
-	groundcheckFaultCheck,
-} from "$lib/chat/server/groundcheck";
-import { groundcheckStage } from "$lib/chat/server/textGeneration/groundcheckStage";
 import { savedTurnFiles, workspaceLinksStage } from "$lib/chat/server/textGeneration/workspaceLinks";
 import { harnessForTurn } from "$lib/chat/server/harness";
 import { evalLayers, markEvalLayerApplied, appliedEvalLayers } from "$lib/chat/server/evalLayers";
@@ -3271,41 +3264,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							}
 						},
 					});
-					// Groundcheck for both harnesses, after the output screen and the honesty
-					// stream, so its deletions are the text that ships. Deletion-only, so every word left has
-					// already cleared the screen. Native retrieval is read from what its tool calls returned;
-					// a scaffolded turn's from the pipeline's own retrieval.
-					// `groundcheck_removes_claim` checks the canned reply against fixed evidence with a stub
-					// detector and reviser, whatever the flag, so a spec reads the count the stamp carries.
-					const groundcheckFault = faultInjection === "groundcheck_removes_claim";
-					const answerSource = groundcheckStage(honestySource, {
-						enabled: groundcheckFault || groundcheckEnabled(),
-						...(groundcheckFault ? { check: groundcheckFaultCheck } : {}),
-						question: userTextToRag,
-						standDown: () =>
-							!!outputLedger?.stopped ||
-							!!mathLedger ||
-							!!ctx.nativeGrounding?.calculated ||
-							!!message.groundedHedgeNotice,
-						evidence: async () =>
-							groundcheckFault
-								? GROUNDCHECK_FAULT_EVIDENCE
-								: groundcheckEvidence({
-								retrieved: ctx.nativeGrounding
-									? ctx.nativeGrounding.evidence
-									: [
-											message.rag ? ragContext?.evidence : undefined,
-											groundedWeb ? webSearchCtx?.evidence : undefined,
-										],
-								attached: await preparedMediaPromise.catch(() => undefined),
-							}),
-						sources: () => ctx.nativeGrounding?.sources ?? honestySources,
-						onOutcome: (outcome, beforeChars, removed) => {
-							message.groundcheckNotice = removed === undefined ? { outcome } : { outcome, removed };
-							// The model's own length, for the outcome ladder, when no honesty guard recorded one.
-							if (beforeChars !== undefined && preGuardChars === null) preGuardChars = beforeChars;
-						},
-					});
+					const answerSource = honestySource;
 					// Last text stage, on the composed answer: a workspace link points at the file this answer wrote,
 					// else at an earlier message's copy marked as that, else is unlinked and marked as not made, in
 					// the person's language. Earlier

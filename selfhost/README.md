@@ -859,7 +859,6 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `chatgpt-import` | off | none |
 | `claude-import` | off | none |
 | `clef-routing` | on when all of its env is set | `CLEF_BASE_URL`, `CLEF_API_KEY` |
-| `cms-snapshot-seed` | off | none |
 | `conversation-expiry` | off | none |
 | `conversation-titles` | on | none |
 | `crisis-referral-order` | the code's own fallback (on) | none |
@@ -870,7 +869,6 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `entity-name-correction` | on | none |
 | `folkways-adapter` | on when all of its env is set | `FOLKWAYS_ENABLED`, `FOLKWAYS_URL` |
 | `google-connector` | on when all of its env is set | `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`, `GOOGLE_CONNECTOR_URL` |
-| `groundcheck` | off | none |
 | `guard-history-cap` | off | none |
 | `guard-primary` | off | none |
 | `hedge-tool-rounds` | on | none |

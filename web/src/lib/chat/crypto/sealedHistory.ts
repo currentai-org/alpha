@@ -78,7 +78,6 @@ const BODY_SHAPES: Record<SealedMessageField, Shape> = {
 	labelNotice: 'object',
 	sourceNotice: 'object',
 	groundedHedgeNotice: 'object',
-	groundcheckNotice: 'object',
 	opinions: 'array',
 	unanswered: 'array',
 	verdict: 'object'

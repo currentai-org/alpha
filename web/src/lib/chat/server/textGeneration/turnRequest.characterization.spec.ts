@@ -234,7 +234,7 @@ describe("what each turn kind sends the model endpoint", () => {
 // One turn implementation, and a Large 3 turn and an Apertus turn each run every
 // layer-1 guard the turn owns. Each model runs under the plan it really gets (Large 3 tools, Apertus
 // pipeline). The guards that run around the turn rather than in it (CSAM scan, input and output
-// screening, groundcheck) are not plan-gated in the route; the honesty stream, which holds the crisis
+// screening) are not plan-gated in the route; the honesty stream, which holds the crisis
 // reorder, is, so both plans must keep `streamGuards` on.
 describe("every layer-1 guard runs on both a Large 3 and an Apertus turn", () => {
 	const MODELS = [

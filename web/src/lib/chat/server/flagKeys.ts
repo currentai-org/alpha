@@ -395,19 +395,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		whenAbsent: "OFF — only the guard's English distress rules stamp the card",
 		ticket: "CUR-4093",
 	},
-	{
-		key: "groundcheck",
-		scope: "account",
-		codeDefault: "off",
-		selfHost: "off",
-		class: "fix",
-		owner: "chat",
-		expires: "2026-12-31",
-		gates:
-			"deleting claims a grounded answer makes that its sources do not support: the groundcheck detector marks them, a TASK_MODEL call proposes deletions, and code keeps only pure word deletions (groundcheck.ts, called from honestyStream.ts). Production waits on CUR-2556",
-		whenAbsent: "OFF — a grounded answer ships with whatever unsourced claims the model added",
-		ticket: "CUR-2555",
-	},
+
 	{
 		key: "conversation-titles",
 		scope: "account",
@@ -1027,23 +1015,7 @@ export const FLAG_KEYS = defineFlagKeys([
 			"today's wording, \"Answer concisely by default … not a long essay\", which a model can quote back verbatim when it refuses a long-guide request. Enabling it in production is CUR-2127",
 		ticket: "CUR-2126",
 	},
-	{
-		key: "cms-snapshot-seed",
-		scope: "deployment",
-		class: "fix",
-		codeDefault: "off",
-		selfHost: "off",
-		owner: "site",
-		expires: "2026-12-31",
-		gates:
-			"whether a page read the cache has no value for serves the build-time CMS snapshot at once and fetches the live CMS in the background (payload/cached-client.ts, cms-snapshot.json)",
-		// A cold instance has not polled PostHog yet, so this reads its fallback exactly when it matters
-		// most. The deadline in swrFetch is what bounds a cold render either way; this flag only removes
-		// the wait up to it on an instance that has polled.
-		whenAbsent:
-			"a missed read waits on the live CMS for up to the 1s deadline, then gets the snapshot or the last cached value. Enabling it in production is CUR-2248",
-		ticket: "CUR-2099",
-	},
+
 	{
 		key: "auto-routing",
 		scope: "account",

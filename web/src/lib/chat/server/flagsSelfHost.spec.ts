@@ -148,7 +148,7 @@ describe("self-host defaults, PostHog not configured", () => {
 
 	it("with PostHog unset, the safety, access and security flags still awaiting a decision read off, each though its code fallback is on", () => {
 		const awaitingDecision = [
-			"groundcheck", "guard-primary", "self-harm-distress-declines", "mila-sp-output-guard",
+			"guard-primary", "self-harm-distress-declines", "mila-sp-output-guard",
 			"guard-history-cap", "document-text-only",
 		];
 		for (const k of awaitingDecision) expect(flagEnabledOr(k, () => true), k).toBe(false);
