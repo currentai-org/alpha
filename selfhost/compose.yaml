@@ -849,7 +849,8 @@ configs:
   # Brave, Bing and Yahoo, off by default, answer such a host, so they are on as well.
   searxng_settings:
     content: |
-      use_default_settings: true
+      # SearXNG's defaults, less the radio engine: it looks up all.api.radio-browser.info at every start.
+      use_default_settings: {engines: {remove: [radio browser]}}
       general:
         instance_name: Alpha search
       server:
