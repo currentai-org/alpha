@@ -21,7 +21,8 @@ read -r acct part < <(aws sts get-caller-identity --query '[Account,Arn]' --outp
 instance="arn:$part:ec2:$REGION:$acct:instance/i-0123456789abcdef0"
 param="arn:$part:ssm:$REGION:$acct:parameter/$bot/SLACK_BOT_TOKEN"
 role="arn:$part:iam::$acct:role/$bot-host"
-# A snapshot's ARN carries no account.
+# A snapshot's ARN carries no account: AWS gives its format as arn:${Partition}:ec2:${Region}::snapshot/${SnapshotId}.
+# https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonec2.html#amazonec2-resources-for-iam-policies
 snapshot="arn:$part:ec2:$REGION::snapshot/snap-0123456789abcdef0"
 key="arn:$part:kms:$REGION:$acct:key/00000000-0000-0000-0000-000000000000"
 actions=(ssm:SendCommand ssm:StartSession ssm:PutParameter iam:PassRole iam:UpdateAssumeRolePolicy iam:PutRolePolicy
