@@ -17,8 +17,8 @@
 # up and name no time.
 #
 # MONEY_CAP_CASE=members keeps guest chat off, deploy/'s default, for a group whose operator makes every account:
-# ALPHA_OPEN_SIGNUP is on only while two accounts are made. A visitor and a third sign-up must then be refused, and
-# one member's turns refused past the cap while the other member is still answered.
+# ALPHA_OPEN_SIGNUP is on only while an admin and two members are made. A visitor and another sign-up must then be
+# refused, and one member's turns refused past the cap while the other member is still answered.
 #
 # MONEY_CAP_INJURE=no-user leaves MODEL_GATEWAY_SENDS_USER unset, so Otari sees no person to cap and the probe
 # must fail. Never run it on a host whose deploy/ stack is real: it writes deploy/.env and removes the stack's
@@ -34,8 +34,9 @@ members="" person=guest
 if [ "${MONEY_CAP_CASE:-spent}" = members ]; then
 	[ "$gateway" = otari ] || { echo "MONEY_CAP_CASE=members runs on Otari only" >&2; exit 2; }
 	members=1 person=member
-	# Exported because the selfhost workflow turns guest chat on for its other jobs, and the environment wins over .env.
-	export AUTOMATIC_LOGIN=true ALPHA_OPEN_SIGNUP=true
+	# true sends visitors to sign-in, so no guest chats. Exported because the selfhost workflow sets false for its
+	# other jobs, and the environment wins over .env.
+	export AUTOMATIC_LOGIN=true
 fi
 # Otari's keys start tk-; LiteLLM takes only keys that start sk-.
 prefix=tk; [ "$gateway" = otari ] || prefix=sk
@@ -59,6 +60,8 @@ key="$prefix-$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 	fi
 	echo "FILES_ACCESS_KEY=$(openssl rand -hex 16)"
 	echo "FILES_SECRET_KEY=$(openssl rand -hex 32)"
+	# In .env, as an operator sets it: web reads it through env_file, which ignores the shell's environment.
+	[ -z "$members" ] || echo "ALPHA_OPEN_SIGNUP=true"
 } > .env
 export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/$svc.compose.yaml"
 cleanup() {
@@ -84,20 +87,20 @@ sign_up() {
 }
 # --- members: the operator makes the accounts, closes sign-up, and nobody else gets in.
 if [ -n "$members" ]; then
-	# The first account is the stack's admin, so the second, an ordinary member, is the one that spends.
-	for who in first second; do
+	# The first account is the stack's admin, so both people compared below are ordinary members.
+	for who in admin spender other; do
 		code=$(sign_up "$work/$who" "$who")
-		[ "$code" = 200 ] || fail "making the $who account answered HTTP $code: $(head -c 300 "$work/signup")"
+		[ "$code" = 200 ] || fail "making the account for $who answered HTTP $code: $(head -c 300 "$work/signup")"
 	done
-	export ALPHA_OPEN_SIGNUP=false
+	sed -i 's/^ALPHA_OPEN_SIGNUP=.*/ALPHA_OPEN_SIGNUP=false/' .env
 	docker compose up -d --wait --wait-timeout 300 web
-	code=$(sign_up "$work/third" third)
-	[ "$code" = 403 ] || fail "with ALPHA_OPEN_SIGNUP off, a third sign-up answered HTTP $code, not 403"
+	code=$(sign_up "$work/late" late)
+	[ "$code" = 403 ] || fail "with ALPHA_OPEN_SIGNUP off, another sign-up answered HTTP $code, not 403"
 	visitor=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 20 -X POST -H "origin: $WEB" \
 		-H 'content-type: application/json' -d '{}' "$WEB/conversation" || true)
 	case "$visitor" in 401* | 30?\ *login*) ;; *) fail "with guest chat off, a visitor opening a conversation got $visitor" ;; esac
-	echo "ok   two accounts made, then a third sign-up is refused ($code) and so is a visitor (${visitor%% *})"
-	jar="$work/second"
+	echo "ok   three accounts made, then another sign-up is refused ($code) and so is a visitor (${visitor%% *})"
+	jar="$work/spender"
 fi
 models=$(curl -sf --max-time 20 -b "$jar" "$WEB/api/models" | jq -r '.[] | .id // .name')
 model=$(head -n1 <<< "$models")
@@ -169,9 +172,9 @@ else
 fi
 if [ -n "$members" ]; then
 	[ "$answered" -ge 1 ] || { echo "PROBE money-cap members fail · the member's first turn was already refused: $refusal"; exit 1; }
-	other=$(conv "$work/first")
+	other=$(conv "$work/other")
 	[ -n "$other" ] || fail "the other member could not open a conversation"
-	r=$(turn "$work/first" "$other")
+	r=$(turn "$work/other" "$other")
 	[ "$r" = answered ] || { echo "PROBE money-cap members fail · one member's spending refused another: $r"; exit 1; }
 	echo "PROBE money-cap members pass · guest chat off; a member is refused past their cap and another is still answered"
 fi
