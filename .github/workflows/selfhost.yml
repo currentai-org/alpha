@@ -1222,6 +1222,23 @@ jobs:
           fi
           exit "$code"
 
+      # The same cap for an organization that makes its members' accounts: guest chat off, sign-up closed once the
+      # accounts exist. One member is refused past their cap and another is still answered.
+      - name: With guest chat off, a member past the cap is refused and another is still answered
+        env:
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-members.log
+          MONEY_CAP_CASE: members
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap members::the members probe exited $code. The web and money-cap logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
       # The same cap with the LiteLLM proxy (the money-cap-litellm profile) serving two providers on the same
       # runner and image, so the two gateways compare on one stack: each provider's model answers, then a
       # guest past the cap reads that their budget is used up.
