@@ -127,7 +127,12 @@ aws ec2 describe-instances --instance-ids "$HOST" --output text \
 ```
 
 Go on only if the size is 5 (GB), the host is the one you named, and its name is `currentbot-prd`. The volume must be
-the one mounted there at `/var/lib/currentbot-prd/data`.
+the one mounted there at `/var/lib/currentbot-prd/data`. Here its id is the serial, without the dash after `vol`:
+
+```sh
+aws ssm start-session --target "$HOST" --document-name AWS-StartInteractiveCommand \
+  --parameters command="lsblk -o SERIAL,MOUNTPOINT"
+```
 
 Compare the bot's live settings with the secrets store, since the new account's bot will run on the store's alone:
 
@@ -153,7 +158,10 @@ Last, check that your machine can release the image, while the old bot still run
 `docker` logged in to `ghcr.io` with `read:packages`:
 
 ```sh
-cosign version && docker pull --platform linux/amd64 <currentbot-image-digest>
+image=<currentbot-image-digest>
+cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity \
+  https://github.com/currentai-org/currentbot/.github/workflows/ci.yml@refs/heads/main "$image" >/dev/null &&
+  docker pull --platform linux/amd64 "$image"
 ```
 
 Then, in the same terminal, run the move. The parentheses make
@@ -281,6 +289,10 @@ export AWS_PROFILE=<admin-profile>
 aws --region eu-central-1 ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PingStatus]' --output text
 ```
 
+If the health check ends any other way, such as `Slack is not connected`, the new bot isn't working. For
+Slack, correct its tokens in the secrets store, then run `secrets` and `release` again. For any other reason, or if that
+doesn't help, roll back as described below.
+
 **7. Administrator: alarms to Slack (optional).** The engineer makes a webhook trigger in the alerts channel
 (`README.md`, Slack) and passes you its URL through a one-time secret link or a shared password vault. Paste it at the
 prompt, which doesn't show it:
@@ -296,6 +308,7 @@ Then run step 4's apply again with every argument it had, plus `-var slack_desti
 ## How to check it worked
 
 - Currentbot answers a message in its test channel, and remembers a thread from before the move.
+- It can read one thing from each service it is connected to. `healthy` covers Slack but not the other services' keys.
 - `README.md`, "Checking the alerts": a forced alarm reaches the alerts channel.
 - The next morning, a snapshot exists (`README.md`, "Checking a new stack").
 
