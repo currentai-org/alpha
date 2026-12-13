@@ -160,6 +160,16 @@ describe("self-host defaults, PostHog not configured", () => {
 		}
 	});
 
+	it("a self-host imports ChatGPT and Claude exports with nothing configured, ALPHA_FLAGS turns each off, and the hosted edition leaves both off", () => {
+		const keys = ["chatgpt-import", "claude-import"];
+		for (const k of keys) expect(flagEnabledOr(k, () => false), k).toBe(true);
+		cfg.ALPHA_FLAGS = keys.map((k) => `-${k}`).join(",");
+		for (const k of keys) expect(flagEnabledOr(k, () => false), `-${k}`).toBe(false);
+		delete cfg.ALPHA_FLAGS;
+		cfg.ALPHA_EDITION = "hosted";
+		for (const k of keys) expect(flagEnabledOr(k, () => false), `${k} on hosted`).toBe(false);
+	});
+
 	it("with PostHog unset, each service-backed flag reads off until its service is configured, then on", () => {
 		const needs: Record<string, Record<string, string>> = {
 			"s1-safety-judge": { ZENTROPI_S1_ENDPOINT_URL: "https://s1.example", HF_TOKEN: "k" },

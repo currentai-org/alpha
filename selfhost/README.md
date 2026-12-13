@@ -857,8 +857,8 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |
-| `chatgpt-import` | off | none |
-| `claude-import` | off | none |
+| `chatgpt-import` | on | none |
+| `claude-import` | on | none |
 | `clef-routing` | on when all of its env is set | `CLEF_BASE_URL`, `CLEF_API_KEY` |
 | `conversation-expiry` | off | none |
 | `conversation-titles` | on | none |
