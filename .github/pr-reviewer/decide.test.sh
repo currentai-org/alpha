@@ -24,6 +24,10 @@ run
 check "a branch of this repository is reviewed, and a posted review is success" '[ "$rc" = 0 ] && [ "$review" = yes ] && [ "$posted" = success ] && [ "$consume" = no ]'
 run FORK=true AUTHOR_PERMISSION=write
 check "a fork by an author with write access is reviewed like a branch" '[ "$review" = yes ] && [ "$posted" = success ]'
+run LOCKFILE_ONLY=true
+check "a branch that changes only the lockfile passes without a model call, and its status says nothing was reviewed" '[ "$review" = no ] && [ "$now" = success ] && grep -q "^reason=Not reviewed" "$dir/out"'
+run FORK=true AUTHOR_PERMISSION=read LOCKFILE_ONLY=true
+check "an outsider's lockfile-only pull request still waits for a person" '[ "$review" = no ] && [ "$now" = pending ]'
 run EVENT=pull_request_review HEAD_STATUS=success
 check "an approval on an already reviewed branch leaves its status alone" '[ "$review" = no ] && [ "$now" = none ]'
 run EVENT=pull_request_review

@@ -58,9 +58,12 @@ AUTHOR_PERMISSION="$(perm "$author")"
 LABELER_PERMISSION=""
 if [ -n "$labeler" ]; then LABELER_PERMISSION="$(perm "$labeler")"; fi
 WRITER_APPROVED="$approved"
-export EVENT HEAD_MATCHES DRAFT FORK HAS_LABEL AUTHOR_PERMISSION LABELER_PERMISSION WRITER_APPROVED HEAD_STATUS LABEL_AFTER_HEAD
+# A list that can't be read counts as more than the lockfile, so the model still runs.
+LOCKFILE_ONLY="$(gh api --paginate --slurp "repos/$repo/pulls/$pr/files?per_page=100" \
+	| jq -r '[.[][].filename] == ["pnpm-lock.yaml"]')" || LOCKFILE_ONLY=false
+export EVENT HEAD_MATCHES DRAFT FORK HAS_LABEL AUTHOR_PERMISSION LABELER_PERMISSION WRITER_APPROVED HEAD_STATUS LABEL_AFTER_HEAD LOCKFILE_ONLY
 
 echo "pull request $pr, event $EVENT, fork $FORK, head matches $HEAD_MATCHES, head status ${HEAD_STATUS:-none}," \
 	"author permission ${AUTHOR_PERMISSION:-unknown}, review-ok $HAS_LABEL (last added at ${labeled_at:-never} by someone with" \
-	"${LABELER_PERMISSION:-no} access; head first seen ${head_seen:-unknown}), writer approved $approved"
+	"${LABELER_PERMISSION:-no} access; head first seen ${head_seen:-unknown}), writer approved $approved, only the lockfile changed ${LOCKFILE_ONLY:-unknown}"
 "$here/decide.sh"

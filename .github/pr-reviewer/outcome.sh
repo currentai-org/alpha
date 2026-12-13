@@ -9,7 +9,7 @@
 # model key is configured), POSTED (1 when `posted` found a comment), SERIOUS (what `serious` printed) and
 # FALLBACK (1 when the fallback model wrote the review: its serious findings are named and fail nothing).
 # A review that was due and did not happen, for want
-# of a key or of an answer, is a failure: green means a review was posted.
+# of a key or of an answer, is a failure: green means a review was posted, or that its line says why none was due.
 set -uo pipefail
 
 # jq's test for PR-Agent's own comment from this run.
