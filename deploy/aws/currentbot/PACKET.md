@@ -31,8 +31,8 @@ One stack, `deploy/aws/currentbot`, tagged `project=currentbot`:
 - a private image bucket;
 - six CloudWatch alarms, a 30-day log group, a heartbeat, and an SNS topic with a GuardDuty rule.
 
-The first plan adds 39 resources. Sending alarms to Slack (step 7) adds 4 more. No secret is in the plan or the state:
-the engineer writes the values straight to SSM.
+The stack is 39 resources, or 40 with an alert mailbox. Sending alarms to Slack (step 7) adds 4 more. No secret is in
+the plan or the state: the engineer writes the values straight to SSM.
 
 It costs about **$26 a month** at eu-central-1 list prices, on-demand, for 730 hours: the host $17.52, its address
 $3.65, storage $2.38, alarms and metrics $1.20, the key $1.00, snapshots at most $0.27. Logs are $0.63 a GB. Step 1's
@@ -79,9 +79,9 @@ instance profile takes no path.
 
 ## The steps
 
-You need Linux, OpenTofu 1.13.x, AWS CLI v2, `python3`, `git` and a clone of this repository at `main`'s tip. Run
-everything from the clone's root, in bash. Each block sets what it needs, so it can run in a new terminal. This page is
-for `eu-central-1` only, the region the bot's data is in.
+You need Linux, OpenTofu 1.13.x, AWS CLI v2 with the Session Manager plugin, `python3`, `git` and a clone of this
+repository at `main`'s tip. Run everything from the clone's root, in bash. Each block sets what it needs, so it can
+run in a new terminal. This page is for `eu-central-1` only, the region the bot's data is in.
 
 **1. Administrator: the account.** Use a member account, not the management account. `<admin-role-patterns>` are your
 admin roles' ARNs; `docs/aws-org-standup.md`, Step 0, shows the form for an Identity Center role.
@@ -126,7 +126,20 @@ aws ec2 describe-instances --instance-ids "$HOST" --output text \
 ```
 
 Go on only if the size is 5 (GB), the host is the one you named, and its name is `currentbot-prd`. The volume must be
-the one mounted there at `/var/lib/currentbot-prd/data`. Then, in the same terminal, run the move. The parentheses make
+the one mounted there at `/var/lib/currentbot-prd/data`.
+
+Compare the bot's live settings with the secrets store, since the new account's bot will run on the store's alone:
+
+```sh
+REGION=eu-central-1 DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config> \
+  deploy/aws/currentbot/release.sh --env prd compare
+```
+
+Every `/currentbot-prd/config` line must say `same`. A setting it `would drop` has to go into the store first, unless
+the bot's code no longer reads it: the bot starts without it and says nothing. Secrets read `unreadable here`, because
+only the host may decrypt them.
+
+Then, in the same terminal, run the move. The parentheses make
 it stop at its first failure.
 
 ```sh
@@ -161,42 +174,52 @@ echo "SEND: snapshot $share, key $key"
 ```
 
 **Send the administrator** the `SEND:` line. If it doesn't appear, a command failed or a wait gave up, which happens
-after about ten minutes. Set `key`, `snap` and `share` to the ids already printed and run the commands after the one
-that stopped. Running the whole block again also works; it leaves an extra key and snapshot to delete.
+after about ten minutes. Set `key`, `snap` and `share` to the ids already printed, then run the command that stopped
+again, and go on only once it succeeds. Never take the snapshot before the host reads `stopped`: the bot would still be
+writing.
 
 **4. Administrator: copy the data in, then apply.** *The copy is not yet rehearsed between two accounts.* It is under
 your account's own key, so it no longer depends on the old account.
 
 ```sh
-(
-set -euo pipefail
 export AWS_PROFILE=<admin-profile> AWS_REGION=eu-central-1
 mine=$(aws ec2 copy-snapshot --source-region "$AWS_REGION" --source-snapshot-id <shared-snapshot-id> \
   --encrypted --description "Currentbot data, from the old account" --query SnapshotId --output text)
 echo "started: $mine"
-aws ec2 wait snapshot-completed --snapshot-ids "$mine"
-echo "copied: $mine"
-)
+aws ec2 wait snapshot-completed --snapshot-ids "$mine" && echo "copied: $mine"
 ```
 
-Go on only once it prints `copied:` with a snapshot id. If the wait gives up first, run its line again with the `started:`
-id. The stack reads that id once, when it makes the volume: an empty one gives the bot an empty disk, another snapshot
-gives it the wrong data, and correcting it later changes nothing.
+Go on only once it prints `copied:` with a snapshot id. If the wait gives up first, run the last line again in the
+same terminal. The stack reads that id once, when it makes the volume: an empty one gives the bot an empty disk,
+another snapshot gives it the wrong data, and correcting it later changes nothing.
 
 ```sh
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=eu-central-1
 deploy/aws/standup/step8-currentbot.sh apply \
-  -var 'bots={prd={fixed_address=true,data_snapshot="<copied-snapshot-id>"}}' \
+  -var 'bots={prd={data_snapshot="<copied-snapshot-id>"}}' \
   -var alert_email=<a-mailbox-your-organization-owns> <guardrail-args>
 ```
 
-It shows the plan, `40 to add`, and waits for you to type `yes`. The mailbox gets the alarms and GuardDuty findings once
-someone clicks the link AWS mails to it. Findings go nowhere else, so leave that line out (`39 to add`) only if your
+It shows the plan, `38 to add`, and waits for you to type `yes`. The mailbox gets the alarms and GuardDuty findings once
+someone clicks the link AWS mails to it. Findings go nowhere else, so leave that line out (`37 to add`) only if your
 organization already watches GuardDuty. `<guardrail-args>` is `-var permissions_boundary_arn=<arn>` and
-`-var iam_path=<path>` if your organization requires them, or nothing. Pass the same arguments on every later apply; a re-run
-prints `No changes.` The heartbeat alarm stays on until step 6.
+`-var iam_path=<path>` if your organization requires them, or nothing.
 
-Then check that the volume came from the copy, and print what the engineer needs:
+Then wait for the host to finish setting itself up, and give it its fixed address. The address comes second because
+attaching it cuts the host's connections. `<instance-id>` is the `instance:` line the apply printed:
+
+```sh
+export AWS_PROFILE=<admin-profile>
+aws --region eu-central-1 ssm start-session --target <instance-id> \
+  --document-name AWS-StartInteractiveCommand --parameters command="sudo cloud-init status --wait"
+```
+
+It must end with `status: done`. On `status: error`, run the apply again with
+`'-replace=module.bot["prd"].aws_instance.host'` added, which keeps the data volume, and wait again. Then run the same
+apply with the address turned on, `'bots={prd={fixed_address=true,data_snapshot="<copied-snapshot-id>"}}'`: `2 to add`.
+Pass those arguments on every later apply; a re-run prints `No changes.` The heartbeat alarm stays on until step 6.
+
+Check that the volume came from the copy, and print what the engineer needs:
 
 ```sh
 export AWS_PROFILE=<admin-profile>
@@ -209,9 +232,9 @@ The second column must be your copied snapshot. **Send the engineer** the `tofu 
 only.
 
 **5. Administrator: the engineer's access.** This prints a policy; `<images_bucket>` is in step 4's output. In
-Identity Center, paste it as the inline policy of a new permission set and assign that to the engineer, in this account
-only. Without Identity Center, attach it to a role the engineer can assume. **Send the engineer** the sign-in page and the
-set's or role's name.
+Identity Center, paste it as the inline policy of a new permission set and assign that to the engineer, in this
+account only. Without Identity Center, attach it to a role the engineer can assume. **Send the engineer** the sign-in
+page and the set's or role's name.
 
 ```sh
 ACCOUNT=<org-account-id> CURRENTBOT_ENVS=prd CURRENTBOT_IMAGES_BUCKETS=<images_bucket> \
@@ -228,15 +251,22 @@ DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config> deploy/aws/currentbot/
 IMAGE=<currentbot-image-digest> deploy/aws/currentbot/release.sh --env prd release
 ```
 
-`<currentbot-image-digest>` is the whole `ghcr.io/currentai-org/currentbot@sha256:<digest>`. `secrets` copies the keys named in `modules/bot/secrets.txt`, one at a time, and stops if a required one is missing.
-`release` refuses an image the bot's own CI didn't sign, and prints `health check: healthy`.
+`<currentbot-image-digest>` is the whole `ghcr.io/currentai-org/currentbot@sha256:<digest>`. `secrets` copies the keys
+named in `modules/bot/secrets.txt`, one at a time, and stops if a required one is missing. `release` refuses an image
+the bot's own CI didn't sign, and prints `health check: healthy`.
 
-If `release` stops with exit 127, the host's first boot didn't finish. The administrator runs step 4's apply again with
-`'-replace=module.bot["prd"].aws_instance.host'` added, and the engineer releases again. The data volume is kept.
+Run `release` only once `secrets` has finished. A release takes about 6 minutes. If it prints nothing for 15, stop it
+with Ctrl-C: it can wait forever on a host that Systems Manager can't reach. The administrator checks that the
+host is `Online`, and the engineer runs it again:
 
-**7. Administrator: alarms to Slack (optional).** The engineer makes a webhook trigger in the alerts channel (`README.md`,
-Slack) and passes you its URL through a one-time secret link or a shared password vault. Paste it at the prompt, which
-doesn't show it:
+```sh
+export AWS_PROFILE=<admin-profile>
+aws --region eu-central-1 ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PingStatus]' --output text
+```
+
+**7. Administrator: alarms to Slack (optional).** The engineer makes a webhook trigger in the alerts channel
+(`README.md`, Slack) and passes you its URL through a one-time secret link or a shared password vault. Paste it at the
+prompt, which doesn't show it:
 
 ```sh
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=eu-central-1
@@ -254,32 +284,30 @@ Then run step 4's apply again with every argument it had, plus `-var slack_desti
 
 ## Rolling back
 
-Both hosts hold the same Slack app's tokens, and Slack splits messages between two live connections, so never run both.
-The administrator stops the new host:
-`AWS_PROFILE=<admin-profile> aws --region eu-central-1 ec2 stop-instances --instance-ids <new-instance-id>`. Once it is stopped, the
-engineer starts the old one in the old account with `start-instances`, and it comes back with its own volume and
-address. What the bot learned in between stays on the new host.
+Both hosts hold the same Slack app's tokens, and Slack splits messages between two live connections, so never run
+both. The administrator stops the new host: `AWS_PROFILE=<admin-profile> aws --region eu-central-1 ec2 stop-instances
+--instance-ids <new-instance-id>`. Once it is stopped, the engineer starts the old one in the old account with
+`start-instances`, and it comes back with its own volume and address. What the bot learned in between stays on the new
+host.
 
 After a day without trouble, the engineer deletes the two snapshots in the old account, schedules the move key's
 deletion and tears down the old stack. You delete your copied snapshot; the volume no longer needs it.
 
 ## Taking it down
 
-`docs/aws-org-standup.md`, Step 8, has the commands. The destroy keeps the data volume. These also stay until you delete them: the
-bot's parameters under `/currentbot-prd/`, the volume's snapshots, the `currentbot-slack` connection and destination, the
-engineer's permission set, the service-linked roles, and everything step 1 made.
+`docs/aws-org-standup.md`, Step 8, has the commands. The destroy keeps the data volume. These also stay until you
+delete them: the bot's parameters under `/currentbot-prd/`, the volume's snapshots, the `currentbot-slack` connection
+and destination, the engineer's permission set, the service-linked roles, and everything step 1 made.
 
-The destroy refuses while the stack
-holds the Elastic IP, because releasing an address can't be undone. To go ahead, first run
-`tofu state rm 'module.bot["prd"].aws_eip.host[0]'` in `deploy/aws/currentbot`, with your admin profile set, and release the address yourself
-afterward.
+The destroy refuses while the stack holds the Elastic IP, because releasing an address can't be undone. To go ahead,
+first run `tofu state rm 'module.bot["prd"].aws_eip.host[0]'` in `deploy/aws/currentbot`, with your admin profile set,
+and release the address yourself afterward.
 
 ## What has been rehearsed
 
 In one account: the apply, a restore from a snapshot, a signed release, a forced alarm and the destroy. Never tried:
 
 - copying the data between two accounts (steps 3 and 4);
-- the first apply with the fixed address, the snapshot and the mailbox together, beyond its plan. The address is
-  attached while the host is still setting itself up, which is the likeliest cause of step 6's exit 127;
+- step 4's two applies, with the snapshot, the mailbox and the fixed address, beyond their plans;
 - an organization's service control policies or permissions boundary;
 - an applying role narrower than administrator.

@@ -128,9 +128,9 @@ In each workload account.
      deploy/aws/standup/step0-state.sh
    ```
 
-   It creates, or confirms, the state bucket (versioned, public access blocked, SSE-S3, noncurrent versions expire
-   after 90 days, non-TLS denied), the KMS key `alias/tofu-state` that the E2B root encrypts its state and plans
-   with, and the Auto Scaling service-linked role (without it, step 2's first launch can fail with "Authentication
+   It creates, or confirms, the state bucket (versioned, public access blocked, encrypted under `alias/tofu-state`,
+   noncurrent versions expire after 90 days, non-TLS denied), that KMS key, which the E2B root also encrypts its state
+   and plans with, and the Auto Scaling service-linked role (without it, step 2's first launch can fail with "Authentication
    Failure. Launching EC2 instance failed."). The bucket policy denies `s3:GetObject` on the E2B state to everyone
    but `<admin-role-patterns>`: role ARNs, exact or `ArnLike`, space-separated, each of which must match a role in
    the account now. Name an Identity Center role by pattern, since its ARN changes when the permission set is
