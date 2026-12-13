@@ -149,6 +149,7 @@ describe("self-host defaults, PostHog not configured", () => {
 	it("with PostHog unset, the safety, access and security flags still awaiting a decision read off, each though its code fallback is on", () => {
 		const awaitingDecision = [
 			"guard-primary", "self-harm-distress-declines", "mila-sp-output-guard",
+			"guard-history-cap",
 		];
 		for (const k of awaitingDecision) expect(flagEnabledOr(k, () => true), k).toBe(false);
 	});
@@ -159,8 +160,8 @@ describe("self-host defaults, PostHog not configured", () => {
 		}
 	});
 
-	it("a self-host imports ChatGPT and Claude exports and caps the screened history with nothing configured, ALPHA_FLAGS turns each off, and the hosted edition leaves all three off", () => {
-		const keys = ["chatgpt-import", "claude-import", "guard-history-cap"];
+	it("a self-host imports ChatGPT and Claude exports with nothing configured, ALPHA_FLAGS turns each off, and the hosted edition leaves both off", () => {
+		const keys = ["chatgpt-import", "claude-import"];
 		for (const k of keys) expect(flagEnabledOr(k, () => false), k).toBe(true);
 		cfg.ALPHA_FLAGS = keys.map((k) => `-${k}`).join(",");
 		for (const k of keys) expect(flagEnabledOr(k, () => false), `-${k}`).toBe(false);

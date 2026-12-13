@@ -552,7 +552,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		safety: true,
 		scope: "account",
 		codeDefault: "off",
-		selfHost: "on",
+		selfHost: "off",
 		class: "fix",
 		owner: "trust-and-safety",
 		expires: "2027-03-31",

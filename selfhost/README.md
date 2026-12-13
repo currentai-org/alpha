@@ -869,7 +869,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `entity-name-correction` | on | none |
 | `folkways-adapter` | on when all of its env is set | `FOLKWAYS_ENABLED`, `FOLKWAYS_URL` |
 | `google-connector` | on when all of its env is set | `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`, `GOOGLE_CONNECTOR_URL` |
-| `guard-history-cap` | on | none |
+| `guard-history-cap` | off | none |
 | `guard-primary` | off | none |
 | `hedge-tool-rounds` | on | none |
 | `history-key-enrollment` | off | none |
