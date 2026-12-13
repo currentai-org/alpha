@@ -128,9 +128,9 @@ In each workload account.
      deploy/aws/standup/step0-state.sh
    ```
 
-   It creates, or confirms, the state bucket (versioned, public access blocked, SSE-S3, noncurrent versions expire
-   after 90 days, non-TLS denied), the KMS key `alias/tofu-state` that the E2B root encrypts its state and plans
-   with, and the Auto Scaling service-linked role (without it, step 2's first launch can fail with "Authentication
+   It creates, or confirms, the state bucket (versioned, public access blocked, encrypted under `alias/tofu-state`,
+   noncurrent versions expire after 90 days, non-TLS denied), that KMS key, which the E2B root also encrypts its state
+   and plans with, and the Auto Scaling service-linked role (without it, step 2's first launch can fail with "Authentication
    Failure. Launching EC2 instance failed."). The bucket policy denies `s3:GetObject` on the E2B state to everyone
    but `<admin-role-patterns>`: role ARNs, exact or `ArnLike`, space-separated, each of which must match a role in
    the account now. Name an Identity Center role by pattern, since its ARN changes when the permission set is
@@ -519,7 +519,8 @@ The agent service stays where step 3 put it, reached through `SANDBOX_URL`.
 Currentbot, the team's Slack intake agent: its `prd` bot on one small EC2 host in the production account
 (`deploy/aws/currentbot`; its `dev` bot, on a host of its own, belongs to the development account). Its
 README is the one page to review: what it can reach, what it stores and who can read it. It needs nothing from
-steps 1 to 7. Slack's Socket Mode means nothing connects in: there is no load balancer, DNS name or certificate, and
+steps 1 to 7. If Currentbot is all you are standing up, follow `deploy/aws/currentbot/PACKET.md` instead: it is the
+whole job in order, with every role and grant. Slack's Socket Mode means nothing connects in: there is no load balancer, DNS name or certificate, and
 its security group has no inbound rule and lets out HTTPS alone.
 
 ```sh step8-apply
@@ -527,7 +528,7 @@ export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
 deploy/aws/standup/step8-currentbot.sh apply <guardrail-args>
 ```
 
-It prints, for `prd`, the instance, its role, its data volume and the twelve parameters the host reads, names only. The root
+It prints, for `prd`, the instance, its role, its data volume and the fourteen parameters the host reads, names only. The root
 creates no parameter, so no secret is ever in its state; it refuses a plan that would put one there. A re-run prints
 `No changes.`
 
@@ -624,6 +625,9 @@ Read from the `.tf` files and `.github/workflows/agent-service-deploy.yml`. `<su
 | 10 | Grants (temporary) | `previous_key_arns`, `rewrap_principal_arns`, statements on the old key, the caller's identity policy | `custodial-kms`, and by hand | — | `kms:Decrypt` and `ReEncryptFrom` on the old key, `ReEncryptTo` on the new | the overlap and the rewrap (step 6) |
 | 11 | Permission set | the engineer's operating role | Identity Center, by hand | — | below | deploys, rollbacks, cutovers |
 | 12 | Role and instance profile | `alpha-web-host` | `deploy/aws` | `ec2.amazonaws.com` | the SSM agent; `secretsmanager:GetSecretValue` on its env secret; in its own-RDS and own-S3 modes, the database secret and its files bucket; with `custodial_key_arns`, row 9's KMS calls on those keys, which name it in `app_principal_arns` | the web host and its KMS client |
+| 13 | Role and instance profile | `currentbot-<env>-host` | `currentbot` | `ec2.amazonaws.com` | the SSM agent; `ssm:GetParameter` on its own parameters; `kms:Decrypt` on its own key via SSM; `s3:GetObject` on its images; its own log streams; `cloudwatch:PutMetricData` in the `Currentbot` namespace | the Currentbot host |
+| 14 | Role | `currentbot-<env>-snapshots` | `currentbot` | `dlm.amazonaws.com` | snapshot its tagged data volume; delete only the snapshots it tagged | the daily snapshot |
+| 15 | Role | `currentbot-alerts-slack`, only with `slack_destination_arn` | `currentbot` | `events.amazonaws.com`, this account | `events:InvokeApiDestination` on the Slack destination | alarms to Slack |
 
 **Row 11, the engineer's operating role**, in each workload account: `s3:ListBucket` on the state bucket and
 `s3:GetObject` on the agent state (`agent/terraform.tfstate` or `env:/production/agent/terraform.tfstate`), and on
