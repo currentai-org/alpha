@@ -17,7 +17,7 @@
 # up and name no time.
 #
 # MONEY_CAP_CASE=members keeps guest chat off, deploy/'s default, for a group whose operator makes every account:
-# ALPHA_OPEN_SIGNUP is on only while an admin and two members are made. A visitor and another sign-up must then be
+# ALPHA_OPEN_SIGNUP is on only while three accounts are made. A visitor and another sign-up must then be
 # refused, and one member's turns refused past the cap while the other member is still answered.
 #
 # MONEY_CAP_INJURE=no-user leaves MODEL_GATEWAY_SENDS_USER unset, so Otari sees no person to cap and the probe
@@ -87,13 +87,14 @@ sign_up() {
 }
 # --- members: the operator makes the accounts, closes sign-up, and nobody else gets in.
 if [ -n "$members" ]; then
-	# The first account is the stack's admin, so both people compared below are ordinary members.
-	for who in admin spender other; do
+	# None of them is an admin: the stack sets no ALPHA_ADMIN_EMAILS.
+	for who in first spender other; do
 		code=$(sign_up "$work/$who" "$who")
 		[ "$code" = 200 ] || fail "making the account for $who answered HTTP $code: $(head -c 300 "$work/signup")"
 	done
 	sed -i 's/^ALPHA_OPEN_SIGNUP=.*/ALPHA_OPEN_SIGNUP=false/' .env
 	docker compose up -d --wait --wait-timeout 300 web
+	sleep 12 # Better Auth answers 429 to a fourth sign-up from one address within 10 s, before it looks at the setting.
 	code=$(sign_up "$work/late" late)
 	[ "$code" = 403 ] || fail "with ALPHA_OPEN_SIGNUP off, another sign-up answered HTTP $code, not 403"
 	visitor=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 20 -X POST -H "origin: $WEB" \
