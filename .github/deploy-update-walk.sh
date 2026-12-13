@@ -2,7 +2,11 @@
 # A deploy/ host on an older release moved to this build by that release's own deploy/update.sh, run
 # unmodified, the way the hourly timer runs it (.github/workflows/deploy-update.yml). The selfhost stack is
 # a selfhost/ host on the published image (compose.release.yaml), moved by update.sh as selfhost/README.md
-# says: a release from before selfhost/update.sh gets this build's copied in once. Each mode is one step:
+# says: a release from before selfhost/update.sh gets this build's copied in once. The members stack is the
+# default one as the README leaves it, with guest chat off: its one account chats, nobody else. Up to
+# 0.3.0-preview.37 such a stack hid its version from update.sh, so from those releases the walk requires
+# update.sh to stop with nothing changed, upgrades by hand as deploy/README.md's "Upgrade" says, and then
+# requires the new release's update.sh to find its own version. Each mode is one step:
 #
 #   deploy-update-walk.sh plan       # prints the release under test and the starting releases, for the matrix
 #   deploy-update-walk.sh prepare    # builds this commit as the release under test, serves it, tags it
@@ -25,7 +29,7 @@
 # while .env names that digest. Every other docker call, the pull of every other image included, is the
 # real one. The signature check itself is the one step not exercised here.
 #
-# Env: UPDATE_FROM (vX.Y.Z tag), UPDATE_STACK (default, agent or selfhost), RUNNER_TEMP, GITHUB_ENV, GITHUB_PATH,
+# Env: UPDATE_FROM (vX.Y.Z tag), UPDATE_STACK (default, members, agent or selfhost), RUNNER_TEMP, GITHUB_ENV, GITHUB_PATH,
 # GITHUB_WORKSPACE. Linux only. Needs git, docker compose, curl, jq and openssl.
 set -euo pipefail
 
@@ -33,6 +37,8 @@ mode=${1:?usage: deploy-update-walk.sh plan|prepare|install|seed|update|check}
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 # The first release that ships deploy/update.sh; an older host copies it in by hand (deploy/README.md).
 OLDEST_WITH_UPDATE=v0.3.0-preview.12
+# The first release whose version route answers without a session while guest chat is off.
+MEMBERS_SHOW_VERSION=0.3.0-preview.38
 LOCAL_REPO=localhost:5000/alpha
 work=${RUNNER_TEMP:?}/update-walk
 origin="$work/origin.git"
@@ -66,6 +72,8 @@ candidate() {
 # The stack's directory in the host's checkout, and the guest smoke it runs from there.
 stack_dir=deploy smoke=./smoke.sh
 if [ "${UPDATE_STACK:-}" = selfhost ]; then stack_dir=selfhost smoke=../deploy/smoke.sh; fi
+# The workflow turns guest chat on for its other stacks, and compose reads that ahead of .env.
+if [ "${UPDATE_STACK:-}" = members ]; then unset AUTOMATIC_LOGIN; fi
 serving() { curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 
 case "$mode" in
@@ -170,10 +178,23 @@ install)
 	sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' .env
 	# update.sh takes pre-releases only on the preview channel (deploy/README.md, "Upgrade by itself").
 	echo "ALPHA_UPDATE_CHANNEL=preview" >> .env
+	# The CI overlay turns guest chat on, so this stack sets the shipped value back.
+	if [ "$stack" = members ]; then echo "AUTOMATIC_LOGIN=true" >> .env; fi
 	grep -E '^(COMPOSE_PROFILES|ALPHA_UPDATE_CHANNEL|AGENT_MODEL)=' .env | sed "s/^/$from .env: /" | tee -a "$summary"
 	# --build: the agent profile's image is built on the host from ../sandbox, never pulled.
 	started=$(date +%s)
 	docker compose up -d --build --wait --wait-timeout 1500
+	if [ "$stack" = members ]; then
+		# The README's first check, which creates the one account. Its session stays in user.jar for the next steps.
+		SMOKE_CHAT_PATH="" SMOKE_EMAIL=walk@example.org SMOKE_PASSWORD="walk-$(openssl rand -hex 16)" \
+			SMOKE_JAR="$state/user.jar" ./smoke.sh
+		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/api/models")
+		[ "$code" != 200 ] || fail "$from lists its models to a visitor with no session, so guest chat is on and this is not the members stack"
+		installed=$(curl -fsS --max-time 10 -b "$state/user.jar" "$BASE/chat/api/version" | jq -r '.version // empty')
+		[ "$installed" = "${from#v}" ] || fail "the installed stack reports $installed to its member, not ${from#v}"
+		echo "$from installed (members only) and answering its member in $(($(date +%s) - started)) s" | tee -a "$summary"
+		exit 0
+	fi
 	SMOKE_CHAT_PATH="" ./smoke.sh
 	[ "$(serving)" = "${from#v}" ] || fail "the installed stack reports $(serving), not ${from#v}"
 	echo "$from installed ($stack) and answering in $(($(date +%s) - started)) s" | tee -a "$summary"
@@ -185,8 +206,10 @@ seed | check)
 	# shellcheck source=.github/selfhost-walk-lib.sh
 	. "$repo_root/.github/selfhost-walk-lib.sh"
 	healthy
+	owners=(guest user)
+	if [ "${UPDATE_STACK:-}" = members ]; then owners=(user); fi
 	if [ "$mode" = seed ]; then
-		seed_conversations "$state"
+		if [ "${UPDATE_STACK:-}" = members ]; then seed_account "$state"; else seed_conversations "$state"; fi
 		exit 0
 	fi
 	# Every migration in this build's journal, each once.
@@ -196,7 +219,7 @@ seed | check)
 	dupes=$(sql "select count(*) from (select created_at from drizzle.__drizzle_migrations group by created_at having count(*) > 1) d")
 	[ "$dupes" = 0 ] || fail "$dupes migrations are recorded more than once"
 	echo "ok   all $want migrations applied once"
-	check_conversations "$state"
+	check_conversations "$state" "${owners[@]}"
 	if [ "${UPDATE_STACK:-}" = agent ]; then
 		for _ in $(seq 1 60); do
 			health=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q agent)" 2> /dev/null || true)
@@ -215,6 +238,7 @@ seed | check)
 		grep -q 6 <<< "$got" || fail "run_code answered without the expected 6 after the update: $got"
 		echo "code ran in the sandbox after the update" | tee -a "$summary"
 	fi
+	if [ "${UPDATE_STACK:-}" = members ]; then export SMOKE_JAR="$state/user.jar"; fi
 	SMOKE_CHAT_PATH="" SMOKE_EXPECT="$EXPECT" "$smoke"
 	echo "data intact and a first answer after the update" | tee -a "$summary"
 	;;
@@ -222,6 +246,39 @@ seed | check)
 update)
 	cd "${UPDATE_HOST:?}"
 	from=$(serving)
+	was=${UPDATE_FROM#v}
+	if [ "${UPDATE_STACK:-}" = members ] &&
+		[ "$(printf '%s\n' "$was" "$MEMBERS_SHOW_VERSION" | newest_first | sed -n 1p)" != "$was" ]; then
+		code=0
+		./update.sh > "$work/update.log" 2>&1 || code=$?
+		cat "$work/update.log"
+		if [ "$code" = 0 ] || ! grep -q 'nothing answers' "$work/update.log"; then
+			fail "update.sh on a members-only $was exited $code without saying nothing answers, so deploy/README.md is wrong about it"
+		fi
+		[ "$(git describe --tags --exact-match)" = "v$was" ] || fail "update.sh stopped, and left the checkout off v$was"
+		# deploy/README.md, "Upgrade", steps 2 to 4. The image is named by digest, as "Verify the image" offers,
+		# since this build's tag is not in the registry.
+		started=$(date +%s)
+		ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+		git fetch -q --tags
+		git -c advice.detachedHead=false checkout -q "v$UPDATE_CANDIDATE"
+		sed -i '/^ALPHA_IMAGE=/d' .env
+		echo "ALPHA_IMAGE=ghcr.io/currentai-org/alpha@$UPDATE_DIGEST" >> .env
+		docker compose pull -q
+		docker compose up -d
+		for _ in $(seq 1 60); do
+			[ "$(serving)" = "$UPDATE_CANDIDATE" ] && break
+			sleep 10
+		done
+		[ "$(serving)" = "$UPDATE_CANDIDATE" ] || fail "after the upgrade by hand web reports '$(serving)' without a session, not $UPDATE_CANDIDATE"
+		echo "a members-only $was upgraded to $UPDATE_CANDIDATE by hand in $(($(date +%s) - started)) s, as deploy/README.md says" | tee -a "$summary"
+		./update.sh > "$work/update-next.log" 2>&1 || fail "update.sh failed after the upgrade by hand: $(tail -n 3 "$work/update-next.log" | tr '\n' ' ')"
+		cat "$work/update-next.log"
+		grep -qx "update: serving $UPDATE_CANDIDATE, the newest preview release" "$work/update-next.log" ||
+			fail "update.sh did not find the members-only $UPDATE_CANDIDATE: $(tail -n 3 "$work/update-next.log" | tr '\n' ' ')"
+		echo "update.sh finds the version of the members-only $UPDATE_CANDIDATE" | tee -a "$summary"
+		exit 0
+	fi
 	# A release from before selfhost/update.sh: the operator copies it in once (selfhost/README.md,
 	# "Upgrade"), untracked, and it keeps itself across checkouts as deploy's copy does.
 	if [ "${UPDATE_STACK:-}" = selfhost ] && [ ! -e update.sh ]; then
