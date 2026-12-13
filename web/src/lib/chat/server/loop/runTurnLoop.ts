@@ -135,8 +135,13 @@ export function answerTextStart(delta: string, inThink: boolean): { at: number; 
 
 const frame = (fields: Partial<Output>): Output => ({ token: { id: -1, text: "", logprob: 0, special: true }, generated_text: null, details: null, ...fields });
 
-/** The rounds Pi added after the opening prompt, as the OpenAI messages a later request carries. */
-export function roundsAsChat(messages: readonly AgentMessage[]): ChatMessage[] {
+/**
+ * The rounds Pi added after the opening prompt, as the OpenAI messages a later request carries. A round's
+ * reasoning is left out, and so is the text of a round in `hidden`: that text went to the
+ * reasoning panel, and a model shown it as its own message takes it as already said and leaves it out of
+ * the answer.
+ */
+export function roundsAsChat(messages: readonly AgentMessage[], hidden: Pick<WeakSet<object>, "has"> = new WeakSet()): ChatMessage[] {
 	return messages.flatMap((m): ChatMessage[] => {
 		const msg = m as { role: string };
 		if (msg.role === "assistant") {
@@ -147,7 +152,7 @@ export function roundsAsChat(messages: readonly AgentMessage[]): ChatMessage[] {
 			return [
 				{
 					role: "assistant",
-					content: text,
+					content: hidden.has(m) ? "" : text,
 					tool_calls: calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: argumentText(c.arguments) } })),
 				},
 			];
@@ -236,6 +241,8 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 	// The forced round has its own hold, which drops its text when it calls the tool and keeps it past its bounds.
 	let forcedRound = false;
 	let held: string | null = null;
+	// The rounds whose text went to the reasoning panel, so later requests leave that text out.
+	const hidden = new WeakSet<object>();
 	let heldSince = 0;
 	let inThink = false;
 	const show = (text: string) => {
@@ -266,7 +273,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 				throw new Error("the answer was stopped");
 			};
 		else {
-			const chat = [...messages, ...roundsAsChat(context.messages.slice(1))];
+			const chat = [...messages, ...roundsAsChat(context.messages.slice(1), hidden)];
 			const outOfTime = retry.answerBy !== undefined && now() >= retry.answerBy;
 			const round = startRound + n;
 			let retries = 0;
@@ -424,7 +431,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		const parkedRound = rounds.findLastIndex((m) => (m as { role: string }).role === "assistant");
 		const calls = round.content.filter((b): b is ToolCall => b.type === "toolCall");
 		return {
-			messages: [...messages.slice(promptLength), ...roundsAsChat(parkedRound < 0 ? rounds : rounds.slice(0, parkedRound))],
+			messages: [...messages.slice(promptLength), ...roundsAsChat(parkedRound < 0 ? rounds : rounds.slice(0, parkedRound), hidden)],
 			round: startRound + Math.max(0, requests - 1),
 			parkedRound: {
 				calls: calls.map((c) => {
@@ -514,6 +521,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 					// the reasoning panel above the answer, not into the answer.
 					logger.info({ leg: `${kit.label}-tool`, chars: held.length, ...retry.log }, "[native] a tool round's text before its call went to the reasoning panel");
 					const narration = held.replace(/<\/?think>/g, "").trim();
+					hidden.add(ev.message);
 					held = null;
 					if (narration) show(`<think>${narration}</think>`);
 				}
@@ -617,7 +625,7 @@ export async function runTurnLoop(input: TurnLoopInput): Promise<AsyncGenerator<
 		let written = unclosed ? "</think>" : "";
 		if (unclosed) emit({ token: { id: 0, text: "</think>", logprob: 0, special: false }, generated_text: null, details: null });
 		try {
-			const stream = await attempt(closingRound([...messages, ...roundsAsChat(rounds)], "none"), "none", signal);
+			const stream = await attempt(closingRound([...messages, ...roundsAsChat(rounds, hidden)], "none"), "none", signal);
 			// This ask is now the last request, so its length flag is the one the answer carries.
 			truncated = false;
 			for await (const chunk of stream) {
