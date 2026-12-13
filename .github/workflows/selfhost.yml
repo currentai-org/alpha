@@ -136,7 +136,6 @@ jobs:
       fail-fast: false
       matrix:
         box: [1, 2, 3]
-        cache: ["8192", "0"]
     timeout-minutes: 65
     permissions:
       contents: read
@@ -225,7 +224,8 @@ jobs:
         working-directory: deploy
         env:
           COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml:${{ github.workspace }}/.github/probe-classifiers.compose.yaml
-          PROBE_CACHE_RAM: ${{ matrix.cache }}
+          PROBE_CACHE_RAM: "0"
+          PROBE_BOX: ${{ matrix.box }}
         run: ../.github/probe-screen-memory.sh
 
       - name: Memory the screened stack used

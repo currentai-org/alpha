@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# MEASUREMENT ONLY, not for merging. What each container of the 4-CPU, 6 GB deploy/ stack holds in memory
-# through a long session, and which process the kernel kills. Guest messages of growing length, three times
-# round, then two twelve-turn chats. Every line is a turn: what the person saw, what web logged about its
-# screen, and the unreclaimable (anon) MiB of each container after it. PROBE_CACHE_RAM is the MiB llama.cpp
-# may keep old prompts in; 8192 is its own default.
+# MEASUREMENT ONLY, not for merging. How much memory llama.cpp may keep old prompts in on the 4-CPU, 6 GB
+# deploy/ stack: 0, 256 and 512 MiB per classifier, all three on every runner, in an order that PROBE_BOX
+# rotates. Each gets fresh classifiers, five single guest messages and a fourteen-turn chat. Every line is a
+# turn: what the person saw, what web logged about its screen, and each container's unreclaimable (anon) MiB.
 set -uo pipefail
 cd "$(dirname "$0")/../deploy" || exit 1
 BASE=http://localhost:${PORT:-3000}
@@ -14,9 +13,6 @@ mkdir -p "$out"
 : > "$out/turns.tsv"
 echo "$(nproc) CPUs, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
 model=$(curl -sf "$BASE/api/models" | jq -r '.[0].id // .[0].name')
-# Recreated in every variant, so each starts from fresh classifiers.
-docker compose up -d --no-deps --force-recreate --wait --wait-timeout 900 shieldstral qwen3guard || exit 1
-docker compose exec -T shieldstral printenv LLAMA_ARG_CACHE_RAM
 box=/sys/fs/cgroup/box.slice
 kills() { awk '/^oom_kill /{print $2}' $box/memory.events; }
 echo "kills before the first turn: $(kills)"
@@ -71,24 +67,37 @@ send() {
 new_chat() { curl -sf --max-time 20 -c "$1" -b "$1" -H "origin: $BASE" -H 'content-type: application/json' -d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty'; }
 last_message() { curl -sf --max-time 20 -b "$1" -H "origin: $BASE" "$BASE/api/v2/conversations/$2" | jq -r '.json.messages[-1].id // empty'; }
 
-for _ in 1 2 3; do
-	for len in 250 500 1000 1500 2000 2500 3000 4000; do
-		jar=$(mktemp -p "$tmp"); cid=$(new_chat "$jar")
-		send "one message" "$jar" "$cid" "$(cat /proc/sys/kernel/random/uuid)" "$(text "$len")"
-	done
-done
-
-# The same shape of chat each time: twelve 600-character messages, 7,200 in all.
+# The same shape of chat each time: fourteen 600-character messages, 8,400 in all.
 long_chat() {
 	local jar cid parent
 	jar=$(mktemp -p "$tmp"); cid=$(new_chat "$jar"); parent=$(cat /proc/sys/kernel/random/uuid)
-	for _ in $(seq 12); do
+	for _ in $(seq 14); do
 		send "$1" "$jar" "$cid" "$parent" "$(text 600)"
 		parent=$(last_message "$jar" "$cid")
 	done
 }
-long_chat "first long chat"
-long_chat "second long chat"
+# finish CACHE: what this variant's classifiers logged, kept before they are recreated.
+finish() {
+	local service
+	for service in shieldstral qwen3guard; do
+		docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null > "$out/$service-$1.log"
+		echo "$service at $1: $(grep -ciE 'model loaded' "$out/$service-$1.log") 'model loaded' lines"
+		grep -iE 'prompt cache|cache state' "$out/$service-$1.log" | tail -n 2
+	done
+}
+caches=(0 256 512)
+for step in 0 1 2; do
+	PROBE_CACHE_RAM=${caches[$(((PROBE_BOX + step) % 3))]}
+	export PROBE_CACHE_RAM
+	docker compose up -d --no-deps --force-recreate --wait --wait-timeout 900 shieldstral qwen3guard || exit 1
+	echo "--- cache $(docker compose exec -T shieldstral printenv LLAMA_ARG_CACHE_RAM) MiB, $(memory)"
+	for len in 250 500 1000 1500 2000; do
+		jar=$(mktemp -p "$tmp"); cid=$(new_chat "$jar")
+		send "cache $PROBE_CACHE_RAM, one message" "$jar" "$cid" "$(cat /proc/sys/kernel/random/uuid)" "$(text "$len")"
+	done
+	long_chat "cache $PROBE_CACHE_RAM, long chat"
+	finish "$PROBE_CACHE_RAM"
+done
 
 echo "--- by phase and characters sent: outcomes"
 cut -f1-3,5 "$out/turns.tsv" | sort | uniq -c
@@ -101,13 +110,5 @@ sort -k2,2n "$out/box.txt" | tail -n 1
 awk '$3 != last {print; last = $3}' "$out/box.txt"
 echo "--- what the kernel killed"
 sudo dmesg -T | grep -iE 'killed process|oom-kill:' | cut -c1-260
-echo "--- what each classifier says about the prompts it keeps"
-for service in shieldstral qwen3guard; do
-	docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null > "$out/$service.log"
-	echo "$service: $(grep -ciE 'loading model|model loaded' "$out/$service.log") model load lines"
-	grep -iE 'prompt cache|cache state' "$out/$service.log" > "$out/$service.cache.txt"
-	head -n 2 "$out/$service.cache.txt"
-	tail -n 3 "$out/$service.cache.txt"
-done
 grep -E '^(oom|oom_kill) ' $box/memory.events
 echo "PROBE DONE"
