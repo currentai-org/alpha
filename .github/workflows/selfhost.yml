@@ -220,11 +220,11 @@ jobs:
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
 
-      - name: Ordinary turns before, during and after update.sh pairs the screen
+      - name: How long a message and a chat the 4-CPU screen finishes
         working-directory: deploy
         env:
           COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
-        run: ../.github/probe-turns-during-pairing.sh
+        run: ../.github/probe-screen-length.sh
 
       - name: Memory the screened stack used
         if: always() && steps.scope.outputs.run == 'true'
