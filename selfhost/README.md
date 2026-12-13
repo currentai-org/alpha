@@ -857,8 +857,8 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |
-| `chatgpt-import` | off | none |
-| `claude-import` | off | none |
+| `chatgpt-import` | on | none |
+| `claude-import` | on | none |
 | `clef-routing` | on when all of its env is set | `CLEF_BASE_URL`, `CLEF_API_KEY` |
 | `conversation-expiry` | off | none |
 | `conversation-titles` | on | none |
@@ -869,7 +869,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `entity-name-correction` | on | none |
 | `folkways-adapter` | on when all of its env is set | `FOLKWAYS_ENABLED`, `FOLKWAYS_URL` |
 | `google-connector` | on when all of its env is set | `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`, `GOOGLE_CONNECTOR_URL` |
-| `guard-history-cap` | off | none |
+| `guard-history-cap` | on | none |
 | `guard-primary` | off | none |
 | `hedge-tool-rounds` | on | none |
 | `history-key-enrollment` | off | none |

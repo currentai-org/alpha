@@ -20,7 +20,7 @@
 # Postgres, and the stack then runs on that one. `move-files-selfhost`: the uploaded document survives
 # selfhost/move-files.sh moving the files volume into an S3 bucket, and is then read from the bucket.
 # `files-selfhost`: a signed-in upload lands in My files and in the store, on the volume and on the s3
-# profile's SeaweedFS.
+# profile's SeaweedFS, and a ChatGPT and a Claude export land in the sidebar.
 # `move-model-selfhost`: after selfhost/move-model.sh moves chat from the local model to a provider, both
 # conversations read back and take a further answered turn.
 # `offline`: with every route out of Docker's networks cut, the stack restarts and answers, and its
@@ -1488,7 +1488,7 @@ jobs:
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/deploy-tier1-standin.compose.yaml \
-            .github/selfhost-safety-smoke.sh .github/workflows/selfhost.yml)
+            .github/selfhost-safety-smoke.sh .github/selfhost-long-chat-smoke.sh .github/selfhost-walk-lib.sh .github/workflows/selfhost.yml)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ or screen-smoke change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -1551,6 +1551,15 @@ jobs:
             # deadline (the SAFETY lines say which). CPU speed decides that, so it is reported, not failed.
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
+
+      # guard-history-cap is on for a self-host: past 4,000 characters of history the screen reads the newest
+      # message and the end of the rest, and the chat still answers.
+      - name: A long chat answers, with the screen reading only the end of its history
+        if: steps.scope.outputs.run == 'true'
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+        run: ../.github/selfhost-long-chat-smoke.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Qwen3Guard that cannot start (its weights missing, with no network to fetch them from) must leave the
       # stack on Shieldstral, say how to switch, and not be tried again by the next hourly run.
@@ -3023,6 +3032,13 @@ jobs:
           SELFHOST_FILES_BACKEND: local
         run: pnpm exec playwright test --config=e2e/selfhost-files.config.ts
 
+      # The chatgpt-import and claude-import flags are on for a self-host with nothing set in .env
+      # (web/e2e/selfhost-imports.spec.ts).
+      - name: A ChatGPT export and a Claude export land in the sidebar
+        if: success() || failure()
+        working-directory: web
+        run: pnpm exec playwright test --config=e2e/selfhost-imports.config.ts
+
       - name: A signed-in upload lands in My files on the s3 profile's SeaweedFS
         if: success() || failure()
         working-directory: selfhost
@@ -3050,7 +3066,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: selfhost-files
-          path: web/test-results/selfhost-files-*
+          path: |
+            web/test-results/selfhost-files-*
+            web/test-results/selfhost-imports
           if-no-files-found: ignore
 
       - name: Web's and SeaweedFS's logs on failure
