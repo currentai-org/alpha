@@ -44,10 +44,10 @@ state key is $1 more, and GuardDuty and CloudTrail are billed to the account.
 
 | What | Grants | Needed by | How |
 | --- | --- | --- | --- |
-| The role you apply with | for the stack: create and tag in EC2 (VPC, instance, volume, address, snapshot copy), IAM (roles, inline policies, one instance profile, `iam:PassRole`, `iam:CreateServiceLinkedRole`), KMS, S3, SNS, EventBridge, CloudWatch, CloudWatch Logs and Data Lifecycle Manager, and `ssm:GetParameter` on Amazon's public image parameter. For steps 1 and 2: CloudTrail, GuardDuty, Access Analyzer, Cost Explorer, `organizations:DescribeOrganization`, `iam:List*`, `iam:SimulatePrincipalPolicy` and `servicequotas:GetServiceQuota`. For step 5: creating and assigning a permission set | steps 1, 2, 4, 5 and 7 | your own admin role. Every rehearsal used full administrator rights, so a narrower role is untested |
+| The role you apply with | for the stack: create and tag in EC2 (VPC, instance, volume, address, snapshot copy), IAM (roles, inline policies, one instance profile, `iam:PassRole`, `iam:CreateServiceLinkedRole`), KMS, S3, SNS, EventBridge, CloudWatch, CloudWatch Logs and Data Lifecycle Manager, and `ssm:GetParameter` on Amazon's public image parameter. For steps 4 and 6: `ssm:StartSession` and `ssm:DescribeInstanceInformation`. For step 7: EventBridge connections, which keep the webhook in Secrets Manager. For steps 1 and 2: CloudTrail, GuardDuty, Access Analyzer, Cost Explorer, `organizations:DescribeOrganization`, `iam:List*`, `iam:SimulatePrincipalPolicy` and `servicequotas:GetServiceQuota`. For step 5: creating and assigning a permission set | steps 1, 2, 4, 5 and 7, and 6 if a release fails | your own admin role. Every rehearsal used full administrator rights, so a narrower role is untested |
 | State bucket policy | denies everyone but your admin roles the `currentbot/` state (and an `e2b/` one, unused here); denies plain HTTP | the stack's state | `step0-state.sh`, step 1 |
 | Trail bucket policy | lets CloudTrail write its logs; denies plain HTTP | the trail, if your organization has none | `step0-baseline.sh`, step 1 |
-| The engineer's permission set | on this bot: write and read its parameters (the secrets stay unreadable, below), list, upload, read and tag its images, run commands and sessions on its host. Across the account: read command results, describe EC2 and Auto Scaling, and use KMS keys through S3 and SSM only. It denies changing tags, which scope the rest | step 6 | `engineer-policy.sh`, step 5 |
+| The engineer's permission set | on this bot: write and read its parameters (the secrets stay unreadable, below), list, upload, read and tag its images, run commands and sessions on its host. Across the account: read command results, describe EC2 (every instance's user data included) and Auto Scaling, and use KMS keys through S3 and SSM only. It denies changing tags, which scope the rest | step 6 | `engineer-policy.sh`, step 5 |
 | Use of the engineer's transfer key, from your side | `kms:DescribeKey`, `Decrypt`, `ReEncrypt*`, `GenerateDataKey*` and `CreateGrant` on the key ARN step 3 prints | step 4's snapshot copy | an administrator already holds it; add it to a narrower role |
 
 A session on the host is root there, so the engineer can read the bot's secrets while it runs. Grant that set
@@ -109,8 +109,9 @@ deploy/aws/currentbot/reach-check.sh
 ```
 
 Your administrators will be listed. Anyone else listed could read the bot's secrets once it runs, so narrow their
-access first. The check doesn't cover rights to read the account's snapshots or rewrite an instance's user data, and
-anyone with those could reach the bot's data too.
+access first. The check asks about the ways in that we know of: commands and sessions on the host, its parameters, roles
+and keys, changing its user data, and using a snapshot of its disk. It isn't proof that nobody else can get in, and it
+doesn't simulate service control or resource policies.
 
 **3. Engineer: stop the old bot and share its data.** *Not yet rehearsed between two accounts.* A snapshot under AWS's
 default EBS key can't be shared with another account, so the data crosses under a key made for the move. In the old
@@ -137,7 +138,23 @@ REGION=eu-central-1 DOPPLER_PROJECT=<bot-project> DOPPLER_CONFIG=<bot-config> \
 
 Every `/currentbot-prd/config` line must say `same`. A setting it `would drop` has to go into the store first, unless
 the bot's code no longer reads it: the bot starts without it and says nothing. Secrets read `unreadable here`, because
-only the host may decrypt them.
+only the host may decrypt them; each must end `in <bot-project>/<bot-config>`, unless
+`modules/bot/optional-secrets.txt` names it.
+
+Look at what is on the data disk, because all of it moves. A `dev-before-split` folder is an old development bot's
+data: delete it, or tell the administrator it is coming.
+
+```sh
+aws ssm start-session --target "$HOST" --document-name AWS-StartInteractiveCommand \
+  --parameters command="sudo ls /var/lib/currentbot-prd/data"
+```
+
+Last, check that your machine can release the image, while the old bot still runs. It needs `doppler`, `cosign`, and
+`docker` logged in to `ghcr.io` with `read:packages`:
+
+```sh
+cosign version && docker pull --platform linux/amd64 <currentbot-image-digest>
+```
 
 Then, in the same terminal, run the move. The parentheses make
 it stop at its first failure.
@@ -214,10 +231,12 @@ aws --region eu-central-1 ssm start-session --target <instance-id> \
   --document-name AWS-StartInteractiveCommand --parameters command="sudo cloud-init status --wait"
 ```
 
-It must end with `status: done`. On `status: error`, run the apply again with
-`'-replace=module.bot["prd"].aws_instance.host'` added, which keeps the data volume, and wait again. Then run the same
-apply with the address turned on, `'bots={prd={fixed_address=true,data_snapshot="<copied-snapshot-id>"}}'`: `2 to add`.
-Pass those arguments on every later apply; a re-run prints `No changes.` The heartbeat alarm stays on until step 6.
+It must end with `status: done`. If the session won't open yet, or closes early, run it again after a minute: a new
+host takes a while to register, and its setup restarts the agent the session runs on. On `status: error`, run the
+apply again with `'-replace=module.bot["prd"].aws_instance.host'` added, which keeps the data volume, and wait again.
+Then run the same apply with the address turned on,
+`'bots={prd={fixed_address=true,data_snapshot="<copied-snapshot-id>"}}'`: `2 to add`. Pass those arguments on every
+later apply; a re-run prints `No changes.` The heartbeat alarm stays on until step 6.
 
 Check that the volume came from the copy, and print what the engineer needs:
 
@@ -242,8 +261,7 @@ ACCOUNT=<org-account-id> CURRENTBOT_ENVS=prd CURRENTBOT_IMAGES_BUCKETS=<images_b
 ```
 
 **6. Engineer: secrets and release.** First add the new `fixed_address` to the Slack app's IP allow-list if the app has
-one, and keep the old address there for a rollback. The engineer's machine also needs `doppler`, `cosign`, and `docker`
-logged in to `ghcr.io` with `read:packages`.
+one, and keep the old address there for a rollback.
 
 ```sh
 export AWS_PROFILE=<engineer-profile>
@@ -255,9 +273,8 @@ IMAGE=<currentbot-image-digest> deploy/aws/currentbot/release.sh --env prd relea
 named in `modules/bot/secrets.txt`, one at a time, and stops if a required one is missing. `release` refuses an image
 the bot's own CI didn't sign, and prints `health check: healthy`.
 
-Run `release` only once `secrets` has finished. A release takes about 6 minutes. If it prints nothing for 15, stop it
-with Ctrl-C: it can wait forever on a host that Systems Manager can't reach. The administrator checks that the
-host is `Online`, and the engineer runs it again:
+Run `release` only once `secrets` has finished. A release takes about 6 minutes. If it stops because it could not send
+a command, the administrator checks that the host is `Online`, and the engineer runs it again:
 
 ```sh
 export AWS_PROFILE=<admin-profile>
