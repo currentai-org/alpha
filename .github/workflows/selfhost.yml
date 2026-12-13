@@ -136,7 +136,8 @@ jobs:
       fail-fast: false
       matrix:
         box: [1, 2, 3]
-    timeout-minutes: 50
+        cache: ["8192", "0"]
+    timeout-minutes: 65
     permissions:
       contents: read
     steps:
@@ -220,11 +221,12 @@ jobs:
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
 
-      - name: How long a message and a chat the 4-CPU screen finishes
+      - name: What each container holds in memory through a long session
         working-directory: deploy
         env:
-          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
-        run: ../.github/probe-screen-length.sh
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml:${{ github.workspace }}/.github/probe-classifiers.compose.yaml
+          PROBE_CACHE_RAM: ${{ matrix.cache }}
+        run: ../.github/probe-screen-memory.sh
 
       - name: Memory the screened stack used
         if: always() && steps.scope.outputs.run == 'true'

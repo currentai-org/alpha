@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# MEASUREMENT ONLY, not for merging. How much text the 4-CPU, 6 GB deploy/ stack screens before its
-# deadline: single guest messages of growing length, then one long chat's turns with guard-history-cap off
-# and on. Every line is a turn: what the person saw, and what web logged about that turn's screen.
+# MEASUREMENT ONLY, not for merging. What each container of the 4-CPU, 6 GB deploy/ stack holds in memory
+# through a long session, and which process the kernel kills. Guest messages of growing length, three times
+# round, then two twelve-turn chats. Every line is a turn: what the person saw, what web logged about its
+# screen, and the unreclaimable (anon) MiB of each container after it. PROBE_CACHE_RAM is the MiB llama.cpp
+# may keep old prompts in; 8192 is its own default.
 set -uo pipefail
 cd "$(dirname "$0")/../deploy" || exit 1
 BASE=http://localhost:${PORT:-3000}
@@ -12,6 +14,25 @@ mkdir -p "$out"
 : > "$out/turns.tsv"
 echo "$(nproc) CPUs, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
 model=$(curl -sf "$BASE/api/models" | jq -r '.[0].id // .[0].name')
+# Recreated in every variant, so each starts from fresh classifiers.
+docker compose up -d --no-deps --force-recreate --wait --wait-timeout 900 shieldstral qwen3guard || exit 1
+docker compose exec -T shieldstral printenv LLAMA_ARG_CACHE_RAM
+box=/sys/fs/cgroup/box.slice
+kills() { awk '/^oom_kill /{print $2}' $box/memory.events; }
+echo "kills before the first turn: $(kills)"
+# memory: NAME=anon MiB for each container, largest first, with its restart count when not 0.
+memory() {
+	local id name restarts anon
+	docker ps -aq --no-trunc --filter label=com.docker.compose.project | while read -r id; do
+		read -r name restarts < <(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}}' "$id")
+		anon=$(awk '/^anon /{print int($2 / 1048576)}' "$box/docker-$id.scope/memory.stat" 2> /dev/null)
+		echo "${anon:-0} $name=${anon:-down}$([ "$restarts" = 0 ] || echo "(restarts $restarts)")"
+	done | sort -rn | head -n 5 | cut -d' ' -f2- | paste -sd' '
+}
+# The box's anon total every 2 s: a peak in the middle of a screen does not show after the turn.
+( while sleep 2; do echo "$(date +%T) $(awk '/^anon /{print int($2 / 1048576)}' $box/memory.stat) $(kills)"; done > "$out/box.txt" ) &
+sampler=$!
+trap 'kill "$sampler" 2> /dev/null' EXIT
 timing() { docker compose "${profiles[@]}" logs --no-color --no-log-prefix web 2> /dev/null |
 	jq -Rrc 'fromjson? | select((.message // .msg) == "[moderation] pre-model screen timing")'; }
 places=(garden library kitchen harbour orchard station museum workshop)
@@ -43,9 +64,9 @@ send() {
 		if [ "$(jq -r '.unscreened // false' <<< "$safety")" = true ]; then outcome=declined-not-screened; else outcome=blocked; fi
 	elif [ -z "$(tr -d '[:space:]' <<< "$answer")" ]; then outcome=no-answer
 	else outcome=answered; fi
-	printf '%s\t%s\tsent=%s\tread=%s\tstatus=%s\tchunks=%s\tgateMs=%s\tturnMs=%s\n' "$1" "$outcome" "${#5}" \
+	printf '%s\t%s\tsent=%s\tread=%s\tstatus=%s\tchunks=%s\tgateMs=%s\tturnMs=%s\tat=%s\tkills=%s\t%s\n' "$1" "$outcome" "${#5}" \
 		"$(jq -r '.textLen // "-"' <<< "${line:-null}")" "$(jq -r '.guardStatus // "-"' <<< "${line:-null}")" \
-		"$(jq -r '.guardChunks // "-"' <<< "${line:-null}")" "$(jq -r '.gateMs // "-"' <<< "${line:-null}")" "$ms" | tee -a "$out/turns.tsv"
+		"$(jq -r '.guardChunks // "-"' <<< "${line:-null}")" "$(jq -r '.gateMs // "-"' <<< "${line:-null}")" "$ms" "$(date +%T)" "$(kills)" "$(memory)" | tee -a "$out/turns.tsv"
 }
 new_chat() { curl -sf --max-time 20 -c "$1" -b "$1" -H "origin: $BASE" -H 'content-type: application/json' -d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty'; }
 last_message() { curl -sf --max-time 20 -b "$1" -H "origin: $BASE" "$BASE/api/v2/conversations/$2" | jq -r '.json.messages[-1].id // empty'; }
@@ -66,15 +87,8 @@ long_chat() {
 		parent=$(last_message "$jar" "$cid")
 	done
 }
-for flag in - +; do
-	# Recreating web drops its log, so each phase's is kept first.
-	docker compose logs --no-color --no-log-prefix web >> "$out/web.log" 2> /dev/null
-	sed -i '/^ALPHA_FLAGS=/d' .env
-	echo "ALPHA_FLAGS=${flag}guard-history-cap" >> .env
-	docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 web || exit 1
-	docker compose exec -T web node -p '"web reads ALPHA_FLAGS=" + process.env.ALPHA_FLAGS'
-	long_chat "long chat, cap $([ "$flag" = + ] && echo on || echo off)"
-done
+long_chat "first long chat"
+long_chat "second long chat"
 
 echo "--- by phase and characters sent: outcomes"
 cut -f1-3,5 "$out/turns.tsv" | sort | uniq -c
@@ -82,5 +96,18 @@ echo "--- what web logged when a screen did not finish"
 docker compose logs --no-color --no-log-prefix web >> "$out/web.log" 2> /dev/null
 grep -E '\[failopen\]|\[guard\]' "$out/web.log" |
 	jq -Rrc 'fromjson? | {msg: (.message // .msg), reason, status, error, ms, tier} | with_entries(select(.value != null))' | sort | uniq -c | sort -rn | head -n 20
-grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/box.slice/memory.events
+echo "--- the box's highest unreclaimable memory, and the samples where a kill was counted"
+sort -k2,2n "$out/box.txt" | tail -n 1
+awk '$3 != last {print; last = $3}' "$out/box.txt"
+echo "--- what the kernel killed"
+sudo dmesg -T | grep -iE 'killed process|oom-kill:' | cut -c1-260
+echo "--- what each classifier says about the prompts it keeps"
+for service in shieldstral qwen3guard; do
+	docker compose logs --no-color --no-log-prefix "$service" 2> /dev/null > "$out/$service.log"
+	echo "$service: $(grep -ciE 'loading model|model loaded' "$out/$service.log") model load lines"
+	grep -iE 'prompt cache|cache state' "$out/$service.log" > "$out/$service.cache.txt"
+	head -n 2 "$out/$service.cache.txt"
+	tail -n 3 "$out/$service.cache.txt"
+done
+grep -E '^(oom|oom_kill) ' $box/memory.events
 echo "PROBE DONE"
