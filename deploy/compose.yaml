@@ -196,6 +196,9 @@ services:
       LLAMA_ARG_CACHE_TYPE_K: q8_0
       LLAMA_ARG_CACHE_TYPE_V: q8_0
       LLAMA_ARG_FLASH_ATTN: "on"
+      # MiB of past prompts kept to reuse. llama.cpp's own default is 8192, which a long session grows into
+      # until the box is out of memory; at 0 it reads a long chat again on every turn.
+      LLAMA_ARG_CACHE_RAM: ${GUARD_PROMPT_CACHE_MIB:-512}
     volumes: [models:/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
@@ -239,6 +242,8 @@ services:
       LLAMA_ARG_CACHE_TYPE_K: q8_0
       LLAMA_ARG_CACHE_TYPE_V: q8_0
       LLAMA_ARG_FLASH_ATTN: "on"
+      # As Qwen3Guard above: past prompts kept to reuse.
+      LLAMA_ARG_CACHE_RAM: ${GUARD_PROMPT_CACHE_MIB:-512}
     volumes: [models:/models]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
