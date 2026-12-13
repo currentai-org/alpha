@@ -159,8 +159,10 @@ default pairing these are the 13 rules it answers, and where it reads a rule coa
 - **"Controversial"** is read as safe: only "Unsafe" blocks. An "Unsafe" with no category it recognises
   is unknown, and an unknown screen declines the turn.
 - **Pictures** are not read by Qwen3Guard; the pairing sends them to Shieldstral, as before.
-- **Long messages.** A message of about 1,000 tokens took about 12 s on a loaded 4-CPU laptop against the
-  8 s per-call limit, so a long paste can run out of time and be declined.
+- **Long messages.** On 4 CPUs and 6 GB, messages of 500 to 1,000 characters were screened in time in our
+  test, in 9 to 40 s. Longer ones often ran out of time: between 1,500 and 3,000 characters, half were
+  answered with checks unfinished, and all at 4,000 characters were declined. The machines also ran short of
+  memory during the test, which may account for some of that.
 
 Only the four rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
 lost:** self-harm method gets the generic decline in place of the crisis message (an overdose question
