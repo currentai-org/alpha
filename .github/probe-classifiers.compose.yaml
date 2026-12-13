@@ -1,8 +1,0 @@
-# MEASUREMENT ONLY, not for merging. Lets the memory probe set how much memory llama.cpp may keep old prompts in.
-services:
-  shieldstral:
-    environment:
-      LLAMA_ARG_CACHE_RAM: ${PROBE_CACHE_RAM:?}
-  qwen3guard:
-    environment:
-      LLAMA_ARG_CACHE_RAM: ${PROBE_CACHE_RAM:?}

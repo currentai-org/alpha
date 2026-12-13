@@ -2,8 +2,8 @@
 # MEASUREMENT ONLY, not for merging. What each container of the 4-CPU, 6 GB deploy/ stack holds in memory
 # through a long session, and which process the kernel kills. Guest messages of growing length, three times
 # round, then two twelve-turn chats. Every line is a turn: what the person saw, what web logged about its
-# screen, and the unreclaimable (anon) MiB of each container after it. PROBE_CACHE_RAM is the MiB llama.cpp
-# may keep old prompts in; 8192 is its own default.
+# screen, and the unreclaimable (anon) MiB of each container after it.
+
 set -uo pipefail
 cd "$(dirname "$0")/../deploy" || exit 1
 BASE=http://localhost:${PORT:-3000}
