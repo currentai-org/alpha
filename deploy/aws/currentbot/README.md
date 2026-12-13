@@ -27,7 +27,8 @@ container cannot reach instance metadata (hop limit 1), so it cannot use the hos
 
 **What the host's role may do.** Read its own SSM parameters (`/currentbot-<env>/*`: one SecureString per secret in `modules/bot/secrets.txt`
 and one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
-bucket. Nothing else: no wildcard resource, no other AWS API.
+bucket. Beyond those it has only what the SSM agent needs, writes to its own log group, and metrics in the `Currentbot`
+namespace.
 
 **Where the secrets are, and who can decrypt them.** In SSM only, under its environment's own KMS key, whose policy refuses
 Decrypt (and re-encryption and grants) to every principal but that environment's host role, administrators
@@ -196,6 +197,7 @@ Every alarm goes to one SNS topic per account, `currentbot-alerts` (`alerting.tf
 | `<name>-attached-ebs-check` | the host cannot reach a volume for 3 minutes | nothing: only a person can fix a volume |
 | `<name>-snapshot-failed` | the daily DLM snapshot of the data volume fails | nothing |
 | `<name>-heartbeat` | no healthy report from the bot for 5 minutes, including no report at all | nothing: the heal timer already restarts an unhealthy container |
+| `<name>-withheld` | the guard cut a reply that copied another ticket's text | nothing |
 | GuardDuty rule | a finding of severity 4 or more in the account | nothing |
 
 The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it sends `Currentbot/Healthy` (1 only for a
@@ -217,7 +219,7 @@ that role in the account, as AWS does for every service-linked role.
 
 Each environment in `slack_alert_envs` (`prd` by default) also posts its alarm changes to a Slack channel, through a
 Slack Workflow Builder webhook trigger whose one variable is `text`. An EventBridge rule per environment matches its
-five alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
+six alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
 No Slack app and no admin approval are needed: anyone who can build a workflow in the channel can make the trigger.
 
 The destination holds the webhook's URL, so `slack-destination.sh` makes it outside OpenTofu and only its ARN reaches
