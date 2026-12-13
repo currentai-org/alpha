@@ -28,7 +28,7 @@ docker compose --profile local up --build --wait
 `up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and create
 the first account with the address you put in `ALPHA_ADMIN_EMAILS`. It is the admin, and sign-up closes after it. Or
 run `SMOKE_NO_UP=1 SMOKE_SIGN_IN=1 ./smoke.sh`, which asks for a password, creates that account, sends one turn and prints the answer. The first start builds the app image (under 3 minutes
-in CI on 2 CPUs and 8 GB) and downloads the model (about 490 MB). Later starts take seconds.
+in CI on 2 CPUs and 8 GB) and downloads the model (about 1.1 GB). Later starts take seconds.
 
 It runs the same on arm64, such as an Apple Silicon Mac (in Docker Desktop) or an ARM server. Every
 image compose pulls, and the published app image, has an arm64 build. The one exception is the `rag`
