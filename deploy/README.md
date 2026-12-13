@@ -195,6 +195,8 @@ reaches the model unscreened. You own screening. Two classifiers screen every tu
   and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
   `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
   in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.
+  Each classifier keeps up to 256 MiB of past prompts, so a long chat is not read again from the start;
+  on a bigger box, raise it with `GUARD_PROMPT_CACHE_MIB` in `.env`.
   `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. By
   hand, in `.env`: `COMPOSE_PROFILES=search,rerank,safety,qwen3guard`,
   `GUARD_SHADOW_URL=http://shieldstral:8080` and `QWEN3GUARD_URL=http://qwen3guard:8080`. A stack set up
