@@ -254,7 +254,9 @@ Guest chat is off: a visitor who isn't signed in is sent to sign-in and gets no 
 anyone chat without an account, add `AUTOMATIC_LOGIN=false` to `.env` and restart web. Before you open it
 to the public, put these in front of the stack:
 
-- [A safety screen](#a-safety-screen) on each turn. It lets a turn through when it can't answer in time.
+- [A safety screen](#a-safety-screen) on each turn. When it runs out of time on a short message, the turn is
+  declined if a child-safety check went unanswered, and otherwise answered without the checks that did. CI's
+  `deploy-screen-and-cap` job shows both, on a stack with the spending cap below.
 - [A spending cap per person](#a-spending-cap-per-person), so one guest can't spend your whole budget.
 - An edge proxy with a per-address limit on new sessions, since a guest can drop their cookie and start
   again. CI's `deploy-public-service` job runs this shape: an nginx edge in front of web, and Otari between
