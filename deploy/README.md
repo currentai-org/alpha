@@ -526,12 +526,14 @@ undo them. Back up first, every time.
 2. Back up the database and people's files: `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes
    `backups/<UTC time>/` here, with `db.sql.gz` and `local-files.tar.gz`. It stops `web` and `worker` for
    the seconds the volume copy takes.
-3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
+3. Verify the new tag as above. Then move this checkout to it with `git fetch --tags && git checkout v<version>`,
+   because a release can add services and settings to `compose.yaml`, and set the image in `.env`:
+   `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
 5. `SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh` signs in with your admin account's password and sends one turn to the upgraded stack. With a mailer
    set up there is no password sign-in, so sign in in the browser and ask a question there.
 
-To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from step 2 into a fresh
+To roll back, check out the old tag, set `ALPHA_IMAGE` back to it and restore the backup from step 2 into a fresh
 stack. Anything written after that backup is lost:
 
 ```sh
