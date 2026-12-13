@@ -58,6 +58,7 @@ case "$2" in
 config)
 	# The stack as compose renders it: $FAKE/config, or deploy/'s web from the published image and an
 	# agent-init labelled with its sandbox tree.
+	if [ "${3:-}" = --profiles ]; then cat "$FAKE/profiles" 2> /dev/null; exit 0; fi
 	[ "${3:-}" = --format ] || exit 0
 	cat "$FAKE/config" 2> /dev/null ||
 		echo '{"services":{"web":{"image":"ghcr.io/currentai-org/alpha"},"agent-init":{"image":"alpha-deploy-agent","build":{"labels":{"org.currentai.agent-service-tree":""}}}}}' ;;
@@ -76,6 +77,8 @@ up)
 	[ -z "$pinned" ] || v=0.3.0-preview.$((10#${pinned##*:}))
 	if [ -e "$FAKE/broken-$v" ]; then rm -f "$FAKE/serving"; exit 1; fi
 	echo "$v" > "$FAKE/serving"
+	# web restarted on its own and not waited for does not answer yet.
+	if [ "${*: -1}" = web ] && [[ " $* " != *" --wait "* ]]; then touch "$FAKE/web-starting"; fi
 	# Another service still starting: compose reports a failure while web serves.
 	[ ! -e "$FAKE/other-slow" ] || exit 1 ;;
 stop | down) rm -f "$FAKE/serving" ;;
@@ -91,13 +94,18 @@ for a in "$@"; do
 		exit 0
 	fi
 done
-[ -s "$FAKE/serving" ] || exit 7
+[ -s "$FAKE/serving" ] && [ ! -e "$FAKE/web-starting" ] || exit 7
 printf '{"version":"%s"}' "$(cat "$FAKE/serving")"
 EOF
 printf '#!/usr/bin/env bash\n' > "$dir/bin/sleep"
 cat > "$dir/bin/df" <<'EOF'
 #!/usr/bin/env bash
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfake 99999999 0 %s 0%% /\n' "$(cat "$FAKE/free-kb" 2> /dev/null || echo 50000000)"
+EOF
+# The safety pairing reads this machine's memory: a host with 16 GB, whatever runs the test.
+cat > "$dir/bin/awk" <<'EOF'
+#!/usr/bin/env bash
+if [ "${*: -1}" = /proc/meminfo ]; then echo 16000; else exec /usr/bin/awk "$@"; fi
 EOF
 chmod +x "$dir/bin/"*
 # The system's own tools only, so a different flock or jq earlier on PATH cannot change the result.
@@ -341,6 +349,13 @@ host "$old"
 sed -i 's/^ALPHA_UPDATE_CHANNEL=.*/ALPHA_UPDATE_CHANNEL=stable/' "$dir/host/deploy/.env"
 run
 check "the stable channel ignores pre-releases" '[ "$(rc)" = 0 ] && out "no stable release" && at "$old"'
+
+host "$new" "ALERT_URL=https://alerts.example.org/alpha" "COMPOSE_PROFILES=search,safety" "GUARD_SHADOW_URL=http://shieldstral:8080" \
+	"ALPHA_IMAGE=$alpha@$(digest "$new")"
+echo qwen3guard > "$FAKE/profiles"
+run
+check "pairing the safety screen restarts web and waits for it, so the run ends well and posts no alert" \
+	'[ "$(rc)" = 0 ] && out "Qwen3Guard now screens beside Shieldstral" && out "the newest preview release" && grep -qx "COMPOSE_PROFILES=search,safety,qwen3guard" "$dir/host/deploy/.env" && [ ! -e "$FAKE/alerts" ]'
 
 host ""
 run

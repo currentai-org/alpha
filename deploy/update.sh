@@ -173,7 +173,8 @@ if grep -qx 'GUARD_SHADOW_URL=http://shieldstral:8080' .env && ! grep -Eq '^[[:s
 			printf 'SHIELDSTRAL_SLOTS=2\nSHIELDSTRAL_CTX=12288\n' >> .env
 			docker compose up -d --no-deps --wait shieldstral > /dev/null 2>&1 || true
 		fi
-		docker compose up -d --no-deps web > /dev/null 2>&1 || true
+		# The version check below asks web, so web must be answering again first.
+		docker compose up -d --no-deps --wait --wait-timeout 300 web > /dev/null 2>&1 || true
 		log "safety screen: Qwen3Guard now screens beside Shieldstral (qwen3guard profile and QWEN3GUARD_URL added to .env)"
 	else
 		docker compose --profile qwen3guard rm -fs qwen3guard > /dev/null 2>&1 || true

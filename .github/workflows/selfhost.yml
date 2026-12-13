@@ -1600,6 +1600,7 @@ jobs:
           docker compose exec -T web node -e 'process.exit(process.env.QWEN3GUARD_URL ? 1 : 0)'
           ./update.sh > update.log 2>&1 || true
           grep 'safety screen:' update.log | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep 'nothing answers' update.log; then echo "::error::update.sh looked for web's version before the web it restarted was up, and would have alerted"; exit 1; fi
           grep -q '^QWEN3GUARD_URL=http://qwen3guard:8080$' .env || { cat update.log; echo "::error::update.sh did not pair the screen"; exit 1; }
           grep -q '^COMPOSE_PROFILES=.*,qwen3guard$' .env
           docker compose up -d --wait --wait-timeout 300
