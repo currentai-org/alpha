@@ -1244,7 +1244,7 @@ jobs:
   deploy-screen-and-cap:
     # The money-cap stack with the safety screen on too (MONEY_CAP_SCREEN in .github/deploy-money-cap.sh), the
     # pair a public service that lets guests in needs. The same probe without the screen must fail first. It
-    # pulls 3 GB of classifiers, so a pull request runs it only when it changes deploy/ or the files it uses.
+    # pulls 3 GB of classifiers, so a pull request runs it only when it changes deploy/, the screen's code or the files it uses.
     name: guests are screened and capped on one stack, and a late screen does what the README says
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
@@ -1269,10 +1269,11 @@ jobs:
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-money-cap.sh .github/money-cap.compose.yaml .github/money-cap/ \
-            .github/deploy-aimock.compose.yaml .github/workflows/selfhost.yml)
+            .github/deploy-aimock.compose.yaml .github/workflows/selfhost.yml web/config/safetyScreen.ts web/src/lib/chat/server/detectors/ \
+            web/src/lib/chat/server/rules.json web/src/lib/chat/server/guardGate.ts web/src/lib/chat/server/inputGate.ts web/src/lib/chat/server/failOpen.ts)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No deploy/ or probe change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
+            echo "No deploy/, screen or probe change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: This commit's web image
         if: steps.scope.outputs.run == 'true'
