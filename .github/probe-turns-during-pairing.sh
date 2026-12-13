@@ -4,7 +4,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../deploy" || exit 1
 BASE=http://localhost:${PORT:-3000}
-ROUNDS=${ROUNDS:-8}
+ROUNDS=${ROUNDS:-12}
 out=$RUNNER_TEMP/probe
 mkdir -p "$out"
 : > "$out/turns.tsv"
@@ -63,6 +63,7 @@ for r in $(seq "$ROUNDS"); do
 	while kill -0 "$up" 2> /dev/null; do turn "2 during update.sh"; done
 	wait "$up"
 	echo "round $r: update.sh exit $?, $(($(date +%s) - s)) s to the end of the last turn it overlapped; $(grep 'safety screen:' "$out/update-$r.log")"
+	tail -n 3 "$out/update-$r.log"
 	grep -q '^QWEN3GUARD_URL=' .env || { cat "$out/update-$r.log"; echo "::error::round $r did not pair"; exit 1; }
 done
 docker compose up -d --wait --wait-timeout 300
@@ -73,6 +74,8 @@ for _ in $(seq 15); do turn "3 after (pairing)"; done
 	for p in 1 2 3; do
 		awk -F'\t' -v p="$p" 'substr($1,1,1)==p && $3>0 {print $3}' "$out/turns.tsv" | sort -n | awk -v p="$p" '{a[NR]=$1} END {if (NR) print "phase " p ": " NR " turns, median " a[int((NR+1)/2)] " ms, max " a[NR] " ms"}'
 	done
+	echo "screens web logged, by status (proof the log was followed):"
+	grep 'pre-model screen timing' "$out/web.log" | jq -Rr 'fromjson? | .guardStatus // "?"' | sort | uniq -c
 	echo "guard departures by reason:"
-	grep '\[failopen\] guard' "$out/web.log" | jq -Rr 'fromjson? | .reason // "?"' | sort | uniq -c
+	{ grep '\[failopen\] guard' "$out/web.log" || true; } | jq -Rr 'fromjson? | .reason // "?"' | sort | uniq -c
 } | tee -a "$GITHUB_STEP_SUMMARY"
