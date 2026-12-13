@@ -3,9 +3,10 @@
 # reads IAM only and changes nothing. For each principal, IAM's policy simulator answers whether its own policies
 # (and permissions boundary) allow a command or session on a project=currentbot instance, a write to the bot's
 # parameters, passing or rewriting the bot's roles, rewriting a key policy, changing an instance's user data, or
-# reading or sharing a snapshot of its disk. The account's administrators will be
+# reading, copying or sharing a snapshot of its disk, or making a volume from one. The account's administrators will be
 # listed; anyone else listed is someone the bot's secrets would be readable by, so decide about them before applying
 # (README, Before the first apply). Service-linked roles are skipped. SCPs and resource policies are not simulated.
+# Reading an instance's user data is left out: the host's holds the secrets' names and no value.
 #
 #   AWS_PROFILE=<admin-profile> [REGION=eu-central-1] [ENV=prd] deploy/aws/currentbot/reach-check.sh
 #
@@ -24,7 +25,8 @@ role="arn:$part:iam::$acct:role/$bot-host"
 snapshot="arn:$part:ec2:$REGION::snapshot/snap-0123456789abcdef0"
 key="arn:$part:kms:$REGION:$acct:key/00000000-0000-0000-0000-000000000000"
 actions=(ssm:SendCommand ssm:StartSession ssm:PutParameter iam:PassRole iam:UpdateAssumeRolePolicy iam:PutRolePolicy
-	kms:PutKeyPolicy ec2:ModifyInstanceAttribute ec2:ModifySnapshotAttribute ebs:GetSnapshotBlock)
+	kms:PutKeyPolicy ec2:ModifyInstanceAttribute ec2:ModifySnapshotAttribute ec2:CopySnapshot
+	ec2:CreateVolume ebs:GetSnapshotBlock)
 # The tags the bot's instance carries, so a policy scoped to them is judged as it would be on the real host.
 # shellcheck disable=SC2054 # each element is one --context-entries shorthand, commas included
 context=(ContextKeyName=aws:ResourceTag/project,ContextKeyValues=currentbot,ContextKeyType=string

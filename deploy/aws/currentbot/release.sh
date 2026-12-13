@@ -124,20 +124,24 @@ os.close(fd)' "$1" "$2" "${3:-}" "$f" || rc=$?
 }
 
 # on_host SCRIPT: runs a bash script on the host through SSM Run Command, prints its output, exits with its status.
-# It gives up with the AWS error when the command cannot be sent, or its result cannot be read for a minute.
+# It gives up with the AWS error when the command cannot be sent, or its result cannot be read for a minute
+# (two, while SSM says the result does not exist yet).
 # It waits for the first boot's setup first: a new host answers SSM before cloud-init has written the scripts.
 on_host() {
-	local id cmd st rc misses=0
+	local id cmd st rc err misses=0 absent=0
 	id=$(instance_id)
 	cmd=$(aws_ ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --timeout-seconds 1800 \
 		--parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(printf '%s' "$1" | base64 | tr -d '\n') | base64 -d | bash\"],executionTimeout=[\"1800\"]" \
 		--query Command.CommandId --output text) || { echo "could not send a command to $id through SSM; is it Online in Systems Manager?" >&2; return 1; }
 	while :; do
 		sleep "${POLL_SECONDS:-5}"
-		if ! st=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>&1); then
+		# The error is asked for only after a failure, so a warning on a good read never joins the status.
+		if ! st=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null); then
+			err=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>&1 >/dev/null) || true
 			# Just after sending, the result does not exist yet. Any other error is a failed read, not a running command.
-			case "$st" in *InvocationDoesNotExist*) ;; *) misses=$((misses + 1)) ;; esac
-			[ "$misses" -lt 12 ] || { echo "could not read the result of $cmd on $id; it may still be running there: $st" >&2; return 1; }
+			case "$err" in *InvocationDoesNotExist*) absent=$((absent + 1)) ;; *) misses=$((misses + 1)) ;; esac
+			[ "$misses" -lt 12 ] && [ "$absent" -lt 24 ] ||
+				{ echo "could not read the result of $cmd on $id; it may still be running there: $err" >&2; return 1; }
 			continue
 		fi
 		misses=0

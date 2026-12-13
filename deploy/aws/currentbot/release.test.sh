@@ -26,7 +26,9 @@ case " $* " in
 *" send-command "*) [ -z "${SEND_ERR:-}" ] || { echo "$SEND_ERR" >&2; exit 254; }
 	n=$(( $(cat "$WORK/sent" 2>/dev/null | wc -l) + 1 )); printf '%s\n' "$*" >> "$WORK/sent"; echo "cmd-$n" ;;
 *" get-command-invocation "*"Status"*) [ -z "${READ_ERR:-}" ] || { echo "$READ_ERR" >&2; exit 254; }
-	echo Success ;;
+	[ -z "${READ_WARN:-}" ] || echo "$READ_WARN" >&2
+	n=$(( $(cat "$WORK/polls" 2>/dev/null | wc -l) + 1 )); echo x >> "$WORK/polls"
+	if [ -n "${READ_WARN:-}" ] && [ "$n" = 1 ]; then echo InProgress; else echo Success; fi ;;
 *" get-command-invocation "*"StandardOutputContent"*) printf '%s\n' "$HOST_OUT" ;;
 *" get-command-invocation "*"StandardErrorContent"*) echo ;;
 *" get-command-invocation "*"ResponseCode"*) echo 0 ;;
@@ -59,7 +61,7 @@ DIGEST=ghcr.io/currentai-org/currentbot@sha256:$(printf 'a%.0s' $(seq 64))
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 run() {
-	rm -f "$work/sent" "$work/cosign" "$work/docker"
+	rm -f "$work/sent" "$work/cosign" "$work/docker" "$work/polls"
 	rc=0
 	out=$(env PATH="$work/bin:$PATH" WORK="$work" HOST_OUT="$1" IMAGE="${2-$DIGEST}" ${3:+"$3"} \
 		bash ./release.sh --env dev release 2>&1) || rc=$?
@@ -97,6 +99,10 @@ run "0123456789ab${nl}healthy${nl}" "$DIGEST" SEND_ERR="An error occurred (Inval
 check "a command that cannot be sent fails the release" "$rc $(grep -c InvalidInstanceId <<<"$out")" "1 1"
 run "0123456789ab${nl}healthy${nl}" "$DIGEST" READ_ERR="An error occurred (AccessDeniedException)"
 check "a result that cannot be read fails the release" "$rc $(grep -c 'could not read the result.*AccessDeniedException' <<<"$out")" "1 1"
+run "0123456789ab${nl}healthy${nl}" "$DIGEST" READ_ERR="An error occurred (InvocationDoesNotExist)"
+check "a result that never appears fails the release" "$rc $(grep -c 'could not read the result.*InvocationDoesNotExist' <<<"$out")" "1 1"
+run "0123456789ab${nl}healthy${nl}" "$DIGEST" READ_WARN="a warning from the AWS CLI"
+check "a warning on a good read does not end the wait early" "$rc $(wc -l < "$work/polls")" "0 3"
 unset POLL_SECONDS
 
 rm -f "$work/put"; rc=0

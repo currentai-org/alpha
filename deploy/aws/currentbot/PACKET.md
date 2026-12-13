@@ -44,7 +44,7 @@ state key is $1 more, and GuardDuty and CloudTrail are billed to the account.
 
 | What | Grants | Needed by | How |
 | --- | --- | --- | --- |
-| The role you apply with | for the stack: create and tag in EC2 (VPC, instance, volume, address, snapshot copy), IAM (roles, inline policies, one instance profile, `iam:PassRole`, `iam:CreateServiceLinkedRole`), KMS, S3, SNS, EventBridge, CloudWatch, CloudWatch Logs and Data Lifecycle Manager, and `ssm:GetParameter` on Amazon's public image parameter. For steps 4 and 6: `ssm:StartSession` and `ssm:DescribeInstanceInformation`. For step 7: EventBridge connections, which keep the webhook in Secrets Manager. For steps 1 and 2: CloudTrail, GuardDuty, Access Analyzer, Cost Explorer, `organizations:DescribeOrganization`, `iam:List*`, `iam:SimulatePrincipalPolicy` and `servicequotas:GetServiceQuota`. For step 5: creating and assigning a permission set | steps 1, 2, 4, 5 and 7 | your own admin role. Every rehearsal used full administrator rights, so a narrower role is untested |
+| The role you apply with | for the stack: create and tag in EC2 (VPC, instance, volume, address, snapshot copy), IAM (roles, inline policies, one instance profile, `iam:PassRole`, `iam:CreateServiceLinkedRole`), KMS, S3, SNS, EventBridge, CloudWatch, CloudWatch Logs and Data Lifecycle Manager, and `ssm:GetParameter` on Amazon's public image parameter. For steps 4 and 6: `ssm:StartSession` and `ssm:DescribeInstanceInformation`. For step 7: EventBridge connections, which keep the webhook in Secrets Manager. For steps 1 and 2: CloudTrail, GuardDuty, Access Analyzer, Cost Explorer, `organizations:DescribeOrganization`, `iam:List*`, `iam:SimulatePrincipalPolicy` and `servicequotas:GetServiceQuota`. For step 5: creating and assigning a permission set | steps 1, 2, 4, 5 and 7, and 6 if a release fails | your own admin role. Every rehearsal used full administrator rights, so a narrower role is untested |
 | State bucket policy | denies everyone but your admin roles the `currentbot/` state (and an `e2b/` one, unused here); denies plain HTTP | the stack's state | `step0-state.sh`, step 1 |
 | Trail bucket policy | lets CloudTrail write its logs; denies plain HTTP | the trail, if your organization has none | `step0-baseline.sh`, step 1 |
 | The engineer's permission set | on this bot: write and read its parameters (the secrets stay unreadable, below), list, upload, read and tag its images, run commands and sessions on its host. Across the account: read command results, describe EC2 (every instance's user data included) and Auto Scaling, and use KMS keys through S3 and SSM only. It denies changing tags, which scope the rest | step 6 | `engineer-policy.sh`, step 5 |
@@ -109,7 +109,9 @@ deploy/aws/currentbot/reach-check.sh
 ```
 
 Your administrators will be listed. Anyone else listed could read the bot's secrets once it runs, so narrow their
-access first. It doesn't simulate service control policies.
+access first. The check asks about the ways in that we know of: commands and sessions on the host, its parameters, roles
+and keys, changing its user data, and using a snapshot of its disk. It isn't proof that nobody else can get in, and it
+doesn't simulate service control or resource policies.
 
 **3. Engineer: stop the old bot and share its data.** *Not yet rehearsed between two accounts.* A snapshot under AWS's
 default EBS key can't be shared with another account, so the data crosses under a key made for the move. In the old
