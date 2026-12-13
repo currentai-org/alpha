@@ -240,6 +240,24 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 		expect(reportParity(again)).toBe(true);
 	});
 
+	it("a rerun never opens a link again once it has expired, though the daily cleanup has not deleted it yet", async () => {
+		await run();
+		const link = eq(schema.sharedConversations.id, FIXTURE_SHARE.id);
+		const longAgo = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+		await getDb().update(schema.sharedConversations).set({ updatedAt: longAgo }).where(link);
+		const db = new DatabaseSync(dbPath);
+		db.prepare("UPDATE shared_chat SET title = 'Hello, refreshed' WHERE id = ?").run(FIXTURE_SHARE.id);
+		db.close();
+		const again = await run();
+		expect(await readSharedSnapshot(FIXTURE_SHARE.id)).toBeNull();
+		const [row] = await getDb().select().from(schema.sharedConversations).where(link);
+		expect(row.updatedAt).toEqual(longAgo);
+		expect(userOf(again, "alice@example.org").shares.kept).toEqual([
+			{ id: FIXTURE_SHARE.id, reason: "refreshed in Open WebUI since the first import, and expired in Alpha; not opened again" },
+		]);
+		expect(reportParity(again)).toBe(true);
+	});
+
 	it("orders folders parents first, and breaks a loop rather than spinning", () => {
 		const ordered = foldersInOrder(FIXTURE_FOLDERS.map((f) => ({ ...f, createdAt: f.at })));
 		expect(ordered.map((f) => f.id)).toEqual(["fold-projects", "fold-grants", "fold-bob"]);

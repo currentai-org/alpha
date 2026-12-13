@@ -46,6 +46,12 @@ function stillOpen(now: Date) {
 	return cutoff ? gt(schema.sharedConversations.updatedAt, cutoff) : undefined;
 }
 
+/** Whether a link last refreshed at `updatedAt` has stopped opening, its row deleted yet or not. */
+export function shareLinkExpired(updatedAt: Date, now = new Date()): boolean {
+	const cutoff = expiryCutoff(now);
+	return cutoff !== null && updatedAt <= cutoff;
+}
+
 /** 18 random bytes, base64url: 24 characters and 144 bits, so a link cannot be guessed. */
 export function newShareToken(): string {
 	return randomBytes(18).toString("base64url");
