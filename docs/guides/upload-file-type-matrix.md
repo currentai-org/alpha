@@ -45,7 +45,7 @@ this page covers the file itself.
 | Text: `text/*`, JSON, XML, CSV | `multimodal` | none: no pixels | none | text inside a `<document>` wrapper, through the input screen |
 | Long paste (`application/vnd.chatui.clipboard`) | none | none | none | message text, through the input screen. It counts toward the file count and is left out of the byte cap and My files |
 | PDF | `multimodal` and `document-attachments` | every embedded image | unpdf (pdf.js) | its text, through the input screen. At most 1,000 pages (`MAX_PDF_PAGES`) |
-| Word (`.docx`) | the same | every embedded image | mammoth, jszip, fflate | its text, through the input screen |
+| Word (`.docx`) | the same | every embedded image | mammoth in a process of its own (`rag/wordText.ts`), fflate | its text, through the input screen |
 | Spreadsheet, slides, OpenDocument, archives, programs, anything unrecognised | not accepted | | | |
 
 ## Limits inside the picture check
