@@ -17,6 +17,13 @@ export const SCREEN_HISTORY_CAP = Number(process.env.PROBE_SCREEN_CAP) || 4_000;
  *  texts are joined as the uncapped corpus joins them, and only their end is kept. */
 export function capScreenHistory(texts: string[], cap = SCREEN_HISTORY_CAP): string {
 	const newest = texts.at(-1) ?? "";
+	// measurement only: the start moves in steps of PROBE_SCREEN_STEP characters, so it stays put for several turns.
+	const step = Number(process.env.PROBE_SCREEN_STEP) || 0;
+	if (step > 0) {
+		const all = texts.join("\n\n");
+		const over = all.length - cap;
+		return over <= 0 ? all : all.slice(Math.min(Math.ceil(over / step) * step, all.length - newest.length));
+	}
 	const room = cap - newest.length - "\n\n".length;
 	if (texts.length < 2 || room <= 0) return newest;
 	return `${texts.slice(0, -1).join("\n\n").slice(-room)}\n\n${newest}`;

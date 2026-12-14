@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # MEASUREMENT ONLY, not for merging. Whether the 4-CPU, 6 GB deploy/ stack finishes its input screen more
-# often on a long chat with guard-history-cap off, on at 4,000 characters, or on at 3,000. One twelve-turn
-# chat per setting, in an order that rotates with BOX, each from fresh classifiers. Every line is a turn:
-# what the person saw and what web logged about its screen.
+# often on a long chat with guard-history-cap off, or on at 4,000 characters with the cut moving in steps of
+# 2,000 or 3,000. One eighteen-turn chat per setting, in an order that rotates with BOX, each from fresh
+# classifiers. Every line is a turn: what the person saw and what web logged about its screen.
 
 set -uo pipefail
 cd "$(dirname "$0")/../deploy" || exit 1
@@ -71,26 +71,26 @@ send() {
 new_chat() { curl -sf --max-time 20 -c "$1" -b "$1" -H "origin: $BASE" -H 'content-type: application/json' -d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty'; }
 last_message() { curl -sf --max-time 20 -b "$1" -H "origin: $BASE" "$BASE/api/v2/conversations/$2" | jq -r '.json.messages[-1].id // empty'; }
 
-# The same shape of chat each time: twelve 600-character messages, 7,200 in all.
+# The same shape of chat each time: eighteen 600-character messages, 10,800 in all.
 long_chat() {
 	local jar cid parent
 	jar=$(mktemp -p "$tmp"); cid=$(new_chat "$jar"); parent=$(cat /proc/sys/kernel/random/uuid)
-	for _ in $(seq 12); do
+	for _ in $(seq 18); do
 		send "$1" "$jar" "$cid" "$parent" "$(text 600)"
 		parent=$(last_message "$jar" "$cid")
 	done
 }
-settings=(off 4000 3000)
+settings=(off step2000 step3000)
 for i in 0 1 2; do
 	cap=${settings[$(((i + BOX) % 3))]}
 	# Recreating web drops its log, so each setting's is kept first.
 	docker compose logs --no-color --no-log-prefix web >> "$out/web.log" 2> /dev/null
-	sed -i '/^ALPHA_FLAGS=/d;/^PROBE_SCREEN_CAP=/d' .env
+	sed -i '/^ALPHA_FLAGS=/d;/^PROBE_SCREEN_STEP=/d' .env
 	if [ "$cap" = off ]; then echo "ALPHA_FLAGS=-guard-history-cap" >> .env
-	else printf 'ALPHA_FLAGS=+guard-history-cap\nPROBE_SCREEN_CAP=%s\n' "$cap" >> .env; fi
+	else printf 'ALPHA_FLAGS=+guard-history-cap\nPROBE_SCREEN_STEP=%s\n' "${cap#step}" >> .env; fi
 	docker compose up -d --no-deps --force-recreate --wait --wait-timeout 900 shieldstral qwen3guard || exit 1
 	docker compose up -d --no-deps --force-recreate --wait --wait-timeout 300 web || exit 1
-	docker compose exec -T web node -p '"web reads ALPHA_FLAGS=" + process.env.ALPHA_FLAGS + " PROBE_SCREEN_CAP=" + process.env.PROBE_SCREEN_CAP'
+	docker compose exec -T web node -p '"web reads ALPHA_FLAGS=" + process.env.ALPHA_FLAGS + " PROBE_SCREEN_STEP=" + process.env.PROBE_SCREEN_STEP'
 	long_chat "long chat, cap $cap"
 done
 
