@@ -13,12 +13,12 @@ PostHog has two upstreams:
 
 - **Assets.** The bundle, recorder and surveys are at `eu-assets.i.posthog.com/static/*`. Remote
   config is at `eu-assets.i.posthog.com/array/*`.
-- **Ingestion.** Events, decide and flags are at `eu.i.posthog.com/*` (`/e`, `/i/v0/e`, `/decide`,
-  `/flags`, …).
+- **Ingestion.** Events and flags are at `eu.i.posthog.com/*` (`/e`, `/i/v0/e`, `/flags`, …).
 
 `src/routes/rs/[...path]/+server.ts` forwards `/rs/*` to the matching upstream. It works on any
 SvelteKit adapter and in `pnpm dev`. The endpoint:
 
+- answers 404 while `PUBLIC_POSTHOG_KEY` is unset, and for any path the browser SDK doesn't use
 - takes both upstream hosts from deployment config, never from the request, so it can't be used for SSRF
 - sets `trailingSlash: 'ignore'`, so posthog-js's `/rs/e/` isn't redirected with a 308
 - forwards the exact path from `url.pathname`
@@ -65,6 +65,7 @@ endpoint, so they're still proxied.
 Set these environment variables:
 
 ```
+PUBLIC_POSTHOG_KEY=phc_…
 PUBLIC_POSTHOG_HOST=/rs
 PUBLIC_POSTHOG_UI_HOST=https://eu.posthog.com
 ```
