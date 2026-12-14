@@ -15,6 +15,8 @@ create that binds a host path, runs privileged, shares a host namespace, adds a 
   the idle sweep removes a container unused past the limit. A restart of the service leaves the sandboxes running,
   workspaces intact: `adopt`, run at start, keeps each running one with a fresh idle window and removes stopped ones.
   A restart of the Docker daemon or the host stops them, and with them their workspaces.
+- The number of sandboxes is capped, per account and in all (`_make_room`): idle ones take memory here, with no
+  pause to give it back.
 - Files go through `exec` (base64 over argv out, base64 on stdout back), so the proxy needs no archive endpoint.
 - `AGENT_SANDBOX_RUNTIME=runsc` runs every sandbox under gVisor (Apache-2.0), which answers the code's system
   calls in its own user-space kernel instead of the host's. `check_runtime`, run at start, proves Docker has it.
@@ -27,9 +29,11 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import math
 import shlex
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +42,8 @@ from sandbox_backend import (
     ExecResult,
     Handle,
     OnWait,
+    SandboxAccountLimit,
+    SandboxBusy,
     SandboxError,
     Tier,
     key_for,
@@ -59,6 +65,8 @@ OUTPUT_MAX_BYTES = 1_000_000
 _LIST_MAX_BYTES = 4_000_000  # `list`'s own: every path in the workspace, before it is sorted and cut
 # Prints its process id, then becomes the command: the id of the process group `_stop` ends.
 _WITH_PID = 'echo $$; exec "$@"'
+# Unused this long, a sandbox gives way to another account's when the machine is at its cap.
+SPARE_AFTER_SECS = 15 * 60
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
@@ -117,6 +125,8 @@ class DockerConfig:
     memory_mb: int = 1024
     pids: int = 256
     tmpfs_mb: int = 512  # the home directory, which holds the workspace
+    max_per_account: int = 4  # sandboxes one account may have at once; 0 is no cap
+    max_total: int = 10  # sandboxes on this machine at once, everyone's together; 0 is no cap
     runtime: str = ""  # "" is Docker's default (runc); "runsc" is gVisor
     api_version: str = "1.43"  # pinned, so the client never asks /version first
 
@@ -151,6 +161,9 @@ class DockerBackend:
         self._key_locks = [threading.Lock() for _ in range(64)]
         self._last_use: dict[str, float] = {}  # key -> wall time of its last connect; lost on restart, as is the sandbox
         self._clock: Callable[[], float] = time.time
+        self._room_lock = threading.Lock()  # one create at a time counts the sandboxes and adds its own
+        self._running: Counter[str] = Counter()  # key -> commands running in it now
+        self._running_lock = threading.Lock()
 
     def _log(self, event: str, **fields: object) -> None:
         if self._log_event is not None:
@@ -254,18 +267,22 @@ class DockerBackend:
     def _create(self, key: str, tier: Tier, owner: str, principal: str = "", conversation: str = "") -> Handle:
         c = self._cfg
         try:
-            created = self._api.create_container(
-                c.image,
-                entrypoint=["env", "-i", *self._env(), "sh", "-c", _PID1],
-                command=[],
-                user=c.user,
-                working_dir=HOME,
-                environment=self._env(),
-                labels=self._labels(key, tier, owner),
-                name=_name(key),
-                hostname="sandbox",
-                host_config=self.host_config(tier),
-            )
+            with self._room_lock:
+                self._make_room(key, owner)
+                created = self._api.create_container(
+                    c.image,
+                    entrypoint=["env", "-i", *self._env(), "sh", "-c", _PID1],
+                    command=[],
+                    user=c.user,
+                    working_dir=HOME,
+                    environment=self._env(),
+                    labels=self._labels(key, tier, owner),
+                    name=_name(key),
+                    hostname="sandbox",
+                    host_config=self.host_config(tier),
+                )
+        except (SandboxAccountLimit, SandboxBusy):  # no room, and nothing was made
+            raise
         except Exception as e:  # 409: another thread or process made it first
             if _status(e) == 409:  # another thread or process made it first: use that one
                 info = self._inspect(_name(key))
@@ -291,6 +308,46 @@ class DockerBackend:
             self._remove(key)
             raise SandboxError("the sandbox could not be started; try again")
         return h
+
+    def _make_room(self, key: str, owner: str) -> None:
+        """Hold both caps before a sandbox is added. Over its own cap an account loses its longest unused sandbox, files
+        and all. At the machine's cap the longest unused one of anybody's goes once it is SPARE_AFTER_SECS idle. One
+        with a command running is never taken; with none to take, the person is told why there is no new one."""
+        c, now = self._cfg, self._clock()
+        boxes: dict[str, tuple[str, float]] = {}  # key -> its account and when it was last used; -inf once stopped
+        for info in self._ours():
+            labels = info.get("Labels") or {}
+            k = labels.get(f"{_LABEL}.key", "")
+            if not k or k == key or labels.get(f"{_LABEL}.role"):
+                continue
+            used = self._last_use.get(k, float(info.get("Created", now)))
+            boxes[k] = (labels.get(f"{_LABEL}.owner", ""), used if info.get("State") == "running" else -math.inf)
+
+        def free(cap: int, among: list[str], idle: float) -> bool:
+            with self._running_lock:
+                spare = sorted((k for k in among if not self._running[k] and now - boxes[k][1] >= idle),
+                               key=lambda k: boxes[k][1])
+            over = len(among) - cap + 1
+            if len(spare) < over:
+                return False
+            for k in spare[:max(0, over)]:
+                self._remove(k)
+                del boxes[k]
+            return True
+
+        mine = [k for k, (o, _) in boxes.items() if o == owner]
+        if c.max_per_account > 0 and not free(c.max_per_account, mine, 0):
+            self._log("sandbox.account_cap", owner=owner, live=len(mine), cap=c.max_per_account)
+            raise SandboxAccountLimit(
+                f"This account already has {c.max_per_account} code sandboxes running commands in other conversations, "
+                "which is the most it can have at once. Try again when one finishes, or carry on in one of those "
+                "conversations.")
+        if c.max_total > 0 and not free(c.max_total, list(boxes), SPARE_AFTER_SECS):
+            self._log("sandbox.total_cap", live=len(boxes), cap=c.max_total)
+            raise SandboxBusy(
+                f"This server already has {c.max_total} code sandboxes in use, which is the most it allows at once. One "
+                f"left unused for {SPARE_AFTER_SECS // 60} minutes makes room for a new one, so try again in a few "
+                "minutes.")
 
     def _remove(self, key: str) -> bool:
         """Remove the key's container, and the network an earlier version may have made for it. True if the sandbox
@@ -433,6 +490,8 @@ class DockerBackend:
     def _run(self, h: Handle, argv: list[str], timeout: float, *, workdir: str = WORK,
              limit: int = OUTPUT_MAX_BYTES) -> ExecResult:
         secs = max(1, int(timeout))
+        with self._running_lock:
+            self._running[h.key] += 1
         t0 = time.monotonic()
         try:
             eid = self._exec(h, ["sh", "-c", _WITH_PID, "_", "timeout", "-s", "KILL", str(secs), *argv],
@@ -441,6 +500,13 @@ class DockerBackend:
             code = None if cut else self._api.exec_inspect(eid).get("ExitCode")
         except Exception as e:  # the proxy or daemon down, said in words the model can pass on
             raise SandboxError("the sandbox can't be reached right now; try again in a minute") from e
+        finally:
+            with self._running_lock:
+                self._running[h.key] -= 1
+                if not self._running[h.key]:
+                    del self._running[h.key]
+            if h.key in self._last_use:  # unused from the command's end, not its start
+                self._last_use[h.key] = self._clock()
         ms = int((time.monotonic() - t0) * 1000)
         stdout, stderr = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
         if cut:

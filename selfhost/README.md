@@ -252,6 +252,12 @@ names, so the token web holds still works.
   or as a local-driver volume), a bind of the Docker socket, a privileged container, an added
   capability, a device, the host PID or IPC namespace, the host network or an unconfined seccomp
   profile.
+- **How many run at once.** One account has at most 4 sandboxes, one per conversation, and the whole stack at
+  most 10. Starting another past 4 removes that account's longest unused one, with its files. At 10, the longest
+  unused sandbox of anyone's goes once it has sat for 15 minutes, and until one has, chat says the server is
+  full. A sandbox with a command running in the foreground is never removed. Each may use 1 GB of memory and
+  1 CPU, so set the numbers to your machine with `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` in
+  `.env`; `0` removes a limit.
 - **What it does not isolate.** By default the container shares your host's kernel (Docker's runc), so a
   kernel flaw is a way out; gVisor, below, closes that. The socket proxy's policy is all that stands between the sandbox service and root on
   the host through the Docker socket: anyone who can reach port 2375 on the compose network can create
@@ -260,7 +266,7 @@ names, so the token web holds still works.
   for, so it is only as safe as web is. Every signed-in account can use the sandbox. Files the code writes
   live in the sandbox's memory. They survive a restart of the sandbox service (`docker compose restart
   agent`, or the restart an upgrade's `pull` and `up` gives it), and are gone after 4 hours unused
-  (`AGENT_SESSION_IDLE_SECS`) or when Docker or the machine restarts. The sandbox service's container is
+  (`AGENT_SESSION_IDLE_SECS`), sooner when a limit above needs the room, or when Docker or the machine restarts. The sandbox service's container is
   not sandboxed: it holds the signing key.
 
 ### Private and public stacks

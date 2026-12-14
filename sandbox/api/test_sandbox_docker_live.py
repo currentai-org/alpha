@@ -7,6 +7,7 @@ so a 403 here is the proxy's answer to the backend's own kind of request."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import uuid
@@ -92,3 +93,19 @@ def test_a_command_that_prints_endlessly_is_stopped_and_gone_while_an_earlier_jo
     names = b.exec(h, ["sh", "-c", "cat /proc/[0-9]*/comm"], 10).stdout.split()
     assert "yes" not in names and "sleep" in names, names
     print(f"PASS stopped after {r.ms} ms")
+
+
+def test_an_account_past_its_cap_loses_its_longest_unused_sandbox(backend):
+    from sandbox_docker import DockerBackend, DockerConfig
+
+    b = DockerBackend(DockerConfig(docker_host=HOST, image=IMAGE, max_per_account=2, max_total=0))
+    who = f"cap-{uuid.uuid4().hex[:8]}"
+    try:
+        for c in ("one", "two", "three"):
+            b.connect(who, c, Tier.RUN_CODE)
+        assert [b.find(who, c, Tier.RUN_CODE) is not None for c in ("one", "two", "three")] == [False, True, True]
+        print("PASS two of three sandboxes left running")
+    finally:
+        for c in ("one", "two", "three"):
+            with contextlib.suppress(Exception):
+                b.destroy(who, c)
