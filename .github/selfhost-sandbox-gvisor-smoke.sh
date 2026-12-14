@@ -144,7 +144,7 @@ setup docker pull -q "$sandbox_tag" >/dev/null
 image=$(docker inspect -f '{{index .RepoDigests 0}}' "$sandbox_tag")
 venv=$(mktemp -d)
 setup python3 -m venv "$venv"
-setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.1.0
+setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.2.0
 # Each run's wall time, under runc then under runsc, so the slowdown gVisor costs is measured on every change.
 contract() {
 	local runtime=$1 log=$venv/contract-${1:-runc}.log start code
