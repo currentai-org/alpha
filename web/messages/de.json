@@ -758,7 +758,7 @@
 	"settings_agentAskEveryStepHelp": "Alpha hält an und fragt dich, bevor es eine Datei anlegt oder ändert oder einen Code-Schritt ausführt.",
 	"settings_pastChatsSearchHelp": "Wenn du nach etwas aus einem früheren Chat fragst, durchsucht Alpha deine Chats danach und nennt unter der Antwort, welche es genutzt hat. Es wird nichts Neues gespeichert, und ein gelöschter Chat lässt sich nicht mehr finden.",
 	"settings_answerTitle": "So antwortet Alpha",
-	"settings_answerHelp": "Gilt ab deiner nächsten Nachricht, in neuen und bereits offenen Chats. Der Agent-Modus übernimmt nur die Antwortsprache.",
+	"settings_answerHelp": "Gilt ab deiner nächsten Nachricht, in neuen und bereits offenen Chats.",
 	"settings_answerDefault": "Standard",
 	"settings_answerReset": "Zurücksetzen",
 	"settings_answerResetLabel": "{label} auf Alphas Standard zurücksetzen",

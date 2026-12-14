@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0-preview.39](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.38...v0.3.0-preview.39) (2026-12-14)
+
+No database migration and no breaking change. One new optional `.env` key: `OPENALEX_API_KEY`.
+
+A members-only stack on v0.3.0-preview.31 to v0.3.0-preview.37 still needs one upgrade by hand first: the v0.3.0-preview.38 entry below says how, and you can go straight to v0.3.0-preview.39.
+
+### Features
+
+* **selfhost:** a per-account password limit. Ten wrong passwords pause password sign-in for that account until 15 minutes after the first one, and the right password resets the count. Other ways of signing in are not affected ([#762](https://github.com/currentai-org/alpha/pull/762))
+* **search:** `OPENALEX_API_KEY` raises OpenAlex's daily limit. Without a key, academic search stops after about 100 searches a day from one address ([#753](https://github.com/currentai-org/alpha/pull/753))
+
+### Bug Fixes
+
+* **selfhost:** listed admins without a mailer. On a stack that sends no email, an address in `ALPHA_ADMIN_EMAILS` becomes an admin by password only when its account was the first to sign up. People brought in by an Open WebUI import don't count as having signed up, and anyone who is already an admin stays one ([#761](https://github.com/currentai-org/alpha/pull/761))
+* **chat:** Word files measured before they are read. One that unpacks past 64 MB, or past 500,000 tags and attributes, is refused as too large to read; an ordinary document of 100,000 words is still read ([#763](https://github.com/currentai-org/alpha/pull/763))
+* **chat:** a 502 from the model partway through an answer is tried again, where it could end the answer ([#757](https://github.com/currentai-org/alpha/pull/757))
+* **chat:** when a catalog search finds nothing, the model goes on to your earlier chats before it answers ([#752](https://github.com/currentai-org/alpha/pull/752))
+* **chat:** on a self-host with the code sandbox, a guest who asks for code or a long task is told that signing in makes it possible ([#748](https://github.com/currentai-org/alpha/pull/748))
+* **selfhost:** web search no longer cites links that name no host. Brave is off in the bundled SearXNG, because it gives its own redirect path in place of each page's address ([#751](https://github.com/currentai-org/alpha/pull/751))
+* **selfhost:** asked to run code, an install without a sandbox more often says that its operator can turn one on, and calls it Code sandbox, as `setup.sh` does ([#747](https://github.com/currentai-org/alpha/pull/747), [#755](https://github.com/currentai-org/alpha/pull/755)). The start-up log names the profile that exists, `sandbox` ([#758](https://github.com/currentai-org/alpha/pull/758))
+* **selfhost:** `bundle.sh` and `backup.sh` read Docker Compose's whole output, where they could stop early and name two database images or keep waiting for a database that was ready ([#754](https://github.com/currentai-org/alpha/pull/754))
+* **settings:** the help text of the answer settings no longer mentions agent mode, which is gone ([#760](https://github.com/currentai-org/alpha/pull/760))
+
+### Tests
+
+* **deploy:** CI upgrades a stack whose `.env` says nothing about guest chat ([#749](https://github.com/currentai-org/alpha/pull/749)), and the upgrade check passes on a commit that carries a release tag ([#750](https://github.com/currentai-org/alpha/pull/750))
+* **selfhost:** the nightly install with a real model is asked for a long task ([#746](https://github.com/currentai-org/alpha/pull/746))
+* **ci:** a release's Datasette image gets the same two hours to publish as Alpha's own ([#759](https://github.com/currentai-org/alpha/pull/759))
+
 ## [0.3.0-preview.38](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.37...v0.3.0-preview.38) (2026-12-14)
 
 **Upgrade once by hand if your stack is members-only and on v0.3.0-preview.31 to v0.3.0-preview.37.** Members-only means guest chat is off, which has been the default since v0.3.0-preview.31. On those versions `update.sh` cannot read the version it is moving from, so it stops and changes nothing, and an hourly timer only logs the failure. In `deploy/`, with your own values:

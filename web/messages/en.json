@@ -784,7 +784,7 @@
 	"settings_agentAskEveryStepHelp": "Alpha stops and asks you before it makes or changes a file or runs a step of code.",
 	"settings_pastChatsSearchHelp": "When you ask about something from an earlier chat, Alpha searches your chats for it and says under the answer which ones it used. Nothing new is stored, and a chat you delete can no longer be found.",
 	"settings_answerTitle": "How Alpha answers",
-	"settings_answerHelp": "These apply from your next message, in new chats and ones already open. Agent mode follows only the answer language.",
+	"settings_answerHelp": "These apply from your next message, in new chats and ones already open.",
 	"settings_answerDefault": "Default",
 	"settings_answerReset": "Reset",
 	"settings_answerResetLabel": "Reset {label} to Alpha’s default",

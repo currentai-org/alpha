@@ -22,7 +22,7 @@
  */
 import { DEPLOYMENT } from "$lib/deployment";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 // Per-plugin subpaths: the better-auth/plugins barrel loads every plugin (~2.6 s), and this
 // file sits under every auth spec.
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -54,6 +54,8 @@ import { refreshProviderEmail } from "$lib/chat/server/refreshProviderEmail";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
+import { clearPasswordTries, countPasswordTry } from "$lib/chat/server/db/passwordTryRate";
+import { PASSWORD_TRIES_CODE, PASSWORD_TRIES_MESSAGE } from "$lib/chat/passwordTries";
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
 import { applySignInAdmin, noteOrgClaimRole, orgClaimRoleFor } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
@@ -982,6 +984,20 @@ function buildAuth() {
 			// necessity, as there is no mail to verify with; the operator owns who reaches the stack. Never on a
 			// hosted deployment. The email-OTP plugin stays registered: a code still lands in the verification
 			// table, which the stack's own e2e specs read.
+			// Wrong passwords are counted per account, before the password is checked (db/passwordTryRate.ts).
+			hooks: {
+				before: createAuthMiddleware(async (ctx) => {
+					if (ctx.path !== "/sign-in/email" || typeof ctx.body?.email !== "string") return;
+					if (await countPasswordTry(ctx.body.email)) return;
+					throw new APIError("TOO_MANY_REQUESTS", {
+						code: PASSWORD_TRIES_CODE,
+						message: PASSWORD_TRIES_MESSAGE,
+					});
+				}),
+				after: createAuthMiddleware(async (ctx) => {
+					if (ctx.path === "/sign-in/email" && ctx.context.newSession) await clearPasswordTries(ctx.body.email);
+				}),
+			},
 			emailAndPassword: {
 				enabled: emailPasswordSignIn(),
 				requireEmailVerification: false,
