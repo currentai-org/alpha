@@ -396,6 +396,7 @@ class DockerBackend:
         """The exec's stdout and stderr as they arrive, and whether it was stopped for printing past `limit` bytes."""
         out, err = bytearray(), bytearray()
         pid: int | None = None
+        cut = False
         stream = self._api.exec_start(eid, stream=True, demux=True)
         try:
             for o, e in stream:
@@ -406,12 +407,18 @@ class DockerBackend:
                     pid = int(first) if first.isdigit() else 0  # 0: Docker's own words for an exec that never started
                     out = rest if pid else out
                 if len(out) + len(err) > limit:
-                    self._stop(h, pid)
-                    return bytes(out[:limit]), bytes(err[:limit]), True
+                    cut = True
+                    break
         finally:
-            # Closed rather than read to its end: a process that left the command's group can print for ever.
+            # Closed rather than read to its end: a process that left the command's group can print for ever. The
+            # stream's own close leaves the connection open, and while it is open Docker waits to send the rest and
+            # reports no later command in the container as ended, so the response is closed too, before the kill.
             with contextlib.suppress(Exception):
                 stream.close()
+            stream._response.close()
+        if cut:
+            self._stop(h, pid)
+            return bytes(out[:limit]), bytes(err[:limit]), True
         return bytes(out), bytes(err), False
 
     def _stop(self, h: Handle, pid: int | None) -> None:

@@ -10,6 +10,7 @@ import base64
 import itertools
 import json
 import tracemalloc
+from types import SimpleNamespace
 
 import pytest
 from sandbox_backend import SandboxError, Tier, key_for, sandbox_env
@@ -26,10 +27,12 @@ class ApiError(Exception):
 
 
 class Frames:
-    """docker-py's CancellableStream: frames to iterate, and a close."""
+    """docker-py's CancellableStream: frames to iterate, a close, and the response that holds the connection."""
 
     def __init__(self, frames):
         self.frames, self.closed, self.taken = iter(frames), False, 0
+        self.let_go: list[bool] = []
+        self._response = SimpleNamespace(close=lambda: self.let_go.append(True))
 
     def __iter__(self):
         return self
@@ -138,7 +141,8 @@ class FakeApi:
         # As Docker frames it: the wrapper's process id first, then stdout and stderr in frames of their own.
         assert 'echo $$; exec "$@"' in cmd, cmd
         chunks = [out] if isinstance(out, bytes) else out
-        return Frames(itertools.chain([(b"4242\n", None)], ((c, None) for c in chunks if c), [(None, err)] if err else []))
+        self.stream = Frames(itertools.chain([(b"4242\n", None)], ((c, None) for c in chunks if c), [(None, err)] if err else []))
+        return self.stream
 
     def exec_inspect(self, eid):
         return {"ExitCode": self.execs[eid].get("ExitCode"), "Running": False}
@@ -377,6 +381,13 @@ def test_a_command_that_prints_endlessly_is_stopped_at_the_limit_with_the_servic
             given += 32_768
             yield b"y\n" * 16_384
     api.exec_answer = lambda argv: (endless(), b"", 0)
+    exec_create, let_go_at_kill = api.exec_create, []
+
+    def watched(*a, **kw):
+        if any("kill -s KILL" in x for x in a[1]):
+            let_go_at_kill.append(bool(api.stream.let_go))
+        return exec_create(*a, **kw)
+    api.exec_create = watched
     tracemalloc.start()
     try:
         r = b.exec(h, ["yes"], 120)
@@ -388,6 +399,8 @@ def test_a_command_that_prints_endlessly_is_stopped_at_the_limit_with_the_servic
     assert given < OUTPUT_MAX_BYTES + 100_000 and peak < 5 * OUTPUT_MAX_BYTES
     # The command's own process group is killed, by the id its wrapper printed.
     assert api.execs[f"e{len(api.execs) - 1}"]["cmd"][-3:] == ['kill -s KILL -- "-$1"', "_", "4242"]
+    # The connection is let go first: while it is open, Docker reports no later command as ended, the kill included.
+    assert let_go_at_kill == [True]
 
 
 def test_an_exec_docker_could_not_start_reports_docker_s_own_words_and_code():
