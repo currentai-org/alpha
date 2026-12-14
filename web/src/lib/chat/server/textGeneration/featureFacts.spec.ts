@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const gates = vi.hoisted(() => ({ scanner: true, multimodal: true, dictation: true, images: true, documents: true, readAloud: true }));
 vi.mock("$lib/chat/server/storage/csamScan", () => ({ csamScanAllowsUploads: () => gates.scanner }));
@@ -8,6 +8,9 @@ vi.mock("$lib/chat/server/documentAttachmentsGate", () => ({ documentAttachments
 vi.mock("$lib/chat/server/readAloudGate", () => ({ readAloudEnabled: () => gates.readAloud }));
 const agent = vi.hoisted(() => ({ selfHostWithout: false }));
 vi.mock("$lib/chat/server/agentService", () => ({ selfHostWithoutAgent: () => agent.selfHostWithout }));
+const sandbox = vi.hoisted(() => ({ forAccounts: false, longTasks: false }));
+vi.mock("$lib/chat/server/mcp/sandboxServer", () => ({ selfHostSandboxForAccounts: () => sandbox.forAccounts }));
+vi.mock("$lib/chat/server/mcp/backgroundTaskKit", () => ({ longTasksAvailable: () => sandbox.longTasks }));
 
 const { resolveFeatureFacts, featuresClause } = await import("./persona");
 
@@ -205,12 +208,44 @@ describe("a self-host with no agent service says long tasks need Agent mode", ()
 		expect(facts.noAgent).toBe(true);
 		const clause = featuresClause(facts);
 		expect(clause).toMatch(/can't run code, read or write files, or run a long task in the background here/);
-		expect(clause).toMatch(/long tasks need the server's operator to turn on Agent mode/);
+		expect(clause).toMatch(/this server's operator can turn on Agent mode to make it possible, and always use the name Agent mode/);
 	});
 
 	it("says nothing about a sandbox where the agent service is configured, or on hosted", () => {
 		const facts = resolveFeatureFacts({ multimodal: true });
 		expect(facts).not.toHaveProperty("noAgent");
 		expect(featuresClause(facts)).not.toMatch(/Agent mode|sandbox/);
+	});
+});
+
+// A guest on a self-host that has the sandbox gets none of its tools. Told nothing, the model said this app
+// has no setting for code or long tasks, when the person only had to sign in.
+describe("a guest on a self-host with the sandbox hears that signing in gives them code and long tasks", () => {
+	const turn = (signedIn: boolean, loginOffered = true) =>
+		resolveFeatureFacts({ multimodal: true }, { account: { loginOffered, signedIn } });
+	beforeEach(() => {
+		agent.selfHostWithout = false;
+		Object.assign(sandbox, { forAccounts: true, longTasks: true });
+	});
+	afterEach(() => Object.assign(sandbox, { forAccounts: false, longTasks: false }));
+
+	it("tells a guest that code and long tasks are for people who are signed in", () => {
+		const clause = featuresClause(turn(false));
+		expect(clause).toMatch(/can run code, work with files and run long tasks in the background, but only for people who are signed in/);
+		expect(clause).toMatch(/signing in makes it possible here/);
+	});
+
+	it("promises no long task where no worker runs one", () => {
+		sandbox.longTasks = false;
+		const clause = featuresClause(turn(false));
+		expect(clause).toMatch(/can run code and work with files, but only for people who are signed in/);
+		expect(clause).not.toMatch(/long task/);
+	});
+
+	it("says nothing to a signed-in person, where nobody can sign in, or where accounts get no sandbox", () => {
+		expect(turn(true)).not.toHaveProperty("accountSandbox");
+		expect(turn(false, false)).not.toHaveProperty("accountSandbox");
+		sandbox.forAccounts = false;
+		expect(turn(false)).not.toHaveProperty("accountSandbox");
 	});
 });

@@ -6,7 +6,9 @@
 # default one as the README leaves it, with guest chat off: its one account chats, nobody else. Up to
 # 0.3.0-preview.37 such a stack hid its version from update.sh, so from those releases the walk requires
 # update.sh to stop with nothing changed, upgrades by hand as deploy/README.md's "Upgrade" says, and then
-# requires the new release's update.sh to find its own version. Each mode is one step:
+# requires the new release's update.sh to find its own version. The unset stack is the default one whose
+# .env never names AUTOMATIC_LOGIN: guests chat on a release from before 0.3.0-preview.31, and the update
+# itself turns guest chat off. Each mode is one step:
 #
 #   deploy-update-walk.sh plan       # prints the release under test and the starting releases, for the matrix
 #   deploy-update-walk.sh prepare    # builds this commit as the release under test, serves it, tags it
@@ -29,7 +31,7 @@
 # while .env names that digest. Every other docker call, the pull of every other image included, is the
 # real one. The signature check itself is the one step not exercised here.
 #
-# Env: UPDATE_FROM (vX.Y.Z tag), UPDATE_STACK (default, members, agent or selfhost), RUNNER_TEMP, GITHUB_ENV, GITHUB_PATH,
+# Env: UPDATE_FROM (vX.Y.Z tag), UPDATE_STACK (default, members, unset, agent or selfhost), RUNNER_TEMP, GITHUB_ENV, GITHUB_PATH,
 # GITHUB_WORKSPACE. Linux only. Needs git, docker compose, curl, jq and openssl.
 set -euo pipefail
 
@@ -37,6 +39,8 @@ mode=${1:?usage: deploy-update-walk.sh plan|prepare|install|seed|update|check}
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 # The first release that ships deploy/update.sh; an older host copies it in by hand (deploy/README.md).
 OLDEST_WITH_UPDATE=v0.3.0-preview.12
+# The last release whose guests chat unless AUTOMATIC_LOGIN says otherwise.
+LAST_GUEST_DEFAULT=v0.3.0-preview.30
 # The first release whose version route answers without a session while guest chat is off.
 MEMBERS_SHOW_VERSION=0.3.0-preview.38
 LOCAL_REPO=localhost:5000/alpha
@@ -73,7 +77,7 @@ candidate() {
 stack_dir=deploy smoke=./smoke.sh
 if [ "${UPDATE_STACK:-}" = selfhost ]; then stack_dir=selfhost smoke=../deploy/smoke.sh; fi
 # The workflow turns guest chat on for its other stacks, and compose reads that ahead of .env.
-if [ "${UPDATE_STACK:-}" = members ]; then unset AUTOMATIC_LOGIN; fi
+case "${UPDATE_STACK:-}" in members | unset) unset AUTOMATIC_LOGIN ;; esac
 # A release commit carries its own tag and the candidate's, and `git describe` names only one of them.
 at_tag() { [ -n "$(git tag --points-at HEAD --list "$1")" ]; }
 serving() { curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
@@ -81,7 +85,8 @@ serving() { curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -
 case "$mode" in
 plan)
 	# KEY=value lines for $GITHUB_OUTPUT: the release under test, whether it is a release being cut, the
-	# release a host is most likely on (the newest tag before it) and the oldest that ships update.sh.
+	# release a host is most likely on (the newest tag before it), the oldest that ships update.sh and the
+	# last whose guests chat by default.
 	cand=$(candidate)
 	version=$(jq -r '."."' "$repo_root/.release-please-manifest.json")
 	# A tag whose image never published is one no host can be on: update.sh waits on its signed image and
@@ -99,6 +104,7 @@ plan)
 	echo "release=$([ "$cand" = "$version" ] && echo true || echo false)"
 	echo "previous=v$previous"
 	echo "oldest=$OLDEST_WITH_UPDATE"
+	echo "guest_default=$LAST_GUEST_DEFAULT"
 	;;
 
 prepare)
@@ -124,10 +130,16 @@ prepare)
 	chmod +x "$work/shim/docker"
 	# aimock answers in place of a provider on every stack; deploy/ adds the agent profile's CI overlay.
 	ws=${GITHUB_WORKSPACE:?}
+	aimock="$ws/.github/deploy-aimock.compose.yaml"
+	if [ "${UPDATE_STACK:-}" = unset ]; then
+		# The overlay names AUTOMATIC_LOGIN, which would hide each release's own default.
+		sed '/^ *AUTOMATIC_LOGIN:/d' "$aimock" > "$work/aimock.compose.yaml"
+		aimock="$work/aimock.compose.yaml"
+	fi
 	if [ "${UPDATE_STACK:-}" = selfhost ]; then
-		compose_file="compose.yaml:compose.release.yaml:$ws/.github/deploy-aimock.compose.yaml"
+		compose_file="compose.yaml:compose.release.yaml:$aimock"
 	else
-		compose_file="compose.yaml:$ws/.github/deploy-aimock.compose.yaml:$ws/.github/deploy-agent.compose.yaml"
+		compose_file="compose.yaml:$aimock:$ws/.github/deploy-agent.compose.yaml"
 	fi
 	{
 		echo "UPDATE_CANDIDATE=$cand"
@@ -210,7 +222,7 @@ seed | check)
 	. "$repo_root/.github/selfhost-walk-lib.sh"
 	healthy
 	owners=(guest user)
-	if [ "${UPDATE_STACK:-}" = members ]; then owners=(user); fi
+	case "${UPDATE_STACK:-}" in members | unset) owners=(user) ;; esac
 	if [ "$mode" = seed ]; then
 		if [ "${UPDATE_STACK:-}" = members ]; then seed_account "$state"; else seed_conversations "$state"; fi
 		exit 0
@@ -241,7 +253,14 @@ seed | check)
 		grep -q 6 <<< "$got" || fail "run_code answered without the expected 6 after the update: $got"
 		echo "code ran in the sandbox after the update" | tee -a "$summary"
 	fi
-	if [ "${UPDATE_STACK:-}" = members ]; then export SMOKE_JAR="$state/user.jar"; fi
+	if [ "${UPDATE_STACK:-}" = unset ]; then
+		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/api/models")
+		[ "$code" != 200 ] || fail "guests still chat after the update, so this leg did not cross the change of default"
+		[ "$(sql "select count(*) from conversations where id = '$(cat "$state/guest.id")'")" = 1 ] ||
+			fail "the guest's conversation is gone after the update"
+		echo "the update turned guest chat off and kept the guest's conversation" | tee -a "$summary"
+	fi
+	case "${UPDATE_STACK:-}" in members | unset) export SMOKE_JAR="$state/user.jar" ;; esac
 	SMOKE_CHAT_PATH="" SMOKE_EXPECT="$EXPECT" "$smoke"
 	echo "data intact and a first answer after the update" | tee -a "$summary"
 	;;
