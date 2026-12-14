@@ -38,16 +38,23 @@ const timing = () => sh("logs", "--no-color", "--no-log-prefix", "--since", "10m
 	try { const o = JSON.parse(l); return (o.message ?? o.msg) === "[moderation] pre-model screen timing" ? [o] : []; } catch { return []; }
 });
 let turns = 0;
+// web is recreated between settings, so a kept connection can be dead: no connection is kept, and a call that
+// changes nothing in a chat is tried again. A turn is sent once, so its outcome is the first one.
+async function again(call) {
+	for (let i = 0; ; i++) {
+		try { return await call(); } catch (e) { if (i === 5) throw e; console.log("RETRY", String(e.cause ?? e).slice(0, 120)); await sleep(2000); }
+	}
+}
 class Person {
 	jar = new Map();
 	async fetch(path, init = {}) {
-		const r = await fetch(BASE + path, { ...init, signal: AbortSignal.timeout(200_000), headers: { origin: BASE, cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), ...init.headers } });
+		const r = await fetch(BASE + path, { ...init, signal: AbortSignal.timeout(200_000), headers: { connection: "close", origin: BASE, cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), ...init.headers } });
 		for (const c of r.headers.getSetCookie()) { const [k, ...v] = c.split(";")[0].split("="); this.jar.set(k, v.join("=")); }
 		return r;
 	}
 	async chat() {
-		const r = await this.fetch("/conversation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) });
-		return { cid: (await r.json()).conversationId, last: randomUUID() };
+		const made = await again(async () => (await this.fetch("/conversation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) })).json());
+		return { cid: made.conversationId, last: randomUUID() };
 	}
 	// One turn under `c.last`, and what became of it. `keep` moves the chat on to this turn.
 	async send(c, text, tag, keep = true) {
@@ -68,7 +75,7 @@ class Person {
 		turns++;
 		if (turns === 1 && (outcome === "no-answer" || !log.guardStatus)) throw new Error(`the first turn did not work: ${status} ${body.slice(0, 300)}`);
 		if (keep) {
-			const m = (await (await this.fetch(`/api/v2/conversations/${c.cid}`)).json()).json?.messages;
+			const m = (await again(async () => (await this.fetch(`/api/v2/conversations/${c.cid}`)).json())).json?.messages;
 			if (m?.length) c.last = m.at(-1).id;
 		}
 		return outcome;
@@ -112,7 +119,7 @@ for (setting of settings) {
 	sh("up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "900", "shieldstral", "qwen3guard");
 	sh("up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "300", "web");
 	console.log(setting, sh("exec", "-T", "web", "node", "-p", "process.env.ALPHA_FLAGS").trim());
-	const m = (await (await fetch(`${BASE}/api/models`)).json())[0];
+	const m = (await again(async () => (await fetch(`${BASE}/api/models`, { headers: { connection: "close" } })).json()))[0];
 	model = m.id ?? m.name;
 	for (const i of units.splits) await split(i);
 	for (const i of units.newest) await newest(i);
