@@ -92,6 +92,12 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			if (routePath === `${CHAT_ROUTE_ROOT}/api/safety/screen`) {
 				return resolve(event);
 			}
+			// The health check reads no session, and a monitor sends no cookie. With guest chat on, past here each
+			// check would be counted as a new guest, and once its address was over the hourly limit a working
+			// server would answer 429.
+			if (routePath === `${CHAT_ROUTE_ROOT}/healthcheck`) {
+				return resolve(event);
+			}
 
 			// A scenario request's replay mode reaches every route, not only the ones that read it
 			// themselves: a model-calling route added later replays from its first run, instead of going live
