@@ -17,6 +17,7 @@ import { GuestSessionMintRefused } from "$lib/chat/server/db/guestSessionMintAll
 import { ERROR_MESSAGES } from "$lib/chat/stores/errors";
 import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
+import { warnIfVisitorAddressUnread } from "$lib/chat/server/visitorAddress";
 import { resolveApiCorsOrigin } from "$lib/chat/server/hooks/corsOrigin";
 import { runWithRequestContext, updateRequestContext } from "$lib/chat/server/requestContext";
 import { hubCallSummary } from "$lib/chat/server/storage/hubFetch";
@@ -65,6 +66,7 @@ async function redirectUnauthenticated(event: RequestEvent): Promise<Response> {
 export async function handleRequest({ event, resolve }: HandleInput): Promise<Response> {
 	// Generate a unique request ID for this request
 	const requestId = crypto.randomUUID();
+	warnIfVisitorAddressUnread(event.request.headers);
 
 	// Run the entire request handling within the request context
 	return runWithRequestContext(
