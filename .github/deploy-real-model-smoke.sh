@@ -7,11 +7,12 @@
 #   - a person signs up, signs out and signs in with a password;
 #   - as that member, deploy/smoke.sh gets an answer to a plain question, and then one that searched the
 #     web and cites a source, with neither Wikimedia nor arXiv refusing this cloud host (403, 429);
+#   - asked for a long task, which this install has no sandbox to run, the answer names the operator's Agent mode;
 #   - a turn with a document attached is answered from a fact only that document holds.
 #
 #   MISTRAL_API_KEY=... .github/deploy-real-model-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
-# Spend: three turns, plus the side calls they make (a title, whether to search) on Mistral Small. Every
+# Spend: four turns, plus the side calls they make (a title, whether to search) on Mistral Small. Every
 # turn's tokens come from web's "[usage] token accounting" log lines and are priced at
 # PRICE_IN_USD_PER_M and PRICE_OUT_USD_PER_M, set above Mistral Large's list price so the figure is a
 # ceiling; side calls log no usage, and the cap leaves room for them. A run whose priced turns pass
@@ -93,6 +94,12 @@ refused=$(jq -rs 'map(select((.engine | test("^(wikipedia|wikinews|arxiv)")) and
 	"$work/engines-failed.jsonl")
 [ "$refused" -eq 0 ] || fail "Wikimedia or arXiv refused this cloud host's search: $failed"
 
+# This preset sets up no sandbox. A person who asks for a long task is told what would turn one on.
+SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_EXPECT='Agent mode' \
+	SMOKE_PROMPT='Can you run a long task in the background for me while I close this tab?' ./smoke.sh | tee "$work/longtask.log" ||
+	fail "the long-task turn failed: $(tail -n 3 "$work/longtask.log")"
+echo "long task: $(grep -m1 '^ok   answer' "$work/longtask.log" | cut -c1-300)" | tee -a "$summary"
+
 # Upload: a document attached to a turn, as the composer sends one (its bytes in base64, named
 # "base64;<name>"), holding a fact the model cannot know from anywhere else.
 printf '# Port Evrin harbour notes\n\nThe harbour master of Port Evrin is Talvesh Morrow, appointed this spring.\n' > "$work/harbour.md"
@@ -116,7 +123,7 @@ echo "ok   upload: $(tr '\n' ' ' <<< "$answer" | cut -c1-200)" | tee -a "$summar
 docker compose logs --no-color --no-log-prefix web 2>/dev/null |
 	jq -cR 'fromjson? | objects | select((.message // .msg) == "[usage] token accounting")' > "$work/usage.jsonl" || true
 turns=$(wc -l < "$work/usage.jsonl")
-[ "$turns" -ge 3 ] || fail "web logged token accounting for $turns turns, not 3, so the spend cannot be counted"
+[ "$turns" -ge 4 ] || fail "web logged token accounting for $turns turns, not 4, so the spend cannot be counted"
 spend=$(jq -rs --argjson pi "$PRICE_IN_USD_PER_M" --argjson po "$PRICE_OUT_USD_PER_M" \
 	'(map(.promptTokens // 0) | add) as $i | (map(.completionTokens // 0) | add) as $o
 	| "\($i) \($o) \((($i * $pi + $o * $po) / 1000000 * 10000 | round) / 10000)"' "$work/usage.jsonl")
