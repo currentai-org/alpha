@@ -46,6 +46,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/walkerRetention.spec.ts',
 	// the owner-key lock, against real Postgres advisory locks.
 	'src/lib/chat/server/db/__tests__/advisoryLock.spec.ts',
+	// the per-account limit on wrong passwords, through the real auth handler and Postgres.
+	'src/lib/chat/server/betterAuth.passwordTries.spec.ts',
 	'src/lib/chat/server/db/__tests__/deleteConversations.spec.ts',
 	'src/lib/chat/server/db/__tests__/generationEvents.spec.ts',
 	'src/lib/chat/server/db/__tests__/wipeUserData.spec.ts',

@@ -18,6 +18,7 @@
 	import { authClient, passkeyOptionsSettled } from "$lib/chat/authClient";
 	import { brandOf } from "$lib/chat/brand";
 	import { SIGN_UP_CLOSED_CODE, SIGN_UP_CLOSED_MESSAGE } from "$lib/chat/signUpClosed";
+	import { PASSWORD_TRIES_CODE, PASSWORD_TRIES_MESSAGE } from "$lib/chat/passwordTries";
 	import { friendlyAuthErrorMessage, friendlyOrgSignInError, friendlyPasskeyError } from "$lib/chat/authErrorMessages";
 	// The only way to interrupt an in-flight passkey ceremony (navigator.credentials.get())
 	// is SimpleWebAuthn's own abort singleton — startAuthentication() (called inside Better Auth's
@@ -287,6 +288,7 @@
 
 	// Better Auth's error codes for the email-and-password routes, in words a person can act on.
 	function friendlyPasswordError(error: { code?: string; message?: string; status?: number }): string {
+		if (error.code === PASSWORD_TRIES_CODE) return PASSWORD_TRIES_MESSAGE;
 		if (error.status === 429) return "Too many tries in a row. Wait a minute, then try again.";
 		switch (error.code) {
 			case "INVALID_EMAIL_OR_PASSWORD":

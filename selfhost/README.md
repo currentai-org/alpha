@@ -1458,6 +1458,7 @@ throwaway container in its namespaces:
      any address. Keep the stack private then, or set up mail.
      Accounts made this way keep working after you add mail only through an email code, which then
      replaces the password form.
+     Ten wrong passwords for one account pause password sign-in for it for 15 minutes.
 
   To make yourself an admin, put your address in `.env` as `ALPHA_ADMIN_EMAILS=you@example.org`, run
   `docker compose up -d`, then sign up or sign in with that address: the account gets the admin role as it
