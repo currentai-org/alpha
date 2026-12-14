@@ -35,7 +35,7 @@ jobs:
     env:
       OPENAI__KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
       OPENAI__API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
-      CONFIG__MODEL: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+      CONFIG__MODEL: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-2512' }}
       LITELLM__CUSTOM_LLM_PROVIDER: openai
       LITELLM__FORCE_STREAMING_CUSTOM_LLM_PROVIDER: openai
       LITELLM__FORCE_STREAMING_API_BASE_SUBSTRINGS: '["/v1"]'

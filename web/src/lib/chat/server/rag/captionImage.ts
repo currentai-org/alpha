@@ -15,6 +15,7 @@ import sharp from "sharp";
 import { config } from "$lib/chat/server/config";
 import { createOpenAIClient } from "$lib/chat/server/openaiClient";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
+import { contentText } from "$lib/chat/server/endpoints/openai/openAIChatToTextGenerationStream";
 import { ragVisionModel, embeddingBillTo, embeddingToken } from "./env";
 import { titleFromFilename } from "$lib/chat/constants/ragUpload";
 import { logger } from "$lib/chat/server/logger";
@@ -167,12 +168,13 @@ export async function captionImage(input: {
 					},
 				],
 				temperature: 0,
-				max_tokens: 800,
+				// A reasoning model can spend hundreds of tokens before any answer text; leave room for both.
+				max_tokens: 4000,
 				stream: false,
 			},
 			{ baseURL: config.OPENAI_BASE_URL }
 		);
-		content = res.choices?.[0]?.message?.content ?? "";
+		content = contentText(res.choices?.[0]?.message?.content).text;
 	} catch (e) {
 		logger.warn(e, "[rag] image caption call failed");
 		throw new RagCaptionError("The vision model could not describe this image; try again.");

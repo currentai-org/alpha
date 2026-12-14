@@ -11,7 +11,7 @@ name: Open-model review
 # The model key is the secret PR_REVIEW_MODEL_KEY in the GitHub environment pr-review, which only the
 # review job below names: a capped key on the organization's own model gateway. The environment's variables
 # PR_REVIEW_MODEL_BASE (the endpoint, default https://api.mistral.ai/v1) and PR_REVIEW_MODEL (the model id,
-# default mistral-large-latest) choose where the review goes. While the secret is empty the job makes no model
+# default mistral-large-2512) choose where the review goes. While the secret is empty the job makes no model
 # call and fails, since green would say a review happened.
 #
 # The call streams. The gateway's edge answers 504 when no byte arrives in 60 s, and a reasoning model thinks
@@ -159,7 +159,7 @@ jobs:
           GITHUB__DEPLOYMENT_TYPE: user
           OPENAI__KEY: ${{ secrets.PR_REVIEW_MODEL_KEY }}
           OPENAI__API_BASE: ${{ vars.PR_REVIEW_MODEL_BASE || 'https://api.mistral.ai/v1' }}
-          CONFIG__MODEL: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-latest' }}
+          CONFIG__MODEL: ${{ vars.PR_REVIEW_MODEL || 'mistral-large-2512' }}
       - name: Did the first model post a review
         id: first
         if: steps.key.outputs.has == '1'
