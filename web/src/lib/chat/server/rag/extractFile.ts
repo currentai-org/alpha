@@ -7,7 +7,7 @@
 // never loads the PDF machinery and the hermetic unit tests stay light):
 //   • PDF  → unpdf (pure-JS pdf.js build; pdf-parse does not run reliably on Vercel serverless). Scanned/no-text-layer PDFs
 //            yield empty text and are rejected with a clear message (upload them as images instead).
-//   • DOCX → mammoth (extractRawText). .docx only, not legacy .doc.
+//   • DOCX → mammoth (extractRawText), in a process of its own (wordText.ts). .docx only, not legacy .doc.
 //   • CSV/TSV → papaparse (header rows → "col: value; …" lines, one row per chunk-unit, no overlap).
 //   • JSON/JSONL → JSON.parse / line-parse → labeled "key: value" blocks.
 //   • HTML → extractReadableHtml: Readability, or the regex extractor when it finds too little.
@@ -16,6 +16,7 @@
 // The byte/text caps and the file-type sniff keep a hostile upload from blowing the function budget.
 
 import { extractReadableHtml } from "./readableExtract";
+import { WordFileTooLargeError, wordText } from "./wordText";
 import {
 	classifyByMime,
 	classifyUpload,
@@ -187,17 +188,14 @@ async function pdfToText(bytes: Uint8Array): Promise<string> {
 }
 
 async function docxToText(bytes: Uint8Array): Promise<string> {
+	const timeout = AbortSignal.timeout(PARSE_TIMEOUT_MS);
 	try {
-		return await withParseTimeout(
-			(async () => {
-				const mammoth = (await import("mammoth")).default;
-				const { value } = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
-				return (value || "").trim();
-			})(),
-			"DOCX"
-		);
+		return await wordText(bytes, MAX_TEXT_CHARS, timeout);
 	} catch (e) {
-		if (e instanceof RagExtractError) throw e;
+		if (e instanceof WordFileTooLargeError) {
+			throw new RagExtractError("This Word file is too large to read. Split it, or save it as plain text.");
+		}
+		if (timeout.aborted) throw new RagExtractError("Reading this DOCX took too long; try a smaller file.");
 		throw new RagExtractError("Could not read this DOCX (it may be corrupt or not a .docx file).");
 	}
 }

@@ -14,13 +14,16 @@
 // removed; operator and editor roles set on the admin's Users page stand.
 //
 // An address counts only when it is the account's own: verified by a mailed code or by the login
-// provider, or the password account of a mailless stack with closed sign-up, which allows only one
-// (selfHostSignUp.ts). With ALPHA_OPEN_SIGNUP=true and no mailer nobody checks a typed address, so an
-// unverified account is never granted admin there. A hosted deployment ignores ALPHA_ADMIN_EMAILS.
-import { and, eq } from "drizzle-orm";
+// provider, or the first account of a mailless stack with closed sign-up, when it has a password
+// (selfHostSignUp.ts). Nobody checks a typed address without a mailer, so an unverified account is never
+// granted admin while ALPHA_OPEN_SIGNUP=true, and once sign-up is closed only the first account to sign
+// up is. People brought in by an Open WebUI import keep their original dates and do not count as having
+// signed up. A hosted deployment ignores ALPHA_ADMIN_EMAILS.
+import { and, eq, lt, ne, or } from "drizzle-orm";
 import { config } from "$lib/chat/server/config";
 import { getDb, schema } from "$lib/chat/server/db/client";
 import { selfHostEdition } from "$lib/chat/server/edition";
+import { ORG_OIDC_PROVIDER_ID } from "$lib/chat/server/orgOidc";
 import { signUpLimited } from "$lib/chat/server/selfHostSignUp";
 
 /** The addresses ALPHA_ADMIN_EMAILS names, lower-cased; empty when unset. */
@@ -71,12 +74,32 @@ export function grantsConfiguredAdmin(input: {
 	listed: Set<string>;
 	email: string | null | undefined;
 	emailVerified: boolean;
-	/** A password account on a mailless stack whose password sign-up closes after the first account. */
-	onlyPasswordAccount: boolean;
+	/** The first account to sign up on a mailless stack with closed sign-up, and it has a password. */
+	firstPasswordAccount: boolean;
 }): boolean {
 	const email = input.email?.trim().toLowerCase();
 	if (!email || !input.listed.has(email)) return false;
-	return input.emailVerified || input.onlyPasswordAccount;
+	return input.emailVerified || input.firstPasswordAccount;
+}
+
+/**
+ * Did anyone sign up before this account? An imported person has no sign-in method, or only the
+ * organisation's login, so neither counts. Ordered by (created_at, id), as undoLosingFirstSignUp is.
+ */
+async function olderSignUpExists(than: { id: string; createdAt: Date }): Promise<boolean> {
+	const { user, account } = schema;
+	const older = await getDb()
+		.select({ id: user.id })
+		.from(user)
+		.innerJoin(account, eq(account.userId, user.id))
+		.where(
+			and(
+				ne(account.providerId, ORG_OIDC_PROVIDER_ID),
+				or(lt(user.createdAt, than.createdAt), and(eq(user.createdAt, than.createdAt), lt(user.id, than.id)))
+			)
+		)
+		.limit(1);
+	return older.length > 0;
 }
 
 /**
@@ -93,7 +116,7 @@ export async function applySignInAdmin(
 	if (listed.size === 0 && claimRole === undefined) return null;
 	const { user } = schema;
 	const [row] = await getDb()
-		.select({ email: user.email, emailVerified: user.emailVerified, role: user.role })
+		.select({ email: user.email, emailVerified: user.emailVerified, role: user.role, createdAt: user.createdAt })
 		.from(user)
 		.where(eq(user.id, userId))
 		.limit(1);
@@ -101,16 +124,17 @@ export async function applySignInAdmin(
 	let listedAdmin = false;
 	if (listed.size > 0) {
 		const emailVerified = row.emailVerified === true;
-		let onlyPasswordAccount = false;
+		let firstPasswordAccount = false;
 		if (!emailVerified && signUpLimited()) {
 			const password = await getDb()
 				.select({ id: schema.account.id })
 				.from(schema.account)
 				.where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, "credential")))
 				.limit(1);
-			onlyPasswordAccount = password.length > 0;
+			firstPasswordAccount =
+				password.length > 0 && !(await olderSignUpExists({ id: userId, createdAt: row.createdAt }));
 		}
-		listedAdmin = grantsConfiguredAdmin({ listed, email: row.email, emailVerified, onlyPasswordAccount });
+		listedAdmin = grantsConfiguredAdmin({ listed, email: row.email, emailVerified, firstPasswordAccount });
 	}
 	const want = signInAdmin(listedAdmin, claimRole);
 	const role = nextRole(row.role, want);

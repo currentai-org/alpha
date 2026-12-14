@@ -29,6 +29,8 @@ const NON_HERMETIC_SERVER_SPECS = [
 // Postgres-backed specs that share one database and use table-wide cleanup.
 // These stay serial (one worker); everything else can run file-parallel.
 const STATEFUL_SERVER_SPECS = [
+	// a listed address becomes admin only on the first account to sign up, through real sign-ups and sign-ins.
+	'src/lib/chat/server/configuredAdmins.stateful.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations-message.spec.ts',
 	'src/lib/chat/server/api/__tests__/misc.spec.ts',
@@ -44,6 +46,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/walkerRetention.spec.ts',
 	// the owner-key lock, against real Postgres advisory locks.
 	'src/lib/chat/server/db/__tests__/advisoryLock.spec.ts',
+	// the per-account limit on wrong passwords, through the real auth handler and Postgres.
+	'src/lib/chat/server/betterAuth.passwordTries.spec.ts',
 	'src/lib/chat/server/db/__tests__/deleteConversations.spec.ts',
 	'src/lib/chat/server/db/__tests__/generationEvents.spec.ts',
 	'src/lib/chat/server/db/__tests__/wipeUserData.spec.ts',

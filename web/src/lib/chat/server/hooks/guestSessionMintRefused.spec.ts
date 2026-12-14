@@ -55,6 +55,15 @@ describe("the handle hook answers a refused guest-session mint with 429 and the 
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
+	it("lets a health check through, since a monitor is not a guest", async () => {
+		authenticateRequest.mockRejectedValue(new GuestSessionMintRefused(90));
+
+		const res = await throughHook("/chat/healthcheck", "*/*");
+
+		expect(res.status).toBe(200);
+		expect(authenticateRequest).not.toHaveBeenCalled();
+	});
+
 	it("still throws any other authentication failure", async () => {
 		authenticateRequest.mockRejectedValue(new Error("database down"));
 
