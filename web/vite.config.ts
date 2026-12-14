@@ -29,6 +29,8 @@ const NON_HERMETIC_SERVER_SPECS = [
 // Postgres-backed specs that share one database and use table-wide cleanup.
 // These stay serial (one worker); everything else can run file-parallel.
 const STATEFUL_SERVER_SPECS = [
+	// a listed address becomes admin only on the first account to sign up, through real sign-ups and sign-ins.
+	'src/lib/chat/server/configuredAdmins.stateful.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations-message.spec.ts',
 	'src/lib/chat/server/api/__tests__/misc.spec.ts',
