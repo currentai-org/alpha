@@ -17,6 +17,7 @@ import { GuestSessionMintRefused } from "$lib/chat/server/db/guestSessionMintAll
 import { ERROR_MESSAGES } from "$lib/chat/stores/errors";
 import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
+import { warnIfVisitorAddressUnread } from "$lib/chat/server/visitorAddress";
 import { resolveApiCorsOrigin } from "$lib/chat/server/hooks/corsOrigin";
 import { runWithRequestContext, updateRequestContext } from "$lib/chat/server/requestContext";
 import { hubCallSummary } from "$lib/chat/server/storage/hubFetch";
@@ -65,6 +66,7 @@ async function redirectUnauthenticated(event: RequestEvent): Promise<Response> {
 export async function handleRequest({ event, resolve }: HandleInput): Promise<Response> {
 	// Generate a unique request ID for this request
 	const requestId = crypto.randomUUID();
+	warnIfVisitorAddressUnread(event.request.headers);
 
 	// Run the entire request handling within the request context
 	return runWithRequestContext(
@@ -88,6 +90,12 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// FIRST statement inside the request context so the detector's log lines keep their request id.
 			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero HF, zero DB, zero redirects).
 			if (routePath === `${CHAT_ROUTE_ROOT}/api/safety/screen`) {
+				return resolve(event);
+			}
+			// The health check reads no session, and a monitor sends no cookie. With guest chat on, past here each
+			// check would be counted as a new guest, and once its address was over the hourly limit a working
+			// server would answer 429.
+			if (routePath === `${CHAT_ROUTE_ROOT}/healthcheck`) {
 				return resolve(event);
 			}
 

@@ -79,7 +79,8 @@ stops with `service "model-key-check" didn't complete successfully`, and `docker
 says what to change. A provider that can't be reached doesn't stop the start.
 
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
-TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
+TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin, set `ALLOW_INSECURE_COOKIES=false`, and tell web
+where to find each visitor's address ([Behind a proxy](#behind-a-proxy)).
 
 Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,
 "Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`, `ALPHA_ADMIN_EMAILS`,
@@ -251,6 +252,22 @@ for _ in 1 2 3 4; do curl -sI http://localhost:3000/healthcheck | grep -i x-serv
 
 `replicas` in `compose.two-web.yaml` sets the count. Stay under about nine processes at `PG_POOL_MAX=10`,
 since stock Postgres allows 100 connections.
+
+## Behind a proxy
+
+Every connection then comes from the proxy, so web would count all your visitors as one person in its
+per-address limits: new guests, messages, sign-in codes, uploads. Add these to `.env` and run `docker compose up -d`:
+
+```
+ADDRESS_HEADER=X-Forwarded-For
+XFF_DEPTH=1
+```
+
+`XFF_DEPTH` is how many proxies stand in front of web. The proxy must send `X-Forwarded-For`: Caddy does on
+its own, and nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. With no proxy, leave
+both unset: anyone could then write an address of their choice into that header. If the header arrives while
+`ADDRESS_HEADER` is unset, web logs one `[address]` warning. CI's `deploy-public-service` job sends guests from
+two addresses through a proxy and checks that each gets a limit of its own.
 
 ## Guest chat
 
