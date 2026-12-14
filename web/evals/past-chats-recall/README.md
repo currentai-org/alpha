@@ -29,7 +29,11 @@ pnpm eval:past-chats --trials 3
 
 `--web-first` runs each turn the way a live one goes when the search gate sends the message to the web
 before round 1: the server's web search takes round 0, with stubbed pages that say nothing about the
-person (no network, no cost).
+person (no network, no cost). `--catalog-first` does the same with a search of our own catalog that
+finds nothing.
+
+Each trial sends its own fence, so a gateway that caches identical requests can't answer every trial with
+one reply. The tables below were measured with one fence for all trials.
 
 `--models` takes our model ids, comma-separated (default `mistral-medium-2604,mistral-large-2512`), and
 `--only` a list of question ids. Each request is cached on disk under `--out` (default

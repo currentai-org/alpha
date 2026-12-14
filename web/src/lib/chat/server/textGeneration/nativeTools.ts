@@ -109,6 +109,11 @@ function queryOf(call: StreamedToolCall): string {
 }
 
 const NOTHING = "No sources found. Answer from what you know and say that nothing was found.";
+// The server can search the catalog before round 1, so its empty result is the first thing the model reads.
+// With NOTHING alone, a model asked about the person's own order can answer "nothing was found" and never
+// search their chats. This names that search as the next step.
+const NOTHING_BUT_PAST_CHATS =
+	"Our documents have nothing on this. If it may be about the person's own earlier chats, search those next. Otherwise answer from what you know and say that nothing was found.";
 // The web search finished and nothing cleared the relevance bar. The visitor sees a note saying so under
 // the answer, and the model's own words are the first place they read it, so it is told to open with it.
 const WEB_NOTHING =
@@ -353,7 +358,8 @@ export function nativeToolKit(opts: {
 	const searchCatalog = (query: string) =>
 		serial(async (): Promise<NativeToolResult> => {
 			const r = await catalog(query, opts.locals, numbered);
-			if (!r || (!r.sources.length && !r.vaultSynthesis?.trim())) return { content: NOTHING };
+			if (!r || (!r.sources.length && !r.vaultSynthesis?.trim()))
+				return { content: opts.pastChats ? NOTHING_BUT_PAST_CHATS : NOTHING };
 			numbered += r.sources.length;
 			ragStamp = {
 				query: ragStamp ? `${ragStamp.query}; ${r.query}` : r.query,
