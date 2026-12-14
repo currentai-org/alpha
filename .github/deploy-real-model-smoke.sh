@@ -82,6 +82,7 @@ echo "chat: $(grep -m1 '^ok   answer' "$work/chat.log" | cut -c1-200)" | tee -a 
 SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_WEB_SEARCH=always ./smoke.sh | tee "$work/search.log" ||
 	fail "the web search turn failed: $(tail -n 3 "$work/search.log")"
 echo "web search: $(grep -m1 '^ok   cited' "$work/search.log")" | tee -a "$summary"
+grep -E '^ +\[[0-9]+\] ' "$work/search.log" | tee -a "$summary"
 # Wikimedia and arXiv refuse requests from cloud hosts that do not follow their API policy (429, 403).
 # This runner is a cloud host, so a refusal of either here is the one a cloud self-host would see.
 docker compose logs --no-color --no-log-prefix web 2>/dev/null |

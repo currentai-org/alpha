@@ -188,6 +188,14 @@ if [ -n "${SMOKE_WEB_SEARCH:-}" ]; then
 	cited=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="webSearch") | .sources[]?] | "\(length) \(.[0].link // .[0].url // "")"' < "$out")
 	[ "${cited%% *}" -gt 0 ] || { grep -o '"type":"[a-zA-Z]*"' "$out" | sort | uniq -c >&2; fail "web search was asked for and the answer cites no source"; }
 	echo "ok   cited ${cited%% *} source(s), first ${cited#* }"
+	# Every source by the number the answer cites it with, so a wrong answer can be traced to its page. A source
+	# sent twice prints once.
+	sources=$(jq -rRs '[split("\n")[] | fromjson? | select(.type=="webSearch") | .sources[]?]
+		| unique_by([.n, .url])[] | "[\(.n)] \(.url)"' < "$out")
+	sed 's/^/       /' <<<"$sources"
+	if grep -qE '^\[[0-9]+\] https?://(/|$)' <<<"$sources"; then
+		fail "a cited source's link names no site, so it opens nothing"
+	fi
 fi
 echo "ok   turn 1: first word after ${first_s:-?} s, whole answer after ${total_s:-?} s"
 
