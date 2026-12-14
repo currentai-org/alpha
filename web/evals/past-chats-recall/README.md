@@ -110,3 +110,18 @@ Where Medium still misses with the web first (28 of 90):
 - **late (4):** it read too short a window (messages 34-36 of a revision at 31), or filtered `list_chats`
   by a title word the chat does not have.
 
+
+## After an empty catalog search (`--catalog-first`, 2026-12-14)
+
+The server's catalog search takes the first round and finds nothing. "Before" is the result that said only that
+nothing was found; "after" is today's, which names the person's earlier chats as the next search. Three trials,
+each with its own fence, so compare the two columns with each other and not with the tables above.
+
+| Model | Before | After | Turns that never searched the chats |
+|-------|--------|-------|-------------------------------------|
+| `mistral-large-2512` | 52/90 | 69/90 | 27 → 0 |
+| `mistral-large-2610` | 85/90 | 88/90 | 0 → 0 |
+| `mistral-medium-2604` | 65/90 | 65/90 | 8 → 3 |
+
+Every turn that never searched was wrong. On `mistral-medium-2604`, dated questions went from 18/30 to 14/30 and
+the other two kinds from 47/60 to 51/60.
