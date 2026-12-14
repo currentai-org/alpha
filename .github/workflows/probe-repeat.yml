@@ -1,0 +1,20 @@
+name: Probe, repeat the sandbox tests
+on:
+  push:
+    branches: [probe/sandbox-test-repeat]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        box: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
+      - run: ./.github/selfhost-socket-proxy-smoke.sh

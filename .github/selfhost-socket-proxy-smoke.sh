@@ -98,11 +98,32 @@ setup python3 -m venv "$venv"
 setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.1.0
 echo "sandbox backend: $sandbox_image through $proxy"
 set +e
-DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$sandbox_image \
-	"$venv/bin/python" -m pytest -p no:cacheprovider -v -s -rs \
-	../sandbox/api/test_sandbox_backend_contract.py ../sandbox/api/test_sandbox_docker_live.py \
-	>"$venv/sandbox-backend.log" 2>&1
-code=$?
+export DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$sandbox_image
+code=0
+end=$((SECONDS + ${REPEAT_SECS:-900})) n=0
+while [ "$SECONDS" -lt "$end" ]; do
+	n=$((n + 1)) t=$SECONDS
+	timeout -s KILL 150 "$venv/bin/python" -X faulthandler -u -m pytest -p no:cacheprovider -v -s -rs -o faulthandler_timeout=75 \
+		../sandbox/api/test_sandbox_backend_contract.py ../sandbox/api/test_sandbox_docker_live.py \
+		>"$venv/sandbox-backend.log" 2>&1 &
+	pid=$!
+	for _ in $(seq 100); do sleep 1; kill -0 "$pid" 2>/dev/null || break; done
+	if kill -0 "$pid" 2>/dev/null; then
+		echo "HUNG repeat $n"
+		unset DOCKER_HOST
+		docker ps -a
+		ps -eo pid,ppid,pgid,stat,etimes,wchan:20,args | grep -vE '\[|systemd' | tail -60
+		sudo ss -tnp | head -40
+		sudo kill -USR1 "$(pidof dockerd)"; sleep 3
+		sudo journalctl -u docker --no-pager -n 40 | cut -c1-300
+		sudo sh -c 'cat /var/run/docker/goroutine-stacks-*.log' | grep -E '^goroutine|exec|attach|Copy|sandbox|delete|Lock' | head -300
+		wait "$pid"; code=1; break
+	fi
+	wait "$pid"; code=$?
+	echo "repeat $n: exit $code in $((SECONDS - t)) s"
+	[ "$code" -eq 0 ] || break
+done
+unset DOCKER_HOST
 set -e
 cat "$venv/sandbox-backend.log"
 if [ "$code" -ne 0 ]; then
