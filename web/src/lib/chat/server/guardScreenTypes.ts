@@ -10,7 +10,7 @@ export const GUARD_CORPUS_CAP = 100_000;
 /** With `guard-history-cap` on, the most the input screen reads per turn: the newest user message
  *  whole, plus the end of the earlier ones up to this total. An earlier message passed the
  *  screen on its own turn; re-reading a long chat's whole history cost ~15 s a turn. */
-export const SCREEN_HISTORY_CAP = 4_000;
+export const SCREEN_HISTORY_CAP = Number(process.env.PROBE_SCREEN_CAP) || 4_000; // measurement only
 
 /** The screen corpus under the history cap: `texts` are the user messages' finalTexts in prompt
  *  order. The newest is always kept whole; a newest of `cap` chars or more is returned alone. Earlier

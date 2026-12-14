@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        box: [1, 2, 3]
+        box: [0, 1, 2, 3, 4, 5]
     timeout-minutes: 65
     permissions:
       contents: read
@@ -220,11 +220,12 @@ jobs:
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
 
-      - name: What each container holds in memory through a long session
+      - name: Long chats with the history cap off, at 4,000 and at 3,000
         working-directory: deploy
         env:
           COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
-        run: ../.github/probe-screen-memory.sh
+          BOX: ${{ matrix.box }}
+        run: ../.github/probe-history-cap.sh
 
       - name: Memory the screened stack used
         if: always() && steps.scope.outputs.run == 'true'
