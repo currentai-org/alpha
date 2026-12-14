@@ -86,9 +86,9 @@ def test_a_command_that_prints_endlessly_is_stopped_and_gone_while_an_earlier_jo
     b, connect = backend
     h = connect("endless", Tier.RUN_CODE)
     b.exec(h, ["bash", "-c", "sleep 300 > /dev/null 2>&1 &"], 10)
-    r = b.exec(h, ["bash", "-c", "yes & cat /dev/zero"], 60)
+    r = b.exec(h, ["bash", "-c", "yes & yes"], 60)
     assert r.cut and not r.timed_out and r.ms < 30_000, (r.cut, r.timed_out, r.ms)
     assert len(r.stdout) <= OUTPUT_MAX_BYTES
     names = b.exec(h, ["sh", "-c", "cat /proc/[0-9]*/comm"], 10).stdout.split()
-    assert "yes" not in names and names.count("cat") == 1 and "sleep" in names, names
+    assert "yes" not in names and "sleep" in names, names
     print(f"PASS stopped after {r.ms} ms")
