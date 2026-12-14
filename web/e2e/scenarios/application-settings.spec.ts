@@ -820,7 +820,7 @@ test.describe('how Alpha answers', () => {
 					has: page.getByRole('heading', { name: 'How Alpha answers' })
 				});
 				await expect(section).toContainText(
-					'These apply from your next message, in new chats and ones already open. Agent mode follows only the answer language.'
+					'These apply from your next message, in new chats and ones already open.'
 				);
 				for (const key of ROWS) {
 					await expect(

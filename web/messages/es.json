@@ -758,7 +758,7 @@
 	"settings_agentAskEveryStepHelp": "Alpha se detiene y te pregunta antes de crear o cambiar un archivo o de ejecutar un paso de código.",
 	"settings_pastChatsSearchHelp": "Cuando preguntas por algo de un chat anterior, Alpha lo busca en tus chats e indica bajo la respuesta cuáles usó. No se guarda nada nuevo, y un chat que borres ya no se puede encontrar.",
 	"settings_answerTitle": "Cómo responde Alpha",
-	"settings_answerHelp": "Se aplican desde tu próximo mensaje, en chats nuevos y en los ya abiertos. El modo agente solo sigue el idioma de respuesta.",
+	"settings_answerHelp": "Se aplican desde tu próximo mensaje, en chats nuevos y en los ya abiertos.",
 	"settings_answerDefault": "Predeterminado",
 	"settings_answerReset": "Restablecer",
 	"settings_answerResetLabel": "Restablecer {label} al valor predeterminado de Alpha",
