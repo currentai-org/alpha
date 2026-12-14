@@ -67,6 +67,8 @@ _LIST_MAX_BYTES = 4_000_000  # `list`'s own: every path in the workspace, before
 _WITH_PID = 'echo $$; exec "$@"'
 # Unused this long, a sandbox gives way to another account's when the machine is at its cap.
 SPARE_AFTER_SECS = 15 * 60
+# Used this recently, a sandbox may have been handed to a call that has not run its command yet, so it is not taken.
+JUST_USED_SECS = 10
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
@@ -317,7 +319,7 @@ class DockerBackend:
     def _make_room(self, key: str, owner: str) -> None:
         """Hold both caps before a sandbox is added. Over its own cap an account loses its longest unused sandbox, files
         and all. At the machine's cap the longest unused one of anybody's goes once it is SPARE_AFTER_SECS idle. One
-        with a command running is never taken; with none to take, the person is told why there is no new one."""
+        with a command running, or used a moment ago, is not taken; with none to take, the person is told why there is no new one."""
         c = self._cfg
         boxes: dict[str, tuple[str, float]] = {}  # key -> its account and when it was made; -inf once stopped
         for info in self._ours():
@@ -351,12 +353,12 @@ class DockerBackend:
             return True
 
         mine = [k for k, (o, _) in boxes.items() if o == owner]
-        if c.max_per_account > 0 and not free(c.max_per_account, mine, 0):
+        if c.max_per_account > 0 and not free(c.max_per_account, mine, JUST_USED_SECS):
             self._log("sandbox.account_cap", owner=owner, live=len(mine), cap=c.max_per_account)
             raise SandboxAccountLimit(
-                f"This account already has {c.max_per_account} code sandboxes running commands in other conversations, "
-                "which is the most it can have at once. Try again when one finishes, or carry on in one of those "
-                "conversations.")
+                f"This account already has {c.max_per_account} code sandboxes in use in other conversations, "
+                "which is the most it can have at once. Try again in a few seconds, or when a command in one finishes, "
+                "or carry on in one of those conversations.")
         if c.max_total > 0 and not free(c.max_total, list(boxes), SPARE_AFTER_SECS):
             self._log("sandbox.total_cap", live=len(boxes), cap=c.max_total)
             raise SandboxBusy(

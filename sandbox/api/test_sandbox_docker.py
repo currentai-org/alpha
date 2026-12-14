@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 from sandbox_backend import SandboxAccountLimit, SandboxBusy, SandboxError, Tier, key_for, sandbox_env
 from sandbox_docker import (
+    JUST_USED_SECS,
     OUTPUT_MAX_BYTES,
     SPARE_AFTER_SECS,
     WORK,
@@ -538,7 +539,7 @@ def test_one_account_never_has_more_sandboxes_than_its_cap_and_loses_its_longest
     b, api, now = clocked(max_per_account=3)
     b.connect("bob", "his", Tier.RUN_CODE)
     for i in range(10):
-        now[0] += 1
+        now[0] += JUST_USED_SECS
         b.connect("alice", f"conv{i}", Tier.RUN_CODE)
         assert running(api) <= 4
         if i == 2:  # used again, so conv1 is now the longest unused
@@ -553,13 +554,29 @@ def test_one_account_never_has_more_sandboxes_than_its_cap_and_loses_its_longest
 
 def test_sandboxes_asked_for_at_the_same_moment_hold_the_cap_too():
     b, api = backend(max_per_account=2, max_total=0)
+
+    def ask(i):
+        with contextlib.suppress(SandboxAccountLimit):
+            b.connect("alice", f"conv{i}", Tier.RUN_CODE)
     with ThreadPoolExecutor(12) as pool:
-        list(pool.map(lambda i: b.connect("alice", f"conv{i}", Tier.RUN_CODE), range(12)))
+        list(pool.map(ask, range(12)))
     assert running(api) == 2
 
 
+def test_a_sandbox_just_handed_out_is_not_taken_though_the_others_are_all_busy():
+    b, api, now = clocked(max_per_account=2)
+    busy = b.connect("alice", "busy", Tier.RUN_CODE)
+    b._running[busy.key] += 1
+    b.connect("alice", "back", Tier.RUN_CODE)
+    now[0] += 60
+    b.connect("alice", "back", Tier.RUN_CODE)  # its command has not started
+    with pytest.raises(SandboxAccountLimit):
+        b.connect("alice", "new", Tier.RUN_CODE)
+    assert b.find("alice", "back", Tier.RUN_CODE) is not None
+
+
 def test_a_sandbox_with_a_command_running_is_not_taken_and_the_person_is_told_why():
-    b, api, _ = clocked(max_per_account=1)
+    b, api, now = clocked(max_per_account=1)
     h = b.connect("alice", "busy", Tier.RUN_CODE)
     started, finish = threading.Event(), threading.Event()
 
@@ -571,10 +588,11 @@ def test_a_sandbox_with_a_command_running_is_not_taken_and_the_person_is_told_wh
     with ThreadPoolExecutor(1) as pool:
         job = pool.submit(b.exec, h, ["sleep", "60"], 60)
         assert started.wait(10)
-        with pytest.raises(SandboxAccountLimit, match="already has 1 code sandboxes running commands"):
+        with pytest.raises(SandboxAccountLimit, match="already has 1 code sandboxes in use"):
             b.connect("alice", "second", Tier.RUN_CODE)
         finish.set()
         job.result()
+    now[0] += JUST_USED_SECS
     b.connect("alice", "second", Tier.RUN_CODE)
     assert running(api) == 1
 
@@ -595,9 +613,10 @@ def test_the_total_cap_holds_across_accounts_until_one_has_sat_unused_and_says_w
 
 
 def test_a_conversation_back_while_its_sandbox_is_removed_gets_a_new_one():
-    b, api, now = clocked(max_per_account=1)
-    b.connect("alice", "one", Tier.RUN_CODE)
-    now[0] += 1
+    b, api, now = clocked(max_per_account=2)
+    for c in ("one", "other"):
+        b.connect("alice", c, Tier.RUN_CODE)
+        now[0] += JUST_USED_SECS
     remove, back = api.remove_container, []
     with ThreadPoolExecutor(1) as pool:
         def slow(*a, **kw):
@@ -610,7 +629,7 @@ def test_a_conversation_back_while_its_sandbox_is_removed_gets_a_new_one():
         b.connect("alice", "two", Tier.RUN_CODE)
         h = back[0].result(10)
     assert "alpha-sbx-" + h.key in api.containers_by_name, "it was handed the sandbox being removed"
-    assert running(api) == 1
+    assert running(api) == 2
 
 
 def test_a_cap_of_zero_is_no_cap():

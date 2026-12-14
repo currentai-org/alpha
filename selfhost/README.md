@@ -255,7 +255,7 @@ names, so the token web holds still works.
 - **How many run at once.** One account has at most 4 sandboxes, one per conversation, and the whole stack at
   most 10. Starting another past 4 removes that account's longest unused one, with its files. At 10, the longest
   unused sandbox of anyone's goes once it has sat for 15 minutes, and until one has, chat says the server is
-  full. A sandbox with a command running in the foreground is never removed; a job left
+  full. A sandbox with a command running in the foreground, or used in the last 10 seconds, is not removed; a job left
   running in the background does not protect its sandbox. Each may use 1 GB of memory and
   1 CPU, so set the numbers to your machine with `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` in
   `.env`; `0` removes a limit.

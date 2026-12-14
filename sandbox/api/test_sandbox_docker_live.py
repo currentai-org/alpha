@@ -8,8 +8,10 @@ so a 403 here is the proxy's answer to the backend's own kind of request."""
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import re
+import time
 import uuid
 
 import pytest
@@ -100,6 +102,8 @@ def test_an_account_past_its_cap_loses_its_longest_unused_sandbox(backend):
 
     b = DockerBackend(DockerConfig(docker_host=HOST, image=IMAGE, max_per_account=2, max_total=0))
     who = f"cap-{uuid.uuid4().hex[:8]}"
+    ahead = itertools.count(0, 60)  # a minute passes between any two looks at the clock
+    b._clock = lambda: time.time() + next(ahead)
     try:
         for c in ("one", "two", "three"):
             b.connect(who, c, Tier.RUN_CODE)
