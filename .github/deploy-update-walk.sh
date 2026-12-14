@@ -254,8 +254,13 @@ seed | check)
 		echo "code ran in the sandbox after the update" | tee -a "$summary"
 	fi
 	if [ "${UPDATE_STACK:-}" = unset ]; then
-		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/api/models")
-		[ "$code" != 200 ] || fail "guests still chat after the update, so this leg did not cross the change of default"
+		# Exactly the redirect to sign-in: an error or a timeout is not guest chat turned off.
+		sent=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$BASE/api/models" || true)
+		case "$sent" in
+			"302 "*/login*) ;;
+			"200 "*) fail "guests still chat after the update, so this leg did not cross the change of default" ;;
+			*) fail "after the update a visitor with no session got '$sent', not a redirect to sign-in" ;;
+		esac
 		[ "$(sql "select count(*) from conversations where id = '$(cat "$state/guest.id")'")" = 1 ] ||
 			fail "the guest's conversation is gone after the update"
 		echo "the update turned guest chat off and kept the guest's conversation" | tee -a "$summary"
