@@ -205,7 +205,7 @@ describe("a self-host with no agent service says long tasks need Agent mode", ()
 		expect(facts.noAgent).toBe(true);
 		const clause = featuresClause(facts);
 		expect(clause).toMatch(/can't run code, read or write files, or run a long task in the background here/);
-		expect(clause).toMatch(/long tasks need the server's operator to turn on Agent mode/);
+		expect(clause).toMatch(/this server's operator can turn on Agent mode to make it possible, and always use the name Agent mode/);
 	});
 
 	it("says nothing about a sandbox where the agent service is configured, or on hosted", () => {

@@ -911,7 +911,7 @@ export function featuresClause(facts: FeatureFacts): string {
 // a long task with "this chat has no shell or file access" and files to paste, so nobody learns that long
 // tasks exist or what turns them on.
 export const NO_AGENT_FACT =
-	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say so in one plain sentence, in their language: running code and long tasks need the server's operator to turn on Agent mode. Then help as far as the answer itself can.";
+	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say in one plain sentence, in their language, that this server's operator can turn on Agent mode to make it possible, and always use the name Agent mode. Then help as far as the answer itself can.";
 
 // Nothing tells a turn what My files holds, so asked which saved files it can read, with none
 // attached, the model can describe unrelated material. This says so and what to answer instead.
