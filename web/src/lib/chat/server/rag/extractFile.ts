@@ -7,7 +7,7 @@
 // never loads the PDF machinery and the hermetic unit tests stay light):
 //   • PDF  → unpdf (pure-JS pdf.js build; pdf-parse does not run reliably on Vercel serverless). Scanned/no-text-layer PDFs
 //            yield empty text and are rejected with a clear message (upload them as images instead).
-//   • DOCX → mammoth (extractRawText). .docx only, not legacy .doc.
+//   • DOCX → mammoth (extractRawText), in a process of its own (wordText.ts). .docx only, not legacy .doc.
 //   • CSV/TSV → papaparse (header rows → "col: value; …" lines, one row per chunk-unit, no overlap).
 //   • JSON/JSONL → JSON.parse / line-parse → labeled "key: value" blocks.
 //   • HTML → extractReadableHtml: Readability, or the regex extractor when it finds too little.
@@ -15,8 +15,8 @@
 //
 // The byte/text caps and the file-type sniff keep a hostile upload from blowing the function budget.
 
-import { Readable } from "node:stream";
 import { extractReadableHtml } from "./readableExtract";
+import { WordFileTooLargeError, wordText } from "./wordText";
 import {
 	classifyByMime,
 	classifyUpload,
@@ -187,51 +187,15 @@ async function pdfToText(bytes: Uint8Array): Promise<string> {
 	}
 }
 
-/** What a .docx may unpack to before mammoth reads it. Its cost follows the number of tags and attributes
- *  rather than the bytes: 400,000 tags hold the process for about a second and take 500 MB. The count
- *  allows an ordinary document of about 250,000 words, more than MAX_TEXT_CHARS keeps. */
-const MAX_DOCX_MARKS = 500_000;
-const MAX_DOCX_UNPACKED_BYTES = 64 * 1024 * 1024;
-
-const LESS_THAN = 0x3c;
-const EQUALS = 0x3d;
-
-/**
- * Refuse a .docx that unpacks too far. mammoth parses in this process and cannot be interrupted, so the
- * parts are unpacked here first, a chunk at a time with the event loop free in between, and counted as
- * they come out: a size the archive declares may be false. jszip is the reader mammoth itself uses.
- */
-async function checkDocxSize(bytes: Uint8Array): Promise<void> {
-	const JSZip = (await import("jszip")).default;
-	const zip = await JSZip.loadAsync(bytes);
-	let unpacked = 0;
-	let marks = 0;
-	for (const part of Object.values(zip.files)) {
-		if (part.dir) continue;
-		// jszip hands out an older stream type, which wrap() makes iterable.
-		for await (const chunk of new Readable().wrap(part.nodeStream()) as AsyncIterable<Buffer>) {
-			unpacked += chunk.length;
-			for (const byte of chunk) if (byte === LESS_THAN || byte === EQUALS) marks++;
-			if (unpacked > MAX_DOCX_UNPACKED_BYTES || marks > MAX_DOCX_MARKS) {
-				throw new RagExtractError("This Word file is too large to read. Split it, or save it as plain text.");
-			}
-		}
-	}
-}
-
 async function docxToText(bytes: Uint8Array): Promise<string> {
+	const timeout = AbortSignal.timeout(PARSE_TIMEOUT_MS);
 	try {
-		return await withParseTimeout(
-			(async () => {
-				await checkDocxSize(bytes);
-				const mammoth = (await import("mammoth")).default;
-				const { value } = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
-				return (value || "").trim();
-			})(),
-			"DOCX"
-		);
+		return await wordText(bytes, MAX_TEXT_CHARS, timeout);
 	} catch (e) {
-		if (e instanceof RagExtractError) throw e;
+		if (e instanceof WordFileTooLargeError) {
+			throw new RagExtractError("This Word file is too large to read. Split it, or save it as plain text.");
+		}
+		if (timeout.aborted) throw new RagExtractError("Reading this DOCX took too long; try a smaller file.");
 		throw new RagExtractError("Could not read this DOCX (it may be corrupt or not a .docx file).");
 	}
 }
