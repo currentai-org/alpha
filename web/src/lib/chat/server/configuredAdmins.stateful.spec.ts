@@ -41,11 +41,11 @@ const SECOND = "second@example.org";
 const password = "test-only-password-1234";
 
 async function signUp(email: string) {
-	const auth = await getAuth();
+	const auth = getAuth();
 	await auth.api.signUpEmail({ body: { email, password, name: email } });
 }
 async function signIn(email: string) {
-	const auth = await getAuth();
+	const auth = getAuth();
 	await auth.api.signInEmail({ body: { email, password } });
 }
 async function roleOf(email: string) {
