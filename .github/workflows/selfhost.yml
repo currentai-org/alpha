@@ -1799,7 +1799,8 @@ jobs:
         working-directory: deploy
         run: |
           # After setup.sh, so .env's profiles name the llama service and its image.
-          image=$(docker compose config --images | grep -m1 'ggml-org/llama.cpp')
+          # Read whole first: compose exits 255 when grep closes the pipe at its match, and pipefail ends the step.
+          image=$(grep -m1 'ggml-org/llama.cpp' <<< "$(docker compose config --images)")
           docker volume create alpha_models >/dev/null
           docker run --rm --entrypoint cp -v "$RUNNER_TEMP/selfhost-models:/src:ro" -v alpha_models:/models \
             "$image" -a /src/. /models/
