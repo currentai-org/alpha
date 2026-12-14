@@ -95,7 +95,7 @@ setup docker pull -q "$sandbox_tag" >/dev/null
 sandbox_image=$(docker inspect -f '{{index .RepoDigests 0}}' "$sandbox_tag")
 venv=$(mktemp -d)
 setup python3 -m venv "$venv"
-setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.1.0
+setup "$venv/bin/pip" install -q pytest==9.2.0 docker==7.2.0
 echo "sandbox backend: $sandbox_image through $proxy"
 set +e
 export DOCKER_HOST=$proxy SANDBOX_CONTRACT_BACKEND=docker SANDBOX_CONTRACT_IMAGE=$sandbox_image
