@@ -401,6 +401,8 @@ def _build_docker_backend():
                      memory_mb=int(env.get("AGENT_SANDBOX_MEMORY_MB", "1024") or 1024),
                      pids=int(env.get("AGENT_SANDBOX_PIDS", "256") or 256),
                      tmpfs_mb=int(env.get("AGENT_SANDBOX_TMPFS_MB", "512") or 512),
+                     max_per_account=int(env.get("AGENT_SANDBOX_MAX_PER_ACCOUNT", "4") or 4),
+                     max_total=int(env.get("AGENT_SANDBOX_MAX_TOTAL", "10") or 10),
                      runtime=runtime),
         log_event=_log_event)
     backend.check_runtime()

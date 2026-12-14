@@ -570,7 +570,8 @@ def test_the_model_is_told_how_long_its_files_really_last_on_each_backend():
     assert sandbox_mcp.files_lifetime(14400, "e2b") == "Files you write stay until this conversation has gone 4 hours unused."
     assert sandbox_mcp.files_lifetime(3600, "bwrap") == "Files you write stay until this conversation has gone 1 hour unused."
     assert sandbox_mcp.files_lifetime(14400, "docker") == (
-        "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts.")
+        "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts "
+        "or needs the room for another conversation.")
     assert "rest of the conversation" not in sandbox_mcp.files_lifetime(600, "docker")
 
 

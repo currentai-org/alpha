@@ -382,7 +382,7 @@ def files_lifetime(idle_secs: int, backend_name: str) -> str:
     span = f"{hours:g} hour{'' if hours == 1 else 's'}" if idle_secs >= 3600 else f"{max(1, idle_secs // 60)} minutes"
     note = f"Files you write stay until this conversation has gone {span} unused"
     if backend_name == "docker":
-        note += ", or the machine running the sandbox restarts"
+        note += ", or the machine running the sandbox restarts or needs the room for another conversation"
     return note + "."
 
 

@@ -488,6 +488,9 @@ services:
       AGENT_DB_PATH: /data/tasks.db
       # runsc runs each sandbox under gVisor; README.md, "Private and public stacks", says how to install it.
       AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
+      # Sandboxes at once, for one account and for everyone together: README.md, "Code sandbox".
+      AGENT_SANDBOX_MAX_PER_ACCOUNT: ${AGENT_SANDBOX_MAX_PER_ACCOUNT:-4}
+      AGENT_SANDBOX_MAX_TOTAL: ${AGENT_SANDBOX_MAX_TOTAL:-10}
       # Whether strangers can use this stack (sandbox_docker.py public_reasons): a public stack refuses to run code
       # on the default runc. Only whether each sign-in route is set reaches the sandbox, never its secret.
       AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
