@@ -17,4 +17,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
+      - if: matrix.box == 3  # the file as it was before the fix, with the same client
+        run: cp .github/before_sandbox_docker.py sandbox/api/sandbox_docker.py
       - run: ./.github/selfhost-socket-proxy-smoke.sh
