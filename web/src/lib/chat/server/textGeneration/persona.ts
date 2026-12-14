@@ -32,6 +32,8 @@ import { modelTakesImagesNow, multimodalEnabled } from "$lib/chat/server/multimo
 import { documentAttachmentsOffered } from "$lib/chat/server/documentAttachmentsGate";
 import { readAloudEnabled } from "$lib/chat/server/readAloudGate";
 import { selfHostWithoutAgent } from "$lib/chat/server/agentService";
+import { selfHostSandboxForAccounts } from "$lib/chat/server/mcp/sandboxServer";
+import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
 import { aboutProjectSentence, assistantNameSentence, fillBrand, inThisInstall } from "$lib/chat/server/serverBrand";
@@ -743,6 +745,9 @@ export type FeatureFacts = {
 	/** A self-host with no agent service (selfHostWithoutAgent): no sandbox, so no running code, no
 	 *  files and no long tasks, and only its operator can turn them on. Absent everywhere else. */
 	noAgent?: true;
+	/** A self-host whose sandbox is for accounts, on a turn by a visitor who could sign in and hasn't: what
+	 *  signing in would let them ask for. Absent everywhere else. */
+	accountSandbox?: "code" | "code and long tasks";
 };
 
 /** This turn's {@link FeatureFacts}, from the gates the composer and the turn path ask. Call after
@@ -871,6 +876,9 @@ export function resolveFeatureFacts(
 		// resolveSpeakMode reads a missing mode as auto, so this does too.
 		readAloudMode: readAloudEnabled() ? (turn.speakMode ?? "auto") : undefined,
 		...(selfHostWithoutAgent() ? { noAgent: true as const } : {}),
+		...(guestAsked && selfHostSandboxForAccounts()
+			? { accountSandbox: longTasksAvailable() ? ("code and long tasks" as const) : ("code" as const) }
+			: {}),
 	};
 }
 
@@ -899,6 +907,7 @@ export function featuresClause(facts: FeatureFacts): string {
 		webSearchFact(facts.webSearch, facts.searched),
 		readAloudFact(facts.readAloud ? facts.readAloudMode : undefined),
 		facts.noAgent ? NO_AGENT_FACT : "",
+		accountSandboxFact(facts.accountSandbox),
 	]
 		.filter(Boolean)
 		.join(" ");
@@ -912,6 +921,14 @@ export function featuresClause(facts: FeatureFacts): string {
 // tasks exist or what turns them on.
 export const NO_AGENT_FACT =
 	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say so in one plain sentence, in their language: running code and long tasks need the server's operator to turn on Agent mode. Then help as far as the answer itself can.";
+
+// A guest on a self-host that has the sandbox gets no sandbox tools and, told nothing, the model answers
+// that this app has no way to run code or a long task, when signing in is all it takes.
+function accountSandboxFact(offers: FeatureFacts["accountSandbox"]): string {
+	if (!offers) return "";
+	const can = offers === "code" ? "run code and work with files" : "run code, work with files and run long tasks in the background";
+	return `This server can ${can}, but only for people who are signed in, and this visitor is not, so you can't do any of it in this conversation. Asked to do one of those, say in one plain sentence, in their language, that signing in makes it possible here. Then help as far as the answer itself can.`;
+}
 
 // Nothing tells a turn what My files holds, so asked which saved files it can read, with none
 // attached, the model can describe unrelated material. This says so and what to answer instead.

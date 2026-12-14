@@ -42,6 +42,12 @@ function oneChatSandboxEnabled(): boolean {
 	return flagEnabledOr(ONE_CHAT_SANDBOX_FLAG, () => true);
 }
 
+/** A self-host whose signed-in people get the sandbox. A guest here gets none (sandboxServerFor), so the prompt
+ *  tells them an account is what they lack (textGeneration/persona.ts, accountSandboxFact). */
+export function selfHostSandboxForAccounts(deps: { enabled?: () => boolean; url?: () => string; selfHost?: () => boolean } = {}): boolean {
+	return (deps.selfHost ?? selfHostEdition)() && (deps.enabled ?? oneChatSandboxEnabled)() && (deps.url ?? agentServiceUrl)() !== "";
+}
+
 /** The sandbox server for this conversation, or undefined for a guest, when the flag is off, the
  *  deployment has no agent service, or its address is not https. A self-host edition may reach it over
  *  http on its own network only (agentHttpHostIsLocal), as its agent profile does at http://agent:8731. A
