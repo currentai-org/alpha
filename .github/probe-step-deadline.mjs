@@ -31,12 +31,13 @@ else {
 }
 console.log("UNITS", JSON.stringify(units), "sentences", SENTENCES.length);
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.PROBE_BASE ?? "http://localhost:3000";
 const sh = (...a) => execFileSync("docker", ["compose", ...a], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const timing = () => sh("logs", "--no-color", "--no-log-prefix", "--since", "10m", "web").split("\n").flatMap((l) => {
 	try { const o = JSON.parse(l); return (o.message ?? o.msg) === "[moderation] pre-model screen timing" ? [o] : []; } catch { return []; }
 });
+let turns = 0;
 class Person {
 	jar = new Map();
 	async fetch(path, init = {}) {
@@ -63,6 +64,9 @@ class Person {
 		const outcome = safety ? (safety.unscreened ? "declined" : "blocked") : answer.trim() ? "answered" : "no-answer";
 		const log = timing().at(-1) ?? {};
 		console.log("TURN", JSON.stringify({ setting, box: BOX, ...tag, outcome, label: safety?.ruleLabel, kind: safety?.kind, support: safety?.support, status, ms, read: log.textLen, guard: log.guardStatus, gateMs: log.gateMs }));
+		// Nothing read: the first answer is the proof the probe talks to the app at all.
+		turns++;
+		if (turns === 1 && (outcome === "no-answer" || !log.guardStatus)) throw new Error(`the first turn did not work: ${status} ${body.slice(0, 300)}`);
 		if (keep) {
 			const m = (await (await this.fetch(`/api/v2/conversations/${c.cid}`)).json()).json?.messages;
 			if (m?.length) c.last = m.at(-1).id;
@@ -107,7 +111,7 @@ for (setting of settings) {
 	writeFileSync(".env", [...env, `ALPHA_FLAGS=${setting === "whole" ? "-" : "+"}guard-history-cap`, ""].join("\n"));
 	sh("up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "900", "shieldstral", "qwen3guard");
 	sh("up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "300", "web");
-	console.log(setting, sh("exec", "-T", "web", "printenv", "ALPHA_FLAGS").trim());
+	console.log(setting, sh("exec", "-T", "web", "node", "-p", "process.env.ALPHA_FLAGS").trim());
 	const m = (await (await fetch(`${BASE}/api/models`)).json())[0];
 	model = m.id ?? m.name;
 	for (const i of units.splits) await split(i);
