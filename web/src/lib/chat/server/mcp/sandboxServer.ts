@@ -42,10 +42,30 @@ function oneChatSandboxEnabled(): boolean {
 	return flagEnabledOr(ONE_CHAT_SANDBOX_FLAG, () => true);
 }
 
+type SandboxDeps = { enabled?: () => boolean; url?: () => string; selfHost?: () => boolean; demo?: () => boolean };
+
+/** Where this server's sandbox is, or why a signed-in turn gets none; no reason when the operator turned the flag
+ *  off. Plain http is for a self-host's own network only, since every call carries the sandbox's token. */
+function sandboxAddress(deps: SandboxDeps): { url: URL; localHttp: boolean } | { refused?: string } {
+	if ((deps.demo ?? demoMode)()) return { refused: "the no-data demo runs no code" };
+	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return {};
+	const base = (deps.url ?? agentServiceUrl)();
+	if (!base) return { refused: "SANDBOX_URL is unset" };
+	let url: URL;
+	try {
+		url = new URL("/mcp/", base);
+	} catch {
+		return { refused: "SANDBOX_URL is not a URL" };
+	}
+	const localHttp = url.protocol === "http:" && (deps.selfHost ?? selfHostEdition)() && agentHttpHostIsLocal(url);
+	if (url.protocol !== "https:" && !localHttp) return { refused: `plain http to ${url.host} outside a self-host's own network` };
+	return { url, localHttp };
+}
+
 /** A self-host whose signed-in people get the sandbox. A guest here gets none (sandboxServerFor), so the prompt
  *  tells them an account is what they lack (textGeneration/persona.ts, accountSandboxFact). */
-export function selfHostSandboxForAccounts(deps: { enabled?: () => boolean; url?: () => string; selfHost?: () => boolean } = {}): boolean {
-	return (deps.selfHost ?? selfHostEdition)() && (deps.enabled ?? oneChatSandboxEnabled)() && (deps.url ?? agentServiceUrl)() !== "";
+export function selfHostSandboxForAccounts(deps: SandboxDeps = {}): boolean {
+	return (deps.selfHost ?? selfHostEdition)() && "url" in sandboxAddress(deps);
 }
 
 /** The sandbox server for this conversation, or undefined for a guest, when the flag is off, the
@@ -57,28 +77,19 @@ export function selfHostSandboxForAccounts(deps: { enabled?: () => boolean; url?
 export function sandboxServerFor(
 	conversationId: string,
 	locals: App.Locals | undefined,
-	deps: { enabled?: () => boolean; url?: () => string; token?: () => string; selfHost?: () => boolean; demo?: () => boolean } = {}
+	deps: SandboxDeps & { token?: () => string } = {}
 ): McpServerConfig | undefined {
 	if (!locals?.user?._id) return undefined;
 	const none = (reason: string) => {
 		logger.info({ leg: "sandbox", reason, backgroundTask: Boolean(locals.backgroundTask) }, "[sandbox] not offered this turn");
 		return undefined;
 	};
-	if ((deps.demo ?? demoMode)()) return none("the no-data demo runs no code");
 	// The flag off is the operator's choice. Past it, a signed-in turn that still gets no sandbox says
 	// which setting refused it, so an operator whose chat cannot run code sees why.
-	if (!(deps.enabled ?? oneChatSandboxEnabled)()) return undefined;
-	const base = (deps.url ?? agentServiceUrl)();
-	if (!base) return none("SANDBOX_URL is unset");
+	const address = sandboxAddress(deps);
+	if (!("url" in address)) return address.refused ? none(address.refused) : undefined;
 	if (!conversationId) return none("no conversation id");
-	let url: URL;
-	try {
-		url = new URL("/mcp/", base);
-	} catch {
-		return none("SANDBOX_URL is not a URL");
-	}
-	const localHttp = url.protocol === "http:" && (deps.selfHost ?? selfHostEdition)() && agentHttpHostIsLocal(url);
-	if (url.protocol !== "https:" && !localHttp) return none(`plain http to ${url.host} outside a self-host's own network`);
+	const { url, localHttp } = address;
 	const commandSecs = locals.backgroundTask ? SANDBOX_BACKGROUND_COMMAND_SECS : SANDBOX_COMMAND_SECS;
 	return {
 		name: SANDBOX_SERVER_NAME,

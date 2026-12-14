@@ -156,13 +156,16 @@ async function drain(gen: AsyncGenerator<unknown, void, void> | undefined) {
 }
 
 describe("selfHostSandboxForAccounts", () => {
-	const on = { selfHost: () => true, enabled: () => true, url: () => "http://agent:8731" };
+	const on = { selfHost: () => true, enabled: () => true, url: () => "http://agent:8731", demo: () => false };
 
-	it("is true only on a self-host with a sandbox address and the flag on, so a guest is never sent to sign in for nothing", () => {
+	it("is true only on a self-host whose signed-in turns get the sandbox, so a guest is never sent to sign in for nothing", () => {
 		expect(selfHostSandboxForAccounts(on)).toBe(true);
 		expect(selfHostSandboxForAccounts({ ...on, selfHost: () => false })).toBe(false);
 		expect(selfHostSandboxForAccounts({ ...on, enabled: () => false })).toBe(false);
 		expect(selfHostSandboxForAccounts({ ...on, url: () => "" })).toBe(false);
+		expect(selfHostSandboxForAccounts({ ...on, demo: () => true })).toBe(false);
+		// The address a signed-in turn is refused for: plain http off the self-host's own network.
+		expect(selfHostSandboxForAccounts({ ...on, url: () => "http://sandbox.example.com:8731" })).toBe(false);
 	});
 });
 
