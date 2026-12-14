@@ -748,6 +748,10 @@ function generalWebBackend(): "firecrawl" | "searxng" {
 
 type SearxngResult = { url?: string; title?: string; content?: string; publishedDate?: string | null };
 
+/** Whether the link names a host. An engine that gives a path in place of a page's address reaches us as
+ *  `http:///path`, which `new URL` accepts by reading the path's first part as the host, so this reads the text. */
+const namesAHost = (url: string) => /^https?:\/\/[^/?#]/i.test(url);
+
 async function searchSearxng(
 	query: string,
 	limit: number,
@@ -764,7 +768,7 @@ async function searchSearxng(
 		const seen = new Set<string>();
 		const out: SearchCandidate[] = [];
 		for (const r of data.results ?? []) {
-			if (!r.url || seen.has(r.url) || isFringe(r.url)) continue;
+			if (!r.url || seen.has(r.url) || !namesAHost(r.url) || isFringe(r.url)) continue;
 			seen.add(r.url);
 			const asOf = r.publishedDate ? new Date(r.publishedDate) : undefined;
 			out.push({

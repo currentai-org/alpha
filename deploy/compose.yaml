@@ -940,8 +940,9 @@ configs:
     file: gatus.yaml
   # SearXNG's defaults, plus the json format the app reads, with the bot limiter and image proxy off.
   # Its default web engines are DuckDuckGo and Google CSE only, and both answer a cloud host's address
-  # with a CAPTCHA or "too many requests", which empties every search. Brave, Bing and Yahoo, off by
+  # with a CAPTCHA or "too many requests", which empties every search. Bing and Yahoo, off by
   # default, answer such a host, so they are on: one blocked engine then leaves results from the rest.
+  # Brave stays off: it gives its own redirect in place of each page's address, so no result can be opened.
   searxng_settings:
     content: |
       # SearXNG's defaults, less the radio engine: it looks up all.api.radio-browser.info at every start.
@@ -956,8 +957,6 @@ configs:
         safe_search: 1
         formats: [html, json]
       engines:
-        - name: brave
-          disabled: false
         - name: bing
           disabled: false
         - name: yahoo
