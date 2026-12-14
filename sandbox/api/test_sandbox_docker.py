@@ -7,6 +7,7 @@ removes. No CI job runs this backend against the real proxy and daemon."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import itertools
 import json
 import threading
@@ -591,6 +592,25 @@ def test_the_total_cap_holds_across_accounts_until_one_has_sat_unused_and_says_w
     b.connect("dan", "c", Tier.RUN_CODE)
     assert running(api) == 3
     assert b.find("ben", "c", Tier.RUN_CODE) is None and b.find("ann", "c", Tier.RUN_CODE) is not None
+
+
+def test_a_conversation_back_while_its_sandbox_is_removed_gets_a_new_one():
+    b, api, now = clocked(max_per_account=1)
+    b.connect("alice", "one", Tier.RUN_CODE)
+    now[0] += 1
+    remove, back = api.remove_container, []
+    with ThreadPoolExecutor(1) as pool:
+        def slow(*a, **kw):
+            if not back:
+                back.append(pool.submit(b.connect, "alice", "one", Tier.RUN_CODE))
+                with contextlib.suppress(TimeoutError):  # it has to wait for this removal
+                    back[0].result(0.5)
+            return remove(*a, **kw)
+        api.remove_container = slow
+        b.connect("alice", "two", Tier.RUN_CODE)
+        h = back[0].result(10)
+    assert "alpha-sbx-" + h.key in api.containers_by_name, "it was handed the sandbox being removed"
+    assert running(api) == 1
 
 
 def test_a_cap_of_zero_is_no_cap():

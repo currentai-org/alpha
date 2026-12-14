@@ -163,7 +163,8 @@ class DockerBackend:
         self._clock: Callable[[], float] = time.time
         self._room_lock = threading.Lock()  # one create at a time counts the sandboxes and adds its own
         self._running: Counter[str] = Counter()  # key -> commands running in it now
-        self._running_lock = threading.Lock()
+        self._leaving: set[str] = set()  # keys `_make_room` is removing now
+        self._running_lock = threading.Lock()  # held to pick a sandbox to remove, and to mark one used
 
     def _log(self, event: str, **fields: object) -> None:
         if self._log_event is not None:
@@ -242,8 +243,13 @@ class DockerBackend:
 
     def find(self, principal: str, conversation: str, tier: Tier) -> Handle | None:
         key = key_for(principal, conversation)
+        with self._running_lock:  # marked used before it is looked up, so `_make_room` can't pick it in between
+            if key in self._leaving:  # gone; `_create` waits for the removal to finish
+                return None
+            self._last_use[key] = self._clock()
         info = self._inspect(_name(key))
         if info is None:
+            self._last_use.pop(key, None)
             return None
         labels = info.get("Config", {}).get("Labels") or {}
         if labels.get(f"{_LABEL}.tier") != tier.value:
@@ -252,7 +258,6 @@ class DockerBackend:
             # Stopped (a daemon restart, an OOM kill): its tmpfs workspace is gone, so start clean.
             self._remove(key)
             return None
-        self._last_use[key] = self._clock()
         return Handle(key=key, tier=tier, ref=info["Id"])
 
     def connect(self, principal: str, conversation: str, tier: Tier, *, on_wait: OnWait | None = None,
@@ -313,26 +318,36 @@ class DockerBackend:
         """Hold both caps before a sandbox is added. Over its own cap an account loses its longest unused sandbox, files
         and all. At the machine's cap the longest unused one of anybody's goes once it is SPARE_AFTER_SECS idle. One
         with a command running is never taken; with none to take, the person is told why there is no new one."""
-        c, now = self._cfg, self._clock()
-        boxes: dict[str, tuple[str, float]] = {}  # key -> its account and when it was last used; -inf once stopped
+        c = self._cfg
+        boxes: dict[str, tuple[str, float]] = {}  # key -> its account and when it was made; -inf once stopped
         for info in self._ours():
             labels = info.get("Labels") or {}
             k = labels.get(f"{_LABEL}.key", "")
             if not k or k == key or labels.get(f"{_LABEL}.role"):
                 continue
-            used = self._last_use.get(k, float(info.get("Created", now)))
-            boxes[k] = (labels.get(f"{_LABEL}.owner", ""), used if info.get("State") == "running" else -math.inf)
+            made = float(info.get("Created", self._clock()))
+            boxes[k] = (labels.get(f"{_LABEL}.owner", ""), made if info.get("State") == "running" else -math.inf)
+
+        def used(k: str) -> float:  # read when asked: it may have been used since the list above was made
+            made = boxes[k][1]
+            return made if made == -math.inf else self._last_use.get(k, made)
 
         def free(cap: int, among: list[str], idle: float) -> bool:
-            with self._running_lock:
-                spare = sorted((k for k in among if not self._running[k] and now - boxes[k][1] >= idle),
-                               key=lambda k: boxes[k][1])
             over = len(among) - cap + 1
-            if len(spare) < over:
-                return False
-            for k in spare[:max(0, over)]:
-                self._remove(k)
-                del boxes[k]
+            with self._running_lock:
+                now = self._clock()
+                spare = sorted((k for k in among if not self._running[k] and now - used(k) >= idle), key=used)
+                if len(spare) < over:
+                    return False
+                going = spare[:max(0, over)]
+                self._leaving.update(going)
+            try:
+                for k in going:
+                    self._remove(k)
+                    del boxes[k]
+            finally:
+                with self._running_lock:
+                    self._leaving.difference_update(going)
             return True
 
         mine = [k for k, (o, _) in boxes.items() if o == owner]
