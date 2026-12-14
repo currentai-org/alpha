@@ -230,7 +230,8 @@ deploy/aws/standup/step8-currentbot.sh apply \
 It shows the plan, `38 to add`, and waits for you to type `yes`. The mailbox gets the alarms and GuardDuty findings once
 someone clicks the link AWS mails to it. Findings go nowhere else, so leave that line out (`37 to add`) only if your
 organization already watches GuardDuty. `<guardrail-args>` is `-var permissions_boundary_arn=<arn>` and
-`-var iam_path=<path>` if your organization requires them, or nothing.
+`-var iam_path=<path>` if your organization requires them, or nothing. An apply refused on `iam:CreateRole` needs one of
+them: add it and run the same command again, and it carries on from where it stopped.
 
 Then wait for the host to finish setting itself up, and give it its fixed address. The address comes second because
 attaching it cuts the host's connections. `<instance-id>` is the `instance:` line the apply printed:
@@ -339,12 +340,18 @@ and release the address yourself afterward.
 
 In one account: the apply, a restore from a snapshot, a signed release, a forced alarm and the destroy.
 
-Between two accounts: the data copy of steps 3 and 4, on a 5 GB disk of made-up files. The new volume held the same
-bytes with the move key disabled. The snapshot and the two copies took about a minute and a half in all. No host was
-stopped.
+Between two accounts, on a 5 GB disk of made-up files: steps 3 and 4 in order, with a stand-in host that wrote to the
+disk every second until it was stopped. Stopping it, the snapshot and the two copies took about two minutes. The new
+host came up with every file, the last second's writes included, and the move key is not needed after the copy. The
+first apply, the host's own setup and the second apply took about three and a half minutes, and a further apply found
+nothing to change.
+
+Under a service control policy that refuses a role with no path and no boundary: the first apply without
+`<guardrail-args>` stopped partway, and the same command with `iam_path` set finished it.
 
 Never tried:
 
-- step 4's two applies, with the snapshot, the mailbox and the fixed address, beyond their plans;
-- an organization's service control policies or permissions boundary;
+- step 4's alarm mailbox together with the snapshot;
+- moving the real bot: the stand-in ran no release and held no Slack connection;
+- a permissions boundary, or any other service control policy;
 - an applying role narrower than administrator.
