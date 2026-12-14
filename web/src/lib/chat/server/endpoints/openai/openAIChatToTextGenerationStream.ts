@@ -54,7 +54,7 @@ function tagCount(text: string, tag: string): number {
 	return text.split(tag).length - 1;
 }
 
-function contentText(value: unknown): { text: string; thinking: string } {
+export function contentText(value: unknown): { text: string; thinking: string } {
 	if (typeof value === "string") return { text: value, thinking: "" };
 	if (!Array.isArray(value)) return { text: "", thinking: "" };
 	// Once per instance, the part types only: the line shows that this path ran.
