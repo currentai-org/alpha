@@ -78,6 +78,8 @@ stack_dir=deploy smoke=./smoke.sh
 if [ "${UPDATE_STACK:-}" = selfhost ]; then stack_dir=selfhost smoke=../deploy/smoke.sh; fi
 # The workflow turns guest chat on for its other stacks, and compose reads that ahead of .env.
 case "${UPDATE_STACK:-}" in members | unset) unset AUTOMATIC_LOGIN ;; esac
+# A release commit carries its own tag and the candidate's, and `git describe` names only one of them.
+at_tag() { [ -n "$(git tag --points-at HEAD --list "$1")" ]; }
 serving() { curl -fsS --max-time 10 "$BASE/chat/api/version" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 
 case "$mode" in
@@ -117,10 +119,11 @@ prepare)
 	digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' "$tmp/push.log" | sed -n '1s/^digest: //p')
 	[[ "$digest" == sha256:* ]] || fail "docker push printed no digest"
 
-	# The repository the host's checkout comes from: every release tag, and this commit as v<candidate>.
+	# The repository the host's checkout comes from: every release tag, and this commit as v<candidate>, even when
+	# that release was tagged on main after this run began.
 	git init -q --bare "$origin"
 	git -C "$repo_root" push -q "$origin" 'refs/tags/v*:refs/tags/v*'
-	git -C "$repo_root" push -q "$origin" "HEAD:refs/tags/v$cand" "HEAD:refs/heads/main"
+	git -C "$repo_root" push -q "$origin" "+HEAD:refs/tags/v$cand" "HEAD:refs/heads/main"
 
 	mkdir -p "$work/shim"
 	cp "$repo_root/.github/deploy-update-docker-shim.sh" "$work/shim/docker"
@@ -251,8 +254,13 @@ seed | check)
 		echo "code ran in the sandbox after the update" | tee -a "$summary"
 	fi
 	if [ "${UPDATE_STACK:-}" = unset ]; then
-		code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/api/models")
-		[ "$code" != 200 ] || fail "guests still chat after the update, so this leg did not cross the change of default"
+		# Exactly the redirect to sign-in: an error or a timeout is not guest chat turned off.
+		sent=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$BASE/api/models" || true)
+		case "$sent" in
+			"302 "*/login*) ;;
+			"200 "*) fail "guests still chat after the update, so this leg did not cross the change of default" ;;
+			*) fail "after the update a visitor with no session got '$sent', not a redirect to sign-in" ;;
+		esac
 		[ "$(sql "select count(*) from conversations where id = '$(cat "$state/guest.id")'")" = 1 ] ||
 			fail "the guest's conversation is gone after the update"
 		echo "the update turned guest chat off and kept the guest's conversation" | tee -a "$summary"
@@ -274,7 +282,7 @@ update)
 		if [ "$code" = 0 ] || ! grep -q 'nothing answers' "$work/update.log"; then
 			fail "update.sh on a members-only $was exited $code without saying nothing answers, so deploy/README.md is wrong about it"
 		fi
-		[ "$(git describe --tags --exact-match)" = "v$was" ] || fail "update.sh stopped, and left the checkout off v$was"
+		at_tag "v$was" || fail "update.sh stopped, and left the checkout off v$was"
 		# deploy/README.md, "Upgrade", steps 2 to 4. The image is named by digest, as "Verify the image" offers,
 		# since this build's tag is not in the registry.
 		started=$(date +%s)
@@ -318,7 +326,7 @@ update)
 	if grep -q 'rolled back\|restoring' "$work/update.log"; then fail "update.sh rolled back"; fi
 	[ ! -e .update-failed ] || fail "update.sh left .update-failed: $(cat .update-failed)"
 	[ "$(serving)" = "$UPDATE_CANDIDATE" ] || fail "web reports $(serving), not $UPDATE_CANDIDATE"
-	[ "$(git describe --tags --exact-match)" = "v$UPDATE_CANDIDATE" ] || fail "the checkout is not at v$UPDATE_CANDIDATE"
+	at_tag "v$UPDATE_CANDIDATE" || fail "the checkout is not at v$UPDATE_CANDIDATE"
 	echo "update.sh moved $from to $UPDATE_CANDIDATE in $took s, no rollback" | tee -a "$summary"
 	if [ "${UPDATE_STACK:-}" = selfhost ]; then
 		# The release's own selfhost/update.sh, a link to deploy/update.sh, now runs the next timer run.
