@@ -2,7 +2,7 @@
 	"name": "aipotluck-web",
 	"private": true,
 	"license": "MIT AND Apache-2.0",
-	"version": "0.3.0-preview.38",
+	"version": "0.3.0-preview.39",
 	"packageManager": "pnpm@11.0.8",
 	"type": "module",
 	"scripts": {
@@ -222,7 +222,6 @@
 		"ip-address": "^10.7.4",
 		"js-yaml": "^5.4.1",
 		"json5": "^2.2.3",
-		"jszip": "^3.10.1",
 		"katex": "^0.18.5",
 		"linkedom": "^0.18.13",
 		"lottie-web": "^5.13.0",

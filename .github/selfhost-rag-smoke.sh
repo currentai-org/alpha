@@ -12,7 +12,7 @@
 #      web is still re-embedding the catalog's ~3,000 product and organisation chunks in the background,
 #      which pauses for it, so it also shows that work does not push a first turn past its deadline.
 #   3b. Once those chunks are re-embedded, a guest's question about one catalog product cites its page.
-#   4. The first account, made an admin by ALPHA_ADMIN_EMAILS alone, uploads a document and activates it;
+#   4. The first account, made an admin by ALPHA_ADMIN_EMAILS alone, uploads a Word file and activates it;
 #      a guest's question only it answers grounds on it, verified the same way.
 # Exits non-zero on any failure.
 set -euo pipefail
@@ -198,14 +198,25 @@ fi
 diff "$tmp/want" "$tmp/shown" > "$tmp/features.diff" || fail "/admin/features does not match ALPHA_PLACEMENTS: $(tr '\n' ' ' < "$tmp/features.diff")"
 echo "ok   /admin/features shows $(grep -c '=on$' "$tmp/shown") pieces on, $(grep -c '=off$' "$tmp/shown") off, $(grep -c '=not recorded$' "$tmp/shown") not recorded, as .env records"
 
-cat > "$tmp/harbour.md" <<'DOC'
-# Lantern Harbour ferry timetable
-
-The Lantern Harbour ferry to Quillon Island leaves from Pier 7 every day at 06:40, 11:15 and 17:50.
-The crossing takes 42 minutes. Bicycles travel free; cars must be booked a day ahead at the pier office.
-DOC
+# A Word file, which web reads in a Node process of its own (rag/wordText.ts): this is where the packaged image
+# shows it can start that process and find mammoth.
+python3 - "$tmp/harbour.docx" <<'PY'
+import sys, zipfile
+paragraphs = [
+    "Lantern Harbour ferry timetable",
+    "The Lantern Harbour ferry to Quillon Island leaves from Pier 7 every day at 06:40, 11:15 and 17:50.",
+    "The crossing takes 42 minutes. Bicycles travel free; cars must be booked a day ahead at the pier office.",
+]
+openxml = "http://schemas.openxmlformats.org"
+word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("[Content_Types].xml", f'<?xml version="1.0"?><Types xmlns="{openxml}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="{word}"/></Types>')
+    z.writestr("_rels/.rels", f'<?xml version="1.0"?><Relationships xmlns="{openxml}/package/2006/relationships"><Relationship Id="r1" Type="{openxml}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs)
+    z.writestr("word/document.xml", f'<?xml version="1.0"?><w:document xmlns:w="{openxml}/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>')
+PY
 code=$(curl -s -o "$tmp/upload" -w '%{http_code}' --max-time 120 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
-	-F "files=@$tmp/harbour.md;type=text/markdown" -F "source=selfhost smoke" "$BASE/admin/rag/upload")
+	-F "files=@$tmp/harbour.docx;type=application/vnd.openxmlformats-officedocument.wordprocessingml.document" -F "source=selfhost smoke" "$BASE/admin/rag/upload")
 up=$(cat "$tmp/upload")
 [ "$code" = 200 ] || fail "the upload answered HTTP $code: $(head -c 300 "$tmp/upload")"
 doc=$(jq -r '.id // empty' <<<"$up")

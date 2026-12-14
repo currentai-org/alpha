@@ -9,8 +9,7 @@ vi.mock("$lib/chat/server/flags", () => ({
 	ensureFlagsPolled: async () => {},
 }));
 const authHandler = vi.fn(async () => new Response("ok"));
-vi.mock("$lib/chat/server/betterAuth", () => ({ getAuth: () => ({}) }));
-vi.mock("better-auth/svelte-kit", () => ({ toSvelteKitHandler: () => authHandler }));
+vi.mock("$lib/chat/server/betterAuth", () => ({ getAuth: () => ({ handler: authHandler }) }));
 vi.mock("$lib/chat/server/workspacesGate", () => ({ workspaceOrgCreationEnabled: () => true }));
 
 const { demoMode } = await import("./demo");

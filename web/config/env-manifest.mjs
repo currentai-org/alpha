@@ -65,6 +65,12 @@
 // messageUpdates.ts) therefore fires and retries on Preview but never on Production.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 export const ENV_MANIFEST = {
+	ADDRESS_HEADER: {
+		desc: "Behind a proxy only: the request header that carries the visitor's address, X-Forwarded-For for most proxies. The Node server (adapter-node) reads it, and the per-address limits count by it. Unset, the address is the connection's own, so behind a proxy everyone counts as one visitor and web logs a warning. Leave it unset with no proxy, where anyone could write the header. Not read on Vercel.",
+	},
+	XFF_DEPTH: {
+		desc: "With ADDRESS_HEADER=X-Forwarded-For: how many proxies stand in front of web, so which address from the header's end is the visitor's. Default 1. Read by the Node server only.",
+	},
 	ADMIN_CLI_LOGIN: {},
 	ADMIN_TOKEN: { secret: true },
 	// brute-force lockout for the admin CLI-token check (validate-token/+server.ts, adminTokenRate.ts) —
