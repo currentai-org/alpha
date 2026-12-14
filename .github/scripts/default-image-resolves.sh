@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Can a stranger pull the image this branch tells them to? Every tracked file outside CHANGELOG.md and .github/ that
 # names ghcr.io/currentai-org/alpha:<version> (the compose defaults, the README tables and the verify
-# commands) is read, and each tag is asked for anonymously, the way `docker compose pull` asks. Every other
+# commands) is read, and each tag is asked for anonymously, the way `docker compose pull` asks. So is
+# ghcr.io/currentai-org/alpha-datasette:<version>, which a release tag also publishes (datasette-image.yml). Every other
 # ghcr.io image a compose file under deploy/ or selfhost/ pulls (the model servers, the embedder, the
 # connectors) is asked for the same way, by digest when it pins one, with no grace: nothing of ours
 # publishes it, so a missing one fails at once.
@@ -46,63 +47,77 @@ manifest() {
 	curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $t" -H "Accept: $accept" \
 		"$registry/v2/$1/manifests/$2" 2>/dev/null || echo 000
 }
-# publish_run TAG: "<conclusion> <url>" of the latest Publish image run on the v<TAG> push, "none" when there
+# publish_run TAG WORKFLOW: "<conclusion> <url>" of WORKFLOW's latest run on the v<TAG> push, "none" when there
 # is none, empty when GitHub could not be read.
 publish_run() {
 	local body auth=()
 	[ -z "${GITHUB_TOKEN:-}" ] || auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
 	body=$(curl -fsS --max-time 20 "${auth[@]}" -H 'Accept: application/vnd.github+json' \
-		"$api/repos/$repo/actions/workflows/image.yml/runs?branch=v$1&event=push&per_page=1" 2>/dev/null) || return 0
+		"$api/repos/$repo/actions/workflows/$2/runs?branch=v$1&event=push&per_page=1" 2>/dev/null) || return 0
 	jq -r '.workflow_runs[0] // empty | "\(.conclusion // "running") \(.html_url)"' <<<"$body" 2>/dev/null | grep . || echo none
 }
 out() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1" >> "$GITHUB_OUTPUT"; }
 finish() { out "state=$1"; out "missing=${missing# }"; out "age_hours=$oldest"; exit "$2"; }
 
-pins=$(git grep -nE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" -- ':!CHANGELOG.md' ':!.github/' 2>/dev/null)
-[ -n "$pins" ] || { echo "no ghcr.io/$repo:<version> pin found in any tracked file"; finish unread 2; }
-tags=$(grep -oE "ghcr\.io/$repo:[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?" <<<"$pins" | sed "s#.*:##" | sort -u)
-
-for tag in $tags; do
-	code=$(manifest "$repo" "$tag")
-	# The tag ends at a character no version holds, so 1.2.0 never matches a 1.2.0-preview.N pin.
-	exact="ghcr\.io/$repo:${tag//./\\.}([^-.0-9a-z]|\$)"
-	where=$(grep -E "$exact" <<<"$pins" | cut -d: -f1,2 | paste -sd' ')
-	case "$code" in
-		200) echo "ok   $tag resolves ($where)" ;;
-		404)
-			missing="$missing $tag"
-			# The oldest commit that added the tag, so a later edit naming it again does not restart the grace.
-			pinned_at=$(git log --format=%ct -G "$exact" -- . ':!CHANGELOG.md' ':!.github/' 2>/dev/null | sed -n '$p')
-			if [ -n "$pinned_at" ]; then
-				age=$(( ($(date +%s) - pinned_at) / 3600 ))
-				# The oldest missing pin decides, so a fresh pin never hides one that has been missing for days.
-				{ [ -z "$oldest" ] || [ "$age" -gt "$oldest" ]; } && oldest=$age
-				echo "MISSING $tag, pinned ${age}h ago, is not on the registry ($where)"
-				if [ "$age" -lt "$grace" ]; then
-					run=$(publish_run "$tag")
-					case "$run" in
-						failure* | cancelled* | timed_out*)
-							publish_failed="$publish_failed $tag"
-							echo "  its Publish image run ended ${run%% *}, so no image is coming: ${run#* }" ;;
-						"") echo "  its Publish image runs could not be read, so the ${grace}h grace stands" ;;
-						none) echo "  no Publish image run for v$tag yet" ;;
-						*) echo "  its Publish image run is ${run%% *}: ${run#* }" ;;
-					esac
+# The images a release tag publishes, each with the workflow that builds it.
+version='[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?'
+for own in "$repo image.yml" "$repo-datasette datasette-image.yml"; do
+	image=${own% *} workflow=${own#* }
+	pins=$(git grep -nE "ghcr\.io/$image:$version" -- ':!CHANGELOG.md' ':!.github/' 2>/dev/null)
+	if [ -z "$pins" ]; then
+		[ "$image" != "$repo" ] || { echo "no ghcr.io/$repo:<version> pin found in any tracked file"; finish unread 2; }
+		continue
+	fi
+	tags=$(grep -oE "ghcr\.io/$image:$version" <<<"$pins" | sed "s#.*:##" | sort -u)
+	for tag in $tags; do
+		# Alpha's own image is named by its tag alone, any other by its full name.
+		name=$tag; [ "$image" = "$repo" ] || name=ghcr.io/$image:$tag
+		code=$(manifest "$image" "$tag")
+		# The tag ends at a character no version holds, so 1.2.0 never matches a 1.2.0-preview.N pin.
+		exact="ghcr\.io/$image:${tag//./\\.}([^-.0-9a-z]|\$)"
+		where=$(grep -E "$exact" <<<"$pins" | cut -d: -f1,2 | paste -sd' ')
+		case "$code" in
+			200) echo "ok   $name resolves ($where)" ;;
+			404)
+				missing="$missing $name"
+				# The oldest commit that added the tag, so a later edit naming it again does not restart the grace.
+				pinned_at=$(git log --format=%ct -G "$exact" -- . ':!CHANGELOG.md' ':!.github/' 2>/dev/null | sed -n '$p')
+				if [ -n "$pinned_at" ]; then
+					age=$(( ($(date +%s) - pinned_at) / 3600 ))
+					# The oldest missing pin decides, so a fresh pin never hides one that has been missing for days.
+					{ [ -z "$oldest" ] || [ "$age" -gt "$oldest" ]; } && oldest=$age
+					echo "MISSING $name, pinned ${age}h ago, is not on the registry ($where)"
+					if [ "$age" -lt "$grace" ]; then
+						run=$(publish_run "$tag" "$workflow")
+						case "$run" in
+							failure* | cancelled* | timed_out*)
+								publish_failed="$publish_failed $name"
+								echo "  its Publish image run ended ${run%% *}, so no image is coming: ${run#* }" ;;
+							"") echo "  its Publish image runs could not be read, so the ${grace}h grace stands" ;;
+							none) echo "  no Publish image run for v$tag yet" ;;
+							*) echo "  its Publish image run is ${run%% *}: ${run#* }" ;;
+						esac
+					fi
+				else
+					undated=1
+					echo "MISSING $name is not on the registry, and the commit that pinned it is not in this clone's history, so no grace applies ($where)"
 				fi
-			else
-				undated=1
-				echo "MISSING $tag is not on the registry, and the commit that pinned it is not in this clone's history, so no grace applies ($where)"
-			fi
-			;;
-		*) echo "the registry answered $code for $tag"; finish unread 2 ;;
-	esac
+				;;
+			401 | 403)
+				# The token request refused, so the package is private or deleted: no build in progress fixes that.
+				missing="$missing $name" undated=1
+				echo "MISSING $name may not be pulled anonymously, answered $code ($where)"
+				;;
+			*) echo "the registry answered $code for $name"; finish unread 2 ;;
+		esac
+	done
 done
 
 # Every other ghcr.io image the compose files pull. A digest decides what `docker pull` fetches, so it is
 # the reference asked for when the pin carries one; a ${VAR:-default} pin is read for its default.
 # Only a name with a tag or a digest is a pin; a bare name is prose, such as a comment naming the image.
 others=$(git grep -nhoE "ghcr\.io/[a-z0-9._-]+/[a-z0-9._/-]+(:[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})" \
-	-- 'deploy/*compose*.y*ml' 'selfhost/*compose*.y*ml' 2>/dev/null | cut -d: -f2- | grep -vE "^ghcr\.io/${repo}[:@]" | sort -u)
+	-- 'deploy/*compose*.y*ml' 'selfhost/*compose*.y*ml' 2>/dev/null | cut -d: -f2- | grep -vE "^ghcr\.io/${repo}(-datasette)?:[0-9]" | sort -u)
 for image in $others; do
 	path=${image#ghcr.io/}
 	case "$path" in
