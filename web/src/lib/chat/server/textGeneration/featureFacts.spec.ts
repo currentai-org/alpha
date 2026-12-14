@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import manifest from "../../../../../../deploy/features.json";
 
 const gates = vi.hoisted(() => ({ scanner: true, multimodal: true, dictation: true, images: true, documents: true, readAloud: true }));
 vi.mock("$lib/chat/server/storage/csamScan", () => ({ csamScanAllowsUploads: () => gates.scanner }));
@@ -12,7 +13,7 @@ const sandbox = vi.hoisted(() => ({ forAccounts: false, longTasks: false }));
 vi.mock("$lib/chat/server/mcp/sandboxServer", () => ({ selfHostSandboxForAccounts: () => sandbox.forAccounts }));
 vi.mock("$lib/chat/server/mcp/backgroundTaskKit", () => ({ longTasksAvailable: () => sandbox.longTasks }));
 
-const { resolveFeatureFacts, featuresClause } = await import("./persona");
+const { resolveFeatureFacts, featuresClause, NO_AGENT_FACT } = await import("./persona");
 
 // The prompt may name only what this visitor's composer shows. The composer drops the whole
 // attach control when the upload scanner config is incomplete (layoutData.ts), so the prompt must too, or the
@@ -196,25 +197,30 @@ describe("resolveFeatureFacts model choice and web search", () => {
 // On a self-host without the agent option, a request for a long task got "this chat has no shell or file
 // access" and nothing about what would make it possible, so neither the person nor the operator learned
 // that long tasks exist. The prompt now names what is missing and who turns it on.
-describe("a self-host with no agent service says long tasks need Agent mode", () => {
+describe("a self-host with no agent service says long tasks need the option setup.sh calls Code sandbox", () => {
 	beforeEach(() => {
 		Object.assign(gates, { scanner: true, multimodal: true, dictation: true, images: true, documents: true, readAloud: true });
 		agent.selfHostWithout = false;
 	});
 
-	it("tells the model there is no sandbox and that the operator's Agent mode turns long tasks on", () => {
+	it("tells the model there is no sandbox and that the operator's Code sandbox turns long tasks on", () => {
 		agent.selfHostWithout = true;
 		const facts = resolveFeatureFacts({ multimodal: true });
 		expect(facts.noAgent).toBe(true);
 		const clause = featuresClause(facts);
 		expect(clause).toMatch(/can't run code, read or write files, or run a long task in the background here/);
-		expect(clause).toMatch(/this server's operator can turn on Agent mode to make it possible, and always use the name Agent mode/);
+		expect(clause).toMatch(/this server's operator can turn on the option "Code sandbox" to make it possible, and always write that name exactly so, untranslated/);
+	});
+
+	it("names the option as setup.sh lists it, so an operator who is told can find it", () => {
+		const option = manifest.features.find((f) => f.id === "agent")?.name;
+		expect(NO_AGENT_FACT).toContain(`turn on the option "${option}" to`);
 	});
 
 	it("says nothing about a sandbox where the agent service is configured, or on hosted", () => {
 		const facts = resolveFeatureFacts({ multimodal: true });
 		expect(facts).not.toHaveProperty("noAgent");
-		expect(featuresClause(facts)).not.toMatch(/Agent mode|sandbox/);
+		expect(featuresClause(facts)).not.toMatch(/sandbox/i);
 	});
 });
 

@@ -916,11 +916,12 @@ export function featuresClause(facts: FeatureFacts): string {
 	return `This app offers ${offered.map((f) => f[0]).join("; ")}. If asked what this app can or can't do, answer from this sentence, not from search results or sources, which describe other products; never call this app text-only or say it has no ${denials.join(", ")}.${controls ? ` ${controls}` : ""}`;
 }
 
-// On a self-host whose operator did not choose Agent mode, told nothing, the model answers a request for
+// On a self-host whose operator did not choose the code sandbox, told nothing, the model answers a request for
 // a long task with "this chat has no shell or file access" and files to paste, so nobody learns that long
-// tasks exist or what turns them on.
+// tasks exist or what turns them on. The name is the one deploy/setup.sh and selfhost/README.md use, so
+// an operator who is told it can look it up.
 export const NO_AGENT_FACT =
-	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say in one plain sentence, in their language, that this server's operator can turn on Agent mode to make it possible, and always use the name Agent mode. Then help as far as the answer itself can.";
+	"This server runs no sandbox: you can't run code, read or write files, or run a long task in the background here. Asked to do one of those, say in one plain sentence, in their language, that this server's operator can turn on the option \"Code sandbox\" to make it possible, and always write that name exactly so, untranslated. Then help as far as the answer itself can.";
 
 // A guest on a self-host that has the sandbox gets no sandbox tools and, told nothing, the model answers
 // that this app has no way to run code or a long task, when signing in is all it takes.

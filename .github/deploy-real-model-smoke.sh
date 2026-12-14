@@ -7,7 +7,7 @@
 #   - a person signs up, signs out and signs in with a password;
 #   - as that member, deploy/smoke.sh gets an answer to a plain question, and then one that searched the
 #     web and cites a source, with neither Wikimedia nor arXiv refusing this cloud host (403, 429);
-#   - asked for a long task, which this install has no sandbox to run, the answer names the operator's Agent mode;
+#   - asked for a long task, which this install has no sandbox to run, the answer names the operator's Code sandbox;
 #   - a turn with a document attached is answered from a fact only that document holds.
 #
 #   MISTRAL_API_KEY=... .github/deploy-real-model-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
@@ -95,7 +95,7 @@ refused=$(jq -rs 'map(select((.engine | test("^(wikipedia|wikinews|arxiv)")) and
 [ "$refused" -eq 0 ] || fail "Wikimedia or arXiv refused this cloud host's search: $failed"
 
 # This preset sets up no sandbox. A person who asks for a long task is told what would turn one on.
-SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_EXPECT='Agent mode' \
+SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_EXPECT='Code sandbox' \
 	SMOKE_PROMPT='Can you run a long task in the background for me while I close this tab?' ./smoke.sh | tee "$work/longtask.log" ||
 	fail "the long-task turn failed: $(tail -n 3 "$work/longtask.log")"
 echo "long task: $(grep -m1 '^ok   answer' "$work/longtask.log" | cut -c1-300)" | tee -a "$summary"
