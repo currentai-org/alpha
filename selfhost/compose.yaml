@@ -280,7 +280,7 @@ services:
   # Only with --profile searxng: SearXNG (AGPL-3.0), a metasearch engine, for open-web search without a
   # Firecrawl key. It does nothing until .env also sets SEARXNG_URL=http://searxng:8080, and the app asks it
   # only while FIRECRAWL_API_KEY is unset. It queries the search engines its settings enable
-  # (Brave, Bing, DuckDuckGo, Google and Yahoo) from this machine, so they see this
+  # (Bing, DuckDuckGo, Google and Yahoo) from this machine, so they see this
   # machine's address and never the person's. The settings at the end of this file add the `json` format
   # the app reads and keep the bot limiter off, since only the web service reaches it: its port is not
   # published. With no SEARXNG_SECRET in .env each start picks a random secret, which signs only SearXNG's
@@ -853,7 +853,8 @@ configs:
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot
   # limiter and image proxy off. Its default web engines are DuckDuckGo and Google CSE only, and both
   # answer a cloud host's address with a CAPTCHA or "too many requests", which empties every search.
-  # Brave, Bing and Yahoo, off by default, answer such a host, so they are on as well.
+  # Bing and Yahoo, off by default, answer such a host, so they are on as well. Brave stays off: it gives its
+  # own redirect in place of each page's address, so no result can be opened.
   searxng_settings:
     content: |
       # SearXNG's defaults, less the radio engine: it looks up all.api.radio-browser.info at every start.
@@ -868,8 +869,6 @@ configs:
         safe_search: 1
         formats: [html, json]
       engines:
-        - name: brave
-          disabled: false
         - name: bing
           disabled: false
         - name: yahoo
