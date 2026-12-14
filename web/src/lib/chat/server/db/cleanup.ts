@@ -3,7 +3,7 @@
  *
  * MongoDB expired these rows with native TTL indexes (`expireAfterSeconds`). Postgres has no native
  * TTL, so expiry is enforced two ways: the app already IGNORES expired rows at query time (e.g.
- * tokenCaches filters `createdAt > now-5min`, sessions check `expiresAt`), and this job DELETES them so
+ * sessions check `expiresAt`), and this job DELETES them so
  * they don't accumulate. Correctness never depends on the GC having run — it only bounds table growth.
  *
  * Run daily by the worker (worker/schedules.ts), by a scheduler calling `/chat/api/cleanup`, or locally with
@@ -49,7 +49,7 @@ import * as schema from "./schema";
 // which runs outside Vite and can't resolve SvelteKit's `$lib` alias.
 import { RETENTION_MS, SAFETY_RECORD_RETENTION_DAYS } from "../../constants/retention";
 
-// tokenCaches: the auth path honours a 5-minute cache by query (auth.ts) — match it here.
+// tokenCaches: nothing writes these rows now, so this drains what an older version left.
 const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
 // abortedGenerations: cross-instance stop markers. They matter only while a generation is in flight;
 // no generation runs anywhere near an hour, so an hour-old marker is certainly dead. Generous on

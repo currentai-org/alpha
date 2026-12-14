@@ -19,9 +19,8 @@
  * it's Better-Auth-backed, the linked Better Auth `account`/`passkey`/`session`/`user` rows — those are
  * keyed by BETTER AUTH'S OWN user.id (stored on the shadow row as `betterAuthUserId`, since it can't be
  * recovered from `_id`, a one-way hash of it — see the comment on that field in types/User.ts). And
- * `token_caches`, if the account ever used the bearer-token API path: keyed by the raw Hugging Face user
- * id (the SAME value as `users.hfUserId`), not by `_id`, matching auth.ts's
- * `tokenCaches.insertOne({ userId: data.id, ... })`.
+ * `token_caches`, which nothing writes now but an older version may have: keyed by the raw Hugging Face
+ * user id (the SAME value as `users.hfUserId`), not by `_id`.
  *
  * The account goes only when the caller asks for it (`deleteAccount`). "Forget everything" clears
  * a signed-in person's data and leaves them signed in to the same account, the way a browser's "clear
