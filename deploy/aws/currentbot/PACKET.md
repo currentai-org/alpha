@@ -113,9 +113,8 @@ access first. The check asks about the ways in that we know of: commands and ses
 and keys, changing its user data, and using a snapshot of its disk. It isn't proof that nobody else can get in, and it
 doesn't simulate service control or resource policies.
 
-**3. Engineer: stop the old bot and share its data.** *Not yet rehearsed between two accounts.* A snapshot under AWS's
-default EBS key can't be shared with another account, so the data crosses under a key made for the move. In the old
-account, look before you stop anything:
+**3. Engineer: stop the old bot and share its data.** A snapshot under AWS's default EBS key can't be shared with
+another account, so the data crosses under a key made for the move. In the old account, look before you stop anything:
 
 ```sh
 export AWS_PROFILE=<old-account-profile> AWS_REGION=eu-central-1
@@ -203,8 +202,8 @@ after about ten minutes. Set `key`, `snap` and `share` to the ids already printe
 again, and go on only once it succeeds. Never take the snapshot before the host reads `stopped`: the bot would still be
 writing.
 
-**4. Administrator: copy the data in, then apply.** *The copy is not yet rehearsed between two accounts.* It is under
-your account's own key, so it no longer depends on the old account.
+**4. Administrator: copy the data in, then apply.** The copy is under your account's own key, so it no longer depends on
+the old account.
 
 ```sh
 export AWS_PROFILE=<admin-profile> AWS_REGION=eu-central-1
@@ -214,9 +213,12 @@ echo "started: $mine"
 aws ec2 wait snapshot-completed --snapshot-ids "$mine" && echo "copied: $mine"
 ```
 
-Go on only once it prints `copied:` with a snapshot id. If the wait gives up first, run the last line again in the
-same terminal. The stack reads that id once, when it makes the volume: an empty one gives the bot an empty disk,
-another snapshot gives it the wrong data, and correcting it later changes nothing.
+Go on only once it prints `copied:` with a snapshot id. A `started:` line alone proves nothing: AWS prints an id even
+for a snapshot it can't read. If the wait ends with `Max attempts exceeded`, run the last line again in the same
+terminal. If it ends with `terminal failure state`, that copy has failed for good: check the snapshot id, ask the
+engineer whether the share went through, then run the whole block again. The stack reads that id once, when it makes the
+volume: an empty one gives the bot an empty disk, another snapshot gives it the wrong data, and correcting it later
+changes nothing.
 
 ```sh
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket> REGION=eu-central-1
@@ -335,9 +337,14 @@ and release the address yourself afterward.
 
 ## What has been rehearsed
 
-In one account: the apply, a restore from a snapshot, a signed release, a forced alarm and the destroy. Never tried:
+In one account: the apply, a restore from a snapshot, a signed release, a forced alarm and the destroy.
 
-- copying the data between two accounts (steps 3 and 4);
+Between two accounts: the data copy of steps 3 and 4, on a 5 GB disk of made-up files. The new volume held the same
+bytes with the move key disabled. The snapshot and the two copies took about a minute and a half in all. No host was
+stopped.
+
+Never tried:
+
 - step 4's two applies, with the snapshot, the mailbox and the fixed address, beyond their plans;
 - an organization's service control policies or permissions boundary;
 - an applying role narrower than administrator.
