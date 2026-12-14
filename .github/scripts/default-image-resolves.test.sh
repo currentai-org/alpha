@@ -142,6 +142,30 @@ check "an image whose repository refuses a pull token is missing" '[ "$rc" = 1 ]
 rm -f "$dir/refused"
 git -C "$dir/work" rm -q deploy/compose.yaml && git -C "$dir/work" commit -q -m "third-party pins gone"
 
+# The Datasette image a release tag also publishes, pinned beside alpha's own.
+datasette() {
+	mkdir -p "$dir/work/deploy"
+	printf '    image: ghcr.io/currentai-org/alpha-datasette:%s # x-release-please-version\n' "$1" > "$dir/work/deploy/compose.yaml"
+	git -C "$dir/work" add -A && GIT_COMMITTER_DATE=${2:-} GIT_AUTHOR_DATE=${2:-} git -C "$dir/work" commit -q -m "datasette $1"
+}
+datasette 1.2.0-preview.12
+resolve
+check "a fresh datasette pin its release has not published yet is pending, exit 0" '[ "$rc" = 0 ] && [ "$state" = pending ]'
+check "the publish runs asked for are the datasette workflow's" 'grep -q "workflows/datasette-image.yml/runs?branch=v1.2.0-preview.12&event=push" "$dir/api-path"'
+check "missing names the datasette image in full" 'grep -q "^missing=ghcr.io/currentai-org/alpha-datasette:1.2.0-preview.12$" "$dir/out"'
+run completed '"failure"'
+resolve
+check "a fresh datasette pin whose build failed is missing, exit 1" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+rm -f "$dir/runs"
+echo currentai-org/alpha-datasette > "$dir/refused"
+resolve
+check "a datasette package nobody may pull is missing at once" '[ "$rc" = 1 ] && [ "$state" = missing ] && grep -q "answered 401" "$dir/log"'
+rm -f "$dir/refused"
+datasette 1.2.0-preview.8 "2001-01-03T00:00:00Z"
+resolve
+check "a datasette pin past the grace is missing, exit 1" '[ "$rc" = 1 ] && [ "$state" = missing ]'
+git -C "$dir/work" rm -q deploy/compose.yaml && git -C "$dir/work" commit -q -m "the datasette pin gone"
+
 # A release after weeks of its own previews: 1.2.0 is a prefix of every 1.2.0-preview.N pin before it.
 printf 'keep ghcr.io/currentai-org/alpha:1.2.0-preview.11 for the old stack\n' > "$dir/work/old.md"
 git -C "$dir/work" add -A && git -C "$dir/work" commit -q -m "an old preview pin left in place"
