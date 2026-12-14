@@ -326,6 +326,8 @@ type ExtraConfigKeys =
 	// How the public search engines can reach this install's operator (an email address or a page), sent in
 	// their User-Agent. Wikimedia blocks agents with no contact. Unset: the deployment's contact, else the repository.
 	| "SEARCH_CONTACT"
+	// Optional OpenAlex key, sent as a bearer. Unset, OpenAlex answers about 100 searches a day per address.
+	| "OPENALEX_API_KEY"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.
 	| "READ_ALOUD_BASE_URL"
 	// Optional bearer for READ_ALOUD_BASE_URL; unset sends no Authorization header.
