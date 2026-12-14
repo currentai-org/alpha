@@ -77,7 +77,7 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 	},
 	token_caches: {
 		verdict: "wiped",
-		why: "CUR-434 revisit: keyed by the raw Hugging Face user id (users.hfUserId), NOT by uid/_id — confirmed against auth.ts's own tokenCaches.insertOne call rather than assumed. wipeUserData reads hfUserId off the users row before deleting it.",
+		why: "CUR-434 revisit: keyed by the raw Hugging Face user id (users.hfUserId), NOT by uid/_id. Nothing writes these rows now; an older version may have left some. wipeUserData reads hfUserId off the users row before deleting it.",
 	},
 	account: {
 		verdict: "wiped",

@@ -14,6 +14,7 @@ import {
 	refreshSessionCookie,
 } from "$lib/chat/server/auth";
 import { GuestSessionMintRefused } from "$lib/chat/server/db/guestSessionMintAllowance";
+import { UnknownApiToken } from "$lib/chat/server/unknownApiToken";
 import { ERROR_MESSAGES } from "$lib/chat/stores/errors";
 import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
@@ -84,11 +85,11 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			};
 			// coop-review-plane Step 4a: the INTERNAL screening endpoint owns its OWN bearer gate
 			// (constant-time; 401/503) and must skip everything below — the model-registry gate, the
-			// DB-backed config refresh, authenticateRequest (which treats any `Authorization: Bearer …` on
-			// an API path as an HF token and POSTs it to huggingface.co/api/whoami-v2, 401-ing the agent),
+			// DB-backed config refresh, authenticateRequest (which refuses any `Authorization: Bearer …` on
+			// an API path with a 401, the agent's included),
 			// and the AUTOMATIC_LOGIN redirect. Exact-path early return — NEVER a prefix — placed as the
 			// FIRST statement inside the request context so the detector's log lines keep their request id.
-			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero HF, zero DB, zero redirects).
+			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero outside calls, zero DB, zero redirects).
 			if (routePath === `${CHAT_ROUTE_ROOT}/api/safety/screen`) {
 				return resolve(event);
 			}
@@ -271,6 +272,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			try {
 				auth = await authenticateRequest(event.request.headers, event.cookies, event.url, isApi);
 			} catch (e) {
+				if (e instanceof UnknownApiToken) return errorResponse(401, e.message);
 				// Only a request with no usable session gets here: one holding a cookie never mints.
 				if (!(e instanceof GuestSessionMintRefused)) throw e;
 				const refused = errorResponse(429, e.message);

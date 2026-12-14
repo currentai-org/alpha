@@ -13,7 +13,7 @@
 // for screening by configuration, on its own deploy cadence).
 //
 // HOOK: hooks/handle.ts returns this exact path EARLY, before the model-registry gate, the DB-backed
-// config refresh, authenticateRequest (which would POST this bearer to huggingface.co/api/whoami-v2 and
+// config refresh, authenticateRequest (which refuses a bearer token it doesn't know and would
 // 401 the agent), and the AUTOMATIC_LOGIN redirect. So this handler owns its whole gate; nothing above it
 // reads the DB or redirects. See the early return in handle.ts and screen/+server.spec.ts.
 import { json } from "$lib/chat/server/api/utils/json";
