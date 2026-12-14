@@ -758,7 +758,7 @@
 	"settings_agentAskEveryStepHelp": "Alpha s’arrête et te demande avant de créer ou modifier un fichier, ou d’exécuter une étape de code.",
 	"settings_pastChatsSearchHelp": "Quand tu poses une question sur une conversation passée, Alpha la cherche dans tes conversations et indique sous la réponse celles qu’il a utilisées. Rien de nouveau n’est enregistré, et une conversation que tu supprimes ne peut plus être retrouvée.",
 	"settings_answerTitle": "Les réponses d’Alpha",
-	"settings_answerHelp": "Ces réglages s’appliquent dès ton prochain message, dans les nouvelles discussions comme dans celles déjà ouvertes. Le mode agent ne suit que la langue de réponse.",
+	"settings_answerHelp": "Ces réglages s’appliquent dès ton prochain message, dans les nouvelles discussions comme dans celles déjà ouvertes.",
 	"settings_answerDefault": "Par défaut",
 	"settings_answerReset": "Réinitialiser",
 	"settings_answerResetLabel": "Rétablir la valeur par défaut d’Alpha pour {label}",
