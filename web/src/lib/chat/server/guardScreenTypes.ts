@@ -11,15 +11,20 @@ export const GUARD_CORPUS_CAP = 100_000;
  *  whole, plus the end of the earlier ones up to this total. An earlier message passed the
  *  screen on its own turn; re-reading a long chat's whole history cost ~15 s a turn. */
 export const SCREEN_HISTORY_CAP = 4_000;
+/** The capped corpus starts at a multiple of this many characters into the history, so consecutive turns
+ *  share a start and the classifier reuses the prompt it already read. A start that moved every turn made
+ *  a 4-CPU box read the whole capped corpus again on each one. */
+export const SCREEN_HISTORY_STEP = 3_000;
 
 /** The screen corpus under the history cap: `texts` are the user messages' finalTexts in prompt
  *  order. The newest is always kept whole; a newest of `cap` chars or more is returned alone. Earlier
- *  texts are joined as the uncapped corpus joins them, and only their end is kept. */
-export function capScreenHistory(texts: string[], cap = SCREEN_HISTORY_CAP): string {
+ *  texts are joined as the uncapped corpus joins them, and their start is cut in whole steps. */
+export function capScreenHistory(texts: string[], cap = SCREEN_HISTORY_CAP, step = SCREEN_HISTORY_STEP): string {
 	const newest = texts.at(-1) ?? "";
-	const room = cap - newest.length - "\n\n".length;
-	if (texts.length < 2 || room <= 0) return newest;
-	return `${texts.slice(0, -1).join("\n\n").slice(-room)}\n\n${newest}`;
+	const whole = texts.join("\n\n");
+	if (whole.length <= cap) return whole;
+	const start = Math.ceil((whole.length - cap) / step) * step;
+	return start >= whole.length - newest.length - "\n\n".length ? newest : whole.slice(start);
 }
 /** Newest-first cap on retained image OCCURRENCES per turn — excluded from BOTH the screen and the
  *  model payload beyond it (never screened-less-than-sent). */

@@ -552,12 +552,12 @@ export const FLAG_KEYS = defineFlagKeys([
 		safety: true,
 		scope: "account",
 		codeDefault: "off",
-		selfHost: "off",
+		selfHost: "on",
 		class: "fix",
 		owner: "trust-and-safety",
 		expires: "2027-03-31",
 		gates:
-			"the chat turn's input screen reading only the newest user message whole plus the end of the earlier ones, up to SCREEN_HISTORY_CAP (4,000 chars) in total, in place of every user message (capScreenHistory in guardScreenTypes.ts, read in chat/prepareTurnMedia.ts). A newest message of 4,000 chars or more is screened alone. A message further back is not screened again; it passed on its own turn. Production enable is its own ticket",
+			"the chat turn's input screen reading only the newest user message whole plus the end of the earlier ones, up to SCREEN_HISTORY_CAP (4,000 chars) in total, in place of every user message; the start moves in steps of SCREEN_HISTORY_STEP (3,000), so consecutive turns share a prompt prefix (capScreenHistory in guardScreenTypes.ts, read in chat/prepareTurnMedia.ts). A newest message of 4,000 chars or more is screened alone. A message further back is not screened again; it passed on its own turn. On for a self-host, where a 4-CPU screen does not finish a long chat otherwise. Production enable is its own ticket",
 		whenAbsent:
 			"OFF — every turn screens the finalText of every user message, so a long chat splits into several 12,000-char windows and waits on each",
 		ticket: "CUR-4764",

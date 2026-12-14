@@ -149,9 +149,14 @@ describe("self-host defaults, PostHog not configured", () => {
 	it("with PostHog unset, the safety, access and security flags still awaiting a decision read off, each though its code fallback is on", () => {
 		const awaitingDecision = [
 			"guard-primary", "self-harm-distress-declines", "mila-sp-output-guard",
-			"guard-history-cap",
 		];
 		for (const k of awaitingDecision) expect(flagEnabledOr(k, () => true), k).toBe(false);
+	});
+
+	it("a self-host caps the screened history with nothing configured, and ALPHA_FLAGS turns the cap off", () => {
+		expect(flagEnabledOr("guard-history-cap", () => false)).toBe(true);
+		cfg.ALPHA_FLAGS = "-guard-history-cap";
+		expect(flagEnabledOr("guard-history-cap", () => false)).toBe(false);
 	});
 
 	it("with PostHog unset, document-attachments, workspace-org-creation, stream-follow, mcp-servers and share-links read on with nothing configured", () => {

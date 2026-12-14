@@ -162,10 +162,12 @@ default pairing these are the 13 rules it answers, and where it reads a rule coa
 - **Long messages and long chats.** On 4 CPUs and 6 GB, keep a message under about 1,000 characters. The
   whole screen, end to end, takes about 11 to 36 s at 500 to 1,000. From about 1,500 characters it often
   runs out of time, and "What to expect" below says when that declines the turn and when it is answered with
-  checks missing. At 4,000 characters expect every message to be declined. A chat's earlier messages are
-  read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
-  characters in all, most turns are not fully screened. A slower CPU finishes fewer still. For longer
-  messages or chats, give the screen a GPU.
+  checks missing. At 4,000 characters expect every message to be declined. A long chat of short
+  messages does not reach that limit: the screen reads the new message whole and only the end of the
+  earlier ones, at most 4,000 characters in all. Each earlier message was read whole on its own turn, but a
+  request spread over many messages can pass once its first part is out of that window.
+  `ALPHA_FLAGS=-guard-history-cap` reads the whole chat every turn, which needs a GPU past about 4,000
+  characters. For longer messages, give the screen a GPU.
 
 Only the four rules Shieldstral answers keep our policy text. **In `qwen3guard-only` mode these are
 lost:** self-harm method gets the generic decline in place of the crisis message (an overdose question
@@ -876,7 +878,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `entity-name-correction` | on | none |
 | `folkways-adapter` | on when all of its env is set | `FOLKWAYS_ENABLED`, `FOLKWAYS_URL` |
 | `google-connector` | on when all of its env is set | `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`, `GOOGLE_CONNECTOR_URL` |
-| `guard-history-cap` | off | none |
+| `guard-history-cap` | on | none |
 | `guard-primary` | off | none |
 | `hedge-tool-rounds` | on | none |
 | `history-key-enrollment` | off | none |

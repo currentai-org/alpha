@@ -749,9 +749,10 @@ describe("prepareTurnMedia — guard-history-cap", () => {
 		expect(out.screen.corpus).toBe(`${older}\n\n${recent}\n\n${newest}`);
 	});
 
-	it("flag on, the zero-file corpus is the newest message whole plus only the end of the history, up to the cap", async () => {
+	it("flag on, the zero-file corpus is the newest message whole plus only the end of the history, within the cap", async () => {
 		const out = await run(true, [userMsg("m0", older), userMsg("m1", recent), userMsg("m2", newest)]);
-		expect(out.screen.corpus.length).toBe(SCREEN_HISTORY_CAP);
+		expect(out.screen.corpus.length).toBeLessThanOrEqual(SCREEN_HISTORY_CAP);
+		expect(out.screen.corpus.startsWith("r")).toBe(true);
 		expect(out.screen.corpus.endsWith(`\n\n${newest}`)).toBe(true);
 		expect(out.screen.corpus).not.toContain("o");
 		expect(out.screen.typedTurnText).toBe(newest);
@@ -765,7 +766,8 @@ describe("prepareTurnMedia — guard-history-cap", () => {
 
 		const oldFinal = off.messages.get("m0")!.finalText;
 		expect(off.screen.corpus).toBe(`${oldFinal}\n\n${recent}\n\n${newest}`);
-		expect(on.screen.corpus.length).toBe(SCREEN_HISTORY_CAP);
+		expect(on.screen.corpus.length).toBeLessThanOrEqual(SCREEN_HISTORY_CAP);
+		expect(on.screen.corpus.startsWith("r")).toBe(true);
 		expect(on.screen.corpus.endsWith(`\n\n${newest}`)).toBe(true);
 		expect(on.screen.corpus).not.toContain("OLD FILE BODY");
 		expect(on.messages.get("m0")!.finalText).toBe(oldFinal);
