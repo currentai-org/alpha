@@ -53,6 +53,12 @@ _PREFIX = "alpha-sbx-"
 # Raw bytes per write call. The chunk rides the exec create body as base64 (4/3 of it) beside the command and the
 # environment, and sockguard refuses an exec body over 64 KiB (`request_body_too_large`), so 32 KiB leaves room.
 _CHUNK = 32 * 1024
+# The most one command may print, stdout and stderr together, before it is stopped. The service holds a command's
+# whole output, and chat keeps only a few thousand characters of it (sandbox_mcp.py, OUTPUT_MAX_CHARS).
+OUTPUT_MAX_BYTES = 1_000_000
+_LIST_MAX_BYTES = 4_000_000  # `list`'s own: every path in the workspace, before it is sorted and cut
+# Prints its process id, then becomes the command: the id of the process group `_stop` ends.
+_WITH_PID = 'echo $$; exec "$@"'
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
@@ -378,24 +384,60 @@ class DockerBackend:
         return self._api.exec_create(h.ref, ["env", "-i", *self._env(), *argv], stdout=True,
                                      stderr=True, user=self._cfg.user, workdir=workdir)["Id"]
 
-    def exec(self, h: Handle, argv: list[str], timeout: float, *, stdin: str | None = None) -> ExecResult:
+    def exec(self, h: Handle, argv: list[str], timeout: float, *, stdin: str | None = None,
+             limit: int = OUTPUT_MAX_BYTES) -> ExecResult:
         cmd = shlex.join(argv)
         if stdin is not None:
             self.write(h, ".stdin", stdin.encode())
             cmd = f"{cmd} < .stdin; s=$?; rm -f .stdin; exit $s"
-        return self._run(h, ["sh", "-c", cmd], timeout)
+        return self._run(h, ["sh", "-c", cmd], timeout, limit=limit)
 
-    def _run(self, h: Handle, argv: list[str], timeout: float, *, workdir: str = WORK) -> ExecResult:
+    def _output(self, h: Handle, eid: str, limit: int) -> tuple[bytes, bytes, bool]:
+        """The exec's stdout and stderr as they arrive, and whether it was stopped for printing past `limit` bytes."""
+        out, err = bytearray(), bytearray()
+        pid: int | None = None
+        stream = self._api.exec_start(eid, stream=True, demux=True)
+        try:
+            for o, e in stream:
+                out += o or b""
+                err += e or b""
+                if pid is None and b"\n" in out:  # `_WITH_PID`'s line, which comes before anything the command prints
+                    first, _, rest = out.partition(b"\n")
+                    pid = int(first) if first.isdigit() else 0  # 0: Docker's own words for an exec that never started
+                    out = rest if pid else out
+                if len(out) + len(err) > limit:
+                    self._stop(h, pid)
+                    return bytes(out[:limit]), bytes(err[:limit]), True
+        finally:
+            # Closed rather than read to its end: a process that left the command's group can print for ever.
+            with contextlib.suppress(Exception):
+                stream.close()
+        return bytes(out), bytes(err), False
+
+    def _stop(self, h: Handle, pid: int | None) -> None:
+        """Kill the command and everything in its process group. One that can't be reached ends at its own timeout."""
+        try:
+            if not pid:
+                raise ValueError("the command's process id never arrived")
+            self._api.exec_start(self._exec(h, ["sh", "-c", 'kill -s KILL -- "-$1"', "_", str(pid)], workdir=HOME))
+        except Exception as e:  # noqa: BLE001 — the output is already let go, which is what protects the service
+            self._log("sandbox.stop_failed", detail=str(e)[:300])
+
+    def _run(self, h: Handle, argv: list[str], timeout: float, *, workdir: str = WORK,
+             limit: int = OUTPUT_MAX_BYTES) -> ExecResult:
         secs = max(1, int(timeout))
         t0 = time.monotonic()
         try:
-            eid = self._exec(h, ["timeout", "-s", "KILL", str(secs), *argv], workdir=workdir)
-            out, err = self._api.exec_start(eid, demux=True)
-            code = self._api.exec_inspect(eid).get("ExitCode")
+            eid = self._exec(h, ["sh", "-c", _WITH_PID, "_", "timeout", "-s", "KILL", str(secs), *argv],
+                             workdir=workdir)
+            out, err, cut = self._output(h, eid, limit)
+            code = None if cut else self._api.exec_inspect(eid).get("ExitCode")
         except Exception as e:  # the proxy or daemon down, said in words the model can pass on
             raise SandboxError("the sandbox can't be reached right now; try again in a minute") from e
         ms = int((time.monotonic() - t0) * 1000)
-        stdout, stderr = (out or b"").decode("utf-8", "replace"), (err or b"").decode("utf-8", "replace")
+        stdout, stderr = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+        if cut:
+            return ExecResult(stdout, stderr, None, ms, cut=True)
         if code in _TIMED_OUT and ms >= secs * 1000 - 500:
             return ExecResult(stdout, stderr, None, ms, timed_out=True)
         return ExecResult(stdout, stderr, code, ms)
@@ -413,7 +455,7 @@ class DockerBackend:
     def read(self, h: Handle, path: str, limit: int) -> bytes:
         real = self._resolved(h, path)
         res = self.exec(h, ["sh", "-c", 'test -f "$1" || exit 3; head -c "$2" -- "$1" | base64 -w0',
-                            "_", real, str(int(limit))], 60)
+                            "_", real, str(int(limit))], 60, limit=4 * (int(limit) // 3 + 1) + 1024)
         if res.code == 3:
             raise SandboxError(f"{path!r} is not a file in the workspace")
         if res.code != 0:
@@ -441,9 +483,10 @@ class DockerBackend:
                 raise SandboxError(f"{path!r} could not be written")
 
     def list(self, h: Handle, limit: int) -> list[tuple[str, int]]:
-        res = self.exec(h, ["find", WORK, "-type", "f", "-printf", f"%P\t%s{_BOUNDARY}"], 30)
+        res = self.exec(h, ["find", WORK, "-type", "f", "-printf", f"%P\t%s{_BOUNDARY}"], 30, limit=_LIST_MAX_BYTES)
         out: list[tuple[str, int]] = []
-        for rec in res.stdout.split(_BOUNDARY):
+        # Whatever follows the last boundary is empty, or a record the limit cut short.
+        for rec in res.stdout.split(_BOUNDARY)[:-1]:
             rel, _, size = rec.partition("\t")
             if rel and size.isdigit() and not rel.startswith(".stdin"):
                 out.append((rel, int(size)))

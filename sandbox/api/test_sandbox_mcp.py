@@ -5,10 +5,13 @@ need bwrap and skip without it; CI installs it (ci.yml's sandbox tests job).
 """
 
 import contextlib
+import io
 import json
 import shutil
+import zipfile
 
 import app
+import openpyxl
 import pytest
 import sandbox_mcp
 from fastapi.testclient import TestClient
@@ -615,3 +618,36 @@ def test_put_file_takes_a_file_past_the_sdks_default_4_mib_request_body(client):
     assert not is_error, text
     _, out = call(client, "run_code", {"code": "import hashlib\nprint(hashlib.sha256(open('attachments/big.bin','rb').read()).hexdigest())"})
     assert hashlib.sha256(data).hexdigest() in out
+
+
+def test_a_run_stopped_for_its_output_tells_the_model_the_output_was_cut(monkeypatch, client):
+    def cut(self, h, argv, timeout, *, stdin=None):
+        return sandbox_mcp.sandbox_backend.ExecResult("y\n" * 500_000, "", None, 12, cut=True)
+    monkeypatch.setattr(sandbox_mcp.sandbox_backend.BwrapBackend, "exec", cut)
+    is_error, text = call(client, "run_command", {"command": "yes"})
+    assert not is_error and text.startswith("Stopped before it finished: it printed more than the sandbox's output limit")
+    assert "send the output to a file" in text and "more characters cut" in text and len(text) < 7_000
+
+
+def test_a_workbook_that_unpacks_past_the_limit_is_refused_before_it_is_opened(monkeypatch):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z, z.open("xl/worksheets/sheet1.xml", "w") as f:
+        for _ in range(51):
+            f.write(b"0" * 1_000_000)
+    assert len(buf.getvalue()) < sandbox_mcp.WRITE_MAX_BYTES
+    opened = []
+    monkeypatch.setattr(sandbox_mcp.openpyxl, "load_workbook", lambda *a, **k: opened.append(1))
+    with pytest.raises(sandbox_mcp.SandboxRefused, match="unpacks to more than 50 MB"):
+        sandbox_mcp.table_from_bytes("t.xlsx", buf.getvalue())
+    assert not opened
+
+
+def test_a_small_workbook_naming_only_its_far_corner_is_refused_at_the_cell_limit():
+    book = openpyxl.Workbook()
+    book.worksheets[0]["A1"] = "Item"
+    book.worksheets[0]["XFD1048576"] = 1
+    buf = io.BytesIO()
+    book.save(buf)
+    assert len(buf.getvalue()) < 10_000
+    with pytest.raises(sandbox_mcp.SandboxRefused, match="more than 2,000,000 cells"):
+        sandbox_mcp.table_from_bytes("t.xlsx", buf.getvalue())

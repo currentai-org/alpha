@@ -29,7 +29,7 @@ import io
 import json
 import os
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
 
@@ -73,6 +73,10 @@ BINARY_DOCUMENTS = {
 # two-decimal number format, so float error such as 259.906 or 87.09999999999999 never reaches the person.
 TABLE_FORMATS = (".xlsx", ".csv")
 TABLE_MAX_CELLS = 200_000
+# What a workbook the code made may cost to read here. An .xlsx is a zip, so its size on disk bounds neither what it
+# unpacks to nor the cells openpyxl yields: a sheet naming only its last row and column gives every one before it.
+XLSX_MAX_UNPACKED_BYTES = 50_000_000
+XLSX_MAX_CELLS = 2_000_000
 MONEY_FORMAT = "#,##0.00"
 CENT = Decimal("0.01")
 # write_table keeps each table's columns and totals here, beside the table, so a later run_code or run_command that
@@ -218,6 +222,26 @@ class NotPlainTable(SandboxRefused):
     through table_bytes would lose."""
 
 
+class WorkbookTooBig(SandboxRefused):
+    """A workbook past XLSX_MAX_UNPACKED_BYTES or XLSX_MAX_CELLS."""
+
+
+def _first_sheet(data: bytes, *, data_only: bool) -> Iterator[tuple]:
+    """The first worksheet's rows, refused before the workbook is opened if it unpacks past the limit, and once it
+    has given more cells than the limit."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        # The sizes the zip declares, which are also the most zipfile reads from each member.
+        if sum(i.file_size for i in z.infolist()) > XLSX_MAX_UNPACKED_BYTES:
+            raise WorkbookTooBig(f"the workbook unpacks to more than {XLSX_MAX_UNPACKED_BYTES // 1_000_000} MB")
+    cells = 0
+    sheet = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=data_only).worksheets[0]
+    for row in sheet.iter_rows(values_only=True):
+        cells += max(1, len(row))
+        if cells > XLSX_MAX_CELLS:
+            raise WorkbookTooBig(f"the workbook's first sheet has more than {XLSX_MAX_CELLS:,} cells")
+        yield row
+
+
 def workbook_extras(data: bytes) -> list[str]:
     """What a workbook holds beyond one sheet of plain cells. openpyxl reads no chart back and a formula's value
     only from a cache it never writes itself, so these are found in the file, not through a load."""
@@ -232,8 +256,7 @@ def workbook_extras(data: bytes) -> list[str]:
     # A cell comment is an xl/comments part plus a .vml drawing under xl/drawings/; table_bytes writes neither back.
     if any(n.startswith("xl/comments") for n in names):
         extras.append("cell comments")
-    ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True).worksheets[0]
-    if any(isinstance(v, str) and v.startswith("=") for r in ws.iter_rows(values_only=True) for v in r):
+    if any(isinstance(v, str) and v.startswith("=") for r in _first_sheet(data, data_only=False) for v in r):
         extras.append("formulas")
     return extras
 
@@ -247,6 +270,8 @@ def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]
     if ext == ".xlsx":
         try:
             extras = workbook_extras(data)
+        except WorkbookTooBig as e:
+            raise SandboxRefused(f"{path} could not be read as a table: {e}") from None
         except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
             raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
         if extras:
@@ -255,8 +280,7 @@ def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]
         if ext == ".csv":
             raw: list[list] = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
         else:
-            ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0]
-            raw = [list(r) for r in ws.iter_rows(values_only=True)]
+            raw = [list(r) for r in _first_sheet(data, data_only=True)]
     except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
         raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
     raw = [r for r in raw if any(v is not None and str(v).strip() for v in r)]
@@ -479,6 +503,11 @@ def build_sandbox_server(
         if res.timed_out:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="timeout", ms=res.ms)
             return f"Stopped after {timeout:g} s without finishing.{_background_hint(backend.name)}\n{_clip(res.stdout)}"
+        if res.cut:
+            log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="output_limit", ms=res.ms)
+            return ("Stopped before it finished: it printed more than the sandbox's output limit, so only the start is"
+                    " below. Print less, or send the output to a file and read the part you need.\n"
+                    f"{_clip(res.stdout)}" + (f"\nstderr:\n{_clip(res.stderr, 2000)}" if res.stderr else ""))
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
         written = [(rel, size) for rel, size in _files(backend, h, 501) if (rel, size) not in before]
         changed = [rel for rel, _ in written]

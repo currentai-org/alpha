@@ -78,3 +78,17 @@ def test_a_sandbox_runs_unprivileged_on_a_read_only_root(backend):
     assert re.search(r"CapEff:\s+0+\n", r.stdout), r.stdout  # no capability at all
     assert re.search(r"NoNewPrivs:\s+1\n", r.stdout), r.stdout
     assert "ROOT-READ-ONLY" in r.stdout
+
+
+def test_a_command_that_prints_endlessly_is_stopped_and_gone_while_an_earlier_job_stays(backend):
+    from sandbox_docker import OUTPUT_MAX_BYTES
+
+    b, connect = backend
+    h = connect("endless", Tier.RUN_CODE)
+    b.exec(h, ["bash", "-c", "sleep 300 > /dev/null 2>&1 &"], 10)
+    r = b.exec(h, ["bash", "-c", "yes & cat /dev/zero"], 60)
+    assert r.cut and not r.timed_out and r.ms < 30_000, (r.cut, r.timed_out, r.ms)
+    assert len(r.stdout) <= OUTPUT_MAX_BYTES
+    names = b.exec(h, ["sh", "-c", "cat /proc/[0-9]*/comm"], 10).stdout.split()
+    assert "yes" not in names and names.count("cat") == 1 and "sleep" in names, names
+    print(f"PASS stopped after {r.ms} ms")

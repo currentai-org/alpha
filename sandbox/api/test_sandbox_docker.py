@@ -7,11 +7,13 @@ removes. No CI job runs this backend against the real proxy and daemon."""
 from __future__ import annotations
 
 import base64
+import itertools
 import json
+import tracemalloc
 
 import pytest
 from sandbox_backend import SandboxError, Tier, key_for, sandbox_env
-from sandbox_docker import WORK, DockerBackend, DockerConfig, public_reasons, public_refusal
+from sandbox_docker import OUTPUT_MAX_BYTES, WORK, DockerBackend, DockerConfig, public_reasons, public_refusal
 
 IMAGE = "example.org/sandbox@sha256:" + "a" * 64
 EXEC_BODY_LIMIT = 65536
@@ -21,6 +23,23 @@ class ApiError(Exception):
     def __init__(self, status_code: int, msg: str = ""):
         super().__init__(msg or f"status {status_code}")
         self.status_code = status_code
+
+
+class Frames:
+    """docker-py's CancellableStream: frames to iterate, and a close."""
+
+    def __init__(self, frames):
+        self.frames, self.closed, self.taken = iter(frames), False, 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.taken += 1
+        return next(self.frames)
+
+    def close(self):
+        self.closed = True
 
 
 class FakeApi:
@@ -106,11 +125,20 @@ class FakeApi:
         self.execs[eid] = {"cmd": cmd, **k}
         return {"Id": eid}
 
-    def exec_start(self, eid, demux=False, socket=False):
-        self._rec("exec_start", eid, demux=demux, socket=socket)
-        out, err, code = self.exec_answer(self.execs[eid]["cmd"])
+    def exec_start(self, eid, stream=False, demux=False):
+        self._rec("exec_start", eid, stream=stream, demux=demux)
+        cmd = self.execs[eid]["cmd"]
+        if not stream and not demux:
+            return b""
+        out, err, code = self.exec_answer(cmd)
+        if not stream:  # docker-py gathers it all
+            self.execs[eid]["ExitCode"] = code
+            return out if isinstance(out, bytes) else b"".join(out), err
         self.execs[eid]["ExitCode"] = code
-        return out, err
+        # As Docker frames it: the wrapper's process id first, then stdout and stderr in frames of their own.
+        assert 'echo $$; exec "$@"' in cmd, cmd
+        chunks = [out] if isinstance(out, bytes) else out
+        return Frames(itertools.chain([(b"4242\n", None)], ((c, None) for c in chunks if c), [(None, err)] if err else []))
 
     def exec_inspect(self, eid):
         return {"ExitCode": self.execs[eid].get("ExitCode"), "Running": False}
@@ -337,6 +365,57 @@ def test_exec_past_its_timeout_reads_as_timed_out(monkeypatch):
     assert r.timed_out and r.code is None
 
 
+def test_a_command_that_prints_endlessly_is_stopped_at_the_limit_with_the_service_s_memory_flat():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    given = 0
+
+    def endless():
+        nonlocal given
+        # Ends at 64 MB, so a backend that reads it all fails here rather than taking the machine down.
+        while given < 64_000_000:
+            given += 32_768
+            yield b"y\n" * 16_384
+    api.exec_answer = lambda argv: (endless(), b"", 0)
+    tracemalloc.start()
+    try:
+        r = b.exec(h, ["yes"], 120)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert r.cut and not r.timed_out and r.code is None
+    assert r.stdout.startswith("y\ny\n") and len(r.stdout) == OUTPUT_MAX_BYTES
+    assert given < OUTPUT_MAX_BYTES + 100_000 and peak < 5 * OUTPUT_MAX_BYTES
+    # The command's own process group is killed, by the id its wrapper printed.
+    assert api.execs[f"e{len(api.execs) - 1}"]["cmd"][-3:] == ['kill -s KILL -- "-$1"', "_", "4242"]
+
+
+def test_an_exec_docker_could_not_start_reports_docker_s_own_words_and_code():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    said = b"OCI runtime exec failed: exec failed: unable to start container process\n"
+    api.exec_start = lambda eid, stream=False, demux=False: Frames([(said, None)])
+    api.exec_inspect = lambda eid: {"ExitCode": 126}
+    r = b.exec(h, ["true"], 5)
+    assert (r.stdout, r.code, r.cut) == (said.decode(), 126, False)
+
+
+def test_a_file_read_up_to_its_own_limit_is_not_stopped_by_the_output_limit():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    data = b"z" * 4_000_001
+    api.exec_answer = lambda argv: ((f"{WORK}/big\n".encode() if "realpath" in argv[-1] else base64.b64encode(data)), b"", 0)
+    assert b.read(h, "big", len(data)) == data
+
+
+def test_a_listing_past_its_limit_drops_the_record_the_limit_cut(monkeypatch):
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    monkeypatch.setattr("sandbox_docker._LIST_MAX_BYTES", 11)
+    api.exec_answer = lambda argv: (b"a.csv\t10\x1eb\t12345\x1e", b"", 0)
+    assert b.list(h, 10) == [("a.csv", 10)]
+
+
 def test_read_and_write_go_through_exec_and_stay_inside_the_workspace():
     b, api = backend()
     h = b.connect("alice", "conv1", Tier.RUN_CODE)
@@ -351,7 +430,7 @@ def test_read_and_write_go_through_exec_and_stay_inside_the_workspace():
             written.append(base64.b64decode(script.split()[-2].strip("'")))
             return b"", b"", 0
         if "head -c" in script:
-            return base64.b64encode(b"".join(written)), b"", 0
+            return base64.b64encode(b"".join(written)[:int(script.split()[-1])]), b"", 0
         return b"", b"", 0
     api.exec_answer = answer
     data = b"x" * (48 * 1024 + 10)
