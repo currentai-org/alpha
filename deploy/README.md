@@ -269,6 +269,23 @@ both unset: anyone could then write an address of their choice into that header.
 `ADDRESS_HEADER` is unset, web logs one `[address]` warning. CI's `deploy-public-service` job sends guests from
 two addresses through a proxy and checks that each gets a limit of its own.
 
+## Before you invite people
+
+- **Set your own database password.** The database is reachable only from the stack's own network, with the password
+  `alpha` unless `.env` sets `POSTGRES_PASSWORD`. Set it before the first start: Postgres reads it only then, and
+  changing `.env` later locks the app out. Don't attach services of your own to that network.
+- **Keep `.env` and the backups to yourself.** `setup.sh` makes `.env` readable by you alone. If you wrote it by hand
+  on a host other people log in to, run `chmod 600 .env`. Run `chmod 700 backups` after the first backup.
+- **Deleted chats stay in older backups.** When someone deletes a chat or their account, copies stay in each backup
+  until you delete it or it ages out. With restic's default schedule that takes up to a year. Tell people so, or keep
+  fewer backups with `RESTIC_FORGET`.
+- **Give Alpha a hostname of its own.** Don't run a site you don't control on another port of that host or on a
+  neighbouring subdomain.
+- **Plan for long documents.** Web reads uploaded documents itself, so chat can slow for everyone while it works
+  through a large one. On a busy stack, run [more than one web process](#more-than-one-web-process).
+- **Upgrades bring new scripts too.** `update.sh` checks the image's signature. The compose file and scripts come from
+  the release's git tag, so to read them before they run, [upgrade by hand](#upgrade).
+
 ## Guest chat
 
 Guest chat is off: a visitor who isn't signed in is sent to sign-in and gets no guest session. To let

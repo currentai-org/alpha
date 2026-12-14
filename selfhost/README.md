@@ -1445,6 +1445,8 @@ throwaway container in its namespaces:
 
 ## What is not here yet
 
+Before other people use your stack, read "Before you invite people" in `../deploy/README.md`.
+
 - **Sign-in.** A fresh stack opens on the sign-in page. Which email
   sign-in it offers depends on the mail you set up (`mailer.ts`), checked in this order:
   1. `RESEND_API_KEY`: codes go through Resend's API. This is how our hosted Alpha sends.
