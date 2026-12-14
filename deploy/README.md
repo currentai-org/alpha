@@ -67,6 +67,10 @@ engine and none of the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, H
 link is fetched directly. This stack bundles no local Wikipedia archive, so such a turn finds no web results
 unless you point `KIWIX_URL` at one.
 
+OpenAlex, the built-in source for academic papers, answers about 100 searches a day from one address without
+a key, then refuses until midnight UTC while the other sources answer. Set `OPENALEX_API_KEY` in `.env` to a
+free key from [openalex.org](https://openalex.org) (Settings, "API key") to raise that tenfold.
+
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.
 
