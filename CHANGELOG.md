@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.3.0-preview.38](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.37...v0.3.0-preview.38) (2026-12-14)
+
+**Upgrade once by hand if your stack is members-only and on v0.3.0-preview.31 to v0.3.0-preview.37.** Members-only means guest chat is off, which has been the default since v0.3.0-preview.31. On those versions `update.sh` cannot read the version it is moving from, so it stops and changes nothing, and an hourly timer only logs the failure. In `deploy/`, with your own values:
+
+```sh
+ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+git fetch --tags && git checkout v0.3.0-preview.38
+# set ALPHA_IMAGE=ghcr.io/currentai-org/alpha:0.3.0-preview.38 in .env, then:
+docker compose pull && docker compose up -d
+```
+
+`update.sh` works from this version on. Stacks with guest chat on can run it as usual.
+
+No database migration and no breaking change. Two new optional `.env` keys: `SHARE_LINK_DAYS` and `GUARD_PROMPT_CACHE_MIB`.
+
+### Features
+
+* **selfhost:** sharing a chat by link is on without any setting, and a link stops working 30 days after it was made or last updated. Expiry ends the link, never the conversation. With guest chat off, a link opens only for people who can sign in. `SHARE_LINK_DAYS` changes the lifetime, and `ALPHA_FLAGS=-share-links` turns sharing off. If you had already turned sharing on, links last updated more than 30 days ago stop opening after this upgrade; set `SHARE_LINK_DAYS=0` first to keep them ([#725](https://github.com/currentai-org/alpha/pull/725))
+* **deploy:** when the provider refuses the model key in `.env`, the start stops and names `OPENAI_API_KEY`, where it said only that web was unhealthy ([#721](https://github.com/currentai-org/alpha/pull/721))
+* **selfhost:** Settings → Account offers to bring in a ChatGPT or a Claude export, on without any setting. Imported chats are stored without passing the safety screen. `ALPHA_FLAGS=-chatgpt-import` and `ALPHA_FLAGS=-claude-import` turn them off ([#735](https://github.com/currentai-org/alpha/pull/735))
+
+### Bug Fixes
+
+* **chat:** an answer no longer leaves out what the model wrote just before it used a tool, so a two-part question keeps the first half of its answer ([#733](https://github.com/currentai-org/alpha/pull/733))
+* **selfhost:** each safety classifier keeps at most 256 MiB of past prompts, where a long session could grow until a 6 GB box ran out of memory. `GUARD_PROMPT_CACHE_MIB` raises it on a bigger box ([#738](https://github.com/currentai-org/alpha/pull/738))
+* **selfhost:** `update.sh` waits for web after it adds Qwen3Guard to a Shieldstral stack, where it reported a failed update although the stack was fine ([#732](https://github.com/currentai-org/alpha/pull/732))
+* **selfhost:** a repeat Open WebUI import leaves an expired share link closed ([#731](https://github.com/currentai-org/alpha/pull/731))
+* **deploy:** `update.sh` reads the running version on a members-only stack, and while the model provider is down ([#719](https://github.com/currentai-org/alpha/pull/719))
+* **selfhost:** the bundled SearXNG no longer looks up a radio directory's server when it starts ([#720](https://github.com/currentai-org/alpha/pull/720))
+* **currentbot:** replacing the bot's host keeps its outbound address. Self-hosted Alpha is unaffected ([#729](https://github.com/currentai-org/alpha/pull/729))
+* **currentbot:** a release that can't reach the bot's host stops with the error, where it waited without end. Self-hosted Alpha is unaffected ([#743](https://github.com/currentai-org/alpha/pull/743))
+* **deps:** css-what 8.1.0, for GHSA-4x64-245j-54h4 ([#734](https://github.com/currentai-org/alpha/pull/734))
+
+### Removed
+
+* **chat:** groundcheck, with the X-ray's "Fact check" step it fed ([#723](https://github.com/currentai-org/alpha/pull/723)), the setting that sent attached documents as text only ([#722](https://github.com/currentai-org/alpha/pull/722)), and a record of search sources nothing read ([#724](https://github.com/currentai-org/alpha/pull/724))
+* **chat:** code no page or route reached, and the settings `ENABLE_ASSISTANTS`, `EXPOSE_API` and `LLM_SUMMARIZATION`, which no longer turned anything on. If one is still in your `.env`, you can delete it ([#727](https://github.com/currentai-org/alpha/pull/727))
+
+### Documentation
+
+* **selfhost:** the README says how long a message or chat the safety screen finishes on a CPU ([#737](https://github.com/currentai-org/alpha/pull/737)), and that the first start downloads a 1.1 GB model ([#730](https://github.com/currentai-org/alpha/pull/730))
+* **currentbot:** the AWS packet lists every role, says how the bot's data moves, and checks the image's signature and the data disk before the old bot stops ([#740](https://github.com/currentai-org/alpha/pull/740), [#744](https://github.com/currentai-org/alpha/pull/744))
+* **docs:** the personas that judge answers now run in this repository ([#739](https://github.com/currentai-org/alpha/pull/739))
+
+### Tests
+
+* **deploy:** a members-only stack is upgraded from the newest release in CI ([#745](https://github.com/currentai-org/alpha/pull/745)), and the spending cap is checked with guest chat off ([#741](https://github.com/currentai-org/alpha/pull/741))
+* **selfhost:** CI checks that guests are screened and capped on one stack ([#742](https://github.com/currentai-org/alpha/pull/742))
+* **ci:** the open-model review no longer fails a change to the lockfile alone ([#736](https://github.com/currentai-org/alpha/pull/736))
+* **release:** the release gate finds the isolation check behind more than 100 other runs ([#716](https://github.com/currentai-org/alpha/pull/716))
+* **ci:** the stand-in model's image is fetched again when its registry refuses, so a refusal no longer fails the self-host and end-to-end checks on the first try ([#728](https://github.com/currentai-org/alpha/pull/728))
+
 ## [0.3.0-preview.37](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.36...v0.3.0-preview.37) (2026-12-11)
 
 No database migration, no breaking change and no new `.env` key.
