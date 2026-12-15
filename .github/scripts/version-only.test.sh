@@ -46,6 +46,14 @@ git checkout -q --detach "$base"
 bump && sed -i 's/preview\.10/preview.10x/' compose.yaml && git commit -qam bump
 expect "a bump whose other files name a different version is a full change" false
 
+git checkout -q --detach "$base"
+bump && chmod +x compose.yaml && git commit -qam bump
+expect "a bump that also makes a file executable is a full change" false
+
+git checkout -q --detach "$base"
+bump && echo >> compose.yaml && git commit -qam bump
+expect "a bump that also adds a blank line at the end of a file is a full change" false
+
 got=$("$script" "$base" 0000000000000000000000000000000000000000 2> /dev/null)
 if [ "$got" = version_only=false ]; then echo "ok   an unreadable head is a full change"; else
 	echo "FAIL an unreadable head: $got"
