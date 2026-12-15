@@ -39,7 +39,10 @@ const SPAN_WORDS = 6;
 export const WINDOW_WORDS = 60;
 const MAX_NEW = 6;
 
-const WORD_RE = /[\p{L}\p{N}']+/gu;
+// \p{M}: Thai, Khmer, Lao, Burmese and Tamil write vowels and tones as combining marks. Without them a
+// word breaks into one- and two-letter fragments that recur by chance, and an ordinary Thai answer's
+// window looks like a loop (repetitionGuard.ts takes the same pattern).
+const WORD_RE = /[\p{L}\p{M}\p{N}']+/gu;
 const FENCE = "```";
 const THINK_OPEN = "<think>";
 const THINK_CLOSE = "</think>";

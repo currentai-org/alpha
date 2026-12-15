@@ -7,6 +7,9 @@ import { logger } from "$lib/chat/server/logger.js";
 import { WINDOW_WORDS, createLoopCounter, cutRepetitionLoop } from "./loopCut";
 import { DEGENERATE_REPETITION_FALLBACK_MESSAGE, repetitionNotice } from "./repetitionGuard";
 import { DECLINE_LANGUAGES, type DeclineLanguage } from "$lib/chat/server/declineCopy";
+// A SEA-LION v5 397B turn on a searched Thai question: reasoning that drafts the answer as a cited
+// bulleted outline, then the answer. Generated from a question and search results written for the test.
+import marks from "./loopCut.marks.json";
 
 const countAll = (tokens: string[]) => {
 	const counter = createLoopCounter();
@@ -146,6 +149,18 @@ describe("the loop notice reads in the language the person wrote in", () => {
 
 // A reasoning block that restates itself is read for loops like the answer. A cut that fires inside
 // <think> must close it, or the page would show "No answer was produced".
+describe("a script that writes vowels and tones as marks", () => {
+	it("lets an ordinary searched Thai turn, its drafted outline included, stream whole", () => {
+		const text = marks["tha-search-outline"];
+		expect(countAll(text.match(/.{1,3}/gs)!)).toBeNull();
+	});
+
+	it("still cuts a Thai clause repeated past one window", () => {
+		const clause = "รดน้ำผักทุกเช้าและเย็นเพื่อให้ดินชุ่มชื้นอยู่เสมอ ";
+		expect(countAll(clause.repeat(40).match(/.{1,3}/gs)!)).not.toBeNull();
+	});
+});
+
 describe("a loop inside a reasoning block", () => {
 	const restate =
 		"Created `hong_kong_neighbourhoods.xlsx` with a table comparing the 5 neighbourhoods on rent (HKD), commute to Central (minutes), and feel, plus a bar chart of the rents. All rent and commute figures are illustrative estimates, marked as such in the file.\n\n" +
