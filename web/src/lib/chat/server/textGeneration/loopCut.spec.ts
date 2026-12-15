@@ -155,9 +155,17 @@ describe("a script that writes vowels and tones as marks", () => {
 		expect(countAll(text.match(/.{1,3}/gs)!)).toBeNull();
 	});
 
-	it("still cuts a Thai clause repeated past one window", () => {
+	it("holds a word back when a token ends on a mark, so the turn streams whole whatever the token boundaries", () => {
+		const text = marks["tha-search-outline"];
+		expect(countAll(text.split(/(?<=\p{M})/u))).toBeNull();
+	});
+
+	// Thai runs a clause together without spaces, so each repeat is one word here, and the window needs
+	// WINDOW_WORDS of them before it can cut: later than for a spaced script, but still cut.
+	it("still cuts a Thai clause once it has repeated for a window", () => {
 		const clause = "รดน้ำผักทุกเช้าและเย็นเพื่อให้ดินชุ่มชื้นอยู่เสมอ ";
-		expect(countAll(clause.repeat(40).match(/.{1,3}/gs)!)).not.toBeNull();
+		const tokens = clause.repeat(WINDOW_WORDS + 10).split(/(?<=\p{M})/u);
+		expect(countAll(tokens)).not.toBeNull();
 	});
 });
 

@@ -93,7 +93,7 @@ export function createLoopCounter() {
 			const text = carry + token;
 			// Hold back what the next token may finish: a word, a fence marker, a closing tag.
 			let end = text.length;
-			while (end > 0 && /[\p{L}\p{N}'`]/u.test(text[end - 1])) end--;
+			while (end > 0 && /[\p{L}\p{M}\p{N}'`]/u.test(text[end - 1])) end--;
 			const open = text.lastIndexOf("<", end - 1);
 			if (open >= 0 && open >= end - THINK_CLOSE.length && !text.includes(">", open)) end = open;
 			carry = text.slice(end);
