@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0-preview.41](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.40...v0.3.0-preview.41) (2026-12-14)
+
+No database migration, no breaking change and no new setting.
+
+### Features
+
+* **chat:** the production picker names SEA-LION v5 397B next to the 27B, and the gateway's listing decides which one is offered; Auto routes to the 397B on its measured reading scores. Hosted Alpha, whose gateway key lists only the 397B, offers SEA-LION again ([#783](https://github.com/currentai-org/alpha/pull/783))
+
+### Bug Fixes
+
+* **chat:** with the repetition guard on, an ordinary long answer in Khmer, Tamil or Burmese is no longer replaced with "I got stuck repeating myself". The guard now counts a script's combining marks as part of a word; a Tamil clause repeated three times is still caught ([#778](https://github.com/currentai-org/alpha/pull/778))
+
 ## [0.3.0-preview.40](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.39...v0.3.0-preview.40) (2026-12-14)
 
 No database migration and no breaking change. Four new optional `.env` keys: `ADDRESS_HEADER` and `XFF_DEPTH` behind a proxy, and `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` for the code sandbox.
