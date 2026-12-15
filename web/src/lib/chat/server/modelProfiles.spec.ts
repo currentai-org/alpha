@@ -100,6 +100,12 @@ describe("Mistral Large 4 on the production gateway", () => {
 		expect(measuredEffortSupport(LARGE_4, GATEWAY)).toBe(true);
 		expect(measuredEffortSupport(LARGE_4, "https://other-gateway.example.test/v1")).toBeUndefined();
 	});
+
+	it("reads it through a host the deployment lists in gatewayAliases, so a proxy to the gateway sends efforts too", () => {
+		expect(measuredEffortSupport(LARGE_4, "https://gateway-proxy.example.test/v1")).toBe(true);
+		expect(acceptedEffort(LARGE_4, "https://gateway-proxy.example.test/v1", "none")).toBe("low");
+		expect(measuredEffortSupport("aisingapore/Qwen-SEA-LION-v5-27B", "https://gateway-proxy.example.test/v1")).toBe(true);
+	});
 });
 
 describe("splitWireId", () => {
