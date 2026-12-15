@@ -25,6 +25,11 @@ case "$1" in
 run)
 	img=$5; v=${img##*:}
 	[ -e "$FAKE/unsigned" ] && exit 1
+	# cosign's identity check: the signer ($FAKE/signer, else this version's tag) must match the regexp.
+	re= prev=
+	for a in "$@"; do [ "$prev" = --certificate-identity-regexp ] && re=$a; prev=$a; done
+	signer=$(cat "$FAKE/signer" 2> /dev/null || echo "refs/tags/v$v")
+	[ -n "$re" ] && printf '%s' "https://github.com/currentai-org/alpha/.github/workflows/image.yml@$signer" | grep -qE -- "$re" || exit 1
 	printf '[{"critical":{"image":{"docker-manifest-digest":"sha256:%064d"}}}]' "${v##*.}"
 	exit 0 ;;
 inspect)
@@ -210,6 +215,18 @@ host "$old"
 touch "$FAKE/unsigned"
 run
 check "a release with no signature from the image workflow waits, untouched" '[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup'
+rm -f "$FAKE/unsigned"
+
+host "$old"
+echo refs/heads/main > "$FAKE/signer"
+run
+check "a release whose image was signed by a build of main, not its tag, waits, untouched" '[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup'
+
+host "$old"
+echo "refs/tags/v$old" > "$FAKE/signer"
+run
+check "a release whose image was signed for another tag waits, untouched" '[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup'
+rm -f "$FAKE/signer"
 
 host "$old" "ALPHA_IMAGE=ghcr.io/currentai-org/alpha@$(digest "$old")" "ALERT_URL=https://alerts.example.org/alpha"
 touch "$FAKE/broken-$new"
