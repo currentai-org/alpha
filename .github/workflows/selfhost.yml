@@ -3354,7 +3354,8 @@ jobs:
             rag: "0"
             safety: "1"
             kiwix: "0"
-            cache_key: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-v1
+            # The same three GGUFs as the safety-profile job's key, so the two share one cache entry.
+            cache_key: selfhost-gguf-qwen2.5-1.5b-q4_k_m-shieldstral-1.0-3b-q4_k_m-abiray-45dfb42-qwen3guard-0.6b-q8_0-be4e562-v1
           # Offline knowledge: Wikipedia search answers from a local ZIM archive on kiwix-serve, and a
           # searched turn must cite an article from it with the internet cut.
           - stack: local Wikipedia

@@ -249,7 +249,9 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 5s
       timeout: 3s
-      retries: 120
+      # 20 minutes before unhealthy: a first start downloads the 2 GB GGUF, which takes well over the
+      # other services' 10 on a slow link. A cached model is healthy in under a minute either way.
+      retries: 234
       start_period: 30s
     restart: unless-stopped
 
