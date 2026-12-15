@@ -2263,7 +2263,7 @@ jobs:
   tier1-rag:
     name: setup.sh with rag=local grounds an answer on an uploaded document (${{ matrix.arch }})
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
+    if: ${{ !cancelled() }}
     # No job-level `if` for the merge queue (see offline): the scope step answers run=false there instead.
     strategy:
       fail-fast: false
@@ -2277,14 +2277,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ needs.scope.outputs.version_only != 'true' }}
         with:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
+        if: ${{ needs.scope.outputs.version_only != 'true' }}
         with:
           standin-model: "true"
 
       - name: Skip a pull request that leaves the deploy setup alone
+        if: ${{ needs.scope.outputs.version_only != 'true' }}
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -2299,7 +2302,7 @@ jobs:
           fi
 
       - name: This commit's image for the stack, and a check that the pinned one is published
-        if: steps.scope.outputs.run == 'true'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (steps.scope.outputs.run == 'true') }}
         uses: ./.github/actions/compose-image
 
       # The reranker's GGUF and the embedder's files come from main's cache for this architecture, keyed on the
@@ -2307,7 +2310,7 @@ jobs:
       # runners with HTTP 429. Restore only off main, so a pull request cannot poison what main reads; a miss
       # downloads as before, and main saves what it downloaded.
       - name: The cache key for the two RAG models compose names
-        if: steps.scope.outputs.run == 'true'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (steps.scope.outputs.run == 'true') }}
         id: ragkey
         run: |
           rerank=$(grep -o 'RERANK_MODEL_FILE:-[^}]*' deploy/compose.yaml | head -n 1 | cut -d- -f2-)
@@ -2318,7 +2321,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rag-models"
 
       - name: Restore the RAG models
-        if: steps.scope.outputs.run == 'true'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (steps.scope.outputs.run == 'true') }}
         id: ragmodels
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -2326,13 +2329,13 @@ jobs:
           key: ${{ steps.ragkey.outputs.key }}
 
       - name: setup.sh writes the rag profile, and the stack grounds on an uploaded document
-        if: steps.scope.outputs.run == 'true'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (steps.scope.outputs.run == 'true') }}
         env:
           RAG_MODELS_SAVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true' && '1' || '' }}
         run: .github/deploy-rag-smoke.sh
 
       - name: Save the RAG models
-        if: steps.scope.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (steps.scope.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ragmodels.outputs.cache-hit != 'true') }}
         # An empty directory (the copy out failed) saves nothing and must not turn main red.
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -3418,9 +3421,9 @@ jobs:
   offline:
     name: a self-host stack restarts and answers with no internet (${{ matrix.stack }})
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
-    # No job-level `if` for the merge queue: a matrix job skipped that way reports once under its raw name, never
-    # the expanded names main's ruleset requires. Each step skips merge_group instead, so every leg reports success.
+    if: ${{ !cancelled() }}
+    # No job-level skip for the merge queue or a version-only change: a matrix job skipped that way reports once under
+    # its raw name, never the expanded names main's ruleset requires. Each step skips instead, so every leg reports success.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -3478,33 +3481,33 @@ jobs:
       MODEL_CACHE_KEY: ${{ matrix.cache_key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
         with:
           persist-credentials: false
 
       - uses: ./.github/actions/docker-hub-mirror
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
         with:
           buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
 
       - name: Model directory
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
         run: |
           echo "LOCAL_MODELS_DIR=$RUNNER_TEMP/selfhost-models" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/selfhost-models"
           if [ "$OFFLINE_BUNDLE_LEG" = 1 ]; then echo "OFFLINE_BUNDLE=$RUNNER_TEMP/selfhost-bundle" >> "$GITHUB_ENV"; fi
 
       - name: Restore the model cache
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ env.LOCAL_MODELS_DIR }}
           key: ${{ env.MODEL_CACHE_KEY }}
 
       - name: Install as the README says, with the internet
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
         working-directory: selfhost
         run: |
           sed "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env
@@ -3529,17 +3532,17 @@ jobs:
           SMOKE_NO_UP=1 ./smoke.sh
 
       - name: With SEARCH_LOCAL_ONLY and the internet up, a searched turn sends nothing out
-        if: github.event_name != 'merge_group' && matrix.kiwix == '1'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group' && matrix.kiwix == '1') }}
         working-directory: selfhost
         run: ../.github/selfhost-local-only-search-smoke.sh
 
       - name: Cut the internet, restart, answer
-        if: github.event_name != 'merge_group'
+        if: ${{ needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
         working-directory: selfhost
         run: ../.github/selfhost-offline-smoke.sh
 
       - name: Logs on failure
-        if: failure()
+        if: ${{ needs.scope.outputs.version_only != 'true' && (failure()) }}
         working-directory: selfhost
         run: |
           # shellcheck disable=SC2086 # the profile flags are several arguments
