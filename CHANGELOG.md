@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.0-preview.40](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.39...v0.3.0-preview.40) (2026-12-14)
+
+No database migration and no breaking change. Four new optional `.env` keys: `ADDRESS_HEADER` and `XFF_DEPTH` behind a proxy, and `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` for the code sandbox.
+
+### Features
+
+* **chat:** SEA-LION v5 (Qwen) 27B takes the place of v4.8 in the picker and in Auto. A chat, saved pick or saved default on v4.8 carries on with v5, and a host that still serves v4.8 keeps it. v5 reads photos. Auto sends Southeast Asian languages, Khmer and Lao included, to v5 on measured reading scores ([#775](https://github.com/currentai-org/alpha/pull/775))
+* **selfhost:** the code sandbox runs at most 4 at once for one account and 10 for the whole stack (`AGENT_SANDBOX_MAX_PER_ACCOUNT`, `AGENT_SANDBOX_MAX_TOTAL`; 0 is no limit). A fifth for one account removes that account's longest unused one with its files. When all 10 places are taken, the longest unused one goes after 15 minutes idle, and until then chat says the server is full ([#774](https://github.com/currentai-org/alpha/pull/774))
+
+### Bug Fixes
+
+* **selfhost:** a sandbox command that prints more than 1 MB is stopped, and the model is told to write long output to a file. Spreadsheets are read in a separate process with its own limits, and the sandbox service has a 1 GB memory limit ([#764](https://github.com/currentai-org/alpha/pull/764))
+* **selfhost:** behind a TLS proxy, the READMEs now give `ADDRESS_HEADER` and `XFF_DEPTH`, so per-address limits count each visitor rather than the proxy. Web logs one warning when a forwarded address arrives with `ADDRESS_HEADER` unset ([#765](https://github.com/currentai-org/alpha/pull/765))
+* **chat:** Word files are read in a process of their own with a 256 MB heap and a 20-second limit, so a heavy file can't stop the server ([#767](https://github.com/currentai-org/alpha/pull/767))
+* **chat:** the chat API answers an unknown bearer token with 401, where it answered 500 ([#769](https://github.com/currentai-org/alpha/pull/769))
+* **analytics:** `/rs` answers 404 when `PUBLIC_POSTHOG_KEY` is unset, and with a key it forwards only the paths the browser library uses ([#770](https://github.com/currentai-org/alpha/pull/770))
+* **library:** describing an uploaded image works when the vision model answers in parts, as Mistral Large 4 does ([#773](https://github.com/currentai-org/alpha/pull/773))
+
+### Documentation
+
+* **selfhost:** "Before you invite people" in `deploy/README.md`: the database password, who can read `.env` and backups, how long a deleted chat stays in old backups, and a hostname of Alpha's own ([#772](https://github.com/currentai-org/alpha/pull/772))
+* **currentbot:** moving Currentbot to a new AWS account has been rehearsed end to end, from stopping the host to the new host, and so has copying its data between two accounts ([#771](https://github.com/currentai-org/alpha/pull/771), [#768](https://github.com/currentai-org/alpha/pull/768))
+
+### Tests
+
+* **selfhost:** the smoke test prints every source an answer cites ([#756](https://github.com/currentai-org/alpha/pull/756))
+
 ## [0.3.0-preview.39](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.38...v0.3.0-preview.39) (2026-12-14)
 
 No database migration and no breaking change. One new optional `.env` key: `OPENALEX_API_KEY`.
