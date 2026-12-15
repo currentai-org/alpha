@@ -54,8 +54,8 @@ export function splitWireId(wireId: string): { model: string; provider: string |
 	return { model: wireId.slice(0, at), provider: wireId.slice(at + 1).toLowerCase() || undefined };
 }
 
-/** The profile key the installation's own gateway (DEPLOYMENT.gatewayHost) is recorded under, so the
- *  committed file names no host of ours. */
+/** The profile key the installation's own gateway (DEPLOYMENT.gatewayHost, or a host in gatewayAliases
+ *  that reaches it) is recorded under, so the committed file names no host of ours. */
 export const INSTALLATION_GATEWAY_KEY = "gateway:installation-gateway";
 
 /** The profile key for a host that is not the HF router: the probe records those as `gateway:<host>`,
@@ -63,7 +63,8 @@ export const INSTALLATION_GATEWAY_KEY = "gateway:installation-gateway";
 function gatewayProvider(baseURL: string | undefined): string | undefined {
 	try {
 		const host = new URL(baseURL ?? "").hostname.toLowerCase().replace(/\.$/, "");
-		if (host && host === DEPLOYMENT.gatewayHost?.toLowerCase()) return INSTALLATION_GATEWAY_KEY;
+		const gateway = [DEPLOYMENT.gatewayHost, ...(DEPLOYMENT.gatewayAliases ?? [])].map((h) => h?.toLowerCase());
+		if (host && gateway.includes(host)) return INSTALLATION_GATEWAY_KEY;
 		return host ? `gateway:${host}` : undefined;
 	} catch {
 		return undefined;

@@ -36,6 +36,9 @@ export type Deployment = {
 	/** The inference gateway this installation's sovereign lane goes through. It fans each request
 	 *  out to a backend, so it is never named as where an answer ran. Null: no gateway. */
 	gatewayHost: string | null;
+	/** Other hosts this installation reaches that same gateway through, such as a proxy in front of it.
+	 *  The gateway's measured model profiles apply on them too. They are never named in the UI. */
+	gatewayAliases: string[];
 	/** How the UI names that gateway, e.g. "Example Org's inference gateway". */
 	gatewayName: string | null;
 	/** The Better Stack status page the chat's incident banner reads, unless STATUS_PAGE_URL names one. */
@@ -78,6 +81,7 @@ export const NEUTRAL_DEPLOYMENT: Deployment = {
 	previewTrustedOrigins: [],
 	modelRouterHost: null,
 	gatewayHost: null,
+	gatewayAliases: [],
 	gatewayName: null,
 	statusPageUrl: null,
 	userAgent: 'alpha-chat',
