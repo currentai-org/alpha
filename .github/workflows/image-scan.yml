@@ -177,9 +177,6 @@ jobs:
             context: sandbox
             file: sandbox/deploy/Dockerfile
             gate: true
-          - name: sandbox template
-            context: sandbox/deploy/e2b-template
-            file: sandbox/deploy/e2b-template/Dockerfile
           - name: datasette
             context: selfhost/datasette
             file: selfhost/datasette/Dockerfile
