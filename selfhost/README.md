@@ -983,6 +983,23 @@ plaintext. `storage-locations`, which links a person's own Hugging Face bucket a
 their files, still turns on only with `HF_BUCKETS_TOKEN` and `HF_BUCKETS_REPO` set (`flagKeys.ts`, see the
 table); without it My files shows your store alone.
 
+**Chats are not sealed unless you opt in.** Sealing a person's chats to a key only they hold is off by
+default (`history-key-enrollment` and `history-seal-writes` in the table above). To offer it, turn both on
+and set a history MAC key, 32 or more random bytes in hex or base64, which the server uses to refuse a
+forged earlier message in a sealed chat:
+
+```
+ALPHA_FLAGS=+history-key-enrollment,+history-seal-writes
+CONVERSATION_HISTORY_MAC_KEY=<openssl rand -hex 32>
+```
+
+Nobody is sealed until they choose to be: each person makes their key in Settings → Account → Your key,
+with a recovery key or a passkey, and from then on their new chats are sealed. Keep the MAC key safe with
+the rest of `.env` (What to keep safe); without it a sealed chat cannot take a new turn. A person who holds
+their own key loses two things the server can no longer read for them: memory notes are not loaded into
+their turns (`memoryForTurn` in `web/src/lib/chat/server/memory/forTurn.ts`), and past-chat search is off
+(`web/src/lib/chat/server/pastChatSearchGate.ts`). Turning the flags off later leaves sealed chats sealed.
+
 ## Expired guest data
 
 The `worker` service deletes expired data once a day, at 03:00 UTC: guest conversations untouched for 30
@@ -1195,6 +1212,7 @@ password must each post to `ALERT_URL`.
 | The master key | `keys/master.json` beside `compose.yaml`, which the first start writes, or `CUSTODIAL_MASTER_IDENTITIES` in `.env` when you set your own; `backup.sh` copies neither, and warns until `MASTER_KEY_OFFBOX` says you copied it | With sealing on, every sealed file: each person's file key is encrypted to this master, and there is no other copy. |
 | `RESTIC_PASSWORD` | `.env` only | Every snapshot in the restic repository: restic encrypts them with it and cannot open them without it. |
 | `BETTER_AUTH_SECRET` | `.env` only | Everyone is signed out, guests without a saved conversation start over, a linked Hugging Face bucket asks to be reconnected, and every server people added in Settings → Connectors stops being offered until they add its token again; the log says why (`sealedSecret.ts`). |
+| `CONVERSATION_HISTORY_MAC_KEY` | `.env` only, and only if you turned chat sealing on | No sealed chat can take a new turn: each turn's history is checked against it (`sealedTurn.ts`). |
 | `agent-secrets` | `agent-secrets.tar.gz`, `sandbox` profile only | Nothing lasting: delete it and `agent-token`, and the next start makes a new key (see Code sandbox). |
 
 Keep `.env` in a password manager or another place apart from the backups. A copy of the backups plus
