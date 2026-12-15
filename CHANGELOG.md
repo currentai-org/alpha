@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0-preview.42](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.41...v0.3.0-preview.42) (2026-12-14)
+
+No database migration and no new setting. One setup value is refused: `ALPHA_PROVIDER=publicai`.
+
+### Features
+
+* **setup:** `setup.sh` no longer offers the Public AI Inference Utility as an account; `ALPHA_PROVIDER` takes `mistral` or `other`, and `publicai` is refused with a message naming the two. Any OpenAI-compatible endpoint, the utility's included, still works as your own model server ([#784](https://github.com/currentai-org/alpha/pull/784))
+
+### Bug Fixes
+
+* **chat:** SEA-LION v5 turns, on the 27B and the 397B, no longer send grounded decoding's frequency and presence penalties, only their answer cap ([#786](https://github.com/currentai-org/alpha/pull/786))
+
+### Continuous Integration
+
+* the failed-backup check stops waiting out restic's retries ([#785](https://github.com/currentai-org/alpha/pull/785))
+
 ## [0.3.0-preview.41](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.40...v0.3.0-preview.41) (2026-12-14)
 
 No database migration, no breaking change and no new setting.
