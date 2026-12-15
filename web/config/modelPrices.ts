@@ -31,6 +31,7 @@ export const MODEL_PRICES: Readonly<Record<string, ModelPriceEntry>> = {
 	"mistral-large-2610": { unpriced: NO_PUBLIC_MISTRAL_PRICE },
 	"swiss-ai/apertus-v1.5-70b": { unpriced: NO_PUBLIC_PRICE },
 	"aisingapore/Qwen-SEA-LION-v5-27B": { unpriced: NO_PUBLIC_PRICE },
+	"aisingapore/Qwen-SEA-LION-v5-397B-A17B": { unpriced: NO_PUBLIC_PRICE },
 	"BSC-LT/ALIA-40b-instruct": { unpriced: NO_PUBLIC_PRICE },
 	"speakleash/Bielik-11B-v3.2-Instruct": { unpriced: NO_PUBLIC_PRICE },
 };

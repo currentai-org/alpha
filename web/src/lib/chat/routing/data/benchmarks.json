@@ -194,6 +194,33 @@
         }
       ]
     },
+    "sea-lion-qwen-v5-397b": {
+      "intelligence": 13,
+      "defaultSupport": 0.25,
+      "languages": {
+        "ind": 0.93,
+        "zlm": 0.91,
+        "tha": 0.92,
+        "vie": 0.92,
+        "tgl": 0.91,
+        "mya": 0.82,
+        "tam": 0.9,
+        "eng": 0.9,
+        "cmn": 0.8
+      },
+      "basis": {
+        "intelligence": "estimate",
+        "languages": "estimate"
+      },
+      "sources": [
+        {
+          "url": "https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus",
+          "title": "Qwen-SEA-LION-v5-397B-A17B-Plus model card: the same SEA-LION v5 post-training and languages as the 27B, on Qwen3.5-397B-A17B; this row keeps the 27B's estimates until a rating names it",
+          "read": "2026-12-14",
+          "covers": "languages"
+        }
+      ]
+    },
     "sea-lion-qwen-v5-27b": {
       "intelligence": 13,
       "defaultSupport": 0.25,

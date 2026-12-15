@@ -320,6 +320,17 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 		reasoningTokens: 4_096,
 		autoRepickGiveUpMs: 25_000,
 	},
+	// callsTools: 5 of 5 on the tool-call probe (config/tool-call-probe.json), and 14 of 15 answered requests
+	// called the right tool on the hosted key; the 15th answered without one.
+	// reasoningTokens, firstChunkMs, autoRepickGiveUpMs: kept at the 27B's. On a ~4,000-token prompt on the
+	// hosted key the first chunk came at 1.9-2.6 s and the first answer word at 3.1-4.4 s over 5 requests.
+	"aisingapore/qwen-sea-lion-v5-397b-a17b": {
+		firstChunkMs: 20_000,
+		tricks: TOOL_RETRIEVAL,
+		callsTools: true,
+		reasoningTokens: 4_096,
+		autoRepickGiveUpMs: 25_000,
+	},
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
 	// failover deadline hands every picked turn to the fallback.
 	// callsTools (calculate-tool probe): 32 of 32 right with tools, 29 of 32 on the planner.

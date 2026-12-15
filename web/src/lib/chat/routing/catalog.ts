@@ -344,6 +344,7 @@ const PLANNED_HOSTS: Record<string, OrgId> = {
 	// The gateway serves every SEA-LION from AI Singapore's own API (api_base api.sea-lion.ai).
 	'sea-lion-nemotron-120b': 'ai-singapore',
 	'sea-lion-qwen-v5-27b': 'ai-singapore',
+	'sea-lion-qwen-v5-397b': 'ai-singapore',
 	// The gateway serves Bielik from PLGrid's LLMLab (api_base llmlab.plgrid.pl), run by Cyfronet.
 	'bielik-11b': 'plgrid',
 	'mistral-large': 'mistral',
@@ -518,6 +519,26 @@ const models: Omit<CatalogModel, 'provider'>[] = [
 		strength: 'The newest SEA-LION, for Southeast Asian languages. It can also read photos.',
 		autoPick: 'own-languages',
 		// Image input: named the colour of a test image on the gateway.
+		readsImages: true
+	},
+	{
+		// On every site's picker (web/config/picker.ts), offered where the gateway lists it: the hosted
+		// production key lists it and not the 27B. Auto may pick it on its measured Belebele scores.
+		id: 'sea-lion-qwen-v5-397b',
+		name: 'SEA-LION v5 (Qwen) 397B',
+		family: 'SEA-LION',
+		maker: 'ai-singapore',
+		gatewayId: 'aisingapore/Qwen-SEA-LION-v5-397B-A17B',
+		// 397B total, 17B active (the model id); not in the EcoLogits registry.
+		footprint: { parametersB: { total: 397, active: 17 } },
+		tier: 'deep',
+		// Khmer and Lao are not on the model card; they are listed on its measured Belebele scores (language-scores.json).
+		languages: ['id', 'ms', 'th', 'vi', 'tl', 'my', 'km', 'lo', 'ta'],
+		alsoGood: ['en', 'zh'],
+		status: 'live',
+		strength: 'The largest SEA-LION v5, for harder questions in Southeast Asian languages. It can also read photos.',
+		autoPick: 'own-languages',
+		// Image input: named the colour of a test image, on the hosted and preview keys.
 		readsImages: true
 	},
 	{

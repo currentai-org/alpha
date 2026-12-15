@@ -1,7 +1,7 @@
 {
   "about": "Tool-call probe: deploy/tool-call-probe.sh. k of n identical requests that came back with tool_calls. pass = n of n (native tool path); fail = an answer without a tool call or a 4xx (not offered); unavailable = only 5xx or timeouts (left as it is). Exceptions are offered as they are whatever they score. Excluded models are not offered whatever they score, each for the reason given.",
   "gateway": "the Public AI gateway",
-  "ranAt": "2026-12-14",
+  "ranAt": "2026-12-15",
   "runs": 5,
   "exceptions": [
     "swiss-ai/apertus-v1.5-70b",
@@ -44,6 +44,26 @@
       }
     },
     "aisingapore/Qwen-SEA-LION-v4.5-27B-IT": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "aisingapore/Qwen-SEA-LION-v5-27B": {
+      "k": 5,
+      "n": 5,
+      "verdict": "pass",
+      "failures": {
+        "no_tool_call": 0,
+        "http_4xx": 0,
+        "http_5xx": 0
+      }
+    },
+    "aisingapore/Qwen-SEA-LION-v5-397B-A17B": {
       "k": 5,
       "n": 5,
       "verdict": "pass",
@@ -320,16 +340,6 @@
       "failures": {
         "no_tool_call": 0,
         "http_4xx": 5,
-        "http_5xx": 0
-      }
-    },
-    "aisingapore/Qwen-SEA-LION-v5-27B": {
-      "k": 5,
-      "n": 5,
-      "verdict": "pass",
-      "failures": {
-        "no_tool_call": 0,
-        "http_4xx": 0,
         "http_5xx": 0
       }
     }

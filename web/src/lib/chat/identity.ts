@@ -263,6 +263,9 @@ export function resolveModelIdentity(rawId?: string, opts: { recorded?: boolean 
 			makerShort: "AI Singapore",
 			openness: "open weights",
 			training: "",
+			// The gateway serves v5 397B as Qwen-SEA-LION-v5-397B-A17B; the public card adds "-Plus", and the id
+			// without it answers 401 on huggingface.co.
+			...(lo.includes("qwen-sea-lion-v5-397b-a17b") ? { card: "aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus" } : {}),
 		};
 	}
 

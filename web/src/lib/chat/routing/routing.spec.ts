@@ -295,16 +295,26 @@ describe('router', () => {
 		expect(route(analysis('eng', 'L'), PROD_SHAPED)?.model.id).toBe('mistral-large-4');
 	});
 
-	// v5 is the only SEA-LION on any picker, and Auto offers it for Southeast Asian drafts rather than
-	// sending them to Mistral. Large 4's measured Indonesian sits within the language margin of v5's, so a
-	// large Indonesian draft goes to Large 4; its Khmer and Lao sit well below v5's, so those stay on v5.
+	// v5 is the only SEA-LION on any picker, as the 27B or the 397B (whichever the gateway lists), and Auto
+	// offers it for Southeast Asian drafts rather than sending them to Mistral. Large 4's measured Indonesian
+	// sits within the language margin of v5's, so a large Indonesian draft goes to Large 4; its Khmer and Lao
+	// sit well below v5's, so those stay on v5.
 	it('sends an Indonesian, Malay, Thai, Vietnamese, Tagalog, Khmer or Lao draft to SEA-LION v5 on every site, but a large Indonesian one to Large 4', () => {
+		const V5 = ['aisingapore/Qwen-SEA-LION-v5-27B', 'aisingapore/Qwen-SEA-LION-v5-397B-A17B'];
 		for (const site of pickerSites) {
-			for (const lang of ['ind', 'zlm', 'tha', 'vie', 'tgl', 'khm', 'lao']) {
-				for (const size of ['S', 'M', 'L'] as const) {
-					expect(route(analysis(lang, size), [...PICKER[site]])?.model.id, `${site} ${lang} ${size}`).toBe(
-						lang === 'ind' && size === 'L' ? 'mistral-large-4' : 'sea-lion-qwen-v5-27b'
-					);
+			// Each v5 alone, as one gateway key lists it, and both together.
+			for (const listed of [[V5[0]], [V5[1]], V5]) {
+				const served = PICKER[site].filter((id) => !V5.includes(id) || listed.includes(id));
+				if (!served.some((id) => V5.includes(id))) continue; // this site's picker has no v5 this key lists
+				for (const lang of ['ind', 'zlm', 'tha', 'vie', 'tgl', 'khm', 'lao']) {
+					for (const size of ['S', 'M', 'L'] as const) {
+						const choice = route(analysis(lang, size), [...served]);
+						const label = `${site} ${listed.join('+')} ${lang} ${size}`;
+						if (lang === 'ind' && size === 'L') expect(choice?.model.id, label).toBe('mistral-large-4');
+						else expect(choice?.model.gatewayId && V5.includes(choice.model.gatewayId), label).toBe(true);
+						// The v5 a key doesn't list is never named as better: the site serves the other one.
+						expect(choice?.explanation, label).not.toMatch(/isn’t available in Alpha yet/);
+					}
 				}
 			}
 		}
@@ -383,6 +393,7 @@ describe('router', () => {
 		delete noSeaLion.models['sea-lion-gemma-27b'];
 		delete noSeaLion.models['sea-lion-nemotron-120b'];
 		delete noSeaLion.models['sea-lion-qwen-v5-27b'];
+		delete noSeaLion.models['sea-lion-qwen-v5-397b'];
 		const choice = route(analysis('tha', 'L'), ALL_LIVE, { benchmarks: noSeaLion })!;
 		expect(choice.model.family).not.toBe('SEA-LION');
 		expect(choice.ideal?.family).not.toBe('SEA-LION');
@@ -413,7 +424,7 @@ describe('router', () => {
 	it('never selects a model the registry does not serve — falls back and says the ideal is unavailable', () => {
 		const choice = route(analysis('vie', 'M'), APERTUS_ONLY)!;
 		expect(choice.model.gatewayId).toBe('swiss-ai/apertus-v1.5-70b');
-		expect(choice.ideal?.id).toBe('sea-lion-qwen-v5-27b');
+		expect(choice.ideal?.id).toMatch(/^sea-lion-qwen-v5-/);
 		expect(choice.explanation).toMatch(/isn’t available in Alpha yet/);
 	});
 
@@ -639,7 +650,7 @@ describe('per-turn switching', () => {
 
 	it('moves to another model mid-chat when it is clearly better for this message', () => {
 		const choice = route(analysis('vie', 'M'), ALL_LIVE, { stickTo: 'mistral-medium' })!;
-		expect(choice.model.id).toBe('sea-lion-qwen-v5-27b');
+		expect(choice.model.id).toMatch(/^sea-lion-qwen-v5-/);
 		expect(choice.keptForContinuity).toBe(false);
 	});
 
@@ -667,7 +678,7 @@ describe('resolveModel', async () => {
 
 	it('Auto uses the composer’s finished analysis when given one, rather than re-classifying', () => {
 		const r = resolveModel('auto', 'hello', ALL_LIVE, { analysis: analysis('vie', 'M') });
-		expect(r.route?.model.id).toBe('sea-lion-qwen-v5-27b');
+		expect(r.route?.model.id).toMatch(/^sea-lion-qwen-v5-/);
 	});
 
 	it('a saved SEA-LION v4.8 pick is answered by v5 where v4.8 is gone, and by v4.8 where it is still served', () => {

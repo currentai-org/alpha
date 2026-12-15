@@ -13,7 +13,7 @@ export type PickerSite = (typeof pickerSites)[number];
 // What www offers. Apertus 1.5 70B Thinking is absent because the gateway no longer serves it.
 // The SEA-LION v4 models are off on every site because a request that gets no
 // first chunk from their upstream leaves a visitor waiting 20-45 s for a backup's answer;
-// SEA-LION v5 (Qwen) is not one of them. It replaced v4.8 (SUCCESSORS below).
+// SEA-LION v5 (Qwen) is not one of them. It replaced v4.8 (SUCCESSORS below), as the 27B or the 397B.
 // Mistral Medium 3.5 leads every site's list, and so is the default: through the staging
 // router it has the account's highest rate limit, which www, develop and CI all share.
 // Mistral Large 4 sits second, so a stage demo can pick it by hand while Medium stays the default.
@@ -26,17 +26,23 @@ const PRODUCTION_PICKER = [
 	"mistral-large-2610",
 	"swiss-ai/apertus-v1.5-70b",
 	"aisingapore/Qwen-SEA-LION-v5-27B",
+	// The hosted gateway's production key lists the 397B and not the 27B, and the gateway's listing
+	// decides which of the two a site offers. A gateway listing both offers both.
+	"aisingapore/Qwen-SEA-LION-v5-397B-A17B",
 	"BSC-LT/ALIA-40b-instruct",
 	"speakleash/Bielik-11B-v3.2-Instruct",
 ] as const;
 
 /**
- * A model that left the picker, and the one that took its place. A chat, a saved default or a saved pick
- * that names the old id carries on with the new one wherever the old one is not served, rather than
- * with the default. A host that still serves the old model keeps it.
+ * A model that left the picker, and the ones that took its place, first choice first. A chat, a saved
+ * default or a saved pick that names the old id carries on with the first of them that is served
+ * wherever the old one is not, rather than with the default. A host that still serves the old model keeps it.
  */
-const SUCCESSORS: Readonly<Record<string, string>> = {
-	"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": "aisingapore/Qwen-SEA-LION-v5-27B",
+const SUCCESSORS: Readonly<Record<string, readonly string[]>> = {
+	"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": [
+		"aisingapore/Qwen-SEA-LION-v5-27B",
+		"aisingapore/Qwen-SEA-LION-v5-397B-A17B",
+	],
 };
 
 /** The id in `servedIds` that replaced `id`, or undefined when `id` is served itself or has no served successor. */
@@ -44,8 +50,8 @@ export function servedSuccessor(id: string | undefined, servedIds: readonly stri
 	if (!id) return undefined;
 	const find = (wanted: string) => servedIds.find((s) => s.toLowerCase() === wanted.toLowerCase());
 	if (find(id)) return undefined;
-	const next = Object.entries(SUCCESSORS).find(([old]) => old.toLowerCase() === id.toLowerCase())?.[1];
-	return next && find(next);
+	const next = Object.entries(SUCCESSORS).find(([old]) => old.toLowerCase() === id.toLowerCase())?.[1] ?? [];
+	return next.map(find).find(Boolean);
 }
 
 /** A model taken off every site's picker for a while, kept in the lists below so restoring it is one deletion. */
