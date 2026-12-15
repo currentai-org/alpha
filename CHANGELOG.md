@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0-preview.43](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.42...v0.3.0-preview.43) (2026-12-14)
+
+No database migration, no breaking change and no new setting.
+
+### Bug Fixes
+
+* **chat:** the streaming loop cut counts combining marks as part of a word and holds back a word that ends on one, so a long Thai answer is no longer cut mid-stream with "I got stuck repeating myself". A Thai clause repeated for a full window is still cut ([#788](https://github.com/currentai-org/alpha/pull/788))
+
 ## [0.3.0-preview.42](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.41...v0.3.0-preview.42) (2026-12-14)
 
 No database migration and no new setting. One setup value is refused: `ALPHA_PROVIDER=publicai`.
