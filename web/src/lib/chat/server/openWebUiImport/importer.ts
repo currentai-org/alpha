@@ -6,7 +6,9 @@
  * under `user.oauth.<provider>`), then on email, and created when neither finds them. A created person
  * gets the shadow `users` row Alpha reads, and, when a subject id exists, the `account` row the
  * organisation's OIDC sign-in resolves on (providerId `org-oidc`), so their first sign-in lands on
- * the imported history. Nothing is asked of them.
+ * the imported history. Nothing is asked of them. A person found by email is given the subject id only
+ * when the operator asks (`linkByEmail`): Open WebUI never verified that email, so a match on it alone
+ * does not show that the subject id belongs to the person who holds the Alpha account.
  *
  * Conversations are written through `conversationWrites`, the save path a chat turn uses. Each carries
  * `syncOrigin: open-webui-import` and `syncClientId: <Open WebUI chat id>` (the key the removed Thunderbolt sync
@@ -68,6 +70,9 @@ export interface ImportOptions {
 	model: string;
 	/** The key under `user.oauth` that holds the subject id. Open WebUI names it for the provider. */
 	oauthProvider?: string;
+	/** Link the subject id to an account found by email, so the organisation's sign-in lands on it. Off by
+	 *  default: Open WebUI does not verify the email a person gives it. */
+	linkByEmail?: boolean;
 	/** Convert and count everything, touch nothing. */
 	dryRun?: boolean;
 	now?: Date;
@@ -132,7 +137,7 @@ async function findByEmail(email: string): Promise<string | null> {
 }
 
 /** Finds or creates the Alpha person for `u`. A person found keeps every field they already have. */
-async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promise<Resolved> {
+async function resolveUser(u: SourceUser, sub: string | null, now: Date, linkByEmail: boolean): Promise<Resolved> {
 	const email = u.email.trim().toLowerCase();
 	const bySub = sub ? await findBySubject(sub) : null;
 	const existing = bySub ?? (await findByEmail(email));
@@ -152,6 +157,9 @@ async function resolveUser(u: SourceUser, sub: string | null, now: Date): Promis
 					.values({ id: randomUUID(), accountId: sub, providerId: ORG_OIDC_PROVIDER_ID, userId: id, createdAt: created, updatedAt: now });
 			}
 		});
+	} else if (sub && !bySub && !linkByEmail) {
+		// Found by email, and the operator did not ask to link: the person goes on signing in the way they already do.
+		how = "matched on email, subject id not linked";
 	} else if (sub && !bySub) {
 		// Found by email: link the subject id so the sign-in resolves on it, unless this person already has an account here.
 		const id = baId;
@@ -313,7 +321,7 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 			owners.set(u.id, "dry");
 			continue;
 		}
-		const resolved = await resolveUser(u, sub, now);
+		const resolved = await resolveUser(u, sub, now, opts.linkByEmail ?? false);
 		const replaced = await rememberSourceUser(resolved.shadow, u.id);
 		// An account made by this run had no spend under its own id, so only one that was already here changes.
 		if (replaced && resolved.existed) r.gatewayIdChanged = { from: replaced, to: u.id };

@@ -721,6 +721,31 @@ export async function refuseOverInviteCaps(
 	if (sendsMail) await recordSiteInviteSend(inviter.createdAt);
 }
 
+/**
+ * The roles an invitation may give: the two the workspace settings page shows and its last-admin rule
+ * counts. Better Auth also accepts its built-in "owner", which nothing in this app reads, so a member
+ * invited as owner would hold the plugin's owner powers while the page showed them as neither.
+ */
+export const WORKSPACE_INVITE_ROLES: readonly string[] = ["admin", "member"];
+
+/** Runs before the invitation row exists: an unknown role is refused first, then the caps are counted. */
+export async function beforeCreateWorkspaceInvitation({
+	invitation,
+	inviter,
+}: {
+	invitation: { email: string; role: string };
+	inviter: { id: string; createdAt?: Date | string | null };
+}) {
+	const roles = invitation.role.split(",").map((role) => role.trim());
+	const unknown = roles.filter((role) => !WORKSPACE_INVITE_ROLES.includes(role));
+	if (unknown.length > 0) {
+		throw new APIError("BAD_REQUEST", {
+			message: `A workspace invitation can make someone an admin or a member, not ${unknown.join(", ")}.`,
+		});
+	}
+	await refuseOverInviteCaps(inviter, invitation.email);
+}
+
 // The email-OTP plugin's own built-in per-(ip,path) rate limit (3/60s independently on
 // EACH of several paths, node_modules/better-auth/dist/plugins/email-otp/index.mjs) makes the e2e
 // scenario suite sleep ahead of a refusal it deliberately never wants to trip — see
@@ -1128,12 +1153,10 @@ function buildAuth() {
 							refuseJoinMethodWithoutAFlow(organization.joinMethod);
 							refuseUnsendableWorkspaceName(organization.name);
 						},
-						// The per-inviter daily cap refuses before the invitation row
-						// exists. Counting it in the send path would let the row through and skip the email,
+						// The role and the per-inviter daily cap are checked before the invitation row
+						// exists. Counting the cap in the send path would let the row through and skip the email,
 						// leaving the admin a Pending invite nobody would ever receive.
-						beforeCreateInvitation: async ({ invitation, inviter }) => {
-							await refuseOverInviteCaps(inviter, invitation.email);
-						},
+						beforeCreateInvitation: beforeCreateWorkspaceInvitation,
 						// The delete nulls organization_id on its chats, so they are stamped with the
 						// workspace's id and name first and list under "Former: <name>" rather than in Personal.
 						beforeDeleteOrganization: async ({ organization }) => {

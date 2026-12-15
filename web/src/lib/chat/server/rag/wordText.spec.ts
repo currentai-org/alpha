@@ -7,7 +7,7 @@ import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prepareTurnMedia } from "$lib/chat/server/chat/prepareTurnMedia";
 import { extractTextFromUpload } from "./extractFile";
-import { wordText } from "./wordText";
+import { WordFileTimeoutError, wordText } from "./wordText";
 
 vi.mock("node:child_process", async (original) => {
 	const actual = await original<typeof import("node:child_process")>();
@@ -91,13 +91,13 @@ describe("a Word file that unpacks too far", () => {
 describe("a Word file's process", () => {
 	it("is given none of the server's environment", async () => {
 		vi.stubEnv("A_SERVER_SECRET", "x");
-		await wordText(docx(sentence("Hello")), 100, AbortSignal.timeout(20_000));
+		await wordText(docx(sentence("Hello")), 100, 20_000);
 		expect(vi.mocked(execFile).mock.calls[0][2]).toMatchObject({ env: {} });
 		vi.unstubAllEnvs();
 	});
 
 	it("runs alone: five files sent together are read one after another", async () => {
-		const files = Array.from({ length: 5 }, (_, i) => wordText(docx(sentence(`File ${i}`)), 100, AbortSignal.timeout(20_000)));
+		const files = Array.from({ length: 5 }, (_, i) => wordText(docx(sentence(`File ${i}`)), 100, 20_000));
 		let most = 0;
 		const timer = setInterval(() => {
 			const alive = vi.mocked(execFile).mock.results.filter(({ value }) => value.exitCode === null && value.signalCode === null);
@@ -109,11 +109,22 @@ describe("a Word file's process", () => {
 	});
 
 	it("is ended when time runs out, and the next file is still read", async () => {
-		const slow = wordText(docx(EMPTY_PARAGRAPH.repeat(400_000)), 100, AbortSignal.timeout(400));
-		const next = wordText(docx(sentence("Next")), 100, AbortSignal.timeout(20_000));
+		const slow = wordText(docx(EMPTY_PARAGRAPH.repeat(400_000)), 100, 400);
+		const next = wordText(docx(sentence("Next")), 100, 20_000);
 		await expect(slow).rejects.toThrow();
 		expect(vi.mocked(execFile).mock.results[0].value.killed).toBe(true);
 		expect(await next).toBe("Next");
+	});
+
+	it("is given its whole time once its turn comes: waiting behind someone else's slow file does not time it out", async () => {
+		// The first file's process never finishes, so it holds the turn until its own time runs out.
+		const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+		vi.mocked(execFile).mockImplementationOnce(((file: string, _args: string[], options: object, done: never) =>
+			actual.execFile(file, ["-e", "setInterval(() => {}, 1000)"], options, done)) as never);
+		const slow = wordText(docx(sentence("Slow")), 100, 1_000);
+		const queued = wordText(docx(sentence("Queued")), 100, 600);
+		await expect(slow).rejects.toThrow(WordFileTimeoutError);
+		expect(await queued).toBe("Queued");
 	});
 });
 
@@ -128,6 +139,6 @@ describe("an ordinary Word file", () => {
 	}, 30_000);
 
 	it("keeps characters of every length whole", async () => {
-		expect(await wordText(docx(sentence("Grüße, 世界 🌍")), 100, AbortSignal.timeout(20_000))).toBe("Grüße, 世界 🌍");
+		expect(await wordText(docx(sentence("Grüße, 世界 🌍")), 100, 20_000)).toBe("Grüße, 世界 🌍");
 	});
 });

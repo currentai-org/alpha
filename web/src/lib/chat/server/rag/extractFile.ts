@@ -19,7 +19,7 @@
 import { createRequire } from "node:module";
 import { PdfChildError, runPdfChild, TEXT_CHILD } from "../storage/pdfChild";
 import { extractReadableHtml } from "./readableExtract";
-import { WordFileTooLargeError, wordText } from "./wordText";
+import { WordFileTimeoutError, WordFileTooLargeError, wordText } from "./wordText";
 import {
 	classifyByMime,
 	classifyUpload,
@@ -180,14 +180,13 @@ async function pdfToText(bytes: Uint8Array): Promise<string> {
 }
 
 async function docxToText(bytes: Uint8Array): Promise<string> {
-	const timeout = AbortSignal.timeout(PARSE_TIMEOUT_MS);
 	try {
-		return await wordText(bytes, MAX_TEXT_CHARS, timeout);
+		return await wordText(bytes, MAX_TEXT_CHARS, PARSE_TIMEOUT_MS);
 	} catch (e) {
 		if (e instanceof WordFileTooLargeError) {
 			throw new RagExtractError("This Word file is too large to read. Split it, or save it as plain text.");
 		}
-		if (timeout.aborted) throw new RagExtractError("Reading this DOCX took too long; try a smaller file.");
+		if (e instanceof WordFileTimeoutError) throw new RagExtractError("Reading this DOCX took too long; try a smaller file.");
 		throw new RagExtractError("Could not read this DOCX (it may be corrupt or not a .docx file).");
 	}
 }

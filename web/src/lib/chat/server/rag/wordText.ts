@@ -13,6 +13,9 @@ const TOO_LARGE_EXIT = 3;
 /** The file cannot be read within the limits above. */
 export class WordFileTooLargeError extends Error {}
 
+/** The file was not read within the time its read was given. */
+export class WordFileTimeoutError extends Error {}
+
 /**
  * What the child runs, passed as text so that the built server needs no extra file beside it. Arguments: where
  * mammoth is, the unpacked limit, the characters to keep. The parts are unpacked a chunk at a time and counted
@@ -64,14 +67,19 @@ let last: Promise<unknown> = Promise.resolve();
 
 /**
  * The document's text, at most `maxChars` of it. One file is read at a time, so many sent together cannot
- * start many children; `signal` ends the wait for a turn as well as the child.
+ * start many children. `timeoutMs` starts when this file's turn comes, so time spent waiting behind other
+ * files, someone else's included, is not counted against it.
  */
-export async function wordText(bytes: Uint8Array, maxChars: number, signal: AbortSignal): Promise<string> {
+export async function wordText(bytes: Uint8Array, maxChars: number, timeoutMs: number): Promise<string> {
 	// The hosted build ships only the packages it sees imported, and a path handed to a child is not seen.
 	await import("mammoth");
-	const turn = last.then(() => {
-		signal.throwIfAborted();
-		return runChild(bytes, maxChars, signal);
+	const turn = last.then(async () => {
+		const signal = AbortSignal.timeout(timeoutMs);
+		try {
+			return await runChild(bytes, maxChars, signal);
+		} catch (e) {
+			throw signal.aborted && !(e instanceof WordFileTooLargeError) ? new WordFileTimeoutError() : e;
+		}
 	});
 	last = turn.catch(() => {});
 	return turn;
