@@ -1,7 +1,9 @@
-FROM node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# npm is needed only to install; the backup itself runs on node alone, so the bundled npm (and its own
+# dependencies) is removed rather than shipped.
+RUN npm ci --omit=dev && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY backup.mjs sigv4.mjs ./
 USER node
 CMD ["node", "backup.mjs"]
