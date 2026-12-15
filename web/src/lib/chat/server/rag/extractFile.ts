@@ -5,8 +5,9 @@
 //
 // Library choices (all serverless-safe on Vercel nodejs22, lazily imported so a CSV/text upload
 // never loads the PDF machinery and the hermetic unit tests stay light):
-//   • PDF  → unpdf (pure-JS pdf.js build; pdf-parse does not run reliably on Vercel serverless). Scanned/no-text-layer PDFs
-//            yield empty text and are rejected with a clear message (upload them as images instead).
+//   • PDF  → unpdf (pure-JS pdf.js build; pdf-parse does not run reliably on Vercel serverless), in a process
+//            of its own (storage/pdfChild.ts). Scanned/no-text-layer PDFs yield empty text and are rejected with
+//            a clear message (upload them as images instead).
 //   • DOCX → mammoth (extractRawText), in a process of its own (wordText.ts). .docx only, not legacy .doc.
 //   • CSV/TSV → papaparse (header rows → "col: value; …" lines, one row per chunk-unit, no overlap).
 //   • JSON/JSONL → JSON.parse / line-parse → labeled "key: value" blocks.
@@ -15,6 +16,8 @@
 //
 // The byte/text caps and the file-type sniff keep a hostile upload from blowing the function budget.
 
+import { createRequire } from "node:module";
+import { PdfChildError, runPdfChild, TEXT_CHILD } from "../storage/pdfChild";
 import { extractReadableHtml } from "./readableExtract";
 import { WordFileTooLargeError, wordText } from "./wordText";
 import {
@@ -39,6 +42,8 @@ export class RagExtractError extends Error {
 
 /** Bound the extracted text fed to the chunker/embed loop (the chunker also caps at 50 chunks). */
 const MAX_TEXT_CHARS = 200_000;
+/** What the PDF child returns, before the cap below and the tidying that may shorten it. */
+const MAX_PDF_CHILD_CHARS = MAX_TEXT_CHARS * 4;
 
 export type ExtractedFile = { title: string; text: string; sourceType: UploadKind };
 
@@ -143,47 +148,34 @@ export function jsonToText(raw: string, jsonl: boolean): string {
  *  function. The byte cap already bounds input size; this bounds CPU/time on top of it. */
 const PARSE_TIMEOUT_MS = 20_000;
 
-function withParseTimeout<T>(p: Promise<T>, label: string): Promise<T> {
-	let timer: ReturnType<typeof setTimeout>;
-	const timeout = new Promise<T>((_, reject) => {
-		timer = setTimeout(
-			() => reject(new RagExtractError(`Reading this ${label} took too long; try a smaller file.`)),
-			PARSE_TIMEOUT_MS
-		);
-	});
-	return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
-}
-
 async function pdfToText(bytes: Uint8Array): Promise<string> {
+	// The hosted build ships only the packages it sees imported, and a path handed to a child is not seen.
+	await import("unpdf");
+	// pdf.js runs in a child process with its own memory and time limit (pdfChild.ts): a PDF built to expand to
+	// gigabytes ends that child, not the server. A plain copy, since unpdf refuses a Node Buffer.
 	try {
-		return await withParseTimeout(
-			(async () => {
-				const { extractText, getDocumentProxy } = await import("unpdf");
-				// unpdf refuses a Node Buffer ("provide binary data as `Uint8Array`"), and a chat
-				// attachment decoded from base64 is one, often a view into Node's shared pool. A plain
-				// copy is the only shape it accepts from every caller.
-				const pdf = await getDocumentProxy(new Uint8Array(bytes));
-				// Refused before any page is read; the timeout above stops waiting but not the parse.
-				const pages = pdf.numPages;
-				if (pages > MAX_PDF_PAGES) {
-					await pdf.loadingTask.destroy();
-					throw new RagExtractError(
-						`This PDF has ${pages.toLocaleString("en")} pages; the limit is ${MAX_PDF_PAGES.toLocaleString("en")}.`
-					);
-				}
-				// mergePages:true returns a single concatenated string for the whole document.
-				const { text } = await extractText(pdf, { mergePages: true });
-				return text.trim();
-			})(),
-			"PDF"
+		const out = await runPdfChild(
+			TEXT_CHILD,
+			[createRequire(import.meta.url).resolve("unpdf"), String(MAX_PDF_PAGES), String(MAX_PDF_CHILD_CHARS)],
+			new Uint8Array(bytes),
+			{ timeoutMs: PARSE_TIMEOUT_MS, maxOutput: MAX_PDF_CHILD_CHARS * 4 }
 		);
+		return out.toString("utf8").trim();
 	} catch (e) {
-		if (e instanceof RagExtractError) throw e;
+		if (e instanceof PdfChildError && e.pages) {
+			throw new RagExtractError(
+				`This PDF has ${e.pages.toLocaleString("en")} pages; the limit is ${MAX_PDF_PAGES.toLocaleString("en")}.`
+			);
+		}
+		if (e instanceof PdfChildError && e.kind === "timeout") {
+			throw new RagExtractError("Reading this PDF took too long; try a smaller file.");
+		}
+		if (e instanceof PdfChildError && e.kind === "memory") {
+			throw new RagExtractError("This PDF is too large to read. Split it, or save it as plain text.");
+		}
 		// A renamed/corrupt/encrypted file reaches the parser despite the sniff — surface a clean 4xx
 		// rather than letting the library's internal error escape as a 500 with its message.
-		throw new RagExtractError(
-			"Could not read this PDF (it may be corrupt, encrypted, or not a PDF)."
-		);
+		throw new RagExtractError("Could not read this PDF (it may be corrupt, encrypted, or not a PDF).");
 	}
 }
 
