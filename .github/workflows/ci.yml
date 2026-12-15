@@ -311,6 +311,10 @@ jobs:
         run: .github/scripts/isolation-fresh.test.sh
       - name: a version bump merges only after a green isolation check under 7 days old
         run: .github/scripts/release-bump-isolation.test.sh
+      - name: a change counts as version-only exactly when it moves the version and nothing else
+        run: .github/scripts/version-only.test.sh
+      - name: a tag deploys only on main's newest green self-host walk of the same code
+        run: .github/scripts/main-walked.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data
