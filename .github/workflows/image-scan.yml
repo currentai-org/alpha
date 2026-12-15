@@ -278,3 +278,34 @@ jobs:
           [ "$SCAN" = success ] || STATE=firing
           STATE=$STATE WHAT=$WHAT .github/scripts/alert-on-change.sh
           [ "$STATE" = ok ]
+
+  # The datasette and sandbox service scans fail on a fixable high or critical (the others fail only when
+  # their build does). A change of state posts once, as the web image's alert does.
+  alert-others:
+    name: The other self-host images pass their release gates
+    needs: scan-others
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' }}
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # alert-on-change.sh reads earlier runs of this workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Post on a change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: The other self-host images pass their release gates
+          SCAN: ${{ needs.scan-others.result }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: the datasette or sandbox service image has a fixable high or critical vulnerability, or a nightly image build failed; the run's job summaries name it
+        run: |
+          STATE=ok
+          [ "$SCAN" = success ] || STATE=firing
+          STATE=$STATE .github/scripts/alert-on-change.sh
+          [ "$STATE" = ok ]
