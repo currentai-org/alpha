@@ -55,6 +55,14 @@ export interface ConvertedConversation {
 
 export type ConvertOutcome = { ok: true; value: ConvertedConversation } | { ok: false; reason: string };
 
+/**
+ * The most messages one imported conversation may have. Every stored message carries its full path from the
+ * root (`ancestors`), so a conversation of N messages in one line holds about N²/2 ids, in memory while it is
+ * converted and in its stored document. At 1,000 that is half a million ids; a longer one is skipped, named
+ * in the import report.
+ */
+export const MAX_IMPORTED_MESSAGES = 1_000;
+
 /** Epoch seconds, milliseconds, microseconds or nanoseconds to milliseconds. */
 export function epochToMs(n: number | null | undefined): number | null {
 	if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
@@ -136,23 +144,42 @@ export function convertChat(
 		if (IMPORTED_ROLES.has(m.role)) imported.set(id, m);
 		else skipped.push({ messageId: id, reason: `role "${m.role}" is not imported` });
 	}
+	if (imported.size > MAX_IMPORTED_MESSAGES) {
+		return { ok: false, reason: `the chat has ${imported.size} messages, more than the ${MAX_IMPORTED_MESSAGES} one conversation can hold` };
+	}
 
 	// The nearest imported ancestor, hopping over messages that are not imported; null attaches to the root.
+	// Remembered for every message a walk passes, so a long run of skipped messages is walked once, not once
+	// per imported message below it.
+	const nearest = new Map<string, string | null>();
 	const parentOf = (id: string): string | null => {
+		const path: string[] = [];
 		const seen = new Set([id]);
 		let at = byId.get(id)?.parentId ?? null;
+		let found: string | null = null;
 		while (at !== null) {
-			if (seen.has(at)) return null;
+			if (seen.has(at)) break;
+			if (imported.has(at)) {
+				found = at;
+				break;
+			}
+			if (nearest.has(at)) {
+				found = nearest.get(at)!;
+				break;
+			}
 			seen.add(at);
-			if (imported.has(at)) return at;
+			path.push(at);
 			at = byId.get(at)?.parentId ?? null;
 		}
-		return null;
+		for (const p of path) nearest.set(p, found);
+		return found;
 	};
 	const kids = new Map<string | null, string[]>();
 	for (const id of imported.keys()) {
 		const p = parentOf(id);
-		kids.set(p, [...(kids.get(p) ?? []), id]);
+		const list = kids.get(p);
+		if (list) list.push(id);
+		else kids.set(p, [id]);
 	}
 	for (const list of kids.values()) {
 		list.sort((a, b) => {
