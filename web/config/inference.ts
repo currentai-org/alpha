@@ -216,14 +216,14 @@ export const ROLE_MODELS = {
 	 * serves directly.
 	 */
 	COMPARE_PANEL: [
-		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
+		"aisingapore/Qwen-SEA-LION-v5-27B",
 		"swiss-ai/apertus-v1.5-70b",
 		"speakleash/Bielik-11B-v3.2-Instruct",
 	],
 	/** Writes the second-opinion verdict. */
-	AGGREGATOR_MODEL: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
+	AGGREGATOR_MODEL: "aisingapore/Qwen-SEA-LION-v5-27B",
 	/** The sequential panel's first seat. */
-	SECOND_OPINION_MODEL: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
+	SECOND_OPINION_MODEL: "aisingapore/Qwen-SEA-LION-v5-27B",
 	/**
 	 * The RAG entity-scope guard's model. It is TASK_MODEL's Mistral Small, so it rides the same
 	 * api-internal side-call lane (MISTRAL_MODELS, `side-call-own-lane`) rather than one pinned HF

@@ -185,6 +185,8 @@ const PUBLIC_MODEL_PAGES = new Map(
 		// 200 and ungated. It is in the picker, and without this entry its X-ray row names
 		// the model with nothing to check it against.
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
+		// Public and ungated.
+		"aisingapore/Qwen-SEA-LION-v5-27B",
 	].map(
 		(id) => [id.toLowerCase(), id] as const
 	)

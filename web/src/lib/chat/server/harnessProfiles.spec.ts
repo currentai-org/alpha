@@ -198,6 +198,7 @@ describe("autoRepickGiveUpFor — Auto waits as long as each model's healthy fir
 		const { autoRepickGiveUpFor } = await import("./autoRepickGate");
 		expect(autoRepickGiveUpFor("BSC-LT/ALIA-40b-instruct")).toBe(40_000);
 		expect(autoRepickGiveUpFor("aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B")).toBe(25_000);
+		expect(autoRepickGiveUpFor("aisingapore/Qwen-SEA-LION-v5-27B")).toBe(25_000);
 		expect(autoRepickGiveUpFor("aisingapore/Gemma-SEA-LION-v4-27B-IT")).toBe(25_000);
 		for (const id of ["mistral-medium-2604", "mistral-large-2512", "someone/new-model", undefined])
 			expect(autoRepickGiveUpFor(id), String(id)).toBe(20_000);

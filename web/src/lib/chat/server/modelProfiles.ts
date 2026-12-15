@@ -155,7 +155,8 @@ const EFFORT_ORDER: readonly Effort[] = ["none", "minimal", "low", "medium", "hi
  * for "none" on a model that rejects it gets the lowest effort the model does accept, instead of a
  * 400: gpt-oss-120b has no off switch and refuses "none". With no provider on the wire id
  * the router picks one, so the rows for every measured provider are consulted and "none" is replaced
- * only when all of them reject it. A model with no rows gets `wanted` unchanged.
+ * only when all of them reject it. An effort above every one the pair accepts becomes its highest.
+ * A model with no rows gets `wanted` unchanged.
  */
 export function acceptedEffort(
 	wireModelId: string,
@@ -171,5 +172,5 @@ export function acceptedEffort(
 	if (wanted === "none" && !rows.every((r) => r.effortNoneRejected)) return wanted;
 	const accepted = EFFORT_ORDER.filter((e) => rows.every((r) => r.efforts.includes(e)));
 	const above = accepted.find((e) => EFFORT_ORDER.indexOf(e) >= EFFORT_ORDER.indexOf(wanted));
-	return above ?? accepted[0] ?? wanted;
+	return above ?? accepted.at(-1) ?? wanted;
 }

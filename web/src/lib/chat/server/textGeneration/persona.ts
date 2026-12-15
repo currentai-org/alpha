@@ -793,6 +793,7 @@ const CARD_LICENCES: Record<string, string> = {
 	"https://huggingface.co/speakleash/Bielik-11B-v3.2-Instruct": "Apache 2.0",
 	// Read when its card joined the vetted list.
 	"https://huggingface.co/aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": "MIT",
+	"https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-27B": "MIT",
 };
 
 function offeredModel(m: { id?: string; name?: string; displayName?: string }): OfferedModel {

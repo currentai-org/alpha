@@ -25,6 +25,19 @@ describe("resolveConversationModel", () => {
 		expect(r.retiredId).toBe("swiss-ai/apertus-70b-instruct");
 	});
 
+	it("continues a SEA-LION v4.8 conversation on v5, its successor, and not on the default", () => {
+		const registry = [...REGISTRY, { id: "aisingapore/Qwen-SEA-LION-v5-27B" }];
+		const r = resolveConversationModel(registry, DEFAULT, "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B");
+		expect(r.model.id).toBe("aisingapore/Qwen-SEA-LION-v5-27B");
+		expect(r.retiredId).toBe("aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B");
+	});
+
+	it("keeps a SEA-LION v4.8 conversation on v4.8 where the host still serves it, and uses the default where neither is served", () => {
+		const both = [...REGISTRY, { id: "aisingapore/Qwen-SEA-LION-v5-27B" }, { id: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B" }];
+		expect(resolveConversationModel(both, DEFAULT, "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B")).toEqual({ model: { id: "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B" } });
+		expect(resolveConversationModel(REGISTRY, DEFAULT, "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B").model.id).toBe(DEFAULT.id);
+	});
+
 	it("continues a conversation stored on the retired agent model on the default, and names the agent id", () => {
 		const r = resolveConversationModel(REGISTRY, DEFAULT, "potluck-agent");
 		expect(r.model.id).toBe("swiss-ai/apertus-v1.5-70b");

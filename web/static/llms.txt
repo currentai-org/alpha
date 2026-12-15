@@ -24,7 +24,7 @@ needed).
 ## What it is
 
 - **Models:** a picker of open models — Mistral Medium 3.5 (the default), Mistral Large 4, Apertus
-  1.5 70B, SEA-LION v4.8, Bielik 11B and GLM-5.2; the list changes, and the picker shows the
+  1.5 70B, SEA-LION v5, Bielik 11B and GLM-5.2; the list changes, and the picker shows the
   current one. Apertus (SwissAI) is open weights, open training recipe, AND openly-published
   training data (one of the few fully-open models). The chat never claims to be a model it isn't
   running; the served checkpoint drives both the system prompt and the on-screen provenance badge.

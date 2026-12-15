@@ -100,9 +100,9 @@ describe("the rows reproduce the turn each model had before its tricks moved int
 		])
 			expect([id, [...tricksFor(id)].sort()]).toEqual([id, [...ALL_TRICKS].sort()]);
 	});
-	it("SEA-LION v4.8, which calls tools on 5 of 5 probes, keeps every trick but pre-turn retrieval", () => {
-		const id = "aisingapore/nemotron-sea-lion-v4.8-120b-a12b";
-		expect([...tricksFor(id)].sort()).toEqual(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval").sort());
+	it("SEA-LION v4.8 and v5, which call tools on 5 of 5 probes, keep every trick but pre-turn retrieval", () => {
+		for (const id of ["aisingapore/nemotron-sea-lion-v4.8-120b-a12b", "aisingapore/qwen-sea-lion-v5-27b"])
+			expect([id, [...tricksFor(id)].sort()]).toEqual([id, ALL_TRICKS.filter((t) => t !== "preTurnRetrieval").sort()]);
 	});
 	it("Bielik plans scaffolded with pre-turn retrieval even with tool support, since its tool turn skipped search", () => {
 		const id = "speakleash/bielik-11b-v3.2-instruct";

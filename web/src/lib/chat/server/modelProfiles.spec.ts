@@ -63,6 +63,12 @@ describe("acceptedEffort never sends an effort the serving pair rejects", () => 
 		expect(acceptedEffort("openai/gpt-oss-120b", HF, undefined)).toBeUndefined();
 	});
 
+	it("sends SEA-LION v5 medium when a person asks for high, which it answers 400 to, and never none", () => {
+		const gateway = "https://gateway.example.test/v1";
+		for (const e of ["none", "low", "medium"] as const) expect(acceptedEffort("aisingapore/Qwen-SEA-LION-v5-27B", gateway, e)).toBe(e);
+		expect(acceptedEffort("aisingapore/Qwen-SEA-LION-v5-27B", gateway, "high")).toBe("medium");
+	});
+
 	it("passes the wanted effort through for a model with no rows", () => {
 		expect(acceptedEffort("allenai/Olmo-3-32B-Think", HF, "none")).toBe("none");
 	});
