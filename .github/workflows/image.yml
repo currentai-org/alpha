@@ -473,8 +473,10 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           cosign=$(sed -nE "s/^cosign=(.+)$/\1/p" deploy/update.sh)
-          identity=$(sed -nE "s/^identity='(.+)'$/\1/p" deploy/update.sh)
-          [ -n "$cosign" ] && [ -n "$identity" ] || { echo "could not read cosign= or identity= from deploy/update.sh" >&2; exit 1; }
+          prefix=$(sed -nE "s/^identity_tag='(.+)'$/\1/p" deploy/update.sh)
+          [ -n "$cosign" ] && [ -n "$prefix" ] || { echo "could not read cosign= or identity_tag= from deploy/update.sh" >&2; exit 1; }
+          version=${VERSION#v}
+          identity="$prefix${version//./\\.}\$"
           verified=$(docker run --rm "$cosign" verify "$IMAGE:${VERSION#v}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp "$identity")

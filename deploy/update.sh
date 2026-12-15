@@ -224,7 +224,9 @@ cache_hours=${ALPHA_UPDATE_BUILD_CACHE_HOURS:-72}
 image_repo=ghcr.io/currentai-org/alpha
 # cosign v3.1.4, the release image.yml signs with.
 cosign=ghcr.io/sigstore/cosign/cosign@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d
-identity='^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
+# The image workflow's run for a release tag signs its image; identity_for adds the version. image.yml reads this line.
+identity_tag='^https://github\.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/tags/v'
+identity_for() { printf '%s%s$' "$identity_tag" "${1//./\\.}"; }
 
 serving() { curl -fsS --max-time 10 "$version_url" 2> /dev/null | jq -r '.version // empty' 2> /dev/null || true; }
 # sort -V puts 1.0.0-rc.1 after 1.0.0; with "-" as "~" it sorts before, as semver has it.
@@ -380,6 +382,8 @@ if [ "$(printf '%s\n%s\n' "$newest" "$current" | newest_first | sed -n 1p)" != "
 	exit 0
 fi
 
+# Signed by the image workflow's run for this tag: not a build of main, and not another release's run.
+identity=$(identity_for "$newest")
 verified=$(docker run --rm "$cosign" verify "$image_repo:$newest" \
 	--certificate-oidc-issuer https://token.actions.githubusercontent.com \
 	--certificate-identity-regexp "$identity" 2> /dev/null) || {

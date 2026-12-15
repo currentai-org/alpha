@@ -437,7 +437,7 @@ attestation. Check both before you run a new tag:
 ```sh
 cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.43 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.43
 
 gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.43 --repo currentai-org/alpha
 ```
