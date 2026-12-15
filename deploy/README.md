@@ -51,7 +51,6 @@ The chat providers it knows:
 | Account | Base URL | Models it allows | Key from |
 | --- | --- | --- | --- |
 | `mistral` | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2603` (open weight) | console.mistral.ai |
-| `publicai` | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
 | `own-model-server` | yours, asked for | the ids you give, or every model its `GET /models` lists | your provider |
 
 Every answer can come from the environment, so a script can run it, for example
