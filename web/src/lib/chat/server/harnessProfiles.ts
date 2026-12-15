@@ -308,6 +308,18 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	"aisingapore/qwen-sea-lion-v4-32b-it": { reasoningTokens: 4_096 },
 	// Healthy first token p90 is 21.4s across deployments.
 	"aisingapore/gemma-sea-lion-v4-27b-it": { ...SCAFFOLDED, autoRepickGiveUpMs: 25_000 },
+	// tricks, callsTools: 54 of 54 answered requests called the right tool with the right argument, choosing
+	// between two tools in Indonesian, Vietnamese and English.
+	// reasoningTokens: it reasons before every answer, so it gets the allowance SEA-LION v4 32B has.
+	// firstChunkMs, autoRepickGiveUpMs: kept at v4.8's. On a ~4,000-token prompt at medium effort the first
+	// word comes at a median of 3.7 s, and at 20 s at worst with no effort set.
+	"aisingapore/qwen-sea-lion-v5-27b": {
+		firstChunkMs: 20_000,
+		tricks: TOOL_RETRIEVAL,
+		callsTools: true,
+		reasoningTokens: 4_096,
+		autoRepickGiveUpMs: 25_000,
+	},
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
 	// failover deadline hands every picked turn to the fallback.
 	// callsTools (calculate-tool probe): 32 of 32 right with tools, 29 of 32 on the planner.

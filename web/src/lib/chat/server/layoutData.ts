@@ -1,3 +1,4 @@
+import { servedSuccessor } from "../../../../config/picker";
 import { ObjectId } from "bson";
 import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
@@ -340,9 +341,11 @@ export async function getLayoutSettings(locals: App.Locals): Promise<LayoutSetti
 		settings &&
 		!effectiveValidModelIdSchema.safeParse(settings?.activeModel).success
 	) {
-		settings.activeModel = defaultModel.id;
+		// A saved model that was replaced on the picker becomes its successor; any other becomes the default.
+		const next = servedSuccessor(settings.activeModel, models.map((m) => m.id)) ?? defaultModel.id;
+		settings.activeModel = next;
 		await collections.settings.updateOne(authCondition(locals), {
-			$set: { activeModel: defaultModel.id },
+			$set: { activeModel: next },
 		});
 	}
 

@@ -583,7 +583,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	if (retiredId) {
 		logger.info(
 			{ conversationId: convId.toString(), retiredId, servingModelId: model.id },
-			"[chat] Conversation names a model the registry no longer has — continuing on the default"
+			"[chat] Conversation names a model the registry no longer has — continuing on another model"
 		);
 	}
 

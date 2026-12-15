@@ -295,37 +295,37 @@ describe('router', () => {
 		expect(route(analysis('eng', 'L'), PROD_SHAPED)?.model.id).toBe('mistral-large-4');
 	});
 
-	// v4.8 is the only SEA-LION on any picker, and Auto offers it for Indonesian, Thai and
-	// Vietnamese drafts rather than sending them to Mistral. Indonesian is measured for Large 4 and not for
-	// SEA-LION, so a large Indonesian draft goes to Large 4.
-	it('sends an Indonesian, Malay, Thai, Vietnamese or Tagalog draft to SEA-LION v4.8 on every site, but a large Indonesian one to Large 4', () => {
+	// v5 is the only SEA-LION on any picker, and Auto offers it for Southeast Asian drafts rather than
+	// sending them to Mistral. Large 4's measured Indonesian sits within the language margin of v5's, so a
+	// large Indonesian draft goes to Large 4; its Khmer and Lao sit well below v5's, so those stay on v5.
+	it('sends an Indonesian, Malay, Thai, Vietnamese, Tagalog, Khmer or Lao draft to SEA-LION v5 on every site, but a large Indonesian one to Large 4', () => {
 		for (const site of pickerSites) {
-			for (const lang of ['ind', 'zlm', 'tha', 'vie', 'tgl']) {
+			for (const lang of ['ind', 'zlm', 'tha', 'vie', 'tgl', 'khm', 'lao']) {
 				for (const size of ['S', 'M', 'L'] as const) {
 					expect(route(analysis(lang, size), [...PICKER[site]])?.model.id, `${site} ${lang} ${size}`).toBe(
-						lang === 'ind' && size === 'L' ? 'mistral-large-4' : 'sea-lion-nemotron-120b'
+						lang === 'ind' && size === 'L' ? 'mistral-large-4' : 'sea-lion-qwen-v5-27b'
 					);
 				}
 			}
 		}
 	});
 
-	// v4.8 is rated 13 from its base model, above Medium's 8, so unscoped it took every English
+	// v5 is rated 13, above Medium's 8, so unscoped it took every English
 	// draft. It may answer only its own languages, and for any other draft its rating rescales no one.
-	it('never auto-routes an English, French, Catalan or Polish draft to SEA-LION v4.8, nor lets its rating move their fit', () => {
+	it('never auto-routes an English, French, Catalan or Polish draft to SEA-LION v5, nor lets its rating move their fit', () => {
 		for (const lang of ['eng', 'fra', 'cat', 'pol', 'deu']) {
 			for (const size of ['S', 'M', 'L'] as const) {
 				expect(route(analysis(lang, size), [...PICKER.production])?.model.id, `${lang} ${size}`).not.toBe(
-					'sea-lion-nemotron-120b'
+					'sea-lion-qwen-v5-27b'
 				);
 			}
 		}
-		const v48 = 'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B';
+		const v5 = 'aisingapore/Qwen-SEA-LION-v5-27B';
 		const fit = (ids: string[]) =>
 			Object.fromEntries(scoreModels(analysis('pol', 'L'), ids).map((s) => [s.model.id, s.intelligenceFit]));
-		const without = fit(PICKER.production.filter((id) => id !== v48));
+		const without = fit(PICKER.production.filter((id) => id !== v5));
 		const withIt = fit([...PICKER.production]);
-		expect(PICKER.production).toContain(v48);
+		expect(PICKER.production).toContain(v5);
 		for (const [id, value] of Object.entries(without)) expect(withIt[id], id).toBe(value);
 	});
 
@@ -382,6 +382,7 @@ describe('router', () => {
 		delete noSeaLion.models['sea-lion-qwen-32b'];
 		delete noSeaLion.models['sea-lion-gemma-27b'];
 		delete noSeaLion.models['sea-lion-nemotron-120b'];
+		delete noSeaLion.models['sea-lion-qwen-v5-27b'];
 		const choice = route(analysis('tha', 'L'), ALL_LIVE, { benchmarks: noSeaLion })!;
 		expect(choice.model.family).not.toBe('SEA-LION');
 		expect(choice.ideal?.family).not.toBe('SEA-LION');
@@ -412,7 +413,7 @@ describe('router', () => {
 	it('never selects a model the registry does not serve — falls back and says the ideal is unavailable', () => {
 		const choice = route(analysis('vie', 'M'), APERTUS_ONLY)!;
 		expect(choice.model.gatewayId).toBe('swiss-ai/apertus-v1.5-70b');
-		expect(choice.ideal?.id).toBe('sea-lion-nemotron-120b');
+		expect(choice.ideal?.id).toBe('sea-lion-qwen-v5-27b');
 		expect(choice.explanation).toMatch(/isn’t available in Alpha yet/);
 	});
 
@@ -478,7 +479,7 @@ describe('router', () => {
 
 	// A Yucatec draft sent the instant it is typed is read by the heuristic as Tagalog (0.45), and
 	// Apertus, with a hand-set Tagalog estimate, would outscore both Mistrals. With Apertus off the picker
-	// (WITHDRAWN) that draft goes to a model whose lane is up. That is SEA-LION v4.8, the Tagalog
+	// (WITHDRAWN) that draft goes to a model whose lane is up. That is SEA-LION v5, the Tagalog
 	// specialist: the misread itself is the defect, and neither it nor Medium knows Yucatec.
 	it('sends a Yucatec draft the heuristic misreads as Tagalog to a model on the develop picker, never to withdrawn Apertus', () => {
 		const draft = heuristicClassify("Ba'ax ka wa'alik? In k'áat in ts'íibt juntúul carta ti' u láak' in múuch'kabil.");
@@ -486,7 +487,7 @@ describe('router', () => {
 		const choice = route(draft, [...PICKER.develop])!;
 		expect(choice.model.family).not.toBe('Apertus');
 		expect(PICKER.develop).toContain(choice.model.gatewayId);
-		expect(choice.model.id).toBe('sea-lion-nemotron-120b');
+		expect(choice.model.id).toBe('sea-lion-qwen-v5-27b');
 	});
 
 	// A model answering 429 is still served, so only a busy mark keeps Auto off it.
@@ -503,11 +504,11 @@ describe('router', () => {
 	// The busy model is also the top scorer, so the "Auto doesn't choose it yet" sentence must
 	// not follow the busy one and contradict it.
 	it('names a busy SEA-LION once, as busy, under a Vietnamese draft, and never says Auto does not choose it', () => {
-		const seaLion = 'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B';
+		const seaLion = 'aisingapore/Qwen-SEA-LION-v5-27B';
 		const choice = route(analysis('vie', 'M'), [...PICKER.develop], { busy: [seaLion] })!;
 		expect(choice.model.gatewayId).not.toBe(seaLion);
 		expect(choice.busy?.gatewayId).toBe(seaLion);
-		expect(choice.explanation).toMatch(/SEA-LION v4\.8 \(Nemotron\) 120B would suit this better, but it’s busy right now\./);
+		expect(choice.explanation).toMatch(/SEA-LION v5 \(Qwen\) 27B would suit this better, but it’s busy right now\./);
 		expect(choice.explanation.match(/SEA-LION/g)).toHaveLength(1);
 		expect(choice.explanation).not.toMatch(/doesn’t choose it/);
 	});
@@ -569,10 +570,10 @@ describe('router', () => {
 
 	// auto-route-xray.spec.ts moves a chat mid-way from Spanish (Medium) to Vietnamese, now that
 	// Catalan stays on Medium and Chinese does too; keep the two in step.
-	it('moves a chat Medium answered to SEA-LION v4.8 for a short Vietnamese message on develop', () => {
+	it('moves a chat Medium answered to SEA-LION v5 for a short Vietnamese message on develop', () => {
 		const choice = route(analysis('vie', 'S'), [...PICKER.develop], { stickTo: 'mistral-medium' })!;
 		expect(route(analysis('spa', 'S'), [...PICKER.develop])!.model.id).toBe('mistral-medium');
-		expect(choice.model.id).toBe('sea-lion-nemotron-120b');
+		expect(choice.model.id).toBe('sea-lion-qwen-v5-27b');
 		expect(choice.keptForContinuity).toBe(false);
 	});
 
@@ -617,10 +618,10 @@ describe('router', () => {
 	it('uses an edited benchmark table (the routing lab) instead of the shipped one', () => {
 		// Thai is measured for no model, so its hand-set estimates decide.
 		const edited: BenchmarkTable = structuredClone(SHIPPED_BENCHMARKS);
-		edited.models['sea-lion-nemotron-120b'].languages.tha = 0.1;
-		expect(route(analysis('tha', 'M'), [...PICKER.production])?.model.id).toBe('sea-lion-nemotron-120b');
+		edited.models['sea-lion-qwen-v5-27b'].languages.tha = 0.1;
+		expect(route(analysis('tha', 'M'), [...PICKER.production])?.model.id).toBe('sea-lion-qwen-v5-27b');
 		expect(route(analysis('tha', 'M'), [...PICKER.production], { benchmarks: edited })?.model.id).not.toBe(
-			'sea-lion-nemotron-120b'
+			'sea-lion-qwen-v5-27b'
 		);
 	});
 });
@@ -638,7 +639,7 @@ describe('per-turn switching', () => {
 
 	it('moves to another model mid-chat when it is clearly better for this message', () => {
 		const choice = route(analysis('vie', 'M'), ALL_LIVE, { stickTo: 'mistral-medium' })!;
-		expect(choice.model.id).toBe('sea-lion-nemotron-120b');
+		expect(choice.model.id).toBe('sea-lion-qwen-v5-27b');
 		expect(choice.keptForContinuity).toBe(false);
 	});
 
@@ -655,10 +656,10 @@ describe('per-turn switching', () => {
 });
 
 describe('resolveModel', async () => {
-	const { resolveModel } = await import('./choice');
+	const { replacedChoice, resolveModel } = await import('./choice');
 
 	it('Auto returns a served id in the registry’s own casing', () => {
-		const seaLion = 'aisingapore/nemotron-sea-lion-v4.8-120b-a12b';
+		const seaLion = 'aisingapore/qwen-sea-lion-v5-27b';
 		const r = resolveModel('auto', 'Bạn có thể tóm tắt những gì cư dân yêu cầu về công viên mới không?', [seaLion, ...APERTUS_ONLY]);
 		expect(r.modelId).toBe(seaLion);
 		expect(r.analysis?.language.value).toBe('vie');
@@ -666,7 +667,20 @@ describe('resolveModel', async () => {
 
 	it('Auto uses the composer’s finished analysis when given one, rather than re-classifying', () => {
 		const r = resolveModel('auto', 'hello', ALL_LIVE, { analysis: analysis('vie', 'M') });
-		expect(r.route?.model.id).toBe('sea-lion-nemotron-120b');
+		expect(r.route?.model.id).toBe('sea-lion-qwen-v5-27b');
+	});
+
+	it('a saved SEA-LION v4.8 pick is answered by v5 where v4.8 is gone, and by v4.8 where it is still served', () => {
+		const served = [...PICKER.production];
+		expect(replacedChoice('sea-lion-nemotron-120b', served)).toBe('sea-lion-qwen-v5-27b');
+		expect(resolveModel('sea-lion-nemotron-120b', 'halo', served)).toEqual({ modelId: 'aisingapore/Qwen-SEA-LION-v5-27B' });
+		const both = [...served, 'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B'];
+		expect(replacedChoice('sea-lion-nemotron-120b', both)).toBeUndefined();
+		expect(resolveModel('sea-lion-nemotron-120b', 'halo', both)).toEqual({ modelId: 'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B' });
+	});
+
+	it('a saved SEA-LION v4.8 pick is named as unavailable where neither it nor v5 is served', () => {
+		expect(resolveModel('sea-lion-nemotron-120b', 'halo', APERTUS_ONLY)).toEqual({ unavailable: 'SEA-LION v4.8 (Nemotron) 120B' });
 	});
 
 	// The caller must not fall back to its default here, or the answer comes from another model.

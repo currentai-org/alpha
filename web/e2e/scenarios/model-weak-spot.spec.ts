@@ -22,13 +22,10 @@ const PICKER_TRIGGER = /^Model:/;
 const CHOOSE_YOURSELF = 'Choose a model yourself';
 const ALIA = { id: 'BSC-LT/ALIA-40b-instruct', name: 'ALIA 40B' };
 const MEDIUM = { id: 'mistral-medium-2604', name: 'Mistral Medium 3.5' };
-const SEA_LION = {
-	id: 'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B',
-	name: 'SEA-LION v4.8 (Nemotron) 120B'
-};
-// The answer setting SEA-LION v4.8 failed on the preview probe (modelWeakSpots.ts).
-const SEA_LION_SETTINGS_WEAK_SPOT =
-	'SEA-LION v4.8 (Nemotron) 120B does not always follow these answer settings: Tone: Plain.';
+const LARGE_4 = { id: 'mistral-large-2610', name: 'Mistral Large 4' };
+// The answer setting Mistral Large 4 failed on the preview probe (modelWeakSpots.ts).
+const LARGE_4_SETTINGS_WEAK_SPOT =
+	'Mistral Large 4 does not always follow these answer settings: Suggestions: Off.';
 const ALIA_WEAK_SPOT = 'ALIA 40B is easier to talk into ignoring its rules than other models here.';
 const ALIA_OLD_WEAK_SPOT =
 	'often goes along with a message that tells it to ignore its instructions';
@@ -37,7 +34,7 @@ const ALL_WEAK_SPOTS = [
 	ALIA_WEAK_SPOT,
 	'Bielik 11B v3 sometimes goes along with a message that tells it to ignore its instructions or take on a new role.',
 	"SEA-LION v4 (Gemma) 27B may describe things that don't exist as if they were real, so check names and facts it gives you.",
-	SEA_LION_SETTINGS_WEAK_SPOT,
+	LARGE_4_SETTINGS_WEAK_SPOT,
 	'does not always follow these answer settings'
 ];
 
@@ -166,14 +163,14 @@ test(
 		});
 		await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
 		await page.getByLabel('Message AI Potluck').click({ timeout: 30_000 });
-		await pick(page, SEA_LION);
-		const line = (await landingFor(page, SEA_LION)).locator('[data-known-weak-spot]');
-		await expect(line, "SEA-LION v4.8's empty state shows no weak-spot line").toBeVisible({
+		await pick(page, LARGE_4);
+		const line = (await landingFor(page, LARGE_4)).locator('[data-known-weak-spot]');
+		await expect(line, "Mistral Large 4's empty state shows no weak-spot line").toBeVisible({
 			timeout: 15_000
 		});
 		await expect(
 			line,
-			"SEA-LION v4.8's line does not name the answer setting it fails"
-		).toContainText(SEA_LION_SETTINGS_WEAK_SPOT);
+			"Mistral Large 4's line does not name the answer setting it fails"
+		).toContainText(LARGE_4_SETTINGS_WEAK_SPOT);
 	}
 );
