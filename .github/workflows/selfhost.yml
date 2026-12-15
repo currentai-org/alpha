@@ -2939,8 +2939,9 @@ jobs:
           id=$(grep -oE 'MASTER_KEY_OFFBOX=[0-9]+-[0-9]+' "$ALERTS" | tail -n 1)
           [ -n "$id" ] || { echo "OFFBOX FAIL: the master-key warning named no MASTER_KEY_OFFBOX value"; exit 1; }
           : > "$ALERTS"
-          touch "$RUNNER_TEMP/not-a-repository"
-          if RESTIC_REPOSITORY=$RUNNER_TEMP/not-a-repository/repo ./backup.sh; then echo "OFFBOX FAIL: a backup to an unreachable repository succeeded"; exit 1; fi
+          # Nothing can be created under /proc, and restic says so at once. A path through a regular file
+          # fails too, but restic retries reading it for 15 minutes first.
+          if RESTIC_REPOSITORY=/proc/not-a-repository ./backup.sh; then echo "OFFBOX FAIL: a backup to an unreachable repository succeeded"; exit 1; fi
           if RESTIC_PASSWORD=wrong ./backup.sh --check-restore; then echo "OFFBOX FAIL: a check with the wrong password passed"; exit 1; fi
           echo "received:"; sed 's/^/  /' "$ALERTS"
           grep -q 'can neither open nor create the repository' "$ALERTS" || { echo "OFFBOX FAIL: the failed backup posted nothing"; exit 1; }
