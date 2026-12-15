@@ -242,6 +242,13 @@ const SCAFFOLDED: HarnessProfile = Object.freeze({ tricks: ALL_TRICKS });
 // requests (config/tool-call-probe.json) calls RAG and web search itself, and keeps the other tricks
 // its row was offered and tested with until an A/B on that model drops one.
 const TOOL_RETRIEVAL: readonly HarnessTrick[] = Object.freeze(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval"));
+// TOOL_RETRIEVAL without grounded decoding: the model's own sampling. Grounded decoding's frequency and
+// presence penalties push down the tokens a script repeats most, so SEA-LION v5 397B on the hosted key
+// broke a Khmer answer off mid-sentence, dropped its subscript marks (U+17D2) and slipped in Burmese
+// letters; the same prompt with temperature 0.1 alone came back whole. answerCapFor still caps the length.
+const TOOL_RETRIEVAL_OWN_SAMPLING: readonly HarnessTrick[] = Object.freeze(
+	TOOL_RETRIEVAL.filter((t) => t !== "groundedDecoding")
+);
 
 const PLAIN: HarnessProfile = Object.freeze({});
 // Mistral Large 4, under La Plateforme's id and the gateway's.
@@ -315,7 +322,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// word comes at a median of 3.7 s, and at 20 s at worst with no effort set.
 	"aisingapore/qwen-sea-lion-v5-27b": {
 		firstChunkMs: 20_000,
-		tricks: TOOL_RETRIEVAL,
+		tricks: TOOL_RETRIEVAL_OWN_SAMPLING,
 		callsTools: true,
 		reasoningTokens: 4_096,
 		autoRepickGiveUpMs: 25_000,
@@ -326,7 +333,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// hosted key the first chunk came at 1.9-2.6 s and the first answer word at 3.1-4.4 s over 5 requests.
 	"aisingapore/qwen-sea-lion-v5-397b-a17b": {
 		firstChunkMs: 20_000,
-		tricks: TOOL_RETRIEVAL,
+		tricks: TOOL_RETRIEVAL_OWN_SAMPLING,
 		callsTools: true,
 		reasoningTokens: 4_096,
 		autoRepickGiveUpMs: 25_000,

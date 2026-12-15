@@ -191,6 +191,15 @@ describe("what each turn kind sends the model endpoint", () => {
 		expect(large4.generateSettings).toEqual({ ...GROUNDED_DECODING, max_tokens: DEFAULT_ANSWER_RESERVE + 12_288 });
 	});
 
+	// Grounded decoding's penalties push down the tokens a script repeats most: SEA-LION v5 broke Khmer
+	// answers off mid-sentence and dropped their subscript marks under them, and wrote them whole without.
+	it("SEA-LION v5 turns send no frequency or presence penalty, only the answer cap with its reasoning allowance", async () => {
+		for (const modelId of ["aisingapore/Qwen-SEA-LION-v5-27B", "aisingapore/Qwen-SEA-LION-v5-397B-A17B"]) {
+			const v5 = parse(await requestFor({ modelId, harness: "native", text: "Plan two days in Phnom Penh" }));
+			expect(v5.generateSettings, modelId).toEqual({ max_tokens: DEFAULT_ANSWER_RESERVE + 4_096 });
+		}
+	});
+
 	it("a tuning-panel max_tokens still wins over ALIA's raised cap", async () => {
 		tuning.decoding = { max_tokens: 512 };
 		try {
