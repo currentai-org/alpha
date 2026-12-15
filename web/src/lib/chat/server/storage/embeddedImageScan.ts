@@ -20,7 +20,7 @@ import type sharp from "sharp";
 import { MAX_PDF_PAGES } from "$lib/chat/constants/ragUpload";
 import { logger as defaultLogger } from "$lib/chat/server/logger";
 import { csamScanSkipped, scanCsamHash, scanRefuses, unscannedResult, type CsamScanResult } from "./csamScan";
-import { framedPngs, PdfChildError, runPdfChild, SCAN_CHILD } from "./pdfChild";
+import { PdfChildError, pngFramer, runPdfChild, SCAN_CHILD } from "./pdfChild";
 
 /** Chat's line for a PDF or DOCX from an account `document-attachments` does not select. */
 export const DOCUMENTS_NOT_ACCEPTED_MESSAGE = "PDF and Word files can't be added here yet, so this one wasn't added.";
@@ -191,21 +191,28 @@ async function collectFromPdf(bytes: Uint8Array, ctx: Ctx): Promise<void> {
 	// The hosted build ships only the packages it sees imported, and a path handed to a child is not seen.
 	await import("unpdf");
 	const need = createRequire(import.meta.url);
-	let out: Buffer;
 	try {
-		out = await runPdfChild(
+		// Each picture is kept as it arrives, so the PNGs are never held twice; keep's own limit ends the child.
+		await runPdfChild(
 			SCAN_CHILD,
-			[need.resolve("unpdf"), need.resolve("sharp"), String(MAX_PDF_PAGES), String(MAX_IMAGE_PIXELS), String(PDF_OBJECT_TIMEOUT_MS)],
+			[
+				need.resolve("unpdf"),
+				need.resolve("sharp"),
+				String(MAX_PDF_PAGES),
+				String(MAX_IMAGE_PIXELS),
+				String(PDF_OBJECT_TIMEOUT_MS),
+				String(MAX_IMAGES),
+			],
 			bytes,
-			{ timeoutMs: ctx.deadline - ctx.now(), maxOutput: MAX_PDF_PNG_BYTES }
+			{ timeoutMs: ctx.deadline - ctx.now(), maxOutput: MAX_PDF_PNG_BYTES, onData: pngFramer((png) => keep(png, ctx)) }
 		);
 	} catch (e) {
+		if (e instanceof UnscannableFileError) throw e;
 		if (!(e instanceof PdfChildError)) throw e;
 		if (e.kind === "timeout") throw new UnscannableFileError("time budget exceeded");
 		if (e.pages) throw new UnscannableFileError(e.reason, PDF_TOO_LONG_MESSAGE);
 		throw new UnscannableFileError(e.kind === "memory" ? "pdf over its memory limit" : e.reason);
 	}
-	for (const png of framedPngs(out)) keep(png, ctx);
 }
 
 // ── Office (zip) ───────────────────────────────────────────────────────────────────────────────────

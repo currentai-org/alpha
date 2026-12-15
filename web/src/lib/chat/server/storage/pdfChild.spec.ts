@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { createDeflate } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { extractTextFromUpload, RagExtractError } from "../rag/extractFile";
 import { scanFileForCsam, UnscannableFileError } from "./embeddedImageScan";
+import { pngFramer } from "./pdfChild";
 
 /** `total` bytes of `fill`, deflated a megabyte at a time, so the test never holds the expanded bytes. */
 async function deflated(fill: number, total: number): Promise<Buffer> {
@@ -74,7 +76,7 @@ describe("a crafted PDF is parsed where it can't stall or crash the server", () 
 	it("a stream that inflates to a gigabyte is refused, and the server keeps answering", async () => {
 		const bytes = await streamBomb();
 		expect(bytes.length).toBeLessThan(3 * 1024 * 1024);
-		const scan = await watching(() => scanFileForCsam(new Blob([bytes]), "bomb.pdf", "pdf", { scan: async () => ({ status: "clean" }), logger: quietLog }));
+		const scan = await watching(() => scanFileForCsam(new Blob([new Uint8Array(bytes)]), "bomb.pdf", "pdf", { scan: async () => ({ status: "clean" }), logger: quietLog }));
 		expect(scan.outcome).toBeInstanceOf(UnscannableFileError);
 		const text = await watching(() => extractTextFromUpload({ bytes, name: "bomb.pdf", kind: "pdf" }));
 		expect(text.outcome).toBeInstanceOf(RagExtractError);
@@ -87,9 +89,47 @@ describe("a crafted PDF is parsed where it can't stall or crash the server", () 
 	it("a picture of 1.2 GB of pixels is refused, and the server keeps answering", async () => {
 		const bytes = await hugeImage();
 		expect(bytes.length).toBeLessThan(3 * 1024 * 1024);
-		const scan = await watching(() => scanFileForCsam(new Blob([bytes]), "image.pdf", "pdf", { scan: async () => ({ status: "clean" }), logger: quietLog }));
+		const scan = await watching(() => scanFileForCsam(new Blob([new Uint8Array(bytes)]), "image.pdf", "pdf", { scan: async () => ({ status: "clean" }), logger: quietLog }));
 		expect(scan.outcome).toBeInstanceOf(UnscannableFileError);
 		expect(scan.worstStallMs).toBeLessThan(1_000);
 		expect(scan.grewMB).toBeLessThan(150);
 	}, 60_000);
+
+	it("one picture painted on a page 300 times is checked once, and the server keeps what it needs only", async () => {
+		const side = 600;
+		const paint = Buffer.from("q 1 0 0 1 0 0 cm /Im0 Do Q\n".repeat(300));
+		const bytes = pdf([
+			...head,
+			Buffer.from(
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>"
+			),
+			stream("", paint),
+			stream(`/Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceRGB /BitsPerComponent 8`, randomBytes(side * side * 3)),
+		]);
+		const collected: Buffer[] = [];
+		const run = await watching(() =>
+			scanFileForCsam(new Blob([new Uint8Array(bytes)]), "logo.pdf", "pdf", { scan: async () => ({ status: "clean" }), logger: quietLog, collected })
+		);
+		expect(run.outcome).toBe("resolved");
+		expect(collected).toHaveLength(1);
+		expect(run.grewMB).toBeLessThan(150);
+	}, 60_000);
+});
+
+describe("the scan child's output is split into its pictures", () => {
+	it("frames split across chunks at any byte come out whole and in order", () => {
+		const frame = (s: string) => {
+			const body = Buffer.from(s);
+			const len = Buffer.alloc(4);
+			len.writeUInt32BE(body.length);
+			return Buffer.concat([len, body]);
+		};
+		const all = Buffer.concat([frame("first"), frame(""), frame("third picture")]);
+		for (const size of [1, 2, 3, 5, all.length]) {
+			const got: string[] = [];
+			const feed = pngFramer((png) => got.push(png.toString()));
+			for (let at = 0; at < all.length; at += size) feed(all.subarray(at, at + size));
+			expect(got).toEqual(["first", "", "third picture"]);
+		}
+	});
 });

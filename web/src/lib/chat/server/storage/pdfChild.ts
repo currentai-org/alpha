@@ -39,12 +39,14 @@ async function rssMb(pid: number): Promise<number | null> {
  * Run `script` (CommonJS source) in a child with no environment, hand it `bytes` on stdin and return its stdout.
  * The child is killed past RSS_LIMIT_MB, at `timeoutMs`, when `signal` aborts, or when its output passes
  * `maxOutput` bytes. A child that exits REFUSED_EXIT writes `REASON:<why>` (and `PAGES:<n>`) lines on stderr.
+ * With `onData`, each chunk of output goes there as it arrives and nothing is kept; an error it throws ends the
+ * child and is what this rejects with.
  */
 export function runPdfChild(
 	script: string,
 	args: string[],
 	bytes: Uint8Array,
-	opts: { timeoutMs: number; maxOutput: number; signal?: AbortSignal }
+	opts: { timeoutMs: number; maxOutput: number; signal?: AbortSignal; onData?: (chunk: Buffer) => void }
 ): Promise<Buffer> {
 	return new Promise((resolve, reject) => {
 		if (opts.signal?.aborted || opts.timeoutMs <= 0) {
@@ -60,20 +62,26 @@ export function runPdfChild(
 		const out: Buffer[] = [];
 		let outBytes = 0;
 		let err = "";
-		let killedFor: PdfChildError | null = null;
-		const kill = (why: PdfChildError) => {
+		let killedFor: Error | null = null;
+		const kill = (why: Error) => {
 			killedFor ??= why;
 			child.kill("SIGKILL");
 		};
 		const timer = setTimeout(() => kill(new PdfChildError("timeout", `over ${opts.timeoutMs} ms`)), opts.timeoutMs);
-		const poll = setInterval(async () => {
+		const check = async () => {
 			const mb = child.pid ? await rssMb(child.pid) : null;
 			if (mb !== null && mb > RSS_LIMIT_MB) kill(new PdfChildError("memory", `${Math.round(mb)} MB, over ${RSS_LIMIT_MB}`));
-		}, POLL_MS);
+		};
+		const poll = setInterval(() => void check(), POLL_MS);
 		child.stdout.on("data", (chunk: Buffer) => {
 			outBytes += chunk.length;
 			if (outBytes > opts.maxOutput) return kill(new PdfChildError("refused", "output too large"));
-			out.push(chunk);
+			if (!opts.onData) return void out.push(chunk);
+			try {
+				opts.onData(chunk);
+			} catch (e) {
+				kill(e instanceof Error ? e : new PdfChildError("failed", String(e)));
+			}
 		});
 		child.stderr.on("data", (chunk: Buffer) => {
 			if (err.length < 4096) err += chunk.toString("utf8");
@@ -98,15 +106,33 @@ export function runPdfChild(
 	});
 }
 
-/** Split the scan child's stdout into the PNGs it wrote, each led by its length as 4 bytes, big-endian. */
-export function framedPngs(out: Buffer): Buffer[] {
-	const pngs: Buffer[] = [];
-	for (let at = 0; at + 4 <= out.length; ) {
-		const n = out.readUInt32BE(at);
-		pngs.push(out.subarray(at + 4, at + 4 + n));
-		at += 4 + n;
-	}
-	return pngs;
+/**
+ * A reader for the scan child's stdout: each PNG it wrote, led by its length as 4 bytes big-endian, goes to
+ * `onPng` as soon as all of it has arrived. A frame's chunks are joined once, so nothing is held twice.
+ */
+export function pngFramer(onPng: (png: Buffer) => void): (chunk: Buffer) => void {
+	let parts: Buffer[] = [];
+	let have = 0;
+	let need = -1;
+	return (chunk) => {
+		parts.push(chunk);
+		have += chunk.length;
+		for (;;) {
+			if (need < 0) {
+				if (have < 4) return;
+				const head = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+				need = head.readUInt32BE(0);
+				parts = [head.subarray(4)];
+				have -= 4;
+			}
+			if (have < need) return;
+			const all = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+			onPng(Buffer.from(all.subarray(0, need)));
+			parts = [all.subarray(need)];
+			have -= need;
+			need = -1;
+		}
+	};
 }
 
 const FAIL = `
@@ -138,16 +164,26 @@ const { getDocumentProxy, extractText } = require(unpdfPath);
 `;
 
 /**
- * Every picture the PDF paints, each re-encoded as PNG and written as a 4-byte length and the PNG. Arguments:
- * where unpdf and sharp are, the page limit, the largest picture in pixels, how long to wait for one image object.
+ * Every distinct picture the PDF paints, each re-encoded as PNG and written as a 4-byte length and the PNG.
+ * Arguments: where unpdf and sharp are, the page limit, the largest picture in pixels, how long to wait for one
+ * image object, how many distinct pictures one file may hold.
  * Every painting operator but a solid-colour mask counts; a picture pdf.js cannot decode refuses the file.
  * unpdf's own extractImages is not used: it reads paintImageXObject only, so an inline image is never seen, and it
  * skips an image pdf.js could not decode, so a JPEG 2000 picture would pass as clean.
  */
 export const SCAN_CHILD = `${FAIL}
-const [unpdfPath, sharpPath, maxPages, maxPixels, objectTimeoutMs] = process.argv.slice(1);
+const [unpdfPath, sharpPath, maxPages, maxPixels, objectTimeoutMs, maxImages] = process.argv.slice(1);
 const { getDocumentProxy, getResolvedPDFJS } = require(unpdfPath);
 const sharp = require(sharpPath);
+// One PNG per distinct picture: a logo on every page is sent once, and a file with too many is refused here.
+const seen = new Set();
+const send = async (buf) => {
+	const key = require("node:crypto").createHash("sha256").update(buf).digest("hex");
+	if (seen.has(key)) return;
+	seen.add(key);
+	if (seen.size > Number(maxImages)) fail("too many images");
+	await write(buf);
+};
 const write = (buf) => new Promise((resolve) => {
 	const len = Buffer.alloc(4);
 	len.writeUInt32BE(buf.length);
@@ -203,7 +239,7 @@ const png = (img) => {
 		const ops = await page.getOperatorList();
 		for (let i = 0; i < ops.fnArray.length; i++) {
 			if (!imageOps.has(ops.fnArray[i])) continue;
-			for (const img of await imagesFor(ops.argsArray[i] && ops.argsArray[i][0], page)) await write(await png(img));
+			for (const img of await imagesFor(ops.argsArray[i] && ops.argsArray[i][0], page)) await send(await png(img));
 		}
 		page.cleanup();
 	}
