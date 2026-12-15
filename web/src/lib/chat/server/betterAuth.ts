@@ -377,6 +377,28 @@ export const ORG_ROLES = {
 	owner: ownerAc,
 };
 
+// The roles a workspace member can be given. "owner" stays in ORG_ROLES above only because the plugin
+// expects it, but with creatorRole "admin" the plugin's own creator-only check guards "admin", not
+// "owner", so an admin could otherwise set anyone to "owner" through /organization/update-member-role.
+export const WORKSPACE_MEMBER_ROLES = ["admin", "member"] as const;
+
+// Runs after the plugin's permission checks and before the member row changes. The role may be a
+// comma-separated list, so every part must be one of WORKSPACE_MEMBER_ROLES. Exported as the same
+// object the organization plugin below receives, so a spec can drive the real endpoint with it.
+export const WORKSPACE_MEMBER_ROLE_HOOKS = {
+	beforeUpdateMemberRole: async ({ newRole }: { newRole: string | string[] }) => {
+		const parts = (Array.isArray(newRole) ? newRole : [newRole])
+			.flatMap((role) => String(role).split(","))
+			.map((role) => role.trim());
+		const allowed: readonly string[] = WORKSPACE_MEMBER_ROLES;
+		if (parts.length === 0 || parts.some((role) => !allowed.includes(role))) {
+			throw new APIError("BAD_REQUEST", {
+				message: `A workspace member's role can only be ${WORKSPACE_MEMBER_ROLES.join(" or ")}.`,
+			});
+		}
+	},
+};
+
 // Deliberately loose (10 min / 3 sends) since it's a backstop, not the primary control, and a
 // legitimate user rarely needs more retries than that inside one 5-minute-expiry code's lifetime.
 // Named so the DB-backed backstop (targetEmailRate.ts) shares the exact same thresholds
@@ -1143,6 +1165,8 @@ function buildAuth() {
 					// audit table (admin_audit is the SITE admin console's own, a different actor namespace —
 					// see its schema.ts header comment — not reused here for that reason).
 					organizationHooks: {
+						// Only admin and member can be set on a member; see WORKSPACE_MEMBER_ROLE_HOOKS.
+						...WORKSPACE_MEMBER_ROLE_HOOKS,
 						// Only a join method with a flow behind it can be stored, so no workspace
 						// reads as joinable a way nobody can use.
 						beforeCreateOrganization: async ({ organization }) => {
