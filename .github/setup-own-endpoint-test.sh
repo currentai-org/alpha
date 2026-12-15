@@ -28,7 +28,7 @@ fresh scripted
 # The same answers at a terminal: turns may leave, the third account (a server of your own), will pay,
 # uploads off, choose each piece is declined, then the URL, the model ids, yes they call tools, and the key.
 fresh asked
-answers=$(printf '%s\n' 2 3 y 2 "" "$url" "$models" y "$key")
+answers=$(printf '%s\n' 2 2 y 2 "" "$url" "$models" y "$key")
 (cd "$work/asked" && printf '%s\n' "$answers" |
 	ALPHA_PICK=agent=off script -qec ./setup.sh /dev/null >"$work/asked.log" 2>&1) || {
 	echo "FAIL: setup.sh at a terminal exited non-zero; its output:"

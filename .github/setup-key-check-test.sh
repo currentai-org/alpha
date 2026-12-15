@@ -66,7 +66,7 @@ grep -qxF "OPENAI_API_KEY=$bad" "$work/unreachable/.env" || fail "an unreachable
 
 # At a terminal: the mistyped key, then the right one.
 fresh asked
-answers=$(printf '%s\n' 2 3 y 2 "" "$url" m y "$bad" "$good")
+answers=$(printf '%s\n' 2 2 y 2 "" "$url" m y "$bad" "$good")
 (cd "$work/asked" && printf '%s\n' "$answers" |
 	ALPHA_PICK=agent=off script -qec ./setup.sh /dev/null >"$work/asked.log" 2>&1) || fail "setup.sh at a terminal exited non-zero"
 grep -q "refused that key (401)" "$work/asked.log" || fail "a refused key was not asked for again"

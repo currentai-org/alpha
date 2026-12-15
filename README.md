@@ -32,10 +32,8 @@ You need:
 - 2 CPUs, a 2 GB machine (which leaves about 1.4 GB free) and about 10 GB of free disk
 - a key from an OpenAI-compatible model provider
 
-`setup.sh` offers two providers: [Mistral](https://console.mistral.ai) (open-weight models) and the
-[Public AI Inference Utility](https://platform.publicai.co) (Apertus, an open-source model from the Swiss
-AI Initiative). Any other OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging
-Face's router.
+`setup.sh` names one provider, [Mistral](https://console.mistral.ai) (open-weight models). Any other
+OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging Face's router.
 
 <!-- tier1-walk:start -->
 ```sh
@@ -101,7 +99,7 @@ CPU and RAM come from the preset's `box` in `deploy/features.json`, an entry in 
 | Preset | CPU and RAM | Accounts and services | What leaves the machine | Pays | Public demo |
 | --- | --- | --- | --- | --- | --- |
 | `laptop-offline` | 4 CPUs, 6 GB (`tier1-local`) | none | nothing | no | none yet |
-| `box-provider` | 2 CPUs, 2 GB (`tier1-walk`) | one chat account, asked for by `setup.sh`: Mistral (La Plateforme), Public AI Inference Utility (Apertus) or your OpenAI-compatible server (vLLM, Ollama, LiteLLM); turns go to it | turns and searches | yes | running |
+| `box-provider` | 2 CPUs, 2 GB (`tier1-walk`) | one chat account, asked for by `setup.sh`: Mistral (La Plateforme) or your OpenAI-compatible server (vLLM, Ollama, LiteLLM); turns go to it | turns and searches | yes | running |
 | `my-cloud` | 2 CPUs, 2 GB (`tier1-walk`) | an OpenAI-compatible model server of your own (its URL and key): turns go to your server; a Postgres database of your own (its URL): accounts and conversations go to that database; an S3-compatible bucket (endpoint, bucket, region, access key): people's files go to that bucket, encrypted per owner | turns and searches | yes | none yet |
 <!-- preset-levels:end -->
 
@@ -118,7 +116,6 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Chat model** | off | | | | | | required | | |
 | | a provider | Mistral (La Plateforme) | an OpenAI-compatible /v1 API | nothing here | a Mistral API key (console.mistral.ai) | per token, at Mistral's prices | turns go to Mistral | open weight (Large 3 and Small 4, Apache-2.0) | `setup.sh` |
-| | a provider | Public AI Inference Utility (Apertus) | an OpenAI-compatible /v1 API | nothing here | a Public AI Inference Utility key (platform.publicai.co) | the utility's own terms | turns go to the Public AI Inference Utility | open source (Apertus: weights, data and code) | `setup.sh` |
 | | your cloud | Your OpenAI-compatible server (vLLM, Ollama, LiteLLM) | an OpenAI-compatible /v1 API | nothing here | an OpenAI-compatible model server of your own (its URL and key) | your cloud's bill for the machine | turns go to your server | whatever model you serve | `setup.sh` |
 | | this machine | Qwen2.5 1.5B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 3.2 GB, 2 CPUs (`tier1-local`) | nothing | none | stays on this machine; the model downloads once from Hugging Face. Slower and weaker than a hosted model: a first answer takes 22 to 56 s on 2 CPUs. | open weight (Apache-2.0) | `setup.sh` |
 | **Database** | off | | | | | | required | | |
@@ -177,8 +174,8 @@ Measured together:
 - base and the 1.5B local model, with nothing else fit 4 CPUs, 6 GB (`tier1-local`).
 <!-- features-table:end -->
 
-Where a piece runs and how open it is are separate choices. A hosted model can still be open source
-(Apertus on the Public AI Inference Utility) or open weight (Mistral's).
+Where a piece runs and how open it is are separate choices. A hosted model can still be open weight,
+as Mistral's are.
 
 ### Build from source with no account
 
