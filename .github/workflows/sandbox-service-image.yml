@@ -81,6 +81,29 @@ jobs:
           provenance: mode=max
           sbom: true
 
+      # Grype reads the platform image from the registry by digest, on this platform's own runner, as image.yml
+      # does for web's image. The step after it is the gate.
+      - name: Scan the image for known vulnerabilities
+        id: grype
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: registry:${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      # Blocking. A high or critical finding with a fixed version available fails the job, so the digest is
+      # never handed on; so does a scan that wrote no report. .grype.yaml at the repository root is the
+      # ignore list, and every entry in it says why.
+      - name: Fail on a fixable high or critical vulnerability
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -o pipefail
+          ./deploy/grype-summary.sh "$REPORT" "$PLATFORM" --gate | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Record the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
