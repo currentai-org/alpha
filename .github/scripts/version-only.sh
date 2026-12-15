@@ -21,8 +21,11 @@ while IFS= read -r f; do
 		git cat-file -e "$head:$f" 2> /dev/null || say false "$f was deleted"
 		continue
 	fi
-	a=$(git show "$base:$f" 2> /dev/null) || say false "$f is new"
-	b=$(git show "$head:$f" 2> /dev/null) || say false "$f was deleted"
+	# A trailing x keeps trailing newlines, which command substitution would drop.
+	a=$(git show "$base:$f" 2> /dev/null && echo x) || say false "$f is new"
+	b=$(git show "$head:$f" 2> /dev/null && echo x) || say false "$f was deleted"
+	modes=$(git diff --raw --no-renames "$base" "$head" -- "$f" | awk '{print $1, $2}')
+	[ "${modes%% *}" = ":${modes##* }" ] || say false "$f changes its mode"
 	# Fixed-string replacement, so the dots in a version are not read as patterns.
 	[ "${a//"$old"/"$new"}" = "$b" ] || say false "$f changes more than the version"
 done <<< "$files"
