@@ -11,6 +11,9 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# setup.sh asks the provider whether it takes the key; here no provider is called.
+mkdir "$work/bin" && printf '#!/bin/sh\nexit 7\n' >"$work/bin/curl" && chmod +x "$work/bin/curl"
+export PATH="$work/bin:$PATH"
 url=https://models.example.test/v1 key=sk-own-endpoint-test models=model-one,model-two
 
 fresh() { mkdir "$work/$1" && cp "$here"/deploy/{setup.sh,features.tsv,presets.tsv} "$work/$1/"; }
@@ -22,10 +25,10 @@ fresh scripted
 (cd "$work/scripted" && ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=yes ALPHA_UPLOADS=off \
 	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=$models ./setup.sh </dev/null >/dev/null 2>&1)
 
-# The same answers at a terminal: turns may leave, the third account (a server of your own), will pay,
+# The same answers at a terminal: turns may leave, the second account (a server of your own), will pay,
 # uploads off, choose each piece is declined, then the URL, the model ids, yes they call tools, and the key.
 fresh asked
-answers=$(printf '%s\n' 2 3 y 2 "" "$url" "$models" y "$key")
+answers=$(printf '%s\n' 2 2 y 2 "" "$url" "$models" y "$key")
 (cd "$work/asked" && printf '%s\n' "$answers" |
 	ALPHA_PICK=agent=off script -qec ./setup.sh /dev/null >"$work/asked.log" 2>&1) || {
 	echo "FAIL: setup.sh at a terminal exited non-zero; its output:"

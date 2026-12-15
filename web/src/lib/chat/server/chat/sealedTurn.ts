@@ -45,6 +45,12 @@ export function conversationSealWritesOn(): boolean {
 	return flagEnabledOr(HISTORY_SEAL_WRITES_FLAG, () => false);
 }
 
+/** Whether a person who turns encryption on here would have their new chats sealed: the flag is on, and
+ *  there is a MAC key, without which every sealed write fails. */
+export function historySealingReady(): boolean {
+	return conversationSealWritesOn() && macRing().active !== null;
+}
+
 /** Why a turn's history was refused. Each is the browser's to fix (unlock, reload), never a 500. */
 export class SealedHistoryError extends Error {
 	override name = "SealedHistoryError";
@@ -514,8 +520,6 @@ export async function ownerSealer(
 	// guest would be locked to the account it now belongs to. A guest chat already sealed keeps sealing
 	// its writes, as any sealed row does.
 	if (!userId && !opts.sealedRow) return null;
-	const ring = requireMacKey();
-	const mac = { kid: ring.active, key: ring.keys.get(ring.active)! };
 	const grant = userId ? ownerGrant("users", userId) : owner.sessionId ? ownerGrant("guests", owner.sessionId) : null;
 	if (!grant) return null;
 	if (!custodialStorageConfigured()) {
@@ -523,7 +527,10 @@ export async function ownerSealer(
 		throw new Error(`${HISTORY_SEAL_WRITES_FLAG} is on but this deployment has no custodial storage for history keys`);
 	}
 	const recipient = await readHistoryRecipient(grant, custodialKeyBucket());
-	return recipient ? recipientSealer(recipient, mac) : null;
+	if (!recipient) return null;
+	// Asked for only once there is something to seal: an account with no key must not need one to chat.
+	const ring = requireMacKey();
+	return recipientSealer(recipient, { kid: ring.active, key: ring.keys.get(ring.active)! });
 }
 
 /** Seals to one history recipient, each body MAC'd under `mac` with a fresh salt in its envelope: what

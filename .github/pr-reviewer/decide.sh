@@ -27,6 +27,8 @@
 #                      lookup failed
 #   LABEL_AFTER_HEAD   true when review-ok was last added after GitHub first saw the head commit
 #   WRITER_APPROVED    true when someone with write access approved the head commit
+#   LOCKFILE_ONLY      true when pnpm-lock.yaml is the only file changed. PR-Agent skips lockfiles, so a run
+#                      would post nothing and fail
 #
 # Output, on stdout and appended to $GITHUB_OUTPUT when it is set:
 #   review=yes|no            run the model
@@ -46,6 +48,7 @@ head_status=${HEAD_STATUS:-}
 has_label=${HAS_LABEL:-false}
 label_after_head=${LABEL_AFTER_HEAD:-false}
 approved=${WRITER_APPROVED:-false}
+lockfile_only=${LOCKFILE_ONLY:-false}
 
 is_writer() { case "$1" in admin | maintain | write) return 0 ;; *) return 1 ;; esac; }
 
@@ -61,6 +64,7 @@ if [ "$head_matches" != true ]; then decide no no none pending "The head moved s
 if [ "$draft" = true ]; then decide no no none pending "A draft is reviewed when it is marked ready."; fi
 
 if [ "$fork" != true ] || is_writer "${AUTHOR_PERMISSION:-}"; then
+	if [ "$lockfile_only" = true ]; then decide no no success success "Not reviewed: only pnpm-lock.yaml changed, and the reviewer does not read lockfiles."; fi
 	if [ "$event" = pull_request ] || [ -z "$head_status" ]; then decide yes no none success "The author has write access."; fi
 	decide no no none success "This revision by an author with write access was already reviewed."
 fi

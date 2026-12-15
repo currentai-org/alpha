@@ -77,12 +77,8 @@ Modified by Current AI from huggingface/chat-ui.
 		mounted = true;
 	});
 
-	// The model name is DERIVED, never hardcoded — but which model it derives FROM is the whole point,
-	// and `currentModel.id` is only the right source while the picker's model IS the served one. No
-	// model is substituted at turn resolution today. If a substitution is ever introduced,
-	// this greeting would name the picked model while the badge on the answer names the served one, so
-	// this line then needs a served-model source: the picker's id structurally cannot see a swap it is
-	// never offered.
+	// The model name is DERIVED, never hardcoded. When a listed sibling answers for the picked id,
+	// resolveModelIdentity names the sibling's version (routing/standIns.ts), as the answer's badge does.
 	const short = $derived(resolveModelIdentity(currentModel.id).short);
 
 	// Before any turn, where a catalog model will run is a forecast from config, and pooling,

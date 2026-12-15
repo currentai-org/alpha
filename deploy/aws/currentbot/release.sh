@@ -12,7 +12,10 @@
 #   secrets   the secrets in modules/bot/secrets.txt and the config parameter, created or overwritten. From DOPPLER_PROJECT
 #             and DOPPLER_CONFIG (several, comma-separated: the first holding a key wins), one named key at a time (never a whole config), or with PLACEHOLDER=1 the word
 #             "placeholder" for every secret but the optional ones (modules/bot/optional-secrets.txt), which it
-#             leaves unset, and a config of placeholders the bot needs to start. An optional one the store lacks is skipped. Prints names only. Needs ssm:PutParameter on the
+#             leaves unset, and a config of placeholders the bot needs to start. An optional one the store lacks is skipped.
+#             ONLY="<KEY> <KEY>" writes those parameters alone (the word config names the config one). It stops before
+#             writing anything if the config parameter would lose a setting it holds, unless CONFIG_DROP_OK names
+#             that setting. Prints names only. Needs ssm:PutParameter on the
 #             secrets and config and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
 #   release   IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest>, once cosign verifies the bot's CI signed it on main, is
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
@@ -121,16 +124,27 @@ os.close(fd)' "$1" "$2" "${3:-}" "$f" || rc=$?
 }
 
 # on_host SCRIPT: runs a bash script on the host through SSM Run Command, prints its output, exits with its status.
+# It gives up with the AWS error when the command cannot be sent, or its result cannot be read for a minute
+# (two, while SSM says the result does not exist yet).
 # It waits for the first boot's setup first: a new host answers SSM before cloud-init has written the scripts.
 on_host() {
-	local id cmd st rc
+	local id cmd st rc err misses=0 absent=0
 	id=$(instance_id)
 	cmd=$(aws_ ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --timeout-seconds 1800 \
 		--parameters "commands=[\"cloud-init status --wait >/dev/null; echo $(printf '%s' "$1" | base64 | tr -d '\n') | base64 -d | bash\"],executionTimeout=[\"1800\"]" \
-		--query Command.CommandId --output text)
+		--query Command.CommandId --output text) || { echo "could not send a command to $id through SSM; is it Online in Systems Manager?" >&2; return 1; }
 	while :; do
-		sleep 5
-		st=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+		sleep "${POLL_SECONDS:-5}"
+		# The error is asked for only after a failure, so a warning on a good read never joins the status.
+		if ! st=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null); then
+			err=$(aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>&1 >/dev/null) || true
+			# Just after sending, the result does not exist yet. Any other error is a failed read, not a running command.
+			case "$err" in *InvocationDoesNotExist*) absent=$((absent + 1)) ;; *) misses=$((misses + 1)) ;; esac
+			[ "$misses" -lt 12 ] && [ "$absent" -lt 24 ] ||
+				{ echo "could not read the result of $cmd on $id; it may still be running there: $err" >&2; return 1; }
+			continue
+		fi
+		misses=0
 		case "$st" in Pending | InProgress | Delayed) ;; *) break ;; esac
 	done
 	aws_ ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text
@@ -145,6 +159,33 @@ secrets)
 	# Each value is held in a shell variable and handed to put on stdin, never in any process's arguments; put's request
 	# file lives in memory and only for the one call. It is written as the store holds it, interior newlines included (GITHUB_APP_PRIVATE_KEY is a PEM),
 	# without the store's trailing newline.
+	want_config=1
+	if [ -n "${ONLY+set}" ]; then
+		want_config=""
+		# Set but blank is a mistake, never "everything".
+		[ -n "${ONLY//[[:space:]]/}" ] || { echo "ONLY is blank: name the parameters to write, or unset it" >&2; exit 2; }
+		for k in $ONLY; do
+			case " ${SECRETS//$'\n'/ } config " in *" $k "*) ;; *) echo "ONLY names $k, which is neither in modules/bot/secrets.txt nor config" >&2; exit 2 ;; esac
+			[ "$k" != config ] || want_config=1
+		done
+		SECRETS=$(for k in $SECRETS; do case " ${ONLY//[[:space:]]/ } " in *" $k "*) echo "$k" ;; esac; done)
+		[ "${PLACEHOLDER:-}" = 1 ] || OPTIONAL="" # a key asked for by name must be in the store
+	fi
+	if [ -n "$want_config" ]; then
+		cfg=$(new_config)
+		# The host runs on the config parameter alone, so a setting the store lacks would leave the bot silently.
+		# Checked before any write; only a parameter that does not exist yet has nothing to lose.
+		if live=$(aws_ ssm get-parameter --name "$P/config" --query Parameter.Value --output text 2>&1); then
+			lost=$(while IFS= read -r l; do
+				case "$l" in \#*) ;; *=*) grep -q "^${l%%=*}=" <<<"$cfg" || echo "${l%%=*}" ;; esac
+			done <<<"$live")
+			bad=""
+			for k in $lost; do case " ${CONFIG_DROP_OK:-} " in *" $k "*) ;; *) bad="$bad $k" ;; esac; done
+			[ -z "$bad" ] || { echo "$P/config would lose:$bad. Nothing was written: add them to the store, name them in CONFIG_DROP_OK, or leave config out with ONLY" >&2; exit 2; }
+		else
+			case "$live" in *ParameterNotFound*) ;; *) echo "cannot read $P/config, so what it would lose is unknown; nothing was written" >&2; exit 1 ;; esac
+		fi
+	fi
 	key=$(host_tag currentbot:secrets-key)
 	for k in $SECRETS; do
 		opt=""; case " ${OPTIONAL//$'\n'/ } " in *" $k "*) opt=1 ;; esac
@@ -168,7 +209,7 @@ secrets)
 		echo "wrote $P/$k"
 	done
 	v=""
-	cfg=$(new_config)
+	[ -n "$want_config" ] || exit 0
 	if [ "$(aws_ ssm get-parameter --name "$P/config" --query Parameter.Value --output text 2>/dev/null || true)" = "$cfg" ]; then
 		echo "skip: $P/config already holds this config"
 	else
@@ -228,7 +269,10 @@ compare)
 			*ParameterNotFound*)
 				# A missing one is written new by secrets: allowed only when COMPARE_NEW_OK names it.
 				case " ${COMPARE_NEW_OK:-} " in *" $k "*) echo "$C/$k missing (allowed new)" ;; *) echo "$C/$k missing"; bad=1 ;; esac ;;
-			*) echo "$C/$k unreadable here"; bad=1 ;;
+			*)
+				# Only the host may decrypt it, but whether the store holds it can still be said.
+				if get "$k" >/dev/null; then have="in $DOPPLER_PROJECT/$DOPPLER_CONFIG"; else have="NOT in $DOPPLER_PROJECT/$DOPPLER_CONFIG"; fi
+				echo "$C/$k unreadable here, $have"; bad=1 ;;
 			esac
 			continue
 		fi

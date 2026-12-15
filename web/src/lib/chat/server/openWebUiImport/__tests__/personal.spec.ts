@@ -121,6 +121,8 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 		const conversation = await collections.conversations.findOne({ userId: new ObjectId(alice), syncClientId: FIXTURE_SHARE.chatId });
 		expect(row.conversationId).toBe(conversation?._id.toString());
 		expect(row.userId).toBe(alice);
+		// An old link gets its whole lifetime from the import, not from the day it was shared.
+		expect(Date.now() - row.updatedAt.getTime(), "an imported link arrived part-way to expiry").toBeLessThan(10 * 60_000);
 		const snapshot = await readSharedSnapshot(FIXTURE_SHARE.id);
 		expect(snapshot?.title).toBe(FIXTURE_SHARE.title);
 		expect(snapshot?.turns).toEqual([
@@ -235,6 +237,24 @@ describe.sequential("Open WebUI import: folders, memories, notes, shares", () =>
 		expect(await readSharedSnapshot(FIXTURE_SHARE.id)).toBeNull();
 		expect(userOf(again, "alice@example.org").memories.kept.map((k) => k.id)).toEqual(["mem-a1"]);
 		expect(userOf(again, "alice@example.org").shares.kept.map((k) => k.id)).toEqual([FIXTURE_SHARE.id]);
+		expect(reportParity(again)).toBe(true);
+	});
+
+	it("a rerun never opens a link again once it has expired, though the daily cleanup has not deleted it yet", async () => {
+		await run();
+		const link = eq(schema.sharedConversations.id, FIXTURE_SHARE.id);
+		const longAgo = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+		await getDb().update(schema.sharedConversations).set({ updatedAt: longAgo }).where(link);
+		const db = new DatabaseSync(dbPath);
+		db.prepare("UPDATE shared_chat SET title = 'Hello, refreshed' WHERE id = ?").run(FIXTURE_SHARE.id);
+		db.close();
+		const again = await run();
+		expect(await readSharedSnapshot(FIXTURE_SHARE.id)).toBeNull();
+		const [row] = await getDb().select().from(schema.sharedConversations).where(link);
+		expect(row.updatedAt).toEqual(longAgo);
+		expect(userOf(again, "alice@example.org").shares.kept).toEqual([
+			{ id: FIXTURE_SHARE.id, reason: "refreshed in Open WebUI since the first import, and expired in Alpha; not opened again" },
+		]);
 		expect(reportParity(again)).toBe(true);
 	});
 

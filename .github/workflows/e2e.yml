@@ -31,7 +31,8 @@ concurrency:
 jobs:
   mock-model:
     name: scenario suite against a mock model
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -42,6 +43,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
       # Postgres in a step, not a job service: services are pulled before any step, so before the mirror is set.
       - name: Postgres
         run: |
@@ -95,7 +98,8 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       github.triggering_actor != 'dependabot[bot]' &&
       !startsWith(github.event.merge_group.head_ref || github.ref_name, 'dependabot/')
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: merge-queue-e2e
     permissions:
@@ -171,6 +175,8 @@ jobs:
           ref: ${{ env.HEAD_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
+        with:
+          standin-model: "true"
 
       # Web search with sources, as a self-hoster turns it on (selfhost/README.md, "Web search with
       # sources"): SearXNG and the bundled CPU reranker, from selfhost/compose.yaml's `searxng` and `rerank`

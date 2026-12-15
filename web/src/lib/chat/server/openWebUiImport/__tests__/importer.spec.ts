@@ -54,7 +54,7 @@ afterEach(async () => {
 	await cleanupTestData();
 });
 
-const run = (opts: { dryRun?: boolean } = {}) =>
+const run = (opts: { dryRun?: boolean; linkByEmail?: boolean } = {}) =>
 	runImport(readOpenWebUiSqlite(dbPath), { model: "fixture-model", oauthProvider: "oidc", ...opts });
 const userOf = (r: ImportReport, email: string) => {
 	const u = r.users.find((x) => x.email.toLowerCase() === email.toLowerCase());
@@ -216,10 +216,23 @@ describe.sequential("Open WebUI import", () => {
 		expect(reportParity(second)).toBe(true);
 	});
 
-	it("matches a person who already has an Alpha account on email, and links their subject id rather than making a second person", async () => {
+	it("matches a person who already has an Alpha account on email, and gives that account no sign-in Open WebUI's unverified email vouches for", async () => {
 		const baId = `ba-${randomUUID()}`;
 		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
 		const report = await run();
+
+		expect(userOf(report, "bob@example.org").account).toBe("matched on email, subject id not linked");
+		const people = await getDb().select().from(schema.user).where(eq(schema.user.email, "bob@example.org"));
+		expect(people).toHaveLength(1);
+		expect(await getDb().select().from(schema.account).where(eq(schema.account.userId, baId))).toEqual([]);
+		const shadow = new ObjectId(await shadowUserId(baId));
+		expect(await collections.conversations.countDocuments({ userId: shadow })).toBe(1);
+	});
+
+	it("with the operator's --link-by-email, links an email-matched person's subject id rather than making a second person", async () => {
+		const baId = `ba-${randomUUID()}`;
+		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
+		const report = await run({ linkByEmail: true });
 
 		expect(userOf(report, "bob@example.org").account).toBe("matched on email, subject id linked");
 		const people = await getDb().select().from(schema.user).where(eq(schema.user.email, "bob@example.org"));
@@ -231,6 +244,28 @@ describe.sequential("Open WebUI import", () => {
 
 		const again = await run();
 		expect(userOf(again, "bob@example.org").account).toBe("matched on subject id");
+	});
+
+	it("names each account already in Alpha whose model gateway id moves to its Open WebUI user id, and no account the run made", async () => {
+		// Bob has used Alpha: his sign-in row and his chat account both exist, so the gateway counted him by that account's id.
+		const baId = `ba-${randomUUID()}`;
+		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
+		const shadow = new ObjectId(await shadowUserId(baId));
+		const now = new Date();
+		await collections.users.insertOne({ _id: shadow, name: "Bob Existing", email: "bob@example.org", betterAuthUserId: baId, createdAt: now, updatedAt: now });
+		const report = await run();
+
+		const bob = userOf(report, "bob@example.org");
+		expect(bob.gatewayIdChanged).toEqual({ from: shadow.toString(), to: bob.sourceId });
+		expect(userOf(report, "alice@example.org").gatewayIdChanged).toBeUndefined();
+		const text = formatReport(report);
+		expect(text).toContain(`gateway id:    ${shadow.toString()} -> ${bob.sourceId}`);
+		expect(text).toContain("gateway ids: 1 account(s) already in Alpha now reach the model gateway under their Open WebUI user id");
+
+		// The id moved once; a rerun has nothing new to say.
+		const again = await run();
+		expect(userOf(again, "bob@example.org").gatewayIdChanged).toBeUndefined();
+		expect(formatReport(again)).not.toContain("gateway ids:");
 	});
 
 	it("a rerun on an unchanged source stays at parity after the person deleted an imported message in Alpha", async () => {

@@ -29,6 +29,8 @@ const NON_HERMETIC_SERVER_SPECS = [
 // Postgres-backed specs that share one database and use table-wide cleanup.
 // These stay serial (one worker); everything else can run file-parallel.
 const STATEFUL_SERVER_SPECS = [
+	// a listed address becomes admin only on the first account to sign up, through real sign-ups and sign-ins.
+	'src/lib/chat/server/configuredAdmins.stateful.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations-message.spec.ts',
 	'src/lib/chat/server/api/__tests__/misc.spec.ts',
@@ -44,6 +46,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/walkerRetention.spec.ts',
 	// the owner-key lock, against real Postgres advisory locks.
 	'src/lib/chat/server/db/__tests__/advisoryLock.spec.ts',
+	// the per-account limit on wrong passwords, through the real auth handler and Postgres.
+	'src/lib/chat/server/betterAuth.passwordTries.spec.ts',
 	'src/lib/chat/server/db/__tests__/deleteConversations.spec.ts',
 	'src/lib/chat/server/db/__tests__/generationEvents.spec.ts',
 	'src/lib/chat/server/db/__tests__/wipeUserData.spec.ts',
@@ -74,6 +78,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/openWebUiImport/__tests__/readPostgres.spec.ts',
 	// the Open WebUI importer's folders, memories, notes, share links and id map, against real Postgres.
 	'src/lib/chat/server/openWebUiImport/__tests__/personal.spec.ts',
+	// old Open WebUI /c and /s addresses resolve only to the asker's own chat, or a share the import wrote.
+	'src/lib/chat/server/openWebUiImport/__tests__/oldLinks.spec.ts',
 	// the history seal backfill and the unsealed count, against real Postgres.
 	'src/lib/chat/server/chat/sealBackfill.spec.ts',
 	// two owners' history keys stay apart on the real key bucket and advisory lock.
@@ -84,8 +90,12 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',
+	// an invitation names admin or member, through the plugin and the app's own hook.
+	'src/lib/chat/server/betterAuth.inviteRole.spec.ts',
 	// the mail a real invite sends, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.invitationMail.spec.ts',
+	// a member's role can be set to admin or member only, through the plugin and the app's own hook.
+	'src/lib/chat/server/betterAuth.memberRole.spec.ts',
 	'src/lib/chat/server/__tests__/generations.spec.ts',
 	// a probe or turn marks a model down and Auto routes around it, against real alert_state.
 	'src/lib/chat/server/__tests__/autoSkipsDownModel.spec.ts',
@@ -258,7 +268,9 @@ export default defineConfig({
 							// (svelte plugin) serves these fine — turn discovery off for tests.
 							optimizeDeps: {
 								noDiscovery: true,
-								include: []
+								// CommonJS with no .svelte inside, so pre-bundling it is safe; served raw, the
+								// browser finds no default export and every test importing APIClient fails.
+								include: ['bson-objectid']
 							},
 							test: {
 								name: 'client',

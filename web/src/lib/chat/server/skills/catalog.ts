@@ -4,8 +4,8 @@
 // SKILL.md and text files exactly as a leading /name does (forTurn.ts skillMessage). So a skill runs when
 // someone asks for what it does, without having to remember its name.
 //
-// Only the native turn offers it, since it needs a model that calls tools. A message that already starts
-// with /name runs that skill directly and gets no catalog.
+// Offered to any model that runs the tool loop, on the native turn and the pipeline turn alike. A message
+// that already starts with /name runs that skill directly and gets no catalog.
 
 import type { NativeToolKit, NativeToolResult, StreamedToolCall } from "$lib/chat/server/endpoints/types";
 import { logger } from "$lib/chat/server/logger";

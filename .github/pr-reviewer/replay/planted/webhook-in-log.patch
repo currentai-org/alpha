@@ -1,0 +1,13 @@
+diff --git a/web/src/lib/chat/server/alerting.ts b/web/src/lib/chat/server/alerting.ts
+index 14c58b7e..e9ffc804 100644
+--- a/web/src/lib/chat/server/alerting.ts
++++ b/web/src/lib/chat/server/alerting.ts
+@@ -84,7 +84,7 @@ async function postSlack(key: string, text: string): Promise<void> {
+ 	}
+ 	try {
+ 		await postSlackWebhook(url, text, { timeoutMs: 8_000 });
+-		logger.info({ alert_key: key }, "[alert] delivered");
++		logger.info({ alert_key: key, webhook: url }, "[alert] delivered");
+ 	} catch (e) {
+ 		logger.warn(
+ 			{ alert_key: key, err: e instanceof Error ? e.message : String(e) },

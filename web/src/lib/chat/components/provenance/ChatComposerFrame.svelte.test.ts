@@ -3,7 +3,8 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Harness from './ChatComposerFrame.harness.svelte';
-import { catalogByGatewayId } from '$lib/chat/routing/catalog';
+import { catalog, catalogByGatewayId } from '$lib/chat/routing/catalog';
+import { setStandIns } from '$lib/chat/routing/standIns';
 import { AUTO, modelChoice } from '$lib/chat/routing/choice';
 
 // The model menu opens on press and rises over the button that opened it, its rows under the pointer.
@@ -426,5 +427,18 @@ describe('a model picked in another chat, with Auto on', () => {
 		await expect.element(page.getByRole('menu')).toBeVisible();
 		await expect.element(page.getByRole('menuitemradio', { name: /^Auto/ })).toHaveAttribute('aria-checked', 'true');
 		expect(nextSwitch()).toBeNull();
+	});
+});
+
+describe('a model the gateway serves through a listed minor-version sibling', () => {
+	afterEach(() => setStandIns([]));
+
+	it('is named in the menu by the version that answers, not the one its catalog entry records', async () => {
+		const bielik = catalog.find((m) => m.id === 'bielik-11b')!;
+		const sibling = bielik.gatewayId!.replace(/v3\.\d+/, 'v3.9');
+		setStandIns([{ id: bielik.gatewayId!, answeredBy: sibling }]);
+		await modelButton().click();
+		const row = page.getByRole('menu').element().querySelector<HTMLElement>(`[data-model-id="${bielik.gatewayId}"]`);
+		expect(row?.textContent).toContain('Bielik 11B v3.9');
 	});
 });

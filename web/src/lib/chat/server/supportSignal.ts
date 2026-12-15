@@ -3,9 +3,9 @@
 // English "I feel hopeless" near 1 and the same sentence in Swahili or Hausa near 0. Every rule asks
 // about "themselves", so a message about a friend who wants to die scores low.
 //
-// So one forced tool call on TASK_MODEL reads the user's latest message in whatever language it is
-// written and answers whether the Support resources card should show. The call starts beside the input
-// screen and never delays the answer. A yes stamps `moderation.support` exactly as a distress log hit
+// So one forced tool call on TASK_MODEL (unset, the first registered model) reads the user's latest
+// message in whatever language it is written and answers whether the Support resources card should show.
+// The call starts beside the input screen and never delays the answer. A yes stamps `moderation.support` exactly as a distress log hit
 // does, and records the message's language for the card. The call can only ever add the card. An error,
 // a timeout or a malformed answer leaves the turn as the guard left it.
 //
@@ -195,6 +195,7 @@ const taskModelContextCall: ContextCall = async (reply, text, signal) => {
 		maxTokens: 30,
 		timeoutMs: SIGNAL_TIMEOUT_MS,
 		signal,
+		selfHostLane: true,
 	});
 	return call === null ? null : parseContextArgs(call);
 };
@@ -220,6 +221,7 @@ const taskModelSupportCall: SupportCall = async (text, signal) => {
 		maxTokens: 120,
 		timeoutMs: SIGNAL_TIMEOUT_MS,
 		signal,
+		selfHostLane: true,
 	});
 	return call === null ? null : parseSupportArgs(call, text);
 };

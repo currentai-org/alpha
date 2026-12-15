@@ -11,6 +11,9 @@
  *
  * Options:
  *   --oauth-provider <key>     the key under user.oauth holding the subject id (default oidc)
+ *   --link-by-email            give a person found by email in Alpha their subject id too, so the organisation's
+ *                              sign-in lands on that account. Open WebUI does not verify emails: use it only
+ *                              when every email in the install came from the identity provider
  *   --schema <name>            Open WebUI's DATABASE_SCHEMA, for a Postgres source that sets one
  *   --data-dir <dir>           Open WebUI's DATA_DIR, where uploads/ lives (default: the folder holding webui.db)
  *   --storage-provider <name>  Open WebUI's STORAGE_PROVIDER (default: $STORAGE_PROVIDER, else local);
@@ -25,6 +28,9 @@
  * gets a text sidecar. Safe to rerun: a conversation already imported is left alone unless the source
  * changed, and a file already stored is not uploaded again. A memory, note or share link edited in Open WebUI
  * since is brought up to date, unless the person changed or removed it in Alpha, which the report names.
+ * A person's Open WebUI user id is kept on their account, and the model gateway is told that id from then
+ * on (MODEL_GATEWAY_SENDS_USER). The report's "gateway id: <old> -> <new>" line names each account that was
+ * already in Alpha and so moves at the gateway (deploy/README.md, "A spending cap per person").
  * Prints a parity report; exits 1 when in
  * does not equal out, 2 when the source is refused or the arguments are wrong.
  */
@@ -47,6 +53,7 @@ const value = (flag: (typeof VALUED)[number]) => {
 };
 const dryRun = args.includes("--dry-run");
 const noFiles = args.includes("--no-files");
+const linkByEmail = args.includes("--link-by-email");
 const oauthProvider = value("--oauth-provider") ?? "oidc";
 const positional = args.filter((a, i) => !a.startsWith("--") && !VALUED.includes(args[i - 1] as never));
 const sourceArg = positional[0] ?? process.env.OPEN_WEBUI_DATABASE_URL;
@@ -67,7 +74,7 @@ async function main(): Promise<number> {
 	if (positional.length > 1 || !sourceArg || missingValue || (chatFile && !owner)) {
 		console.error(
 			"usage: pnpm import:open-webui <webui.db | postgresql://…> [--dry-run] [--oauth-provider <key>] [--schema <name>]\n" +
-				"       [--data-dir <Open WebUI DATA_DIR>] [--storage-provider local|s3] [--no-files] [--model <id>]\n" +
+				"       [--data-dir <Open WebUI DATA_DIR>] [--storage-provider local|s3] [--no-files] [--link-by-email] [--model <id>]\n" +
 				"       pnpm import:open-webui <chat-export.json> --as <email> [--dry-run] [--model <id>]\n" +
 				"       (or set OPEN_WEBUI_DATABASE_URL instead of passing a Postgres URL)"
 		);
@@ -115,7 +122,7 @@ async function main(): Promise<number> {
 	// Flags the import reads (sealed history, share links) come from PostHog when it is configured; poll once
 	// so they read the deployment's answer rather than a cold default.
 	await (await import("../src/lib/chat/server/flags")).ensureFlagsPolled();
-	const report = await runImport(source, { model, oauthProvider, dryRun, files });
+	const report = await runImport(source, { model, oauthProvider, linkByEmail, dryRun, files });
 	console.log(formatReport(report));
 	if (!dryRun) await (await import("../src/lib/chat/server/db/client")).closeDb();
 	// A person whose chats were refused because history is sealed here and they have no key: exit 1.

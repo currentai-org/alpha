@@ -80,6 +80,7 @@ class ExecResult:
     code: int | None
     ms: int
     timed_out: bool = False
+    cut: bool = False  # stopped for printing past the backend's output limit; stdout and stderr are what came first
 
 
 class SandboxBackend(Protocol):

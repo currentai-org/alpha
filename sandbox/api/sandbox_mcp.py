@@ -28,7 +28,9 @@ import csv
 import io
 import json
 import os
-import zipfile
+import subprocess
+import sys
+import threading
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
@@ -73,6 +75,11 @@ BINARY_DOCUMENTS = {
 # two-decimal number format, so float error such as 259.906 or 87.09999999999999 never reaches the person.
 TABLE_FORMATS = (".xlsx", ".csv")
 TABLE_MAX_CELLS = 200_000
+# xlsx_read.py reads a workbook in a process with its own memory and CPU limits. Two at a time, so together they stay
+# under the service's own memory limit; this many seconds is the longest one may take, waiting on a busy machine.
+XLSX_READER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xlsx_read.py")
+XLSX_READ_SECS = 40
+_XLSX_READS = threading.BoundedSemaphore(2)
 MONEY_FORMAT = "#,##0.00"
 CENT = Decimal("0.01")
 # write_table keeps each table's columns and totals here, beside the table, so a later run_code or run_command that
@@ -218,24 +225,25 @@ class NotPlainTable(SandboxRefused):
     through table_bytes would lose."""
 
 
-def workbook_extras(data: bytes) -> list[str]:
-    """What a workbook holds beyond one sheet of plain cells. openpyxl reads no chart back and a formula's value
-    only from a cache it never writes itself, so these are found in the file, not through a load."""
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        names = z.namelist()
-    extras = []
-    if sum(n.startswith("xl/worksheets/sheet") or n.startswith("xl/chartsheets/sheet") for n in names) > 1:
-        extras.append("more than one sheet")
-    if any(n.startswith(("xl/charts/", "xl/media/", "xl/pivotTables/"))
-           or (n.startswith("xl/drawings/") and not n.endswith(".vml")) for n in names):
-        extras.append("charts or pictures")
-    # A cell comment is an xl/comments part plus a .vml drawing under xl/drawings/; table_bytes writes neither back.
-    if any(n.startswith("xl/comments") for n in names):
-        extras.append("cell comments")
-    ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True).worksheets[0]
-    if any(isinstance(v, str) and v.startswith("=") for r in ws.iter_rows(values_only=True) for v in r):
-        extras.append("formulas")
-    return extras
+def _read_xlsx(path: str, data: bytes) -> list[list]:
+    """The first worksheet's rows that hold anything, read by xlsx_read.py."""
+    # openpyxl imports numpy, whose OpenBLAS kills a process it can't start a thread per core in.
+    env = {"LANG": "C.UTF-8", "OPENBLAS_NUM_THREADS": "1"}
+    with _XLSX_READS:
+        try:
+            done = subprocess.run([sys.executable, "-I", XLSX_READER], input=data, capture_output=True,
+                                  env=env, timeout=XLSX_READ_SECS, check=False)
+        except subprocess.TimeoutExpired:
+            raise SandboxRefused(f"{path} could not be read as a table: it takes too long to open") from None
+    try:
+        reply = json.loads(done.stdout)
+    except ValueError:  # killed at a limit, or out of memory before it could say so
+        raise SandboxRefused(f"{path} could not be read as a table: it takes too much time or memory to open") from None
+    if "refused" in reply:
+        raise SandboxRefused(f"{path} could not be read as a table: {reply['refused']}")
+    if reply["extras"]:
+        raise NotPlainTable(f"{path} has {' and '.join(reply['extras'])}, which saving it as a table would lose")
+    return reply["rows"]
 
 
 def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]]]:
@@ -245,20 +253,12 @@ def table_from_bytes(path: str, data: bytes) -> tuple[list[str], list[list[Cell]
     if ext not in TABLE_FORMATS:
         raise SandboxRefused(f"{path}: a table is read from .xlsx or .csv")
     if ext == ".xlsx":
+        raw = _read_xlsx(path, data)
+    else:
         try:
-            extras = workbook_extras(data)
+            raw = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
         except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
             raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
-        if extras:
-            raise NotPlainTable(f"{path} has {' and '.join(extras)}, which saving it as a table would lose")
-    try:
-        if ext == ".csv":
-            raw: list[list] = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
-        else:
-            ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0]
-            raw = [list(r) for r in ws.iter_rows(values_only=True)]
-    except Exception as e:  # noqa: BLE001 — any unreadable file is the same answer to the model
-        raise SandboxRefused(f"{path} could not be read as a table ({type(e).__name__})") from None
     raw = [r for r in raw if any(v is not None and str(v).strip() for v in r)]
     if not raw:
         raise SandboxRefused(f"{path} has no header row")
@@ -358,7 +358,7 @@ def files_lifetime(idle_secs: int, backend_name: str) -> str:
     span = f"{hours:g} hour{'' if hours == 1 else 's'}" if idle_secs >= 3600 else f"{max(1, idle_secs // 60)} minutes"
     note = f"Files you write stay until this conversation has gone {span} unused"
     if backend_name == "docker":
-        note += ", or the machine running the sandbox restarts"
+        note += ", or the machine running the sandbox restarts or needs the room for another conversation"
     return note + "."
 
 
@@ -479,6 +479,11 @@ def build_sandbox_server(
         if res.timed_out:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="timeout", ms=res.ms)
             return f"Stopped after {timeout:g} s without finishing.{_background_hint(backend.name)}\n{_clip(res.stdout)}"
+        if res.cut:
+            log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="output_limit", ms=res.ms)
+            return ("Stopped before it finished: it printed more than the sandbox's output limit, so only the start is"
+                    " below. Print less, or send the output to a file and read the part you need.\n"
+                    f"{_clip(res.stdout)}" + (f"\nstderr:\n{_clip(res.stderr, 2000)}" if res.stderr else ""))
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
         written = [(rel, size) for rel, size in _files(backend, h, 501) if (rel, size) not in before]
         changed = [rel for rel, _ in written]

@@ -109,16 +109,12 @@ export function useAPIClient({
 					endpoint(fetcher, `${baseUrl}/conversations/${params.id}/message/${msgParams.messageId}`),
 			}),
 			// client.conversations.get(), .delete()
-			{
-				...endpoint(fetcher, `${baseUrl}/conversations`),
-				"import-share": endpoint(fetcher, `${baseUrl}/conversations/import-share`),
-			}
+			endpoint(fetcher, `${baseUrl}/conversations`)
 		),
 		user: {
 			...endpoint(fetcher, `${baseUrl}/user`),
 			settings: endpoint(fetcher, `${baseUrl}/user/settings`),
 			reports: endpoint(fetcher, `${baseUrl}/user/reports`),
-			"billing-orgs": endpoint(fetcher, `${baseUrl}/user/billing-orgs`),
 			// client.user["local-inference-endpoints"].get()/.post(body), or
 			// client.user["local-inference-endpoints"]({ id }).delete for one row.
 			// .managed.post(body) provisions a managed (tunnel) endpoint;
@@ -143,10 +139,7 @@ export function useAPIClient({
 				}
 			),
 		},
-		models: {
-			...endpoint(fetcher, `${baseUrl}/models`),
-			old: endpoint(fetcher, `${baseUrl}/models/old`),
-		},
+		models: endpoint(fetcher, `${baseUrl}/models`),
 		"public-config": endpoint(fetcher, `${baseUrl}/public-config`),
 		"feature-flags": endpoint(fetcher, `${baseUrl}/feature-flags`),
 		debug: {

@@ -2,12 +2,13 @@ name: Image failure alert
 
 # A release tag whose image fails to publish leaves its GitHub release a draft and self-hosters on the last
 # release, and nothing else turns red. This posts one line to the alerts channel when a tag's "Publish image"
-# run (image.yml) fails, naming the tag, the job and step that failed, and the run. A run that passes posts
-# nothing.
+# run (image.yml) ends any way but success, naming the tag, the job and step it stopped at, and the run. GitHub
+# can end a run that passed its time limit as cancelled, so a run someone cancels posts too. What it posts is
+# decided by .github/scripts/image-failure-alert.sh.
 #
 # It runs on workflow_run, which runs from main, because the watchers environment that holds
 # SLACK_ALERT_WEBHOOK admits main alone and a tag run could not read it. To prove the post, dispatch it with
-# an earlier image.yml run id: a failed run posts its line marked as a test, a passing one posts nothing.
+# an earlier image.yml run id: a failed run posts its line marked as a test, and a passing one posts nothing.
 
 on:
   # zizmor: ignore[dangerous-triggers] Publish image runs only on a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and reads the run only through the API
@@ -28,7 +29,7 @@ jobs:
     if: >-
       github.repository == 'currentai-org/alpha' &&
       (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure'))
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success'))
     environment: watchers
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -46,23 +47,4 @@ jobs:
           SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
           DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          set -euo pipefail
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
-            --jq '{conclusion, event, ref: .head_branch, url: .html_url, name}')
-          name=$(jq -r .name <<<"$run")
-          [ "$name" = "Publish image" ] || { echo "::error::run $RUN_ID is $name, not Publish image"; exit 1; }
-          conclusion=$(jq -r .conclusion <<<"$run")
-          ref=$(jq -r .ref <<<"$run")
-          export RUN_URL
-          RUN_URL=$(jq -r .url <<<"$run")
-          if [ "$conclusion" != failure ]; then
-            echo "run $RUN_ID for $ref concluded $conclusion: nothing to post" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest" \
-            --jq '.jobs[] | select(.conclusion == "failure") | "\(.name): \([.steps[]? | select(.conclusion == "failure") | .name][0] // "no step named")"' |
-            awk 'NR <= 3' | paste -sd ';' | sed 's/;/; /g')
-          msg="The image for $ref failed to publish, so its GitHub release stays a draft. Failed at ${failed:-a job that named no step}."
-          [ "$DISPATCHED" != true ] || msg="Test, not an incident: dispatched for an earlier run. $msg"
-          .github/scripts/tell-alerts.sh "$msg"
+        run: .github/scripts/image-failure-alert.sh

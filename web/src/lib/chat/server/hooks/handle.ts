@@ -14,9 +14,11 @@ import {
 	refreshSessionCookie,
 } from "$lib/chat/server/auth";
 import { GuestSessionMintRefused } from "$lib/chat/server/db/guestSessionMintAllowance";
+import { UnknownApiToken } from "$lib/chat/server/unknownApiToken";
 import { ERROR_MESSAGES } from "$lib/chat/stores/errors";
 import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
+import { warnIfVisitorAddressUnread } from "$lib/chat/server/visitorAddress";
 import { resolveApiCorsOrigin } from "$lib/chat/server/hooks/corsOrigin";
 import { runWithRequestContext, updateRequestContext } from "$lib/chat/server/requestContext";
 import { hubCallSummary } from "$lib/chat/server/storage/hubFetch";
@@ -51,17 +53,21 @@ let firstChatRequestTimed = false;
 let registryDownLogged = false;
 
 /** Where an unauthenticated forced-login redirect sends someone: the sign-in chooser at `/login`
- *  (upstream chat-ui redirected straight to Hugging Face; this app does not). */
+ *  (upstream chat-ui redirected straight to Hugging Face; this app does not). A shared chat's link goes
+ *  along as `next`, so a member who opens one signed out reads it once they have signed in. */
 async function redirectUnauthenticated(event: RequestEvent): Promise<Response> {
+	const toSharedChat = /^\/[rs]\/[^/]+$/.test(chatRoutePath(event.url.pathname).slice(CHAT_ROUTE_ROOT.length));
+	const query = toSharedChat ? `?next=${encodeURIComponent(event.url.pathname)}` : event.url.search;
 	return new Response(null, {
 		status: 302,
-		headers: { location: `${base}/login${event.url.search}` },
+		headers: { location: `${base}/login${query}` },
 	});
 }
 
 export async function handleRequest({ event, resolve }: HandleInput): Promise<Response> {
 	// Generate a unique request ID for this request
 	const requestId = crypto.randomUUID();
+	warnIfVisitorAddressUnread(event.request.headers);
 
 	// Run the entire request handling within the request context
 	return runWithRequestContext(
@@ -79,12 +85,18 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			};
 			// coop-review-plane Step 4a: the INTERNAL screening endpoint owns its OWN bearer gate
 			// (constant-time; 401/503) and must skip everything below — the model-registry gate, the
-			// DB-backed config refresh, authenticateRequest (which treats any `Authorization: Bearer …` on
-			// an API path as an HF token and POSTs it to huggingface.co/api/whoami-v2, 401-ing the agent),
+			// DB-backed config refresh, authenticateRequest (which refuses any `Authorization: Bearer …` on
+			// an API path with a 401, the agent's included),
 			// and the AUTOMATIC_LOGIN redirect. Exact-path early return — NEVER a prefix — placed as the
 			// FIRST statement inside the request context so the detector's log lines keep their request id.
-			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero HF, zero DB, zero redirects).
+			// See routes/chat/api/safety/screen/+server.ts and its spec (asserts zero outside calls, zero DB, zero redirects).
 			if (routePath === `${CHAT_ROUTE_ROOT}/api/safety/screen`) {
+				return resolve(event);
+			}
+			// The health check reads no session, and a monitor sends no cookie. With guest chat on, past here each
+			// check would be counted as a new guest, and once its address was over the hourly limit a working
+			// server would answer 429.
+			if (routePath === `${CHAT_ROUTE_ROOT}/healthcheck`) {
 				return resolve(event);
 			}
 
@@ -129,6 +141,9 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					p === `${CHAT_ROUTE_ROOT}/manifest.webmanifest` ||
 					// The incident banner's state: a status page is read most while something is down.
 					p === `${CHAT_ROUTE_ROOT}/api/status` ||
+					// Which build is serving: update.sh reads it to know what it is moving from, and a host whose
+					// model is down is one that may need the update.
+					p === `${CHAT_ROUTE_ROOT}/api/version` ||
 					p.includes("/.well-known/") ||
 					p.startsWith(`${CHAT_ROUTE_ROOT}/admin`);
 				if (!modelFree) {
@@ -257,6 +272,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			try {
 				auth = await authenticateRequest(event.request.headers, event.cookies, event.url, isApi);
 			} catch (e) {
+				if (e instanceof UnknownApiToken) return errorResponse(401, e.message);
 				// Only a request with no usable session gets here: one holding a cookie never mints.
 				if (!(e instanceof GuestSessionMintRefused)) throw e;
 				const refused = errorResponse(429, e.message);
@@ -299,6 +315,8 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				if (
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/login`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/healthcheck`) &&
+					// Public by design, and update.sh reads it with no session to learn what it is moving from.
+					routePath !== `${CHAT_ROUTE_ROOT}/api/version` &&
 					routePath !== `${CHAT_ROUTE_ROOT}/manifest.webmanifest` &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/admin`) &&
 					!routePath.startsWith(`${CHAT_ROUTE_ROOT}/api/auth`)

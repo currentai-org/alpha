@@ -40,7 +40,8 @@ jobs:
     name: "@live scenarios on ${{ matrix.target }}"
     if: github.event.schedule != '47 6 * * *'
     environment: ${{ github.event_name != 'pull_request' && 'watchers' || '' }}
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false # a broken develop must not hide production's verdict, or the reverse
@@ -148,7 +149,8 @@ jobs:
     name: "@multi-model and @no-tools-model scenarios on develop"
     if: github.event.schedule != '33 */4 * * *'
     environment: ${{ github.event_name != 'pull_request' && 'watchers' || '' }}
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       EXPECTED_TESTS: "15"

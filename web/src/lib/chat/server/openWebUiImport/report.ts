@@ -59,6 +59,10 @@ export interface UserReport {
 	shares: Tally;
 	droppedBlocks: number;
 	parityFailures: string[];
+	/** Set when this run gave an account that was already in Alpha its Open WebUI user id. With
+	 *  MODEL_GATEWAY_SENDS_USER on, the model gateway counts the person under `to` from now on, and the spend it
+	 *  counted under `from` stays there: carry their budget over at the gateway. */
+	gatewayIdChanged?: { from: string; to: string };
 	/** Why this person's chats were refused rather than written, while this deployment seals history and
 	 *  they have no history key. Each refused chat is also in `conversations.skipped`. */
 	sealRefused?: string;
@@ -106,6 +110,11 @@ export function formatReport(r: ImportReport): string {
 		for (const [label, , t] of tallies(u)) {
 			if (t.in) out.push(`  ${`${label}:`.padEnd(14)} ${t.in} in, ${t.stored} stored, ${t.updated} updated, ${t.skipped.length} skipped`);
 		}
+		if (u.gatewayIdChanged) {
+			out.push(
+				`  gateway id:    ${u.gatewayIdChanged.from} -> ${u.gatewayIdChanged.to} (the model gateway counts this person under the new id from now on; carry their budget over)`
+			);
+		}
 		if (u.sealRefused) out.push(`  REFUSED: chats not imported: ${u.sealRefused}`);
 		if (u.droppedBlocks) out.push(`  ${u.droppedBlocks} non-text content blocks were left out of message text`);
 		for (const s of c.skipped) out.push(`  skipped conversation ${s.id}: ${s.reason}`);
@@ -125,6 +134,7 @@ export function formatReport(r: ImportReport): string {
 		...(reportSealRefused(r) ? ["sealing: REFUSED for the people marked above; nothing of theirs was written"] : []),
 		`folders, memories, notes, shares: ${kindTotals(r)}`,
 		...shareLinksNote(r),
+		...gatewayIdNote(r),
 		"not imported by this version: knowledge, models"
 	);
 	return out.join("\n");
@@ -136,6 +146,15 @@ function shareLinksNote(r: ImportReport): string[] {
 	if (!r.shareLinksOff || !links) return [];
 	return [
 		`share links: ${links} brought across, but share links are off here, so each one opens nothing until they are turned on: set ALPHA_FLAGS=+share-links`,
+	];
+}
+
+/** Said when accounts already in Alpha now reach the model gateway under their Open WebUI user id. */
+function gatewayIdNote(r: ImportReport): string[] {
+	const changed = r.users.filter((u) => u.gatewayIdChanged).length;
+	if (!changed) return [];
+	return [
+		`gateway ids: ${changed} account(s) already in Alpha now reach the model gateway under their Open WebUI user id (marked "gateway id" above); with MODEL_GATEWAY_SENDS_USER on, their spend so far stays under the old id`,
 	];
 }
 

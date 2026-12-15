@@ -65,6 +65,12 @@
 // messageUpdates.ts) therefore fires and retries on Preview but never on Production.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 export const ENV_MANIFEST = {
+	ADDRESS_HEADER: {
+		desc: "Behind a proxy only: the request header that carries the visitor's address, X-Forwarded-For for most proxies. The Node server (adapter-node) reads it, and the per-address limits count by it. Unset, the address is the connection's own, so behind a proxy everyone counts as one visitor and web logs a warning. Leave it unset with no proxy, where anyone could write the header. Not read on Vercel.",
+	},
+	XFF_DEPTH: {
+		desc: "With ADDRESS_HEADER=X-Forwarded-For: how many proxies stand in front of web, so which address from the header's end is the visitor's. Default 1. Read by the Node server only.",
+	},
 	ADMIN_CLI_LOGIN: {},
 	ADMIN_TOKEN: { secret: true },
 	// brute-force lockout for the admin CLI-token check (validate-token/+server.ts, adminTokenRate.ts) —
@@ -125,6 +131,9 @@ export const ENV_MANIFEST = {
 		req: true,
 		bootReq: "production",
 		desc: "Production must set it to \"hosted\": a production deployment without it refuses to boot, because a process with no PUBLIC_POSTHOG_KEY would otherwise read each flag's self-host default. \"hosted\" keeps those defaults off in a process that has no PUBLIC_POSTHOG_KEY on purpose (the unit suites). A self-host sets \"selfhost\": the self-host compose stack does, and it is what lets a self-host in production mode run without Coop (moderation.ts), keep its own MODEL_ALLOWLIST and role models (committedConfigEnv in config/inference.ts), honour CSAM_SCAN=off, and skip our status page and Hugging Face's embedder. A preview or local process leaves it unset, and then a process with no PUBLIC_POSTHOG_KEY reads each flag's self-host default.",
+	},
+	ALPHA_DEMO: {
+		desc: "\"true\" runs the no-data demo (server/demo.ts): no sign-in is offered and Better Auth refuses every POST, every chat is a temporary chat deleted when its tab leaves it or within the hour after an hour idle, and a banner points to running your own Alpha. Unset or anything else, a normal deployment.",
 	},
 	ALPHA_FLAGS: {
 		desc: "Self-hosted only (read when PUBLIC_POSTHOG_KEY is unset). Comma-separated flag overrides: \"+key\" turns a flag on, \"-key\" turns it off, on top of each key's self-host default in flagKeys.ts. Ignored when PostHog is configured.",
@@ -501,17 +510,11 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Test only: Postgres URL of the database of recorded model replies that preview scenario runs replay. Read only for requests carrying the fault-inject token. Never set in production. Unset on preview, a replayed turn logs the misconfiguration and runs live.",
 	},
-	ENABLE_ASSISTANTS: {
-		desc: "\"true\" turns on chat-ui's assistants feature.",
-	},
 	ENABLE_CONFIG_MANAGER: {
 		desc: "\"true\" lets admins override configuration at run time.",
 	},
 	ENTITY_SCOPE_MODEL: {
 		desc: "The RAG entity-scope guard's model (CUR-4816). models.ts registers it like any side-call model: on the Mistral side-call lane when MISTRAL_MODELS lists it and side-call-own-lane is on (CUR-5024), otherwise on the compare endpoint (SECOND_OPINION_BASE_URL/API_KEY); unregistered, the guard falls back to the default endpoint and logs an error. On a Vercel deployment config.ts serves ROLE_MODELS in config/inference.ts and ignores this var (CUR-2277); it decides only off Vercel (local dev, CI, evals).",
-	},
-	EXPOSE_API: {
-		desc: "Deprecated upstream chat-ui setting. Setting it only logs a deprecation warning.",
 	},
 	FALLBACK_BASE_URL: {
 		desc: "Host for the backup lane. Unset, the backup lane uses HF_BASE_URL with HF_TOKEN and HF_BILL_TO.",
@@ -548,6 +551,10 @@ export const ENV_MANIFEST = {
 	},
 	SEARCH_CONTACT: {
 		desc: "How the public search engines can reach this install's operator (an email address or a page), sent in their User-Agent; Wikimedia asks every script for one. Unset, the deployment's contactEmail, else this project's repository.",
+	},
+	OPENALEX_API_KEY: {
+		secret: true,
+		desc: "Optional OpenAlex key for scholarly search, free at openalex.org. Unset, OpenAlex answers about 100 searches a day per address, then refuses until midnight UTC while the other engines answer; a key raises that tenfold.",
 	},
 	KIWIX_MODE: {
 		desc: "The older form of WIKIPEDIA_CHAIN, read only while that is unset: only is kiwix, anything else (fallback, the default) is wikipedia,kiwix.",
@@ -647,13 +654,6 @@ export const ENV_MANIFEST = {
 	},
 	// Google sign-in — optional: unset means Google is simply absent from the
 	// sign-in screen rather than a failure, same posture as OPENID_CLIENT_ID/loginEnabled below.
-	GROUNDCHECK_TOKEN: {
-		secret: true,
-		desc: "Bearer token for the groundcheck service. Set with GROUNDCHECK_URL.",
-	},
-	GROUNDCHECK_URL: {
-		desc: "Base URL of the groundcheck service, which flags unsupported spans in answers. The groundcheck flag decides whether it is used; the flag on with this unset logs a config error and skips the check.",
-	},
 	GOOGLE_CLIENT_ID: {
 		desc: "Google OAuth client id. Set, sign-in offers Google; unset, Google is absent from the sign-in screen.",
 	},
@@ -748,9 +748,6 @@ export const ENV_MANIFEST = {
 	},
 	LLM_ROUTER_ROUTES_PATH: {
 		desc: "chat-ui router: path to the routes policy JSON file. Config, not a switch: its flag turns the router on.",
-	},
-	LLM_SUMMARIZATION: {
-		desc: "Not read. A feature flag decides whether conversations get generated titles.",
 	},
 	LOCALITY_SEMANTIC_ENABLED: {
 		desc: "\"true\" turns on the embedding-based locality check. Default off.",
@@ -1090,6 +1087,9 @@ export const ENV_MANIFEST = {
 	GUEST_SESSIONS_PER_HOUR_PER_IP: {
 		desc: "New guest sessions one address may start in an hour. Default 600, enough for a venue on one NAT address; an event with more people behind one address raises it. 0 turns the limit off.",
 	},
+	SHARE_LINK_DAYS: {
+		desc: "Days a read-only share link opens for, from when it was made or last updated. Default 30. 0 means links never expire.",
+	},
 	RATE_LIMIT_IP_MULTIPLIER: {
 		desc: "Per-IP limit as a multiple of RATE_LIMIT. Default 200, so 4,000 a minute from one address. 0 turns the per-IP limit off.",
 	},
@@ -1153,6 +1153,12 @@ export const ENV_MANIFEST = {
 	SCENARIO_FAILURES_AXIOM_TOKEN: {
 		secret: true,
 		desc: "CI only: Axiom token for the dataset where failing scenario tests are recorded and read back. The app does not read it.",
+	},
+	SAFETY_SCREEN: {
+		desc: "Which detector screens chat text: \"shieldstral\" (one yes/no call per rule), \"qwen3guard\" (Qwen3Guard-Gen-0.6B in one call for 13 rules, Shieldstral for the child rules, self-harm method and anthro), or \"qwen3guard-only\" (Qwen3Guard alone; no crisis message, no child fail-closed, no anthro). Unset: web/config/safetyScreen.ts decides by edition, qwen3guard for ALPHA_EDITION=selfhost and shieldstral otherwise. An unrecognised value is an error and every screen answers unknown. The operator's override, never needed on our hosted deployments (detectors/safetyScreen.ts).",
+	},
+	QWEN3GUARD_URL: {
+		desc: "OpenAI-compatible base URL of the Qwen3Guard-Gen-0.6B endpoint (the self-host compose safety profile's http://qwen3guard:8080). Read when SAFETY_SCREEN resolves to qwen3guard or qwen3guard-only; unset there, every screen answers unknown and a turn fails closed. Privacy note: this endpoint receives the full text of every message.",
 	},
 	SAFETY_SCREEN_TOKEN: {
 		secret: true,
@@ -1256,7 +1262,7 @@ export const ENV_MANIFEST = {
 		desc: "Limits SyftHub sources to one tag.",
 	},
 	TASK_MODEL: {
-		desc: "Model for side calls such as titles, the search classifier and groundcheck. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
+		desc: "Model for side calls such as titles and the search classifier. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	THIRD_OPINION_DISPLAY_NAME: {
 		desc: "Display name of the second second-opinion model.",

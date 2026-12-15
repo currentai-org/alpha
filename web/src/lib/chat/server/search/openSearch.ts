@@ -748,6 +748,10 @@ function generalWebBackend(): "firecrawl" | "searxng" {
 
 type SearxngResult = { url?: string; title?: string; content?: string; publishedDate?: string | null };
 
+/** Whether the link names a host. An engine that gives a path in place of a page's address reaches us as
+ *  `http:///path`, which `new URL` accepts by reading the path's first part as the host, so this reads the text. */
+const namesAHost = (url: string) => /^https?:\/\/[^/?#]/i.test(url);
+
 async function searchSearxng(
 	query: string,
 	limit: number,
@@ -764,7 +768,7 @@ async function searchSearxng(
 		const seen = new Set<string>();
 		const out: SearchCandidate[] = [];
 		for (const r of data.results ?? []) {
-			if (!r.url || seen.has(r.url) || isFringe(r.url)) continue;
+			if (!r.url || seen.has(r.url) || !namesAHost(r.url) || isFringe(r.url)) continue;
 			seen.add(r.url);
 			const asOf = r.publishedDate ? new Date(r.publishedDate) : undefined;
 			out.push({
@@ -993,8 +997,9 @@ async function fetchLinkedPageDirect(url: string, host: string): Promise<SearchC
 	}
 }
 
-// OpenAlex: open scholarly index (works metadata). Keyless — the free "polite
-// pool" only asks for a mailto. Each work carries a real publication_date and a
+// OpenAlex: open scholarly index (works metadata). Without a key it answers about 100
+// searches a day per address, then 429s until midnight UTC; OPENALEX_API_KEY, free, raises
+// that tenfold. Each work carries a real publication_date and a
 // language, so academic sources get honest dates (which Firecrawl's web results can't give).
 interface OpenAlexWork {
 	id: string;
@@ -1016,7 +1021,7 @@ function openAlexSearchText(query: string): string {
 	return query.replace(/[?*]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-async function searchOpenAlex(
+export async function searchOpenAlex(
 	query: string,
 	limit: number,
 	signal?: AbortSignal
@@ -1026,9 +1031,14 @@ async function searchOpenAlex(
 	const u = new URL("https://api.openalex.org/works");
 	u.searchParams.set("search", text);
 	u.searchParams.set("per-page", String(limit));
-	// OpenAlex's polite pool (no key needed) is for a request that names a contact.
 	if (DEPLOYMENT.contactEmail) u.searchParams.set("mailto", DEPLOYMENT.contactEmail);
-	const data = (await getJSON(u.toString(), signal)) as { results?: OpenAlexWork[] };
+	// In a header, never the URL's ?api_key=, so the key can't reach a log or an error through the URL.
+	const apiKey = (config.OPENALEX_API_KEY ?? "").trim();
+	const data = (await getJSON(
+		u.toString(),
+		signal,
+		apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined
+	)) as { results?: OpenAlexWork[] };
 	return (data.results ?? [])
 		.filter((w) => w.title?.trim())
 		.map((w) => {

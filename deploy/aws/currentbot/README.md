@@ -27,7 +27,8 @@ container cannot reach instance metadata (hop limit 1), so it cannot use the hos
 
 **What the host's role may do.** Read its own SSM parameters (`/currentbot-<env>/*`: one SecureString per secret in `modules/bot/secrets.txt`
 and one plain config), each named by its exact ARN, decrypt them through SSM only, and read its own images from its own
-bucket. Nothing else: no wildcard resource, no other AWS API.
+bucket. Beyond those it has only what the SSM agent needs, writes to its own log group, and metrics in the `Currentbot`
+namespace.
 
 **Where the secrets are, and who can decrypt them.** In SSM only, under its environment's own KMS key, whose policy refuses
 Decrypt (and re-encryption and grants) to every principal but that environment's host role, administrators
@@ -107,7 +108,12 @@ policy), and `release.sh run-script`, which shows how the host's run script woul
 
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
-Adding a setting means a line there and a `secrets` run, with no apply.
+Adding a setting means a line there and a `secrets` run, with no apply. `secrets` stops before writing anything when
+the parameter holds a setting the store would drop, and names it: add it to the store, or list it in `CONFIG_DROP_OK`.
+
+`ONLY="<KEY> <KEY>" release.sh --env <env> secrets` writes those parameters and leaves the rest alone (`config` names
+the config parameter). Use it on a live environment: an engineer who cannot decrypt the secrets there cannot compare
+them with the store either, so a full run rewrites every one.
 
 `release.sh` needs no OpenTofu state: it finds the environment's host by its tags (`project=currentbot`,
 `Name=currentbot-<env>`), and reads the bucket and the key from the host's `currentbot:images-bucket` and
@@ -191,6 +197,7 @@ Every alarm goes to one SNS topic per account, `currentbot-alerts` (`alerting.tf
 | `<name>-attached-ebs-check` | the host cannot reach a volume for 3 minutes | nothing: only a person can fix a volume |
 | `<name>-snapshot-failed` | the daily DLM snapshot of the data volume fails | nothing |
 | `<name>-heartbeat` | no healthy report from the bot for 5 minutes, including no report at all | nothing: the heal timer already restarts an unhealthy container |
+| `<name>-withheld` | the guard cut a reply that copied another ticket's text | nothing |
 | GuardDuty rule | a finding of severity 4 or more in the account | nothing |
 
 The heartbeat is the host's `currentbot-<env>-beat` timer: once a minute it sends `Currentbot/Healthy` (1 only for a
@@ -212,7 +219,7 @@ that role in the account, as AWS does for every service-linked role.
 
 Each environment in `slack_alert_envs` (`prd` by default) also posts its alarm changes to a Slack channel, through a
 Slack Workflow Builder webhook trigger whose one variable is `text`. An EventBridge rule per environment matches its
-five alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
+six alarms, and its target, an API destination, posts `{"text": "Currentbot prd: <alarm> is <state>: <reason>"}`.
 No Slack app and no admin approval are needed: anyone who can build a workflow in the channel can make the trigger.
 
 The destination holds the webhook's URL, so `slack-destination.sh` makes it outside OpenTofu and only its ARN reaches
@@ -251,6 +258,20 @@ aws --region "$REGION" guardduty create-sample-findings --detector-id "$det" --f
 aws --region "$REGION" cloudwatch get-metric-statistics --namespace Currentbot --metric-name Healthy \
   --dimensions Name=Bot,Value=currentbot-prd --start-time "$(date -u -d '-10 min' +%FT%TZ)" \
   --end-time "$(date -u +%FT%TZ)" --period 60 --statistics Maximum --query 'Datapoints[].Maximum'
+```
+
+## A fixed outbound address
+
+`fixed_address = true` in an environment's `bots` entry gives its host an Elastic IP, which a replaced host keeps. Set
+it before naming the address in the Slack app's IP allow-list: Slack refuses the bot's token from any other address.
+`tofu output fixed_address` prints it. Turning it on changes the running host's address, and the bot reconnects to Slack
+by itself.
+
+Where the address was attached by hand, import it before the next apply, with the same arguments the apply takes:
+
+```sh
+tofu import <apply-args> 'module.bot["prd"].aws_eip.host[0]' <eipalloc-id>
+tofu import <apply-args> 'module.bot["prd"].aws_eip_association.host[0]' <eipassoc-id>
 ```
 
 ## Restoring the data volume

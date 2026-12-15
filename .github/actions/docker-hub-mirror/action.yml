@@ -5,6 +5,13 @@ description: >
   Images keep their Docker Hub names. A pull asks the mirror first and, when the mirror refuses (its
   shared per-minute quota answers 429) or lacks the image, Docker Hub itself, so one registry's limit
   no longer fails the job. Needs no account or secret, so a fork's CI runs it too.
+inputs:
+  standin-model:
+    description: >
+      "true" also fetches the stand-in model's image (aimock), with retries. It comes from ghcr.io, which
+      the mirror doesn't cover and whose anonymous limit is shared by every job on the runner's address:
+      the registry asks for a wait of about a millisecond, and `docker compose up` gives up instead.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -33,3 +40,18 @@ runs:
       shell: bash
       run: |
         printf '[registry."docker.io"]\n  mirrors = ["mirror.gcr.io"]\n' > "$RUNNER_TEMP/buildkitd-docker-hub-mirror.toml"
+
+    - name: The stand-in model's image, retried when ghcr.io refuses
+      if: inputs.standin-model == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        image=$(sed -n 's/^ *image: *\(ghcr.io\/copilotkit\/aimock@sha256:[0-9a-f]\{64\}\).*/\1/p' "$GITHUB_WORKSPACE/.github/deploy-aimock.compose.yaml")
+        [ -n "$image" ] || { echo "::error title=stand-in model image::no pinned aimock image in .github/deploy-aimock.compose.yaml"; exit 1; }
+        for wait in 2 5 10 20 0; do
+          docker pull -q "$image" && exit 0
+          echo "ghcr.io refused the stand-in model's image; next try in ${wait}s"
+          sleep "$wait"
+        done
+        echo "::error title=stand-in model image::ghcr.io refused $image five times"
+        exit 1

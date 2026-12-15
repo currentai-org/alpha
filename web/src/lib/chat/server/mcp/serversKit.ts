@@ -483,7 +483,6 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 	if (!base) return extra;
 	const extraNames = new Set(extra.definitions.map((d) => d.function.name));
 	const ownsExtra = (c: StreamedToolCall) => extraNames.has(c.name);
-	const before = extra.beforeRun;
 	return {
 		label: base.label,
 		definitions: [...base.definitions, ...extra.definitions],
@@ -508,10 +507,16 @@ export function composeKits(base: NativeToolKit | undefined, extra: NativeToolKi
 		...(base.retrievalOf
 			? { retrievalOf: (calls: StreamedToolCall[]) => base.retrievalOf?.(calls.filter((c) => !ownsExtra(c))) }
 			: {}),
-		...(before
-			? { beforeRun: (calls: StreamedToolCall[], paused?: () => PausedRounds) => before(calls.filter(ownsExtra), paused) }
+		// Both kits' confirmation cards: a call that no card asked about runs as one the person declined.
+		...(base.beforeRun || extra.beforeRun
+			? {
+					async *beforeRun(calls: StreamedToolCall[], paused?: () => PausedRounds) {
+						if (base.beforeRun) yield* base.beforeRun(calls.filter((c) => !ownsExtra(c)), paused);
+						if (extra.beforeRun) yield* extra.beforeRun(calls.filter(ownsExtra), paused);
+					},
+				}
 			: {}),
-		...(extra.pausedRounds ? { pausedRounds: extra.pausedRounds } : {}),
+		...(extra.pausedRounds || base.pausedRounds ? { pausedRounds: extra.pausedRounds ?? base.pausedRounds } : {}),
 		...(base.endsTurn || extra.endsTurn
 			? { endsTurn: (callId: string) => Boolean(base.endsTurn?.(callId) || extra.endsTurn?.(callId)) }
 			: {}),

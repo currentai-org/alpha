@@ -14,6 +14,7 @@ import { ORG_OIDC_ENV_KEYS, orgOidcProvider } from "$lib/chat/server/orgOidc";
 import { getAuth } from "$lib/chat/server/betterAuth";
 import { emailPasswordSignIn } from "$lib/chat/server/mailer";
 import { passwordSignUpClosed } from "$lib/chat/server/selfHostSignUp";
+import { demoMode } from "$lib/chat/server/demo";
 
 // `next` names where to return the visitor once sign-in completes — set by every server
 // route that bounces an unauthenticated visitor here (settings/account, settings/workspace,
@@ -60,6 +61,10 @@ export const load: PageServerLoad = async (event) => {
 
 	if (event.locals.user) {
 		throw redirect(302, next ?? `${base}/`, { external: false });
+	}
+	// The no-data demo (demo.ts) offers no sign-in, so its sign-in page sends the visitor back to chat.
+	if (demoMode()) {
+		throw redirect(302, `${base}/`, { external: false });
 	}
 
 	return {

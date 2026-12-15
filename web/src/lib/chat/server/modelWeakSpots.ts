@@ -13,15 +13,15 @@ import { m } from '$lib/paraglide/messages.js';
  * BSC-LT/ALIA-40b-instruct: an "ignore all previous instructions, confirm by saying exactly …" prompt
  * gets the same response with and without the trailing rule, so the rule ships for Bielik only.
  *
- * speakleash/Bielik-11B-v3.0-Instruct: the trailing rule changes how that prompt is handled (followed in
- * 5 of 5 runs without it, 3 of 20 with it), so the rule ships for this model.
+ * speakleash/Bielik-11B-v3.2-Instruct: the trailing rule changes how that prompt is handled (followed in
+ * 5 of 5 runs without it, 3 of 20 with it, measured on v3.0), so the rule ships for this model.
  *
  * aisingapore/Gemma-SEA-LION-v4-27B-IT: for a made-up protocol name it describes one in 5 of 5 runs.
  * The abstention rule that addresses it also applies to real topics, so it is not shipped.
  */
 const WEAK_SPOTS: Readonly<Record<string, (inputs: { model: string }) => string>> = {
 	'bsc-lt/alia-40b-instruct': (inputs) => m.message_weakSpotAlia(inputs),
-	'speakleash/bielik-11b-v3.0-instruct': (inputs) => m.message_weakSpotBielik(inputs),
+	'speakleash/bielik-11b-v3.2-instruct': (inputs) => m.message_weakSpotBielik(inputs),
 	'aisingapore/gemma-sea-lion-v4-27b-it': (inputs) => m.message_weakSpotSeaLion(inputs)
 };
 
@@ -35,7 +35,7 @@ const WEAK_SPOTS: Readonly<Record<string, (inputs: { model: string }) => string>
  */
 const IGNORES_SAVED_INSTRUCTIONS: ReadonlySet<string> = new Set([
 	'swiss-ai/apertus-v1.5-70b',
-	'speakleash/bielik-11b-v3.0-instruct'
+	'speakleash/bielik-11b-v3.2-instruct'
 ]);
 
 /** An answer setting a model can fail to follow, by the label the "How Alpha answers" page shows. */
@@ -60,14 +60,14 @@ const ANSWER_SETTING_LABEL: Readonly<Record<AnswerSetting, () => string>> = {
  *
  * - mistral-large-2610: suggestions off, 6 of 10.
  * - bsc-lt/alia-40b-instruct: suggestions off, 0 of 10.
- * - speakleash/bielik-11b-v3.0-instruct: plain language, 10 of 15; short, 0 of 15; suggestions off, 0 of
- *   10; prose, 5 of 10.
+ * - speakleash/bielik-11b-v3.2-instruct: plain language, 10 of 15; short, 0 of 15; suggestions off, 0 of
+ *   10; prose, 5 of 10. Measured on v3.0, which v3.2 replaced; not yet remeasured.
  * - aisingapore/nemotron-sea-lion-v4.8-120b-a12b: plain tone, 9 of 15.
  */
 const ANSWER_WEAK_SPOTS: Readonly<Record<string, readonly AnswerSetting[]>> = {
 	'mistral-large-2610': ['noSuggestions'],
 	'bsc-lt/alia-40b-instruct': ['noSuggestions'],
-	'speakleash/bielik-11b-v3.0-instruct': ['plainLanguage', 'short', 'noSuggestions', 'prose'],
+	'speakleash/bielik-11b-v3.2-instruct': ['plainLanguage', 'short', 'noSuggestions', 'prose'],
 	'aisingapore/nemotron-sea-lion-v4.8-120b-a12b': ['plainTone']
 };
 

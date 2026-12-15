@@ -33,5 +33,10 @@ output "alarm_arns" {
   description = "This environment's alarms, which the root's Slack rule matches."
   value = [for a in [aws_cloudwatch_metric_alarm.system_check, aws_cloudwatch_metric_alarm.instance_check,
     aws_cloudwatch_metric_alarm.ebs_check, aws_cloudwatch_metric_alarm.snapshot_failed,
-  aws_cloudwatch_metric_alarm.heartbeat] : a.arn]
+  aws_cloudwatch_metric_alarm.heartbeat, aws_cloudwatch_metric_alarm.withheld] : a.arn]
+}
+
+output "fixed_address" {
+  description = "The Elastic IP the bot's requests leave from, for Slack's IP allow-list. Null without one."
+  value       = one(aws_eip.host[*].public_ip)
 }

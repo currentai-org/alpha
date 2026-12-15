@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end smoke for the self-host stack: bring it up with the local model, then send one chat turn
-# as a signed-out guest and require a non-empty answer (deploy/smoke.sh, on the chat surface's root
+# as a signed-out guest (as an account, with deploy/smoke.sh's SMOKE_SIGN_IN) and require a non-empty answer (deploy/smoke.sh, on the chat surface's root
 # paths). Exits non-zero on any failure, so CI can run it.
 #
 #   selfhost/smoke.sh                # up --build with --profile local, smoke, leave the stack running
@@ -28,6 +28,7 @@ logs() {
 		docker compose --profile local ps -a >&2 || true
 		docker compose --profile local logs --no-color --tail 120 web llama >&2 || true
 	fi
+	rm -f "${own_jar:-}" # it holds a signed-in session
 	if [ -n "${SMOKE_DOWN:-}" ]; then docker compose --profile local down -v >&2 || true; fi
 	exit "$code"
 }
@@ -43,19 +44,21 @@ fi
 # first turn on a CPU model reads the whole system prompt first; allow for it. The second turn, in the same
 # conversation, times the README's claim that later turns reuse the cached prompt; llama.cpp's prompt eval line
 # for it (printed on exit) shows how much of the prompt it read again.
-SMOKE_CHAT_PATH="" SMOKE_TURN_TIMEOUT="${SMOKE_TURN_TIMEOUT:-300}" \
+[ -n "${SMOKE_JAR:-}" ] || own_jar=$(mktemp)
+jar=${SMOKE_JAR:-$own_jar}
+SMOKE_JAR="$jar" SMOKE_CHAT_PATH="" SMOKE_TURN_TIMEOUT="${SMOKE_TURN_TIMEOUT:-300}" \
 	SMOKE_SECOND_PROMPT="${SMOKE_SECOND_PROMPT-And of Italy?}" ../deploy/smoke.sh
 
 # The app takes uploads up to 4.5 MB per request (PLATFORM_BODY_BYTES in uploadLimits.ts), well past
 # adapter-node's 512 kB default. The size check runs when a route reads the body, so the probe posts JSON
-# to a route that does (POST /conversation, open to guests). A 4 MB body must get past the check (the
+# to a route that does (POST /conversation, at the address and in the session of the turn above). A 4 MB body must get past the check (the
 # route may then answer anything but 413), and one over the limit must still be refused with 413.
 body_status() {
 	# From a file, so curl sends a Content-Length.
 	local f; f=$(mktemp)
 	{ printf '{"pad":"'; head -c "$1" /dev/zero | tr '\0' 'A'; printf '"}'; } > "$f"
-	curl -s -o /dev/null -w '%{http_code}' -X POST -H "origin: http://127.0.0.1:${PORT:-3000}" \
-		-H 'content-type: application/json' --data-binary @"$f" "http://127.0.0.1:${PORT:-3000}/conversation" || true
+	curl -s -o /dev/null -w '%{http_code}' -X POST -b "$jar" -H "origin: http://localhost:${PORT:-3000}" \
+		-H 'content-type: application/json' --data-binary @"$f" "http://localhost:${PORT:-3000}/conversation" || true
 	rm -f "$f"
 }
 under=$(body_status 4000000)

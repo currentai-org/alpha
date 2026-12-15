@@ -39,6 +39,12 @@ variable "data_snapshot" {
   default     = null
 }
 
+variable "fixed_address" {
+  description = "Give the host one Elastic IP, kept when the host is replaced. False: whatever public address the subnet assigns."
+  type        = bool
+  default     = false
+}
+
 variable "ami" {
   description = "Empty: the newest Amazon Linux 2023 for x86_64 at the first apply, then kept (a new one is a -replace)."
   type        = string

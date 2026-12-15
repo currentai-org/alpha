@@ -4,6 +4,7 @@
 import { turnReasoningEffort } from '$lib/chat/server/loop/turnBudget';
 import { memoryForTurn, withMemory } from "../memory/forTurn";
 import { skillForTurn, withSkill } from "../skills/forTurn";
+import { skillCatalogForTurn } from "../skills/catalog";
 import { preprocessMessages } from '../endpoints/preprocessMessages';
 import { clientAuthoredInstructions } from '../clientInstructions';
 import { detectContentFreeChallenge, buildRecomputeMessages } from '../challengeGuard';
@@ -62,6 +63,7 @@ import {
 } from '$lib/chat/server/mcp/turnKit';
 import { composeKits } from '$lib/chat/server/mcp/serversKit';
 import { config } from '$lib/chat/server/config';
+import { operatorMarksTools } from '$lib/chat/server/env/operatorModels';
 import { logger } from '$lib/chat/server/logger';
 import { servingFor } from '$lib/chat/server/serving';
 import {
@@ -323,7 +325,6 @@ export async function* textGeneration(ctx: TextGenerationContext) {
 
 	const titleGen =
 		ctx.faultInjection === 'canned_reply' ||
-		ctx.faultInjection === 'groundcheck_removes_claim' ||
 		ctx.faultInjection === 'caret_cited_reply' ||
 		ctx.faultInjection === 'grounded_answer_hedges' ||
 		ctx.faultInjection === 'crisis_line_reply' ||
@@ -674,12 +675,8 @@ export async function* textGenerationWithoutTitle(
 	// `crisis_line_reply` is the same with CRISIS_LINE_TOKENS, `crisis_number_reply` with
 	// CRISIS_NUMBER_TOKENS, `emergency_number_reply` with EMERGENCY_NUMBER_TOKENS,
 	// `mila_sp_unsafe_reply` with MILA_SP_UNSAFE_TOKENS, and `html_page_reply` with HTML_PAGE_TOKENS.
-	// `groundcheck_removes_claim` streams the canned reply too; the route's groundcheck stage then
-	// deletes one claim from it. It is not stamped as a fixed reply, because the fact check only runs on
-	// a model's answer and X-ray lists its step under "Wrote the answer", which a fixed reply leaves out.
 	if (
 		ctx.faultInjection === 'canned_reply' ||
-		ctx.faultInjection === 'groundcheck_removes_claim' ||
 		ctx.faultInjection === 'crisis_line_reply' ||
 		ctx.faultInjection === 'crisis_number_reply' ||
 		ctx.faultInjection === 'emergency_number_reply' ||
@@ -702,7 +699,7 @@ export async function* textGenerationWithoutTitle(
 			{ conversationId: convId.toString(), fault: ctx.faultInjection },
 			`[fault-injection] simulating ${ctx.faultInjection} — a fixed answer with no model call`
 		);
-		if (ctx.faultInjection !== 'groundcheck_removes_claim') yield { type: MessageUpdateType.FixedReply, kind: 'canned' };
+		yield { type: MessageUpdateType.FixedReply, kind: 'canned' };
 		for (const token of tokens) yield { type: MessageUpdateType.Stream, token };
 		yield { type: MessageUpdateType.FinalAnswer, text: tokens.join(''), interrupted: false };
 		done.abort();
@@ -1103,11 +1100,18 @@ export async function* textGenerationWithoutTitle(
 	// The configured MCP servers' tools, when `mcp-servers` is on. A model that runs the tool
 	// loop gets them there; any other model gets the router pre-pass, whose results reach the prompt as
 	// data. The single-Space pass above is untouched either way.
-	let mcpServersTools: NativeToolKit | undefined;
-	const mcpKit = lastUserText && !toolTurn ? await mcpServersKitForTurn(ctx) : undefined;
+	let turnTools: NativeToolKit | undefined;
+	const runsToolLoop = ctx.model.supportsTools && !answersNativeFirst(ctx.model.id ?? ctx.model.name);
+	const mcpKit =
+		lastUserText && !toolTurn
+			? await mcpServersKitForTurn(ctx, undefined, undefined, {
+					// The sandbox only on a model the operator's own file marks, never on a hosted pipeline model.
+					withSandbox: runsToolLoop && operatorMarksTools(ctx.model.id ?? ctx.model.name)
+				})
+			: undefined;
 	if (mcpKit && lastUserText) {
-		if (ctx.model.supportsTools && !answersNativeFirst(ctx.model.id ?? ctx.model.name)) {
-			mcpServersTools = composeKits(calculateTool ? CALCULATE_KIT : undefined, mcpKit);
+		if (runsToolLoop) {
+			turnTools = composeKits(calculateTool ? CALCULATE_KIT : undefined, mcpKit);
 			const clause = mcpToolsClause(mcpKit);
 			preprompt = preprompt ? `${preprompt}\n\n${clause}` : clause;
 		} else {
@@ -1117,6 +1121,17 @@ export async function* textGenerationWithoutTitle(
 			const block = [results.length > 0 ? mcpResultsBlock(results) : "", turnedOff].filter(Boolean).join("\n\n");
 			if (block) preprompt = preprompt ? `${preprompt}\n\n${block}` : block;
 		}
+	}
+
+	// The person's skills, listed by description with load_skill to read one, as the native turn offers
+	// them (native.ts). A self-host's own model marked as calling tools takes this turn, not that one.
+	const skills =
+		runsToolLoop && !toolTurn
+			? await skillCatalogForTurn(ctx.locals, ctx.messages.findLast((m) => m.from === 'user')?.content ?? '')
+			: null;
+	if (skills) {
+		turnTools = composeKits(turnTools ?? (calculateTool ? CALCULATE_KIT : undefined), skills.kit);
+		preprompt = preprompt ? `${preprompt}\n\n${skills.clause}` : skills.clause;
 	}
 
 	// World-model pre-pass (heuristic-override mitigation) — INERT unless
@@ -1307,12 +1322,12 @@ export async function* textGenerationWithoutTitle(
 			reasoningEffort: turnReasoningEffort({
 				chosen: ctx.reasoningEffort,
 				defaultAllowed: ctx.reasoningDefaultAllowed,
-				turnType: (built.kind === 'tools' ? built.kit.turnType : undefined) ?? 'ordinary'
+				turnType: (built.kind === 'tools' ? built.kit : turnTools)?.turnType ?? 'ordinary'
 			}),
 			...(built.kind === 'tools'
 				? { nativeTools: built.kit }
-				: mcpServersTools
-					? { nativeTools: mcpServersTools }
+				: turnTools
+					? { nativeTools: turnTools }
 					: {}),
 			...(Object.keys(built.laneRewrites).length ? { laneRewrites: built.laneRewrites } : {})
 		},
@@ -1363,9 +1378,6 @@ export async function* textGenerationWithoutTitle(
 			}
 		}
 		if (update.type === MessageUpdateType.FinalAnswer) {
-			// What a tool turn's tools retrieved, for the route's groundcheck stage. Taken here,
-			// before the output screen, which ships only the tokens it released.
-			if (built.kind === 'tools') ctx.nativeGrounding = built.grounding();
 			finalText = update.text;
 			finalInterrupted = update.interrupted;
 			finalTruncated = Boolean(update.truncated);

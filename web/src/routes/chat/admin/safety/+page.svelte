@@ -9,6 +9,7 @@
 		prompt_injection: "Prompt injection",
 		content_policy: "Content policy",
 		toxicity: "Toxicity",
+		screen_unfinished: "Check didn't finish",
 	};
 	function when(ts: string | Date): string {
 		const d = typeof ts === "string" ? new Date(ts) : ts;

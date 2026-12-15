@@ -38,6 +38,12 @@ updates:
     open-pull-requests-limit: 1
     cooldown:
       default-days: 7
+    # A Node major moves by hand. Dependabot offers lines that are not LTS (25 never became one), and its pull
+    # request moves only the build stages, while the last stage runs distroless/nodejs24: dependencies installed
+    # on one major would run on another. Move both images and .nvmrc together, to an LTS line.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directories:
       - /sandbox/deploy

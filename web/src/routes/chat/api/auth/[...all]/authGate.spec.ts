@@ -5,10 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // the one gate left here is the organization sub-path.
 const getAuthHandler = vi.fn();
 vi.mock("$lib/chat/server/betterAuth", () => ({
-	getAuth: () => "auth-instance-marker",
-}));
-vi.mock("better-auth/svelte-kit", () => ({
-	toSvelteKitHandler: () => getAuthHandler,
+	getAuth: () => ({ handler: getAuthHandler }),
 }));
 // This route's org gate. Split to workspaceOrgCreationEnabled: this route is entirely about creating an
 // additional workspace / inviting members, never just seeing your own, so it stays gated on the
@@ -27,7 +24,8 @@ import { GET, POST } from "./+server";
 
 // A real, non-organization path, so the organization-route gate stays inert for the sign-in tests.
 function fakeEvent(pathname = "/chat/api/auth/callback/google") {
-	return { url: new URL(`https://develop.aipotluck.org${pathname}`) } as Parameters<typeof GET>[0];
+	const url = new URL(`https://alpha.example.org${pathname}`);
+	return { url, request: new Request(url) } as Parameters<typeof GET>[0];
 }
 const event = fakeEvent();
 
@@ -42,7 +40,7 @@ describe("Better Auth catch-all route — sign-in reaches Better Auth with no fl
 
 		const res = await GET(event);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(event);
+		expect(getAuthHandler).toHaveBeenCalledWith(event.request);
 		expect(await res.text()).toBe("ok");
 	});
 
@@ -51,7 +49,7 @@ describe("Better Auth catch-all route — sign-in reaches Better Auth with no fl
 
 		const res = await POST(event);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(event);
+		expect(getAuthHandler).toHaveBeenCalledWith(event.request);
 		expect(await res.text()).toBe("ok");
 	});
 });
@@ -77,7 +75,7 @@ describe("Better Auth catch-all route — organization sub-path gate", () => {
 
 		const res = await GET(signinEvent);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(signinEvent);
+		expect(getAuthHandler).toHaveBeenCalledWith(signinEvent.request);
 		expect(await res.text()).toBe("ok");
 	});
 
@@ -88,7 +86,7 @@ describe("Better Auth catch-all route — organization sub-path gate", () => {
 
 		const res = await GET(orgEvent);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(orgEvent);
+		expect(getAuthHandler).toHaveBeenCalledWith(orgEvent.request);
 		expect(await res.text()).toBe("ok");
 	});
 });

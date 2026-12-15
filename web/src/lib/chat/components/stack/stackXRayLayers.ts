@@ -114,7 +114,7 @@ const COMPUTE_ROW = "sovereign-compute";
  * names the served model and its maker, and links the public card only when there is one.
  */
 function servedModelRow(layer: StackXRayLayer, servedModelId: string): StackXRayLayer {
-	const identity = resolveModelIdentity(servedModelId);
+	const identity = resolveModelIdentity(servedModelId, { recorded: true });
 	const card = publicModelPage(servedModelId);
 	return {
 		...layer,
@@ -165,7 +165,7 @@ export function deriveStackXRayLayers(
 	// What actually answered, as the endpoint recorded it. Unset on turns persisted before
 	// direct lanes recorded it, which keep the roadmap rows as they were.
 	const servedModelId = message?.routerMetadata?.model || undefined;
-	const servedOther = !!servedModelId && !/apertus/i.test(resolveModelIdentity(servedModelId).short);
+	const servedOther = !!servedModelId && !/apertus/i.test(resolveModelIdentity(servedModelId, { recorded: true }).short);
 	// Direct only when the host we SENT to is the maker's own API. The backend is the
 	// vendor's host on a router turn too, so reading it would call a router turn "served directly".
 	const vendor = laneVendor(message?.routerMetadata?.lane);

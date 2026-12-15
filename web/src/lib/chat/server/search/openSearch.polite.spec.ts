@@ -6,7 +6,7 @@ vi.mock("$lib/chat/server/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn
 vi.mock("./entityCorrection", () => ({ correctEntityQuery: vi.fn().mockResolvedValue(undefined) }));
 
 import { MetricsServer } from "$lib/chat/server/metrics";
-import { ARXIV_INTERVAL_MS, resetArxivPacing, searchArxiv, searchUserAgent, searchWikinews } from "./openSearch";
+import { ARXIV_INTERVAL_MS, resetArxivPacing, searchArxiv, searchOpenAlex, searchUserAgent, searchWikinews } from "./openSearch";
 
 const EMPTY_FEED = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>`;
 
@@ -56,5 +56,47 @@ describe("arXiv is asked at most once every three seconds", () => {
 		await searchArxiv("retrieval", 2);
 		expect(arxiv()).toHaveLength(2);
 		expect(arxiv()[1].at - arxiv()[0].at).toBeGreaterThanOrEqual(ARXIV_INTERVAL_MS);
+	});
+});
+
+describe("OpenAlex gets the operator's key when one is set", () => {
+	const KEY = "test-openalex-key";
+	function stubOpenAlex(status: number) {
+		const calls: { url: string; authorization: string | null }[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: unknown, init?: RequestInit) => {
+				calls.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization") });
+				return { ok: status < 400, status, json: async () => ({ results: [] }) } as unknown as Response;
+			})
+		);
+		return calls;
+	}
+
+	it("sends OPENALEX_API_KEY as a bearer and keeps it out of the URL", async () => {
+		configValues.OPENALEX_API_KEY = ` ${KEY} `;
+		const calls = stubOpenAlex(200);
+		await searchOpenAlex("albatross", 3);
+		expect(calls[0].url).toContain("https://api.openalex.org/works?");
+		expect(calls[0].authorization).toBe(`Bearer ${KEY}`);
+		expect(calls[0].url).not.toContain(KEY);
+	});
+
+	it("unset or blank, sends no Authorization header", async () => {
+		const calls = stubOpenAlex(200);
+		await searchOpenAlex("albatross", 3);
+		configValues.OPENALEX_API_KEY = "  ";
+		await searchOpenAlex("albatross", 3);
+		expect(calls.map((c) => c.authorization)).toEqual([null, null]);
+	});
+
+	it.each([401, 429])("a %i refusal carries neither the key nor the question", async (status) => {
+		configValues.OPENALEX_API_KEY = KEY;
+		stubOpenAlex(status);
+		const err = await searchOpenAlex("albatross", 3).catch((e: unknown) => e);
+		expect(err).toMatchObject({ status });
+		const shown = `${(err as Error).message} ${(err as Error).stack} ${JSON.stringify(err)}`;
+		expect(shown).not.toContain(KEY);
+		expect(shown).not.toContain("albatross");
 	});
 });

@@ -10,7 +10,7 @@ import { setFlagOverridesWhereKeyed } from './helpers/flagOverride';
 // does not wait on the 2.6s rotation.
 
 test(
-	'the Language panel names Auto’s pick: not Apertus for English, Mistral Medium for Chinese, SEA-LION v4.8 for Indonesian',
+	'the Language panel names Auto’s pick: not Apertus for English, Mistral Medium for Chinese, SEA-LION v5 for Indonesian',
 	{ tag: ['@preview-only', '@multi-model'] },
 	async ({ page, context, baseURL }) => {
 		await setFlagOverridesWhereKeyed(context, baseURL!, { 'auto-routing': true });
@@ -38,7 +38,7 @@ test(
 		).toHaveAttribute('data-model', 'mistral-medium');
 		await expect(
 			panel.locator('[data-auto-pick="ind"]'),
-			'Indonesian did not name SEA-LION v4.8, Auto’s pick for it'
-		).toHaveAttribute('data-model', 'sea-lion-nemotron-120b');
+			'Indonesian did not name SEA-LION v5, Auto’s pick for it'
+		).toHaveAttribute('data-model', 'sea-lion-qwen-v5-27b');
 	}
 );

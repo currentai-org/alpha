@@ -19,7 +19,7 @@ const { answerMcpRequest } = await import("./e2eStub");
 const { originScopedFetch } = await import("./servers");
 const { resetServerToolsCache } = await import("./serverTools");
 const { mcpServersKitForTurn, mcpToolsClause } = await import("./turnKit");
-const { sandboxServerFor, SANDBOX_CLAUSE } = await import("./sandboxServer");
+const { sandboxServerFor, selfHostSandboxForAccounts, SANDBOX_CLAUSE } = await import("./sandboxServer");
 const { deriveAgentSubject } = await import("$lib/chat/server/agentService");
 type McpServerConfig = import("./servers").McpServerConfig;
 
@@ -29,7 +29,7 @@ afterEach(() => {
 	flags.off.clear();
 });
 
-const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false };
+const deps = { enabled: () => true, url: () => "https://agent.example.test", token: () => "tok", selfHost: () => false, demo: () => false };
 const locals = { sessionId: "visitor-1", user: { _id: "account-1" } } as unknown as App.Locals;
 
 describe("sandboxServerFor", () => {
@@ -53,6 +53,11 @@ describe("sandboxServerFor", () => {
 		expect(s?.headers?.["x-agent-sandbox-timeout"]).toBe("120");
 		expect(s?.callTimeoutMs).toBe(203_000);
 		expect(sandboxServerFor("conv-9", locals, deps)?.headers?.["x-agent-sandbox-timeout"]).toBe("7");
+	});
+
+	it("offers nothing in the no-data demo, even to a session that is signed in", () => {
+		expect(sandboxServerFor("conv-9", locals, { ...deps, demo: () => true })).toBeUndefined();
+		expect(sandboxServerFor("conv-9", locals, deps)).toBeDefined();
 	});
 
 	it("offers nothing to a guest even with the flag on, since running code is for signed-in accounts", () => {
@@ -149,6 +154,20 @@ const runCode = { id: "c1", name: "sandbox__run_code", arguments: JSON.stringify
 async function drain(gen: AsyncGenerator<unknown, void, void> | undefined) {
 	if (gen) for await (const _ of gen);
 }
+
+describe("selfHostSandboxForAccounts", () => {
+	const on = { selfHost: () => true, enabled: () => true, url: () => "http://agent:8731", demo: () => false };
+
+	it("is true only on a self-host whose signed-in turns get the sandbox, so a guest is never sent to sign in for nothing", () => {
+		expect(selfHostSandboxForAccounts(on)).toBe(true);
+		expect(selfHostSandboxForAccounts({ ...on, selfHost: () => false })).toBe(false);
+		expect(selfHostSandboxForAccounts({ ...on, enabled: () => false })).toBe(false);
+		expect(selfHostSandboxForAccounts({ ...on, url: () => "" })).toBe(false);
+		expect(selfHostSandboxForAccounts({ ...on, demo: () => true })).toBe(false);
+		// The address a signed-in turn is refused for: plain http off the self-host's own network.
+		expect(selfHostSandboxForAccounts({ ...on, url: () => "http://sandbox.example.com:8731" })).toBe(false);
+	});
+});
 
 describe("the turn kit with the sandbox", () => {
 	it("is offered with mcp-servers off, and run_code runs with no card when the person chose nothing", async () => {

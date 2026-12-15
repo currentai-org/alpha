@@ -99,6 +99,15 @@ describe("search_past_chats tool", () => {
 		expect(r.content).toMatch(/nothing/i);
 		expect(r.rag).toBeUndefined();
 	});
+
+	it("sends the model on to their earlier chats when the catalog has nothing, only where it can search them", async () => {
+		const engines = { web: vi.fn(), catalog: vi.fn(async () => null), pastChats: vi.fn(async () => pastHit) };
+		const search = { id: "1", name: "search_catalog", arguments: '{"query":"how much memory does my laptop order have"}' };
+		const on = nativeToolKit({ locals: signedIn, web: false, pastChats: { userId: "u-1", currentConversationId: "c-now" }, engines });
+		expect((await on.run(search)).content).toMatch(/own earlier chats, search those next/);
+		const off = nativeToolKit({ locals: signedIn, web: false, engines });
+		expect((await off.run(search)).content).not.toMatch(/earlier chats/);
+	});
 });
 
 describe("accountClause with past-chat search", () => {

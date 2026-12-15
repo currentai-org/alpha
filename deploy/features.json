@@ -26,7 +26,6 @@
 	],
 	"accounts": {
 		"mistral": "a Mistral API key (console.mistral.ai)",
-		"publicai": "a Public AI Inference Utility key (platform.publicai.co)",
 		"own-model-server": "an OpenAI-compatible model server of your own (its URL and key)",
 		"hf": "a Hugging Face token",
 		"firecrawl": "a Firecrawl API key",
@@ -71,20 +70,6 @@
 					"money": "per token, at Mistral's prices",
 					"data": "turns go to Mistral",
 					"open": "open weight (Large 3 and Small 4, Apache-2.0)",
-					"setup": "setup.sh",
-					"measured_by": "unmeasured"
-				},
-				{
-					"id": "publicai",
-					"where": "saas",
-					"contract": "v1",
-					"what": "Public AI Inference Utility (Apertus)",
-					"keys": [
-						"publicai"
-					],
-					"money": "the utility's own terms",
-					"data": "turns go to the Public AI Inference Utility",
-					"open": "open source (Apertus: weights, data and code)",
 					"setup": "setup.sh",
 					"measured_by": "unmeasured"
 				},
@@ -367,10 +352,10 @@
 					"id": "shieldstral",
 					"where": "local",
 					"contract": "v1",
-					"what": "Shieldstral-1.0-3B on CPU (llama.cpp)",
-					"ram_gb": 4.5,
+					"what": "Qwen3Guard-Gen-0.6B paired with Shieldstral-1.0-3B on CPU (llama.cpp)",
+					"ram_gb": 6,
 					"cpus": 4,
-					"measured_by": "tier1-safety (4.0 to 4.4 GiB; both turns screened in 13 to 17 s)",
+					"measured_by": "tier1-safety (6 GB box, two Shieldstral slots; both turns screened in 3 to 20 s over three runs, none killed for memory)",
 					"keys": [],
 					"money": "none",
 					"data": "turns stay on this machine",

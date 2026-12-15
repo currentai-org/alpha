@@ -2,8 +2,8 @@
 //
 // The contract this file protects is NEGATIVE and security-critical: the early return in handle.ts must
 // hand this exact path straight to the route, so NOTHING above it runs — no model-registry gate, no
-// DB-backed config refresh, no authenticateRequest (which would POST the SAFETY_SCREEN_TOKEN to
-// huggingface.co/api/whoami-v2 and 401 the agent), and no AUTOMATIC_LOGIN redirect. So the tripwires are
+// DB-backed config refresh, no authenticateRequest (which would refuse the SAFETY_SCREEN_TOKEN
+// and 401 the agent), and no AUTOMATIC_LOGIN redirect. So the tripwires are
 // the assertions: collections THROWS on any access, authenticateRequest / ensureModelsReady are spies
 // that must NEVER be called, and AUTOMATIC_LOGIN is "true" so a missed early return WOULD answer a 302
 // to the sign-in page, which every test's own status assertion rules out. The route then owns its own gate — 401 wrong/absent bearer, 503 unset, 413 over

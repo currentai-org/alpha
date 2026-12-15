@@ -1,5 +1,256 @@
 # Changelog
 
+## [0.3.0-preview.43](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.42...v0.3.0-preview.43) (2026-12-14)
+
+No database migration, no breaking change and no new setting.
+
+### Bug Fixes
+
+* **chat:** the streaming loop cut counts combining marks as part of a word and holds back a word that ends on one, so a long Thai answer is no longer cut mid-stream with "I got stuck repeating myself". A Thai clause repeated for a full window is still cut ([#788](https://github.com/currentai-org/alpha/pull/788))
+
+## [0.3.0-preview.42](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.41...v0.3.0-preview.42) (2026-12-14)
+
+No database migration and no new setting. One setup value is refused: `ALPHA_PROVIDER=publicai`.
+
+### Features
+
+* **setup:** `setup.sh` no longer offers the Public AI Inference Utility as an account; `ALPHA_PROVIDER` takes `mistral` or `other`, and `publicai` is refused with a message naming the two. Any OpenAI-compatible endpoint, the utility's included, still works as your own model server ([#784](https://github.com/currentai-org/alpha/pull/784))
+
+### Bug Fixes
+
+* **chat:** SEA-LION v5 turns, on the 27B and the 397B, no longer send grounded decoding's frequency and presence penalties, only their answer cap ([#786](https://github.com/currentai-org/alpha/pull/786))
+
+### Continuous Integration
+
+* the failed-backup check stops waiting out restic's retries ([#785](https://github.com/currentai-org/alpha/pull/785))
+
+## [0.3.0-preview.41](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.40...v0.3.0-preview.41) (2026-12-14)
+
+No database migration, no breaking change and no new setting.
+
+### Features
+
+* **chat:** the production picker names SEA-LION v5 397B next to the 27B, and the gateway's listing decides which one is offered; Auto routes to the 397B on its measured reading scores. Hosted Alpha, whose gateway key lists only the 397B, offers SEA-LION again ([#783](https://github.com/currentai-org/alpha/pull/783))
+
+### Bug Fixes
+
+* **chat:** with the repetition guard on, an ordinary long answer in Khmer, Tamil or Burmese is no longer replaced with "I got stuck repeating myself". The guard now counts a script's combining marks as part of a word; a Tamil clause repeated three times is still caught ([#778](https://github.com/currentai-org/alpha/pull/778))
+
+## [0.3.0-preview.40](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.39...v0.3.0-preview.40) (2026-12-14)
+
+No database migration and no breaking change. Four new optional `.env` keys: `ADDRESS_HEADER` and `XFF_DEPTH` behind a proxy, and `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` for the code sandbox.
+
+### Features
+
+* **chat:** SEA-LION v5 (Qwen) 27B takes the place of v4.8 in the picker and in Auto. A chat, saved pick or saved default on v4.8 carries on with v5, and a host that still serves v4.8 keeps it. v5 reads photos. Auto sends Southeast Asian languages, Khmer and Lao included, to v5 on measured reading scores ([#775](https://github.com/currentai-org/alpha/pull/775))
+* **selfhost:** the code sandbox runs at most 4 at once for one account and 10 for the whole stack (`AGENT_SANDBOX_MAX_PER_ACCOUNT`, `AGENT_SANDBOX_MAX_TOTAL`; 0 is no limit). A fifth for one account removes that account's longest unused one with its files. When all 10 places are taken, the longest unused one goes after 15 minutes idle, and until then chat says the server is full ([#774](https://github.com/currentai-org/alpha/pull/774))
+
+### Bug Fixes
+
+* **selfhost:** a sandbox command that prints more than 1 MB is stopped, and the model is told to write long output to a file. Spreadsheets are read in a separate process with its own limits, and the sandbox service has a 1 GB memory limit ([#764](https://github.com/currentai-org/alpha/pull/764))
+* **selfhost:** behind a TLS proxy, the READMEs now give `ADDRESS_HEADER` and `XFF_DEPTH`, so per-address limits count each visitor rather than the proxy. Web logs one warning when a forwarded address arrives with `ADDRESS_HEADER` unset ([#765](https://github.com/currentai-org/alpha/pull/765))
+* **chat:** Word files are read in a process of their own with a 256 MB heap and a 20-second limit, so a heavy file can't stop the server ([#767](https://github.com/currentai-org/alpha/pull/767))
+* **chat:** the chat API answers an unknown bearer token with 401, where it answered 500 ([#769](https://github.com/currentai-org/alpha/pull/769))
+* **analytics:** `/rs` answers 404 when `PUBLIC_POSTHOG_KEY` is unset, and with a key it forwards only the paths the browser library uses ([#770](https://github.com/currentai-org/alpha/pull/770))
+* **library:** describing an uploaded image works when the vision model answers in parts, as Mistral Large 4 does ([#773](https://github.com/currentai-org/alpha/pull/773))
+
+### Documentation
+
+* **selfhost:** "Before you invite people" in `deploy/README.md`: the database password, who can read `.env` and backups, how long a deleted chat stays in old backups, and a hostname of Alpha's own ([#772](https://github.com/currentai-org/alpha/pull/772))
+* **currentbot:** moving Currentbot to a new AWS account has been rehearsed end to end, from stopping the host to the new host, and so has copying its data between two accounts ([#771](https://github.com/currentai-org/alpha/pull/771), [#768](https://github.com/currentai-org/alpha/pull/768))
+
+### Tests
+
+* **selfhost:** the smoke test prints every source an answer cites ([#756](https://github.com/currentai-org/alpha/pull/756))
+
+## [0.3.0-preview.39](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.38...v0.3.0-preview.39) (2026-12-14)
+
+No database migration and no breaking change. One new optional `.env` key: `OPENALEX_API_KEY`.
+
+A members-only stack on v0.3.0-preview.31 to v0.3.0-preview.37 still needs one upgrade by hand first: the v0.3.0-preview.38 entry below says how, and you can go straight to v0.3.0-preview.39.
+
+### Features
+
+* **selfhost:** a per-account password limit. Ten wrong passwords pause password sign-in for that account until 15 minutes after the first one, and the right password resets the count. Other ways of signing in are not affected ([#762](https://github.com/currentai-org/alpha/pull/762))
+* **search:** `OPENALEX_API_KEY` raises OpenAlex's daily limit. Without a key, academic search stops after about 100 searches a day from one address ([#753](https://github.com/currentai-org/alpha/pull/753))
+
+### Bug Fixes
+
+* **selfhost:** listed admins without a mailer. On a stack that sends no email, an address in `ALPHA_ADMIN_EMAILS` becomes an admin by password only when its account was the first to sign up. People brought in by an Open WebUI import don't count as having signed up, and anyone who is already an admin stays one ([#761](https://github.com/currentai-org/alpha/pull/761))
+* **chat:** Word files measured before they are read. One that unpacks past 64 MB, or past 500,000 tags and attributes, is refused as too large to read; an ordinary document of 100,000 words is still read ([#763](https://github.com/currentai-org/alpha/pull/763))
+* **chat:** a 502 from the model partway through an answer is tried again, where it could end the answer ([#757](https://github.com/currentai-org/alpha/pull/757))
+* **chat:** when a catalog search finds nothing, the model goes on to your earlier chats before it answers ([#752](https://github.com/currentai-org/alpha/pull/752))
+* **chat:** on a self-host with the code sandbox, a guest who asks for code or a long task is told that signing in makes it possible ([#748](https://github.com/currentai-org/alpha/pull/748))
+* **selfhost:** web search no longer cites links that name no host. Brave is off in the bundled SearXNG, because it gives its own redirect path in place of each page's address ([#751](https://github.com/currentai-org/alpha/pull/751))
+* **selfhost:** asked to run code, an install without a sandbox more often says that its operator can turn one on, and calls it Code sandbox, as `setup.sh` does ([#747](https://github.com/currentai-org/alpha/pull/747), [#755](https://github.com/currentai-org/alpha/pull/755)). The start-up log names the profile that exists, `sandbox` ([#758](https://github.com/currentai-org/alpha/pull/758))
+* **selfhost:** `bundle.sh` and `backup.sh` read Docker Compose's whole output, where they could stop early and name two database images or keep waiting for a database that was ready ([#754](https://github.com/currentai-org/alpha/pull/754))
+* **settings:** the help text of the answer settings no longer mentions agent mode, which is gone ([#760](https://github.com/currentai-org/alpha/pull/760))
+
+### Tests
+
+* **deploy:** CI upgrades a stack whose `.env` says nothing about guest chat ([#749](https://github.com/currentai-org/alpha/pull/749)), and the upgrade check passes on a commit that carries a release tag ([#750](https://github.com/currentai-org/alpha/pull/750))
+* **selfhost:** the nightly install with a real model is asked for a long task ([#746](https://github.com/currentai-org/alpha/pull/746))
+* **ci:** a release's Datasette image gets the same two hours to publish as Alpha's own ([#759](https://github.com/currentai-org/alpha/pull/759))
+
+## [0.3.0-preview.38](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.37...v0.3.0-preview.38) (2026-12-14)
+
+**Upgrade once by hand if your stack is members-only and on v0.3.0-preview.31 to v0.3.0-preview.37.** Members-only means guest chat is off, which has been the default since v0.3.0-preview.31. On those versions `update.sh` cannot read the version it is moving from, so it stops and changes nothing, and an hourly timer only logs the failure. In `deploy/`, with your own values:
+
+```sh
+ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+git fetch --tags && git checkout v0.3.0-preview.38
+# set ALPHA_IMAGE=ghcr.io/currentai-org/alpha:0.3.0-preview.38 in .env, then:
+docker compose pull && docker compose up -d
+```
+
+`update.sh` works from this version on. Stacks with guest chat on can run it as usual.
+
+No database migration and no breaking change. Two new optional `.env` keys: `SHARE_LINK_DAYS` and `GUARD_PROMPT_CACHE_MIB`.
+
+### Features
+
+* **selfhost:** sharing a chat by link is on without any setting, and a link stops working 30 days after it was made or last updated. Expiry ends the link, never the conversation. With guest chat off, a link opens only for people who can sign in. `SHARE_LINK_DAYS` changes the lifetime, and `ALPHA_FLAGS=-share-links` turns sharing off. If you had already turned sharing on, links last updated more than 30 days ago stop opening after this upgrade; set `SHARE_LINK_DAYS=0` first to keep them ([#725](https://github.com/currentai-org/alpha/pull/725))
+* **deploy:** when the provider refuses the model key in `.env`, the start stops and names `OPENAI_API_KEY`, where it said only that web was unhealthy ([#721](https://github.com/currentai-org/alpha/pull/721))
+* **selfhost:** Settings → Account offers to bring in a ChatGPT or a Claude export, on without any setting. Imported chats are stored without passing the safety screen. `ALPHA_FLAGS=-chatgpt-import` and `ALPHA_FLAGS=-claude-import` turn them off ([#735](https://github.com/currentai-org/alpha/pull/735))
+
+### Bug Fixes
+
+* **chat:** an answer no longer leaves out what the model wrote just before it used a tool, so a two-part question keeps the first half of its answer ([#733](https://github.com/currentai-org/alpha/pull/733))
+* **selfhost:** each safety classifier keeps at most 256 MiB of past prompts, where a long session could grow until a 6 GB box ran out of memory. `GUARD_PROMPT_CACHE_MIB` raises it on a bigger box ([#738](https://github.com/currentai-org/alpha/pull/738))
+* **selfhost:** `update.sh` waits for web after it adds Qwen3Guard to a Shieldstral stack, where it reported a failed update although the stack was fine ([#732](https://github.com/currentai-org/alpha/pull/732))
+* **selfhost:** a repeat Open WebUI import leaves an expired share link closed ([#731](https://github.com/currentai-org/alpha/pull/731))
+* **deploy:** `update.sh` reads the running version on a members-only stack, and while the model provider is down ([#719](https://github.com/currentai-org/alpha/pull/719))
+* **selfhost:** the bundled SearXNG no longer looks up a radio directory's server when it starts ([#720](https://github.com/currentai-org/alpha/pull/720))
+* **currentbot:** replacing the bot's host keeps its outbound address. Self-hosted Alpha is unaffected ([#729](https://github.com/currentai-org/alpha/pull/729))
+* **currentbot:** a release that can't reach the bot's host stops with the error, where it waited without end. Self-hosted Alpha is unaffected ([#743](https://github.com/currentai-org/alpha/pull/743))
+* **deps:** css-what 8.1.0, for GHSA-4x64-245j-54h4 ([#734](https://github.com/currentai-org/alpha/pull/734))
+
+### Removed
+
+* **chat:** groundcheck, with the X-ray's "Fact check" step it fed ([#723](https://github.com/currentai-org/alpha/pull/723)), the setting that sent attached documents as text only ([#722](https://github.com/currentai-org/alpha/pull/722)), and a record of search sources nothing read ([#724](https://github.com/currentai-org/alpha/pull/724))
+* **chat:** code no page or route reached, and the settings `ENABLE_ASSISTANTS`, `EXPOSE_API` and `LLM_SUMMARIZATION`, which no longer turned anything on. If one is still in your `.env`, you can delete it ([#727](https://github.com/currentai-org/alpha/pull/727))
+
+### Documentation
+
+* **selfhost:** the README says how long a message or chat the safety screen finishes on a CPU ([#737](https://github.com/currentai-org/alpha/pull/737)), and that the first start downloads a 1.1 GB model ([#730](https://github.com/currentai-org/alpha/pull/730))
+* **currentbot:** the AWS packet lists every role, says how the bot's data moves, and checks the image's signature and the data disk before the old bot stops ([#740](https://github.com/currentai-org/alpha/pull/740), [#744](https://github.com/currentai-org/alpha/pull/744))
+* **docs:** the personas that judge answers now run in this repository ([#739](https://github.com/currentai-org/alpha/pull/739))
+
+### Tests
+
+* **deploy:** a members-only stack is upgraded from the newest release in CI ([#745](https://github.com/currentai-org/alpha/pull/745)), and the spending cap is checked with guest chat off ([#741](https://github.com/currentai-org/alpha/pull/741))
+* **selfhost:** CI checks that guests are screened and capped on one stack ([#742](https://github.com/currentai-org/alpha/pull/742))
+* **ci:** the open-model review no longer fails a change to the lockfile alone ([#736](https://github.com/currentai-org/alpha/pull/736))
+* **release:** the release gate finds the isolation check behind more than 100 other runs ([#716](https://github.com/currentai-org/alpha/pull/716))
+* **ci:** the stand-in model's image is fetched again when its registry refuses, so a refusal no longer fails the self-host and end-to-end checks on the first try ([#728](https://github.com/currentai-org/alpha/pull/728))
+
+## [0.3.0-preview.37](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.36...v0.3.0-preview.37) (2026-12-11)
+
+No database migration, no breaking change and no new `.env` key.
+
+### Safety
+
+* **safety:** every safety rule needs a higher score to fire. Shieldstral's default goes from 0.5 to 0.8, self-harm method from 0.45 to 0.75 and child grooming from 0.2 to 0.5, and the hosted S1 classifier's rules move from 0.5 to 0.8 (self-harm from 0.45 to 0.75) ([#584](https://github.com/currentai-org/alpha/pull/584))
+
+### Bug Fixes
+
+* **safety:** the crime rule no longer declines plain computation in the sandbox, lawfully published public records such as a city's annual accounts, or questions about the assistant itself ([#712](https://github.com/currentai-org/alpha/pull/712))
+* **selfhost:** an answer from your own model server names the model that wrote it, where it said none was reported ([#710](https://github.com/currentai-org/alpha/pull/710))
+* **deploy:** `setup.sh` says when the provider refuses the key you typed, and asks again at a terminal ([#711](https://github.com/currentai-org/alpha/pull/711))
+* **chat:** a self-host's own model server is never sent LiteLLM-only fields, which a strict server refused ([#713](https://github.com/currentai-org/alpha/pull/713))
+* **uploads:** with the local image screen (`CSAM_SCAN_PROVIDER=nsfwjs`), a malformed classifier answer fails closed instead of passing the image; with Shieldstral too, a child-safety hit is still quarantined and reported when the image is also explicit; and `setup.sh` says the operator still owns detecting and reporting CSAM ([#581](https://github.com/currentai-org/alpha/pull/581))
+* **history:** Settings offers chat encryption only where new chats are really sealed, and with sealing on but no history MAC key, signed-in people without a history key can chat again ([#714](https://github.com/currentai-org/alpha/pull/714))
+
+### Tests
+
+* **history:** the sealed-chat tests turn on sealing, and a deleted shared chat's link is covered ([#709](https://github.com/currentai-org/alpha/pull/709))
+
+## [0.3.0-preview.36](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.34...v0.3.0-preview.36) (2026-12-11)
+
+There is no v0.3.0-preview.35: that version was never tagged, so update from v0.3.0-preview.34 straight to this one.
+
+No database migration and no breaking change. One new optional `.env` key: `ALPHA_DEMO`. The first update downloads newer images for the embedder, dictation, the s3 profile's SeaweedFS and the sandbox's Docker proxy, and restarts the safety classifiers.
+
+### Features
+
+* **chat:** `ALPHA_DEMO=true` runs a no-data demo: no sign-in, every chat temporary and deleted, and no code sandbox. Off unless set ([#627](https://github.com/currentai-org/alpha/pull/627))
+* **selfhost:** a models file can name the model that answers in a given language, under `roles.languages` ([#688](https://github.com/currentai-org/alpha/pull/688))
+* **selfhost:** the boot log says how to add Qwen3Guard to a Shieldstral stack ([#691](https://github.com/currentai-org/alpha/pull/691))
+* **models:** a model answering through a newer minor version is named at that version everywhere ([#681](https://github.com/currentai-org/alpha/pull/681))
+
+### Bug Fixes
+
+* **deploy:** the safety classifiers use about half the memory for their context, so the stack fits a 6 GB box ([#704](https://github.com/currentai-org/alpha/pull/704))
+* **selfhost:** a model your own server runs, marked as calling tools, runs code in the sandbox ([#698](https://github.com/currentai-org/alpha/pull/698)) and loads a person's skills by description ([#696](https://github.com/currentai-org/alpha/pull/696))
+* **chat:** a person with a saved skill sees the confirmation card for a connected tool again. Those calls were refused with no card shown ([#697](https://github.com/currentai-org/alpha/pull/697))
+* **safety:** on a self-host with no `TASK_MODEL`, the check that shows the Support resources card now runs on the first listed model, except the one the `local` profile serves ([#707](https://github.com/currentai-org/alpha/pull/707))
+* **chat:** Alpha no longer promises to remember something for later chats when nothing is saved ([#702](https://github.com/currentai-org/alpha/pull/702))
+* **selfhost:** the README's first run works again: its steps create the admin account, and `SMOKE_SIGN_IN=1 ./smoke.sh` checks the install with it ([#692](https://github.com/currentai-org/alpha/pull/692))
+* **chat:** Auto recognises Hausa, which it read as Tagalog, Malay or Czech ([#689](https://github.com/currentai-org/alpha/pull/689))
+* **chat:** an answer whose safety check didn't finish and that also paused on an approval shows one Retry, not two ([#685](https://github.com/currentai-org/alpha/pull/685))
+* **models:** a model answering through a newer minor version gets tools when that version is the one shown to call them ([#684](https://github.com/currentai-org/alpha/pull/684))
+
+### Dependencies
+
+* **sandbox:** Sockguard 3.0.0 ([#568](https://github.com/currentai-org/alpha/pull/568), [#571](https://github.com/currentai-org/alpha/pull/571))
+* **selfhost:** Text Embeddings Inference 1.10 ([#567](https://github.com/currentai-org/alpha/pull/567), [#569](https://github.com/currentai-org/alpha/pull/569)), SeaweedFS 4.56 ([#564](https://github.com/currentai-org/alpha/pull/564), [#570](https://github.com/currentai-org/alpha/pull/570)), the Whisper ASR service ([#566](https://github.com/currentai-org/alpha/pull/566)) and Caddy 2.11.9 ([#565](https://github.com/currentai-org/alpha/pull/565))
+
+## [0.3.0-preview.34](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.33...v0.3.0-preview.34) (2026-12-10)
+
+### ⚠ BREAKING CHANGES
+
+* **deploy:** a public `deploy/` stack (guest chat, open sign-up, a mailer or a social login) loses chat's code tools after `update.sh`, because its sandbox now refuses Docker's default runtime as `selfhost/`'s does. Install gVisor and put `AGENT_SANDBOX_RUNTIME=runsc` in `.env`; web and chat keep working meanwhile ([#668](https://github.com/currentai-org/alpha/pull/668))
+
+No database migration. New optional `.env` keys: `QWEN3GUARD_URL`, `SAFETY_SCREEN`, `QWEN3GUARD_MODEL_FILE`, `QWEN3GUARD_MODEL_URL`, `SHIELDSTRAL_SLOTS`, `SHIELDSTRAL_CTX`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` and `MASTER_KEY_OFFBOX`.
+
+### Features
+
+* **selfhost:** the safety screen pairs Qwen3Guard with Shieldstral on CPU: Qwen3Guard answers most rules in one call, Shieldstral both child rules, self-harm method and anthropomorphism. `SAFETY_SCREEN=shieldstral` keeps Shieldstral alone ([#34](https://github.com/currentai-org/alpha/pull/34))
+* **deploy:** `setup.sh` turns on the pairing with the safety choice, and `update.sh` moves an existing Shieldstral stack to it once Qwen3Guard starts; when it cannot, it keeps Shieldstral and writes `SAFETY_SCREEN=shieldstral`. Under 8 GB, Shieldstral runs two slots ([#672](https://github.com/currentai-org/alpha/pull/672))
+* **safety:** a self-host answer given without a finished safety check says so beside the answer ([#671](https://github.com/currentai-org/alpha/pull/671))
+* **selfhost:** nightly restic backups off the machine, with a weekly restore check ([#656](https://github.com/currentai-org/alpha/pull/656))
+* **selfhost:** rotate the bucket's key with no file request refused ([#658](https://github.com/currentai-org/alpha/pull/658))
+* **import:** the import names each existing account whose gateway id moves to its Open WebUI id ([#654](https://github.com/currentai-org/alpha/pull/654))
+
+### Bug Fixes
+
+* **safety:** a check that could not finish is recorded as `screen_unfinished`, not as child safety, so it keeps ordinary retention and leaves with a person's wipe ([#670](https://github.com/currentai-org/alpha/pull/670))
+* **models:** Bielik 11B v3.2 replaces v3.0, which the gateway no longer serves, so hosted Alpha's picker and second-opinion panel offer Bielik again ([#674](https://github.com/currentai-org/alpha/pull/674))
+* **deploy:** `smoke.sh` reads the model list as its signed-in session ([#662](https://github.com/currentai-org/alpha/pull/662))
+
+## [0.3.0-preview.33](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.32...v0.3.0-preview.33) (2026-12-10)
+
+v0.3.0-preview.32 published no image, so this is the release that carries everything listed under it, with the same migration, `.env` keys and breaking change. Upgrade from v0.3.0-preview.30 straight to this one.
+
+### Bug Fixes
+
+* **image:** the image publishes again: node and the base image both carry OpenSSL 3.5.10, so the scan's libssl ignores are gone ([#659](https://github.com/currentai-org/alpha/pull/659))
+
+## [0.3.0-preview.32](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.31...v0.3.0-preview.32) (2026-12-10)
+
+v0.3.0-preview.31 published no image, so this is the first release with an image since v0.3.0-preview.30. This release adds one database migration (`0059_open_webui_import_ids`), which `pnpm db:migrate` applies. It adds three optional `.env` keys: `ALERT_URL`, `AGENT_SANDBOX_RUNTIME` and `GOOGLE_PICKER_API_KEY`.
+
+### ⚠ BREAKING CHANGES
+
+* **selfhost:** a stack strangers can reach (guest chat, open sign-up, a mailer, or Google, GitHub or Hugging Face sign-in) refuses to start the docker sandbox backend on runc. Install gVisor and set `AGENT_SANDBOX_RUNTIME=runsc`, or pick the e2b backend ([#647](https://github.com/currentai-org/alpha/pull/647))
+
+### Features
+
+* **import:** Open WebUI folders, memories, notes and share links come across, and a member's Open WebUI user id is kept ([#637](https://github.com/currentai-org/alpha/pull/637))
+* **selfhost:** one `ALERT_URL` receives a line when `update.sh` fails, and an optional Gatus monitor (`--profile monitor`) posts when web stops answering ([#651](https://github.com/currentai-org/alpha/pull/651))
+* **selfhost:** the code sandbox runs under gVisor when `AGENT_SANDBOX_RUNTIME=runsc` ([#647](https://github.com/currentai-org/alpha/pull/647))
+* **skills:** a skill runs when a message asks for what it does, without typing its `/name` ([#630](https://github.com/currentai-org/alpha/pull/630))
+* **skills:** download a skill as a `.skill` file that re-imports unchanged ([#623](https://github.com/currentai-org/alpha/pull/623))
+* **chat:** Connect Google reads only the Drive files a person picks in the Google Picker ([#619](https://github.com/currentai-org/alpha/pull/619))
+* **chart:** migrations run in a hook Job before web and the worker start, and web can scale with an optional HPA ([#643](https://github.com/currentai-org/alpha/pull/643))
+* **chat:** hosted's daily cleanup also runs as a Vercel cron ([#640](https://github.com/currentai-org/alpha/pull/640))
+
+### Bug Fixes
+
+* **build:** the serving image moves to the distroless base with the libc6 fix that kept v0.3.0-preview.31 from publishing ([#648](https://github.com/currentai-org/alpha/pull/648))
+* **import:** the import report says when imported share links are off on this stack, and names the setting that turns them on ([#645](https://github.com/currentai-org/alpha/pull/645))
+* **picker:** Apertus 1.5 70B and Bielik 11B v3 each carry a note that they often ignore Alpha instructions ([#635](https://github.com/currentai-org/alpha/pull/635))
+
 ## [0.3.0-preview.31](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.30...v0.3.0-preview.31) (2026-12-09)
 
 This release adds one database migration (`0058_conversations_temporary`), which `pnpm db:migrate` applies. It adds one optional `.env` key, `MODEL_GATEWAY_USER_HEADER`.

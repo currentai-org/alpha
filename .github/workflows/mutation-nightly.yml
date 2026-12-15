@@ -21,7 +21,8 @@ concurrency:
 jobs:
   stryker-web:
     name: Stryker (web candidates)
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     # A whole run takes about an hour on a hosted runner, so 60 cut it off before it reported.
     timeout-minutes: 120
     env:

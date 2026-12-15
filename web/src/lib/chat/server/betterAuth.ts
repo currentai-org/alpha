@@ -22,7 +22,7 @@
  */
 import { DEPLOYMENT } from "$lib/deployment";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 // Per-plugin subpaths: the better-auth/plugins barrel loads every plugin (~2.6 s), and this
 // file sits under every auth spec.
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -54,6 +54,8 @@ import { refreshProviderEmail } from "$lib/chat/server/refreshProviderEmail";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
+import { clearPasswordTries, countPasswordTry } from "$lib/chat/server/db/passwordTryRate";
+import { PASSWORD_TRIES_CODE, PASSWORD_TRIES_MESSAGE } from "$lib/chat/passwordTries";
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
 import { applySignInAdmin, noteOrgClaimRole, orgClaimRoleFor } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
@@ -373,6 +375,28 @@ export const ORG_ROLES = {
 	admin: defaultAc.newRole({ ...adminAc.statements, organization: ["update", "delete"] }),
 	member: memberAc,
 	owner: ownerAc,
+};
+
+// The roles a workspace member can be given. "owner" stays in ORG_ROLES above only because the plugin
+// expects it, but with creatorRole "admin" the plugin's own creator-only check guards "admin", not
+// "owner", so an admin could otherwise set anyone to "owner" through /organization/update-member-role.
+export const WORKSPACE_MEMBER_ROLES = ["admin", "member"] as const;
+
+// Runs after the plugin's permission checks and before the member row changes. The role may be a
+// comma-separated list, so every part must be one of WORKSPACE_MEMBER_ROLES. Exported as the same
+// object the organization plugin below receives, so a spec can drive the real endpoint with it.
+export const WORKSPACE_MEMBER_ROLE_HOOKS = {
+	beforeUpdateMemberRole: async ({ newRole }: { newRole: string | string[] }) => {
+		const parts = (Array.isArray(newRole) ? newRole : [newRole])
+			.flatMap((role) => String(role).split(","))
+			.map((role) => role.trim());
+		const allowed: readonly string[] = WORKSPACE_MEMBER_ROLES;
+		if (parts.length === 0 || parts.some((role) => !allowed.includes(role))) {
+			throw new APIError("BAD_REQUEST", {
+				message: `A workspace member's role can only be ${WORKSPACE_MEMBER_ROLES.join(" or ")}.`,
+			});
+		}
+	},
 };
 
 // Deliberately loose (10 min / 3 sends) since it's a backstop, not the primary control, and a
@@ -719,6 +743,31 @@ export async function refuseOverInviteCaps(
 	if (sendsMail) await recordSiteInviteSend(inviter.createdAt);
 }
 
+/**
+ * The roles an invitation may give: the two the workspace settings page shows and its last-admin rule
+ * counts. Better Auth also accepts its built-in "owner", which nothing in this app reads, so a member
+ * invited as owner would hold the plugin's owner powers while the page showed them as neither.
+ */
+export const WORKSPACE_INVITE_ROLES: readonly string[] = ["admin", "member"];
+
+/** Runs before the invitation row exists: an unknown role is refused first, then the caps are counted. */
+export async function beforeCreateWorkspaceInvitation({
+	invitation,
+	inviter,
+}: {
+	invitation: { email: string; role: string };
+	inviter: { id: string; createdAt?: Date | string | null };
+}) {
+	const roles = invitation.role.split(",").map((role) => role.trim());
+	const unknown = roles.filter((role) => !WORKSPACE_INVITE_ROLES.includes(role));
+	if (unknown.length > 0) {
+		throw new APIError("BAD_REQUEST", {
+			message: `A workspace invitation can make someone an admin or a member, not ${unknown.join(", ")}.`,
+		});
+	}
+	await refuseOverInviteCaps(inviter, invitation.email);
+}
+
 // The email-OTP plugin's own built-in per-(ip,path) rate limit (3/60s independently on
 // EACH of several paths, node_modules/better-auth/dist/plugins/email-otp/index.mjs) makes the e2e
 // scenario suite sleep ahead of a refusal it deliberately never wants to trip — see
@@ -982,6 +1031,20 @@ function buildAuth() {
 			// necessity, as there is no mail to verify with; the operator owns who reaches the stack. Never on a
 			// hosted deployment. The email-OTP plugin stays registered: a code still lands in the verification
 			// table, which the stack's own e2e specs read.
+			// Wrong passwords are counted per account, before the password is checked (db/passwordTryRate.ts).
+			hooks: {
+				before: createAuthMiddleware(async (ctx) => {
+					if (ctx.path !== "/sign-in/email" || typeof ctx.body?.email !== "string") return;
+					if (await countPasswordTry(ctx.body.email)) return;
+					throw new APIError("TOO_MANY_REQUESTS", {
+						code: PASSWORD_TRIES_CODE,
+						message: PASSWORD_TRIES_MESSAGE,
+					});
+				}),
+				after: createAuthMiddleware(async (ctx) => {
+					if (ctx.path === "/sign-in/email" && ctx.context.newSession) await clearPasswordTries(ctx.body.email);
+				}),
+			},
 			emailAndPassword: {
 				enabled: emailPasswordSignIn(),
 				requireEmailVerification: false,
@@ -1102,6 +1165,8 @@ function buildAuth() {
 					// audit table (admin_audit is the SITE admin console's own, a different actor namespace —
 					// see its schema.ts header comment — not reused here for that reason).
 					organizationHooks: {
+						// Only admin and member can be set on a member; see WORKSPACE_MEMBER_ROLE_HOOKS.
+						...WORKSPACE_MEMBER_ROLE_HOOKS,
 						// Only a join method with a flow behind it can be stored, so no workspace
 						// reads as joinable a way nobody can use.
 						beforeCreateOrganization: async ({ organization }) => {
@@ -1112,12 +1177,10 @@ function buildAuth() {
 							refuseJoinMethodWithoutAFlow(organization.joinMethod);
 							refuseUnsendableWorkspaceName(organization.name);
 						},
-						// The per-inviter daily cap refuses before the invitation row
-						// exists. Counting it in the send path would let the row through and skip the email,
+						// The role and the per-inviter daily cap are checked before the invitation row
+						// exists. Counting the cap in the send path would let the row through and skip the email,
 						// leaving the admin a Pending invite nobody would ever receive.
-						beforeCreateInvitation: async ({ invitation, inviter }) => {
-							await refuseOverInviteCaps(inviter, invitation.email);
-						},
+						beforeCreateInvitation: beforeCreateWorkspaceInvitation,
 						// The delete nulls organization_id on its chats, so they are stamped with the
 						// workspace's id and name first and list under "Former: <name>" rather than in Personal.
 						beforeDeleteOrganization: async ({ organization }) => {

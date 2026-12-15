@@ -62,7 +62,8 @@ concurrency:
 jobs:
   sign-in-local:
     name: Sign-in walk against a local mock provider
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
       postgres:

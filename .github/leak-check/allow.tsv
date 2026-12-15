@@ -9,7 +9,6 @@ profanity	web/src/lib/chat/server/rules-s1.json	policy text that names the langu
 profanity	web/src/lib/chat/server/textGeneration/data/exemplars.json	the third-party repository name get-shit-done
 profanity	web/static/data/notebook_data.json	the third-party domain shittycodingagent.ai
 personal-emails	web/e2e/__tests__/personaDriver.spec.ts	the spec checks the driver refuses a real-looking address; someone@gmail.com is synthetic
-profanity	web/e2e/scenarios/fixtures/garden-report-bank-image.pdf	binary PDF bytes that happen to match, no text
 agents-md-refs	/AGENTS.md	the public guide for coding agents, copied from scripts/public-snapshot/
 agents-md-refs	/README.md	points readers at the public AGENTS.md
 agents-md-refs	/CONTRIBUTING.md	points readers at the public AGENTS.md

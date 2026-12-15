@@ -3,8 +3,9 @@
 // compose files. pg-boss keeps its queues and schedules in Postgres, in a schema of its own, so any
 // number of worker processes share one schedule and each run goes to exactly one of them.
 //
-// Hosted runs them here too, and web/vercel.json's cron also calls the daily cleanup, so hosted keeps
-// it once the worker is gone. Only the cleanup: it is safe to run twice, and the probes are not.
+// Hosted runs them here too, and web/vercel.json's crons also call the daily cleanup and the hourly
+// temporary-chat sweep, so hosted keeps both once the worker is gone. Only those two: each is safe to run
+// twice, and the probes are not.
 import type { PgBoss } from "pg-boss";
 
 /** What one scheduled job does. Each never throws: a failed run is logged and the next one still comes. */
@@ -21,6 +22,15 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
 		name: "cleanup",
 		cron: "0 3 * * *",
 		run: async () => (await import("$lib/chat/server/dailyCleanup")).runScheduledCleanup(),
+	},
+	// Temporary chats whose tab never deleted them (temporaryChat.ts), hourly. Normally they are idle a
+	// day before they go; the no-data demo (demo.ts) sweeps after an hour, which is what keeps its promise
+	// that no chat outlives the visit. vercel.json's cron calls the same sweep (routes/chat/api/
+	// temporary-sweep), so a demo with no worker keeps the promise too.
+	{
+		name: "temporary-sweep",
+		cron: "0 * * * *",
+		run: async () => (await import("$lib/chat/server/temporaryChat")).runTemporarySweep(),
 	},
 	// Health and SLO probes, pruning, the upstream warm and the external heartbeat (warm.ts), every minute.
 	{

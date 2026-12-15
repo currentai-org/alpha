@@ -34,7 +34,8 @@ concurrency:
 jobs:
   run:
     name: One spec against a local copy of chat
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:

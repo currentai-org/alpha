@@ -39,7 +39,8 @@ read_back() { # JAR CONVERSATION_ID
 
 turn() { # JAR QUESTION -> conversation id; the turn must end on an answer, not an error
 	local jar=$1 model cid data
-	model=$(curl -sf --max-time 20 "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty') || fail "GET /api/models failed"
+	# With the jar: a stack with guest chat off lists models only to a signed-in member.
+	model=$(curl -sf --max-time 20 -b "$jar" "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty') || fail "GET /api/models failed"
 	[ -n "$model" ] || fail "no model advertised"
 	cid=$(curl -sf --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" -H 'content-type: application/json' \
 		-d "{\"model\":\"$model\"}" "$BASE/conversation" | jq -r '.conversationId // empty') || fail "POST /conversation failed"
@@ -74,6 +75,7 @@ auth() { # JAR PATH BODY: Better Auth answers only under its own base path, whic
 # seed_conversations STATE: a guest's and a new account's conversation, one answered turn each, read back
 # and written to STATE as guest.{jar,id,json} and user.{jar,id,json}. The account's conversation must be
 # stored against an account and the guest's against none.
+# seed_account STATE is the account's half, for the session already in user.jar.
 seed_conversations() {
 	local state=$1 cid email password
 	cid=$(turn "$state/guest.jar" "Reply with one short sentence: what colour is a clear daytime sky?")
@@ -88,6 +90,10 @@ seed_conversations() {
 	auth "$state/user.jar" sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"Self-host walk"}')"
 	: > "$state/user.jar"
 	auth "$state/user.jar" sign-in/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p}')"
+	seed_account "$state"
+}
+seed_account() {
+	local state=$1 cid
 	cid=$(turn "$state/user.jar" "Reply with one short sentence: what is two plus two?")
 	echo "$cid" > "$state/user.id"
 	read_back "$state/user.jar" "$cid" > "$state/user.json" || fail "the account cannot read $cid: $(cat "$state/user.json")"
@@ -96,10 +102,13 @@ seed_conversations() {
 	echo "ok   signed-in conversation $cid, stored against the account: $(jq -c '[.messages[].from]' "$state/user.json")"
 }
 
-# check_conversations STATE: both conversations read back unchanged, each with the cookie from before.
+# check_conversations STATE [WHO...]: the conversations of guest and user, or of those named, read back
+# unchanged, each with the cookie from before.
 check_conversations() {
 	local state=$1 who cid after
-	for who in guest user; do
+	shift
+	[ "$#" -gt 0 ] || set -- guest user
+	for who in "$@"; do
 		cid=$(cat "$state/$who.id")
 		after=$(read_back "$state/$who.jar" "$cid") || fail "the $who cannot read $cid: $after"
 		[ "$after" = "$(cat "$state/$who.json")" ] ||

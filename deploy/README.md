@@ -15,9 +15,13 @@ a model provider whose API ends in `/v1`:
 ```sh
 cd deploy
 ./setup.sh
+echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env   # your own address: the first admin
+docker compose pull
 docker compose up -d --wait
-SMOKE_CHAT_PATH= ./smoke.sh   # one guest chat turn, end to end
+SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh   # creates that account and sends one turn
 ```
+
+The smoke test asks for a password. Or open http://localhost:3000 and create the account there.
 
 `setup.sh` asks three things first: what may leave this machine, which accounts you already have, and
 whether you will pay a provider. A fourth decides uploads. The answer offered first turns them on with every
@@ -29,6 +33,7 @@ it), or on and checked by a hash-matching scanner you run. With no terminal to a
 this machine in or out, and recommends one choice per piece from [`features.json`](features.json): what
 it costs, where your data goes, and what is lost for each piece it leaves off or that doesn't fit. Accept
 it, or press `c` to choose each piece. It writes `.env` with fresh random secrets and never overwrites one.
+It also asks your provider for its model list, and says so when the provider refuses the key.
 When it can't read the machine's size, it assumes 2 CPUs and 2 GB.
 
 The presets are saved answers to those questions, with `ALPHA_PRESET` (generated from `features.json`):
@@ -46,7 +51,6 @@ The chat providers it knows:
 | Account | Base URL | Models it allows | Key from |
 | --- | --- | --- | --- |
 | `mistral` | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2603` (open weight) | console.mistral.ai |
-| `publicai` | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
 | `own-model-server` | yours, asked for | the ids you give, or every model its `GET /models` lists | your provider |
 
 Every answer can come from the environment, so a script can run it, for example
@@ -62,18 +66,27 @@ engine and none of the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, H
 link is fetched directly. This stack bundles no local Wikipedia archive, so such a turn finds no web results
 unless you point `KIWIX_URL` at one.
 
+OpenAlex, the built-in source for academic papers, answers about 100 searches a day from one address without
+a key, then refuses until midnight UTC while the other sources answer. Set `OPENALEX_API_KEY` in `.env` to a
+free key from [openalex.org](https://openalex.org) (Settings, "API key") to raise that tenfold.
+
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.
 
+Every start first asks the provider whether it takes `OPENAI_API_KEY`. If it refuses the key, `docker compose up`
+stops with `service "model-key-check" didn't complete successfully`, and `docker compose logs model-key-check`
+says what to change. A provider that can't be reached doesn't stop the start.
+
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
-TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
+TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin, set `ALLOW_INSECURE_COOKIES=false`, and tell web
+where to find each visitor's address ([Behind a proxy](#behind-a-proxy)).
 
 Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,
 "Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`, `ALPHA_ADMIN_EMAILS`,
 `MCP_OAUTH_CLIENTS` and the `GOOGLE_CONNECT_*` keys. `deploy/env-parity.test.sh` fails when one doesn't.
 
-To make yourself the first admin, add `ALPHA_ADMIN_EMAILS=you@example.org` to `.env`, run
-`docker compose up -d`, and sign in (or sign up) with that address: the account gets the admin role as it
+To make yourself the first admin on a stack already running, add `ALPHA_ADMIN_EMAILS=you@example.org` to
+`.env`, run `docker compose up -d`, and sign in (or sign up) with that address: the account gets the admin role as it
 signs in, with no SQL. `../selfhost/README.md`, "Sign-in", says when an address counts.
 
 ## Sign in with your organisation's login
@@ -181,11 +194,18 @@ asks the tree question in a browser. It then runs the block on a different CSV a
 Out of the box no classifier screens a turn: the boot log says `SELF-HOST, NO SCREEN` and every turn
 reaches the model unscreened. You own screening. Two classifiers screen every turn once named:
 
-- **Shieldstral on this machine.** Mistral's Shieldstral-1.0-3B (Apache-2.0) on CPU, the `safety`
-  profile. It holds about 4.5 GB on its own, so a machine with 4 CPUs and 6 GB: in CI that size screened
-  each turn in 13 to 17 s. On 2 CPUs its checks miss their 20 s deadline and turns go on unscreened.
-  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. In
-  `.env`, set `COMPOSE_PROFILES=search,rerank,safety` and `GUARD_SHADOW_URL=http://shieldstral:8080`.
+- **Qwen3Guard and Shieldstral on this machine.** Qwen3Guard-Gen-0.6B answers most rules in one call,
+  and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the four it cannot, on CPU: the `safety`
+  and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
+  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
+  in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.
+  Each classifier keeps up to 256 MiB of past prompts, so a long chat is not read again from the start;
+  on a bigger box, raise it with `GUARD_PROMPT_CACHE_MIB` in `.env`.
+  `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. By
+  hand, in `.env`: `COMPOSE_PROFILES=search,rerank,safety,qwen3guard`,
+  `GUARD_SHADOW_URL=http://shieldstral:8080` and `QWEN3GUARD_URL=http://qwen3guard:8080`. A stack set up
+  with Shieldstral alone gets Qwen3Guard from `update.sh` once it starts healthy; with
+  `SAFETY_SCREEN=shieldstral` in `.env` it stays on Shieldstral alone.
 - **An endpoint you run.** `GUARD_SHADOW_URL` takes any OpenAI-compatible server that serves
   `mistralai/Shieldstral-1.0-3B` (vLLM on a GPU, for example), with `HF_TOKEN` as its bearer key. Set
   `HF_TOKEN` even for a keyless server: unset, the screen sends `OPENAI_API_KEY`, your provider's key. Or
@@ -196,7 +216,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.31`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.43`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -232,18 +252,70 @@ for _ in 1 2 3 4; do curl -sI http://localhost:3000/healthcheck | grep -i x-serv
 `replicas` in `compose.two-web.yaml` sets the count. Stay under about nine processes at `PG_POOL_MAX=10`,
 since stock Postgres allows 100 connections.
 
+## Behind a proxy
+
+Every connection then comes from the proxy, so web would count all your visitors as one person in its
+per-address limits: new guests, messages, sign-in codes, uploads. Add these to `.env` and run `docker compose up -d`:
+
+```
+ADDRESS_HEADER=X-Forwarded-For
+XFF_DEPTH=1
+```
+
+`XFF_DEPTH` is how many proxies stand in front of web. The proxy must send `X-Forwarded-For`: Caddy does on
+its own, and nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. With no proxy, leave
+both unset: anyone could then write an address of their choice into that header. If the header arrives while
+`ADDRESS_HEADER` is unset, web logs one `[address]` warning. CI's `deploy-public-service` job sends guests from
+two addresses through a proxy and checks that each gets a limit of its own.
+
+## Before you invite people
+
+- **Set your own database password.** The database is reachable only from the stack's own network, with the password
+  `alpha` unless `.env` sets `POSTGRES_PASSWORD`. Set it before the first start: Postgres reads it only then, and
+  changing `.env` later locks the app out. Don't attach services of your own to that network.
+- **Keep `.env` and the backups to yourself.** `setup.sh` makes `.env` readable by you alone. If you wrote it by hand
+  on a host other people log in to, run `chmod 600 .env`. Run `chmod 700 backups` after the first backup.
+- **Deleted chats stay in older backups.** When someone deletes a chat or their account, copies stay in each backup
+  until you delete it or it ages out. With restic's default schedule that takes up to a year. Tell people so, or keep
+  fewer backups with `RESTIC_FORGET`.
+- **Give Alpha a hostname of its own.** Don't run a site you don't control on another port of that host or on a
+  neighbouring subdomain.
+- **Plan for long documents.** Web reads uploaded documents itself, so chat can slow for everyone while it works
+  through a large one. On a busy stack, run [more than one web process](#more-than-one-web-process).
+- **Upgrades bring new scripts too.** `update.sh` checks the image's signature. The compose file and scripts come from
+  the release's git tag, so to read them before they run, [upgrade by hand](#upgrade).
+
 ## Guest chat
 
 Guest chat is off: a visitor who isn't signed in is sent to sign-in and gets no guest session. To let
 anyone chat without an account, add `AUTOMATIC_LOGIN=false` to `.env` and restart web. Before you open it
 to the public, put these in front of the stack:
 
-- [A safety screen](#a-safety-screen) on each turn. It lets a turn through when it can't answer in time.
+- [A safety screen](#a-safety-screen) on each turn. When it runs out of time on a short message, the turn is
+  declined if a child-safety check went unanswered, and otherwise answered without the checks that did. CI's
+  `deploy-screen-and-cap` job shows both, on a stack with the spending cap below.
 - [A spending cap per person](#a-spending-cap-per-person), so one guest can't spend your whole budget.
 - An edge proxy with a per-address limit on new sessions, since a guest can drop their cookie and start
   again. CI's `deploy-public-service` job runs this shape: an nginx edge in front of web, and Otari between
   web and the model (`.github/public-service.compose.yaml`).
 - The image screen (the `image-screen` service) if guests may upload pictures.
+- gVisor, if the stack runs the code sandbox (the `sandbox` profile). A public stack's sandbox refuses to
+  start on Docker's default runtime, since guests' code would run on the host's own kernel. Install gVisor as
+  [../selfhost/README.md](../selfhost/README.md), "Private and public stacks", says, and add
+  `AGENT_SANDBOX_RUNTIME=runsc` to `.env`. The same holds when open sign-up, a mailer, or a Google, GitHub or
+  Hugging Face login lets strangers make an account.
+
+## Share a chat by link
+
+A signed-in person can share a chat: "Share chat" in its menu makes a read-only link to the chat as it
+stands, and they can stop sharing there or in Settings, "Data & privacy". While guest chat is off, as
+shipped, the link opens only for people who can sign in to your Alpha; a signed-out member signs in first
+and lands on the chat. With `AUTOMATIC_LOGIN=false` it opens for anyone who has it.
+
+A link stops working 30 days after it was made or last updated, and the dialog shows the date. Change that
+with `SHARE_LINK_DAYS` in `.env` and restart the stack; `0` means links never expire. The new number applies to links
+already made too. To turn sharing off, set `ALPHA_FLAGS=-share-links`: the menu row goes, and existing links
+stop opening.
 
 ## Message limits
 
@@ -313,6 +385,13 @@ room for the request, and web logs `money-cap-no-room` for you. `docker compose 
 money-cap` shows each refusal. A workspace admin sees what each member has spent this period, and how many
 tokens, on the workspace page; Alpha reads it from Otari with the key it already holds.
 
+A person brought over from Open WebUI (`pnpm import:open-webui`) is counted by their Open WebUI user id
+instead, so a gateway that already counted them there keeps their budget. That includes someone who already
+had an Alpha account the import matched on email: from that run on, the gateway counts them under the new id,
+and what they spent under their account id stays there. The import's report lists each such account on a
+`gateway id: <old> -> <new>` line; carry the person's spend or budget over in Otari or LiteLLM if they should
+not start the period afresh.
+
 The `money-cap-litellm` profile does the same job with the [LiteLLM proxy](https://github.com/BerriAI/litellm)
 (MIT outside its `enterprise/` directory) in place of Otari. Use one profile or the other, never both. Its
 `.env` lines:
@@ -337,12 +416,13 @@ its database, every 10 seconds by default, so a quick burst can run a little pas
 
 ## Without a browser
 
-`smoke.sh` is a worked example of a guest turn over HTTP. Both stacks serve the chat at the root, so run it as
-`SMOKE_CHAT_PATH= ./smoke.sh`. `GET /api/models` lists the model ids. `POST /conversation` with `{"model": "<id>"}`
+`smoke.sh` is a worked example of a turn over HTTP. Both stacks serve the chat at the root, so run it as
+`SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh` to sign in first, or without `SMOKE_SIGN_IN` where
+guests may chat. `GET /api/models` lists the model ids. `POST /conversation` with `{"model": "<id>"}`
 starts a conversation and returns its `conversationId`, and `POST /conversation/<id>` with a multipart
 `data` field (`{"inputs": "...", "id": "<the parent message's id, or a new one for a first turn>", "is_retry": false, "newMessageIds": {"assistant":
 "<another new id>"}}`) sends a message and streams the answer as one JSON object a line, ending in a
-`finalAnswer`. Add `"webSearchMode": "auto"` to let the turn search the web; without it, it never searches. Keep the cookies between requests: they are the guest session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
+`finalAnswer`. Add `"webSearchMode": "auto"` to let the turn search the web; without it, it never searches. Keep the cookies between requests: they are the session. `POST /conversation/<id>/stop-generating` is Stop; the stream ends
 with a `finalAnswer` that has `"interrupted": true`. `GET /api/conversation/<id>` reads the conversation
 back, with each saved message. Send an `Origin` header naming this host, as `smoke.sh` does.
 
@@ -355,11 +435,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.31 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.43 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.43
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.31 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.43 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -367,7 +447,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.31 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.43 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->
@@ -384,9 +464,9 @@ Check a download before you unpack it:
 <!-- x-release-please-start-version -->
 
 ```sh
-gh release download v0.3.0-preview.31 --repo currentai-org/alpha
+gh release download v0.3.0-preview.43 --repo currentai-org/alpha
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.31 \
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.43 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS
 ```
@@ -419,6 +499,14 @@ Each container's log is Docker's json-file, capped at five files of 20 MB. Set `
 `50m` say) or `LOG_MAX_FILE` (how many) in `.env`, then `docker compose up -d` recreates each container with
 the new cap.
 
+## Alerts
+
+Set `ALERT_URL` in `.env` to a URL that takes a plain-text POST (an ntfy topic, a Healthchecks `/fail`
+URL, a webhook). `update.sh` posts each failure to it, a rollback included, and
+`docker compose --profile monitor up -d` adds Gatus, which posts when web's `/healthcheck` fails twice in
+a row and again when it answers. Its checks are in `gatus.yaml`. `../selfhost/README.md`, "Alerts", has
+the details and what neither can see.
+
 ## Back up and restore
 
 `../selfhost/backup.sh` backs this stack up too. Run it from here:
@@ -429,8 +517,19 @@ ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
 
 It writes `backups/<UTC time>/` here, with `db.sql.gz`, a `pg_dump` of the database taken while the app
 serves, and `local-files.tar.gz`, the volume that holds people's files. It stops `web` and `worker` for the
-seconds the volume copy takes. Keep copies somewhere other than this
-machine, and keep `.env` apart from them: `CONTRIBUTION_IP_PEPPER` and `BETTER_AUTH_SECRET` live only there.
+seconds the volume copy takes. Keep `.env` and `keys/` apart from the backups: `CONTRIBUTION_IP_PEPPER`,
+`BETTER_AUTH_SECRET` and `RESTIC_PASSWORD` live only in `.env`, and the sealing master key only in `keys/`.
+
+To send every backup off this machine, install restic, set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD` in
+`.env`, and install the timers, which back up nightly and restore the newest snapshot into a throwaway
+stack weekly, posting any failure to `ALERT_URL`:
+
+```sh
+sudo ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh --install-timer
+```
+
+`../selfhost/README.md` ("Off this machine") has the settings, what each timer checks and the restore from
+the repository alone.
 
 To restore, start a fresh stack and load the backup into it:
 
@@ -464,11 +563,14 @@ undo them. Back up first, every time.
 2. Back up the database and people's files: `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes
    `backups/<UTC time>/` here, with `db.sql.gz` and `local-files.tar.gz`. It stops `web` and `worker` for
    the seconds the volume copy takes.
-3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
+3. Verify the new tag as above. Then move this checkout to it with `git fetch --tags && git checkout v<version>`,
+   because a release can add services and settings to `compose.yaml`, and set the image in `.env`:
+   `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
-5. `SMOKE_CHAT_PATH= ./smoke.sh` sends one guest turn to the upgraded stack.
+5. `SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh` signs in with your admin account's password and sends one turn to the upgraded stack. With a mailer
+   set up there is no password sign-in, so sign in in the browser and ask a question there.
 
-To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from step 2 into a fresh
+To roll back, check out the old tag, set `ALPHA_IMAGE` back to it and restore the backup from step 2 into a fresh
 stack. Anything written after that backup is lost:
 
 ```sh
@@ -485,6 +587,11 @@ Keep `.env` and `keys/` safe apart from the backups: `BETTER_AUTH_SECRET` signs 
 `./update.sh` once, which renames it and starts the sandbox, or change `agent` to `sandbox` there yourself
 and run `docker compose up -d --remove-orphans`. Until you do, chat's code tools have no sandbox. An
 unattended updater renames it on its next run, within the hour.
+
+**If guests chat on your stack, or strangers can make an account, and it runs the sandbox:** from this
+release the sandbox refuses to start on Docker's default runtime there, and chat's code tools are off until
+it runs under gVisor. Web and chat keep working. Install gVisor and add `AGENT_SANDBOX_RUNTIME=runsc` to
+`.env`, as [Guest chat](#guest-chat) says, then run `docker compose up -d`.
 
 **From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
 `.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or
@@ -518,6 +625,11 @@ updates all the same, so on the timer they are in `journalctl -u alpha-update`; 
 sudo ./update.sh --install-timer   # every hour, as the checkout's owner; journalctl -u alpha-update shows each run
 ./update.sh --check                # only say what it would do
 ```
+
+A members-only stack (guest chat off, the default since 0.3.0-preview.31) on 0.3.0-preview.37 or earlier
+cannot update itself: its running app sends `update.sh`'s version check to sign-in, so each run stops with
+"nothing answers". Upgrade it once by hand, as "Upgrade" above says, to 0.3.0-preview.38 or later;
+`update.sh` works from then on.
 
 On a release from before `update.sh` existed, copy it into `deploy/` from the repository's main
 branch first; it keeps itself there across checkouts. It takes only X.Y.Z releases unless `.env` sets

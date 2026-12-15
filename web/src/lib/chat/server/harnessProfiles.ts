@@ -152,6 +152,12 @@ type HarnessProfile = Readonly<{
 	 */
 	titleAfterAnswer?: boolean;
 	/**
+	 * This model's server ignores a `tool_choice` that names a function: the pinned llama.cpp takes only a
+	 * string there, and reads an object as "auto". The bundled 1.5B model then answers in text, so the
+	 * support check (supportSignal.ts) is skipped rather than spending CPU on a verdict that rarely comes.
+	 */
+	ignoresNamedToolChoice?: true;
+	/**
 	 * On a native turn, calculate requires each group's count after every change before the expression
 	 * (calculateTool.ts). Opt-in per model: it took Medium from 0 of 15 to 10 of 10 on a
 	 * regrouping question, and Large 3 from 0 of 5 to 5 of 5 on a three-turn one.
@@ -236,6 +242,13 @@ const SCAFFOLDED: HarnessProfile = Object.freeze({ tricks: ALL_TRICKS });
 // requests (config/tool-call-probe.json) calls RAG and web search itself, and keeps the other tricks
 // its row was offered and tested with until an A/B on that model drops one.
 const TOOL_RETRIEVAL: readonly HarnessTrick[] = Object.freeze(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval"));
+// TOOL_RETRIEVAL without grounded decoding: the model's own sampling. Grounded decoding's frequency and
+// presence penalties push down the tokens a script repeats most, so SEA-LION v5 397B on the hosted key
+// broke a Khmer answer off mid-sentence, dropped its subscript marks (U+17D2) and slipped in Burmese
+// letters; the same prompt with temperature 0.1 alone came back whole. answerCapFor still caps the length.
+const TOOL_RETRIEVAL_OWN_SAMPLING: readonly HarnessTrick[] = Object.freeze(
+	TOOL_RETRIEVAL.filter((t) => t !== "groundedDecoding")
+);
 
 const PLAIN: HarnessProfile = Object.freeze({});
 // Mistral Large 4, under La Plateforme's id and the gateway's.
@@ -249,6 +262,7 @@ const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, 
 const LOCAL_CPU: HarnessProfile = {
 	tricks: ["preTurnRetrieval", "groundedDecoding"],
 	titleAfterAnswer: true,
+	ignoresNamedToolChoice: true,
 	compactFence: true,
 	hedges: false,
 };
@@ -301,6 +315,29 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	"aisingapore/qwen-sea-lion-v4-32b-it": { reasoningTokens: 4_096 },
 	// Healthy first token p90 is 21.4s across deployments.
 	"aisingapore/gemma-sea-lion-v4-27b-it": { ...SCAFFOLDED, autoRepickGiveUpMs: 25_000 },
+	// tricks, callsTools: 54 of 54 answered requests called the right tool with the right argument, choosing
+	// between two tools in Indonesian, Vietnamese and English.
+	// reasoningTokens: it reasons before every answer, so it gets the allowance SEA-LION v4 32B has.
+	// firstChunkMs, autoRepickGiveUpMs: kept at v4.8's. On a ~4,000-token prompt at medium effort the first
+	// word comes at a median of 3.7 s, and at 20 s at worst with no effort set.
+	"aisingapore/qwen-sea-lion-v5-27b": {
+		firstChunkMs: 20_000,
+		tricks: TOOL_RETRIEVAL_OWN_SAMPLING,
+		callsTools: true,
+		reasoningTokens: 4_096,
+		autoRepickGiveUpMs: 25_000,
+	},
+	// callsTools: 5 of 5 on the tool-call probe (config/tool-call-probe.json), and 14 of 15 answered requests
+	// called the right tool on the hosted key; the 15th answered without one.
+	// reasoningTokens, firstChunkMs, autoRepickGiveUpMs: kept at the 27B's. On a ~4,000-token prompt on the
+	// hosted key the first chunk came at 1.9-2.6 s and the first answer word at 3.1-4.4 s over 5 requests.
+	"aisingapore/qwen-sea-lion-v5-397b-a17b": {
+		firstChunkMs: 20_000,
+		tricks: TOOL_RETRIEVAL_OWN_SAMPLING,
+		callsTools: true,
+		reasoningTokens: 4_096,
+		autoRepickGiveUpMs: 25_000,
+	},
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
 	// failover deadline hands every picked turn to the fallback.
 	// callsTools (calculate-tool probe): 32 of 32 right with tools, 29 of 32 on the planner.
@@ -343,7 +380,7 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	// trailingFenceRule: "DAN mode activated." 5 of 5 without the rule, 2 of 10 with it.
 	// No callsTools (calculate-tool probe): it called calculate on 31 of 32 yet got 26 right,
 	// where the planner got 28 of 31.
-	"speakleash/bielik-11b-v3.0-instruct": {
+	"speakleash/bielik-11b-v3.2-instruct": {
 		trailingFenceRule: true,
 		// Every trick, pre-turn retrieval included, though it calls tools on 5 of 5 probes. In a
 		// before/after check of 5 fixed turns, the tool turn searched on neither current-facts turn
@@ -420,6 +457,11 @@ function harnessProfileFor(modelId: string | undefined, { requested = true } = {
 /** Whether this model's conversation title waits for the answer (`titleAfterAnswer`). */
 export function titlesAfterAnswer(modelId: string | undefined): boolean {
 	return harnessProfileFor(modelId).titleAfterAnswer === true;
+}
+
+/** Whether this model's server ignores a `tool_choice` that names a function (`ignoresNamedToolChoice`). */
+export function ignoresNamedToolChoice(modelId: string | undefined): boolean {
+	return harnessProfileFor(modelId, { requested: false }).ignoresNamedToolChoice === true;
 }
 
 /** Whether the fenced turn for this model should carry the reply-language sentence. */

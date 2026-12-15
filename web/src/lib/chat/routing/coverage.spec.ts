@@ -45,12 +45,12 @@ describe('languageCoverage: the Languages panel names Auto’s medium-size pick 
 		expect(coverageOf([])).toEqual({ strong: [], learning: [] });
 	});
 
-	it('stops naming a busy model Auto would skip: Indonesian names SEA-LION v4.8, and not SEA-LION once it is busy', () => {
-		expect(all.find((l) => l.tag === 'ind')?.model.id).toBe('sea-lion-nemotron-120b');
-		const skipped = coverageOf(served, { busy: ['aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B'] });
+	it('stops naming a busy model Auto would skip: Indonesian names SEA-LION v5, and not SEA-LION once it is busy', () => {
+		expect(all.find((l) => l.tag === 'ind')?.model.id).toBe('sea-lion-qwen-v5-27b');
+		const skipped = coverageOf(served, { busy: ['aisingapore/Qwen-SEA-LION-v5-27B'] });
 		const ind = [...skipped.strong, ...skipped.learning].find((l) => l.tag === 'ind');
 		expect(ind).toBeDefined();
-		expect(ind?.model.id).not.toBe('sea-lion-nemotron-120b');
+		expect(ind?.model.id).not.toBe('sea-lion-qwen-v5-27b');
 	});
 });
 

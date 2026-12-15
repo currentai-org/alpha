@@ -14,6 +14,8 @@ create that binds a host path, runs privileged, shares a host namespace, adds a 
   the idle sweep removes a container unused past the limit. A restart of the service leaves the sandboxes running,
   workspaces intact: `adopt`, run at start, keeps each running one with a fresh idle window and removes stopped ones.
   A restart of the Docker daemon or the host stops them, and with them their workspaces.
+- The number of sandboxes is capped, per account and in all (`_make_room`): idle ones take memory here, with no
+  pause to give it back.
 - Files go through `exec` (base64 over argv out, base64 on stdout back), so the proxy needs no archive endpoint.
 - `AGENT_SANDBOX_RUNTIME=runsc` runs every sandbox under gVisor (Apache-2.0), which answers the code's system
   calls in its own user-space kernel instead of the host's. `check_runtime`, run at start, proves Docker has it.
@@ -26,10 +28,12 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import math
 import posixpath
 import shlex
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +42,8 @@ from sandbox_backend import (
     ExecResult,
     Handle,
     OnWait,
+    SandboxAccountLimit,
+    SandboxBusy,
     SandboxError,
     Tier,
     key_for,
@@ -53,6 +59,16 @@ _PREFIX = "alpha-sbx-"
 # Raw bytes per write call. The chunk rides the exec create body as base64 (4/3 of it) beside the command and the
 # environment, and sockguard refuses an exec body over 64 KiB (`request_body_too_large`), so 32 KiB leaves room.
 _CHUNK = 32 * 1024
+# The most one command may print, stdout and stderr together, before it is stopped. The service holds a command's
+# whole output, and chat keeps only a few thousand characters of it (sandbox_mcp.py, OUTPUT_MAX_CHARS).
+OUTPUT_MAX_BYTES = 1_000_000
+_LIST_MAX_BYTES = 4_000_000  # `list`'s own: every path in the workspace, before it is sorted and cut
+# Prints its process id, then becomes the command: the id of the process group `_stop` ends.
+_WITH_PID = 'echo $$; exec "$@"'
+# Unused this long, a sandbox gives way to another account's when the machine is at its cap.
+SPARE_AFTER_SECS = 15 * 60
+# Used this recently, a sandbox may have been handed to a call that has not run its command yet, so it is not taken.
+JUST_USED_SECS = 10
 _TIMED_OUT = (124, 137)  # `timeout`'s own exit, and SIGKILL's
 # The container's PID 1: stays up, reaps any orphaned process within a minute, and exits on SIGTERM.
 _PID1 = "trap 'exit 0' TERM; while :; do sleep 60 & wait $!; done"
@@ -121,6 +137,8 @@ class DockerConfig:
     memory_mb: int = 1024
     pids: int = 256
     tmpfs_mb: int = 512  # the home directory, which holds the workspace
+    max_per_account: int = 4  # sandboxes one account may have at once; 0 is no cap
+    max_total: int = 10  # sandboxes on this machine at once, everyone's together; 0 is no cap
     runtime: str = ""  # "" is Docker's default (runc); "runsc" is gVisor
     api_version: str = "1.43"  # pinned, so the client never asks /version first
 
@@ -155,6 +173,10 @@ class DockerBackend:
         self._key_locks = [threading.Lock() for _ in range(64)]
         self._last_use: dict[str, float] = {}  # key -> wall time of its last connect; lost on restart, as is the sandbox
         self._clock: Callable[[], float] = time.time
+        self._room_lock = threading.Lock()  # one create at a time counts the sandboxes and adds its own
+        self._running: Counter[str] = Counter()  # key -> commands running in it now
+        self._leaving: set[str] = set()  # keys `_make_room` is removing now
+        self._running_lock = threading.Lock()  # held to pick a sandbox to remove, and to mark one used
 
     def _log(self, event: str, **fields: object) -> None:
         if self._log_event is not None:
@@ -233,8 +255,13 @@ class DockerBackend:
 
     def find(self, principal: str, conversation: str, tier: Tier) -> Handle | None:
         key = key_for(principal, conversation)
+        with self._running_lock:  # marked used before it is looked up, so `_make_room` can't pick it in between
+            if key in self._leaving:  # gone; `_create` waits for the removal to finish
+                return None
+            self._last_use[key] = self._clock()
         info = self._inspect(_name(key))
         if info is None:
+            self._last_use.pop(key, None)
             return None
         labels = info.get("Config", {}).get("Labels") or {}
         if labels.get(f"{_LABEL}.tier") != tier.value:
@@ -243,7 +270,6 @@ class DockerBackend:
             # Stopped (a daemon restart, an OOM kill): its tmpfs workspace is gone, so start clean.
             self._remove(key)
             return None
-        self._last_use[key] = self._clock()
         return Handle(key=key, tier=tier, ref=info["Id"])
 
     def connect(self, principal: str, conversation: str, tier: Tier, *, on_wait: OnWait | None = None,
@@ -258,18 +284,22 @@ class DockerBackend:
     def _create(self, key: str, tier: Tier, owner: str, principal: str = "", conversation: str = "") -> Handle:
         c = self._cfg
         try:
-            created = self._api.create_container(
-                c.image,
-                entrypoint=["env", "-i", *self._env(), "sh", "-c", _PID1],
-                command=[],
-                user=c.user,
-                working_dir=HOME,
-                environment=self._env(),
-                labels=self._labels(key, tier, owner),
-                name=_name(key),
-                hostname="sandbox",
-                host_config=self.host_config(tier),
-            )
+            with self._room_lock:
+                self._make_room(key, owner)
+                created = self._api.create_container(
+                    c.image,
+                    entrypoint=["env", "-i", *self._env(), "sh", "-c", _PID1],
+                    command=[],
+                    user=c.user,
+                    working_dir=HOME,
+                    environment=self._env(),
+                    labels=self._labels(key, tier, owner),
+                    name=_name(key),
+                    hostname="sandbox",
+                    host_config=self.host_config(tier),
+                )
+        except (SandboxAccountLimit, SandboxBusy):  # no room, and nothing was made
+            raise
         except Exception as e:  # 409: another thread or process made it first
             if _status(e) == 409:  # another thread or process made it first: use that one
                 info = self._inspect(_name(key))
@@ -295,6 +325,56 @@ class DockerBackend:
             self._remove(key)
             raise SandboxError("the sandbox could not be started; try again")
         return h
+
+    def _make_room(self, key: str, owner: str) -> None:
+        """Hold both caps before a sandbox is added. Over its own cap an account loses its longest unused sandbox, files
+        and all. At the machine's cap the longest unused one of anybody's goes once it is SPARE_AFTER_SECS idle. One
+        with a command running, or used a moment ago, is not taken; with none to take, the person is told why there is no new one."""
+        c = self._cfg
+        boxes: dict[str, tuple[str, float]] = {}  # key -> its account and when it was made; -inf once stopped
+        for info in self._ours():
+            labels = info.get("Labels") or {}
+            k = labels.get(f"{_LABEL}.key", "")
+            if not k or k == key or labels.get(f"{_LABEL}.role"):
+                continue
+            made = float(info.get("Created", self._clock()))
+            boxes[k] = (labels.get(f"{_LABEL}.owner", ""), made if info.get("State") == "running" else -math.inf)
+
+        def used(k: str) -> float:  # read when asked: it may have been used since the list above was made
+            made = boxes[k][1]
+            return made if made == -math.inf else self._last_use.get(k, made)
+
+        def free(cap: int, among: list[str], idle: float) -> bool:
+            over = len(among) - cap + 1
+            with self._running_lock:
+                now = self._clock()
+                spare = sorted((k for k in among if not self._running[k] and now - used(k) >= idle), key=used)
+                if len(spare) < over:
+                    return False
+                going = spare[:max(0, over)]
+                self._leaving.update(going)
+            try:
+                for k in going:
+                    self._remove(k)
+                    del boxes[k]
+            finally:
+                with self._running_lock:
+                    self._leaving.difference_update(going)
+            return True
+
+        mine = [k for k, (o, _) in boxes.items() if o == owner]
+        if c.max_per_account > 0 and not free(c.max_per_account, mine, JUST_USED_SECS):
+            self._log("sandbox.account_cap", owner=owner, live=len(mine), cap=c.max_per_account)
+            raise SandboxAccountLimit(
+                f"This account already has {c.max_per_account} code sandboxes in use in other conversations, "
+                "which is the most it can have at once. Try again in a few seconds, or when a command in one finishes, "
+                "or carry on in one of those conversations.")
+        if c.max_total > 0 and not free(c.max_total, list(boxes), SPARE_AFTER_SECS):
+            self._log("sandbox.total_cap", live=len(boxes), cap=c.max_total)
+            raise SandboxBusy(
+                f"This server already has {c.max_total} code sandboxes in use, which is the most it allows at once. One "
+                f"left unused for {SPARE_AFTER_SECS // 60} minutes makes room for a new one, so try again in a few "
+                "minutes.")
 
     def _remove(self, key: str) -> bool:
         """Remove the key's container, and the network an earlier version may have made for it. True if the sandbox
@@ -388,24 +468,76 @@ class DockerBackend:
         return self._api.exec_create(h.ref, ["env", "-i", *self._env(), *argv], stdout=True,
                                      stderr=True, user=self._cfg.user, workdir=workdir)["Id"]
 
-    def exec(self, h: Handle, argv: list[str], timeout: float, *, stdin: str | None = None) -> ExecResult:
+    def exec(self, h: Handle, argv: list[str], timeout: float, *, stdin: str | None = None,
+             limit: int = OUTPUT_MAX_BYTES) -> ExecResult:
         cmd = shlex.join(argv)
         if stdin is not None:
             self.write(h, ".stdin", stdin.encode())
             cmd = f"{cmd} < .stdin; s=$?; rm -f .stdin; exit $s"
-        return self._run(h, ["sh", "-c", cmd], timeout)
+        return self._run(h, ["sh", "-c", cmd], timeout, limit=limit)
 
-    def _run(self, h: Handle, argv: list[str], timeout: float, *, workdir: str = WORK) -> ExecResult:
+    def _output(self, h: Handle, eid: str, limit: int) -> tuple[bytes, bytes, bool]:
+        """The exec's stdout and stderr as they arrive, and whether it was stopped for printing past `limit` bytes."""
+        out, err = bytearray(), bytearray()
+        pid: int | None = None
+        cut = False
+        stream = self._api.exec_start(eid, stream=True, demux=True)
+        try:
+            for o, e in stream:
+                out += o or b""
+                err += e or b""
+                if pid is None and b"\n" in out:  # `_WITH_PID`'s line, which comes before anything the command prints
+                    first, _, rest = out.partition(b"\n")
+                    pid = int(first) if first.isdigit() else 0  # 0: Docker's own words for an exec that never started
+                    out = rest if pid else out
+                if len(out) + len(err) > limit:
+                    cut = True
+                    break
+        finally:
+            # Closed rather than read to its end: a process that left the command's group can print for ever. The
+            # stream's own close leaves the connection open, and while it is open Docker waits to send the rest and
+            # reports no later command in the container as ended, so the response is closed too, before the kill.
+            with contextlib.suppress(Exception):
+                stream.close()
+            stream._response.close()
+        if cut:
+            self._stop(h, pid)
+            return bytes(out[:limit]), bytes(err[:limit]), True
+        return bytes(out), bytes(err), False
+
+    def _stop(self, h: Handle, pid: int | None) -> None:
+        """Kill the command and everything in its process group. One that can't be reached ends at its own timeout."""
+        try:
+            if not pid:
+                raise ValueError("the command's process id never arrived")
+            self._api.exec_start(self._exec(h, ["sh", "-c", 'kill -s KILL -- "-$1"', "_", str(pid)], workdir=HOME))
+        except Exception as e:  # noqa: BLE001 — the output is already let go, which is what protects the service
+            self._log("sandbox.stop_failed", detail=str(e)[:300])
+
+    def _run(self, h: Handle, argv: list[str], timeout: float, *, workdir: str = WORK,
+             limit: int = OUTPUT_MAX_BYTES) -> ExecResult:
         secs = max(1, int(timeout))
+        with self._running_lock:
+            self._running[h.key] += 1
         t0 = time.monotonic()
         try:
-            eid = self._exec(h, ["timeout", "-s", "KILL", str(secs), *argv], workdir=workdir)
-            out, err = self._api.exec_start(eid, demux=True)
-            code = self._api.exec_inspect(eid).get("ExitCode")
+            eid = self._exec(h, ["sh", "-c", _WITH_PID, "_", "timeout", "-s", "KILL", str(secs), *argv],
+                             workdir=workdir)
+            out, err, cut = self._output(h, eid, limit)
+            code = None if cut else self._api.exec_inspect(eid).get("ExitCode")
         except Exception as e:  # the proxy or daemon down, said in words the model can pass on
             raise SandboxError("the sandbox can't be reached right now; try again in a minute") from e
+        finally:
+            with self._running_lock:
+                self._running[h.key] -= 1
+                if not self._running[h.key]:
+                    del self._running[h.key]
+            if h.key in self._last_use:  # unused from the command's end, not its start
+                self._last_use[h.key] = self._clock()
         ms = int((time.monotonic() - t0) * 1000)
-        stdout, stderr = (out or b"").decode("utf-8", "replace"), (err or b"").decode("utf-8", "replace")
+        stdout, stderr = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+        if cut:
+            return ExecResult(stdout, stderr, None, ms, cut=True)
         if code in _TIMED_OUT and ms >= secs * 1000 - 500:
             return ExecResult(stdout, stderr, None, ms, timed_out=True)
         return ExecResult(stdout, stderr, code, ms)
@@ -423,7 +555,7 @@ class DockerBackend:
     def read(self, h: Handle, path: str, limit: int) -> bytes:
         real = self._resolved(h, path)
         res = self.exec(h, ["sh", "-c", 'test -f "$1" || exit 3; head -c "$2" -- "$1" | base64 -w0',
-                            "_", real, str(int(limit))], 60)
+                            "_", real, str(int(limit))], 60, limit=4 * (int(limit) // 3 + 1) + 1024)
         if res.code == 3:
             raise SandboxError(f"{path!r} is not a file in the workspace")
         if res.code != 0:
@@ -451,9 +583,10 @@ class DockerBackend:
                 raise SandboxError(f"{path!r} could not be written")
 
     def list(self, h: Handle, limit: int) -> list[tuple[str, int]]:
-        res = self.exec(h, ["find", WORK, "-type", "f", "-printf", f"%P\t%s{_BOUNDARY}"], 30)
+        res = self.exec(h, ["find", WORK, "-type", "f", "-printf", f"%P\t%s{_BOUNDARY}"], 30, limit=_LIST_MAX_BYTES)
         out: list[tuple[str, int]] = []
-        for rec in res.stdout.split(_BOUNDARY):
+        # Whatever follows the last boundary is empty, or a record the limit cut short.
+        for rec in res.stdout.split(_BOUNDARY)[:-1]:
             rel, _, size = rec.partition("\t")
             if rel and size.isdigit() and not rel.startswith(".stdin"):
                 out.append((rel, int(size)))

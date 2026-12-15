@@ -13,9 +13,9 @@
 #   ALPHA_PRESET    laptop-offline, box-provider or my-cloud: saved answers to the three questions (my-cloud:
 #                   your model server, Postgres and bucket, whose details it then asks for)
 #   ALPHA_LEAVE     nothing, or providers (turns and searches may go to the providers you have accounts with)
-#   ALPHA_KEYS      the accounts you have, comma-separated: mistral, publicai, own-model-server, postgres, s3, hf
+#   ALPHA_KEYS      the accounts you have, comma-separated: mistral, own-model-server, postgres, s3, hf
 #   ALPHA_PAY       yes or no
-#   ALPHA_UPLOADS   off, unscanned or hma: whether people may upload pictures and files, and how they are checked
+#   ALPHA_UPLOADS   screen, off, unscanned or hma: whether people may upload pictures and files, and how they are checked
 #                   for child sexual abuse material (unset with no terminal to ask on: off). hma takes
 #                   ALPHA_CSAM_SCAN_URL and, if it needs one, ALPHA_CSAM_SCAN_TOKEN
 #   ALPHA_PICK      your own choice for some pieces, as piece=choice,...: e.g. safety=shieldstral,search=off
@@ -24,7 +24,7 @@
 #   ALPHA_TASK_MODEL the model for side calls (titles, whether to search); the first Mistral Small listed when unset
 #   ALPHA_DATABASE_URL, ALPHA_S3_ENDPOINT, ALPHA_S3_BUCKET, ALPHA_S3_REGION, ALPHA_S3_ACCESS_KEY,
 #   ALPHA_S3_SECRET_KEY, ALPHA_HF_TOKEN  the details of the accounts it uses
-# The older ALPHA_PROVIDER=mistral|publicai|other still works: it stands for that one account, and
+# The older ALPHA_PROVIDER=mistral|other still works: it stands for that one account, and
 # ALPHA_SEARCH=off for search=off.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -49,10 +49,10 @@ has() { case ",$1," in *",$2,"*) return 0 ;; esac; return 1; } # has LIST ITEM
 # --- The three questions, or a preset's saved answers -----------------------------------------------
 leave=${ALPHA_LEAVE:-} keys=${ALPHA_KEYS-} pay=${ALPHA_PAY:-} keys_set=${ALPHA_KEYS+set}
 case "${ALPHA_PROVIDER:-}" in
-	mistral | publicai) [ -n "$keys_set" ] || { keys=$ALPHA_PROVIDER keys_set=set; } ;;
+	mistral) [ -n "$keys_set" ] || { keys=$ALPHA_PROVIDER keys_set=set; } ;;
 	other) [ -n "$keys_set" ] || { keys=own-model-server keys_set=set; } ;;
 	"") ;;
-	*) say "ALPHA_PROVIDER is mistral, publicai or other, not '$ALPHA_PROVIDER'"; exit 2 ;;
+	*) say "ALPHA_PROVIDER is mistral or other, not '$ALPHA_PROVIDER'"; exit 2 ;;
 esac
 [ -z "${ALPHA_PROVIDER:-}" ] || { leave=${leave:-providers}; pay=${pay:-yes}; }
 # A preset's answers come from presets.tsv (generated from features.json); what you set yourself wins.
@@ -84,8 +84,8 @@ if [ -z "$leave" ]; then
 fi
 case "$leave" in nothing | providers) ;; *) say "ALPHA_LEAVE is nothing or providers, not '$leave'"; exit 2 ;; esac
 
-accounts=(mistral publicai own-model-server postgres s3 hf)
-labels=("a Mistral API key (console.mistral.ai)" "a Public AI Inference Utility key (platform.publicai.co)"
+accounts=(mistral own-model-server postgres s3 hf)
+labels=("a Mistral API key (console.mistral.ai)"
 	"an OpenAI-compatible model server of your own" "a Postgres database of your own"
 	"an S3-compatible bucket" "a Hugging Face token")
 if [ -z "$keys_set" ] && [ "$leave" = providers ]; then
@@ -93,7 +93,7 @@ if [ -z "$keys_set" ] && [ "$leave" = providers ]; then
 	for i in "${!accounts[@]}"; do say "  $((i + 1))) ${labels[$i]}"; done
 	ask a ": "
 	for n in $a; do
-		case "$n" in [1-6]) keys="${keys:+$keys,}${accounts[$((n - 1))]}" ;; *) say "pick numbers 1 to 6"; exit 2 ;; esac
+		case "$n" in [1-5]) keys="${keys:+$keys,}${accounts[$((n - 1))]}" ;; *) say "pick numbers 1 to 5"; exit 2 ;; esac
 	done
 fi
 [ "$leave" = providers ] || keys=""
@@ -113,7 +113,7 @@ uploads=${ALPHA_UPLOADS:-}
 if [ -z "$uploads" ]; then
 	if [ "$tty" = 1 ]; then
 		say "4. May people upload pictures and files? Each picture can be checked for child sexual abuse material (CSAM)."
-		say "  1) Yes, each picture checked on this machine by an explicit-image screen (no hash bank; nothing leaves)"
+		say "  1) Yes, each picture checked on this machine by an explicit-image screen (no hash bank, nothing leaves; you still own detecting and reporting CSAM)"
 		say "  2) No: uploads off"
 		say "  3) Yes, with no scan: you own detecting and reporting CSAM"
 		say "  4) Yes, checked by a hash-matching scanner you run (HMA)"
@@ -289,12 +289,24 @@ case "$(choice safety)" in
 	*) screen="$(choice safety)" ;;
 esac
 
+# Does the provider refuse this key? Asks for its model list, which web needs to start, and sets code to the
+# HTTP status. Only a 401 or 403 counts: a provider that can't be reached never stops an install. curl reads
+# the key from its standard input, so it is never on a command line.
+code=""
+key_refused() {
+	local line=${key//[$'\r\n']/}
+	line=${line//\\/\\\\} line=${line//\"/\\\"}
+	provider=${base_url#*://} provider=${provider%%/*} provider=${provider##*@}
+	code=$(printf '%s' "${line:+header = \"Authorization: Bearer $line\"}" |
+		curl -q -s -o /dev/null -w '%{http_code}' --max-time 10 -K - "${base_url%/}/models" 2>/dev/null) || code=000
+	case "$code" in 401 | 403) return 0 ;; *) return 1 ;; esac
+}
+
 # --- Write .env -------------------------------------------------------------------------------------
 profiles=() lines=()
 add() { lines+=("$@"); }
 case "$(choice chat)" in
 	mistral) base_url=https://api.mistral.ai/v1 models=${ALPHA_MODELS:-mistral-large-2512,mistral-small-2603} ;;
-	publicai) base_url=https://api.publicai.co/v1 models=${ALPHA_MODELS:-swiss-ai/apertus-v1.5-70b} ;;
 	own-server)
 		base_url=${ALPHA_BASE_URL:-}
 		[ -n "$base_url" ] || ask base_url "Your model server's base URL, ending in /v1: "
@@ -337,7 +349,16 @@ if [ "$(choice chat)" = local ]; then
 	add "SILENCE_TIMEOUT_MS=150000"
 else
 	key=${ALPHA_API_KEY-}
-	if [ -z "${ALPHA_API_KEY+set}" ]; then ask key "API key for $base_url (input hidden; empty for a keyless server): " secret; fi
+	if [ -z "${ALPHA_API_KEY+set}" ]; then
+		ask key "API key for $base_url (input hidden; empty for a keyless server): " secret
+		while key_refused; do
+			say "$provider refused that key ($code). Check you copied all of it, and that the account is active."
+			ask again "API key (input hidden; Enter to keep that one): " secret
+			[ -n "$again" ] || break
+			key=$again
+		done
+	fi
+	if [ -z "$code" ]; then key_refused || true; fi
 fi
 
 files_access=$(openssl rand -hex 16) files_secret=$(openssl rand -hex 32)
@@ -375,7 +396,7 @@ case "$(choice rerank)" in
 		add "RERANK_MODEL=BAAI/bge-reranker-v2-m3" "RERANK_KIND=hf" "RERANK_HF_TOKEN=$hf"
 		;;
 esac
-if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety); add "GUARD_SHADOW_URL=http://shieldstral:8080"; fi
+if [ "$(choice safety)" = shieldstral ]; then profiles+=(safety qwen3guard); add "GUARD_SHADOW_URL=http://shieldstral:8080" "QWEN3GUARD_URL=http://qwen3guard:8080"; [ "$ram_mb" -ge 8192 ] || add "SHIELDSTRAL_SLOTS=2" "SHIELDSTRAL_CTX=12288"; fi
 if [ "$(choice rag)" = local ]; then
 	# Document RAG on this machine: the embedder, and an editor's uploaded documents ground answers.
 	profiles+=(rag)
@@ -463,14 +484,14 @@ if [ "${tools:-no}" = yes ]; then
 fi
 
 say ""
-say "Wrote deploy/.env. Next: docker compose up -d --wait"
+say "Wrote deploy/.env. Next: docker compose pull && docker compose up -d --wait"
 if [ -z "$task" ] && [ "$(choice chat)" != local ]; then
 	say "Side calls (titles, whether to search) run on the chat model, since no Mistral Small is listed. If it reasons before answering, set TASK_MODEL in .env to a fast model MODEL_ALLOWLIST names."
 fi
 [ "${tools:-no}" != yes ] || say "Wrote deploy/config/models.json too, marking ${models//,/, } tool-capable, so each gets the tool loop."
 case "$(choice uploads)" in
 	off) say "Uploads are off (MULTIMODAL_ENABLED=false). To turn them on, decide how pictures are checked: features.json, \"uploads\"." ;;
-	screen) say "Uploads are on, and each picture is checked on this machine by the explicit-image screen; an explicit one is refused, and so is any upload when the screen cannot answer. It holds no known-CSAM hash bank." ;;
+	screen) say "Uploads are on, and each picture is checked on this machine by the explicit-image screen; an explicit one is refused, and so is any upload when the screen cannot answer. It holds no known-CSAM hash bank, so you still own detecting and reporting CSAM." ;;
 	unscanned) say "Uploads are on with NO CSAM scan (CSAM_SCAN=off): each picture logs a line saying so, and you own detecting and reporting CSAM." ;;
 	hma) say "Uploads are on, and each picture is checked by your HMA; an upload is refused when it cannot answer." ;;
 esac
@@ -492,3 +513,9 @@ case "$screen" in
 esac
 [ "$(choice data)" != local ] || say "Your own data is on: put a CSV or SQLite file in deploy/data, as README.md, \"Answer from your own data\", shows, and chat answers signed-in people's questions about it from its rows."
 [ "$(choice search)" != local-only ] || say "Search stays on this machine (SEARCH_LOCAL_ONLY=true): no public engine or built-in source is asked, so a searched turn finds no web results unless you add a local Wikipedia archive (KIWIX_URL)."
+case "$code" in 401 | 403)
+	say ""
+	say "Warning: $provider refused the API key ($code), so Alpha won't start with it."
+	say "  Put a working key in deploy/.env as OPENAI_API_KEY before docker compose up."
+	;;
+esac
