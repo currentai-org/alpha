@@ -1,0 +1,152 @@
+# The two leak checks that read the forbidden-text pattern list, for every pull request, a fork's and
+# Dependabot's included. ci.yml runs the same checks on the pull_request event, where a fork or Dependabot
+# is given no pattern list and the check passes with a warning. The jobs below run on pull_request_target,
+# where every pull request's run has the list, so it reaches each one before it can merge.
+#
+# Nothing here runs the pull request's code. The checkout is the base branch, and the scripts and the pattern
+# list come from it. The pull request's commits are fetched as git objects and read as data: the
+# forbidden-text script reads the lines they add with `git diff` and ripgrep, and the text check reads the
+# title, body and commit messages through the API. The job holds a read-only token and the pattern list,
+# nothing else.
+#
+# `edited` reruns the text check when a title or body changes after the checks ran.
+name: Leak check (every pull request)
+
+on:
+  # zizmor: ignore[dangerous-triggers] the base branch is checked out and its scripts run; the pull request's commits are fetched as git objects and read as text, never checked out or run
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+concurrency:
+  group: leak-check-target-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  forbidden-text:
+    name: leak check (forbidden text, every pull request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      # The pull request's commits as objects only: refs/pull/N/head holds a fork's commits too.
+      - name: The pull request's commits, as data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head"
+          [ "$(git rev-parse refs/remotes/pr/head)" = "$HEAD" ] || { echo "::error::refs/pull/$PR_NUMBER/head is not $HEAD; rerun on the newest push."; exit 1; }
+      - name: Install ripgrep
+        env:
+          RIPGREP_VERSION: 14.1.1
+          RIPGREP_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
+        run: |
+          dir="ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$dir.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/$dir.tar.gz"
+          echo "${RIPGREP_SHA256}  $RUNNER_TEMP/$dir.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$dir.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 "$dir/rg"
+      - name: Pattern list
+        env:
+          FORBIDDEN_TSV: ${{ secrets.FORBIDDEN_TSV }}
+        run: |
+          if [ -z "$FORBIDDEN_TSV" ]; then
+            echo "::error::This run was given no FORBIDDEN_TSV pattern list; set it from the exported list's source."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$FORBIDDEN_TSV" > "$RUNNER_TEMP/forbidden.tsv"
+          want=$(cat .github/leak-check/forbidden.tsv.sha256)
+          got=$(printf '%s' "$(cat "$RUNNER_TEMP/forbidden.tsv")" | sha256sum | cut -d' ' -f1)
+          if [ "$got" != "$want" ]; then
+            echo "::error::FORBIDDEN_TSV does not match .github/leak-check/forbidden.tsv.sha256; update it from the exported list."
+            exit 1
+          fi
+      - name: Forbidden text in added lines
+        env:
+          LEAK_CHECK_REPO: ${{ github.workspace }}
+        # ripgrep is put on PATH for this step alone: a pull_request_target job writes nothing to GITHUB_PATH.
+        run: PATH="$RUNNER_TEMP/bin:$PATH" LEAK_CHECK_PATTERNS="$RUNNER_TEMP/forbidden.tsv" .github/leak-check/check-new-lines.sh "$BASE" "$HEAD"
+
+  pr-text:
+    name: leak check (PR and commit text, every pull request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/leak-check
+      - name: Install ripgrep
+        env:
+          RIPGREP_VERSION: 14.1.1
+          RIPGREP_SHA256: 4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
+        run: |
+          dir="ripgrep-${RIPGREP_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$dir.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/$dir.tar.gz"
+          echo "${RIPGREP_SHA256}  $RUNNER_TEMP/$dir.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$dir.tar.gz" -C "$RUNNER_TEMP/bin" --strip-components=1 "$dir/rg"
+      - name: Pattern list
+        env:
+          FORBIDDEN_TSV: ${{ secrets.FORBIDDEN_TSV }}
+        run: |
+          if [ -z "$FORBIDDEN_TSV" ]; then
+            echo "::error::This run was given no FORBIDDEN_TSV pattern list; set it from the exported list's source."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$FORBIDDEN_TSV" > "$RUNNER_TEMP/forbidden.tsv"
+      # The pull request is fetched again through the API, so the newest title and body are the ones checked.
+      - name: Title, body and every commit message
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LEAK_CHECK_PATTERNS: ${{ runner.temp }}/forbidden.tsv
+        run: |
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          work=$(mktemp -d)
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$work/pr.json"
+          gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate | jq -s 'add' > "$work/commits.json"
+          jq -r '.title' "$work/pr.json" > "$work/title"
+          jq -r '.body // ""' "$work/pr.json" > "$work/body"
+          fail=0
+          check() { # check <label> <file>
+            local rc=0
+            .github/leak-check/public-text-check.sh --label "$1" "$2" || rc=$?
+            if [ "$rc" -ne 0 ]; then fail=$rc; fi
+          }
+          check "PR title" "$work/title"
+          check "PR body" "$work/body"
+          n=$(jq 'length' "$work/commits.json")
+          i=0
+          while [ "$i" -lt "$n" ]; do
+            # A merge commit carries git's own "Merge branch ... into ..." subject, which nobody wrote.
+            if [ "$(jq ".[$i].parents | length" "$work/commits.json")" -le 1 ]; then
+              jq -r ".[$i].commit.message" "$work/commits.json" > "$work/c$i"
+              check "commit $(jq -r ".[$i].sha" "$work/commits.json" | cut -c1-9)" "$work/c$i"
+            fi
+            i=$((i + 1))
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::The PR and commit text check exited $fail; see the step log for each hit, then edit the text and rerun."
+            exit "$fail"
+          fi

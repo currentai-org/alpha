@@ -5,8 +5,9 @@
 # - `mock-model` runs on every pull request, a fork's included, and on every merge queue batch. It reads
 #   no secret, and the @mock-model scenarios drive the mock.
 # - `provider-contract` runs the @provider-contract scenarios with chat sent to a real model, Mistral's own
-#   API, for a queue batch only (a merge_group event, or a push to one of Mergify's `mergify/merge-queue/`
-#   branches), never for Dependabot and never in a fork. Its one secret is PROVIDER_CONTRACT_MISTRAL_KEY in
+#   API, for a queue batch (a merge_group event, or a push to one of Mergify's `mergify/merge-queue/`
+#   branches), for every push to main, nightly, and by hand on main; never for Dependabot and never in a
+#   fork. On main it runs merged code only, so the queue's check of who opened each pull request is skipped. Its one secret is PROVIDER_CONTRACT_MISTRAL_KEY in
 #   the `merge-queue-e2e` environment: a key of its own with a spend cap, because a queue batch runs code no
 #   maintainer has approved yet, including edits to this file. The key reaches a batch only when every pull
 #   request in it was opened by someone with write access here. It holds no deploy token, database or auth
@@ -20,7 +21,10 @@ on:
   pull_request:
   merge_group:
   push:
-    branches: ["mergify/merge-queue/**"]
+    branches: ["mergify/merge-queue/**", main]
+  schedule:
+    - cron: "40 4 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -31,6 +35,8 @@ concurrency:
 jobs:
   mock-model:
     name: scenario suite against a mock model
+    # The nightly and manual runs are for provider-contract; every push to main already runs this job.
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -93,7 +99,8 @@ jobs:
     name: provider-contract scenarios against real models
     if: >-
       (github.event_name == 'merge_group' ||
-        (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/mergify/merge-queue/'))) &&
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/mergify/merge-queue/')) ||
+        (contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main')) &&
       !github.event.repository.fork &&
       github.actor != 'dependabot[bot]' &&
       github.triggering_actor != 'dependabot[bot]' &&
@@ -127,6 +134,7 @@ jobs:
       # any name on a commit; the pull request's opener is the account GitHub saw. Any other batch fails here,
       # before checkout, and is covered by the mock-model job alone.
       - name: Is every pull request in the batch from someone with write access
+        if: github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/mergify/merge-queue/')
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
