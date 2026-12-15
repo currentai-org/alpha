@@ -158,7 +158,9 @@ export function convertChat(
 		let at = byId.get(id)?.parentId ?? null;
 		let found: string | null = null;
 		while (at !== null) {
-			if (seen.has(at)) break;
+			// A loop back to a message this walk already passed: the answer depends on where the walk began,
+			// so nothing on it is remembered, and the message attaches to the root as before.
+			if (seen.has(at)) return null;
 			if (imported.has(at)) {
 				found = at;
 				break;
@@ -171,6 +173,8 @@ export function convertChat(
 			path.push(at);
 			at = byId.get(at)?.parentId ?? null;
 		}
+		// A remembered answer that leads back to this message is the same loop, met from another start.
+		if (found === id) return null;
 		for (const p of path) nearest.set(p, found);
 		return found;
 	};

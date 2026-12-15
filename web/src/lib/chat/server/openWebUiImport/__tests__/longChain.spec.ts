@@ -78,3 +78,38 @@ describe("a long imported chat", () => {
 		expect(ms).toBeLessThan(2_000);
 	});
 });
+
+describe("a parent loop through an imported message", () => {
+	// id1 (user) -> s1 (system) -> id1, and id2 (assistant) under s1: both orders of walking give the same tree.
+	const loopChat = (order: "id1-first" | "id2-first"): SourceChat => {
+		const id1 = { id: "id1", parentId: "s1", role: "user", content: "question", timestamp: 1 };
+		const s1 = { id: "s1", parentId: "id1", role: "system", content: "", timestamp: 1 };
+		const id2 = { id: "id2", parentId: "s1", role: "assistant", content: "answer", timestamp: 2 };
+		const messages = order === "id1-first" ? { id1, s1, id2 } : { id2, s1, id1 };
+		return {
+			id: "c",
+			userId: "u",
+			title: "t",
+			blob: { history: { messages } },
+			createdAt: 1_760_000_000,
+			updatedAt: 1_760_000_100,
+			archived: false,
+			pinned: false,
+			folderId: null,
+			tags: [],
+		};
+	};
+
+	it.each(["id1-first", "id2-first"] as const)("attaches the looped message to the root and keeps its answer below it (%s)", (order) => {
+		const outcome = convertChat(loopChat(order), undefined);
+		expect(outcome.ok).toBe(true);
+		if (!outcome.ok) return;
+		const [root, ...rest] = outcome.value.messages;
+		expect(rest).toHaveLength(2);
+		const question = rest.find((m) => m.content === "question")!;
+		const answer = rest.find((m) => m.content === "answer")!;
+		expect(root.children).toEqual([question.id]);
+		expect(question.children).toEqual([answer.id]);
+		expect(outcome.value.skipped.filter((s) => s.reason.includes("cycle"))).toEqual([]);
+	});
+});
