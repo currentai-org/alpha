@@ -70,8 +70,13 @@ const FILE_BUDGET_MS = 45_000;
 const SCAN_CONCURRENCY = 6;
 /** A PDF inside a DOCX inside a DOCX is still walked; deeper than this is refused. */
 const MAX_NEST_DEPTH = 3;
-/** Uncompressed bytes one archive may expand to, so a zip bomb is refused before it is inflated. */
-const MAX_UNZIPPED_BYTES = 200 * 1024 * 1024;
+/** Uncompressed bytes all the archives in one scan may expand to, across every nesting level, so a zip
+ *  bomb is refused before it is inflated. A request that scans several files at once shares one budget
+ *  (`UnzipBudget`), so ten files can't each take the whole of it. */
+export const MAX_UNZIPPED_BYTES = 200 * 1024 * 1024;
+
+/** Uncompressed bytes already counted against MAX_UNZIPPED_BYTES. One per scan unless the caller shares it. */
+export type UnzipBudget = { bytes: number };
 /** pdf.js resolves an image object through a callback that never fires for some broken streams. */
 const PDF_OBJECT_TIMEOUT_MS = 5_000;
 const MAX_IMAGE_PIXELS = 50_000_000;
@@ -83,6 +88,8 @@ export type EmbeddedScanDeps = {
 	now?: () => number;
 	/** Receives each distinct picture the walk decoded (PNG bytes), for a second screen. */
 	collected?: Buffer[];
+	/** The unzip budget, shared by every file one request scans. Absent: this file has its own. */
+	unzipBudget?: UnzipBudget;
 };
 
 type Ctx = {
@@ -91,6 +98,7 @@ type Ctx = {
 	sharp: typeof sharp;
 	seen: Set<string>;
 	images: Buffer[];
+	unzipped: UnzipBudget;
 };
 
 /**
@@ -120,6 +128,7 @@ export async function scanFileForCsam(
 		sharp: deps.sharpImpl ?? (await import("sharp")).default,
 		seen: new Set(),
 		images: [],
+		unzipped: deps.unzipBudget ?? { bytes: 0 },
 	};
 	const bytes = new Uint8Array(await content.arrayBuffer());
 	try {
@@ -282,13 +291,14 @@ function unpackOneBit(data: Uint8Array | Uint8ClampedArray, width: number, heigh
 
 async function collectFromArchive(bytes: Uint8Array, ctx: Ctx, depth: number): Promise<void> {
 	const { unzipSync } = await import("fflate");
-	let total = 0;
 	let entries: Record<string, Uint8Array>;
 	try {
 		entries = unzipSync(bytes, {
 			filter: (f) => {
-				total += f.originalSize;
-				if (total > MAX_UNZIPPED_BYTES) throw new UnscannableFileError("archive expands too far");
+				// Counted against the whole scan, not this archive alone: a nested archive and the files
+				// scanned beside it draw on the same budget.
+				ctx.unzipped.bytes += f.originalSize;
+				if (ctx.unzipped.bytes > MAX_UNZIPPED_BYTES) throw new UnscannableFileError("archive expands too far");
 				return !f.name.endsWith("/");
 			},
 		});

@@ -376,9 +376,11 @@ export async function parseChatRequest(opts: {
 			// A file we cannot check (an image this server cannot decode) is dropped alone, with its own
 			// line; the scanner being down still drops every file below.
 			const unscannable = new Map<File, string>();
+			// One unzip budget for every file this turn attaches, so they can't each expand to the whole of it.
+			const unzipBudget = { bytes: 0 };
 			const results = await Promise.all(
 				scanned.map(({ file, target }) =>
-					scanFileForCsam(file, file.name, target).catch((e) => {
+					scanFileForCsam(file, file.name, target, { unzipBudget }).catch((e) => {
 						if (!(e instanceof UnscannableFileError)) throw e;
 						unscannable.set(file, e.notice);
 						return { status: "clean" as const };
