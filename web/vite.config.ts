@@ -92,6 +92,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',
 	// the mail a real invite sends, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.invitationMail.spec.ts',
+	// a member's role can be set to admin or member only, through the plugin and the app's own hook.
+	'src/lib/chat/server/betterAuth.memberRole.spec.ts',
 	'src/lib/chat/server/__tests__/generations.spec.ts',
 	// a probe or turn marks a model down and Auto routes around it, against real alert_state.
 	'src/lib/chat/server/__tests__/autoSkipsDownModel.spec.ts',
