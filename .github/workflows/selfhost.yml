@@ -129,8 +129,34 @@ env:
   AUTOMATIC_LOGIN: "false"
 
 jobs:
+  # A version-bump pull request runs the code main's last full run already walked, so every job below skips
+  # for it (.github/scripts/version-only.sh decides). Pushes to main and manual runs always walk, and a scope
+  # job that fails leaves version_only empty, so the walks run.
+  scope:
+    name: does this change only move the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version_only: ${{ steps.decide.outputs.version_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: decide
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo version_only=false >> "$GITHUB_OUTPUT"; exit 0; fi
+          .github/scripts/version-only.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
+
   smoke:
     name: self-host stack boots and answers
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -381,6 +407,8 @@ jobs:
         run: docker compose --profile local down -v
 
   smoke-arm64:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The same smoke on a native arm64 runner (an Apple Silicon laptop or an ARM server): the stack builds
     # and boots with the local profile and answers a guest turn. Then the rag profile's embedder starts from
     # TEI's separate arm64 image, which EMBEDDER_IMAGE names (README "Document RAG"), and embeds one input.
@@ -447,6 +475,8 @@ jobs:
         run: docker compose --profile local --profile rag down -v
 
   safety-profile:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The safety profile (selfhost/compose.yaml, services qwen3guard and shieldstral): Qwen3Guard-Gen-0.6B
     # and Shieldstral-1.0-3B on llama.cpp on the runner's CPU beside the local profile, with QWEN3GUARD_URL
     # and GUARD_SHADOW_URL pointed at them (the self-host default pairing), so the screen enforces. .github/selfhost-safety-smoke.sh sends one benign and one clearly disallowed guest turn and
@@ -550,6 +580,8 @@ jobs:
           if-no-files-found: warn
 
   gpu-config:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # selfhost/compose.gpu.yaml without a GPU, since no runner has one: .github/selfhost-gpu-config-check.sh
     # requires `docker compose -f compose.yaml -f compose.gpu.yaml config` to give llama, shieldstral and qwen3guard an
     # NVIDIA device request, the pinned server-cuda image and LLAMA_ARG_N_GPU_LAYERS=all, compose.yaml alone
@@ -583,6 +615,8 @@ jobs:
           exit 0
 
   env-drift:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # selfhost/.env.example against the compose files, both ways (.github/selfhost-env-drift.sh): every
     # ${NAME} a compose file reads must appear in .env.example, and every .env.example key must be read by
     # a compose file or declared in web/config/env-manifest.mjs, since web loads all of .env. Then
@@ -616,6 +650,8 @@ jobs:
           exit 0
 
   socket-proxy:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The Docker socket proxy the code sandbox goes through (sockguard, sandbox profile in
     # selfhost/compose.yaml, policy in selfhost/sockguard.yaml). .github/selfhost-socket-proxy-smoke.sh
     # starts only that service and requires a plain create to pass, and each of these creates to be refused with sockguard's own message: a `-v /:/host` bind, a bind of
@@ -663,6 +699,8 @@ jobs:
           exit "$code"
 
   sandbox-gvisor:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The code sandbox's runtime (sandbox/api/sandbox_docker.py; selfhost/README.md, "Code sandbox").
     # .github/selfhost-sandbox-gvisor-smoke.sh builds the sandbox image and starts the sandbox service three ways:
     # with AGENT_SANDBOX_RUNTIME=runsc before gVisor is installed, it must fail at start naming the install; on a
@@ -705,6 +743,8 @@ jobs:
           exit "$code"
 
   heal:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The `heal` watcher on both stacks (.github/selfhost-heal-smoke.sh): every service caps its json-file log,
     # heal-proxy refuses a container create, and with db's health check wedged (its socket file removed, the
     # container left running) heal restarts db through heal-proxy and db comes back healthy. Only db, heal-proxy
@@ -744,6 +784,8 @@ jobs:
           exit "$code"
 
   alerts:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # ALERT_URL from both places that post to it (.github/selfhost-alert-smoke.sh): update.sh run where it
     # must fail, and --profile monitor (Gatus) started with no web, each read at a receiver on the runner.
     # Only the Gatus image is pulled, by digest; no secret, no model, no web image. Budget: 5 minutes, most
@@ -776,6 +818,8 @@ jobs:
           exit "$code"
 
   image-scan:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The pull request's own image, built as image.yml builds the release (web/Dockerfile, APP_SURFACE=chat)
     # but loaded into this runner's Docker and never pushed, scanned by the same pinned Grype. Blocking on
     # a high or critical with a fix available in what the image adds: npm packages, Node, binaries
@@ -830,6 +874,8 @@ jobs:
           ./deploy/grype-summary.sh "$REPORT" linux/amd64 --gate-ours | tee -a "$GITHUB_STEP_SUMMARY"
 
   s3-secret:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The s3 profile's SeaweedFS refuses a blank key pair, and people who leave the profile out need no
     # key (.github/selfhost-s3-secret-smoke.sh). Compose renders the file and runs `down` with no S3 key;
     # SeaweedFS with a blank secret exits non-zero and prints `openssl rand -hex 32`; with a secret, and
@@ -864,6 +910,8 @@ jobs:
           exit 0
 
   deploy-compose:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml as a self-hoster runs it, on the image it names, with aimock as the model
     # (.github/deploy-compose-smoke.sh). The guest turn must come back as the mock's answer: an error or a
     # safety decline fails. A second boot with ALPHA_EDITION=hosted must fail on the decline, which proves
@@ -910,6 +958,8 @@ jobs:
           echo "the smoke failed on the hosted edition's decline, as it should"
 
   deploy-org-sign-in:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml with only the OIDC_* values added to .env signs a person in through an https
     # OpenID Connect provider (.github/deploy-org-sign-in.sh): the button shows, the provider's code comes
     # back, and the session is the provider's identity. A sign-in carrying the admin group opens the admin
@@ -944,6 +994,8 @@ jobs:
           exit "$code"
 
   deploy-guest-chat-off:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml's shipped default, guest chat off (.github/deploy-guest-chat-off.sh): a
     # cookie-less page load and turn are sent to sign-in with no guest session cookie, and a member who signs
     # in is still answered. It runs this commit's image: the guest-session skip is web code.
@@ -982,6 +1034,8 @@ jobs:
           exit "$code"
 
   deploy-demo-no-code:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The no-data demo runs no code (.github/deploy-demo-no-code.sh): a member signed in before ALPHA_DEMO was
     # turned on asks for a code run once it is on, and is answered with no sandbox offered. It runs this commit's
     # image: the refusal is web code (sandboxServerFor).
@@ -1020,6 +1074,8 @@ jobs:
           exit "$code"
 
   deploy-sealed-by-default:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml with no master key in .env (.github/sealed-by-default.sh deploy): the master-key
     # service writes keys/master.json, an uploaded document is stored only as age ciphertext and downloads
     # byte for byte, backup.sh's archive holds no key, and `down -v` leaves the key. It runs this commit's
@@ -1059,6 +1115,8 @@ jobs:
           exit "$code"
 
   selfhost-sealed-by-default:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # selfhost/compose.yaml as its README installs it, with no master key in .env (.github/sealed-by-default.sh
     # selfhost): the same master-key service as deploy/ writes keys/master.json, an uploaded document is stored
     # on the files volume only as age ciphertext and downloads byte for byte, backup.sh's archive holds no key,
@@ -1095,6 +1153,8 @@ jobs:
           exit "$code"
 
   deploy-image-screen:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml with the `screen` profile as setup.sh writes it for uploads=screen
     # (.github/deploy-image-screen.sh): a signed-in person's benign picture is stored, and with the screen
     # stopped the picture is left out rather than stored unscanned. It runs this commit's image, never the
@@ -1133,6 +1193,8 @@ jobs:
           exit "$code"
 
   deploy-public-service:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml as a public, guest-open service with Otari between web and the model and an nginx
     # edge in front (.github/deploy-public-service.sh): a flood of new guest ids, one guest's burst of turns,
     # and new guests past the edge are each refused at the layer meant to refuse them. Runs this commit's web
@@ -1170,6 +1232,8 @@ jobs:
           exit "$code"
 
   deploy-money-cap:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # deploy/compose.yaml with its money-cap profile (Otari, deploy/otari.yml) between web and aimock, a
     # $0.0001 cap per person (.github/deploy-money-cap.sh): a guest's turn past the cap is refused and the
     # guest reads that the budget is used up and when it resets. Runs this commit's web image, since the
@@ -1259,11 +1323,12 @@ jobs:
           exit "$code"
 
   deploy-screen-and-cap:
+    needs: scope
     # The money-cap stack with the safety screen on too (MONEY_CAP_SCREEN in .github/deploy-money-cap.sh), the
     # pair a public service that lets guests in needs. The same probe without the screen must fail first. It
     # pulls 3 GB of classifiers, so a pull request runs it only when it changes deploy/, the screen's code or the files it uses.
     name: guests are screened and capped on one stack, and a late screen does what the README says
-    if: github.event_name != 'merge_group'
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -1324,6 +1389,8 @@ jobs:
           exit "$code"
 
   deploy-compose-arm64:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # The same deploy/compose.yaml smoke on a native arm64 runner: Docker pulls each image's arm64 build,
     # the published app image included, and the guest turn must come back as the mock's answer.
     name: deploy compose stack answers a guest turn on arm64
@@ -1371,7 +1438,8 @@ jobs:
   # app's tables in the stand-in Postgres.
   tier1-my-cloud:
     name: the my-cloud preset answers a guest turn on your own Postgres and bucket
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1429,7 +1497,8 @@ jobs:
 
   tier1-walk:
     name: the README's tier-1 walk reaches a cited answer on 2 CPUs and 2 GB in 5 minutes
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1549,7 +1618,8 @@ jobs:
   # a pull request runs it only when it changes deploy/ or the files this job uses; main always runs it.
   tier1-safety:
     name: the tier-1 stack with Shieldstral screens a turn on 4 CPUs and 6 GB
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -1711,7 +1781,8 @@ jobs:
   # deploy/ or this workflow; main always runs it.
   tier1-local:
     name: the laptop-offline preset recommends local choices only and answers on 4 CPUs and 6 GB
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -1835,7 +1906,8 @@ jobs:
   # deploy/ or this workflow; main always runs it.
   tier1-read-aloud:
     name: the speech profile reads a sentence aloud with no Hugging Face token
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1907,7 +1979,8 @@ jobs:
   # is healthy. The image is built here because the release image predates the route.
   tier1-dictation:
     name: the dictation profile transcribes a spoken sentence through web with no Hugging Face token
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -1985,7 +2058,8 @@ jobs:
   # different CSV must answer from that file. Budget: 25 minutes wall, most of it building web.
   tier1-data:
     name: a question about your own data is answered from its rows through Datasette
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -2051,7 +2125,8 @@ jobs:
   # minutes wall, most of it building web.
   tier1-deploy-data:
     name: deploy's data choice answers a question from your own file's rows
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -2150,7 +2225,8 @@ jobs:
   # route.
   tier1-dictation-arm64:
     name: the voice profiles answer natively on arm64, and again after a restart with no internet
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -2186,6 +2262,8 @@ jobs:
   # chat model, must ground a guest's question on an editor's uploaded document, verified by the reranker.
   tier1-rag:
     name: setup.sh with rag=local grounds an answer on an uploaded document (${{ matrix.arch }})
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # No job-level `if` for the merge queue (see offline): the scope step answers run=false there instead.
     strategy:
       fail-fast: false
@@ -2279,6 +2357,8 @@ jobs:
   # required check's name. Budget: 10 minutes wall per leg.
   tier1-agent:
     name: a long task runs code in the chat sandbox (${{ matrix.part }})
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2394,7 +2474,7 @@ jobs:
   # setup and the agent service alone.
   tier1-agent-verdict:
     name: a long task runs code in the chat sandbox and returns its output
-    needs: tier1-agent
+    needs: [scope, tier1-agent]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -2403,8 +2483,10 @@ jobs:
       - name: Every leg passed
         env:
           RESULT: ${{ needs.tier1-agent.result }}
+          VERSION_ONLY: ${{ needs.scope.outputs.version_only }}
         run: |
           echo "tier1-agent legs: $RESULT"
+          if [ "$VERSION_ONLY" = true ] && [ "$RESULT" = skipped ]; then echo "a version-only change; main's last full run walked this code"; exit 0; fi
           [ "$RESULT" = success ] || { echo "::error::a leg of the long-task job did not pass ($RESULT)"; exit 1; }
 
   # The top-level README's own commands, replayed by .github/selfhost-readme-walk.sh from an empty
@@ -2414,7 +2496,8 @@ jobs:
   # and main both run it.
   readme-walk:
     name: a stranger's README walk reaches a first answer in 15 minutes
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2439,6 +2522,8 @@ jobs:
   # and starting a chat gets a 503 carrying the model-unavailable copy the chat shows.
   dead-provider:
     name: a dead model provider leaves the pages up and says the model is unavailable
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2465,7 +2550,8 @@ jobs:
   # release tag, or skip the migrator, which must fail the job.
   upgrade-selfhost:
     name: a preview.6 self-host upgrades to this build and keeps its data
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -2547,7 +2633,8 @@ jobs:
 
   upgrade-deploy:
     name: a preview.6 deploy stack upgrades to this build's image and keeps its data
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -2644,7 +2731,8 @@ jobs:
   # database dump from the backup before the restore, which must fail the job.
   backup-selfhost:
     name: a self-host stack's conversations, files and pepper survive backup and restore
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -2723,7 +2811,8 @@ jobs:
   # Budget: 45 minutes, most of it the image build and the first model start, as in backup-selfhost.
   backup-offbox:
     name: backup.sh's timer sends snapshots off the machine and a restore from them reads back
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -2873,7 +2962,8 @@ jobs:
   # dispatch input move_injure deletes a conversation from the moved database, which must fail.
   move-db-selfhost:
     name: a self-host stack keeps every row when its database moves to another Postgres
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -2965,7 +3055,8 @@ jobs:
   # issued, which must fail.
   move-files-selfhost:
     name: a self-host stack keeps every file when its files move from the volume to an S3 bucket
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -3056,7 +3147,8 @@ jobs:
   # volume and the s3 step must fail. Budget: 30 minutes wall, most of it building web.
   files-selfhost:
     name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -3161,7 +3253,8 @@ jobs:
   # move-model.sh must refuse.
   move-model-selfhost:
     name: a self-host stack keeps its conversations when chat moves from the local model to a provider
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -3248,7 +3341,8 @@ jobs:
 
   backup-deploy:
     name: a deploy stack's conversations, files and pepper survive backup and restore
-    if: github.event_name != 'merge_group'
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' && (github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -3323,6 +3417,8 @@ jobs:
   # dispatch input offline_injure=block-model stops the model as well, which must fail the job.
   offline:
     name: a self-host stack restarts and answers with no internet (${{ matrix.stack }})
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.version_only != 'true' }}
     # No job-level `if` for the merge queue: a matrix job skipped that way reports once under its raw name, never
     # the expanded names main's ruleset requires. Each step skips merge_group instead, so every leg reports success.
     runs-on: ubuntu-latest
