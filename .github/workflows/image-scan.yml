@@ -166,7 +166,7 @@ jobs:
   # in this run's summary and annotations but does not turn the run red, so the release gate above stays the
   # only blocking one until these have a baseline.
   scan-others:
-    name: scan ${{ matrix.name }} (warn only)
+    name: scan ${{ matrix.name }}${{ !matrix.gate && ' (warn only)' || '' }}
     # A manual run from a branch can try it before merge; it publishes nothing and alerts no one.
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
@@ -176,12 +176,14 @@ jobs:
           - name: sandbox service
             context: sandbox
             file: sandbox/deploy/Dockerfile
+            gate: true
           - name: sandbox template
             context: sandbox/deploy/e2b-template
             file: sandbox/deploy/e2b-template/Dockerfile
           - name: datasette
             context: selfhost/datasette
             file: selfhost/datasette/Dockerfile
+            gate: true
           - name: storage backup
             context: storage-backup
             file: storage-backup/Dockerfile
@@ -217,15 +219,21 @@ jobs:
           only-fixed: false
           output-format: json
 
-      # Warn only: the gate's verdict becomes an annotation, and the step passes either way.
-      - name: Summarise, warning on a fixable high or critical vulnerability
+      # An image marked gate fails here, as its release build would. The others only warn: the verdict
+      # becomes an annotation and the step passes.
+      - name: Summarise, failing or warning on a fixable high or critical vulnerability
         if: ${{ !cancelled() }}
         env:
           REPORT: ${{ steps.grype.outputs.json }}
           NAME: ${{ matrix.name }}
+          GATE: ${{ matrix.gate && 'true' || 'false' }}
         run: |
           set -o pipefail
           if ! ./deploy/grype-summary.sh "$REPORT" "$NAME" --gate | tee -a "$GITHUB_STEP_SUMMARY"; then
+            if [ "$GATE" = true ]; then
+              echo "::error title=$NAME image::a fixable high or critical vulnerability; its next release build would fail"
+              exit 1
+            fi
             echo "::warning title=$NAME image::a fixable high or critical vulnerability; see this job's summary"
           fi
 
