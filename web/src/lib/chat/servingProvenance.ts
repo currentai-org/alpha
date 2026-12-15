@@ -187,6 +187,8 @@ const PUBLIC_MODEL_PAGES = new Map(
 		"aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
 		// Public and ungated.
 		"aisingapore/Qwen-SEA-LION-v5-27B",
+		// Public and ungated. The gateway serves it without the card's "-Plus" (identity.ts).
+		"aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus",
 	].map(
 		(id) => [id.toLowerCase(), id] as const
 	)

@@ -794,6 +794,7 @@ const CARD_LICENCES: Record<string, string> = {
 	// Read when its card joined the vetted list.
 	"https://huggingface.co/aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B": "MIT",
 	"https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-27B": "MIT",
+	"https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus": "MIT",
 };
 
 function offeredModel(m: { id?: string; name?: string; displayName?: string }): OfferedModel {
