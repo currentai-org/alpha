@@ -8,16 +8,19 @@
  * file, which sharp cannot read), a part of the archive we cannot classify, too many images, or a
  * file that runs past the time budget refuses the whole file with {@link UnscannableFileError}.
  *
- * This runs in-process, so the parsers it drives (pdf.js, fflate, libvips through sharp) share the
- * function with its secrets. That is acceptable only for trusted users; parsing in a sandbox with
- * no network and no secrets is the gate on opening it to guests.
+ * A PDF is parsed in a child process with no environment and its own memory and time limit (pdfChild.ts).
+ * The other parsers (fflate, libvips through sharp) still run in-process and share the function with its
+ * secrets. That is acceptable only for trusted users; parsing in a sandbox with no network and no secrets
+ * is the gate on opening it to guests.
  */
 
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import type sharp from "sharp";
 import { MAX_PDF_PAGES } from "$lib/chat/constants/ragUpload";
 import { logger as defaultLogger } from "$lib/chat/server/logger";
 import { csamScanSkipped, scanCsamHash, scanRefuses, unscannedResult, type CsamScanResult } from "./csamScan";
+import { PdfChildError, pngFramer, runPdfChild, SCAN_CHILD } from "./pdfChild";
 
 /** Chat's line for a PDF or DOCX from an account `document-attachments` does not select. */
 export const DOCUMENTS_NOT_ACCEPTED_MESSAGE = "PDF and Word files can't be added here yet, so this one wasn't added.";
@@ -80,6 +83,8 @@ export type UnzipBudget = { bytes: number };
 /** pdf.js resolves an image object through a callback that never fires for some broken streams. */
 const PDF_OBJECT_TIMEOUT_MS = 5_000;
 const MAX_IMAGE_PIXELS = 50_000_000;
+/** The PNGs of one PDF's pictures, together: MAX_IMAGES pictures of a few hundred KB each fit. */
+const MAX_PDF_PNG_BYTES = 256 * 1024 * 1024;
 
 export type EmbeddedScanDeps = {
 	scan?: typeof scanCsamHash;
@@ -188,100 +193,35 @@ function keep(png: Buffer, ctx: Ctx) {
 }
 
 // ── PDF ────────────────────────────────────────────────────────────────────────────────────────────
-// unpdf's own extractImages is not used: it reads paintImageXObject only, so an inline image is never
-// seen, and it skips an image pdf.js could not decode, so a JPEG 2000 picture passes as clean.
-
-type PdfImage = { data?: Uint8Array | Uint8ClampedArray; width?: number; height?: number; bitmap?: unknown };
+// pdf.js runs in a child process (pdfChild.ts) with its own memory and time limit, so a PDF built to expand
+// to gigabytes ends that child, and the file is refused as one that couldn't be checked.
 
 async function collectFromPdf(bytes: Uint8Array, ctx: Ctx): Promise<void> {
-	const { getDocumentProxy, getResolvedPDFJS } = await import("unpdf");
-	const { OPS } = await getResolvedPDFJS();
-	// Every operator that paints an image. A solid-colour mask is a filled rectangle with no pixels.
-	const imageOps = new Set(
-		Object.entries(OPS)
-			.filter(([name]) => /Image/.test(name) && name !== "paintSolidColorImageMask")
-			.map(([, code]) => code)
-	);
-	let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+	// The hosted build ships only the packages it sees imported, and a path handed to a child is not seen.
+	await import("unpdf");
+	const need = createRequire(import.meta.url);
 	try {
-		// No eval switch to set: the pdf.js unpdf bundles has no eval path at all (no `new Function`),
-		// which is the fix for CVE-2024-4367's code execution from a crafted font.
-		pdf = await getDocumentProxy(new Uint8Array(bytes));
-	} catch {
-		throw new UnscannableFileError("pdf did not open");
+		// Each picture is kept as it arrives, so the PNGs are never held twice; keep's own limit ends the child.
+		await runPdfChild(
+			SCAN_CHILD,
+			[
+				need.resolve("unpdf"),
+				need.resolve("sharp"),
+				String(MAX_PDF_PAGES),
+				String(MAX_IMAGE_PIXELS),
+				String(PDF_OBJECT_TIMEOUT_MS),
+				String(MAX_IMAGES),
+			],
+			bytes,
+			{ timeoutMs: ctx.deadline - ctx.now(), maxOutput: MAX_PDF_PNG_BYTES, onData: pngFramer((png) => keep(png, ctx)) }
+		);
+	} catch (e) {
+		if (e instanceof UnscannableFileError) throw e;
+		if (!(e instanceof PdfChildError)) throw e;
+		if (e.kind === "timeout") throw new UnscannableFileError("time budget exceeded");
+		if (e.pages) throw new UnscannableFileError(e.reason, PDF_TOO_LONG_MESSAGE);
+		throw new UnscannableFileError(e.kind === "memory" ? "pdf over its memory limit" : e.reason);
 	}
-	try {
-		// Refused before any page is read: opening is cheap, but reading pages is not.
-		if (pdf.numPages > MAX_PDF_PAGES) {
-			throw new UnscannableFileError(`pdf has ${pdf.numPages} pages`, PDF_TOO_LONG_MESSAGE);
-		}
-		for (let p = 1; p <= pdf.numPages; p++) {
-			checkDeadline(ctx);
-			const page = await pdf.getPage(p);
-			const ops = await page.getOperatorList();
-			for (let i = 0; i < ops.fnArray.length; i++) {
-				if (!imageOps.has(ops.fnArray[i])) continue;
-				for (const img of await pdfImagesFor(ops.argsArray[i]?.[0], page)) {
-					keep(await pngFromPdfImage(img, ctx), ctx);
-				}
-			}
-			page.cleanup();
-		}
-	} finally {
-		await pdf.cleanup();
-	}
-}
-
-type PdfPage = Awaited<ReturnType<Awaited<ReturnType<typeof import("unpdf").getDocumentProxy>>["getPage"]>>;
-
-/** The image objects an operator's first argument names: a key into the page's object store, the
- *  image itself (inline images, masks), or a list of them (grouped masks). */
-async function pdfImagesFor(arg: unknown, page: PdfPage): Promise<PdfImage[]> {
-	if (typeof arg === "string") {
-		const store = arg.startsWith("g_") ? page.commonObjs : page.objs;
-		const img = await new Promise<PdfImage | null>((resolve) => {
-			const timer = setTimeout(() => resolve(null), PDF_OBJECT_TIMEOUT_MS);
-			store.get(arg, (o: PdfImage | null) => {
-				clearTimeout(timer);
-				resolve(o);
-			});
-		});
-		// pdf.js warns and hands back nothing for an image it could not decode.
-		if (!img) throw new UnscannableFileError("pdf image did not decode");
-		return [img];
-	}
-	if (Array.isArray(arg)) return arg.flatMap((a) => (a && typeof a === "object" ? [a as PdfImage] : []));
-	if (arg && typeof arg === "object") return [arg as PdfImage];
-	throw new UnscannableFileError("pdf image operator without an image");
-}
-
-async function pngFromPdfImage(img: PdfImage, ctx: Ctx): Promise<Buffer> {
-	const { data, width, height } = img;
-	if (!data || !width || !height) throw new UnscannableFileError("pdf image without pixel data");
-	if (width * height > MAX_IMAGE_PIXELS) throw new UnscannableFileError("pdf image too large");
-	const px = width * height;
-	let raw: Uint8Array;
-	let channels: 1 | 3 | 4;
-	if (data.length === px * 4) [raw, channels] = [data as Uint8Array, 4];
-	else if (data.length === px * 3) [raw, channels] = [data as Uint8Array, 3];
-	else if (data.length === px) [raw, channels] = [data as Uint8Array, 1];
-	else if (data.length === Math.ceil(width / 8) * height) [raw, channels] = [unpackOneBit(data, width, height), 1];
-	else throw new UnscannableFileError("pdf image in an unknown pixel layout");
-	return ctx.sharp(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength), { raw: { width, height, channels } })
-		.png()
-		.toBuffer();
-}
-
-/** pdf.js's 1-bit layout: rows padded to a byte, most significant bit first, a set bit is white. */
-function unpackOneBit(data: Uint8Array | Uint8ClampedArray, width: number, height: number): Uint8Array {
-	const rowBytes = Math.ceil(width / 8);
-	const out = new Uint8Array(width * height);
-	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) {
-			out[y * width + x] = data[y * rowBytes + (x >> 3)] & (0x80 >> (x & 7)) ? 255 : 0;
-		}
-	}
-	return out;
 }
 
 // ── Office (zip) ───────────────────────────────────────────────────────────────────────────────────
