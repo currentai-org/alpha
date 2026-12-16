@@ -486,8 +486,8 @@ export async function sendVerificationOTP({
 			// this branch is a misconfiguration, and a sign-in code must never land in a shipped log line.
 			logger.info({ email, otp, type }, "[auth] email-OTP stub — RESEND_API_KEY unset (dev)");
 		} else if (emailPasswordSignIn()) {
-			// A self-host with no mailer signs people in with email and password instead; a code request
-			// here came from the API, not the sign-in page, which offers no code on this deployment.
+			// A self-host with no mailer signs people in with email and password instead, and refuses the
+			// code routes (codeSignInOff), so only a direct server call reaches this.
 			logger.warn(
 				{ type },
 				"[auth] no mailer (RESEND_API_KEY, SMTP_URL) — email-OTP not sent; this self-host signs in with email and password"
