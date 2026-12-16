@@ -408,7 +408,7 @@ describe("detectFabricatedSources reads the answer, never the reasoning", () => 
 });
 
 describe("stripTrailingTitleDump — scripts written without spaces between words", () => {
-	// Thai, Lao and Khmer put no space between words, so a title is one unbroken run of letters and marks,
+	// Thai, Lao, Khmer and Burmese put no space between words, so a title is one unbroken run of letters and marks,
 	// and a title with no combining mark in it is a single word to the matcher.
 	const cases = [
 		{
@@ -429,6 +429,12 @@ describe("stripTrailingTitleDump — scripts written without spaces between word
 			answer: "អាកាសធាតុរបស់ពិភពលោកកំពុងប្រែប្រួលយ៉ាងឆាប់រហ័ស ហើយប៉ះពាល់ដល់គ្រប់ប្រទេស.",
 			titles: ["របាយការណ៍វាយតម្លៃលើកទីប្រាំមួយ", "កម្មវិធីអាតេមីសរបស់អង្គការណាសា", "កិច្ចប្រជុំកំពូលស្តីពីអាកាសធាតុ"],
 			publisher: "វិគីភីឌា",
+		},
+		{
+			script: "Burmese",
+			answer: "ကမ္ဘာ့ရာသီဥတုသည် လျင်မြန်စွာ ပြောင်းလဲနေပြီး နိုင်ငံတိုင်းကို ထိခိုက်နေသည်.",
+			titles: ["ဆဌမအကြိမ်အကဲဖြတ်အစီရင်ခံစာ", "နာဆာ၏အာတီမစ်စီမံကိန်း", "ရာသီဥတုဆိုင်ရာထိပ်သီးအစည်းအဝေး"],
+			publisher: "ဝီကီပီးဒီးယား",
 		},
 	];
 	for (const { script, answer, titles, publisher } of cases) {
