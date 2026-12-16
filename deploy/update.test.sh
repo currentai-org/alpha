@@ -199,7 +199,7 @@ printf 'sb-before\nsb-after\n' > "$FAKE/sandboxes"
 echo sb-after > "$FAKE/owned"
 run
 check "a sandbox the socket proxy never stamped is removed, and one it stamped is kept" \
-	'[ "$(rc)" = 0 ] && called "rm -f sb-before" && ! called "rm -f sb-after"'
+	'[ "$(rc)" = 0 ] && called "rm -f sb-before" && ! called "rm -f sb-after" && out "removed sandbox container sb-before"'
 rm -f "$FAKE/sandboxes" "$FAKE/owned"
 
 host "$old" "ALERT_URL=https://alerts.example.org/alpha"

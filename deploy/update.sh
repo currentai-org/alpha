@@ -188,11 +188,15 @@ fi
 docker compose rm -fs files > /dev/null 2>&1 || true
 
 # The socket proxy only reaches containers and networks it stamped with its owner label (../selfhost/sockguard.yaml,
-# ownership), so a sandbox made before it did is one the sandbox service can neither use nor remove. Each goes
-# here, with its files, as a host restart takes them.
+# ownership), so a sandbox made before it did is one the sandbox service can neither use nor remove: its files
+# are already out of chat's reach, and while it stays, code in its conversation fails. Each goes here, with its
+# files, as a host restart takes them, and is named in the log.
 unowned() { [ -z "$(docker "$1" inspect -f "{{with index $2 \"com.sockguard.owner\"}}{{.}}{{end}}" "$3" 2> /dev/null)" ]; }
 docker ps -aq --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
-	! unowned container .Config.Labels "$id" || docker rm -f "$id" > /dev/null 2>&1 || true
+	unowned container .Config.Labels "$id" || continue
+	if docker rm -f "$id" > /dev/null 2>&1; then
+		log "removed sandbox container ${id:0:12}, made before the socket proxy labelled its own"
+	fi
 done
 docker network ls -q --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
 	! unowned network .Labels "$id" || docker network rm "$id" > /dev/null 2>&1 || true
