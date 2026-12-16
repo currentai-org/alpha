@@ -25,6 +25,7 @@ const PRODUCTION_PICKER = [
 	"mistral-medium-2604",
 	"mistral-large-2610",
 	"swiss-ai/apertus-v1.5-70b",
+	// A production key lists the 27B only once its long Lao answer passes the long check.
 	"aisingapore/Qwen-SEA-LION-v5-27B",
 	// The hosted gateway's production key lists the 397B and not the 27B, and the gateway's listing
 	// decides which of the two a site offers. A gateway listing both offers both.
@@ -88,6 +89,8 @@ export const PICKER_BEFORE_WITHDRAWALS: Readonly<Record<PickerSite, readonly str
 		"mistral-large-2610",
 		"swiss-ai/apertus-v1.5-70b",
 		"aisingapore/Qwen-SEA-LION-v5-27B",
+		// Production offers the 397B, so develop does too: a check can then ask it what a hosted visitor gets.
+		"aisingapore/Qwen-SEA-LION-v5-397B-A17B",
 		"BSC-LT/ALIA-40b-instruct",
 		"speakleash/Bielik-11B-v3.2-Instruct",
 	],
