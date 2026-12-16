@@ -30,7 +30,8 @@ sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
 	-e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" \
 	-e "s|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|" \
 	-e "s|^OPENAI_API_KEY=.*|OPENAI_API_KEY=mock-model-no-key|" .env.example > .env
-export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml"
+# Mailpit as the mailer, since the spec signs in by email code.
+export COMPOSE_FILE="compose.yaml:$PWD/../.github/deploy-aimock.compose.yaml:$PWD/../.github/selfhost-mailpit.compose.yaml"
 cleanup() {
 	code=$?
 	if [ "$code" != 0 ]; then

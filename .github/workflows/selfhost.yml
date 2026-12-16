@@ -2100,7 +2100,7 @@ jobs:
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- selfhost/compose.yaml selfhost/datasette/ selfhost/README.md .github/workflows/selfhost.yml \
             .github/selfhost-datasette-smoke.sh .github/selfhost-datasette/ .github/deploy-aimock.compose.yaml web/e2e/mock-model/ \
-            web/e2e/selfhost-datasette.spec.ts web/e2e/selfhost-datasette.config.ts web/e2e/selfhost-stack.ts web/src/lib/chat/server/mcp/)
+            .github/selfhost-mailpit.compose.yaml web/e2e/selfhost-datasette.spec.ts web/e2e/selfhost-datasette.config.ts web/e2e/selfhost-stack.ts web/src/lib/chat/server/mcp/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -2167,7 +2167,7 @@ jobs:
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/compose.yaml deploy/setup.sh deploy/features.json deploy/README.md \
             selfhost/datasette/ .github/workflows/selfhost.yml .github/deploy-datasette-smoke.sh .github/selfhost-datasette/ \
-            .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
+            .github/deploy-aimock.compose.yaml .github/selfhost-mailpit.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
             web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/ \
             .github/deploy-operator-mcp-smoke.sh .github/deploy-operator-mcp.compose.yaml web/e2e/deploy-operator-mcp.spec.ts \
             web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts \
@@ -3165,7 +3165,8 @@ jobs:
   # My files and reads its bytes back from the store itself. First on the `files` volume, then with block S of
   # .env.example uncommented as an operator would, SeaweedFS started and web recreated on it. Both steps fail
   # the job. The dispatch input files_injure=skip-block-s leaves block S out of .env, so web stays on the
-  # volume and the s3 step must fail. Budget: 30 minutes wall, most of it building web.
+  # volume and the s3 step must fail. The specs sign in by email code, so the stack boots with Mailpit as its
+  # mailer (.github/selfhost-mailpit.compose.yaml). Budget: 30 minutes wall, most of it building web.
   files-selfhost:
     name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
     needs: scope
@@ -3177,6 +3178,7 @@ jobs:
       contents: read
     env:
       FILES_INJURE: ${{ inputs.files_injure || 'none' }}
+      COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/selfhost-mailpit.compose.yaml
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

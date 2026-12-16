@@ -56,6 +56,8 @@ import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
 import { clearTries, countTry, type TryKind } from "$lib/chat/server/db/passwordTryRate";
 import {
+	CODE_SIGN_IN_OFF_CODE,
+	CODE_SIGN_IN_OFF_MESSAGE,
 	CODE_TRIES_CODE,
 	CODE_TRIES_MESSAGE,
 	PASSWORD_TRIES_CODE,
@@ -864,6 +866,17 @@ export function tryKindFor(path: string | undefined, body: unknown): TryKind | n
 	return null;
 }
 
+// Every route the email-OTP plugin mounts: /email-otp/*, /sign-in/email-otp and /forget-password/email-otp.
+function isEmailCodePath(path: string | undefined): boolean {
+	return !!path && (path.startsWith("/email-otp/") || path.endsWith("/email-otp"));
+}
+
+// A self-host with no mailer signs in with email and password, and no code can reach anyone, so the code
+// routes are refused rather than issuing codes nobody receives. Local dev keeps them: its codes are logged.
+export function codeSignInOff(path: string | undefined): boolean {
+	return !dev && isEmailCodePath(path) && emailPasswordSignIn();
+}
+
 // Kept as a plain function (not inlined into getAuth) so `ReturnType<typeof buildAuth>` below infers
 // the CONCRETE options type TypeScript resolved from this literal — `ReturnType<typeof betterAuth>`
 // directly would widen to the generic `Auth<BetterAuthOptions>`, which the specific instance built here
@@ -1044,13 +1057,18 @@ function buildAuth() {
 			// A self-host with no mailer (mailer.ts emailPasswordSignIn): nobody can receive a sign-in code,
 			// so Better Auth's own email-and-password sign-in takes its place on the sign-in page. Unverified by
 			// necessity, as there is no mail to verify with; the operator owns who reaches the stack. Never on a
-			// hosted deployment. The email-OTP plugin stays registered: a code still lands in the verification
-			// table, which the stack's own e2e specs read.
+			// hosted deployment. The email-OTP plugin stays registered, since a self-host that adds a mailer goes
+			// back to codes, but every code route is refused while there is no mailer (codeSignInOff).
 			// Wrong passwords and wrong sign-in codes are counted per account and per account and address, before
 			// the password or code is checked (db/passwordTryRate.ts). The address is the one Better Auth's own
 			// rate limit reads.
 			hooks: {
 				before: createAuthMiddleware(async (ctx) => {
+					// 403, not 404: the route exists and answers once a mailer is configured, and the sign-in page
+					// shows the message whatever the status.
+					if (codeSignInOff(ctx.path)) {
+						throw new APIError("FORBIDDEN", { code: CODE_SIGN_IN_OFF_CODE, message: CODE_SIGN_IN_OFF_MESSAGE });
+					}
 					const kind = tryKindFor(ctx.path, ctx.body);
 					if (!kind) return;
 					if (await countTry(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options))) return;

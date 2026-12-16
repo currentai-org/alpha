@@ -23,6 +23,8 @@ vi.mock("$lib/chat/server/config", async (importOriginal) => {
 		}),
 	};
 });
+// Local dev, where a self-host with no mailer keeps the code routes (codeSignInOff in betterAuth.ts).
+vi.mock("$app/env", () => ({ dev: true, building: false, browser: false, version: "test" }));
 // Better Auth's SvelteKit plugin writes the session cookie to the request in scope.
 vi.mock("$app/server", () => ({
 	getRequestEvent: () => ({
