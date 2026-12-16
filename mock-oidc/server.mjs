@@ -100,6 +100,7 @@ function clientOf(req) {
 // touching the fixed identity other specs sign in as at the same time. The sub must extend the fixed
 // one and the email must be @example.org; anything else is refused at authorize, never quietly
 // replaced by the fixed identity. The variant rides on the code, so it lasts one sign-in.
+// `mock_email_verified=false` with a variant reports its address as one the provider never verified.
 const VARIANT_SUB = /^mock-google-e2e-[a-z0-9-]{1,40}$/;
 const VARIANT_EMAIL = /^[a-z0-9._+-]{1,64}@example\.org$/;
 const variants = new Map();
@@ -133,7 +134,14 @@ server.service.on("beforeAuthorizeRedirect", ({ url }, req) => {
 		url.searchParams.set("error_description", "mock_sub and mock_email must both be a valid variant");
 		return;
 	}
-	variants.set(code, { sub, email });
+	const verified = asked.get("mock_email_verified");
+	if (verified !== null && verified !== "false") {
+		url.searchParams.delete("code");
+		url.searchParams.set("error", "invalid_request");
+		url.searchParams.set("error_description", "mock_email_verified may only be false");
+		return;
+	}
+	variants.set(code, verified === "false" ? { sub, email, email_verified: false } : { sub, email });
 });
 
 server.service.on("beforeTokenSigning", (token, req) => {

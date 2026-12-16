@@ -14,6 +14,10 @@ export function friendlyAuthErrorMessage(code: string): string {
 			return "That account's email doesn't match the email on your current sign-in, so it wasn't linked.";
 		case "email_not_found":
 			return "That provider didn't share an email address, so there was nothing to match against your account.";
+		// A first sign-in through a provider that hasn't verified the address makes no account
+		// (server/unverifiedSignUp.ts). The code is restated here because this module runs in the browser.
+		case "sign_up_email_not_verified":
+			return "That provider hasn't verified your email address, so no account was made. Verify it with the provider, then sign in again.";
 		case "email_not_verified":
 			return "That provider's email isn't verified yet — verify it there, then try linking again.";
 		case "unable_to_link_account":

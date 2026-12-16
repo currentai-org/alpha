@@ -395,8 +395,7 @@ services:
   # sockguard.yaml beside this file is the policy. Pinned by digest because the policy is only as good as
   # the proxy enforcing it: the self-host CI's socket-proxy job sends `-v /:/host`,
   # `--privileged`, `--pid host` and `--network host` creates through it and fails unless all are refused.
-  # Anyone who can reach port 2375 on the compose network can create containers within that policy; it
-  # is not published.
+  # Only agent shares its internal network, so no other service can reach port 2375, and it is not published.
   # DOCKER_SOCK_GID is the numeric group of the Docker socket: `stat -c %g /var/run/docker.sock` on Linux.
   sockguard:
     logging: *logging
@@ -412,10 +411,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./sockguard.yaml:/etc/sockguard/sockguard.yaml:ro
     environment:
-      # Plain TCP on the compose network, never published; both acknowledgements are sockguard's own.
+      # Plain TCP on the internal sandbox-api network, never published; both acknowledgements are sockguard's own.
       SOCKGUARD_LISTEN_ADDRESS: ":2375"
       SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
       SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    networks: [sandbox-api]
     healthcheck:
       # Checks the Docker API answers through the socket and the proxy's own /health answers.
       test: ["CMD", "/sockguard", "verify"]
@@ -482,6 +482,8 @@ services:
       - |
         export WEBUI_SECRET_KEY="$$(cat /secrets/webui-secret-key)"
         exec /usr/local/bin/entrypoint.sh python serve.py
+    # default so web reaches it, sandbox-api so it reaches sockguard.
+    networks: [default, sandbox-api]
     environment:
       AGENT_SANDBOX_BACKEND: docker
       DOCKER_HOST: tcp://sockguard:2375
@@ -849,6 +851,13 @@ networks:
     ipam:
       config:
         - subnet: ${HEAL_SUBNET:-10.253.247.0/29}
+  # Only sockguard and agent: no other service can reach the Docker socket proxy, and the proxy reaches out to
+  # nothing. Fixed for the same reason as heal. Set SANDBOX_API_SUBNET if this range is taken on your host.
+  sandbox-api:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SANDBOX_API_SUBNET:-10.253.247.8/29}
 
 configs:
   # The master-key service's writer, shared with deploy/compose.yaml.

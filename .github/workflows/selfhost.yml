@@ -2055,7 +2055,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: A spoken sentence comes back as its words through web, and both voice controls work in a browser
         if: steps.scope.outputs.run == 'true'
@@ -2120,7 +2120,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: The README's block puts a CSV behind Datasette, and a question is answered from its rows
         if: steps.scope.outputs.run == 'true'
@@ -2208,7 +2208,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: setup.sh's data choice and the README's block answer from a CSV's rows
         if: steps.scope.outputs.run == 'true'
@@ -2474,7 +2474,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           pnpm install --frozen-lockfile
-          [ "$PART" != browser ] || pnpm exec playwright install --with-deps chromium
+          [ "$PART" != browser ] || { sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium; }
 
       - name: This commit's image is built
         if: steps.scope.outputs.run == 'true'
@@ -3219,7 +3219,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: A signed-in upload lands in My files on the volume
         working-directory: web

@@ -251,7 +251,10 @@ names, so the token web holds still works.
   `socket-proxy` job fails when any of these gets through it: a host-root bind (by `-v`, by `--mount`
   or as a local-driver volume), a bind of the Docker socket, a privileged container, an added
   capability, a device, the host PID or IPC namespace, the host network or an unconfined seccomp
-  profile.
+  profile. The proxy labels every container it creates and refuses any call on a container it did not
+  create, so it cannot reach web, the database or any other service, and only the sandbox service shares
+  its network. The same job fails if a container on another network reaches the proxy, or if the proxy
+  lets anyone inspect, exec into or remove a container it did not create.
 - **How many run at once.** One account has at most 4 sandboxes, one per conversation, and the whole stack at
   most 10. Starting another past 4 removes that account's longest unused one, with its files. At 10, the longest
   unused sandbox of anyone's goes once it has sat for 15 minutes, and until one has, chat says the server is
@@ -261,8 +264,8 @@ names, so the token web holds still works.
   `.env`; `0` removes a limit.
 - **What it does not isolate.** By default the container shares your host's kernel (Docker's runc), so a
   kernel flaw is a way out; gVisor, below, closes that. The socket proxy's policy is all that stands between the sandbox service and root on
-  the host through the Docker socket: anyone who can reach port 2375 on the compose network can create
-  containers within that policy, so do not publish it or attach other services to that network. One token
+  the host through the Docker socket: anyone who can reach port 2375 on the internal `sandbox-api` network can
+  create containers within that policy, so do not publish it or attach other services to that network. One token
   serves every account on the stack, and the sandbox service trusts web's word for which person a call is
   for, so it is only as safe as web is. Every signed-in account can use the sandbox. Files the code writes
   live in the sandbox's memory. They survive a restart of the sandbox service (`docker compose restart

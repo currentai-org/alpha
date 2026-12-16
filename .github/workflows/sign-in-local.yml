@@ -93,7 +93,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Migrate the test database
         run: pnpm db:migrate
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       - name: Sign-in walk
         # Blocking. Playwright empties its output directory when it starts, and the script's logs sit in
         # test-results/sign-in-local, so point Playwright one level down to keep them.

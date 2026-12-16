@@ -41,7 +41,7 @@ describe("sign-in counts a visitor under the address the rest of the app uses", 
 
 	it("replaces a header the visitor added to, and keeps the body", async () => {
 		const { requestWithVisitorAddress } = await import("./visitorAddress");
-		const req = requestWithVisitorAddress(event(() => "203.0.113.7"), { ADDRESS_HEADER: "X-Forwarded-For" });
+		const req = requestWithVisitorAddress(event(() => "203.0.113.7"));
 		expect(req.headers.get("x-forwarded-for")).toBe("203.0.113.7");
 		expect(req.method).toBe("POST");
 		expect(await req.json()).toEqual({ email: "a@example.org" });
@@ -52,13 +52,17 @@ describe("sign-in counts a visitor under the address the rest of the app uses", 
 		const none = () => {
 			throw new Error("address header absent");
 		};
-		const req = requestWithVisitorAddress(event(none), { ADDRESS_HEADER: "X-Real-IP" });
+		const req = requestWithVisitorAddress(event(none));
 		expect(req.headers.has("x-forwarded-for")).toBe(false);
 	});
 
-	it("leaves the request alone when ADDRESS_HEADER is unset", async () => {
+	it("ignores an address the caller wrote when no proxy names the visitor", async () => {
 		const { requestWithVisitorAddress } = await import("./visitorAddress");
-		const e = event(() => "192.0.2.2");
-		expect(requestWithVisitorAddress(e, {})).toBe(e.request);
+		// With ADDRESS_HEADER unset, adapter-node answers with the connection's own address.
+		const first = requestWithVisitorAddress(event(() => "192.0.2.2"));
+		const spoofed = event(() => "192.0.2.2");
+		spoofed.request.headers.set("x-forwarded-for", "198.51.100.99");
+		expect(first.headers.get("x-forwarded-for")).toBe("192.0.2.2");
+		expect(requestWithVisitorAddress(spoofed).headers.get("x-forwarded-for")).toBe("192.0.2.2");
 	});
 });

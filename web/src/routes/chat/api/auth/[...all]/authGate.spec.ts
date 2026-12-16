@@ -25,9 +25,18 @@ import { GET, POST } from "./+server";
 // A real, non-organization path, so the organization-route gate stays inert for the sign-in tests.
 function fakeEvent(pathname = "/chat/api/auth/callback/google") {
 	const url = new URL(`https://alpha.example.org${pathname}`);
-	return { url, request: new Request(url) } as Parameters<typeof GET>[0];
+	return { url, request: new Request(url), getClientAddress: () => "192.0.2.4" } as Parameters<typeof GET>[0];
 }
 const event = fakeEvent();
+
+/** Better Auth got this event's request, counted under the connection's address (visitorAddress.ts). */
+function expectReached(ev: Parameters<typeof GET>[0]) {
+	expect(getAuthHandler).toHaveBeenCalledTimes(1);
+	const sent = getAuthHandler.mock.calls[0][0] as Request;
+	expect(sent.url).toBe(ev.request.url);
+	expect(sent.method).toBe(ev.request.method);
+	expect(sent.headers.get("x-forwarded-for")).toBe("192.0.2.4");
+}
 
 describe("Better Auth catch-all route — sign-in reaches Better Auth with no flag in the way", () => {
 	beforeEach(() => {
@@ -40,7 +49,7 @@ describe("Better Auth catch-all route — sign-in reaches Better Auth with no fl
 
 		const res = await GET(event);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(event.request);
+		expectReached(event);
 		expect(await res.text()).toBe("ok");
 	});
 
@@ -49,7 +58,7 @@ describe("Better Auth catch-all route — sign-in reaches Better Auth with no fl
 
 		const res = await POST(event);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(event.request);
+		expectReached(event);
 		expect(await res.text()).toBe("ok");
 	});
 });
@@ -75,7 +84,7 @@ describe("Better Auth catch-all route — organization sub-path gate", () => {
 
 		const res = await GET(signinEvent);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(signinEvent.request);
+		expectReached(signinEvent);
 		expect(await res.text()).toBe("ok");
 	});
 
@@ -86,7 +95,7 @@ describe("Better Auth catch-all route — organization sub-path gate", () => {
 
 		const res = await GET(orgEvent);
 
-		expect(getAuthHandler).toHaveBeenCalledWith(orgEvent.request);
+		expectReached(orgEvent);
 		expect(await res.text()).toBe("ok");
 	});
 });
