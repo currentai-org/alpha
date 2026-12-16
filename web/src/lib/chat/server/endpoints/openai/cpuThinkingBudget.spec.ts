@@ -73,12 +73,21 @@ describe("a reasoning model on a self-host's CPU answers inside the generation w
 		expect(budget).toBeGreaterThan(0);
 	});
 
+	it("sends the same cap in llama.cpp's own field, which its server reads instead of vLLM's", async () => {
+		settings.LOCAL_MODEL_ALIAS = "qwen3-4b-thinking";
+		const body = await answerRequest("qwen3-4b-thinking");
+		expect(body.reasoning_budget_tokens).toBeGreaterThan(0);
+		expect(body.reasoning_budget_tokens).toBe(body.thinking_token_budget);
+	});
+
 	it("sends no cap for a model the operator did not name as their CPU model", async () => {
 		expect((await answerRequest("minicpm5-1b")).thinking_token_budget).toBeUndefined();
 	});
 
 	it("sends no cap to a hosted model", async () => {
 		settings.LOCAL_MODEL_ALIAS = "minicpm5-1b";
-		expect((await answerRequest("mistral-large-2610")).thinking_token_budget).toBeUndefined();
+		const body = await answerRequest("mistral-large-2610");
+		expect(body.thinking_token_budget).toBeUndefined();
+		expect(body.reasoning_budget_tokens).toBeUndefined();
 	});
 });
