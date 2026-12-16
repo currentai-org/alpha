@@ -29,6 +29,9 @@ aliases:
 update_check: false
 feedback_enabled: false
 platform_url: ""
+# Nor the daily catalog download from mozilla-ai.github.io: model details come from the catalog bundled with
+# Otari, and prices don't depend on it.
+models_dev_metadata: false
 
 budgets:
   per-person:
