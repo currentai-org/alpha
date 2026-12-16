@@ -128,7 +128,8 @@ export default class FlakyTestsReporter implements Reporter {
 					'| test | attempts | first failure |',
 					'| --- | --- | --- |',
 					...this.flaky.map(
-						(f) => `| \`${f.title}\` | ${f.attempts} | ${f.firstFailure.replace(/[\\|]/g, '\\$&')} |`
+						(f) =>
+							`| \`${f.title}\` | ${f.attempts} | ${f.firstFailure.replace(/[\\|]/g, '\\$&')} |`
 					),
 					''
 				].join('\n'),

@@ -24,7 +24,7 @@ describe('the changelog vouches for every public name — an unrecorded change f
 	});
 });
 
-describe('an entry's notes carry no HTML comment', () => {
+describe('the notes of an entry carry no HTML comment', () => {
 	it('strips a comment that only appears once another is removed', () => {
 		const raw = '---\nbump: patch\nsummary: s\n---\n\nkept <!<!-- a -->-- b --> text\n';
 		const notes = parseEntry('2026-01-01-c', raw).notes;
