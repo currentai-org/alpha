@@ -406,3 +406,42 @@ describe("detectFabricatedSources reads the answer, never the reasoning", () => 
 		expect(cleaned).toBe(text);
 	});
 });
+
+describe("stripTrailingTitleDump — scripts written without spaces between words", () => {
+	// Thai, Lao and Khmer put no space between words, so a title is one unbroken run of letters and marks,
+	// and a title with no combining mark in it is a single word to the matcher.
+	const cases = [
+		{
+			script: "Thai",
+			answer: "สภาพภูมิอากาศของโลกกำลังเปลี่ยนแปลงอย่างรวดเร็วและส่งผลกระทบต่อทุกประเทศ.",
+			// The first two carry no vowel or tone marks, so no mark splits them into pieces.
+			titles: ["ทะเลสาบสงขลา", "ประเทศไทยและลาว", "รายงานการประเมินฉบับที่หก"],
+			publisher: "วิกิพีเดีย",
+		},
+		{
+			script: "Lao",
+			answer: "ສະພາບດິນຟ້າອາກາດຂອງໂລກກຳລັງປ່ຽນແປງຢ່າງໄວວາ ແລະ ສົ່ງຜົນກະທົບຕໍ່ທຸກປະເທດ.",
+			titles: ["ບົດລາຍງານການປະເມີນສະບັບທີຫົກ", "ໂຄງການອາເທມິສຂອງອົງການນາຊາ", "ກອງປະຊຸມສຸດຍອດກ່ຽວກັບດິນຟ້າອາກາດ"],
+			publisher: "ວິກິພີເດຍ",
+		},
+		{
+			script: "Khmer",
+			answer: "អាកាសធាតុរបស់ពិភពលោកកំពុងប្រែប្រួលយ៉ាងឆាប់រហ័ស ហើយប៉ះពាល់ដល់គ្រប់ប្រទេស.",
+			titles: ["របាយការណ៍វាយតម្លៃលើកទីប្រាំមួយ", "កម្មវិធីអាតេមីសរបស់អង្គការណាសា", "កិច្ចប្រជុំកំពូលស្តីពីអាកាសធាតុ"],
+			publisher: "វិគីភីឌា",
+		},
+	];
+	for (const { script, answer, titles, publisher } of cases) {
+		const sources: TrailingSourceListSource[] = titles.map((title, i) => ({ n: i + 1, title }));
+		it(`strips a ${script} single-marker title run`, () => {
+			const text = `${answer} [1] ${titles.map((t) => `${t} – ${publisher}`).join("  ")}`;
+			const { flagged, cleaned } = stripTrailingTitleDump(text, sources, { grounded: true });
+			expect(flagged).toBe(true);
+			expect(cleaned).toBe(answer);
+		});
+		it(`leaves a ${script} answer alone when it only names one source`, () => {
+			const text = `${answer} [1] ${titles[0]} – ${publisher}`;
+			expect(stripTrailingTitleDump(text, sources, { grounded: true })).toEqual({ flagged: false, cleaned: text });
+		});
+	}
+});
