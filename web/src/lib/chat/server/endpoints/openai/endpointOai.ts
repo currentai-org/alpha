@@ -967,7 +967,8 @@ export async function endpointOai(
 			};
 
 			// A reasoning model on a CPU gets a cap on its reasoning (harnessProfiles.ts `thinkingTokenBudget`),
-			// so its answer starts inside the generation watchdog.
+			// so its answer starts inside the generation watchdog. vLLM reads `thinking_token_budget` and
+			// llama.cpp's server `reasoning_budget_tokens`; each ignores the other's.
 			const thinkingTokenBudget = thinkingTokenBudgetFor(profileModel);
 			const body = {
 				model: modelId,
@@ -1033,7 +1034,9 @@ export async function endpointOai(
 					...body,
 					...(effort ? { reasoning_effort: effort } : {}),
 					...(reasoningOff ? reasoningOff.fields : {}),
-					...(thinkingTokenBudget !== null ? { thinking_token_budget: thinkingTokenBudget } : {}),
+					...(thinkingTokenBudget !== null
+						? { thinking_token_budget: thinkingTokenBudget, reasoning_budget_tokens: thinkingTokenBudget }
+						: {}),
 					model: wireModel,
 					messages: msgs,
 					...(toolChoice && kit ? { tools: kit.definitions, tool_choice: wireToolChoice(toolChoice, requestedModel) } : {}),

@@ -20,6 +20,7 @@ const PARAM_KEYS = [
 	"presence_penalty",
 	"reasoning_effort",
 	"thinking_token_budget",
+	"reasoning_budget_tokens",
 	"disable_fallbacks",
 	"parallel_tool_calls",
 ] as const;
