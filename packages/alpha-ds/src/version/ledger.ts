@@ -109,10 +109,20 @@ export function parseEntry(id: string, raw: string): LedgerEntry {
 		date,
 		bump,
 		summary: meta.summary,
-		notes: body.replace(/<!--[\s\S]*?-->/g, '').trim(),
+		notes: withoutComments(body).trim(),
 		baseline,
 		surface
 	};
+}
+
+/** Strips HTML comments until none is left, so a comment split around another one cannot survive. */
+function withoutComments(text: string): string {
+	let out = text;
+	for (let prev = ''; prev !== out; ) {
+		prev = out;
+		out = out.replace(/<!--[\s\S]*?-->/g, '');
+	}
+	return out;
 }
 
 /** Fold every entry into the current version, per-entry versions and the vouched-for surface. */

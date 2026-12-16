@@ -360,6 +360,7 @@ export default defineConfig({
 						'evals/**/*.{test,spec}.{js,ts}',
 						'scripts/**/*.{test,spec}.{js,ts}',
 						'e2e/__tests__/**/*.{test,spec}.{js,ts}',
+						'eslint-rules/**/*.{test,spec}.{js,ts}',
 						alphaDsSpecs
 					],
 					exclude: [svelteSpecs, alphaDsSvelteSpecs, liveSpecs, ...STATEFUL_SERVER_SPECS],

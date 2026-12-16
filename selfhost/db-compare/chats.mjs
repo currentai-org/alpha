@@ -26,7 +26,7 @@ if (!app || !base || !out) {
 	process.exit(2);
 }
 const email = `compare-${app}@example.org`;
-const password = `Compare-${Math.random().toString(36).slice(2)}-Pw1!`;
+const password = `Compare-${crypto.randomUUID()}-Pw1!`;
 
 async function postJson(url, body, headers = {}) {
 	const res = await fetch(url, {

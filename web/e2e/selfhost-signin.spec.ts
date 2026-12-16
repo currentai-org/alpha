@@ -28,7 +28,7 @@ const mode = process.env.SELFHOST_SIGNIN_MODE ?? 'password';
 const mailpit = (process.env.MAILPIT_URL ?? 'http://localhost:8025').replace(/\/$/, '');
 // Not example.org: the app suppresses every send to that reserved domain (resend.ts isReservedTestAddress).
 const address = `selfhost-${mode}-${Date.now()}@alpha-selfhost.test`;
-const password = `cur4930-${Math.random().toString(36).slice(2)}-pw`;
+const password = `cur4930-${crypto.randomUUID()}-pw`;
 // The copy login/+page.svelte shows when sign-up is closed (selfHostSignUp.ts has the server's refusal).
 const signUpClosedCopy = 'Sign-up is closed on this server.';
 
