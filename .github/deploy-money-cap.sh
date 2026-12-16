@@ -7,6 +7,8 @@
 #
 #   .github/deploy-money-cap.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
+# MONEY_CAP_CASE=short-key sets a MONEY_CAP_ALPHA_KEY under 50 characters, which Otari 0.73 refuses: the money-cap
+# service must stop before Otari starts, with a message naming the setting, and the stack must not come up.
 # MONEY_CAP_CASE=too-small sets the cap below one turn's worst case instead: the first turn must be refused
 # with copy that blames the cap and never says the person's budget is used up, and web's log must carry the
 # operator's `money-cap-no-room` line.
@@ -48,6 +50,7 @@ fi
 # Otari's keys start tk-; LiteLLM takes only keys that start sk-.
 prefix=tk; [ "$gateway" = otari ] || prefix=sk
 key="$prefix-$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+[ "${MONEY_CAP_CASE:-spent}" != short-key ] || key="$prefix-$(openssl rand -hex 12)"
 {
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	if [ "$screen" = true ] && [ "${MONEY_CAP_INJURE:-none}" != no-screen ]; then
@@ -86,6 +89,15 @@ trap cleanup EXIT
 fail() { echo "MONEY CAP FAIL: $*" >&2; exit 1; }
 
 t0=$SECONDS
+if [ "${MONEY_CAP_CASE:-spent}" = short-key ]; then
+	[ "$gateway" = otari ] || { echo "MONEY_CAP_CASE=short-key runs on Otari only" >&2; exit 2; }
+	if docker compose up -d --wait --wait-timeout 300; then fail "the stack came up with a ${#key}-character MONEY_CAP_ALPHA_KEY"; fi
+	said=$(docker compose logs --no-color "$svc" 2>&1 | grep -m1 'MONEY_CAP_ALPHA_KEY in .env must be at least 50 characters' || true)
+	[ -n "$said" ] || fail "with a ${#key}-character key, $svc did not say why it stopped: $(docker compose logs --no-color --tail 5 "$svc" 2>&1)"
+	echo "ok   a ${#key}-character key stops $svc before Otari starts: ${said#*| }"
+	echo "PROBE money-cap pass · a short MONEY_CAP_ALPHA_KEY is refused by name"
+	exit 0
+fi
 docker compose up -d --wait --wait-timeout "$([ "$screen" = true ] && echo 1500 || echo 900)"
 echo "ok   stack up in $((SECONDS - t0)) s: $(docker compose ps --services | sort | tr '\n' ' ')"
 WEB=http://localhost:3000
