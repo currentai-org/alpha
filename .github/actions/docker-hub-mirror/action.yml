@@ -4,7 +4,9 @@ description: >
   mirror into $RUNNER_TEMP/buildkitd-docker-hub-mirror.toml for setup-buildx's buildkitd-config.
   Images keep their Docker Hub names. A pull asks the mirror first and, when the mirror refuses (its
   shared per-minute quota answers 429) or lacks the image, Docker Hub itself, so one registry's limit
-  no longer fails the job. Needs no account or secret, so a fork's CI runs it too.
+  no longer fails the job. Pulls go without a Docker Hub login: a login the runner came with is
+  dropped, so one Docker Hub refuses can't fail a pull the mirror or an anonymous pull would serve.
+  Needs no account or secret, so a fork's CI runs it too.
 inputs:
   standin-model:
     description: >
@@ -15,6 +17,18 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Docker Hub pulls go without a login
+      shell: bash
+      run: |
+        # The docker client sends its Docker Hub login with every docker.io pull, the mirror's included,
+        # so a login Docker Hub refuses fails pulls that would pass without one. Names only, never values.
+        cfg="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+        if [ -s "$cfg" ]; then
+          echo "docker client logins before: $(jq -c '{auths: (.auths // {} | keys), credsStore: (.credsStore // null), credHelpers: (.credHelpers // {} | keys)}' "$cfg")"
+        fi
+        docker logout > /dev/null 2>&1 || true
+        docker logout https://index.docker.io/v1/ > /dev/null 2>&1 || true
+
     - name: Docker daemon pulls Docker Hub images through the mirror
       shell: bash
       run: |
