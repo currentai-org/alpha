@@ -123,7 +123,7 @@ jobs:
         if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
         run: |
           pnpm install --frozen-lockfile
-          cd web && pnpm exec playwright install --with-deps chromium
+          cd web && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: Assert the suite collected every @no-replay spec
         if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay' && env.PROVE_RED != 'leak'

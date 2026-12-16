@@ -129,7 +129,7 @@ jobs:
           pnpm db:migrate
       - name: Install Chromium
         working-directory: web
-        run: pnpm exec playwright install --with-deps chromium
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       - name: Seed, serve Alpha, walk the move
         run: bash selfhost/open-webui-usage/owui-real.sh
       - name: Open WebUI log on failure

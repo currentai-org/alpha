@@ -47,7 +47,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile --filter "./web..."
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       - name: Compare
         shell: bash
         env:

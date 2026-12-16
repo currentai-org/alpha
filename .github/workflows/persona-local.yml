@@ -119,7 +119,7 @@ jobs:
       - name: Install
         run: |
           pnpm install --frozen-lockfile
-          cd web && pnpm exec playwright install --with-deps chromium
+          cd web && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: Migrate the test database
         working-directory: web

@@ -76,7 +76,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Migrate the test database
         run: pnpm db:migrate
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       # SeaweedFS (Apache-2.0) in its one-process `mini` mode, pinned by digest. MinIO's images are gone
       # from both quay.io and Docker Hub. `mini` makes its first identity from AWS_ACCESS_KEY_ID and
       # AWS_SECRET_ACCESS_KEY, creates S3_BUCKET, and serves S3 on 8333.
