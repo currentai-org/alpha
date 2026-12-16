@@ -118,10 +118,11 @@ export function parseEntry(id: string, raw: string): LedgerEntry {
 /** Strips HTML comments until none is left, so a comment split around another one cannot survive. */
 function withoutComments(text: string): string {
 	let out = text;
-	for (let prev = ''; prev !== out; ) {
+	let prev: string;
+	do {
 		prev = out;
 		out = out.replace(/<!--[\s\S]*?-->/g, '');
-	}
+	} while (out !== prev);
 	return out;
 }
 
