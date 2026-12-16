@@ -132,7 +132,7 @@ jobs:
         run: pnpm i18n:compile
       - name: Headless Chromium
         working-directory: web
-        run: pnpm exec playwright install --with-deps chromium-headless-shell
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium-headless-shell
       # vite.config.ts's client project excludes the files that already failed when this job first ran.
       - name: Component tests
         working-directory: web

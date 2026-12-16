@@ -70,7 +70,7 @@ jobs:
       - name: Playwright, for the Svelte candidate's browser project
         if: steps.pick.outputs.files != ''
         working-directory: web
-        run: pnpm exec playwright install --with-deps chromium
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
       - name: Env scaffold, messages and the test database
         if: steps.pick.outputs.files != ''
         working-directory: web
