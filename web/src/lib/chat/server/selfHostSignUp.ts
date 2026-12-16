@@ -15,8 +15,6 @@ import { SIGN_UP_CLOSED_CODE, SIGN_UP_CLOSED_MESSAGE } from "$lib/chat/signUpClo
 
 /** The Better Auth route a password account is created on. */
 const PASSWORD_SIGN_UP_PATH = "/sign-up/email";
-// A code sign-in creates an account for an address that has none, so it is a sign-up too.
-const SIGN_UP_PATHS = new Set([PASSWORD_SIGN_UP_PATH, "/sign-in/email-otp"]);
 
 
 /** True only for ALPHA_OPEN_SIGNUP="true" (case and surrounding space ignored). */
@@ -66,9 +64,9 @@ function closed(): APIError {
 	return new APIError("FORBIDDEN", { code: SIGN_UP_CLOSED_CODE, message: SIGN_UP_CLOSED_MESSAGE });
 }
 
-/** databaseHooks.user.create.before: refuse a password or code sign-up once an account exists. */
+/** databaseHooks.user.create.before: refuse a password sign-up once an account exists. */
 export async function refuseClosedSignUp(ctx: { path?: string } | null | undefined): Promise<void> {
-	if (!SIGN_UP_PATHS.has(ctx?.path ?? "") || !signUpLimited()) return;
+	if (ctx?.path !== PASSWORD_SIGN_UP_PATH || !signUpLimited()) return;
 	if (await anyAccountExists()) throw closed();
 }
 
@@ -82,7 +80,7 @@ export async function undoLosingFirstSignUp(
 	created: { id: string; createdAt: Date },
 	ctx: { path?: string } | null | undefined
 ): Promise<void> {
-	if (!SIGN_UP_PATHS.has(ctx?.path ?? "") || !signUpLimited()) return;
+	if (ctx?.path !== PASSWORD_SIGN_UP_PATH || !signUpLimited()) return;
 	const { user } = schema;
 	const older = await getDb()
 		.select({ id: user.id })

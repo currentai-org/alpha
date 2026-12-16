@@ -1053,7 +1053,7 @@ function buildAuth() {
 				before: createAuthMiddleware(async (ctx) => {
 					const kind = tryKindFor(ctx.path, ctx.body);
 					if (!kind) return;
-					if (await countTry(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? {}, ctx.context.options))) return;
+					if (await countTry(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options))) return;
 					throw new APIError("TOO_MANY_REQUESTS", {
 						code: kind === "password" ? PASSWORD_TRIES_CODE : CODE_TRIES_CODE,
 						message: kind === "password" ? PASSWORD_TRIES_MESSAGE : CODE_TRIES_MESSAGE,
@@ -1065,7 +1065,7 @@ function buildAuth() {
 					const returned = ctx.context.returned;
 					if (returned === undefined || isAPIError(returned) || returned instanceof Error) return;
 					if (returned instanceof Response && !returned.ok) return;
-					await clearTries(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? {}, ctx.context.options));
+					await clearTries(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options));
 				}),
 			},
 			emailAndPassword: {
