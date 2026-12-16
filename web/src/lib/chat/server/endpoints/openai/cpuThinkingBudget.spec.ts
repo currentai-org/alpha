@@ -81,7 +81,9 @@ describe("a reasoning model on a self-host's CPU answers inside the generation w
 	});
 
 	it("sends no cap for a model the operator did not name as their CPU model", async () => {
-		expect((await answerRequest("minicpm5-1b")).thinking_token_budget).toBeUndefined();
+		const body = await answerRequest("minicpm5-1b");
+		expect(body.thinking_token_budget).toBeUndefined();
+		expect(body.reasoning_budget_tokens).toBeUndefined();
 	});
 
 	it("sends no cap to a hosted model", async () => {

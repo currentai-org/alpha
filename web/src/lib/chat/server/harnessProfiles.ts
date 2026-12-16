@@ -113,8 +113,8 @@ type HarnessProfile = Readonly<{
 	reasoningTokens?: number;
 	/**
 	 * The most tokens this model may spend reasoning before it must answer, sent as vLLM's per-request
-	 * `thinking_token_budget`; the server's reasoning parser then closes the reasoning and the answer
-	 * starts. Absent means no cap. For a reasoning model on a CPU, whose unbounded reasoning
+	 * `thinking_token_budget` and llama.cpp's `reasoning_budget_tokens`; the server then closes the
+	 * reasoning and the answer starts. Keep it above 0: llama.cpp's server takes 0 as no cap. Absent means no cap. For a reasoning model on a CPU, whose unbounded reasoning
 	 * runs the turn past the generation watchdog before its first answer token. A server that does not
 	 * know the field ignores it.
 	 */
@@ -268,6 +268,8 @@ const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, 
  */
 // The CPU row's reasoning cap. At 64, minicpm5-1b under vLLM on 2 CPUs gives its first answer token in
 // about 36 s on a ~3,150-token prompt, with the same answer length; a cap of 256 does not bind on it.
+// On llama.cpp's server, Qwen3-4B-Thinking-2507 on 2 CPUs answers "Say hello." in 77 tokens at 64,
+// against about 300 uncapped.
 const CPU_THINKING_TOKEN_BUDGET = 64;
 
 /** A model on the self-host's bundled CPU llama.cpp: its default alias's row, and LOCAL_MODEL_ALIAS's. */
