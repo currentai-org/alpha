@@ -19,13 +19,11 @@ export function warnIfVisitorAddressUnread(headers: Headers, env: NodeJS.Process
 }
 
 /** The request Better Auth reads. Its own per-address limits take X-Forwarded-For as sent, and share one
- *  count between everyone whose header holds two addresses, so with ADDRESS_HEADER set it gets the one
- *  address the rest of the app uses. */
+ *  count between everyone whose header holds two addresses, so it always gets the one address the rest of
+ *  the app uses: the connection's address with ADDRESS_HEADER unset, never one the caller wrote. */
 export function requestWithVisitorAddress(
-	event: Pick<RequestEvent, "request" | "getClientAddress">,
-	env: NodeJS.ProcessEnv = process.env
+	event: Pick<RequestEvent, "request" | "getClientAddress">
 ): Request {
-	if (!env.ADDRESS_HEADER) return event.request;
 	const headers = new Headers(event.request.headers);
 	try {
 		headers.set("x-forwarded-for", event.getClientAddress());
