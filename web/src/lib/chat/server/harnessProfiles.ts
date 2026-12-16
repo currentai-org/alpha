@@ -266,11 +266,11 @@ const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, 
  * One row per model the catalog can serve (every model with a qualification record, which is what
  * MODEL_ALLOWLIST may offer) plus the side-call models whose words reach the visitor. The evidence for each field is with the field's ticket.
  */
-// The CPU row's reasoning cap. Replaying a self-host walk's largest answer request (about 3,150 prompt
-// tokens) to minicpm5-1b under vLLM on 2 CPUs: uncapped, the first answer token came at 151 s; capped at
-// 256 the model reasoned as long as uncapped, so 256 does not bind; capped at 64 it reasoned half as
-// much and answered at 36 s, finishing at 38 s, the same answer length. That is a quarter of the 150 s
-// GENERATION_TIMEOUT_MS a CPU self-host sets, leaving the turn's cold prefill and side calls room.
+// The CPU row's reasoning cap. One replay per cap of a self-host walk's largest answer request (about
+// 3,150 prompt tokens) to minicpm5-1b under vLLM on 2 CPUs: at 256 it reasoned as long as with no cap
+// (1,297 against 1,201 characters) and its first answer token came at 62.5 s; at 64 it reasoned half as
+// much (635) and answered at 36 s, finishing at 38 s, with the same answer length. The uncapped replay
+// (151 s) is left out: it likely shared the CPUs with the turn the walk had just aborted.
 const CPU_THINKING_TOKEN_BUDGET = 64;
 
 /** A model on the self-host's bundled CPU llama.cpp: its default alias's row, and LOCAL_MODEL_ALIAS's. */
