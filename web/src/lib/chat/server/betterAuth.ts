@@ -22,7 +22,7 @@
  */
 import { DEPLOYMENT } from "$lib/deployment";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getIP, isAPIError } from "better-auth/api";
 // Per-plugin subpaths: the better-auth/plugins barrel loads every plugin (~2.6 s), and this
 // file sits under every auth spec.
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -54,8 +54,13 @@ import { refreshProviderEmail } from "$lib/chat/server/refreshProviderEmail";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
-import { clearPasswordTries, countPasswordTry } from "$lib/chat/server/db/passwordTryRate";
-import { PASSWORD_TRIES_CODE, PASSWORD_TRIES_MESSAGE } from "$lib/chat/passwordTries";
+import { clearTries, countTry, type TryKind } from "$lib/chat/server/db/passwordTryRate";
+import {
+	CODE_TRIES_CODE,
+	CODE_TRIES_MESSAGE,
+	PASSWORD_TRIES_CODE,
+	PASSWORD_TRIES_MESSAGE,
+} from "$lib/chat/passwordTries";
 import { refuseClosedSignUp, undoLosingFirstSignUp } from "$lib/chat/server/selfHostSignUp";
 import { applySignInAdmin, noteOrgClaimRole, orgClaimRoleFor } from "$lib/chat/server/configuredAdmins";
 import { deviceIdForSignIn, newDeviceNoticeAccount, noticeNewDevice } from "$lib/chat/server/newDeviceNotice";
@@ -849,6 +854,16 @@ export async function venueSignInRule(
 	return { window: carved.window, max: carved.max * SIGN_IN_SHARED_IP_MULTIPLIER };
 }
 
+// The routes that check a password or a sign-in code against an account, and which counter each draws on.
+const CODE_TRY_PATHS = new Set(["/sign-in/email-otp", "/email-otp/verify-email", "/email-otp/reset-password"]);
+export function tryKindFor(path: string | undefined, body: unknown): TryKind | null {
+	const fields = (body ?? {}) as { email?: unknown; otp?: unknown };
+	if (typeof fields.email !== "string") return null;
+	if (path === "/sign-in/email") return "password";
+	if (path && CODE_TRY_PATHS.has(path) && typeof fields.otp === "string") return "code";
+	return null;
+}
+
 // Kept as a plain function (not inlined into getAuth) so `ReturnType<typeof buildAuth>` below infers
 // the CONCRETE options type TypeScript resolved from this literal — `ReturnType<typeof betterAuth>`
 // directly would widen to the generic `Auth<BetterAuthOptions>`, which the specific instance built here
@@ -1031,18 +1046,26 @@ function buildAuth() {
 			// necessity, as there is no mail to verify with; the operator owns who reaches the stack. Never on a
 			// hosted deployment. The email-OTP plugin stays registered: a code still lands in the verification
 			// table, which the stack's own e2e specs read.
-			// Wrong passwords are counted per account, before the password is checked (db/passwordTryRate.ts).
+			// Wrong passwords and wrong sign-in codes are counted per account and per account and address, before
+			// the password or code is checked (db/passwordTryRate.ts). The address is the one Better Auth's own
+			// rate limit reads.
 			hooks: {
 				before: createAuthMiddleware(async (ctx) => {
-					if (ctx.path !== "/sign-in/email" || typeof ctx.body?.email !== "string") return;
-					if (await countPasswordTry(ctx.body.email)) return;
+					const kind = tryKindFor(ctx.path, ctx.body);
+					if (!kind) return;
+					if (await countTry(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? {}, ctx.context.options))) return;
 					throw new APIError("TOO_MANY_REQUESTS", {
-						code: PASSWORD_TRIES_CODE,
-						message: PASSWORD_TRIES_MESSAGE,
+						code: kind === "password" ? PASSWORD_TRIES_CODE : CODE_TRIES_CODE,
+						message: kind === "password" ? PASSWORD_TRIES_MESSAGE : CODE_TRIES_MESSAGE,
 					});
 				}),
 				after: createAuthMiddleware(async (ctx) => {
-					if (ctx.path === "/sign-in/email" && ctx.context.newSession) await clearPasswordTries(ctx.body.email);
+					const kind = tryKindFor(ctx.path, ctx.body);
+					if (!kind) return;
+					const returned = ctx.context.returned;
+					if (returned === undefined || isAPIError(returned) || returned instanceof Error) return;
+					if (returned instanceof Response && !returned.ok) return;
+					await clearTries(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? {}, ctx.context.options));
 				}),
 			},
 			emailAndPassword: {

@@ -18,7 +18,12 @@
 	import { authClient, passkeyOptionsSettled } from "$lib/chat/authClient";
 	import { brandOf } from "$lib/chat/brand";
 	import { SIGN_UP_CLOSED_CODE, SIGN_UP_CLOSED_MESSAGE } from "$lib/chat/signUpClosed";
-	import { PASSWORD_TRIES_CODE, PASSWORD_TRIES_MESSAGE } from "$lib/chat/passwordTries";
+	import {
+		CODE_TRIES_CODE,
+		CODE_TRIES_MESSAGE,
+		PASSWORD_TRIES_CODE,
+		PASSWORD_TRIES_MESSAGE,
+	} from "$lib/chat/passwordTries";
 	import { friendlyAuthErrorMessage, friendlyOrgSignInError, friendlyPasskeyError } from "$lib/chat/authErrorMessages";
 	// The only way to interrupt an in-flight passkey ceremony (navigator.credentials.get())
 	// is SimpleWebAuthn's own abort singleton — startAuthentication() (called inside Better Auth's
@@ -235,14 +240,18 @@
 	// for a person reading it. Map the ones we know; fall back to the raw message for anything else
 	// rather than inventing a blanket "something went wrong" that hides real detail.
 	const RATE_LIMITED = "rate-limited";
-	const DEAD_CODE_ERRORS = new Set(["OTP expired", "Too many attempts", RATE_LIMITED]);
+	const DEAD_CODE_ERRORS = new Set(["OTP expired", "Too many attempts", RATE_LIMITED, CODE_TRIES_CODE]);
 	// The rate limiter answers a burst of tries with a 429 before email-otp sees the code,
 	// and that code is spent by the time the limit lifts, so it is a dead code too.
-	function otpErrorKey(error: { status?: number; message?: string }): string | undefined {
+	// The account's own pause on wrong codes (CODE_TRIES_CODE) is a 429 too, but waits longer than a minute.
+	function otpErrorKey(error: { status?: number; code?: string; message?: string }): string | undefined {
+		if (error.code === CODE_TRIES_CODE) return CODE_TRIES_CODE;
 		return error.status === 429 ? RATE_LIMITED : error.message;
 	}
 	function friendlyOtpError(message: string | undefined): string {
 		switch (message) {
+			case CODE_TRIES_CODE:
+				return CODE_TRIES_MESSAGE;
 			case RATE_LIMITED:
 				return "Too many tries in a row, so that code no longer works. Wait a minute, then send a new code below.";
 			case "OTP expired":
