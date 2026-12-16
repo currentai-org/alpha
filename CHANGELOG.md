@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.3.0-preview.44](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.43...v0.3.0-preview.44) (2026-12-16)
+
+No database migration. One setting is refused: with the money-cap profile, a `MONEY_CAP_ALPHA_KEY` under 50 characters stops the gateway at start, naming the setting (`openssl rand -hex 32` makes one).
+
+A reasoning model on a CPU self-host now answers inside the turn's time limit: the CPU profile caps its reasoning per request. Develop offers SEA-LION v5 397B, as production does.
+
+### Features
+
+* **chat:** a deployment can name `gatewayAliases`, hosts that reach the same gateway, so its measured model profiles apply through a proxy too ([#790](https://github.com/currentai-org/alpha/pull/790))
+* **models:** develop offers SEA-LION v5 397B, and Auto there picks it for Lao and Vietnamese ([#809](https://github.com/currentai-org/alpha/pull/809))
+
+### Bug Fixes
+
+* **chat:** a CPU self-host's chat requests carry a reasoning cap (vLLM's `thinking_token_budget`), so the first answer token arrives before the turn's time limit. A server that doesn't know the field ignores it ([#808](https://github.com/currentai-org/alpha/pull/808))
+* **chat:** a trailing source-title list is stripped from Thai, Lao, Khmer and Burmese answers ([#806](https://github.com/currentai-org/alpha/pull/806), [#807](https://github.com/currentai-org/alpha/pull/807))
+* **chat:** PDFs are read in a child process that is ended past 384 MB or its time limit, so one large PDF no longer ends the server ([#793](https://github.com/currentai-org/alpha/pull/793))
+* **chat:** all attachments in one message, nested archives included, share one 200 MB unzip budget ([#794](https://github.com/currentai-org/alpha/pull/794))
+* **chat:** an imported conversation over 1,000 messages is skipped with the reason in the import report, where a long one used memory growing with its square ([#792](https://github.com/currentai-org/alpha/pull/792))
+* **chat:** a DOCX read's time limit starts when its turn in the queue comes ([#795](https://github.com/currentai-org/alpha/pull/795))
+* **chat:** a workspace invitation or role change accepts only admin or member ([#795](https://github.com/currentai-org/alpha/pull/795), [#796](https://github.com/currentai-org/alpha/pull/796))
+* **chat:** the Open WebUI import no longer links a sign-in to an account it matched by email alone; pass `--link-by-email` to link it ([#795](https://github.com/currentai-org/alpha/pull/795))
+* **deploy:** the money-cap gateway runs Otari 0.73.0 and contacts no server of its own ([#804](https://github.com/currentai-org/alpha/pull/804))
+* **deploy:** `setup.sh` offers your own model server when you pay no provider ([#805](https://github.com/currentai-org/alpha/pull/805))
+* **selfhost:** `update.sh` accepts only the image signed by its own release tag's build ([#791](https://github.com/currentai-org/alpha/pull/791))
+* **selfhost:** the datasette and storage-backup images take current Debian 13 bases ([#798](https://github.com/currentai-org/alpha/pull/798), [#800](https://github.com/currentai-org/alpha/pull/800))
+
+### Documentation
+
+* **selfhost:** chat sealing is an opt-in; the README says how to offer it and what a sealed account gives up ([#803](https://github.com/currentai-org/alpha/pull/803))
+
 ## [0.3.0-preview.43](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.42...v0.3.0-preview.43) (2026-12-14)
 
 No database migration, no breaking change and no new setting.
