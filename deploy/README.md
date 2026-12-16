@@ -363,7 +363,7 @@ spent their budget. Alpha then tells them the budget is used up and the UTC time
 ```sh
 COMPOSE_PROFILES=money-cap            # beside any profiles already listed
 OPENAI_BASE_URL=http://money-cap:8000/api/v1
-OPENAI_API_KEY=<a long random key>    # the same value as MONEY_CAP_ALPHA_KEY
+OPENAI_API_KEY=<openssl rand -hex 32> # at least 50 characters; the same value as MONEY_CAP_ALPHA_KEY
 MODEL_GATEWAY_SENDS_USER=true         # each person's id reaches Otari as `user`
 MONEY_CAP_ALPHA_KEY=<the same key>
 MONEY_CAP_PROVIDER_KEY=<your Mistral API key>
@@ -592,6 +592,11 @@ unattended updater renames it on its next run, within the hour.
 release the sandbox refuses to start on Docker's default runtime there, and chat's code tools are off until
 it runs under gVisor. Web and chat keep working. Install gVisor and add `AGENT_SANDBOX_RUNTIME=runsc` to
 `.env`, as [Guest chat](#guest-chat) says, then run `docker compose up -d`.
+
+**If `COMPOSE_PROFILES` in `.env` names `money-cap`:** Otari now needs `MONEY_CAP_ALPHA_KEY` to be at least 50
+characters. When it is shorter, the `money-cap` service stops with a message naming it, `docker compose up
+--wait` reports it failed, and chat gets no answers until it runs. Before upgrading, make a new key with `openssl rand -hex 32`, put it in `.env` as both
+`MONEY_CAP_ALPHA_KEY` and `OPENAI_API_KEY`, then upgrade as above.
 
 **From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
 `.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or

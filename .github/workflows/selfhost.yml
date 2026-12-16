@@ -1269,6 +1269,23 @@ jobs:
           fi
           exit "$code"
 
+      # The same stack with a MONEY_CAP_ALPHA_KEY under 50 characters: money-cap stops before Otari starts and
+      # says which setting is too short, so an install upgraded with an old short key fails loudly.
+      - name: A short money-cap key is refused by name
+        env:
+          MONEY_CAP_CASE: short-key
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-short-key.log
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap::the short-key case exited $code. The web and money-cap logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
       # The same stack with the cap below one turn's worst case: Otari refuses the first turn with no reset
       # time, the guest reads that the cap has no room and waiting will not help (never that their budget is used up), and web logs a
       # `money-cap-no-room` line for the operator.

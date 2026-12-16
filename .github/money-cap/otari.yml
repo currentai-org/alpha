@@ -23,6 +23,11 @@ pricing:
 aliases:
   mistral-large-2610: aimock:mistral-large-2610
 
+# Otari contacts no server of its own: no update check, no feedback, no otari.ai platform link.
+update_check: false
+feedback_enabled: false
+platform_url: ""
+
 budgets:
   per-person:
     max_budget: "${MONEY_CAP_USD}"

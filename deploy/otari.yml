@@ -25,6 +25,11 @@ aliases:
   mistral-large-2512: mistral:mistral-large-2512
   mistral-small-2603: mistral:mistral-small-2603
 
+# Otari contacts no server of its own: no update check, no feedback, no otari.ai platform link.
+update_check: false
+feedback_enabled: false
+platform_url: ""
+
 budgets:
   per-person:
     max_budget: "${MONEY_CAP_USD}"

@@ -543,9 +543,20 @@ services:
     logging: *logging
     labels: *heal
     profiles: [money-cap]
-    # mzdotai/otari at f1cc877 (2026-12-08), pinned by digest.
-    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari@sha256:96ce4526f0ae8d977125436947d0a115549c48e552efb809421fe29997ae7f33}
-    command: ["otari", "serve", "--config", "/app/config.yml"]
+    # mzdotai/otari release 0.73.0 (2026-12-11), pinned by tag and digest.
+    image: ${OTARI_IMAGE:-docker.io/mzdotai/otari:0.73.0@sha256:ac60ee12998ffa6ae9990248ba3047a70bee71c284fd64acbe4893998c35793e}
+    # Otari 0.73 refuses an API key under 50 characters without saying which setting holds it, so a short
+    # MONEY_CAP_ALPHA_KEY is refused here first, by name, with how to make one.
+    command:
+      - sh
+      - -c
+      - |
+        if [ "$${#MONEY_CAP_ALPHA_KEY}" -lt 50 ]; then
+          echo "money-cap: MONEY_CAP_ALPHA_KEY in .env must be at least 50 characters (it is $${#MONEY_CAP_ALPHA_KEY})." >&2
+          echo "Make one with: openssl rand -hex 32, and set OPENAI_API_KEY to the same value." >&2
+          exit 1
+        fi
+        exec otari serve --config /app/config.yml
     configs:
       - source: otari_config
         target: /app/config.yml
