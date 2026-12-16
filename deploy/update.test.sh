@@ -36,6 +36,9 @@ inspect)
 	if [ "$3" = '{{.Image}}' ]; then cat "$FAKE/web-image" 2> /dev/null; else echo alpha; fi
 	exit 0 ;;
 volume) [ "$2" = rm ] && touch "$FAKE/wiped-$3"; exit 0 ;;
+# Sandboxes: $FAKE/sandboxes lists their ids, $FAKE/owned the ones the socket proxy stamped with its owner.
+ps) [ "$2" = -aq ] && cat "$FAKE/sandboxes" 2> /dev/null; exit 0 ;;
+container) [ "$2" = inspect ] && grep -qx -- "${*: -1}" "$FAKE/owned" 2> /dev/null && echo alpha-sandbox; exit 0 ;;
 image)
 	touch "$FAKE/images"
 	case "$2" in
@@ -190,6 +193,14 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; sed 's/^/     
 host "$new"
 run
 check "a host on the newest release changes nothing" '[ "$(rc)" = 0 ] && out "the newest preview release" && ! called "compose up"'
+
+host "$new"
+printf 'sb-before\nsb-after\n' > "$FAKE/sandboxes"
+echo sb-after > "$FAKE/owned"
+run
+check "a sandbox the socket proxy never stamped is removed, and one it stamped is kept" \
+	'[ "$(rc)" = 0 ] && called "rm -f sb-before" && ! called "rm -f sb-after"'
+rm -f "$FAKE/sandboxes" "$FAKE/owned"
 
 host "$old" "ALERT_URL=https://alerts.example.org/alpha"
 run

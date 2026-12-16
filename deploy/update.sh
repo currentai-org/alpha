@@ -187,6 +187,17 @@ fi
 # volume stays.
 docker compose rm -fs files > /dev/null 2>&1 || true
 
+# The socket proxy only reaches containers and networks it stamped with its owner label (../selfhost/sockguard.yaml,
+# ownership), so a sandbox made before it did is one the sandbox service can neither use nor remove. Each goes
+# here, with its files, as a host restart takes them.
+unowned() { [ -z "$(docker "$1" inspect -f "{{with index $2 \"com.sockguard.owner\"}}{{.}}{{end}}" "$3" 2> /dev/null)" ]; }
+docker ps -aq --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
+	! unowned container .Config.Labels "$id" || docker rm -f "$id" > /dev/null 2>&1 || true
+done
+docker network ls -q --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
+	! unowned network .Labels "$id" || docker network rm "$id" > /dev/null 2>&1 || true
+done
+
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
 # sandbox/, it is built again and the sandbox restarted on it. Only a host running the sandbox
