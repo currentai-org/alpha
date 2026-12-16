@@ -51,6 +51,7 @@ import { authBaseURL, authOrigins } from "$lib/chat/server/authOrigins";
 import { deploymentInstance, isEventInstance } from "$lib/chat/server/instance";
 import { rememberActiveWorkspace, workspaceToResume } from "$lib/chat/server/resumeWorkspace";
 import { refreshProviderEmail } from "$lib/chat/server/refreshProviderEmail";
+import { refuseUnverifiedSignUp } from "$lib/chat/server/unverifiedSignUp";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
@@ -928,10 +929,13 @@ function buildAuth() {
 			// email, and Better Auth's own applyUpdateUserInfoOnLink (oauth2/link-account.mjs) excludes
 			// email from what a link can update — so a link never touches user.email and can't reach
 			// another account's rows.
-			// A returning OAuth sign-in takes the provider's new email when it is verified and
-			// nobody else holds it (refreshProviderEmail.ts). It never refuses a sign-in.
+			// A first sign-in through a provider makes an account only when the provider says the address is
+			// verified (unverifiedSignUp.ts). A returning OAuth sign-in takes the provider's new email when it
+			// is verified and nobody else holds it (refreshProviderEmail.ts), and never refuses a sign-in.
 			user: {
 				validateUserInfo: async (data, ctx) => {
+					const refused = refuseUnverifiedSignUp(data);
+					if (refused) return refused;
 					await refreshProviderEmail(data, ctx.context.internalAdapter);
 				},
 			},
