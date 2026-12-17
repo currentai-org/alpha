@@ -124,13 +124,16 @@ jobs:
       # every pull request in the batch must be opened by an account with write, maintain or admin permission
       # on this repository itself. Membership of the owning organisation is not enough, since an organisation
       # member may have no access to this repository. A commit's author is not checked, since anyone can write
-      # any name on a commit; the pull request's opener is the account GitHub saw. Any other batch fails here,
-      # before checkout, and is covered by the mock-model job alone.
+      # any name on a commit; the pull request's opener is the account GitHub saw. A GitHub App has no
+      # collaborator permission, so the organisation's own fleet apps are named in ORG_APPS: their logins end
+      # in [bot], which no person's account can, and only this organisation can own their slugs. Any other
+      # batch fails here, before checkout, and is covered by the mock-model job alone.
       - name: Is every pull request in the batch from someone with write access
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BASE: ${{ github.event.repository.default_branch }}
+          ORG_APPS: current-ai-fleet-planet[bot] current-ai-fleet-mayor[bot]
         run: |
           set -euo pipefail
           # The batch is this merge group's queue entry and every entry ahead of it, read from the merge queue
@@ -158,11 +161,16 @@ jobs:
           fi
           ok=true
           for pr in $prs; do
-            login=$(gh api "repos/$REPO/pulls/$pr" --jq .user.login)
+            opener=$(gh api "repos/$REPO/pulls/$pr" --jq '.user.type + " " + .user.login')
+            type=${opener%% *} login=${opener#* }
             sleep 1
-            perm=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission 2>/dev/null || echo none)
+            if [ "$type" = Bot ] && [[ " $ORG_APPS " == *" $login "* ]]; then
+              perm="organisation app"
+            else
+              perm=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission 2>/dev/null || echo none)
+            fi
             echo "#$pr: $login ($perm)"
-            case "$perm" in admin | maintain | write) ;; *) ok=false ;; esac
+            case "$perm" in admin | maintain | write | "organisation app") ;; *) ok=false ;; esac
             sleep 1
           done
           if [ "$ok" != true ]; then
