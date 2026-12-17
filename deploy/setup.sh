@@ -194,7 +194,9 @@ for f in "${features[@]}"; do
 		elif [ "${P[$i]}" = local-only ] && [ "$leave" != nothing ]; then r="only when nothing may leave"
 		elif [ "${SETUP[$i]}" = "setup.sh, if chosen" ]; then r="off unless you choose it: ALPHA_PICK=$f=${P[$i]}, or c at the prompt"
 		elif [ "${SETUP[$i]}" != setup.sh ]; then r="by hand: ${SETUP[$i]}"
-		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$left" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
+		# Memory left can be below zero on a busy machine; a piece that needs none (the bundled database, the
+		# files volume) still fits there.
+		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$((left < 0 ? 0 : left))" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
 			r="it doesn't fit: it needs $(gb "${RAM[$i]}") and ${CPU[$i]} CPUs, and $(gb "$((left < 0 ? 0 : left))") and $cpus CPUs are left beside $spent"
 			[ "${SHORT[$i]}" = - ] || r="$r. ${SHORT[$i]}"
 		fi
