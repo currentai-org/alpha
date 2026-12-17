@@ -1,5 +1,5 @@
 # Public AI sandbox service: chat's code sandbox behind an MCP endpoint. See deploy/README.md.
-FROM python:3.14-slim AS seccomp
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS seccomp
 # The sandbox's syscall filter, compiled once here so the runtime image carries only the BPF it loads.
 # deploy/seccomp/gen.c says what it denies and why.
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev \
@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev l
 COPY deploy/seccomp/gen.c /tmp/gen.c
 RUN gcc -O2 -Wall -Werror -o /tmp/gen /tmp/gen.c -lseccomp && /tmp/gen /tmp/seccomp.bpf
 
-FROM python:3.14-slim AS base
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS base
 
 # bwrap = the execution sandbox (AGENT_SANDBOX=bwrap); ca-certificates for upstream TLS.
 # nftables = the service's own egress allowlist (deploy/entrypoint.sh). util-linux supplies setpriv, which
