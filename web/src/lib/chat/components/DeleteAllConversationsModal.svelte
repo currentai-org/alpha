@@ -231,6 +231,13 @@
 							{/if}
 						</div>
 					{/if}
+					{#if page.data.selfHost === true}
+						<!-- A self-host's operator keeps backups of the whole database, and a deleted chat stays in
+						     each one until it ages out (selfhost/README.md, Back up and restore). -->
+						<p data-testid="wipe-backups-note">
+							Whoever runs this server keeps backups, and a copy can stay in those until they age out.
+						</p>
+					{/if}
 					<p class="font-medium text-fg-1">This action cannot be undone.</p>
 				</div>
 

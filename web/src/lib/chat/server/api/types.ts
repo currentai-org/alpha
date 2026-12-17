@@ -66,6 +66,8 @@ export interface FeatureFlags {
 	streamFollowEnabled: boolean;
 	/** Where the status links lead (statusPage.ts statusPageUrl()); null on a self-host with no STATUS_PAGE_URL, and then no link shows. */
 	statusPageUrl: string | null;
+	/** ALPHA_EDITION is "selfhost" (edition.ts selfHostEdition()): the operator, not us, keeps the backups. */
+	selfHost: boolean;
 	/** May this signed-in account share read-only chat links (share-links flag)? */
 	shareLinksEnabled: boolean;
 	/** May this caller tag chats? Signed in, since a tag is kept on the account. */
