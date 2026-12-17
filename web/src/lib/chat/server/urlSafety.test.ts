@@ -160,8 +160,14 @@ describe("special-use IPv4 and IPv4 carried inside IPv6 are refused", () => {
 			expect(isValidUrl(`https://${host}`), host).toBe(false);
 		}
 	});
+	it("refuses loopback written IPv4-compatible, and the site-local and local-use NAT64 ranges", () => {
+		for (const host of ["[::127.0.0.1]", "[::a9fe:a9fe]", "[fec0::1]", "[64:ff9b:1::7f00:1]", "[64:ff9b:1:abcd::1]"]) {
+			expect(isValidUrl(`https://${host}`), host).toBe(false);
+		}
+		expect(isValidUrlStrict("https://[::10.0.0.1]")).toBe(false);
+	});
 	it("still accepts a public IPv4 in each embedded form", () => {
-		for (const host of ["8.8.8.8", "[64:ff9b::808:808]", "[2002:808:808::1]"]) {
+		for (const host of ["8.8.8.8", "[64:ff9b::808:808]", "[2002:808:808::1]", "[::8.8.8.8]"]) {
 			expect(isValidUrl(`https://${host}`), host).toBe(true);
 		}
 	});
