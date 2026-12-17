@@ -60,8 +60,8 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		why: "Analytics keyed by HMAC ipHash — deleted directly.",
 	},
 	contributions: {
-		verdict: "wiped",
-		why: "Get-Involved submissions keyed by HMAC ipHash — deleted directly.",
+		verdict: "exempt",
+		why: "Get-Involved form rows carry no session or account id (user_id is never written, and migration 0061 cleared it), so no row can be tied to the caller; ipHash is a shared-IP key the daily sweep clears after the 24-hour rate-limit window. The privacy notice keeps a contribution's email until the person withdraws consent or asks for deletion.",
 	},
 	reports: {
 		verdict: "exempt",
@@ -218,7 +218,7 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 };
 
 /** Column names that make a table user-scoped. ipHash counts: it is pseudonymous, not anonymous, so
- *  Art. 17 still reaches it — that is exactly why message_events and contributions are wiped. */
+ *  Art. 17 still reaches it — that is exactly why message_events is wiped. */
 const USER_KEY = /^(userId|sessionId|ipHash)$/;
 
 function userScopedTables(): string[] {
@@ -241,7 +241,7 @@ function userScopedTables(): string[] {
 		// OWN `email` column, not a foreign-keyed userId — the invitee may not even have a `user` row
 		// yet. Named explicitly rather than widening USER_KEY, which would drag in every table with a
 		// plain `email` column regardless of whether it identifies a person (e.g. `contributions`,
-		// already wiped by ipHash, doesn't need email in the regex to be caught).
+		// already caught by its ipHash column, doesn't need email in the regex to be caught).
 		const name = getTableName(value);
 		const scoped =
 			name === "users" ||

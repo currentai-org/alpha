@@ -136,7 +136,7 @@
 	});
 
 	// Honest, plain-language list of what is cleared. One function for the confirm and the receipt, so
-	// the two panels cannot word the same bucket differently. Only nonzero buckets are shown so the panel doesn't list "0 contributions".
+	// the two panels cannot word the same bucket differently. Only nonzero buckets are shown so the panel doesn't list "0 usage records".
 	function linesFor(s: WipePreview | WipeSummary | null): string[] {
 		if (!s) return [];
 		const full = s as Partial<WipeSummary> & { agentHistoryPossible?: boolean };
@@ -145,7 +145,6 @@
 			s.conversations > 0 ? `${s.conversations} conversation${s.conversations === 1 ? "" : "s"}` : null,
 			s.settings > 0 ? "your saved settings" : null,
 			s.messageEvents > 0 ? `${s.messageEvents} usage record${s.messageEvents === 1 ? "" : "s"}` : null,
-			s.contributions > 0 ? `${s.contributions} form submission${s.contributions === 1 ? "" : "s"}` : null,
 			s.localInferenceEndpoints > 0 ? "your local inference server settings" : null,
 			s.storageLocations > 0
 				? "the links to your own storage buckets (the files in them stay in your account)"

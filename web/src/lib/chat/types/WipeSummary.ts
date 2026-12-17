@@ -7,7 +7,6 @@ export interface WipeSummary {
 	conversations: number;
 	settings: number;
 	messageEvents: number;
-	contributions: number;
 	/** Rows in `local_inference_endpoints` (a user's own LAN/self-hosted server config) —
 	 *  keyed by userId with an onDelete-cascade FK, but deleted explicitly here too (like
 	 *  account/passkey/session below) rather than relied on silently, so this summary — and
@@ -52,7 +51,6 @@ export type WipePreview = Pick<
 	| "conversations"
 	| "settings"
 	| "messageEvents"
-	| "contributions"
 	| "localInferenceEndpoints"
 	| "storageLocations"
 	| "safetyEvents"
