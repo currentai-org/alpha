@@ -238,8 +238,9 @@ from `.env`: nothing reads them now. The `agent-secrets`, `agent-token` and `age
 names, so the token web holds still works.
 
 - **Auth is on and its secret is yours.** The first start generates a random signing key and keeps it in
-  the `agent-secrets` volume. Web gets a token signed with that key, from the `agent-token` volume. The
-  sandbox service is not published on the host and refuses any call without that token.
+  the `agent-secrets` volume. Web gets a copy readable only by its own user, in the `agent-token` volume, and
+  signs a token good for five minutes for each call with it. The sandbox service is not published on the host
+  and refuses any call without such a token, or with one that has expired.
   `docker volume rm alpha_agent-secrets alpha_agent-token` makes new ones on the next start. To use a
   sandbox service of your own instead, set `SANDBOX_URL` and `AGENT_SERVICE_TOKEN` in `.env`.
 - **What the sandbox isolates.** Each conversation's code runs in a container of its own: a non-root user,
@@ -907,7 +908,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `mila-sp-output-guard` | off | none |
 | `multimodal` | on when all of its env is set | `MULTIMODAL_ENABLED`, `CSAM_SCAN_BASE_URL`; `ALPHA_EDITION=selfhost` stands in for `MULTIMODAL_ENABLED` when it is unset; `CSAM_SCAN=off` (with `ALPHA_EDITION` set to something other than `hosted`) stands in for `CSAM_SCAN_BASE_URL` |
 | `new-device-notice` | on when all of its env is set | `RESEND_API_KEY` |
-| `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN` |
+| `one-chat-sandbox` | on when all of its env is set | `SANDBOX_URL`, `AGENT_SERVICE_TOKEN`; `AGENT_SERVICE_KEY` stands in for `AGENT_SERVICE_TOKEN` |
 | `past-chat-search` | on | none |
 | `provenance-assisted-by` | on | none |
 | `provenance-facts-per-turn` | on | none |

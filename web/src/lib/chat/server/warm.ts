@@ -14,7 +14,7 @@ import {
 import { safetyScreenToken } from "$lib/chat/server/safetyScreen";
 import { takeErrorCount, captureServerException } from "$lib/chat/server/errorTracking";
 import { recordProbe } from "$lib/chat/server/alerting";
-import { agentServiceToken } from "$lib/chat/server/agentService";
+import { configuredAgentServiceToken } from "$lib/chat/server/agentService";
 import { AGENT_TOKEN_WARN_DAYS, agentTokenExpiry } from "$lib/chat/server/agentTokenExpiry";
 import { countFailClosedChildDeclines } from "$lib/chat/server/db/safetyEvents";
 import {
@@ -655,7 +655,7 @@ export async function warmAgentTokenExpiry(): Promise<void> {
 	const now = Date.now();
 	if (now - lastAgentTokenExpiryAt < throttleMs(AGENT_TOKEN_EXPIRY_THROTTLE_MS)) return;
 	lastAgentTokenExpiryAt = now;
-	const expiry = agentTokenExpiry(agentServiceToken(), now);
+	const expiry = agentTokenExpiry(configuredAgentServiceToken(), now);
 	if (!expiry) return;
 	const ok = expiry.daysLeft > AGENT_TOKEN_WARN_DAYS;
 	logger[ok ? "info" : "warn"](

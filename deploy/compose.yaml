@@ -404,7 +404,7 @@ services:
     restart: unless-stopped
 
   # One image runs agent-init and agent, and each sandbox starts from it too. No release publishes it yet, so it
-  # is built here from ../sandbox (several minutes, once). agent-init makes the key that signs web's token
+  # is built here from ../sandbox (several minutes, once). agent-init makes the key web signs its tokens with
   # on the first start and never overwrites it. Delete the agent-secrets and agent-token volumes to rotate it.
   agent-init:
     logging: *logging
@@ -421,7 +421,7 @@ services:
       - python
       - -c
       - |
-        import pathlib, secrets, jwt
+        import os, pathlib, secrets
         d = pathlib.Path("/secrets")
         def keep(name):
             p = d / name
@@ -431,13 +431,18 @@ services:
             p.chmod(0o600)
             return p.read_text().strip()
         key = keep("webui-secret-key")
-        out = pathlib.Path("/agent-token/token")
-        out.write_text(jwt.encode({"sub": "alpha-web"}, key, algorithm="HS256"))
-        out.chmod(0o644)
-        print("sandbox token ready")
+        # web and the worker (uid 1000) sign a token good for five minutes for each call with it; owner-only.
+        out = pathlib.Path("/agent-token/key")
+        out.touch(mode=0o600)
+        os.chown(out, 1000, 1000)
+        out.chmod(0o600)
+        out.write_text(key)
+        # The long-lived token earlier releases left here: the sandbox service now refuses a token with no exp.
+        pathlib.Path("/agent-token/token").unlink(missing_ok=True)
+        print("sandbox key ready")
     volumes: [agent-secrets:/secrets, agent-token:/agent-token]
 
-  # The sandbox service, never published: web reaches it at http://agent:8731 with agent-init's token.
+  # The sandbox service, never published: web reaches it at http://agent:8731 with tokens signed by agent-init's key.
   agent:
     logging: *logging
     labels: *heal
@@ -460,6 +465,8 @@ services:
       DOCKER_HOST: tcp://sockguard:2375
       AGENT_SANDBOX_IMAGE: alpha-deploy-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
+      # Every token web sends carries an exp (it mints them from the key for five minutes); one without is refused.
+      AGENT_AUTH_REQUIRE_EXP: "1"
       AGENT_DB_PATH: /data/tasks.db
       # runsc runs each sandbox under gVisor; ../selfhost/README.md, "Private and public stacks", says how to install it.
       AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
@@ -822,7 +829,7 @@ services:
       # Unset, only signed-in people's turns reach Datasette; true lets guests' turns query it too.
       DATASETTE_GUESTS: ${DATASETTE_GUESTS:-}
       # The code sandbox: with the `sandbox` profile the image's start (web/scripts/serve.mjs) reads agent-init's
-      # token from the agent-token volume and calls http://agent:8731. Set both to use a sandbox service of your own.
+      # key from the agent-token volume and calls http://agent:8731. Set both to use a sandbox service of your own.
       SANDBOX_URL: ${SANDBOX_URL:-}
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-}
       # Plain http on localhost: a Secure cookie would never come back. Set false behind TLS.

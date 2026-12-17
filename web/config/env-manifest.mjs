@@ -86,6 +86,10 @@ export const ENV_MANIFEST = {
 	AGENT_SERVICE_MODEL: {
 		desc: "Model id shown for agent turns. Unset, the agent service reports it at run time.",
 	},
+	AGENT_SERVICE_KEY: {
+		secret: true,
+		desc: "The sandbox service's signing key. Set, the app mints its own token for each call, good for five minutes, in place of AGENT_SERVICE_TOKEN. The compose stacks' sandbox profile sets it from the agent-token volume.",
+	},
 	AGENT_SERVICE_TOKEN: {
 		secret: true,
 		desc: "Bearer token the app sends to the agent service.",

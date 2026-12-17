@@ -433,9 +433,10 @@ services:
   # One image runs agent-init (which builds it) and agent, and is also the image each sandbox container starts
   # from. Built here, so the sandbox image is named by tag, not digest.
   # agent-init makes the signing key the first time the stack starts, keeps it in the agent-secrets volume and
-  # never overwrites it: a random key that signs the token web sends (the sandbox service accepts only a token
-  # signed with it). Nothing is checked in or defaulted. The token goes to the agent-token volume, the only one
-  # web reads. Delete both volumes (docker volume rm alpha_agent-secrets alpha_agent-token) to rotate it.
+  # never overwrites it: a random key that signs the tokens web sends (the sandbox service accepts only a token
+  # signed with it, carrying an exp). Nothing is checked in or defaulted. A copy readable only by web's user goes
+  # to the agent-token volume, the only one web reads. Delete both volumes (docker volume rm alpha_agent-secrets
+  # alpha_agent-token) to rotate it.
   agent-init:
     logging: *logging
     profiles: [sandbox]
@@ -450,7 +451,7 @@ services:
       - python
       - -c
       - |
-        import pathlib, secrets, jwt
+        import os, pathlib, secrets
         d = pathlib.Path("/secrets")
         def keep(name):
             p = d / name
@@ -460,14 +461,19 @@ services:
             p.chmod(0o600)
             return p.read_text().strip()
         key = keep("webui-secret-key")
-        out = pathlib.Path("/agent-token/token")
-        out.write_text(jwt.encode({"sub": "alpha-web"}, key, algorithm="HS256"))
-        out.chmod(0o644)
-        print("sandbox token ready")
+        # web and the worker (uid 1000) sign a token good for five minutes for each call with it; owner-only.
+        out = pathlib.Path("/agent-token/key")
+        out.touch(mode=0o600)
+        os.chown(out, 1000, 1000)
+        out.chmod(0o600)
+        out.write_text(key)
+        # The long-lived token earlier releases left here: the sandbox service now refuses a token with no exp.
+        pathlib.Path("/agent-token/token").unlink(missing_ok=True)
+        print("sandbox key ready")
     volumes: [agent-secrets:/secrets, agent-token:/agent-token]
 
   # The sandbox service (sandbox/). Never published to the host: web reaches it at http://agent:8731 with
-  # the token agent-init made, and every other caller gets a 401. Nothing in this directory switches its auth off.
+  # tokens signed by agent-init's key, and every other caller gets a 401. Nothing in this directory switches its auth off.
   agent:
     logging: *logging
     labels: *heal
@@ -490,6 +496,8 @@ services:
       DOCKER_HOST: tcp://sockguard:2375
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
+      # Every token web sends carries an exp (it mints them from the key for five minutes); one without is refused.
+      AGENT_AUTH_REQUIRE_EXP: "1"
       AGENT_DB_PATH: /data/tasks.db
       # runsc runs each sandbox under gVisor; README.md, "Private and public stacks", says how to install it.
       AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
@@ -746,7 +754,7 @@ services:
       PUBLIC_APP_DESCRIPTION: ${PUBLIC_APP_DESCRIPTION:-An open AI chat, self-hosted}
       # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
-    # With --profile sandbox, agent-init leaves the sandbox service's token in agent-token, and the image's
+    # With --profile sandbox, agent-init leaves the sandbox service's signing key in agent-token, and the image's
     # start (web/scripts/serve.mjs) takes it while the sandbox runs. Set AGENT_SERVICE_TOKEN and
     # SANDBOX_URL in .env instead to point web at a sandbox service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.

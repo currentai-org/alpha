@@ -16,6 +16,7 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 - `PUBLIC_ORIGIN` must be set for `/.well-known/oauth-cimd` (the Hugging Face sign-in client document) to be served. Every URL in it comes from `PUBLIC_ORIGIN`, and with it unset the route answers 404. The compose stacks and the Helm chart already set it.
 - An https `PUBLIC_ORIGIN` now makes the app's cookies Secure even when `ALLOW_INSECURE_COOKIES=true`. `COOKIE_SECURE=false` still turns it off.
 - The sandbox service's signing key file is made owner-only (0600) on every start, existing installs included. Nothing to set.
+- With the sandbox profile, web signs a token good for five minutes for each call to the sandbox service, and the service refuses a token with no `exp` (`AGENT_AUTH_REQUIRE_EXP=1`). agent-init gives web a copy of the key readable only by web's user. Nothing to set.
 
 ## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
 
