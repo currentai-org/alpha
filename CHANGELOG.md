@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Maintenance policy
+
+0.3.0 is Alpha's last feature release. After it, Alpha gets security fixes only, shipped as 0.3.x patch
+releases: no new features, and no fixes for bugs that aren't security holes. Report a vulnerability as
+[`SECURITY.md`](SECURITY.md) says.
+
+A `deploy/` stack moves to each patch release with `./update.sh`, which verifies the new image's signature
+first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers forking.
+
 ### What operators must set
 
 - `PUBLIC_ORIGIN` must be set for `/.well-known/oauth-cimd` (the Hugging Face sign-in client document) to be served. Every URL in it comes from `PUBLIC_ORIGIN`, and with it unset the route answers 404. The compose stacks and the Helm chart already set it.
