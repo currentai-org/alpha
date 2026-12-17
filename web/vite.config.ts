@@ -279,11 +279,9 @@ export default defineConfig({
 								// Its own group, so it never has to agree with another project's maxWorkers.
 								// vitest 4 throws — before a single test runs — when two projects share a
 								// groupOrder and declare different maxWorkers, and every `test:*` script here
-								// passes `--project=<one>`, so no CI job can reach the two-project case. The one
-								// caller that does is Stryker's dry run (mutation-nightly.yml, which runs the
-								// whole workspace with VITEST_BROWSER=true); it fails on exactly this when server-fast
-								// sets maxWorkers, reporting zero mutants rather
-								// than a config error. Reproduce with two specs and no --project:
+								// passes `--project=<one>`, so no CI job can reach the two-project case; a whole-workspace
+								// run with VITEST_BROWSER=true does, and fails on exactly this when server-fast sets
+								// maxWorkers. Reproduce with two specs and no --project:
 								//   VITEST_BROWSER=true npx vitest run <a .svelte.test.ts> <a server spec>
 								// Browser instances are far heavier than a node worker, so sharing a worker
 								// budget with server-fast was never what we wanted either.
