@@ -196,14 +196,15 @@ You need:
 git clone --branch v0.3.0-preview.45 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/selfhost
 sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
-  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env
 echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
 <!-- readme-walk:end -->
 
-The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET` and
-`CONTRIBUTION_IP_PEPPER`. The local model needs no other values.
+The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET`,
+`CONTRIBUTION_IP_PEPPER` and database password (`POSTGRES_PASSWORD`). The local model needs no other values.
 
 The first start builds the image (under 3 minutes in CI on 2 CPUs and 8 GB) and downloads the model.
 `docker compose logs -f web` shows the app's log while you wait. Answers are slower and weaker than a

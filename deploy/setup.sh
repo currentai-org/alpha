@@ -448,6 +448,10 @@ umask 077
 	echo "# Safety screen: $screen."
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	echo "CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)"
+	# The bundled databases' passwords, read by Postgres only when it creates an empty volume: a new
+	# install gets its own, and an existing .env, which this script never overwrites, keeps the one it has.
+	echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+	echo "MONEY_CAP_DB_PASSWORD=$(openssl rand -hex 24)"
 	echo "FILES_ACCESS_KEY=$files_access"
 	echo "FILES_SECRET_KEY=$files_secret"
 	echo
