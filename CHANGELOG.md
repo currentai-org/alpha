@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Maintenance policy
+
+0.3.0 is Alpha's last feature release. After it, Alpha gets security fixes only, shipped as 0.3.x patch
+releases: no new features, and no fixes for bugs that aren't security holes. Report a vulnerability as
+[`SECURITY.md`](SECURITY.md) says.
+
+A `deploy/` stack moves to each patch release with `./update.sh`, which verifies the new image's signature
+first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers forking.
+
 ## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
 
 One database migration (0060) adds a `first_sign_in` table. Two changes can need an operator's attention after upgrading:
