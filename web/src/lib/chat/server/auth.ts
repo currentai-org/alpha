@@ -30,7 +30,6 @@ import { withTransaction } from "$lib/chat/server/db/client";
 import { captureServerException } from "$lib/chat/server/errorTracking";
 import { logger } from "$lib/chat/server/logger";
 import { ObjectId } from "bson";
-import { adminTokenManager, ADMIN_PROOF_COOKIE } from "./adminToken";
 import { getAuth } from "./betterAuth";
 import { OIDConfig, loginEnabled } from "./oidcConfig";
 import { migrateAnonymousConversations, migrateAnonymousSettings } from "./migrateAnonymousSession";
@@ -195,8 +194,8 @@ async function mintAnonymousSession(): Promise<MintedAnonSession> {
 }
 
 /** The routes a signed-out visitor still gets a session on when sign-in is mandatory: signing in itself,
- *  whose older OAuth flow carries its CSRF state in this cookie, and the admin panel, which binds its
- *  password grant to the session (adminToken.ts). Both are exempt from hooks/handle.ts's sign-in gates. */
+ *  whose older OAuth flow carries its CSRF state in this cookie, and the admin panel. Both are exempt from
+ *  hooks/handle.ts's sign-in gates. */
 const SIGN_IN_SURFACE = ["/login", "/api/auth", "/admin"];
 
 /**
@@ -555,25 +554,6 @@ async function getCoupledCookieHash(cookie: CookieRecord): Promise<string | unde
 	return await sha256(cookieValue);
 }
 
-/**
- * The isAdmin composition every authenticateRequest() branch returns: a stored admin flag OR a
- * same-instance admin-token grant OR the durable cross-instance admin-proof cookie. One
- * function so a future change to any of the three checks — in particular the proof-cookie
- * escalation, which two of five branches had inlined and three hadn't — reaches every branch
- * instead of only the ones that happened to include it.
- */
-export async function composeIsAdmin(
-	userIsAdmin: boolean | undefined,
-	sessionId: Session["sessionId"],
-	proofCookie: string | undefined
-): Promise<boolean> {
-	return (
-		!!userIsAdmin ||
-		adminTokenManager.isAdmin(sessionId) ||
-		(await adminTokenManager.verifyProof(proofCookie, sessionId))
-	);
-}
-
 // The shadow `users`/`conversations` doc-store rows are keyed by this hash, NOT by Better
 // Auth's own user.id — a query joining workspace membership (member.userId, Better Auth's raw id)
 // against conversations (conversations.userId, this hash) has to convert first, or it silently
@@ -744,7 +724,7 @@ export async function authenticateRequest(
 			token: undefined,
 			sessionId,
 			secretSessionId: baSession.token,
-			isAdmin: await composeIsAdmin(user.isAdmin, sessionId, cookie.get(ADMIN_PROOF_COOKIE)),
+			isAdmin: !!user.isAdmin,
 		};
 	}
 
@@ -776,10 +756,7 @@ export async function authenticateRequest(
 			sessionId,
 			secretSessionId,
 			mintedSession,
-			// Durable admin: the proof cookie survives across serverless instances (the in-memory
-			// adminTokenManager.isAdmin only sees grants made on this same instance). Bound to this
-			// sessionId, so an invalidated/regenerated session above won't carry an old grant.
-			isAdmin: await composeIsAdmin(result.user?.isAdmin, sessionId, cookie.get(ADMIN_PROOF_COOKIE)),
+			isAdmin: !!result.user?.isAdmin,
 		};
 	}
 
