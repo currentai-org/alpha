@@ -19,6 +19,8 @@ export type OperatorServerEntry = {
 	headers?: Record<string, string>;
 	pins?: Record<string, string>;
 	guests?: boolean;
+	/** Added in /admin: reached only at a public address (servers.ts). */
+	admin?: boolean;
 };
 
 export type OperatorServerList = {
@@ -132,7 +134,12 @@ export async function addOperatorServer(
 ): Promise<OperatorServerList> {
 	cache = null;
 	const current = await readOperatorServerList();
-	const added: OperatorServerEntry = { name: entry.name, url: entry.url, ...(entry.guests ? { guests: true } : {}) };
+	const added: OperatorServerEntry = {
+		name: entry.name,
+		url: entry.url,
+		...(entry.guests ? { guests: true } : {}),
+		admin: true,
+	};
 	return writeList([...current.servers, added], editedBy, expectedEditedAt);
 }
 

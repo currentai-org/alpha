@@ -25,10 +25,8 @@ const PRODUCTION_PICKER = [
 	"mistral-medium-2604",
 	"mistral-large-2610",
 	"swiss-ai/apertus-v1.5-70b",
-	// A production key lists the 27B only once its long Lao answer passes the long check.
-	"aisingapore/Qwen-SEA-LION-v5-27B",
-	// The hosted gateway's production key lists the 397B and not the 27B, and the gateway's listing
-	// decides which of the two a site offers. A gateway listing both offers both.
+	// The hosted gateway's production key lists the 397B and not the 27B. Add the 27B back here once
+	// that key lists it: an id the key does not list logs an error on every cold start.
 	"aisingapore/Qwen-SEA-LION-v5-397B-A17B",
 	"BSC-LT/ALIA-40b-instruct",
 	"speakleash/Bielik-11B-v3.2-Instruct",
