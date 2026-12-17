@@ -11,7 +11,7 @@
 //
 // When both apply, the address list wins: a listed account stays admin whatever the claim says, so the
 // operator who named themselves cannot be locked out by a group change. Only the admin role is added or
-// removed; operator and editor roles set on the admin's Users page stand.
+// removed; operator and editor roles set on the admin's Members page (/admin/users) stand.
 //
 // An address counts only when it is the account's own: verified by a mailed code or by the login
 // provider, or the first account of a mailless stack with closed sign-up, when it has a password

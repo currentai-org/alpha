@@ -780,7 +780,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `AUTOMATIC_LOGIN` | `true`: guest chat is off | A visitor who isn't signed in is sent to sign-in and gets no guest session. `false` lets guests chat; [Guest chat](../deploy/README.md#guest-chat) lists what to put in front of the stack first. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
-| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the first account to sign up on a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Users page. |
+| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the first account to sign up on a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Members page (`/admin/users`). |
 | `GUEST_SESSIONS_PER_HOUR_PER_IP` | `600` | New guest sessions one address may start in an hour, so a visitor can't reset their allowance by dropping the cookie. People at an event share the venue's address and each start one, so for more than a few hundred people behind one address (a conference on venue Wi-Fi), raise it, for example to `3000`, and restart web. `0` turns the limit off. |
 | `SHARE_LINK_DAYS` | `30` | Days a "Share chat" link opens for, from when it was made or last updated. `0` means links never expire. Sharing is on; `ALPHA_FLAGS=-share-links` turns it off. [Share a chat by link](../deploy/README.md#share-a-chat-by-link) says who can open one. |
 | `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` | `20`, `200` | Messages a minute per session, and the ceiling from one address as a multiple of it: 4,000 a minute, enough for a room on shared Wi-Fi. On an instance open to the public, lower the multiplier (`25` gives 500 a minute) so one address can't take the model's whole capacity. |
@@ -1494,7 +1494,11 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   `docker compose up -d`, then sign up or sign in with that address: the account gets the admin role as it
   signs in, and /admin opens. No SQL is needed. With no mailer nobody checks a typed address, so this works only
   for the first account to sign up, and only while sign-up is closed. Create yours before you set
-  `ALPHA_OPEN_SIGNUP=true`, and make later admins on the admin's Users page.
+  `ALPHA_OPEN_SIGNUP=true`, and make later admins on the admin's Members page (`/admin/users`).
+
+  When someone leaves, an admin blocks them on the Members page (`/admin/users`): every session they hold
+  ends at once, and no sign-in method lets them back in, while their chats stay. Delete on the same page also
+  erases their chats, files and settings and then the account, and cannot be undone.
 
   Google, GitHub and Hugging Face sign-in need OAuth clients registered against your origin.
 
@@ -1518,7 +1522,7 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   time they sign in. Ask your provider to put the claim in the ID token (Keycloak and Authentik have a
   "groups" mapper). An address on `ALPHA_ADMIN_EMAILS` stays an admin whatever the claim says, so you
   cannot lock yourself out by a group change. Only the admin role moves; operator and editor roles given
-  on the Users page stay.
+  on the Members page stay.
 
   The aliases let an Open WebUI install move over with its env file; where both names are set, ours win
   field by field. `OPENID_PROVIDER_URL` counts as the issuer only beside `OAUTH_CLIENT_ID`, because the
