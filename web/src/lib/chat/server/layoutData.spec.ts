@@ -13,6 +13,7 @@ import {
 } from "./layoutData";
 import { CONV_NUM_PER_PAGE } from "$lib/chat/constants/pagination";
 import { dictationEnabled } from "./dictationMode";
+import { selfHostEdition } from "./edition";
 import { csamScanAllowsUploads } from "./storage/csamScan";
 import { thunderboltExportEnabled } from "./dataPortability";
 import { custodialStorageViewEnabledForUser } from "./storage/custodialStorageGate";
@@ -229,6 +230,13 @@ describe("layoutData", () => {
 				else process.env[k] = v;
 			}
 		}
+	});
+
+	// The delete dialog's backups sentence reads this, so it shows where /api/version reports a self-host
+	// and nowhere else. Which ALPHA_EDITION values count is edition.ts's, read through the same function.
+	it("getLayoutFeatureFlags.selfHost is selfHostEdition(), the edition /api/version reports", async () => {
+		const flags = await getLayoutFeatureFlags(createTestLocals());
+		expect(flags.selfHost).toBe(selfHostEdition());
 	});
 
 	it("getLayoutUser maps logged-in user", async () => {

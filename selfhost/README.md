@@ -1148,6 +1148,12 @@ request: a guest conversation and a file in the `files` volume, `backup.sh`, `do
 guest's conversation, an account's conversation and a document the account uploaded, and the stored IP
 pepper must come back too, so per-address limits carry over (`.github/selfhost-backup-walk.sh`).
 
+A chat someone deletes, or an account and its chats, stays in every backup taken before, until that
+backup is deleted. `backups/` keeps each one until you delete it, unless a restic repository is set (Off
+this machine, below): then this machine keeps the newest three and the repository's monthly snapshots
+hold a copy for up to a year. On a self-host the delete dialog tells people a copy can stay in backups.
+To keep fewer, lower `ALPHA_BACKUP_KEEP_LOCAL` and `RESTIC_FORGET`.
+
 ### Off this machine
 
 `backup.sh` hands each backup to [restic](https://restic.net) (BSD-2-Clause) once `.env` names a
