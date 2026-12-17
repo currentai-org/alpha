@@ -106,8 +106,6 @@
 		"@lucide/svelte": "^1.41.0",
 		"@playwright/test": "^1.63.0",
 		"@posthog/cli": "^0.18.3",
-		"@stryker-mutator/core": "10.0.0",
-		"@stryker-mutator/vitest-runner": "10.0.0",
 		"@sveltejs/adapter-auto": "^9.0.0",
 		"@sveltejs/adapter-node": "^6.0.5",
 		"@sveltejs/adapter-static": "^4.0.1",

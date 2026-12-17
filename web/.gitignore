@@ -52,9 +52,6 @@ coop/.coop-ids.json
 # local per-flag fuzzing harness output — read locally, never auto-filed, never committed
 /.fuzz-findings
 
-# Stryker's own per-run scratch + HTML report — regenerated every run, never committed
-/stryker-tmp
-/reports/mutation
 
 # Paraglide output is compiled from project.inlang and messages at dev/build/check time.
 /src/lib/paraglide/
