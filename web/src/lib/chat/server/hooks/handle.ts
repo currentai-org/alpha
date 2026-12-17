@@ -20,6 +20,7 @@ import { addWeeks } from "date-fns/addWeeks";
 import { logger } from "$lib/chat/server/logger";
 import { warnIfVisitorAddressUnread } from "$lib/chat/server/visitorAddress";
 import { resolveApiCorsOrigin } from "$lib/chat/server/hooks/corsOrigin";
+import { crossSiteRefusal } from "$lib/chat/server/hooks/crossSite";
 import { runWithRequestContext, updateRequestContext } from "$lib/chat/server/requestContext";
 import { hubCallSummary } from "$lib/chat/server/storage/hubFetch";
 import { config, ready } from "$lib/chat/server/config";
@@ -348,33 +349,9 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// from adminTokenManager alone here would drop the cookie grant on serverless.
 			event.locals.isAdmin = auth.isAdmin;
 
-			// CSRF protection
-			const requestContentType = event.request.headers.get("content-type")?.split(";")[0] ?? "";
-			/** https://developer.mozilla.org/en-US/docs/Web/HTML/Element/form#attr-enctype */
-			const nativeFormContentTypes = [
-				"multipart/form-data",
-				"application/x-www-form-urlencoded",
-				"text/plain",
-			];
-
-			if (event.request.method === "POST") {
-				if (nativeFormContentTypes.includes(requestContentType)) {
-					const origin = event.request.headers.get("origin");
-
-					if (!origin) {
-						return errorResponse(403, "Non-JSON form requests need to have an origin");
-					}
-
-					const validOrigins = [
-						new URL(event.request.url).host,
-						...(config.PUBLIC_ORIGIN ? [new URL(config.PUBLIC_ORIGIN).host] : []),
-					];
-
-					if (!validOrigins.includes(new URL(origin).host)) {
-						return errorResponse(403, "Invalid referer for POST request");
-					}
-				}
-			}
+			// Writes from another site (crossSite.ts).
+			const refusal = crossSiteRefusal(event.request, config.PUBLIC_ORIGIN || undefined);
+			if (refusal) return errorResponse(403, refusal);
 
 			// A request that MINTED a session hands the browser that cookie, whatever its
 			// method. This is what lets auth.ts avoid (IP, User-Agent) coalescing: a cookie-less GET that
