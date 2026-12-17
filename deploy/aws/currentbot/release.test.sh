@@ -170,6 +170,10 @@ check "the token goes to Slack in a header on stdin, never in an argument" \
 	"$(cat "$work/curl-stdin") $(grep -c 'Bearer' "$work/curl-args")" "Authorization: Bearer v 0"
 secrets LIVE="$LIVE_OK" SLACK_AUTH=down
 check "a Slack it cannot reach writes nothing" "$rc $wrote" "1 "
+rm -f "$work/curl-stdin"
+secrets LIVE="$LIVE_OK" STORE="${ALL//SLACK_BOT_TOKEN/}"
+check "a bot token missing from the store writes nothing and never asks Slack" \
+	"$rc $wrote $(grep -c 'SLACK_BOT_TOKEN is not in p/c, so Slack cannot check it\. Nothing was written' <<<"$out") $([ -e "$work/curl-stdin" ] && echo asked)" "1  1 "
 secrets ONLY=TAFEREEL_KEY SLACK_AUTH=invalid_auth
 check "ONLY without SLACK_BOT_TOKEN does not ask Slack" "$rc $wrote" "0 /currentbot-dev/TAFEREEL_KEY "
 secrets LIVE="$LIVE_OK"

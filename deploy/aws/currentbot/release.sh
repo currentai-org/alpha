@@ -175,17 +175,17 @@ secrets)
 	# A bot token Slack refuses would replace a working one on the host and disconnect the bot, so the store's token
 	# is put to Slack's auth.test before anything is written. The header goes to curl on stdin, never in its arguments.
 	if [ "${PLACEHOLDER:-}" != 1 ] && case " ${SECRETS//$'\n'/ } " in *" SLACK_BOT_TOKEN "*) true ;; *) false ;; esac; then
-		if v=$(get SLACK_BOT_TOKEN) && [ -n "$v" ]; then
-			verdict=$(printf 'Authorization: Bearer %s\n' "$v" |
-				curl -sS --max-time 20 -X POST -H @- https://slack.com/api/auth.test 2>&1 |
-				python3 -c 'import json, sys
+		v=$(get SLACK_BOT_TOKEN) || v=""
+		[ -n "$v" ] || { echo "SLACK_BOT_TOKEN is not in $DOPPLER_PROJECT/$DOPPLER_CONFIG, so Slack cannot check it. Nothing was written" >&2; exit 1; }
+		verdict=$(printf 'Authorization: Bearer %s\n' "$v" |
+			curl -sS --max-time 20 -X POST -H @- https://slack.com/api/auth.test 2>&1 |
+			python3 -c 'import json, sys
 try: d = json.load(sys.stdin)
 except ValueError: print("no answer Slack could be read from"); sys.exit()
 print("ok" if d.get("ok") is True else str(d.get("error") or "not ok"))') || verdict="no answer"
-			v=""
-			[ "$verdict" = ok ] || { echo "Slack's auth.test refuses SLACK_BOT_TOKEN from $DOPPLER_PROJECT/$DOPPLER_CONFIG ($verdict). Nothing was written: put a working token in the store first" >&2; exit 1; }
-			echo "SLACK_BOT_TOKEN passes Slack's auth.test"
-		fi
+		v=""
+		[ "$verdict" = ok ] || { echo "Slack's auth.test refuses SLACK_BOT_TOKEN from $DOPPLER_PROJECT/$DOPPLER_CONFIG ($verdict). Nothing was written: put a working token in the store first" >&2; exit 1; }
+		echo "SLACK_BOT_TOKEN passes Slack's auth.test"
 	fi
 	if [ -n "$want_config" ]; then
 		cfg=$(new_config)
