@@ -30,8 +30,11 @@ FROM scratch AS gitmeta
 
 FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS build
 WORKDIR /app
-# The version in package.json's packageManager field.
-RUN npm install -g pnpm@11.0.8
+# pnpm at the version and sha512 in package.json's packageManager field: corepack refuses a download
+# whose hash differs.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+COPY package.json ./
+RUN corepack enable && corepack install
 COPY . .
 RUN pnpm install --frozen-lockfile --filter aipotluck-web...
 WORKDIR /app/web
@@ -56,7 +59,9 @@ RUN node scripts/write-git-info.mjs /gitmeta
 # which carried every Go finding the image scan reported.
 FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS prod-deps
 WORKDIR /app
-RUN npm install -g pnpm@11.0.8
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+COPY package.json ./
+RUN corepack enable && corepack install
 COPY . .
 RUN pnpm install --frozen-lockfile --prod --filter aipotluck-web...
 # The one directory the process writes, made here because the image that serves has no shell to run
