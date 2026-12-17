@@ -779,6 +779,10 @@ export const ENV_MANIFEST = {
 	METRICS_PORT: {
 		desc: "Port for the metrics server. Default 5565.",
 	},
+	METRICS_TOKEN: {
+		secret: true,
+		desc: "Bearer token the /chat/metrics route requires. Unset, that route answers 404; the metrics server on METRICS_PORT is unaffected.",
+	},
 	MOCK_OIDC_CLIENT_ID: {
 		desc: "Test only: client id for a stand-in sign-in provider.",
 	},

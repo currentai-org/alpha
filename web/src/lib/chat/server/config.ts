@@ -298,6 +298,9 @@ type ExtraConfigKeys =
 	| "OLD_MODELS"
 	| "METRICS_ENABLED"
 	| "METRICS_PORT"
+	// Bearer the public /chat/metrics route requires. Unset → that route answers 404; the
+	// standalone server on METRICS_PORT serves without it.
+	| "METRICS_TOKEN"
 	// Service-wide daily request cap (cost/abuse guardrail) — enforced in conversation/[id]/+server.
 	| "GLOBAL_DAILY_REQUEST_CAP"
 	// Firecrawl open-web search auth (POST /v2/search + /v2/scrape, Bearer auth). Required — unlike
