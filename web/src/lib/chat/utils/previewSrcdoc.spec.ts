@@ -11,7 +11,7 @@ function policyPrecedes(doc: string, marker: string): boolean {
 }
 
 describe("artifact srcdoc policy", () => {
-	it("closes every way out of the frame: connect, form, frame, base, remote images", () => {
+	it("closes every way out of the frame: connect, form, frame, peer connections, base, remote images", () => {
 		const policy = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(
 			buildHtmlSrcdoc("<p>x</p>", "c")
 		)?.[1];
@@ -26,6 +26,7 @@ describe("artifact srcdoc policy", () => {
 		expect(directives.get("connect-src")).toEqual(["'none'"]);
 		expect(directives.get("form-action")).toEqual(["'none'"]);
 		expect(directives.get("frame-src")).toEqual(["'none'"]);
+		expect(directives.get("webrtc")).toEqual(["'block'"]);
 		expect(directives.get("base-uri")).toEqual(["'none'"]);
 		expect(directives.get("img-src")).toEqual(["data:", "blob:"]);
 		expect(directives.get("media-src")).toEqual(["data:", "blob:"]);

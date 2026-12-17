@@ -37,7 +37,8 @@ const CODE_CDNS = [
  * The policy every artifact document carries. A model-written artifact may run any
  * script, so this policy closes the ways out of the frame instead: no fetch, XHR, beacon or
  * WebSocket (connect-src), no form submission (form-action), no remote images or media, which
- * would carry data in their URLs, no nested frames, and no <base href> rewrite. A srcdoc frame
+ * would carry data in their URLs, no nested frames, no peer connections (webrtc), and no <base href>
+ * rewrite. A browser that does not know the webrtc directive ignores it. A srcdoc frame
  * also inherits the page's own policy, and a browser applies both, so the meta can only narrow
  * what the page allows.
  */
@@ -54,6 +55,7 @@ const ARTIFACT_CSP = [
 	"connect-src 'none'",
 	"form-action 'none'",
 	"frame-src 'none'",
+	"webrtc 'block'",
 	"base-uri 'none'",
 ].join("; ");
 
