@@ -202,6 +202,26 @@ export function isValidUrlStrict(urlString: string): boolean {
 }
 
 /**
+ * Whether `hostname` is, or resolves to, an address the strict fetch refuses (isUnsafeIpStrict). For a
+ * check before saving a URL, so the admin sees the refusal then; ssrfStrictFetch still checks each address
+ * it connects to. A name that does not resolve is not refused here: the fetch fails on it later.
+ */
+export async function resolvesToStrictUnsafe(
+	hostname: string,
+	lookup: (host: string) => Promise<{ address: string }[]> = (host) => dns.promises.lookup(host, { all: true })
+): Promise<boolean> {
+	const host = stripBrackets(hostname.toLowerCase()).replace(/\.$/, "");
+	if (isIP(host)) return isUnsafeIpStrict(host);
+	let addresses: { address: string }[];
+	try {
+		addresses = await lookup(host);
+	} catch {
+		return false;
+	}
+	return addresses.some((a) => isUnsafeIpStrict(a.address));
+}
+
+/**
  * Assert that a resolved IP address is safe (not internal/private).
  * Throws if the IP is internal. Used in undici's custom DNS lookup
  * to validate IPs at connection time (prevents TOCTOU DNS rebinding).

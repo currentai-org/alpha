@@ -47,7 +47,7 @@ export const actions: Actions = {
 			...list.servers.map((s) => String(s?.name ?? "")),
 			...(datasetteFromEnv() ? [DATASETTE_SERVER_NAME] : []),
 		];
-		const checked = checkOperatorServer(
+		const checked = await checkOperatorServer(
 			{ name: form.get("name"), url: form.get("url"), guests: form.get("guests") },
 			taken
 		);
