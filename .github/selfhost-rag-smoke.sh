@@ -167,10 +167,11 @@ password="selfhost-rag-smoke-$(cat /proc/sys/kernel/random/uuid)"
 ejar="$tmp/editor"
 # Better Auth answers only under its own base path (AUTH_BASE_PATH in web/src/lib/chat/paths.ts), which the
 # chat surface's reroute does not shorten.
+setup_code() { "$(dirname "$0")/../deploy/first-sign-up-code.sh" .env; } # the first account's setup code
 auth() { # PATH BODY
 	local code
 	code=$(curl -s -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$ejar" -b "$ejar" -H "origin: $BASE" \
-		-H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
+		-H "x-alpha-setup-code: $(setup_code)" -H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
 	[ "$code" = 200 ] || fail "$1 answered HTTP $code: $(head -c 300 "$tmp/auth")"
 }
 auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"RAG admin"}')"

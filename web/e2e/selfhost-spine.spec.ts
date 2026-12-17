@@ -27,7 +27,7 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dismissWelcome, psql } from './selfhost-stack';
+import { dismissWelcome, psql, setupCodeHeaders } from './selfhost-stack';
 import { LARGE4_MODEL } from './scenarios/helpers/chatEntry';
 import { pinnedChatEntry } from './scenarios/helpers/servedModel';
 import { signInAsFreshUser } from './scenarios/helpers/session';
@@ -108,7 +108,7 @@ test(
 				await signInAsFreshUser(page);
 			} else {
 				const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-					headers: { 'Content-Type': 'application/json', Origin: base },
+					headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
 					data: {
 						email: `spine-${randomUUID()}@example.org`,
 						password: 'deploy-spine-password',

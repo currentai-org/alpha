@@ -492,6 +492,7 @@ fi
 
 say ""
 say "Wrote deploy/.env. Next: docker compose pull && docker compose up -d --wait"
+say "Setup code for the first account: $(./first-sign-up-code.sh .env). The sign-in page asks for it when you create that account; ./first-sign-up-code.sh prints it again."
 if [ -z "$task" ] && [ "$(choice chat)" != local ]; then
 	say "Side calls (titles, whether to search) run on the chat model, since no Mistral Small is listed. If it reasons before answering, set TASK_MODEL in .env to a fast model MODEL_ALLOWLIST names."
 fi

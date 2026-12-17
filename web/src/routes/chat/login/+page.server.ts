@@ -13,7 +13,7 @@ import { OIDConfig } from "$lib/chat/server/oidcConfig";
 import { ORG_OIDC_ENV_KEYS, orgOidcProvider } from "$lib/chat/server/orgOidc";
 import { getAuth } from "$lib/chat/server/betterAuth";
 import { emailPasswordSignIn } from "$lib/chat/server/mailer";
-import { passwordSignUpClosed } from "$lib/chat/server/selfHostSignUp";
+import { passwordSignUpClosed, setupCodeNeeded } from "$lib/chat/server/selfHostSignUp";
 import { demoMode } from "$lib/chat/server/demo";
 
 // `next` names where to return the visitor once sign-in completes — set by every server
@@ -86,6 +86,8 @@ export const load: PageServerLoad = async (event) => {
 		// on that same self-host, password sign-up closes once an account exists unless
 		// ALPHA_OPEN_SIGNUP=true; the page says so rather than offering a form that will be refused.
 		signUpClosed: await passwordSignUpClosed(),
+		// No account yet: creating the first one asks for the setup code deploy/setup.sh printed.
+		setupCodeNeeded: await setupCodeNeeded(),
 		next,
 	};
 };

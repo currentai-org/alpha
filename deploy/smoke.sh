@@ -59,9 +59,12 @@ echo "ok   $CHAT/healthcheck 200"
 auth() { # PATH BODY-FILTER: the status of one sign-in call. jq reads the password from its environment, and the body goes in on stdin.
 	# Better Auth answers under /chat/api/auth on both surfaces.
 	EMAIL="$SMOKE_EMAIL" PASSWORD="$SMOKE_PASSWORD" jq -cn "$2" |
-		curl -s "${hdr[@]}" -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
+		curl -s "${hdr[@]}" "${setup_hdr[@]}" -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
 			-H 'content-type: application/json' --data-binary @- "$BASE/chat/api/auth/$1"
 }
+# The first account on a stack with no mailer needs the setup code, worked out from this directory's .env.
+setup_hdr=()
+if setup_code=$("$(dirname "$0")/first-sign-up-code.sh" .env 2>/dev/null); then setup_hdr=(-H "x-alpha-setup-code: $setup_code"); fi
 if [ -n "${SMOKE_SIGN_IN:-}" ] && [ -z "${SMOKE_EMAIL:-}" ]; then
 	SMOKE_EMAIL=$(sed -n 's/^ALPHA_ADMIN_EMAILS=//p' .env 2>/dev/null | tail -n 1 | cut -d, -f1 | tr -d '"[:space:]') || SMOKE_EMAIL=""
 	[ -n "$SMOKE_EMAIL" ] || fail "SMOKE_SIGN_IN needs your address: add ALPHA_ADMIN_EMAILS=you@example.org to $PWD/.env, or set SMOKE_EMAIL"

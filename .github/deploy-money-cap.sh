@@ -107,7 +107,7 @@ sign_up() {
 	local body
 	body=$(jq -cn --arg e "$2-$(date +%s)@example.org" --arg p "member-$(openssl rand -hex 16)" --arg n "$2" '{email:$e, password:$p, name:$n}')
 	curl -s -o "$work/signup" -w '%{http_code}' --max-time 20 -c "$1" -b "$1" -H "origin: $WEB" \
-		-H 'content-type: application/json' -d "$body" "$WEB/chat/api/auth/sign-up/email" || true
+		-H "x-alpha-setup-code: $(./first-sign-up-code.sh .env)" -H 'content-type: application/json' -d "$body" "$WEB/chat/api/auth/sign-up/email" || true
 }
 # --- members: the operator makes the accounts, closes sign-up, and nobody else gets in.
 if [ -n "$members" ]; then

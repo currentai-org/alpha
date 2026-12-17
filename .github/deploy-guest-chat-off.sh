@@ -71,7 +71,7 @@ jar="$work/jar"
 email="guest-chat-off-$(date +%s)@example.org"
 body=$(jq -cn --arg e "$email" --arg p "member-$(newid)" '{email:$e, password:$p, name:"Member"}')
 code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
-	-H 'content-type: application/json' -d "$body" "$BASE/chat/api/auth/sign-up/email")
+	-H "x-alpha-setup-code: $(./first-sign-up-code.sh .env)" -H 'content-type: application/json' -d "$body" "$BASE/chat/api/auth/sign-up/email")
 [ "$code" = 200 ] || fail "sign-up answered HTTP $code: $(head -c 300 "$work/signup")"
 model=$(curl -sf --max-time 20 -b "$jar" "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
 [ -n "$model" ] || fail "a signed-in member sees no model"

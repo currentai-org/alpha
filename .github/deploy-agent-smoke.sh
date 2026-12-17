@@ -149,7 +149,7 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory af
 sign_up() { # <cookie jar>: a new account, which every call after this one uses.
 	jar=$1
 	code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 30 -c "$jar" -b "$jar" -H "origin: $BASE" \
-		-H 'content-type: application/json' \
+		-H "x-alpha-setup-code: $(./first-sign-up-code.sh .env)" -H 'content-type: application/json' \
 		-d "{\"email\":\"longtask-$(openssl rand -hex 4)@example.org\",\"password\":\"deploy-agent-password\",\"name\":\"\"}" \
 		"$BASE/chat/api/auth/sign-up/email")
 	[ "$code" = 200 ] || fail "sign-up answered $code: $(head -c 300 "$work/signup")"

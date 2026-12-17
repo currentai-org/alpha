@@ -64,10 +64,11 @@ echo "stack up in $(($(date +%s) - started)) s" | tee -a "$summary"
 jar="$work/jar"
 email="real-model-$(date +%s)@example.org"
 password="member-$(cat /proc/sys/kernel/random/uuid)"
+setup_code() { ./first-sign-up-code.sh .env; } # the first account's setup code
 auth() { # PATH BODY
 	local code
 	code=$(curl -s -o "$work/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
-		-H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
+		-H "x-alpha-setup-code: $(setup_code)" -H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
 	[ "$code" = 200 ] || fail "$1 answered HTTP $code: $(head -c 300 "$work/auth")"
 }
 auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"Member"}')"

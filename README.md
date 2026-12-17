@@ -58,8 +58,9 @@ service is healthy. In CI, on 2 CPUs and 2 GB, these commands reach a cited answ
 a peak of 1.4 to 1.7 GB. On a fresh machine the `pull` downloads the images first, which takes a
 few minutes more.
 
-Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`. It is
-the admin account, so /admin opens for it. Sign-up closes after that first account, and nobody chats
+Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`, giving
+the setup code `setup.sh` printed (`./first-sign-up-code.sh` prints it again). It is the admin account, so
+/admin opens for it. Sign-up closes after that first account, and nobody chats
 without one. [`deploy/README.md`](deploy/README.md#guest-chat) says how to let guests in.
 
 To check the install without a browser, send one turn that searches the web first. The command asks for
@@ -216,7 +217,8 @@ The first start builds the image (under 3 minutes in CI on 2 CPUs and 8 GB) and 
 hosted model's. `selfhost/README.md` names a smaller model for a low-memory machine.
 
 Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`: the
-first account, and the admin. To check the install without a browser, send one turn. The command asks for
+first account, and the admin. The sign-in page asks for the setup code `../deploy/first-sign-up-code.sh`
+prints from your `.env`. To check the install without a browser, send one turn. The command asks for
 the password, and creates the account if you haven't yet:
 
 <!-- readme-walk-answer:start -->
