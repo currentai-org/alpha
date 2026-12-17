@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
+
+One database migration (0060) adds a `first_sign_in` table. Two changes can need an operator's attention after upgrading:
+
+- `/chat/metrics` answers only `Authorization: Bearer <METRICS_TOKEN>`, and 404 with no `METRICS_TOKEN` set. The metrics server on `METRICS_PORT` is unchanged.
+- The sandbox service defaults to the docker backend when `AGENT_SANDBOX_BACKEND` is unset. The deploy and self-host stacks already set it.
+
+### Features
+
+* **chat:** an admin can block or delete a member from the members page ([#825](https://github.com/currentai-org/alpha/pull/825))
+* **selfhost:** the delete dialog says the operator's backups can keep a copy ([#831](https://github.com/currentai-org/alpha/pull/831))
+* **selfhost:** the stack records which account signed in first, once ([#833](https://github.com/currentai-org/alpha/pull/833))
+* **sandbox:** default the sandbox backend to docker; e2b stays a backend you pick ([#646](https://github.com/currentai-org/alpha/pull/646))
+
+### Bug Fixes
+
+* **chat:** a cookie-bearing write must name this site as its origin, whatever its content type ([#834](https://github.com/currentai-org/alpha/pull/834))
+* **chat:** the URL guard refuses IPv4-compatible, site-local and local-use NAT64 addresses ([#839](https://github.com/currentai-org/alpha/pull/839))
+* **chat:** log lines blank fields named like a credential ([#840](https://github.com/currentai-org/alpha/pull/840))
+* **chat:** the /chat/metrics route answers only a METRICS_TOKEN bearer ([#841](https://github.com/currentai-org/alpha/pull/841))
+* **deploy:** update.sh checks out the commit its verified image was built from ([#827](https://github.com/currentai-org/alpha/pull/827))
+* **deploy:** setup.sh fits the pieces that need no memory on a busy machine ([#836](https://github.com/currentai-org/alpha/pull/836))
+* **selfhost:** a new install writes random database passwords ([#828](https://github.com/currentai-org/alpha/pull/828))
+* **selfhost:** .env and backups are readable by their owner only ([#829](https://github.com/currentai-org/alpha/pull/829))
+* **import:** a chat longer than one conversation arrives in parts ([#830](https://github.com/currentai-org/alpha/pull/830))
+* **web:** the image installs pnpm through corepack, checked against its sha512, and its build stages use node 24.24.0 ([#838](https://github.com/currentai-org/alpha/pull/838), [#843](https://github.com/currentai-org/alpha/pull/843))
+
 ## [0.3.0-preview.45](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.44...v0.3.0-preview.45) (2026-12-16)
 
 No database migration. Three sign-in changes can turn a person away after upgrading:
