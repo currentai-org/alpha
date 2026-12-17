@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0-preview.45](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.44...v0.3.0-preview.45) (2026-12-16)
+
+No database migration. Three sign-in changes can turn a person away after upgrading:
+
+- A self-host with no mailer refuses sign-in by email code. Password sign-in is unchanged; set a mailer to keep code sign-in.
+- A first sign-in through Google, GitHub, Hugging Face or an organisation's login makes an account only when the provider marks the email address verified.
+- An install behind a proxy that leaves `ADDRESS_HEADER` unset counts all its visitors under the proxy's address for sign-in limits; the `[address]` warning at start names the setting.
+
+The sandbox profile adds an internal `sandbox-api` network (`SANDBOX_API_SUBNET` changes its subnet), and `update.sh` removes sandboxes created before it.
+
+### Bug Fixes
+
+* **chat:** sign-in codes and passwords have a per-account attempt limit as well as a per-address one ([#814](https://github.com/currentai-org/alpha/pull/814))
+* **chat:** a self-host with no mailer refuses the sign-in code routes, and closed sign-up also covers a code sign-in that would make an account ([#815](https://github.com/currentai-org/alpha/pull/815))
+* **chat:** a provider sign-in makes an account only for a verified email ([#818](https://github.com/currentai-org/alpha/pull/818))
+* **chat:** sign-in limits count the connection's address when no proxy names the visitor ([#816](https://github.com/currentai-org/alpha/pull/816))
+* **chat:** a CPU self-host's reasoning cap also reaches llama.cpp's server ([#810](https://github.com/currentai-org/alpha/pull/810))
+* **selfhost:** the sandbox's socket proxy reaches only the containers it made ([#817](https://github.com/currentai-org/alpha/pull/817))
+* **selfhost:** the datasette and sandbox service images take Debian's passwd and login.defs 1:4.17.5, so both publish for the release ([#824](https://github.com/currentai-org/alpha/pull/824))
+* **deps:** semver 7.8.6 ([#812](https://github.com/currentai-org/alpha/pull/812))
+* **ds:** the inline-style lint rule checks an attribute in linear time ([#821](https://github.com/currentai-org/alpha/pull/821))
+
 ## [0.3.0-preview.44](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.43...v0.3.0-preview.44) (2026-12-16)
 
 No database migration. One setting is refused: with the money-cap profile, a `MONEY_CAP_ALPHA_KEY` under 50 characters stops the gateway at start, naming the setting (`openssl rand -hex 32` makes one).
