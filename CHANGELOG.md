@@ -23,6 +23,7 @@ attempt limits and to sandbox container isolation.
 - The sandbox service's signing key file is made owner-only (0600) on every start, existing installs included. Nothing to set.
 - /admin → MCP servers adds a server only at a public https address. A URL on a private network (10.0.0.0/8 or fc00::/7, as an IP or a name that resolves there) is refused, and a server added there is reached through a fetch that checks each address it connects to. A server on your own network goes in `MCP_SERVERS`, which is read when the database is new; entries already in the list keep working.
 - The admin-token login is gone: `ADMIN_CLI_LOGIN`, `ADMIN_TOKEN`, `ADMIN_TOKEN_MAX_FAILS` and `ADMIN_TOKEN_WINDOW_MIN` are no longer read, a `?token=` link signs no one in, and `/chat/api/user/validate-token` answers 404. An account is admin only by its own role: list your address in `ALPHA_ADMIN_EMAILS`, or have an admin set your role on the members page. Remove the four keys from `.env`.
+- An MCP tool runs without the confirmation card only when its server marks it both read-only and closed-world (`openWorldHint: false`). The Google connector marks its Drive reads open-world, so Drive searches and reads now ask first, until the member sets that tool to Allow in Settings → Connectors.
 
 ## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
 
