@@ -10,7 +10,7 @@
 // - Turn and long-task timeouts: `src/lib/chat/utils/deadlineLadder.ts`. They are derived from each
 //   other and from the platform's own kill, so they move together.
 // - Sandbox CPU, memory and run time: `web/config/sandboxTiers.ts`.
-// - Abuse throttles on sign-in codes and admin tokens (`db/signInCodeRate.ts`, `db/adminTokenRate.ts`),
+// - Abuse throttles on sign-in codes (`db/signInCodeRate.ts`),
 //   which bound an attacker rather than a person's use.
 
 // ---- Chat turns ---------------------------------------------------------------------------------

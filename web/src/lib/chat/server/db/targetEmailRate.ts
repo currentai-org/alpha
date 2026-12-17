@@ -15,7 +15,7 @@
  * expires_at) shape), so it's reused to carry a second hash where a row needs two:
  *   - targetEmailSendAllowed/recordTargetEmailSend: one hash (the target email), stored in `ipHash`.
  *   - otpSourceSendAllowed/recordOtpSourceSend: TWO hashes on one row — the source IP in `ipHash`
- *     (matching adminTokenRate.ts's own use of that column) and the target email in
+ *     and the target email in
  *     `userId`, so a single countDocuments can filter on the (ip, target) PAIR at once. `userId` never
  *     holds a real user id anywhere in this file — it is not a precedent for "userId = real id", the
  *     way every OTHER table in this schema uses it.

@@ -23,6 +23,7 @@ attempt limits and to sandbox container isolation.
 - The sandbox service's signing key file is made owner-only (0600) on every start, existing installs included. Nothing to set.
 - The page's Content-Security-Policy names PostHog's hosts only when `PUBLIC_POSTHOG_KEY` is set at build, so the published image allows no PostHog host. A build that sends analytics sets the key for the build.
 - /admin → MCP servers adds a server only at a public https address. A URL on a private network (10.0.0.0/8 or fc00::/7, as an IP or a name that resolves there) is refused, and a server added there is reached through a fetch that checks each address it connects to. A server on your own network goes in `MCP_SERVERS`, which is read when the database is new; entries already in the list keep working.
+- The admin-token login is gone: `ADMIN_CLI_LOGIN`, `ADMIN_TOKEN`, `ADMIN_TOKEN_MAX_FAILS` and `ADMIN_TOKEN_WINDOW_MIN` are no longer read, a `?token=` link signs no one in, and `/chat/api/user/validate-token` answers 404. An account is admin only by its own role: list your address in `ALPHA_ADMIN_EMAILS`, or have an admin set your role on the members page. Remove the four keys from `.env`.
 
 ## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
 
