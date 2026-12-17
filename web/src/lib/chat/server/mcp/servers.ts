@@ -7,7 +7,7 @@
 import { config } from "$lib/chat/server/config";
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
-import { isValidUrl, ssrfSafeFetch } from "$lib/chat/server/urlSafety";
+import { isValidUrl, isValidUrlStrict, ssrfSafeFetch, ssrfStrictFetch } from "$lib/chat/server/urlSafety";
 import { readOperatorServerList } from "./operatorServerList";
 
 /** PostHog flag key. Owner: chat. Gates whether configured servers' tools are offered at all. */
@@ -91,6 +91,9 @@ type ParseDeps = {
 	env?: (name: string) => string | undefined;
 	validUrl?: (url: string) => boolean;
 	baseFetch?: FetchLike;
+	/** For an entry added in /admin (`"admin": true`): the URL rule and fetch that refuse private networks. */
+	validUrlStrict?: (url: string) => boolean;
+	strictFetch?: FetchLike;
 };
 
 /**
@@ -120,10 +123,14 @@ export function parseMcpServers(raw: string | undefined, deps: ParseDeps = {}): 
 		const drop = (reason: string) =>
 			logger.error({ leg: "mcp-servers", index, reason }, "[mcp-servers] server entry dropped");
 		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return drop("not an object");
-		const { name, url, headers, pins, guests } = entry as Record<string, unknown>;
+		const { name, url, headers, pins, guests, admin } = entry as Record<string, unknown>;
 		if (typeof name !== "string" || !NAME_RE.test(name)) return drop("name must match [a-z][a-z0-9-]{0,23}");
 		if (seen.has(name)) return drop(`duplicate name ${name}`);
-		if (typeof url !== "string" || !validUrl(url)) return drop(`${name}: url is not a safe https URL`);
+		// An entry added in /admin is held to a public address, here and on every connection; one from MCP_SERVERS
+		// may sit on the deployment's own 10.0.0.0/8 network.
+		const strict = admin === true;
+		const urlOk = strict ? (deps.validUrlStrict ?? isValidUrlStrict) : validUrl;
+		if (typeof url !== "string" || !urlOk(url)) return drop(`${name}: url is not a safe https URL`);
 		const resolved: Record<string, string> = {};
 		if (headers !== undefined) {
 			if (!headers || typeof headers !== "object" || Array.isArray(headers)) return drop(`${name}: headers must be an object`);
@@ -156,7 +163,7 @@ export function parseMcpServers(raw: string | undefined, deps: ParseDeps = {}): 
 			url,
 			headers: resolved,
 			origin,
-			fetch: originScopedFetch(origin, deps.baseFetch),
+			fetch: originScopedFetch(origin, strict ? (deps.strictFetch ?? ssrfStrictFetch) : deps.baseFetch),
 			...(pinned ? { pins: pinned } : {}),
 			...(guests ? { guests: true } : {}),
 		});

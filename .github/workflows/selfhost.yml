@@ -2215,8 +2215,8 @@ jobs:
         run: .github/deploy-datasette-smoke.sh
 
       # The operator's own MCP servers (.github/deploy-operator-mcp-smoke.sh): MCP_SERVERS seeds a fresh database
-      # with the same Datasette served over https, an editor's remove gets 403, and after an admin removes it and
-      # adds it back by URL in /admin, a guest's next turn follows each change while web keeps running.
+      # with the same Datasette served over https, an editor's remove gets 403, an admin's remove reaches a guest's
+      # next turn while web keeps running, and its add back by URL is refused for the private network it sits on.
       - name: An admin's /admin change to the MCP servers reaches a guest's next turn with no restart
         if: steps.scope.outputs.run == 'true'
         run: .github/deploy-operator-mcp-smoke.sh
