@@ -428,6 +428,13 @@
       "when": 1797487530889,
       "tag": "0060_first_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797506992502,
+      "tag": "0061_contributions_drop_user_id",
+      "breakpoints": true
     }
   ]
 }

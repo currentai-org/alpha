@@ -132,3 +132,42 @@ describe.sequential("cleanupExpired: Better Auth rate-limit counters", () => {
 		expect(counts.rateLimits).toBeGreaterThanOrEqual(1);
 	});
 });
+
+describe.sequential("cleanupExpired: contribution rows", () => {
+	const ids = {
+		emailOld: `cleanup-contrib-email-old-${crypto.randomUUID()}`,
+		emailRecent: `cleanup-contrib-email-recent-${crypto.randomUUID()}`,
+		noEmailOld: `cleanup-contrib-noemail-old-${crypto.randomUUID()}`,
+		noEmailInside: `cleanup-contrib-noemail-inside-${crypto.randomUUID()}`,
+	};
+	const all = Object.values(ids);
+	afterEach(async () => {
+		await getDb().delete(schema.contributions).where(inArray(schema.contributions.id, all));
+	});
+
+	it("clears the ipHash past the 24-hour cap window, deletes an emailless row past retention, and keeps every row with an email", async () => {
+		const day = 24 * 60 * 60 * 1000;
+		await getDb()
+			.insert(schema.contributions)
+			.values([
+				{ id: ids.emailOld, kind: "subscribe", email: "a@example.com", ipHash: "h1", createdAt: pastRetention },
+				{ id: ids.emailRecent, kind: "subscribe", email: "b@example.com", ipHash: "h2", createdAt: new Date(now.getTime() - 60_000) },
+				{ id: ids.noEmailOld, kind: "data_interest", language: "lao", ipHash: "h3", createdAt: pastRetention },
+				{ id: ids.noEmailInside, kind: "data_interest", language: "khm", ipHash: "h4", createdAt: new Date(now.getTime() - day - 60_000) },
+			]);
+
+		const counts = await cleanupExpired(now);
+
+		const left = await getDb()
+			.select({ id: schema.contributions.id, ipHash: schema.contributions.ipHash })
+			.from(schema.contributions)
+			.where(inArray(schema.contributions.id, all));
+		const byId = Object.fromEntries(left.map((r) => [r.id, r.ipHash]));
+		expect(Object.keys(byId).sort()).toEqual([ids.emailOld, ids.emailRecent, ids.noEmailInside].sort());
+		expect(byId[ids.emailOld]).toBeNull();
+		expect(byId[ids.noEmailInside]).toBeNull();
+		expect(byId[ids.emailRecent]).toBe("h2");
+		expect(counts.contributions).toBeGreaterThanOrEqual(1);
+		expect(counts.contributionIpHashes).toBeGreaterThanOrEqual(2);
+	});
+});
