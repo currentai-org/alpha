@@ -61,6 +61,21 @@ fresh no-pay
 	exit 1
 }
 
+# The same answers on a machine with almost no memory free: the pieces that need none still fit.
+fresh busy
+mkdir "$work/busy-bin" && printf '#!/bin/sh\n[ "$1" = info ] && echo "4 268435456"\n' >"$work/busy-bin/docker" &&
+	chmod +x "$work/busy-bin/docker"
+(cd "$work/busy" && PATH="$work/busy-bin:$PATH" ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=no \
+	ALPHA_UPLOADS=off ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=$models \
+	./setup.sh </dev/null >"$work/busy.log" 2>&1) || {
+	echo "FAIL: setup.sh on a machine with 256 MB free exited non-zero; its output:"
+	cat "$work/busy.log"
+	exit 1
+}
+grep -q '^ALPHA_PLACEMENTS=.*db=bundled' "$work/busy/.env" ||
+	{ echo "FAIL: setup.sh on a busy machine did not choose the bundled database"; grep '^ALPHA_PLACEMENTS=' "$work/busy/.env"; exit 1; }
+echo "ok: on a machine with almost no memory free, setup.sh still chooses the bundled database and files volume"
+
 # The scripted route with tools declined.
 fresh no-tools
 (cd "$work/no-tools" && ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=yes ALPHA_UPLOADS=off \
