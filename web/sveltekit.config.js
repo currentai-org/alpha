@@ -59,14 +59,18 @@ const imageSources = [
 // huggingface.co: HuggingChat mode's profile read. The CMS: Live Preview's data fetch. Tally: the
 // email-signup embed. Plausible: optional, by env. The code CDNs: artifacts load from them, and a
 // srcdoc frame inherits this policy.
-// Read after dotenv above, so a local .env's POSTHOG_INGEST_HOST counts.
+// The PostHog hosts are listed only when PUBLIC_POSTHOG_KEY is set at build: with no key the app sends
+// no analytics, so a self-host image's policy names no PostHog host at all.
+// Read after dotenv above, so a local .env's POSTHOG_INGEST_HOST and PUBLIC_POSTHOG_KEY count.
+const posthogOn = Boolean(process.env.PUBLIC_POSTHOG_KEY?.trim());
 const posthogIngest = posthogIngestHost(process.env);
-const posthogAssets = [
-	posthogAssetsHost(posthogIngest),
-	...CLOUD_HOSTS.filter((h) => h.includes('-assets.'))
-];
-const posthogHosts = [posthogIngest, ...CLOUD_HOSTS, ...posthogAssets];
-const posthogHost = originOf(process.env.PUBLIC_POSTHOG_HOST) ?? posthogIngest;
+const posthogAssets = posthogOn
+	? [posthogAssetsHost(posthogIngest), ...CLOUD_HOSTS.filter((h) => h.includes('-assets.'))]
+	: [];
+const posthogHosts = posthogOn ? [posthogIngest, ...CLOUD_HOSTS, ...posthogAssets] : [];
+const posthogHost = posthogOn
+	? (originOf(process.env.PUBLIC_POSTHOG_HOST) ?? posthogIngest)
+	: undefined;
 const plausibleOrigin = originOf(process.env.PUBLIC_PLAUSIBLE_SCRIPT_URL);
 const codeCdns = [
 	'https://cdn.tailwindcss.com',
