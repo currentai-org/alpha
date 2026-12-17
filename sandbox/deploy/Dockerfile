@@ -12,8 +12,11 @@ FROM python:3.14-slim AS base
 # bwrap = the execution sandbox (AGENT_SANDBOX=bwrap); ca-certificates for upstream TLS.
 # nftables = the service's own egress allowlist (deploy/entrypoint.sh). util-linux supplies setpriv, which
 # deploy/entrypoint.sh uses to drop root again the moment the rules are in.
+# passwd and login.defs: the base carries 1:4.17.4-2 and Debian's fix is 1:4.17.5-0+deb13u1. Drop that
+# upgrade once python:3.14-slim carries the fixed version.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bubblewrap ca-certificates nftables util-linux \
+    && apt-get install -y --no-install-recommends --only-upgrade passwd login.defs \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
