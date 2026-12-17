@@ -71,12 +71,6 @@ export const ENV_MANIFEST = {
 	XFF_DEPTH: {
 		desc: "With ADDRESS_HEADER=X-Forwarded-For: how many proxies stand in front of web, so which address from the header's end is the visitor's. Default 1. Read by the Node server only.",
 	},
-	ADMIN_CLI_LOGIN: {},
-	ADMIN_TOKEN: { secret: true },
-	// brute-force lockout for the admin CLI-token check (validate-token/+server.ts, adminTokenRate.ts) —
-	// unset -> the sized default is correct.
-	ADMIN_TOKEN_MAX_FAILS: {},
-	ADMIN_TOKEN_WINDOW_MIN: {},
 	AGENT_GENERATION_TIMEOUT_MS: {
 		desc: "Watchdog for an agent-mode turn, in ms. Default 155000, which is also the ceiling: a larger value is clamped (see deadlineLadder.ts). Needs a redeploy to change.",
 	},
