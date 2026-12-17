@@ -111,6 +111,15 @@ const variants = new Map();
 const GROUPS = /^[a-z0-9-]{1,40}(,[a-z0-9-]{1,40}){0,4}$/;
 const orgGroups = new Map();
 
+// an organisation sign-in may also ask for its own person, `mock_org_sub` on the authorize URL, signed in as
+// <sub>@example.org, so a check can act on that person without touching the fixed organisation identity
+// other specs use. POST /mock/deactivate?sub=<sub> then plays the organisation deactivating that person:
+// every later authorize for them is refused with access_denied, as a provider refuses a disabled account.
+const ORG_VARIANT_SUB = /^mock-org-e2e-[a-z0-9-]{1,40}$/;
+const orgVariants = new Map();
+const deactivated = new Set();
+const orgVariant = (sub) => ({ sub, email: `${sub}@example.org`, email_verified: true, name: sub, preferred_username: sub });
+
 server.service.on("beforeAuthorizeRedirect", ({ url }, req) => {
 	const asked = new URL(req.url ?? "/", "http://localhost").searchParams;
 	const groups = asked.get("mock_groups");
@@ -123,6 +132,24 @@ server.service.on("beforeAuthorizeRedirect", ({ url }, req) => {
 			return;
 		}
 		orgGroups.set(code, groups.split(","));
+	}
+	const orgSub = asked.get("mock_org_sub");
+	if (orgSub !== null) {
+		const code = url.searchParams.get("code");
+		if (!code || !ORG_VARIANT_SUB.test(orgSub) || asked.get("client_id") !== ORG_CLIENT_ID) {
+			url.searchParams.delete("code");
+			url.searchParams.set("error", "invalid_request");
+			url.searchParams.set("error_description", "mock_org_sub must be mock-org-e2e-<suffix>, on the organisation client");
+			return;
+		}
+		if (deactivated.has(orgSub)) {
+			url.searchParams.delete("code");
+			url.searchParams.set("error", "access_denied");
+			url.searchParams.set("error_description", "This account is disabled.");
+			return;
+		}
+		orgVariants.set(code, orgVariant(orgSub));
+		return;
 	}
 	const sub = asked.get("mock_sub");
 	const email = asked.get("mock_email");
@@ -154,7 +181,7 @@ server.service.on("beforeTokenSigning", (token, req) => {
 		});
 	} else if (ORG_CLIENT_ID && clientOf(req).id === ORG_CLIENT_ID) {
 		const groups = orgGroups.get(req.body?.code);
-		Object.assign(token.payload, ORG_IDENTITY, { aud: ORG_CLIENT_ID }, groups ? { groups } : {});
+		Object.assign(token.payload, ORG_IDENTITY, orgVariants.get(req.body?.code) ?? {}, { aud: ORG_CLIENT_ID }, groups ? { groups } : {});
 	} else {
 		Object.assign(token.payload, IDENTITY, { aud: CLIENT_ID });
 	}
@@ -165,6 +192,7 @@ server.service.on("beforeTokenSigning", (token, req) => {
 server.service.on("beforeResponse", (response, req) => {
 	variants.delete(req.body?.code);
 	orgGroups.delete(req.body?.code);
+	orgVariants.delete(req.body?.code);
 	const { id, secret } = clientOf(req);
 	if (!id || !secret || !CLIENTS.has(id) || CLIENTS.get(id) !== secret) {
 		response.statusCode = 401;
@@ -172,19 +200,29 @@ server.service.on("beforeResponse", (response, req) => {
 	}
 });
 
-// The access token is a JWT this server signed, so its audience says which client asked.
-function audienceOf(req) {
+// The access token is a JWT this server signed, so its claims say which client asked and for whom.
+function claimsOf(req) {
 	const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
 	try {
-		return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()).aud;
+		return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
 	} catch {
-		return undefined;
+		return {};
 	}
 }
 
 server.service.on("beforeUserinfo", (response, req) => {
-	const org = ORG_CLIENT_ID && audienceOf(req) === ORG_CLIENT_ID;
-	response.body = { ...(org ? ORG_IDENTITY : IDENTITY) };
+	const claims = claimsOf(req);
+	const org = ORG_CLIENT_ID && claims.aud === ORG_CLIENT_ID;
+	const variant = org && ORG_VARIANT_SUB.test(claims.sub ?? "") ? orgVariant(claims.sub) : null;
+	response.body = { ...(variant ?? (org ? ORG_IDENTITY : IDENTITY)) };
+});
+
+server.service.addRoute("POST", "/mock/deactivate", (req, res) => {
+	const sub = new URL(req.url ?? "/", "http://localhost").searchParams.get("sub") ?? "";
+	const ok = ORG_VARIANT_SUB.test(sub);
+	if (ok) deactivated.add(sub);
+	res.writeHead(ok ? 204 : 400);
+	res.end();
 });
 
 // The profile routes answer only a request carrying a bearer token, as GitHub's do. The identity is
