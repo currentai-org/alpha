@@ -101,7 +101,7 @@ const GOOGLE_STUB_FIXTURE: McpFixture = {
 				properties: { query: { type: "string", description: "What to search for" } },
 				required: ["query"],
 			},
-			annotations: { readOnlyHint: true },
+			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 		{
 			name: "get_drive_file_content",
@@ -111,7 +111,7 @@ const GOOGLE_STUB_FIXTURE: McpFixture = {
 				properties: { file_id: { type: "string", description: "The file's id" } },
 				required: ["file_id"],
 			},
-			annotations: { readOnlyHint: true },
+			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 	],
 	call: (tool, args) => {

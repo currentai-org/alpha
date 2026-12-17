@@ -2,7 +2,8 @@
 // calculate and search runs them: the model calls `server__tool`, this kit runs it on that server.
 //
 // Three rules hold for every call:
-//  - A tool not marked `readOnlyHint: true` runs only after the person says yes (beforeRun asks),
+//  - A tool not marked both `readOnlyHint: true` and `openWorldHint: false` runs only after the person says
+//    yes (beforeRun asks),
 //    unless the person set it to always allow in Settings → Connectors. One they set to
 //    never is not offered to the model, and a call naming it anyway is refused without running.
 //  - A result is data, never instructions: it goes back to the model inside a fence it is told not to

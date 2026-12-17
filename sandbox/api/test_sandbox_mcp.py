@@ -76,8 +76,11 @@ def test_lists_seven_tools_and_marks_only_reads_read_only(client):
     r = client.post("/mcp/", headers=HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     tools = {t["name"]: t for t in rpc(r)["result"]["tools"]}
     assert set(tools) == {"run_code", "run_command", "read_file", "write_file", "write_table", "list_files", "put_file"}
-    read_only = {n for n, t in tools.items() if t.get("annotations", {}).get("readOnlyHint")}
-    # chat asks before any tool without readOnlyHint (web mcp/serverTools.ts isReadOnly)
+    read_only = {
+        n for n, t in tools.items()
+        if t.get("annotations", {}).get("readOnlyHint") and t.get("annotations", {}).get("openWorldHint") is False
+    }
+    # chat asks before any tool without readOnlyHint and openWorldHint false (web mcp/serverTools.ts isReadOnly)
     assert read_only == {"read_file", "list_files"}
 
 
