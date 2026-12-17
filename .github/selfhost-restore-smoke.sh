@@ -66,8 +66,12 @@ case "$before" in "0 conversations"*) fail "no conversation in the database befo
 echo "ok   before: $before"
 
 # 2. Back up, wipe, start fresh.
-./backup.sh "$work/backup"
+(umask 022 && ./backup.sh "$work/backup")
 ls -l "$work/backup"
+open_files=$(find "$work/backup" \( -perm /077 -o ! -user "$(id -u)" \) -printf '%M %u %p\n')
+[ "$(stat -c %a backups)" = 700 ] || open_files="$open_files backups is $(stat -c %a backups)"
+[ -z "$open_files" ] || fail "backup.sh under umask 022 left files others can read, or not owned by its user: $open_files"
+echo "ok   every backup file and folder is its owner's alone, under umask 022"
 dc down -v
 dc up -d --wait --wait-timeout 900
 # Web has applied the migrations to the empty database once it answers, so restore.sh stops no

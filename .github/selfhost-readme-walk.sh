@@ -79,8 +79,11 @@ cleanup() {
 trap cleanup EXIT
 
 started=$(date +%s)
-(cd "$work" && bash "$script")
+(cd "$work" && umask 022 && bash "$script")
 total=$(($(date +%s) - started))
+env_mode=$(stat -c %a "$(cat "$timings.cwd")/.env")
+[ "$env_mode" = 600 ] || { echo "FAIL the README's install left .env with mode $env_mode under umask 022; it must be 600" >&2; exit 1; }
+echo "ok   the README's install wrote .env readable by its owner only, under umask 022"
 
 {
 	echo "### README walk ($name): $total s (budget $budget s)"
