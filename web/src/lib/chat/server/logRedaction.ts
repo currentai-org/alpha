@@ -54,6 +54,11 @@ const URL_KEY = /(^url|Url|URL)$/;
 /** Top-level fields that identify a person or a device directly. */
 const IDENTITY_FIELDS: ReadonlySet<string> = new Set(["ip", "email"]);
 
+/** A field named like a credential (`token`, `accessToken`, `api_key`, `clientSecret`, `password`,
+ *  `authorization`, `cookie`, `set-cookie`, `otp`) at any depth. A number or a boolean passes, so a
+ *  count named `token` still reads. */
+const SECRET_KEY = /(?:token|secret|password|passwd|api[_-]?key|authorization|cookie)$|^otp$/i;
+
 function redactedMarker(value: unknown): string {
 	if (typeof value === "string" || Array.isArray(value)) return `<redacted:${value.length}>`;
 	try {
@@ -89,6 +94,7 @@ function redactField(k: string, v: unknown, depth: number): unknown {
 	if (isEmpty(v)) return v;
 	if (CONTENT_FIELDS.has(k)) return redactedMarker(v);
 	if (IDENTITY_FIELDS.has(k)) return "<redacted>";
+	if (SECRET_KEY.test(k) && typeof v !== "number" && typeof v !== "boolean") return "<redacted>";
 	if (k === "user" && typeof v === "string" && !v.startsWith("u_")) return hashUser(v);
 	if (typeof v === "string") return URL_KEY.test(k) ? stripUrlQuery(v) : v;
 	// A top-level `err` or `error` reaches the serializer below; an Error anywhere else would be
