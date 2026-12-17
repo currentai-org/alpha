@@ -33,8 +33,8 @@ One Secret holds every secret variable web and the worker read, and only the key
 Under IRSA or Pod Identity, remove `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from `secret.keys`: the app
 reads the bucket through the AWS SDK's default chain, which then takes the role.
 
-The sandbox token is a JWT signed with the sandbox service's `WEBUI_SECRET_KEY`, as compose's `agent-init`
-makes it:
+The sandbox token is a JWT signed with the sandbox service's `WEBUI_SECRET_KEY` (compose's stacks instead give web
+the key as `AGENT_SERVICE_KEY`, and web signs a five-minute token for each call):
 
 ```sh
 python -c 'import jwt,sys; print(jwt.encode({"sub": "alpha-web"}, sys.argv[1], algorithm="HS256"))' "$WEBUI_SECRET_KEY"

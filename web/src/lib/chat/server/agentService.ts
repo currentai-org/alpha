@@ -16,9 +16,39 @@ export function agentServiceUrl(): string {
 	return ((Reflect.get(config, "SANDBOX_URL") as string | undefined) ?? "").trim();
 }
 
-/** The configured agent service bearer token, or "" when the service's own auth is disabled. */
-export function agentServiceToken(): string {
+/** A token set in AGENT_SERVICE_TOKEN, as the operator minted it, or "". */
+export function configuredAgentServiceToken(): string {
 	return ((Reflect.get(config, "AGENT_SERVICE_TOKEN") as string | undefined) ?? "").trim();
+}
+
+/** How long a token minted from AGENT_SERVICE_KEY is good for, and how early the next one is minted. */
+const MINTED_TOKEN_SECONDS = 300;
+const REMINT_BEFORE_SECONDS = 60;
+let minted: { key: string; token: string; exp: number } | null = null;
+
+/**
+ * An HS256 JWT (RFC 7519) for the sandbox service: `{"sub":"alpha-web"}` with an `exp` five minutes on, signed
+ * with `key`, the key the service verifies with. One token is reused until a minute before it expires.
+ */
+export function mintAgentServiceToken(key: string, nowSeconds: number = Math.floor(Date.now() / 1000)): string {
+	const fresh = minted && minted.exp - REMINT_BEFORE_SECONDS > nowSeconds && minted.exp <= nowSeconds + MINTED_TOKEN_SECONDS;
+	if (minted && fresh && minted.key === key) return minted.token;
+	const exp = nowSeconds + MINTED_TOKEN_SECONDS;
+	const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+	const signingInput = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: "alpha-web", exp })}`;
+	const token = `${signingInput}.${createHmac("sha256", key).update(signingInput).digest("base64url")}`;
+	minted = { key, token, exp };
+	return token;
+}
+
+/**
+ * The bearer token for the agent service, or "" when the service's own auth is disabled. With AGENT_SERVICE_KEY
+ * set (the compose stacks' sandbox profile) it is a token minted here that expires within minutes; otherwise the
+ * token the operator set in AGENT_SERVICE_TOKEN.
+ */
+export function agentServiceToken(): string {
+	const key = ((Reflect.get(config, "AGENT_SERVICE_KEY") as string | undefined) ?? "").trim();
+	return key ? mintAgentServiceToken(key) : configuredAgentServiceToken();
 }
 
 /**

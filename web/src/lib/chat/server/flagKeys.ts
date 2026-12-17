@@ -150,6 +150,8 @@ export const SELF_HOST_CONDITIONS = {
 	/** CSAM_SCAN=off on a set, non-hosted edition (csamScan.ts, csamScanOptedOut). */
 	"csam-scan-opted-out": (names: string) =>
 		`\`CSAM_SCAN=off\` (with \`ALPHA_EDITION\` set to something other than \`hosted\`) stands in for ${names}`,
+	/** AGENT_SERVICE_KEY set: the app mints its own agent service token (agentService.ts). */
+	"agent-service-key-set": (names: string) => `\`AGENT_SERVICE_KEY\` stands in for ${names}`,
 } as const;
 
 export type FlagSelfHostCondition = keyof typeof SELF_HOST_CONDITIONS;
@@ -914,7 +916,10 @@ export const FLAG_KEYS = defineFlagKeys([
 		scope: "account",
 		class: "feature",
 		codeDefault: "on",
-		selfHost: { onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"] },
+		selfHost: {
+			onWhenEnv: ["SANDBOX_URL", "AGENT_SERVICE_TOKEN"],
+			satisfiedBy: { AGENT_SERVICE_TOKEN: "agent-service-key-set" },
+		},
 		owner: "chat",
 		gates:
 			"whether a native chat turn gets the conversation's sandbox as MCP tools (sandbox__run_code, run_command, read_file, write_file, write_table, list_files; mcp/sandboxServer.ts), served by the sandbox service at /mcp/ with no network. They run without a confirmation card unless the person set one to ask or never in Settings → Connectors",

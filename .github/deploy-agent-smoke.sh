@@ -123,17 +123,31 @@ docker compose up -d --build --wait --wait-timeout 1500
 echo "stack up in $(($(date +%s) - started)) s, sandbox image built from ../sandbox" | tee -a "$summary"
 # Logs to a file first: under pipefail, `logs | grep -q` fails when grep exits on its match and logs gets SIGPIPE.
 docker compose logs --no-color --no-log-prefix web > "$work/web.log" 2>&1
-grep -q 'agent mode: token from /agent-token/token' "$work/web.log" ||
-	fail "web did not take agent-init's token from the agent-token volume"
+grep -q 'agent mode: signing key from /agent-token/key' "$work/web.log" ||
+	fail "web did not take agent-init's signing key from the agent-token volume"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at boot: /' | tee -a "$summary"
 
-# One piece of code through the sandbox service's /mcp, the way chat calls it: with the token agent-init left web in
-# the agent-token volume, as a signed-in account. The service is never published, so the call runs inside its
-# container, with sandbox/scripts/mcp_call.py read from this checkout on stdin.
-token=$(docker compose run --rm --no-deps -T --entrypoint cat agent-init /agent-token/token)
-[ -n "$token" ] || fail "no token in the agent-token volume"
+# One piece of code through the sandbox service's /mcp, the way chat calls it: with a token signed by the key
+# agent-init left web in the agent-token volume, carrying an exp five minutes on, as a signed-in account. The service
+# is never published, so the call runs inside its container, with sandbox/scripts/mcp_call.py read from this
+# checkout on stdin.
+mint() { # <exp|no-exp>: a token signed with the stack's key, as web mints one, with or without an exp.
+	docker compose run --rm --no-deps -T --entrypoint python agent-init -c \
+		"import jwt, sys, time; c = {'sub': 'alpha-web'}; c.update({'exp': int(time.time()) + 300} if sys.argv[1] == 'exp' else {}); print(jwt.encode(c, open('/agent-token/key').read().strip(), algorithm='HS256'))" "$1"
+}
+token=$(mint exp)
+[ -n "$token" ] || fail "no signing key in the agent-token volume"
 key_mode=$(docker compose run --rm --no-deps -T --entrypoint stat agent-init -c %a /secrets/webui-secret-key)
 [ "$key_mode" = 600 ] || fail "the sandbox service's signing key is mode $key_mode, not 600"
+web_key=$(docker compose run --rm --no-deps -T --entrypoint stat agent-init -c '%a %u' /agent-token/key)
+[ "$web_key" = "600 1000" ] || fail "web's copy of the signing key is mode and owner $web_key, not 600 1000"
+# A token signed with the right key but carrying no exp is refused.
+if refused=$(docker compose exec -T -e BEARER="$(mint no-exp)" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
+	"deploy-smoke-$(openssl rand -hex 4)" run_code '{"code": "print(1)"}' < ../sandbox/scripts/mcp_call.py); then
+	fail "the sandbox service ran code for a token with no exp: $refused"
+fi
+grep -q 401 <<< "$refused" || fail "a token with no exp was refused, but not with 401: $refused"
+echo "a token with no exp gets 401" | tee -a "$summary"
 code_started=$(date +%s)
 got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
 	"deploy-smoke-$(openssl rand -hex 4)" run_code '{"code": "print(sum(range(4)))"}' < ../sandbox/scripts/mcp_call.py) ||
