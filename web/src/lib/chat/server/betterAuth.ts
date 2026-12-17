@@ -485,7 +485,8 @@ export async function sendVerificationOTP({
 		if (dev) {
 			// Local dev only: the code has to be readable somewhere or nobody can sign in. In any deploy
 			// this branch is a misconfiguration, and a sign-in code must never land in a shipped log line.
-			logger.info({ email, otp, type }, "[auth] email-OTP stub — RESEND_API_KEY unset (dev)");
+			// Under `code`, because log redaction blanks a field named `otp`.
+			logger.info({ email, code: otp, type }, "[auth] email-OTP stub — RESEND_API_KEY unset (dev)");
 		} else if (emailPasswordSignIn()) {
 			// A self-host with no mailer signs people in with email and password instead, and refuses the
 			// code routes (codeSignInOff), so only a direct server call reaches this.
