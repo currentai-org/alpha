@@ -78,7 +78,7 @@ stops with `service "model-key-check" didn't complete successfully`, and `docker
 says what to change. A provider that can't be reached doesn't stop the start.
 
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
-TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin, set `ALLOW_INSECURE_COOKIES=false`, and tell web
+TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin (which makes every cookie Secure), and tell web
 where to find each visitor's address ([Behind a proxy](#behind-a-proxy)).
 
 Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,

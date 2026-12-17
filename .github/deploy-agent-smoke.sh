@@ -132,6 +132,8 @@ docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | sed 's/^/memory at
 # container, with sandbox/scripts/mcp_call.py read from this checkout on stdin.
 token=$(docker compose run --rm --no-deps -T --entrypoint cat agent-init /agent-token/token)
 [ -n "$token" ] || fail "no token in the agent-token volume"
+key_mode=$(docker compose run --rm --no-deps -T --entrypoint stat agent-init -c %a /secrets/webui-secret-key)
+[ "$key_mode" = 600 ] || fail "the sandbox service's signing key is mode $key_mode, not 600"
 code_started=$(date +%s)
 got=$(docker compose exec -T -e BEARER="$token" -e MCP_ACCOUNT=user agent python - http://127.0.0.1:8731 \
 	"deploy-smoke-$(openssl rand -hex 4)" run_code '{"code": "print(sum(range(4)))"}' < ../sandbox/scripts/mcp_call.py) ||
