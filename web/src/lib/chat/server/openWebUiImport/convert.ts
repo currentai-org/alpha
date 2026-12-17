@@ -56,10 +56,10 @@ export interface ConvertedConversation {
 export type ConvertOutcome = { ok: true; value: ConvertedConversation } | { ok: false; reason: string };
 
 /**
- * The most messages one imported conversation may have. Every stored message carries its full path from the
+ * The most messages one imported conversation holds. Every stored message carries its full path from the
  * root (`ancestors`), so a conversation of N messages in one line holds about N²/2 ids, in memory while it is
- * converted and in its stored document. At 1,000 that is half a million ids; a longer one is skipped, named
- * in the import report.
+ * converted and in its stored document. At 1,000 that is half a million ids. A longer chat arrives as
+ * consecutive conversations of at most this many messages each, its parts, and the import report names it.
  */
 export const MAX_IMPORTED_MESSAGES = 1_000;
 
@@ -122,20 +122,60 @@ function fromBlob(blob: unknown): SourceMessage[] | null {
 const IMPORTED_ROLES = new Set(["user", "assistant"]);
 const cleanTitle = (t: string) => t.replace(/<\/?think>/gi, "").trim().slice(0, 100) || "New Chat";
 
-/** Converts one chat. Message rows win over the chat's JSON, the order Open WebUI itself reads them in. */
+/**
+ * One chat converted, before its parts are built. `parts()` builds them one at a time, so a caller that writes
+ * each part before asking for the next holds one part's messages at once, whatever the chat's length.
+ */
+export interface ConvertedChat {
+	/** How many conversations the chat arrives as: one, or more when it holds more than `MAX_IMPORTED_MESSAGES`. */
+	partCount: number;
+	/** The messages the parts hold together, roots left out. */
+	messageCount: number;
+	parts: () => Generator<ConvertedConversation>;
+}
+
+export type ConvertPartsOutcome = { ok: true; value: ConvertedChat } | { ok: false; reason: string };
+
+/** The source id a part is stored under. The first part keeps the chat's own id, so links to the chat open it. */
+export const partSourceId = (chatId: string, part: number) => (part === 0 ? chatId : `${chatId}#part-${part + 1}`);
+
+/**
+ * Converts one chat into one conversation, or refuses when it would need more than one. For a caller that
+ * needs a single tree, such as a share link's snapshot.
+ */
 export function convertChat(
 	chat: SourceChat,
 	rows: SourceMessageRow[] | undefined,
 	/** What the import made of each uploaded file, by Open WebUI file id. Absent: messages carry no file references. */
 	files?: ReadonlyMap<string, ImportedFile>
 ): ConvertOutcome {
+	const converted = convertChatParts(chat, rows, files);
+	if (!converted.ok) return converted;
+	if (converted.value.partCount > 1) {
+		return { ok: false, reason: `the chat has ${converted.value.messageCount} messages, more than the ${MAX_IMPORTED_MESSAGES} one conversation can hold` };
+	}
+	return { ok: true, value: converted.value.parts().next().value! };
+}
+
+/**
+ * Converts one chat into its parts. Message rows win over the chat's JSON, the order Open WebUI itself reads
+ * them in. The tree is walked once, depth first, and cut into runs of at most `cap` messages in that order.
+ * A message whose parent fell in an earlier part hangs off its own part's root, and a parent lists only the
+ * children in its own part. Only the first part carries the source count and the skipped messages, so a
+ * report summed over the parts counts each once.
+ */
+export function convertChatParts(
+	chat: SourceChat,
+	rows: SourceMessageRow[] | undefined,
+	files?: ReadonlyMap<string, ImportedFile>,
+	cap = MAX_IMPORTED_MESSAGES
+): ConvertPartsOutcome {
 	const source = rows && rows.length ? fromRows(chat.id, rows) : fromBlob(chat.blob);
 	if (!source) return { ok: false, reason: "the chat has no message rows and its JSON holds no history.messages" };
 
 	const createdMs = epochToMs(chat.createdAt) ?? source.map((m) => m.createdAtMs).find((t) => t != null) ?? 0;
 	const updatedMs = epochToMs(chat.updatedAt) ?? createdMs;
 	const idOf = (messageId: string) => v5(`${chat.id}/${messageId}`, ID_NAMESPACE);
-	const rootId = idOf("\u0000root");
 
 	const byId = new Map(source.map((m, i) => [m.id, { ...m, order: i }]));
 	const skipped: ConvertedConversation["skipped"] = [];
@@ -143,9 +183,6 @@ export function convertChat(
 	for (const [id, m] of byId) {
 		if (IMPORTED_ROLES.has(m.role)) imported.set(id, m);
 		else skipped.push({ messageId: id, reason: `role "${m.role}" is not imported` });
-	}
-	if (imported.size > MAX_IMPORTED_MESSAGES) {
-		return { ok: false, reason: `the chat has ${imported.size} messages, more than the ${MAX_IMPORTED_MESSAGES} one conversation can hold` };
 	}
 
 	// The nearest imported ancestor, hopping over messages that are not imported; null attaches to the root.
@@ -178,9 +215,11 @@ export function convertChat(
 		for (const p of path) nearest.set(p, found);
 		return found;
 	};
+	const parents = new Map<string, string | null>();
 	const kids = new Map<string | null, string[]>();
 	for (const id of imported.keys()) {
 		const p = parentOf(id);
+		parents.set(id, p);
 		const list = kids.get(p);
 		if (list) list.push(id);
 		else kids.set(p, [id]);
@@ -193,79 +232,98 @@ export function convertChat(
 		});
 	}
 
-	const root: Message = {
-		id: rootId,
-		from: "system",
-		content: "",
-		createdAt: new Date(createdMs),
-		updatedAt: new Date(createdMs),
-		children: (kids.get(null) ?? []).map(idOf),
-		ancestors: [],
-	};
-	const messages: Message[] = [root];
-	let droppedBlocks = 0;
-	const attachmentSkips: ConvertedConversation["attachmentSkips"] = [];
-	const stack: { id: string; ancestors: string[] }[] = [...(kids.get(null) ?? [])].reverse().map((id) => ({ id, ancestors: [rootId] }));
+	// Depth first from the root, each message once: the order the parts are cut from.
+	const order: string[] = [];
 	const visited = new Set<string>();
+	const stack = [...(kids.get(null) ?? [])].reverse();
 	while (stack.length) {
-		const { id, ancestors } = stack.pop()!;
+		const id = stack.pop()!;
 		visited.add(id);
-		const m = imported.get(id)!;
-		const { text, dropped } = flattenContent(m.content);
-		droppedBlocks += dropped;
-		const at = new Date(m.createdAtMs ?? createdMs);
-		const mine = idOf(id);
-		const children = kids.get(id) ?? [];
-		const refs: MessageFile[] = [];
-		for (const fileId of files ? m.fileIds : []) {
-			const made = files!.get(fileId);
-			if (made?.ok) refs.push(made.ref);
-			else attachmentSkips.push({ messageId: id, fileId, reason: made ? made.reason : "no file row in the source has this id" });
-		}
-		messages.push({
-			id: mine,
-			from: m.role as "user" | "assistant",
-			content: text,
-			createdAt: at,
-			updatedAt: at,
-			ancestors,
-			children: children.map(idOf),
-			...(refs.length ? { files: refs } : {}),
-			// An imported answer arrives finished; without a final answer the page reads it as still generating.
-			...(m.role === "assistant" ? { updates: [{ type: MessageUpdateType.FinalAnswer, text, interrupted: false }] } : {}),
-		});
-		for (const c of [...children].reverse()) stack.push({ id: c, ancestors: [...ancestors, mine] });
+		order.push(id);
+		for (const c of [...(kids.get(id) ?? [])].reverse()) stack.push(c);
 	}
 	for (const id of imported.keys()) {
 		if (!visited.has(id)) skipped.push({ messageId: id, reason: "not reachable from a root (its parents form a cycle)" });
 	}
 
-	const fingerprint = createHash("sha256")
-		.update(
-			JSON.stringify({
-				title: chat.title,
-				messages: source.map((m) => [m.id, m.parentId, m.role, m.content, m.createdAtMs]),
-				// What each message references, so a rerun that can now attach a file updates the conversation.
-				...(messages.some((m) => m.files?.length)
-					? { attached: messages.filter((m) => m.files?.length).map((m) => [m.id, m.files!.map((f) => [f.value, f.location?.path])]) }
-					: {}),
-			})
-		)
-		.digest("hex");
+	const partCount = Math.max(1, Math.ceil(order.length / cap));
+	const title = cleanTitle(chat.title);
+	// What the source holds for this chat. A one-part chat's fingerprint is the hash of this object, with what
+	// its messages reference added when they reference anything.
+	const sourceJson = JSON.stringify({ title: chat.title, messages: source.map((m) => [m.id, m.parentId, m.role, m.content, m.createdAtMs]) });
 
-	return {
-		ok: true,
-		value: {
-			sourceId: chat.id,
-			title: cleanTitle(chat.title),
-			createdAt: new Date(createdMs),
-			updatedAt: new Date(updatedMs),
-			messages,
-			fingerprint,
-			sourceMessages: source.length,
-			skipped,
-			droppedBlocks,
-			attachmentSkips,
-		},
-	};
+	function* parts(): Generator<ConvertedConversation> {
+		for (let part = 0; part < partCount; part++) {
+			const run = order.slice(part * cap, (part + 1) * cap);
+			const inPart = new Set(run);
+			const last = part === partCount - 1;
+			const rootId = idOf(part === 0 ? "\u0000root" : `\u0000root/${part + 1}`);
+			const startMs = part === 0 ? createdMs : (imported.get(run[0])?.createdAtMs ?? createdMs);
+			const root: Message = {
+				id: rootId,
+				from: "system",
+				content: "",
+				createdAt: new Date(startMs),
+				updatedAt: new Date(startMs),
+				children: [],
+				ancestors: [],
+			};
+			const messages: Message[] = [root];
+			const pathTo = new Map<string, string[]>();
+			let droppedBlocks = 0;
+			let lastMs = startMs;
+			const attachmentSkips: ConvertedConversation["attachmentSkips"] = [];
+			for (const id of run) {
+				const m = imported.get(id)!;
+				const parent = parents.get(id) ?? null;
+				const mine = idOf(id);
+				const ancestors = parent !== null && pathTo.has(parent) ? [...pathTo.get(parent)!, idOf(parent)] : [rootId];
+				if (ancestors.length === 1) root.children!.push(mine);
+				pathTo.set(id, ancestors);
+				const { text, dropped } = flattenContent(m.content);
+				droppedBlocks += dropped;
+				const at = new Date(m.createdAtMs ?? createdMs);
+				if (at.getTime() > lastMs) lastMs = at.getTime();
+				const refs: MessageFile[] = [];
+				for (const fileId of files ? m.fileIds : []) {
+					const made = files!.get(fileId);
+					if (made?.ok) refs.push(made.ref);
+					else attachmentSkips.push({ messageId: id, fileId, reason: made ? made.reason : "no file row in the source has this id" });
+				}
+				messages.push({
+					id: mine,
+					from: m.role as "user" | "assistant",
+					content: text,
+					createdAt: at,
+					updatedAt: at,
+					ancestors,
+					children: (kids.get(id) ?? []).filter((c) => inPart.has(c)).map(idOf),
+					...(refs.length ? { files: refs } : {}),
+					// An imported answer arrives finished; without a final answer the page reads it as still generating.
+					...(m.role === "assistant" ? { updates: [{ type: MessageUpdateType.FinalAnswer, text, interrupted: false }] } : {}),
+				});
+			}
+
+			// What each message references, so a rerun that can now attach a file updates the conversation.
+			const attached = messages.filter((m) => m.files?.length).map((m) => [m.id, m.files!.map((f) => [f.value, f.location?.path])]);
+			const extra = (attached.length ? `,"attached":${JSON.stringify(attached)}` : "") + (partCount > 1 ? `,"part":${part},"parts":${partCount}` : "");
+			const fingerprint = createHash("sha256").update(sourceJson.slice(0, -1)).update(extra).update("}").digest("hex");
+
+			yield {
+				sourceId: partSourceId(chat.id, part),
+				title: partCount > 1 ? `${title} (part ${part + 1} of ${partCount})` : title,
+				createdAt: new Date(startMs),
+				// An earlier part was last written to when its last message was, so the parts list in order.
+				updatedAt: new Date(last ? updatedMs : lastMs),
+				messages,
+				fingerprint,
+				sourceMessages: part === 0 ? source.length : 0,
+				skipped: part === 0 ? skipped : [],
+				droppedBlocks,
+				attachmentSkips,
+			};
+		}
+	}
+
+	return { ok: true, value: { partCount, messageCount: order.length, parts } };
 }

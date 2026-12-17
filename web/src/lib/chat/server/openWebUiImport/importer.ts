@@ -53,7 +53,7 @@ import { saveConversationMessages, snapshotConversation } from "$lib/chat/server
 import { ORG_OIDC_PROVIDER_ID } from "$lib/chat/server/orgOidc";
 import type { Conversation } from "$lib/chat/types/Conversation";
 import type { Message } from "$lib/chat/types/Message";
-import { convertChat, epochToMs, IMPORT_ORIGIN, type ConvertedConversation } from "./convert";
+import { convertChatParts, epochToMs, IMPORT_ORIGIN, type ConvertedConversation } from "./convert";
 import type { SourceChat, SourceData, SourceUser } from "./sourceRows";
 import { importFiles, type FileDeps, type FileOwner, type ImportedFile } from "./files";
 import { emptyUserReport, type ImportReport, type UserReport } from "./report";
@@ -220,7 +220,7 @@ async function writeChat(
 	/** The chat's folder, when it is one of the owner's now. */
 	folderId: string | null
 ): Promise<{ outcome: "imported" | "updated" | "unchanged"; conversationId: string }> {
-	const key = { userId: owner, syncClientId: chat.id, syncOrigin: IMPORT_ORIGIN };
+	const key = { userId: owner, syncClientId: converted.sourceId, syncOrigin: IMPORT_ORIGIN };
 	const existing = await collections.conversations.findOne(key);
 	if (!existing) {
 		// A tag id with no `tag` row at the source still gets one, named after its id, so the chat's tag shows.
@@ -240,7 +240,7 @@ async function writeChat(
 			createdAt: converted.createdAt,
 			updatedAt: converted.updatedAt,
 			userId: owner,
-			syncClientId: chat.id,
+			syncClientId: converted.sourceId,
 			syncOrigin: IMPORT_ORIGIN,
 			meta: importedMeta(converted.fingerprint),
 			// Set on the first import only: after that a pin or an archive is the person's own, made in Alpha.
@@ -280,8 +280,8 @@ async function writeChat(
 }
 
 /** How many of the converted messages (not the root) are stored now. */
-async function storedCount(owner: ObjectId, chatId: string, expected: Message[]): Promise<number> {
-	const stored = await collections.conversations.findOne({ userId: owner, syncClientId: chatId, syncOrigin: IMPORT_ORIGIN });
+async function storedCount(owner: ObjectId, sourceId: string, expected: Message[]): Promise<number> {
+	const stored = await collections.conversations.findOne({ userId: owner, syncClientId: sourceId, syncOrigin: IMPORT_ORIGIN });
 	const have = new Set((stored?.messages ?? []).map((m) => m.id));
 	return expected.slice(1).filter((m) => have.has(m.id)).length;
 }
@@ -376,56 +376,68 @@ export async function runImport(source: SourceData, opts: ImportOptions): Promis
 		const report = reports.get(chat.userId) ?? orphan;
 		report.conversations.in += 1;
 		// A dry run writes no files, so no message gets a reference to count. Only the chat owner's own files resolve.
-		const converted = convertChat(chat, source.messageRows.get(chat.id), opts.dryRun ? undefined : (byUser.get(chat.userId) ?? new Map()));
+		const converted = convertChatParts(chat, source.messageRows.get(chat.id), opts.dryRun ? undefined : (byUser.get(chat.userId) ?? new Map()));
 		if (!converted.ok) {
 			report.conversations.skipped.push({ id: chat.id, reason: converted.reason });
 			continue;
 		}
-		const c = converted.value;
-		report.messages.in += c.sourceMessages;
-		report.messages.skipped += c.skipped.length;
-		report.droppedBlocks += c.droppedBlocks;
-		for (const s of c.skipped) report.messageSkips.push({ chatId: chat.id, ...s });
-		for (const s of c.attachmentSkips) report.attachmentSkips.push({ chatId: chat.id, ...s });
-		const expected = c.messages.length - 1;
+		if (converted.value.partCount > 1) report.split.push({ id: chat.id, parts: converted.value.partCount });
+
+		// Whether the chat is written, and for whom, is settled once, before any part is built.
 		const owner = owners.get(chat.userId);
+		let refusal: string | null = null;
+		let sealing: Exclude<OwnerSealing, { kind: "refused" }> | null = null;
 		if (!owner) {
-			report.conversations.skipped.push({
-				id: chat.id,
-				reason: reports.has(chat.userId) ? (report.accountNote ?? "the owner was not created") : "the chat's user_id matches no user row",
-			});
-			report.messages.skipped += expected;
-			continue;
+			refusal = reports.has(chat.userId) ? (report.accountNote ?? "the owner was not created") : "the chat's user_id matches no user row";
+		} else if (owner !== "dry") {
+			// Where history is sealed, an owner with nothing to seal to gets none of their chats written.
+			const ownerId = owner.shadow.toString();
+			let s = sealings.get(ownerId);
+			if (!s) sealings.set(ownerId, (s = await sealingFor(owner.shadow, opts)));
+			if (s.kind === "refused") {
+				refusal = s.reason;
+				report.sealRefused = s.reason;
+			} else sealing = s;
 		}
-		if (owner === "dry") {
-			report.conversations.imported += 1;
-			report.messages.stored += expected;
-			continue;
+		if (refusal) report.conversations.skipped.push({ id: chat.id, reason: refusal });
+
+		// Each part is written before the next is built, so one part's messages are held at a time.
+		const outcomes: ("imported" | "updated" | "unchanged")[] = [];
+		for (const c of converted.value.parts()) {
+			report.messages.in += c.sourceMessages;
+			report.messages.skipped += c.skipped.length;
+			report.droppedBlocks += c.droppedBlocks;
+			for (const s of c.skipped) report.messageSkips.push({ chatId: chat.id, ...s });
+			for (const s of c.attachmentSkips) report.attachmentSkips.push({ chatId: chat.id, ...s });
+			const expected = c.messages.length - 1;
+			if (refusal) {
+				report.messages.skipped += expected;
+				continue;
+			}
+			if (owner === "dry") {
+				report.messages.stored += expected;
+				continue;
+			}
+			const shadow = (owner as Resolved).shadow;
+			const ownerId = shadow.toString();
+			const folderId = chat.folderId && folders.get(ownerId)?.has(chat.folderId) ? chat.folderId : null;
+			const { outcome, conversationId } = await writeChat(shadow, chat, c, opts, sealing!, folderId);
+			// Every outcome, so a rerun maps the chats an earlier import wrote before chats were mapped. The first
+			// part is the one a link to the chat opens.
+			if (c.sourceId === chat.id) await recordImportId("chat", ownerId, chat.id, conversationId);
+			outcomes.push(outcome);
+			// An unchanged conversation is not read back: its source matches what was stored, and the person may
+			// have deleted messages in Alpha since, which is not an import fault.
+			const stored = outcome === "unchanged" ? expected : await storedCount(shadow, c.sourceId, c.messages);
+			report.messages.stored += stored;
+			if (stored !== expected) {
+				report.parityFailures.push(`${c.sourceId}: ${expected} messages converted, ${stored} stored`);
+			}
 		}
-		// Where history is sealed, an owner with nothing to seal to gets none of their chats written.
-		const ownerId = owner.shadow.toString();
-		let sealing = sealings.get(ownerId);
-		if (!sealing) sealings.set(ownerId, (sealing = await sealingFor(owner.shadow, opts)));
-		if (sealing.kind === "refused") {
-			report.conversations.skipped.push({ id: chat.id, reason: sealing.reason });
-			report.messages.skipped += expected;
-			report.sealRefused = sealing.reason;
-			continue;
-		}
-		const folderId = chat.folderId && folders.get(ownerId)?.has(chat.folderId) ? chat.folderId : null;
-		const { outcome, conversationId } = await writeChat(owner.shadow, chat, c, opts, sealing, folderId);
-		// Every outcome, so a rerun maps the chats an earlier import wrote before chats were mapped.
-		await recordImportId("chat", ownerId, chat.id, conversationId);
-		if (outcome === "imported") report.conversations.imported += 1;
-		else if (outcome === "updated") report.conversations.updated += 1;
-		else report.conversations.unchanged += 1;
-		// An unchanged conversation is not read back: its source matches what was stored, and the person may
-		// have deleted messages in Alpha since, which is not an import fault.
-		const stored = outcome === "unchanged" ? expected : await storedCount(owner.shadow, chat.id, c.messages);
-		report.messages.stored += stored;
-		if (stored !== expected) {
-			report.parityFailures.push(`${chat.id}: ${expected} messages converted, ${stored} stored`);
-		}
+		if (refusal) continue;
+		if (owner === "dry" || outcomes.every((o) => o === "imported")) report.conversations.imported += 1;
+		else if (outcomes.every((o) => o === "unchanged")) report.conversations.unchanged += 1;
+		else report.conversations.updated += 1;
 	}
 
 	await importMemories(source.memories, reportOf, ownerOf);
