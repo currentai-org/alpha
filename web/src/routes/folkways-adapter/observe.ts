@@ -53,7 +53,8 @@ function folkwaysEnvironment(): string {
 function gatewayToken(): string {
 	const set = env.FOLKWAYS_TOKEN_GATEWAY?.trim();
 	if (set) return set;
-	const development = folkwaysEnvironment() === 'development' && process.env.NODE_ENV !== 'production';
+	const development =
+		folkwaysEnvironment() === 'development' && process.env.NODE_ENV !== 'production';
 	return development ? 'dev-gateway-token' : '';
 }
 
