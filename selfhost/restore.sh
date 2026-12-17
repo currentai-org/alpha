@@ -71,8 +71,9 @@ else
 fi
 
 for vol in "${vols[@]}"; do
-	docker run --rm --entrypoint sh -v "${project}_$vol:/volume" -v "$src:/backup:ro" "$helper" \
-		-c 'find /volume -mindepth 1 -delete && tar xzf "/backup/$1.tar.gz" -C /volume' sh "$vol"
+	# The archive goes in on stdin: the backup folder is its owner's alone, which a container user may not be.
+	docker run --rm -i --entrypoint sh -v "${project}_$vol:/volume" "$helper" \
+		-c 'find /volume -mindepth 1 -delete && tar xzf - -C /volume' < "$src/$vol.tar.gz"
 	echo "ok   volume ${project}_$vol <- $src/$vol.tar.gz"
 done
 

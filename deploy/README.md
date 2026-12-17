@@ -275,7 +275,8 @@ two addresses through a proxy and checks that each gets a limit of its own.
   by hand without one gets `alpha`. Postgres reads it only at the first start, and changing `.env` later locks the
   app out. Don't attach services of your own to that network.
 - **Keep `.env` and the backups to yourself.** `setup.sh` makes `.env` readable by you alone. If you wrote it by hand
-  on a host other people log in to, run `chmod 600 .env`. Run `chmod 700 backups` after the first backup.
+  on a host other people log in to, run `chmod 600 .env`. `backup.sh` keeps `backups/` and every file in it to its
+  owner.
 - **Deleted chats stay in older backups.** When someone deletes a chat or their account, copies stay in each backup
   until you delete it or it ages out. With restic's default schedule that takes up to a year. Tell people so, or keep
   fewer backups with `RESTIC_FORGET`.
