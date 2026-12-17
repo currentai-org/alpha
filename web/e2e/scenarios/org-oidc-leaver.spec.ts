@@ -7,7 +7,10 @@ import { sslFor } from './helpers/db';
 // Offboarding someone who signs in with the organisation's own OIDC login: deactivating them at the provider
 // refuses every new sign-in, but the session they already hold here keeps answering, because Alpha does not
 // ask the provider again. The admin then blocks them on Admin → Members, and that session ends. The
-// self-host README gives the same two steps.
+// self-host README gives the same two steps. Block deletes every session row the person holds (Better Auth's
+// banUser), and Alpha keeps no session in a cookie (no cookieCache in betterAuth.ts): each request reads the
+// session from the database (getSession in auth.ts authenticateRequest), so the block ends the held session
+// on its next request, which is what the last step below checks.
 //
 // @local-mock: the mock provider (mock-oidc/server.mjs) signs this test in as its own organisation person,
 // `mock_org_sub`, and POST /mock/deactivate plays the organisation disabling that person.
