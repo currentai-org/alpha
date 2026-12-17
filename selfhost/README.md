@@ -27,7 +27,7 @@ docker compose --profile local up --build --wait
 ```
 
 `up --wait` returns once every service is healthy. `llama` is healthy only once the model is downloaded and loaded, so the stack can answer when it returns. Open http://localhost:3000 and create
-the first account with the address you put in `ALPHA_ADMIN_EMAILS`. It is the admin, and sign-up closes after it. Or
+the first account with the address you put in `ALPHA_ADMIN_EMAILS`, giving the setup code `../deploy/first-sign-up-code.sh` prints from `.env`. It is the admin, and sign-up closes after it. Or
 run `SMOKE_NO_UP=1 SMOKE_SIGN_IN=1 ./smoke.sh`, which asks for a password, creates that account, sends one turn and prints the answer. The first start builds the app image (under 3 minutes
 in CI on 2 CPUs and 8 GB) and downloads the model (about 1.1 GB). Later starts take seconds.
 
@@ -1490,7 +1490,10 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   3. Neither: there is no way to deliver a code, so people create an account with an email address and a
      password (8 characters or more) and sign in with those. Nobody verifies the address, so sign-up
      closes after the first account, as in Open WebUI: create yours first, and the sign-in page then
-     tells everyone else that sign-up is closed. Sign-in with an existing account, and Google,
+     tells everyone else that sign-up is closed. Creating that first account takes the stack's setup
+     code, which `deploy/setup.sh` prints and `deploy/first-sign-up-code.sh` prints again from `.env`, so
+     someone who reaches the stack before you cannot take it. A script sends the code in the
+     `x-alpha-setup-code` header of `/chat/api/auth/sign-up/email`. Sign-in with an existing account, and Google,
      GitHub, Hugging Face or your organisation's login when you set them up, still work.
      `ALPHA_OPEN_SIGNUP=true` in `.env` reopens password sign-up to anyone who can reach the stack, under
      any address. Keep the stack private then, or set up mail.

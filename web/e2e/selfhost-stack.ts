@@ -12,6 +12,8 @@
 // local; comma-separated for several), and COMPOSE_FILE from the job's environment.
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { startChattingPastWelcome } from './scenarios/helpers/welcome';
 
@@ -21,6 +23,26 @@ const profiles = (process.env.SELFHOST_COMPOSE_PROFILE ?? 'local')
 	.map((p) => p.trim())
 	.filter(Boolean)
 	.flatMap((p) => ['--profile', p]);
+
+/**
+ * The setup code the first password account on a stack with no mailer must send, worked out from the stack's
+ * .env as deploy/first-sign-up-code.sh does. "" when the directory has no .env with a BETTER_AUTH_SECRET.
+ */
+export function setupCode(): string {
+	const envFile = resolve(selfhostDir, '.env');
+	if (!existsSync(envFile)) return '';
+	const lines = readFileSync(envFile, 'utf8').split('\n');
+	const line = lines.filter((l) => l.startsWith('BETTER_AUTH_SECRET=')).pop();
+	const secret = line?.slice('BETTER_AUTH_SECRET='.length).replace(/^["']|["']$/g, '') ?? '';
+	if (!secret) return '';
+	return createHmac('sha256', secret).update('alpha-first-sign-up').digest('hex').slice(0, 12);
+}
+
+/** The sign-up request header that carries setupCode(), or none when there is no code to send. */
+export function setupCodeHeaders(): Record<string, string> {
+	const code = setupCode();
+	return code ? { 'x-alpha-setup-code': code } : {};
+}
 
 /** `docker compose` in the stack's directory, with COMPOSE_FILE from the job's environment. */
 export function compose(

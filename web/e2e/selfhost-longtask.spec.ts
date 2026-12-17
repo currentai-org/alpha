@@ -11,7 +11,7 @@
 import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dismissWelcome, psql } from './selfhost-stack';
+import { dismissWelcome, psql, setupCodeHeaders } from './selfhost-stack';
 
 const base = (process.env.SELFHOST_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 
@@ -32,7 +32,7 @@ test('a long task started in chat finishes after the tab is closed, and reopenin
 	try {
 		// The deploy stack signs people up with an email and a password, as the smoke before this does.
 		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
+			headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
 			data: {
 				email: `longtask-${randomUUID()}@example.org`,
 				password: 'deploy-longtask-password',
@@ -110,7 +110,7 @@ async function parkATask(
 	context: BrowserContext
 ): Promise<{ conversationId: string; confirmId: string; cardOpenedAt: number }> {
 	const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-		headers: { 'Content-Type': 'application/json', Origin: base },
+		headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
 		data: {
 			email: `longtask-ask-${randomUUID()}@example.org`,
 			password: 'deploy-longtask-password',
@@ -197,7 +197,7 @@ test('a long task parked at its own card shows the card on a reopened page, and 
 	});
 	try {
 		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
+			headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
 			data: {
 				email: `longtask-ask-${randomUUID()}@example.org`,
 				password: 'deploy-longtask-password',
@@ -476,7 +476,7 @@ test('a file the model writes in the Docker sandbox shows on the answer and down
 	});
 	try {
 		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
+			headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
 			data: {
 				email: `handback-${randomUUID()}@example.org`,
 				password: 'deploy-longtask-password',
@@ -536,7 +536,7 @@ test('always allow on a long task card runs the call and the next one without a 
 	});
 	try {
 		const signedUp = await context.request.post('/chat/api/auth/sign-up/email', {
-			headers: { 'Content-Type': 'application/json', Origin: base },
+			headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
 			data: {
 				email: `longtask-always-${randomUUID()}@example.org`,
 				password: 'deploy-longtask-password',

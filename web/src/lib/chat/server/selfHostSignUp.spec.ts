@@ -28,6 +28,7 @@ const {
 	passwordSignUpClosed,
 	refuseClosedSignUp,
 	undoLosingFirstSignUp,
+	firstSignUpCode,
 } = await import("./selfHostSignUp");
 const { SIGN_UP_CLOSED_CODE } = await import("$lib/chat/signUpClosed");
 
@@ -85,8 +86,10 @@ describe("the hooks on Better Auth's user creation", () => {
 		cfg.ALPHA_EDITION = "selfhost";
 	});
 
-	it("lets the first password account through and reports sign-up open", async () => {
-		await expect(refuseClosedSignUp(signUp)).resolves.toBeUndefined();
+	it("lets the first password account through with the setup code and reports sign-up open", async () => {
+		cfg.BETTER_AUTH_SECRET = "spec-secret";
+		const headers = new Headers({ "x-alpha-setup-code": firstSignUpCode() });
+		await expect(refuseClosedSignUp({ ...signUp, headers })).resolves.toBeUndefined();
 		expect(await passwordSignUpClosed()).toBe(false);
 	});
 

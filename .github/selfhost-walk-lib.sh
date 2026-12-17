@@ -65,9 +65,16 @@ continue_turn() { # JAR CONVERSATION_ID QUESTION: a further turn in that convers
 		{ head -c 1500 "$tmp/turn" >&2; fail "the further turn in $cid ended without a final answer"; }
 }
 
+# setup_code: the first account's setup code from this stack's .env, as deploy/first-sign-up-code.sh works
+# it out. Inline, because the walks run from a copy outside the checkout.
+setup_code() {
+	printf '%s' alpha-first-sign-up |
+		openssl dgst -sha256 -hmac "$(sed -n 's/^BETTER_AUTH_SECRET=//p' .env | tail -n 1)" -r | cut -c1-12
+}
 auth() { # JAR PATH BODY: Better Auth answers only under its own base path, which the reroute keeps
 	local code
 	code=$(curl -s -o "$tmp/auth" -w '%{http_code}' --max-time 20 -c "$1" -b "$1" -H "origin: $BASE" \
+		-H "x-alpha-setup-code: $(setup_code)" \
 		-H 'content-type: application/json' -d "$3" "$BASE/chat/api/auth/$2")
 	[ "$code" = 200 ] || fail "$2 answered HTTP $code: $(head -c 300 "$tmp/auth")"
 }

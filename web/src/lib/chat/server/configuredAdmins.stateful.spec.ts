@@ -36,6 +36,7 @@ import * as schema from "$lib/chat/server/db/schema";
 import { ORG_OIDC_PROVIDER_ID } from "$lib/chat/server/orgOidc";
 import { cleanupTestData } from "$lib/chat/server/api/__tests__/testHelpers";
 import { resetFirstSignedInForTest } from "./configuredAdmins";
+import { firstSignUpCode } from "./selfHostSignUp";
 
 const FIRST = "first@example.org";
 const SECOND = "second@example.org";
@@ -43,7 +44,9 @@ const password = "test-only-password-1234";
 
 async function signUp(email: string) {
 	const auth = getAuth();
-	await auth.api.signUpEmail({ body: { email, password, name: email } });
+	// The first account on a mailless self-host carries the setup code, as the sign-in page sends it.
+	const headers = new Headers({ "x-alpha-setup-code": firstSignUpCode() });
+	await auth.api.signUpEmail({ body: { email, password, name: email }, headers });
 }
 async function signIn(email: string) {
 	const auth = getAuth();
