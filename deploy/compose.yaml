@@ -427,7 +427,8 @@ services:
             p = d / name
             if not p.exists():
                 p.write_text(secrets.token_hex(32))
-                p.chmod(0o644)
+            # Only agent-init and the sandbox service, both root, read the key: owner-only, on every start.
+            p.chmod(0o600)
             return p.read_text().strip()
         key = keep("webui-secret-key")
         out = pathlib.Path("/agent-token/token")

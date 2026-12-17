@@ -43,6 +43,7 @@ import { acquireLock, isDBLocked, releaseLock } from "$lib/chat/server/dbLock";
 import { Semaphores } from "$lib/chat/types/Semaphore";
 import { isMintedGuestToken, mintGuestToken } from "./guestSession";
 import { sessionCookieName } from "./sessionCookieName";
+import { cookieSecure } from "./cookieSecure";
 import { getRequestEvent } from "$app/server";
 import { spendGuestSessionMint } from "./db/guestSessionMintAllowance";
 
@@ -65,10 +66,12 @@ export type OIDCTokens = TokenEndpointResponse & TokenEndpointResponseHelpers;
 // OIDConfig/loginEnabled is unaffected.
 export { OIDConfig, loginEnabled };
 
-export const secure = z
-	.boolean()
-	.default(!(dev || config.ALLOW_INSECURE_COOKIES === "true"))
-	.parse(config.COOKIE_SECURE === "" ? undefined : config.COOKIE_SECURE === "true");
+export const secure = cookieSecure({
+	dev,
+	cookieSecure: config.COOKIE_SECURE,
+	allowInsecureCookies: config.ALLOW_INSECURE_COOKIES,
+	publicOrigin: config.PUBLIC_ORIGIN,
+});
 
 /**
  * `lax`, unconditionally.

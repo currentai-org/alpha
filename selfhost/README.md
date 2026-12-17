@@ -1588,8 +1588,8 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   questions about a similarly named organisation grounding on its page.
 - **Read-aloud** posts to `READ_ALOUD_BASE_URL` + `/audio/speech`, any OpenAI-compatible speech endpoint (a
   base ending in `/v1`); unset, it uses the Hugging Face router and `HF_TOKEN`. With the base set, no Hugging Face token is needed, and a bearer is sent only if `READ_ALOUD_API_KEY` is set. `READ_ALOUD_MODEL` and `READ_ALOUD_VOICE` set the model and voice names your endpoint expects (one voice for every language); either unset sends the Kokoro value, and the Hugging Face route ignores both.
-- **TLS.** The port is bound to 127.0.0.1 and cookies are sent without the Secure flag. Put a TLS
-  proxy in front, set `PUBLIC_ORIGIN` to its https origin, and set `ALLOW_INSECURE_COOKIES=false`. Set
+- **TLS.** The port is bound to 127.0.0.1, and over plain http cookies are sent without the Secure flag. Put a TLS
+  proxy in front and set `PUBLIC_ORIGIN` to its https origin, which makes every cookie Secure. Set
   `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1` too, so the per-address limits count each visitor and not
   the proxy; with no proxy leave both unset, since anyone could then forge the header. `../deploy/README.md`,
   "Behind a proxy", says more.

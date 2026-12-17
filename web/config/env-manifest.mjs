@@ -122,7 +122,7 @@ export const ENV_MANIFEST = {
 		desc: "\"true\" allows the app to be embedded in an iframe on other sites. Read at build time by sveltekit.config.js.",
 	},
 	ALLOW_INSECURE_COOKIES: {
-		desc: "\"true\" sends session cookies without the Secure attribute. For local HTTP only.",
+		desc: "\"true\" sends session cookies without the Secure attribute when PUBLIC_ORIGIN is not https. For local HTTP only; an https PUBLIC_ORIGIN always gets Secure cookies.",
 	},
 	ALPHA_ADMIN_EMAILS: {
 		desc: "Self-host only. Addresses (comma- or space-separated) whose account gets the admin role each time it signs in, so a fresh stack gets its first admin without SQL. Counted only when the address is the account's own: verified by a mailed code or the login provider, or the one password account of a mailless stack with closed sign-up. Taking an address off the list removes nothing. A hosted deployment ignores it.",
