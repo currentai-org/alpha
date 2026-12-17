@@ -67,15 +67,15 @@
 		["ask", "Ask first"],
 		["block", "Never"],
 	];
-	// A read-only tool already runs without asking, so "ask" and "allow" are the same choice for it.
+	// A read-only, closed-world tool already runs without asking, so "ask" and "allow" are the same choice for it.
 	const READ_OPTIONS: [McpToolPolicy, string][] = [
 		["allow", "Allow"],
 		["block", "Never"],
 	];
 
-	function shown(fnName: string, readOnly: boolean): McpToolPolicy {
+	function shown(fnName: string, runsWithoutAsking: boolean): McpToolPolicy {
 		const p = mcpToolPolicyFor(policies, fnName);
-		return readOnly && p === "ask" ? "allow" : p;
+		return runsWithoutAsking && p === "ask" ? "allow" : p;
 	}
 
 	async function choose(fnName: string, next: McpToolPolicy) {
@@ -233,11 +233,11 @@
 								<p class="type-body text-fg-2">{tool.description}</p>
 							{/if}
 							<ToggleGroup
-								value={[shown(tool.fnName, tool.readOnly)]}
+								value={[shown(tool.fnName, tool.runsWithoutAsking)]}
 								onValueChange={(v: string[]) => v[0] && choose(tool.fnName, v[0] as McpToolPolicy)}
 								aria-label="{tool.name} on {server.name}"
 							>
-								{#each tool.readOnly ? READ_OPTIONS : WRITE_OPTIONS as [value, label] (value)}
+								{#each tool.runsWithoutAsking ? READ_OPTIONS : WRITE_OPTIONS as [value, label] (value)}
 									<Toggle {value}>{label}</Toggle>
 								{/each}
 							</ToggleGroup>

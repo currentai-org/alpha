@@ -33,7 +33,7 @@ const TOOLS_A = [
 		name: "read_a",
 		description: "Read a setting on A",
 		inputSchema: { type: "object", properties: { name: { type: "string" } } },
-		annotations: { readOnlyHint: true },
+		annotations: { readOnlyHint: true, openWorldHint: false },
 	},
 	// No annotations at all: the spec's default, which must read as "may change something".
 	{
@@ -45,7 +45,7 @@ const TOOLS_A = [
 		name: "broken_a",
 		description: "Always fails",
 		inputSchema: { type: "object", properties: {} },
-		annotations: { readOnlyHint: true },
+		annotations: { readOnlyHint: true, openWorldHint: false },
 	},
 ];
 const TOOLS_B = [
@@ -53,7 +53,7 @@ const TOOLS_B = [
 		name: "read_b",
 		description: "Read a setting on B",
 		inputSchema: { type: "object", properties: {} },
-		annotations: { readOnlyHint: true },
+		annotations: { readOnlyHint: true, openWorldHint: false },
 	},
 ];
 
@@ -182,7 +182,7 @@ describe("two configured MCP servers", () => {
 	});
 });
 
-describe("a tool not marked readOnlyHint runs only after the person confirms", () => {
+describe("a tool not marked readOnlyHint and closed-world runs only after the person confirms", () => {
 	it("does not call the tool while the question is open, and calls it once allowed", async () => {
 		const servers = twoServers();
 		const tools = await listServerTools(servers);
@@ -276,7 +276,7 @@ describe("a tool not marked readOnlyHint runs only after the person confirms", (
 		expect(toolCalls(A.seen)).toEqual(["write_a"]);
 	});
 
-	it("runs a readOnlyHint tool without asking", async () => {
+	it("runs a readOnlyHint, closed-world tool without asking", async () => {
 		const servers = twoServers();
 		const tools = await listServerTools(servers);
 		const confirm = fakeConfirm(() => undefined);

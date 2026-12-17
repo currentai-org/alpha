@@ -115,7 +115,10 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 						fnName: t.fnName,
 						name: t.tool,
 						description: t.definition.function.description.replace(`[${t.server}] `, ""),
-						readOnly: isReadOnly(t),
+						// What the server says the tool does, for its badge.
+						readOnly: t.annotations?.readOnlyHint === true,
+						// Whether it runs without the card when the person has made no choice (serverTools.ts isReadOnly).
+						runsWithoutAsking: isReadOnly(t),
 					})),
 			})),
 			...signInRows.map((row) => ({
@@ -123,7 +126,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 				host: new URL(row.url).host,
 				ownId: row.id,
 				signIn: signInOf(row),
-				tools: [] as { fnName: string; name: string; description: string; readOnly: boolean }[],
+				tools: [] as { fnName: string; name: string; description: string; readOnly: boolean; runsWithoutAsking: boolean }[],
 			})),
 		],
 		policies,
