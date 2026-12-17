@@ -19,6 +19,11 @@ while [ $# -gt 0 ]; do [ "$1" = --config ] && c=$2; shift; done
 v=VAL_$c
 printf '%s\n' "${!v}"
 S
+# curl: Slack's auth.test, which release.sh secrets asks before any write; it accepts the fixture's token.
+cat > "$work/bin/curl" <<'S'
+#!/bin/bash
+cat >/dev/null; echo '{"ok":true}'
+S
 chmod +x "$work"/bin/*
 export PATH="$work/bin:$PATH" DOPPLER_PROJECT=currentbot
 aws_() { aws "$@"; }
