@@ -66,7 +66,8 @@ sed -i -e 's|^OPENAI_BASE_URL=.*|OPENAI_BASE_URL=http://aimock:4010/v1|' -e '/^D
 	echo 'MCP_SERVERS=[{"name":"datasette","url":"https://mcp-tls:8443/-/mcp","guests":true}]'
 	echo "NODE_EXTRA_CA_CERTS=/mcp-tls/ca.crt"
 } >> .env
-export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/deploy-operator-mcp.compose.yaml"
+# Mailpit as the mailer, since the spec signs in by email code.
+export COMPOSE_FILE="compose.yaml:$root/.github/deploy-aimock.compose.yaml:$root/.github/deploy-operator-mcp.compose.yaml:$root/.github/selfhost-mailpit.compose.yaml"
 
 started=$(date +%s)
 cp ../selfhost/datasette/example/street-trees.csv data/town.csv

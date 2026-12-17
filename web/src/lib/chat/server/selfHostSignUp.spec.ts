@@ -99,7 +99,18 @@ describe("the hooks on Better Auth's user creation", () => {
 		});
 	});
 
-	it("leaves other routes that create users alone (OAuth, email code)", async () => {
+	it("refuses an account a sign-in code would create once an account exists", async () => {
+		rows = [{ id: "operator" }];
+		await expect(refuseClosedSignUp({ path: "/sign-in/email-otp" })).rejects.toMatchObject({
+			statusCode: 403,
+			body: { code: SIGN_UP_CLOSED_CODE },
+		});
+		await expect(undoLosingFirstSignUp({ id: "late", createdAt: new Date() }, { path: "/sign-in/email-otp" })).rejects.toMatchObject({
+			statusCode: 403,
+		});
+	});
+
+	it("leaves other routes that create users alone (OAuth)", async () => {
 		rows = [{ id: "operator" }];
 		await expect(refuseClosedSignUp({ path: "/callback/:id" })).resolves.toBeUndefined();
 		await expect(refuseClosedSignUp(undefined)).resolves.toBeUndefined();
