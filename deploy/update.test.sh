@@ -30,6 +30,12 @@ run)
 	for a in "$@"; do [ "$prev" = --certificate-identity-regexp ] && re=$a; prev=$a; done
 	signer=$(cat "$FAKE/signer" 2> /dev/null || echo "refs/tags/v$v")
 	[ -n "$re" ] && printf '%s' "https://github.com/currentai-org/alpha/.github/workflows/image.yml@$signer" | grep -qE -- "$re" || exit 1
+	# The commit the signing run built ($FAKE/signed-commit, else the one the origin's tag names) must be
+	# the one --certificate-github-workflow-sha asks for, when it asks.
+	sha= prev=
+	for a in "$@"; do [ "$prev" = --certificate-github-workflow-sha ] && sha=$a; prev=$a; done
+	built=$(cat "$FAKE/signed-commit" 2> /dev/null || git -C "${FAKE%/fake}/src" rev-parse "v$v^{commit}")
+	[ -z "$sha" ] || [ "$sha" = "$built" ] || exit 1
 	printf '[{"critical":{"image":{"docker-manifest-digest":"sha256:%064d"}}}]' "${v##*.}"
 	exit 0 ;;
 inspect)
@@ -238,6 +244,20 @@ echo "refs/tags/v$old" > "$FAKE/signer"
 run
 check "a release whose image was signed for another tag waits, untouched" '[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup'
 rm -f "$FAKE/signer"
+
+# The tag moved after its image was signed: the origin's tag now names a commit no image was built from.
+# The host's clone predates the release, so it learns the tag only from the origin.
+signed=$(git -C "$dir/src" rev-parse "v$new^{commit}")
+moved=$(git -C "$dir/src" -c user.name=t -c user.email=t@example.org commit-tree -p "$signed" -m moved "$signed^{tree}")
+host "$old"
+git -C "$dir/host" tag -d "v$new" > /dev/null
+git -C "$dir/src" tag -f "v$new" "$moved" > /dev/null
+echo "$signed" > "$FAKE/signed-commit"
+run
+check "a tag moved off the commit its signed image was built from runs nothing from it" \
+	'[ "$(rc)" = 0 ] && out "trying again next run" && at "$old" && ! called backup && ! called "compose pull"'
+git -C "$dir/src" tag -f "v$new" "$signed" > /dev/null
+rm -f "$FAKE/signed-commit"
 
 host "$old" "ALPHA_IMAGE=ghcr.io/currentai-org/alpha@$(digest "$old")" "ALERT_URL=https://alerts.example.org/alpha"
 touch "$FAKE/broken-$new"
