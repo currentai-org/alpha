@@ -36,12 +36,30 @@ answers=$(printf '%s\n' 2 2 y 2 "" "$url" "$models" y "$key")
 	exit 1
 }
 
+# Each new install gets database passwords of its own rather than the compose defaults (alpha, otari, litellm).
+for k in POSTGRES_PASSWORD MONEY_CAP_DB_PASSWORD; do
+	for run in scripted asked; do
+		grep -qE "^$k=[0-9a-f]{48}$" "$work/$run/.env" || { echo "FAIL: setup.sh ($run) wrote no random $k"; exit 1; }
+	done
+	[ "$(grep "^$k=" "$work/scripted/.env")" != "$(grep "^$k=" "$work/asked/.env")" ] ||
+		{ echo "FAIL: two setup.sh runs wrote the same $k"; exit 1; }
+done
+
 grep -q "other OpenAI-compatible\|model server of your own" "$work/asked.log" ||
 	{ echo "FAIL: the accounts question never offered a model server of your own"; cat "$work/asked.log"; exit 1; }
 grep -q "model ids to offer" "$work/asked.log" ||
 	{ echo "FAIL: setup.sh never asked which model ids to offer"; cat "$work/asked.log"; exit 1; }
 grep -q "call tools" "$work/asked.log" ||
 	{ echo "FAIL: setup.sh never asked whether the models call tools"; cat "$work/asked.log"; exit 1; }
+
+# The scripted route from someone who pays no provider: their own server is still offered, and chosen.
+fresh no-pay
+(cd "$work/no-pay" && ALPHA_LEAVE=providers ALPHA_KEYS=own-model-server ALPHA_PAY=no ALPHA_UPLOADS=off \
+	ALPHA_PICK=agent=off ALPHA_BASE_URL=$url ALPHA_API_KEY=$key ALPHA_MODELS=$models ./setup.sh </dev/null >"$work/no-pay.log" 2>&1) || {
+	echo "FAIL: setup.sh with ALPHA_PAY=no and a server of your own exited non-zero; its output:"
+	cat "$work/no-pay.log"
+	exit 1
+}
 
 # The scripted route with tools declined.
 fresh no-tools
@@ -53,7 +71,7 @@ if [ -e "$work/no-tools/config/models.json" ] || grep -q ALPHA_MODELS_FILE "$wor
 fi
 
 want=$(printf '%s\n' "ALPHA_MODELS_FILE=/config/models.json" "MODEL_ALLOWLIST=$models" "OPENAI_API_KEY=$key" "OPENAI_BASE_URL=$url")
-for run in scripted asked; do
+for run in scripted asked no-pay; do
 	got=$(chat "$work/$run")
 	if [ "$got" != "$want" ]; then
 		echo "FAIL: the $run run wrote"

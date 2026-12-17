@@ -17,9 +17,9 @@
 #      in .env (or the environment) takes pre-releases too; the default, stable, takes X.Y.Z only. It only
 #      ever moves forward.
 #   2. verifies that tag's image with cosign, as "Verify the image" in README.md does, and pins the digest
-#      cosign printed. No signature from this repository's image workflow, no update: a tag whose image is
-#      still building is tried again on the next run.
-#   3. checks out the new tag's files (compose.yaml can change between releases), sets ALPHA_IMAGE to the
+#      cosign printed. No signature from this repository's image workflow, made from the commit the tag
+#      names, no update: a tag whose image is still building is tried again on the next run.
+#   3. checks out that commit's files (compose.yaml can change between releases), sets ALPHA_IMAGE to the
 #      verified digest and pulls, while the old release still serves.
 #   4. stops everything but the database and backs up with ../selfhost/backup.sh into backups/. Nothing
 #      that writes runs from here until the new release answers, so a rollback to this backup loses
@@ -186,6 +186,21 @@ fi
 # The bundled SeaweedFS (`files`) is retired: a container an earlier release left running is removed. Its
 # volume stays.
 docker compose rm -fs files > /dev/null 2>&1 || true
+
+# The socket proxy only reaches containers and networks it stamped with its owner label (../selfhost/sockguard.yaml,
+# ownership), so a sandbox made before it did is one the sandbox service can neither use nor remove: its files
+# are already out of chat's reach, and while it stays, code in its conversation fails. Each goes here, with its
+# files, as a host restart takes them, and is named in the log.
+unowned() { [ -z "$(docker "$1" inspect -f "{{with index $2 \"com.sockguard.owner\"}}{{.}}{{end}}" "$3" 2> /dev/null)" ]; }
+docker ps -aq --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
+	unowned container .Config.Labels "$id" || continue
+	if docker rm -f "$id" > /dev/null 2>&1; then
+		log "removed sandbox container ${id:0:12}, made before the socket proxy labelled its own"
+	fi
+done
+docker network ls -q --filter label=org.aipotluck.sandbox=1 2> /dev/null | while read -r id; do
+	! unowned network .Labels "$id" || docker network rm "$id" > /dev/null 2>&1 || true
+done
 
 # No release publishes the sandbox image: it is built here from ../sandbox, labelled with the
 # sandbox/ tree it came from. When the checkout's tree differs, as after an update that changed
@@ -382,23 +397,30 @@ if [ "$(printf '%s\n%s\n' "$newest" "$current" | newest_first | sed -n 1p)" != "
 	exit 0
 fi
 
-# Signed by the image workflow's run for this tag: not a build of main, and not another release's run.
+# The commit the tag names, read once: the signature below must come from a run that built this commit,
+# and everything later (the notes, the checkout) reads this commit rather than the tag, which could move.
+git fetch -q --depth 1 origin tag "v$newest" 2> /dev/null || {
+	log "could not fetch v$newest from $remote; trying again next run"
+	exit 0
+}
+commit=$(git rev-parse "refs/tags/v$newest^{commit}")
+# Signed by the image workflow's run for this tag, from this commit: not a build of main, not another
+# release's run, and not a run from a commit other than the one the tag names here.
 identity=$(identity_for "$newest")
 verified=$(docker run --rm "$cosign" verify "$image_repo:$newest" \
 	--certificate-oidc-issuer https://token.actions.githubusercontent.com \
-	--certificate-identity-regexp "$identity" 2> /dev/null) || {
-	log "$newest has no image signed by this repository's image workflow yet; trying again next run"
+	--certificate-identity-regexp "$identity" \
+	--certificate-github-workflow-sha "$commit" 2> /dev/null) || {
+	log "$newest has no image signed by this repository's image workflow from v$newest's commit ${commit:0:12} yet; trying again next run"
 	exit 0
 }
 digest=$(printf '%s' "$verified" | jq -r '.[0].critical.image."docker-manifest-digest"')
 [[ "$digest" == sha256:* ]] || fail "cosign verified $newest but printed no digest"
-log "$current -> $newest ($image_repo@$digest, signature verified)"
-if git fetch -q --depth 1 origin tag "v$newest" 2> /dev/null; then
-	notes=$(upgrade_notes "$current" "v$newest") || notes=
-	if [ -n "$notes" ]; then
-		log "what the releases up to $newest ask of an operator (CHANGELOG.md):"
-		printf '%s\n' "$notes" | sed 's/^/update:   /'
-	fi
+log "$current -> $newest ($image_repo@$digest, signature verified for commit ${commit:0:12})"
+notes=$(upgrade_notes "$current" "$commit") || notes=
+if [ -n "$notes" ]; then
+	log "what the releases up to $newest ask of an operator (CHANGELOG.md):"
+	printf '%s\n' "$notes" | sed 's/^/update:   /'
 fi
 [ "$mode" = update ] || exit 0
 
@@ -429,9 +451,9 @@ fi
 
 # The new release's files and images first, while the old one still serves.
 save checked-out
-git fetch -q --depth 1 origin tag "v$newest"
+# The commit the signature was checked for, not the tag, which may name another commit by now.
 # A checkout that fails partway (a full disk) can leave HEAD moved and files half written: put them back.
-if ! switch_to "v$newest"; then
+if ! switch_to "$commit"; then
 	put_back
 	rm -f "$state"
 	fail "could not check out v$newest; still serving $current"

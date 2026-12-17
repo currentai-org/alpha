@@ -891,6 +891,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Boot the s3 profile with a blank secret, then with a secret
         run: |
           set +e
@@ -1265,6 +1267,23 @@ jobs:
           set -e
           if [ "$code" -ne 0 ]; then
             echo "::error title=deploy money cap::the money-cap probe exited $code. The web and money-cap logs follow."
+            cat "$DEPLOY_MONEY_CAP_LOG"
+          fi
+          exit "$code"
+
+      # The same stack with a MONEY_CAP_ALPHA_KEY under 50 characters: money-cap stops before Otari starts and
+      # says which setting is too short, so an install upgraded with an old short key fails loudly.
+      - name: A short money-cap key is refused by name
+        env:
+          MONEY_CAP_CASE: short-key
+          DEPLOY_MONEY_CAP_LOG: ${{ runner.temp }}/money-cap-short-key.log
+        run: |
+          set +e
+          ./.github/deploy-money-cap.sh
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error title=deploy money cap::the short-key case exited $code. The web and money-cap logs follow."
             cat "$DEPLOY_MONEY_CAP_LOG"
           fi
           exit "$code"
@@ -2036,7 +2055,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: A spoken sentence comes back as its words through web, and both voice controls work in a browser
         if: steps.scope.outputs.run == 'true'
@@ -2083,7 +2102,7 @@ jobs:
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- selfhost/compose.yaml selfhost/datasette/ selfhost/README.md .github/workflows/selfhost.yml \
             .github/selfhost-datasette-smoke.sh .github/selfhost-datasette/ .github/deploy-aimock.compose.yaml web/e2e/mock-model/ \
-            web/e2e/selfhost-datasette.spec.ts web/e2e/selfhost-datasette.config.ts web/e2e/selfhost-stack.ts web/src/lib/chat/server/mcp/)
+            .github/selfhost-mailpit.compose.yaml web/e2e/selfhost-datasette.spec.ts web/e2e/selfhost-datasette.config.ts web/e2e/selfhost-stack.ts web/src/lib/chat/server/mcp/)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No data profile or MCP client change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -2101,7 +2120,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: The README's block puts a CSV behind Datasette, and a question is answered from its rows
         if: steps.scope.outputs.run == 'true'
@@ -2150,7 +2169,7 @@ jobs:
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/compose.yaml deploy/setup.sh deploy/features.json deploy/README.md \
             selfhost/datasette/ .github/workflows/selfhost.yml .github/deploy-datasette-smoke.sh .github/selfhost-datasette/ \
-            .github/deploy-aimock.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
+            .github/deploy-aimock.compose.yaml .github/selfhost-mailpit.compose.yaml web/e2e/mock-model/ web/e2e/selfhost-datasette.spec.ts \
             web/e2e/selfhost-datasette.config.ts web/src/lib/chat/server/mcp/ .github/deploy-compose-image.sh .github/actions/compose-image/ \
             .github/deploy-operator-mcp-smoke.sh .github/deploy-operator-mcp.compose.yaml web/e2e/deploy-operator-mcp.spec.ts \
             web/e2e/deploy-operator-mcp.config.ts web/src/routes/chat/admin/mcp/ web/src/lib/chat/server/adminRoles.ts \
@@ -2189,7 +2208,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: setup.sh's data choice and the README's block answer from a CSV's rows
         if: steps.scope.outputs.run == 'true'
@@ -2455,7 +2474,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           pnpm install --frozen-lockfile
-          [ "$PART" != browser ] || pnpm exec playwright install --with-deps chromium
+          [ "$PART" != browser ] || { sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium; }
 
       - name: This commit's image is built
         if: steps.scope.outputs.run == 'true'
@@ -2509,6 +2528,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Walk the README
         env:
@@ -3148,7 +3169,8 @@ jobs:
   # My files and reads its bytes back from the store itself. First on the `files` volume, then with block S of
   # .env.example uncommented as an operator would, SeaweedFS started and web recreated on it. Both steps fail
   # the job. The dispatch input files_injure=skip-block-s leaves block S out of .env, so web stays on the
-  # volume and the s3 step must fail. Budget: 30 minutes wall, most of it building web.
+  # volume and the s3 step must fail. The specs sign in by email code, so the stack boots with Mailpit as its
+  # mailer (.github/selfhost-mailpit.compose.yaml). Budget: 30 minutes wall, most of it building web.
   files-selfhost:
     name: a signed-in upload lands in My files on the volume and on the s3 profile's bucket
     needs: scope
@@ -3160,6 +3182,7 @@ jobs:
       contents: read
     env:
       FILES_INJURE: ${{ inputs.files_injure || 'none' }}
+      COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/selfhost-mailpit.compose.yaml
       MODEL_CACHE_KEY: selfhost-gguf-qwen2.5-1.5b-instruct-q4_k_m-bge-reranker-v2-m3-q8_0-3093af0-v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3196,7 +3219,7 @@ jobs:
         working-directory: web
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: A signed-in upload lands in My files on the volume
         working-directory: web

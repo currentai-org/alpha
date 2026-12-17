@@ -216,7 +216,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.43`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.45`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -270,11 +270,13 @@ two addresses through a proxy and checks that each gets a limit of its own.
 
 ## Before you invite people
 
-- **Set your own database password.** The database is reachable only from the stack's own network, with the password
-  `alpha` unless `.env` sets `POSTGRES_PASSWORD`. Set it before the first start: Postgres reads it only then, and
-  changing `.env` later locks the app out. Don't attach services of your own to that network.
+- **Keep your own database password.** The database is reachable only from the stack's own network. `setup.sh`
+  writes a random `POSTGRES_PASSWORD` (and `MONEY_CAP_DB_PASSWORD` for the gateways' databases); a `.env` written
+  by hand without one gets `alpha`. Postgres reads it only at the first start, and changing `.env` later locks the
+  app out. Don't attach services of your own to that network.
 - **Keep `.env` and the backups to yourself.** `setup.sh` makes `.env` readable by you alone. If you wrote it by hand
-  on a host other people log in to, run `chmod 600 .env`. Run `chmod 700 backups` after the first backup.
+  on a host other people log in to, run `chmod 600 .env`. `backup.sh` keeps `backups/` and every file in it to its
+  owner.
 - **Deleted chats stay in older backups.** When someone deletes a chat or their account, copies stay in each backup
   until you delete it or it ages out. With restic's default schedule that takes up to a year. Tell people so, or keep
   fewer backups with `RESTIC_FORGET`.
@@ -363,7 +365,7 @@ spent their budget. Alpha then tells them the budget is used up and the UTC time
 ```sh
 COMPOSE_PROFILES=money-cap            # beside any profiles already listed
 OPENAI_BASE_URL=http://money-cap:8000/api/v1
-OPENAI_API_KEY=<a long random key>    # the same value as MONEY_CAP_ALPHA_KEY
+OPENAI_API_KEY=<openssl rand -hex 32> # at least 50 characters; the same value as MONEY_CAP_ALPHA_KEY
 MODEL_GATEWAY_SENDS_USER=true         # each person's id reaches Otari as `user`
 MONEY_CAP_ALPHA_KEY=<the same key>
 MONEY_CAP_PROVIDER_KEY=<your Mistral API key>
@@ -435,11 +437,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.43 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.45 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.43
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.45
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.43 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.45 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -447,7 +449,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.43 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.45 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->
@@ -464,9 +466,9 @@ Check a download before you unpack it:
 <!-- x-release-please-start-version -->
 
 ```sh
-gh release download v0.3.0-preview.43 --repo currentai-org/alpha
+gh release download v0.3.0-preview.45 --repo currentai-org/alpha
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.43 \
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.45 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS
 ```
@@ -592,6 +594,11 @@ unattended updater renames it on its next run, within the hour.
 release the sandbox refuses to start on Docker's default runtime there, and chat's code tools are off until
 it runs under gVisor. Web and chat keep working. Install gVisor and add `AGENT_SANDBOX_RUNTIME=runsc` to
 `.env`, as [Guest chat](#guest-chat) says, then run `docker compose up -d`.
+
+**If `COMPOSE_PROFILES` in `.env` names `money-cap`:** Otari now needs `MONEY_CAP_ALPHA_KEY` to be at least 50
+characters. When it is shorter, the `money-cap` service stops with a message naming it, `docker compose up
+--wait` reports it failed, and chat gets no answers until it runs. Before upgrading, make a new key with `openssl rand -hex 32`, put it in `.env` as both
+`MONEY_CAP_ALPHA_KEY` and `OPENAI_API_KEY`, then upgrade as above.
 
 **From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
 `.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or

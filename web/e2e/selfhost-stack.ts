@@ -2,10 +2,11 @@
 // selfhost-files.spec.ts): `docker compose` in selfhost/, a psql on the stack's database, and
 // sign-in by email code read from that database.
 //
-// Sign-in: the stack has no OIDC or dev login. Email-code sign-in is the real route and its mail sender is
-// not configured, but Better Auth writes the code to the `verification` table before it tries to send, so
-// a spec requests a code through the real endpoint and reads it from the stack's database, the way
-// scripts/staff-session.mjs does against a deployment. No auth code is added or bypassed.
+// Sign-in: the stack has no OIDC or dev login. Email-code sign-in is the real route, and a self-host with no
+// mailer refuses it, so a stack these specs sign in on boots with Mailpit as its mailer
+// (.github/selfhost-mailpit.compose.yaml in COMPOSE_FILE). Better Auth writes the code to the `verification`
+// table before it sends, so a spec requests a code through the real endpoint and reads it from the stack's
+// database, the way scripts/staff-session.mjs does against a deployment. No auth code is added or bypassed.
 //
 // Environment: SELFHOST_DIR (default ../selfhost, relative to web/), SELFHOST_COMPOSE_PROFILE (default
 // local; comma-separated for several), and COMPOSE_FILE from the job's environment.

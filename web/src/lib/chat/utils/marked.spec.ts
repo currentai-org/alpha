@@ -473,7 +473,7 @@ describe("marked image renderer — nothing remote loads without a click", () =>
 		for (const url of ["https://example.com/clip.mp4?token=abc", "https://example.com/clip.mp3"]) {
 			const html = renderHtml(`![](${url})`);
 			expect(html).not.toMatch(/<(video|audio|source)\b/i);
-			expect(html).toContain(`<a href="${url.replace("&", "&amp;")}"`);
+			expect(html).toContain(`<a href="${url.replaceAll("&", "&amp;")}"`);
 		}
 	});
 

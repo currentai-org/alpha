@@ -4,7 +4,7 @@
 # spec, which imports, signs the seeded person in, continues one of their chats in Open WebUI and imports again.
 #
 # Needs OPEN_WEBUI_URL (an empty Open WebUI whose DATA_DIR is $RUNNER_TEMP/owui-data), OWUI_DATABASE_URL (its
-# Postgres) and DATABASE_URL (a migrated, empty Alpha database). Synthetic data only.
+# Postgres), DATABASE_URL (a migrated, empty Alpha database) and docker, for the mail server. Synthetic data only.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 web=$(cd "$here/../../web" && pwd)
@@ -12,6 +12,7 @@ out="${RUNNER_TEMP:-/tmp}/owui-real"
 mkdir -p "$out"
 app_port=4173
 stub_port=18081
+mail_port=18025
 
 export OWUI_MARKER="walkmark$(openssl rand -hex 6)"
 export OWUI_DATA_DIR="${RUNNER_TEMP:-/tmp}/owui-data"
@@ -32,10 +33,18 @@ export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
 export MODEL_ALLOWLIST=mistral-large-2512 TASK_MODEL=mistral-large-2512
 export OPENAI_BASE_URL="http://127.0.0.1:$stub_port/v1" OPENAI_API_KEY=owui-real-stub-model
 export PUBLIC_CMS_PAYLOAD_URL="http://127.0.0.1:$stub_port"
+# A mailer, since the spec signs in by email code and a self-host with none refuses the code routes. Mailpit
+# (MIT), the digest .github/selfhost-mailpit.compose.yaml pins, keeps what the app sends.
+export SMTP_URL="smtp://127.0.0.1:$mail_port"
 
 pids=()
-cleanup() { for pid in "${pids[@]}"; do kill -- "-$pid" 2>/dev/null || true; done; }
+cleanup() {
+	for pid in "${pids[@]}"; do kill -- "-$pid" 2>/dev/null || true; done
+	docker rm -f owui-real-mail > /dev/null 2>&1 || true
+}
 trap cleanup EXIT
+docker run -d --name owui-real-mail -p "127.0.0.1:$mail_port:1025" \
+	axllent/mailpit@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce > /dev/null
 UPSTREAM_STUB_PORT="$stub_port" setsid node "$web/e2e/local/upstream-stub.mjs" > "$out/upstream-stub.log" 2>&1 &
 pids+=($!)
 (cd "$web" && ADAPTER=node pnpm exec vite build) > "$out/build.log" 2>&1 || { tail -n 80 "$out/build.log"; exit 1; }

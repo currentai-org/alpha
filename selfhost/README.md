@@ -19,8 +19,9 @@ unpacked release:
 
 ```sh
 cd selfhost
-sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
-  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+(umask 077 && sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env)
 echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
@@ -251,7 +252,10 @@ names, so the token web holds still works.
   `socket-proxy` job fails when any of these gets through it: a host-root bind (by `-v`, by `--mount`
   or as a local-driver volume), a bind of the Docker socket, a privileged container, an added
   capability, a device, the host PID or IPC namespace, the host network or an unconfined seccomp
-  profile.
+  profile. The proxy labels every container it creates and refuses any call on a container it did not
+  create, so it cannot reach web, the database or any other service, and only the sandbox service shares
+  its network. The same job fails if a container on another network reaches the proxy, or if the proxy
+  lets anyone inspect, exec into or remove a container it did not create.
 - **How many run at once.** One account has at most 4 sandboxes, one per conversation, and the whole stack at
   most 10. Starting another past 4 removes that account's longest unused one, with its files. At 10, the longest
   unused sandbox of anyone's goes once it has sat for 15 minutes, and until one has, chat says the server is
@@ -261,8 +265,8 @@ names, so the token web holds still works.
   `.env`; `0` removes a limit.
 - **What it does not isolate.** By default the container shares your host's kernel (Docker's runc), so a
   kernel flaw is a way out; gVisor, below, closes that. The socket proxy's policy is all that stands between the sandbox service and root on
-  the host through the Docker socket: anyone who can reach port 2375 on the compose network can create
-  containers within that policy, so do not publish it or attach other services to that network. One token
+  the host through the Docker socket: anyone who can reach port 2375 on the internal `sandbox-api` network can
+  create containers within that policy, so do not publish it or attach other services to that network. One token
   serves every account on the stack, and the sandbox service trusts web's word for which person a call is
   for, so it is only as safe as web is. Every signed-in account can use the sandbox. Files the code writes
   live in the sandbox's memory. They survive a restart of the sandbox service (`docker compose restart
@@ -762,7 +766,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `PUBLIC_ORIGIN` | `http://localhost:3000` | The origin people reach the app at. Set it when you put a proxy in front. |
 | `BRAND_ORGANISATION_NAME`, `BRAND_PRODUCT_NAME` | `Current AI`, `AI Potluck` | Who runs this install and what the app is called. The header, sidebar, page title, data and privacy notes and sign-in email show them, and the model says it answers inside your app, run by you. Credits to the upstream project keep its own name. `WEBUI_NAME` is read as the product name when `BRAND_PRODUCT_NAME` is unset. Read at start, so a change needs `docker compose up -d`, not a rebuild. |
 | `BRAND_ASSISTANT_NAME` | none | A name the assistant answers to. It still says which model it runs on. The model has to follow its system prompt for this: Qwen2.5 0.5B does not, and answers "what are you called?" without the name; the default 1.5B has not been checked. CI checks the name on a hosted model. |
-| `POSTGRES_PASSWORD` | `alpha` | The bundled database's password. Set it before the first start: Postgres reads it only when it creates the database in an empty `db` volume. Changed later, it changes only what the app connects with, and the app is locked out. To change it later, run `./db-passwd.sh`, then put the new value here and run `docker compose up -d`. Already locked out? Run `NEW_POSTGRES_PASSWORD=<the value here> ./db-passwd.sh`, then `docker compose restart web`. Letters, digits and `. _ ~ -` only: the app puts it in a URL. |
+| `POSTGRES_PASSWORD` | `alpha` (the install above sets a random one) | The bundled database's password. Set it before the first start: Postgres reads it only when it creates the database in an empty `db` volume. Changed later, it changes only what the app connects with, and the app is locked out. To change it later, run `./db-passwd.sh`, then put the new value here and run `docker compose up -d`. Already locked out? Run `NEW_POSTGRES_PASSWORD=<the value here> ./db-passwd.sh`, then `docker compose restart web`. Letters, digits and `. _ ~ -` only: the app puts it in a URL. |
 | `GENERATION_TIMEOUT_MS`, `SILENCE_TIMEOUT_MS` | `150000` | How long a turn may wait for the model before it is ended as an error. The app's own default is 45 s, too short for a CPU model's first turn. A value over `155000` counts as `155000`. |
 | `LOCAL_MODEL_REPO`, `LOCAL_MODEL_FILE`, `LOCAL_MODEL_ALIAS`, `LOCAL_MODEL_CTX` | Qwen2.5 1.5B Instruct, Q4_K_M, 16k context, in `.env.example`; Qwen2.5 0.5B Instruct when unset | Which GGUF llama.cpp downloads from Hugging Face, and the model id it reports. Keep `MODEL_ALLOWLIST` in step with the alias. |
 | `LOCAL_MODELS_DIR` | the `models` volume | A host directory to keep the downloaded GGUF in. CI points it at a cached directory. |
@@ -772,12 +776,12 @@ Compose reads `.env` next to `compose.yaml`.
 | `QWEN3GUARD_URL` | none | A Qwen3Guard-Gen-0.6B endpoint's base, read when `SAFETY_SCREEN` is `qwen3guard` or `qwen3guard-only`; with the `safety` profile, `http://qwen3guard:8080`. |
 | `SAFETY_SCREEN` | `qwen3guard` on a self-host | `qwen3guard`, `shieldstral` or `qwen3guard-only` (A safety screen, above). |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
-| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.43` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
+| `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.45` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
 | `SMTP_FROM` | `Alpha <noreply@` your `PUBLIC_ORIGIN` host `>` | The sender address. Set it to one your mail server accepts. |
 | `AUTOMATIC_LOGIN` | `true`: guest chat is off | A visitor who isn't signed in is sent to sign-in and gets no guest session. `false` lets guests chat; [Guest chat](../deploy/README.md#guest-chat) lists what to put in front of the stack first. |
 | `ALPHA_OPEN_SIGNUP` | unset: closed after the first account | With no mailer, password sign-up closes once one account exists. `true` keeps it open to anyone who reaches the stack. Ignored when a mailer is set. |
-| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the first account to sign up on a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Users page. |
+| `ALPHA_ADMIN_EMAILS` | none | Addresses, comma-separated, whose account becomes an admin when it signs in: how a fresh stack gets its first admin. An address counts only when it is the account's own, verified by a mailed code or the login provider, or the first account to sign up on a stack with no mailer and closed sign-up. Taking an address off the list removes nothing; change roles on the admin's Members page (`/admin/users`). |
 | `GUEST_SESSIONS_PER_HOUR_PER_IP` | `600` | New guest sessions one address may start in an hour, so a visitor can't reset their allowance by dropping the cookie. People at an event share the venue's address and each start one, so for more than a few hundred people behind one address (a conference on venue Wi-Fi), raise it, for example to `3000`, and restart web. `0` turns the limit off. |
 | `SHARE_LINK_DAYS` | `30` | Days a "Share chat" link opens for, from when it was made or last updated. `0` means links never expire. Sharing is on; `ALPHA_FLAGS=-share-links` turns it off. [Share a chat by link](../deploy/README.md#share-a-chat-by-link) says who can open one. |
 | `RATE_LIMIT`, `RATE_LIMIT_IP_MULTIPLIER` | `20`, `200` | Messages a minute per session, and the ceiling from one address as a multiple of it: 4,000 a minute, enough for a room on shared Wi-Fi. On an instance open to the public, lower the multiplier (`25` gives 500 a minute) so one address can't take the model's whole capacity. |
@@ -1491,7 +1495,14 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   `docker compose up -d`, then sign up or sign in with that address: the account gets the admin role as it
   signs in, and /admin opens. No SQL is needed. With no mailer nobody checks a typed address, so this works only
   for the first account to sign up, and only while sign-up is closed. Create yours before you set
-  `ALPHA_OPEN_SIGNUP=true`, and make later admins on the admin's Users page.
+  `ALPHA_OPEN_SIGNUP=true`, and make later admins on the admin's Members page (`/admin/users`).
+
+  When someone leaves, an admin blocks them on the Members page (`/admin/users`): every session they hold
+  ends at once, and no sign-in method lets them back in, while their chats stay. If they sign in through
+  your organisation's login, deactivate them there too, then block them here: deactivation alone stops new
+  sign-ins but leaves the session they already hold live until it expires. Delete on the same page also
+  erases their chats, files and settings and then the account, and cannot be undone. An address on
+  `ALPHA_ADMIN_EMAILS` can be neither blocked nor deleted until it comes off that list.
 
   Google, GitHub and Hugging Face sign-in need OAuth clients registered against your origin.
 
@@ -1515,7 +1526,7 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   time they sign in. Ask your provider to put the claim in the ID token (Keycloak and Authentik have a
   "groups" mapper). An address on `ALPHA_ADMIN_EMAILS` stays an admin whatever the claim says, so you
   cannot lock yourself out by a group change. Only the admin role moves; operator and editor roles given
-  on the Users page stay.
+  on the Members page stay.
 
   The aliases let an Open WebUI install move over with its env file; where both names are set, ours win
   field by field. `OPENID_PROVIDER_URL` counts as the issuer only beside `OAUTH_CLIENT_ID`, because the

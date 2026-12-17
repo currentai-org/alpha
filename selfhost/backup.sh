@@ -43,6 +43,8 @@
 # Each is read from the environment or from .env. Needs docker compose and gzip on the host, and restic
 # for the off-machine copy.
 set -euo pipefail
+# The dump holds chats, password hashes and sessions: every file and folder this writes is the owner's alone.
+umask 077
 here=$(cd "$(dirname "$0")" && pwd)
 mode=backup
 case "${1:-}" in
@@ -195,6 +197,8 @@ UNIT
 fi
 
 mkdir -p backups
+# Folders an earlier run left open to others close here; what is inside is then out of their reach.
+chmod 700 backups
 work=$(mktemp -d "$dir/backups/.work.XXXXXX")
 writers=()
 throwaway=
@@ -342,8 +346,10 @@ done
 
 for vol in files local-files objects agent-secrets agent-data; do
 	docker volume inspect "${project}_$vol" > /dev/null 2>&1 || continue
-	docker run --rm --entrypoint tar -v "${project}_$vol:/volume:ro" -v "$out:/backup" "$helper" \
-		czf "/backup/$vol.tar.gz" -C /volume . || fail "copying the $vol volume failed"
+	# tar writes to stdout, so the archive is created here, by this user under the umask above, not by
+	# the container's root.
+	docker run --rm --entrypoint tar -v "${project}_$vol:/volume:ro" "$helper" \
+		czf - -C /volume . > "$out/$vol.tar.gz" || fail "copying the $vol volume failed"
 	echo "ok   volume ${project}_$vol -> $out/$vol.tar.gz"
 done
 

@@ -81,7 +81,7 @@ jobs:
       - name: Install
         run: |
           pnpm install --frozen-lockfile
-          cd web && pnpm exec playwright install --with-deps chromium
+          cd web && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       # Listed under the environment mock-model-e2e.sh gives Playwright, so the count is what the run
       # below collects. Counted by file name, since the auth-setup dependency is listed whatever the filter.

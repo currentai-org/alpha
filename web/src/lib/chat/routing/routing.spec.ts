@@ -515,12 +515,13 @@ describe('router', () => {
 	// The busy model is also the top scorer, so the "Auto doesn't choose it yet" sentence must
 	// not follow the busy one and contradict it.
 	it('names a busy SEA-LION once, as busy, under a Vietnamese draft, and never says Auto does not choose it', () => {
-		const seaLion = 'aisingapore/Qwen-SEA-LION-v5-27B';
+		const seaLion = 'aisingapore/Qwen-SEA-LION-v5-397B-A17B';
 		const choice = route(analysis('vie', 'M'), [...PICKER.develop], { busy: [seaLion] })!;
 		expect(choice.model.gatewayId).not.toBe(seaLion);
 		expect(choice.busy?.gatewayId).toBe(seaLion);
-		expect(choice.explanation).toMatch(/SEA-LION v5 \(Qwen\) 27B would suit this better, but it’s busy right now\./);
-		expect(choice.explanation.match(/SEA-LION/g)).toHaveLength(1);
+		expect(choice.explanation).toMatch(/SEA-LION v5 \(Qwen\) 397B would suit this better, but it’s busy right now\./);
+		// The answering model is the 27B, so count the busy model's own name.
+		expect(choice.explanation.match(/397B/g)).toHaveLength(1);
 		expect(choice.explanation).not.toMatch(/doesn’t choose it/);
 	});
 
@@ -584,7 +585,7 @@ describe('router', () => {
 	it('moves a chat Medium answered to SEA-LION v5 for a short Vietnamese message on develop', () => {
 		const choice = route(analysis('vie', 'S'), [...PICKER.develop], { stickTo: 'mistral-medium' })!;
 		expect(route(analysis('spa', 'S'), [...PICKER.develop])!.model.id).toBe('mistral-medium');
-		expect(choice.model.id).toBe('sea-lion-qwen-v5-27b');
+		expect(choice.model.id).toBe('sea-lion-qwen-v5-397b');
 		expect(choice.keptForContinuity).toBe(false);
 	});
 

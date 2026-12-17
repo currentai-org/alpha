@@ -48,6 +48,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/db/__tests__/advisoryLock.spec.ts',
 	// the per-account limit on wrong passwords, through the real auth handler and Postgres.
 	'src/lib/chat/server/betterAuth.passwordTries.spec.ts',
+	// sign-in code routes refused on a self-host with no mailer, and answering once it has one.
+	'src/lib/chat/server/betterAuth.codeSignInOff.spec.ts',
 	'src/lib/chat/server/db/__tests__/deleteConversations.spec.ts',
 	'src/lib/chat/server/db/__tests__/generationEvents.spec.ts',
 	'src/lib/chat/server/db/__tests__/wipeUserData.spec.ts',
@@ -360,6 +362,7 @@ export default defineConfig({
 						'evals/**/*.{test,spec}.{js,ts}',
 						'scripts/**/*.{test,spec}.{js,ts}',
 						'e2e/__tests__/**/*.{test,spec}.{js,ts}',
+						'eslint-rules/**/*.{test,spec}.{js,ts}',
 						alphaDsSpecs
 					],
 					exclude: [svelteSpecs, alphaDsSvelteSpecs, liveSpecs, ...STATEFUL_SERVER_SPECS],

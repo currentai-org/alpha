@@ -112,6 +112,14 @@ type HarnessProfile = Readonly<{
 	 */
 	reasoningTokens?: number;
 	/**
+	 * The most tokens this model may spend reasoning before it must answer, sent as vLLM's per-request
+	 * `thinking_token_budget` and llama.cpp's `reasoning_budget_tokens`; the server then closes the
+	 * reasoning and the answer starts. Keep it above 0: llama.cpp's server takes 0 as no cap. Absent means no cap. For a reasoning model on a CPU, whose unbounded reasoning
+	 * runs the turn past the generation watchdog before its first answer token. A server that does not
+	 * know the field ignores it.
+	 */
+	thinkingTokenBudget?: number;
+	/**
 	 * How long this model may take to its first chunk before the turn hedges or moves to the next lane.
 	 * Absent means the default timings in endpoints/failover.ts. Only a model measured to
 	 * prefill slower than those defaults gets one. A model with a lane behind it stays under the output
@@ -258,6 +266,12 @@ const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, 
  * One row per model the catalog can serve (every model with a qualification record, which is what
  * MODEL_ALLOWLIST may offer) plus the side-call models whose words reach the visitor. The evidence for each field is with the field's ticket.
  */
+// The CPU row's reasoning cap. At 64, minicpm5-1b under vLLM on 2 CPUs gives its first answer token in
+// about 36 s on a ~3,150-token prompt, with the same answer length; a cap of 256 does not bind on it.
+// On llama.cpp's server, Qwen3-4B-Thinking-2507 on 2 CPUs answers "Say hello." in 77 tokens at 64,
+// against about 300 uncapped.
+const CPU_THINKING_TOKEN_BUDGET = 64;
+
 /** A model on the self-host's bundled CPU llama.cpp: its default alias's row, and LOCAL_MODEL_ALIAS's. */
 const LOCAL_CPU: HarnessProfile = {
 	tricks: ["preTurnRetrieval", "groundedDecoding"],
@@ -265,6 +279,7 @@ const LOCAL_CPU: HarnessProfile = {
 	ignoresNamedToolChoice: true,
 	compactFence: true,
 	hedges: false,
+	thinkingTokenBudget: CPU_THINKING_TOKEN_BUDGET,
 };
 
 const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
@@ -534,6 +549,11 @@ export function contextTokensFor(modelId: string | undefined): number {
 /** Tokens this model reasons before answering, on top of the answer reserve. Quiet on a miss. */
 export function reasoningTokensFor(modelId: string | undefined): number {
 	return harnessProfileFor(modelId, { requested: false }).reasoningTokens ?? 0;
+}
+
+/** The reasoning cap this model's requests carry, or null for none. Quiet on a miss. */
+export function thinkingTokenBudgetFor(modelId: string | undefined): number | null {
+	return harnessProfileFor(modelId, { requested: false }).thinkingTokenBudget ?? null;
 }
 
 /** Whether this model is flattened while no probe row covers it. Quiet on a miss, as above. */
