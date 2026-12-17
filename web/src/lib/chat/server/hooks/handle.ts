@@ -344,9 +344,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				if (accountFlags) updateRequestContext({ accountFlags });
 			}
 
-			// Trust the resolver's isAdmin — it already ORs user.isAdmin, the same-instance
-			// in-memory grant, AND the durable ADMIN_PROOF_COOKIE (instance-independent). Recomputing
-			// from adminTokenManager alone here would drop the cookie grant on serverless.
+			// The account's own stored admin flag, as the resolver read it.
 			event.locals.isAdmin = auth.isAdmin;
 
 			// Writes from another site (crossSite.ts).

@@ -333,9 +333,10 @@ describe('router', () => {
 		const v5 = 'aisingapore/Qwen-SEA-LION-v5-27B';
 		const fit = (ids: string[]) =>
 			Object.fromEntries(scoreModels(analysis('pol', 'L'), ids).map((s) => [s.model.id, s.intelligenceFit]));
-		const without = fit(PICKER.production.filter((id) => id !== v5));
-		const withIt = fit([...PICKER.production]);
-		expect(PICKER.production).toContain(v5);
+		// Develop's picker offers the 27B; production's offers only the 397B.
+		const without = fit(PICKER.develop.filter((id) => id !== v5));
+		const withIt = fit([...PICKER.develop]);
+		expect(PICKER.develop).toContain(v5);
 		for (const [id, value] of Object.entries(without)) expect(withIt[id], id).toBe(value);
 	});
 
@@ -631,8 +632,8 @@ describe('router', () => {
 		// Thai is measured for no model, so its hand-set estimates decide.
 		const edited: BenchmarkTable = structuredClone(SHIPPED_BENCHMARKS);
 		edited.models['sea-lion-qwen-v5-27b'].languages.tha = 0.1;
-		expect(route(analysis('tha', 'M'), [...PICKER.production])?.model.id).toBe('sea-lion-qwen-v5-27b');
-		expect(route(analysis('tha', 'M'), [...PICKER.production], { benchmarks: edited })?.model.id).not.toBe(
+		expect(route(analysis('tha', 'M'), [...PICKER.develop])?.model.id).toBe('sea-lion-qwen-v5-27b');
+		expect(route(analysis('tha', 'M'), [...PICKER.develop], { benchmarks: edited })?.model.id).not.toBe(
 			'sea-lion-qwen-v5-27b'
 		);
 	});
@@ -683,7 +684,7 @@ describe('resolveModel', async () => {
 	});
 
 	it('a saved SEA-LION v4.8 pick is answered by v5 where v4.8 is gone, and by v4.8 where it is still served', () => {
-		const served = [...PICKER.production];
+		const served = [...PICKER.develop];
 		expect(replacedChoice('sea-lion-nemotron-120b', served)).toBe('sea-lion-qwen-v5-27b');
 		expect(resolveModel('sea-lion-nemotron-120b', 'halo', served)).toEqual({ modelId: 'aisingapore/Qwen-SEA-LION-v5-27B' });
 		const both = [...served, 'aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B'];
