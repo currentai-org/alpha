@@ -421,6 +421,13 @@
       "when": 1796845939252,
       "tag": "0059_open_webui_import_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797487530889,
+      "tag": "0060_first_sign_in",
+      "breakpoints": true
     }
   ]
 }

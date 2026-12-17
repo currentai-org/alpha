@@ -35,6 +35,7 @@ import { getDb } from "$lib/chat/server/db/client";
 import * as schema from "$lib/chat/server/db/schema";
 import { ORG_OIDC_PROVIDER_ID } from "$lib/chat/server/orgOidc";
 import { cleanupTestData } from "$lib/chat/server/api/__tests__/testHelpers";
+import { resetFirstSignedInForTest } from "./configuredAdmins";
 
 const FIRST = "first@example.org";
 const SECOND = "second@example.org";
@@ -59,6 +60,7 @@ async function roleOf(email: string) {
 describe.sequential("a listed address on a self-host with no mailer", () => {
 	beforeEach(async () => {
 		await cleanupTestData();
+		resetFirstSignedInForTest();
 		settings.ALPHA_ADMIN_EMAILS = `${FIRST}, ${SECOND}`;
 		settings.ALPHA_OPEN_SIGNUP = "";
 	});
@@ -80,6 +82,46 @@ describe.sequential("a listed address on a self-host with no mailer", () => {
 		expect(await roleOf(SECOND)).not.toBe("admin");
 		await signIn(FIRST);
 		expect(await roleOf(FIRST)).toBe("admin");
+	});
+
+	it("leaves a second listed account an ordinary member after the first account is deleted", async () => {
+		await signUp(FIRST);
+		settings.ALPHA_OPEN_SIGNUP = "true";
+		await signUp(SECOND);
+		settings.ALPHA_OPEN_SIGNUP = "";
+		await getDb().delete(schema.user).where(eq(schema.user.email, FIRST));
+		resetFirstSignedInForTest();
+
+		await signIn(SECOND);
+		expect(await roleOf(SECOND)).not.toBe("admin");
+	});
+
+	it("counts an operator whose first sign-in was through the organisation's login as the first account", async () => {
+		const long = new Date("2025-01-01T00:00:00Z");
+		await getDb().insert(schema.user).values({
+			id: "operator",
+			name: "Operator",
+			email: "operator@example.org",
+			emailVerified: true,
+			createdAt: long,
+			updatedAt: long,
+		});
+		await getDb().insert(schema.account).values({
+			id: "operator-login",
+			accountId: "sub-operator",
+			providerId: ORG_OIDC_PROVIDER_ID,
+			userId: "operator",
+			createdAt: long,
+			updatedAt: long,
+		});
+		// The session an organisation sign-in creates, through the same hooks a real one runs.
+		await (await getAuth().$context).internalAdapter.createSession("operator");
+
+		settings.ALPHA_OPEN_SIGNUP = "true";
+		await signUp(SECOND);
+		settings.ALPHA_OPEN_SIGNUP = "";
+		await signIn(SECOND);
+		expect(await roleOf(SECOND)).not.toBe("admin");
 	});
 
 	it("does not count people an Open WebUI import brought in with older dates as the first account", async () => {
