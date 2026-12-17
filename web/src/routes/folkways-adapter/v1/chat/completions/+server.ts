@@ -34,7 +34,7 @@
 //   FOLKWAYS_ENABLED             unset/"0" = every route in this folder 404s. "1" = live.
 //   FOLKWAYS_MODE                "observe" = demo mode (5.3). Anything else = resolve/rewrite.
 //   FOLKWAYS_URL                (default http://localhost:4600)
-//   FOLKWAYS_TOKEN_GATEWAY      (default dev-gateway-token)
+//   FOLKWAYS_TOKEN_GATEWAY      (dev-gateway-token in development only; required elsewhere)
 //   FOLKWAYS_UPSTREAM_BASE_URL  (default https://router.huggingface.co/v1)
 //   FOLKWAYS_UPSTREAM_API_KEY   (falls back to HF_TOKEN, then OPENAI_API_KEY)
 //   FOLKWAYS_COMMUNITY / _DEPLOYMENT / _ENVIRONMENT (default pottsboro-library/public-chat/development)

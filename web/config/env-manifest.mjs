@@ -610,7 +610,7 @@ export const ENV_MANIFEST = {
 	},
 	FOLKWAYS_TOKEN_GATEWAY: {
 		secret: true,
-		desc: "Token the folkways adapter sends to the folkways service.",
+		desc: "Token the folkways adapter sends to the folkways service. Required outside development: unset in a production build, or with FOLKWAYS_ENVIRONMENT other than development, the adapter sends Folkways nothing.",
 	},
 	FOLKWAYS_UPSTREAM_API_KEY: {
 		secret: true,
