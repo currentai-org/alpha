@@ -11,6 +11,11 @@ releases: no new features, and no fixes for bugs that aren't security holes. Rep
 A `deploy/` stack moves to each patch release with `./update.sh`, which verifies the new image's signature
 first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers forking.
 
+### Upgrading from an earlier preview
+
+Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
+attempt limits and to sandbox container isolation.
+
 ### What operators must set
 
 - `PUBLIC_ORIGIN` must be set for `/.well-known/oauth-cimd` (the Hugging Face sign-in client document) to be served. Every URL in it comes from `PUBLIC_ORIGIN`, and with it unset the route answers 404. The compose stacks and the Helm chart already set it.
