@@ -2,9 +2,10 @@
 // e2e-area: @auth
 import { test, expect, type Page } from './helpers/test';
 
-// Someone their organisation deactivates at its own OIDC login. This checks two things: a fresh sign-in
-// through that login is refused, and the session the person signed in with beforehand still answers. Ending
-// that session is left to an admin.
+// Someone their organisation deactivates at its own OIDC login must lose access here: a fresh sign-in through
+// that login is refused, and the session they signed in with beforehand ends too. The second half does not
+// hold yet (CUR-6155): the held session keeps answering, so the test is marked test.fail until it does. The
+// `ORG LEAVER` lines print what each half did before any assertion on it.
 //
 // @local-mock: the mock provider (mock-oidc/server.mjs) signs this test in as its own organisation person,
 // `mock_org_sub`, and POST /mock/deactivate plays the organisation disabling that person.
@@ -40,10 +41,14 @@ async function signInWithOrg(page: Page, baseURL: string): Promise<string | null
 }
 
 test(
-	"a person their organisation deactivates can't sign in again but keeps the session they hold",
+	"a person their organisation deactivates can't sign in again, and loses the session they hold",
 	{ tag: '@local-mock' },
 	async ({ page, browser, baseURL }) => {
 		test.setTimeout(240_000);
+		test.fail(
+			true,
+			'CUR-6155: a session held before deactivation at the organisation login still answers'
+		);
 		expect(MOCK_ORIGIN, 'MOCK_OIDC_PROVIDER_URL names the mock provider').not.toBe('');
 		const sub = `mock-org-e2e-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const email = `${sub}@example.org`;
@@ -66,16 +71,18 @@ test(
 
 		const second = await (await browser.newContext()).newPage();
 		await asThisPerson(second);
-		const refused = await signInWithOrg(second, baseURL!);
-		expect(refused, `a fresh sign-in landed on ${second.url()}`).not.toBeNull();
-		expect(await sessionEmail(second), 'a fresh sign-in holds no session').toBeNull();
-		console.log(`ORG LEAVER fresh sign-in after deactivation: refused (${refused})`);
+		await signInWithOrg(second, baseURL!);
+		const fresh = await sessionEmail(second);
+		console.log(
+			`ORG LEAVER fresh sign-in after deactivation: ${fresh ? 'signed in' : 'refused'}, landed on ${new URL(second.url()).pathname}`
+		);
+		expect(fresh, `a fresh sign-in landed on ${second.url()} and holds no session`).toBeNull();
 
 		const held = await sessionEmail(page);
 		console.log(
 			`ORG LEAVER session held before deactivation: ${held === email ? 'still live' : 'ended'}`
 		);
-		expect(held, 'the session held before deactivation still answers').toBe(email);
+		expect(held, 'the session held before deactivation has ended').toBeNull();
 		await second.context().close();
 	}
 );
