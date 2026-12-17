@@ -127,7 +127,7 @@ function fixtureSandbox(): { server: McpServerConfig; calls: string[] } {
 	const origin = "https://agent.example.test";
 	const tools = [
 		{ name: "run_code", description: "Run Python", inputSchema: { type: "object", properties: { code: { type: "string" } } } },
-		{ name: "list_files", description: "List", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+		{ name: "list_files", description: "List", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, openWorldHint: false } },
 	];
 	const fetch = async (_url: string | URL, init?: RequestInit) => {
 		const { status, payload } = answerMcpRequest(String(init?.body ?? "{}"), {

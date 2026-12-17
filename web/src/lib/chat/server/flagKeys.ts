@@ -872,7 +872,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		selfHost: "on",
 		owner: "chat",
 		gates:
-			"whether the tools of the operator-configured MCP servers (MCP_SERVERS, mcp/servers.ts), and of servers a signed-in person added in Settings → Connectors (CUR-4016), are offered on a chat turn: in the tool loop for a model that calls tools, through the router pre-pass otherwise. A tool not marked readOnlyHint runs only after the person allows it",
+			"whether the tools of the operator-configured MCP servers (MCP_SERVERS, mcp/servers.ts), and of servers a signed-in person added in Settings → Connectors (CUR-4016), are offered on a chat turn: in the tool loop for a model that calls tools, through the router pre-pass otherwise. A tool not marked readOnlyHint and openWorldHint: false runs only after the person allows it",
 		whenAbsent:
 			"no configured server is contacted and no tool of theirs is offered",
 		ticket: "CUR-3026",
