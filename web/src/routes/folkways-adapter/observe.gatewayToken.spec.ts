@@ -53,4 +53,11 @@ describe('the Folkways gateway token outside development', () => {
 		await postToFolkways(cfg(), '/v1/traces', {});
 		expect(sentBearer()).toBe('Bearer dev-gateway-token');
 	});
+
+	it('keeps the development token when .env.example leaves both variables empty', async () => {
+		mockEnv.env = { FOLKWAYS_ENVIRONMENT: '', FOLKWAYS_TOKEN_GATEWAY: '' };
+		await postToFolkways(cfg(), '/v1/traces', {});
+		expect(sentBearer()).toBe('Bearer dev-gateway-token');
+		expect(cfg().context.environment).toBe('development');
+	});
 });
