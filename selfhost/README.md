@@ -1497,7 +1497,9 @@ Before other people use your stack, read "Before you invite people" in `../deplo
   `ALPHA_OPEN_SIGNUP=true`, and make later admins on the admin's Members page (`/admin/users`).
 
   When someone leaves, an admin blocks them on the Members page (`/admin/users`): every session they hold
-  ends at once, and no sign-in method lets them back in, while their chats stay. Delete on the same page also
+  ends at once, and no sign-in method lets them back in, while their chats stay. If they sign in through
+  your organisation's login, deactivate them there too, then block them here: deactivation alone stops new
+  sign-ins but leaves the session they already hold live until it expires. Delete on the same page also
   erases their chats, files and settings and then the account, and cannot be undone. An address on
   `ALPHA_ADMIN_EMAILS` can be neither blocked nor deleted until it comes off that list.
 
