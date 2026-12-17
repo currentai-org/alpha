@@ -53,11 +53,6 @@ account and reach that person's files and conversations through the app. There i
 revoke at: generate a new value (`openssl rand -hex 32`), set it, redeploy. Every person is signed
 out.
 
-### `ADMIN_TOKEN`: admin sessions
-
-It keys the admin proof cookie (`web/src/lib/chat/server/adminToken.ts`). Replacing it invalidates
-every outstanding admin proof. Replace and redeploy.
-
 ### `AGENT_SERVICE_TOKEN` and the sandbox service's `WEBUI_SECRET_KEY`
 
 The chat app sends one static JWT to the sandbox service for every visitor
