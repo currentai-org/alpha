@@ -410,7 +410,8 @@ MCP_SERVERS=[{"name":"weather","url":"https://weather.example.org/mcp","guests":
 an admin changes it in /admin → MCP servers, adding a server by name and URL or removing one, and the
 next turn uses the new list with nothing restarted. A later edit to `MCP_SERVERS` is not read. /admin adds
 servers without headers, since a header names one of your env vars; a server that needs one goes in
-`MCP_SERVERS` before the first start.
+`MCP_SERVERS` before the first start. /admin adds only a server at a public address: one on your own
+network (10.0.0.0/8) goes in `MCP_SERVERS` too.
 
 ## MCP servers that need an app of yours (optional)
 
