@@ -36,6 +36,15 @@ answers=$(printf '%s\n' 2 2 y 2 "" "$url" "$models" y "$key")
 	exit 1
 }
 
+# Each new install gets database passwords of its own rather than the compose defaults (alpha, otari, litellm).
+for k in POSTGRES_PASSWORD MONEY_CAP_DB_PASSWORD; do
+	for run in scripted asked; do
+		grep -qE "^$k=[0-9a-f]{48}$" "$work/$run/.env" || { echo "FAIL: setup.sh ($run) wrote no random $k"; exit 1; }
+	done
+	[ "$(grep "^$k=" "$work/scripted/.env")" != "$(grep "^$k=" "$work/asked/.env")" ] ||
+		{ echo "FAIL: two setup.sh runs wrote the same $k"; exit 1; }
+done
+
 grep -q "other OpenAI-compatible\|model server of your own" "$work/asked.log" ||
 	{ echo "FAIL: the accounts question never offered a model server of your own"; cat "$work/asked.log"; exit 1; }
 grep -q "model ids to offer" "$work/asked.log" ||

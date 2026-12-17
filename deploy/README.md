@@ -270,9 +270,10 @@ two addresses through a proxy and checks that each gets a limit of its own.
 
 ## Before you invite people
 
-- **Set your own database password.** The database is reachable only from the stack's own network, with the password
-  `alpha` unless `.env` sets `POSTGRES_PASSWORD`. Set it before the first start: Postgres reads it only then, and
-  changing `.env` later locks the app out. Don't attach services of your own to that network.
+- **Keep your own database password.** The database is reachable only from the stack's own network. `setup.sh`
+  writes a random `POSTGRES_PASSWORD` (and `MONEY_CAP_DB_PASSWORD` for the gateways' databases); a `.env` written
+  by hand without one gets `alpha`. Postgres reads it only at the first start, and changing `.env` later locks the
+  app out. Don't attach services of your own to that network.
 - **Keep `.env` and the backups to yourself.** `setup.sh` makes `.env` readable by you alone. If you wrote it by hand
   on a host other people log in to, run `chmod 600 .env`. Run `chmod 700 backups` after the first backup.
 - **Deleted chats stay in older backups.** When someone deletes a chat or their account, copies stay in each backup
