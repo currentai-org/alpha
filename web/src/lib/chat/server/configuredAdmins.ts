@@ -36,6 +36,11 @@ export function configuredAdminEmails(value: unknown): Set<string> {
 	);
 }
 
+/** The addresses this deployment's ALPHA_ADMIN_EMAILS names: none on a hosted deployment, which ignores it. */
+export function listedAdminEmails(): Set<string> {
+	return selfHostEdition() ? configuredAdminEmails(Reflect.get(config, "ALPHA_ADMIN_EMAILS")) : new Set<string>();
+}
+
 /** The role a sign-in leaves on the account. */
 export type SignInAdmin = "admin" | "not-admin" | "unchanged";
 
@@ -110,9 +115,7 @@ export async function applySignInAdmin(
 	userId: string,
 	claimRole: "admin" | "member" | undefined
 ): Promise<"granted" | "removed" | null> {
-	const listed = selfHostEdition()
-		? configuredAdminEmails(Reflect.get(config, "ALPHA_ADMIN_EMAILS"))
-		: new Set<string>();
+	const listed = listedAdminEmails();
 	if (listed.size === 0 && claimRole === undefined) return null;
 	const { user } = schema;
 	const [row] = await getDb()

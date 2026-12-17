@@ -10,11 +10,14 @@
 //
 // Each needs the matching `user` permission, which only the admin role holds, and Better Auth checks it again
 // from the caller's own session. No admin can block, delete or change the role of their own account here, so
-// the page cannot lock out the person using it.
+// the page cannot lock out the person using it. Nor can anyone block or delete an address on
+// ALPHA_ADMIN_EMAILS: the operator who listed it is promised they cannot be locked out, so it comes off the
+// list first.
 import { error, fail, redirect } from "@sveltejs/kit";
 import { desc, eq } from "drizzle-orm";
 import { adminActor, isAdminPermitted, requireAdminPermission } from "$lib/chat/server/adminAuth";
 import { adminRoles } from "$lib/chat/server/adminRoles";
+import { listedAdminEmails } from "$lib/chat/server/configuredAdmins";
 import { shadowUserId } from "$lib/chat/server/auth";
 import { getAuth } from "$lib/chat/server/betterAuth";
 import { getDb, schema } from "$lib/chat/server/db/client";
@@ -73,6 +76,13 @@ async function target(event: Event): Promise<{ id: string; email: string; form: 
 	return { id, email: row.email, form };
 }
 
+/** Why a block or delete of this address is refused, when it is on ALPHA_ADMIN_EMAILS. */
+function listedRefusal(email: string): string | null {
+	return listedAdminEmails().has(email.toLowerCase())
+		? `${email} is on ALPHA_ADMIN_EMAILS. Take it off that list and restart Alpha first.`
+		: null;
+}
+
 /** Better Auth's refusal, as a form error rather than a 500. */
 function refusal(e: unknown): string {
 	const message = (e as { body?: { message?: string }; message?: string })?.body?.message ?? (e as Error)?.message;
@@ -84,6 +94,8 @@ export const actions: Actions = {
 		await requireAdminPermission(event, { user: "ban" });
 		const t = await target(event);
 		if ("refused" in t) return fail(400, { error: t.refused });
+		const listed = listedRefusal(t.email);
+		if (listed) return fail(400, { error: listed });
 		try {
 			await getAuth().api.banUser({ body: { userId: t.id, banReason: "Blocked by an admin" }, headers: event.request.headers });
 		} catch (e) {
@@ -143,6 +155,8 @@ export const actions: Actions = {
 		await requireAdminPermission(event, { user: "delete" });
 		const t = await target(event);
 		if ("refused" in t) return fail(400, { error: t.refused });
+		const listed = listedRefusal(t.email);
+		if (listed) return fail(400, { error: listed });
 		if (String(t.form.get("confirm") ?? "").trim().toLowerCase() !== t.email.toLowerCase()) {
 			return fail(400, { error: `Type ${t.email} to confirm the delete.` });
 		}

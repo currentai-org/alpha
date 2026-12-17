@@ -7,6 +7,8 @@ vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn
 vi.mock("$lib/chat/server/db/adminAudit", () => ({ logAdminActionSafe: vi.fn() }));
 vi.mock("$lib/chat/server/storage/custodialStorage", () => ({ CustodialWipeError: class extends Error {} }));
 vi.mock("$lib/chat/server/auth", () => ({ shadowUserId: async (id: string) => `shadow-of-${id}` }));
+const listed = vi.hoisted(() => ({ emails: new Set<string>() }));
+vi.mock("$lib/chat/server/configuredAdmins", () => ({ listedAdminEmails: () => listed.emails }));
 
 const state = vi.hoisted(() => ({
 	/** Member rows the database holds, by Better Auth id. */
@@ -68,6 +70,7 @@ async function status(p: unknown): Promise<number | undefined> {
 }
 
 beforeEach(() => {
+	listed.emails = new Set();
 	state.members = new Map([
 		["ba-leaver", { email: "leaver@example.org" }],
 		[ADMIN_BA_ID, { email: "admin@example.org" }],
@@ -122,6 +125,17 @@ describe("/admin → Members", () => {
 		expect(state.api.banUser).not.toHaveBeenCalled();
 		expect(state.api.setRole).not.toHaveBeenCalled();
 		expect(state.wipeUserData).not.toHaveBeenCalled();
+	});
+
+	it("refuses to block or delete an address on ALPHA_ADMIN_EMAILS, and says to take it off the list first", async () => {
+		listed.emails = new Set(["leaver@example.org"]);
+		for (const name of ["block", "delete"] as const) {
+			const res = await actions[name](event("admin", { id: "ba-leaver", confirm: "leaver@example.org" }));
+			expect(res, name).toMatchObject({ status: 400, data: { error: expect.stringContaining("ALPHA_ADMIN_EMAILS") } });
+		}
+		expect(state.api.banUser).not.toHaveBeenCalled();
+		expect(state.wipeUserData).not.toHaveBeenCalled();
+		expect(state.api.removeUser).not.toHaveBeenCalled();
 	});
 
 	it("sets only a role adminRoles.ts defines", async () => {

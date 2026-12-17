@@ -1498,7 +1498,8 @@ Before other people use your stack, read "Before you invite people" in `../deplo
 
   When someone leaves, an admin blocks them on the Members page (`/admin/users`): every session they hold
   ends at once, and no sign-in method lets them back in, while their chats stay. Delete on the same page also
-  erases their chats, files and settings and then the account, and cannot be undone.
+  erases their chats, files and settings and then the account, and cannot be undone. An address on
+  `ALPHA_ADMIN_EMAILS` can be neither blocked nor deleted until it comes off that list.
 
   Google, GitHub and Hugging Face sign-in need OAuth clients registered against your origin.
 
