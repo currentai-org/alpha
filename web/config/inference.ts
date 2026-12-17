@@ -213,17 +213,18 @@ export const ROLE_MODELS = {
 	 * The collective second-opinion panel, in fan-out order: picker models the gateway serves from
 	 * their own hosts (SEA-LION at AI Singapore, Apertus at Phoeniqs, Bielik at PLGrid), none of them
 	 * Mistral, the default answer's family. A panel model is one a host the privacy notice names
-	 * serves directly.
+	 * serves directly. Each is on every site's picker, so it registers as that picker entry; a
+	 * panel model off the production picker goes to the compare lane, which serves nothing.
 	 */
 	COMPARE_PANEL: [
-		"aisingapore/Qwen-SEA-LION-v5-27B",
+		"aisingapore/Qwen-SEA-LION-v5-397B-A17B",
 		"swiss-ai/apertus-v1.5-70b",
 		"speakleash/Bielik-11B-v3.2-Instruct",
 	],
 	/** Writes the second-opinion verdict. */
-	AGGREGATOR_MODEL: "aisingapore/Qwen-SEA-LION-v5-27B",
+	AGGREGATOR_MODEL: "aisingapore/Qwen-SEA-LION-v5-397B-A17B",
 	/** The sequential panel's first seat. */
-	SECOND_OPINION_MODEL: "aisingapore/Qwen-SEA-LION-v5-27B",
+	SECOND_OPINION_MODEL: "aisingapore/Qwen-SEA-LION-v5-397B-A17B",
 	/**
 	 * The RAG entity-scope guard's model. It is TASK_MODEL's Mistral Small, so it rides the same
 	 * api-internal side-call lane (MISTRAL_MODELS, `side-call-own-lane`) rather than one pinned HF

@@ -46,8 +46,11 @@ describe('languageCoverage: the Languages panel names Auto’s medium-size pick 
 	});
 
 	it('stops naming a busy model Auto would skip: Indonesian names SEA-LION v5, and not SEA-LION once it is busy', () => {
-		expect(all.find((l) => l.tag === 'ind')?.model.id).toBe('sea-lion-qwen-v5-27b');
-		const skipped = coverageOf(served, { busy: ['aisingapore/Qwen-SEA-LION-v5-27B'] });
+		// Develop's picker offers the 27B; production's offers only the 397B.
+		const both = [...PICKER.develop];
+		const { strong, learning } = coverageOf(both);
+		expect([...strong, ...learning].find((l) => l.tag === 'ind')?.model.id).toBe('sea-lion-qwen-v5-27b');
+		const skipped = coverageOf(both, { busy: ['aisingapore/Qwen-SEA-LION-v5-27B'] });
 		const ind = [...skipped.strong, ...skipped.learning].find((l) => l.tag === 'ind');
 		expect(ind).toBeDefined();
 		expect(ind?.model.id).not.toBe('sea-lion-qwen-v5-27b');
