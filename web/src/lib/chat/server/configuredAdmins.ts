@@ -11,7 +11,7 @@
 //
 // When both apply, the address list wins: a listed account stays admin whatever the claim says, so the
 // operator who named themselves cannot be locked out by a group change. Only the admin role is added or
-// removed; operator and editor roles set on the admin's Users page stand.
+// removed; operator and editor roles set on the admin's Members page (/admin/users) stand.
 //
 // An address counts only when it is the account's own: verified by a mailed code or by the login
 // provider, or the first account of a mailless stack with closed sign-up, when it has a password
@@ -34,6 +34,11 @@ export function configuredAdminEmails(value: unknown): Set<string> {
 			.map((e) => e.trim().toLowerCase())
 			.filter(Boolean)
 	);
+}
+
+/** The addresses this deployment's ALPHA_ADMIN_EMAILS names: none on a hosted deployment, which ignores it. */
+export function listedAdminEmails(): Set<string> {
+	return selfHostEdition() ? configuredAdminEmails(Reflect.get(config, "ALPHA_ADMIN_EMAILS")) : new Set<string>();
 }
 
 /** The role a sign-in leaves on the account. */
@@ -110,9 +115,7 @@ export async function applySignInAdmin(
 	userId: string,
 	claimRole: "admin" | "member" | undefined
 ): Promise<"granted" | "removed" | null> {
-	const listed = selfHostEdition()
-		? configuredAdminEmails(Reflect.get(config, "ALPHA_ADMIN_EMAILS"))
-		: new Set<string>();
+	const listed = listedAdminEmails();
 	if (listed.size === 0 && claimRole === undefined) return null;
 	const { user } = schema;
 	const [row] = await getDb()
