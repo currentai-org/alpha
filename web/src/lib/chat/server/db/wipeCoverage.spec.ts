@@ -163,6 +163,10 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "which Alpha rows an Open WebUI import made of a person's rows, their old user id included. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
 	},
+	first_sign_in: {
+		verdict: "exempt",
+		why: "one row naming which account signed in first on a self-host, so the admin grant for a listed address cannot pass to anyone else. An id only, no content. Deleting the account nulls it (ON DELETE SET NULL); Forget everything keeps the account, so the row still names it.",
+	},
 	memory_notes: {
 		verdict: "wiped",
 		why: "memory notes a person wrote in Settings → Memory. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",

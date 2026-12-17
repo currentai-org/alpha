@@ -10,34 +10,35 @@ let limited = false;
 vi.mock("$lib/chat/server/selfHostSignUp", () => ({ signUpLimited: () => limited }));
 vi.mock("$lib/chat/server/orgOidc", () => ({ ORG_OIDC_PROVIDER_ID: "org-oidc" }));
 
-// The rows the hook reads (the user, its password account, anyone who signed up earlier) and the role it writes.
+// The rows the hook reads (the user, its password account, the account that signed in first) and the role it writes.
 let userRows: { email: string; emailVerified: boolean; role: string | null }[] = [];
 let passwordRows: { id: string }[] = [];
-let olderRows: { id: string }[] = [];
+let firstRows: { userId: string | null }[] = [];
 const written: unknown[] = [];
 vi.mock("$lib/chat/server/db/client", () => {
 	const user = { id: "id", email: "email", emailVerified: "email_verified", role: "role", createdAt: "created_at" };
 	const account = { id: "id", userId: "user_id", providerId: "provider_id" };
+	const firstSignIn = { userId: "user_id" };
 	return {
-		schema: { user, account },
+		schema: { user, account, firstSignIn },
 		getDb: () => ({
 			select: () => {
 				let table: unknown;
-				let joined = false;
 				const q = {
 					from: (t: unknown) => ((table = t), q),
-					innerJoin: () => ((joined = true), q),
 					where: () => q,
-					limit: async () => (joined ? olderRows : table === account ? passwordRows : userRows),
+					limit: async () => (table === firstSignIn ? firstRows : table === account ? passwordRows : userRows),
 				};
 				return q;
 			},
+			execute: async () => [],
 			update: () => ({ set: (v: unknown) => ({ where: async () => void written.push(v) }) }),
 		}),
 	};
 });
 
-const { configuredAdminEmails, nextRole, signInAdmin, grantsConfiguredAdmin, applySignInAdmin } = await import(
+const { configuredAdminEmails, nextRole, signInAdmin, grantsConfiguredAdmin, applySignInAdmin, resetFirstSignedInForTest } =
+	await import(
 	"./configuredAdmins"
 );
 
@@ -47,7 +48,8 @@ beforeEach(() => {
 	limited = false;
 	userRows = [];
 	passwordRows = [];
-	olderRows = [];
+	firstRows = [{ userId: "u1" }];
+	resetFirstSignedInForTest();
 	written.length = 0;
 });
 
@@ -109,10 +111,20 @@ describe("applySignInAdmin at sign-in", () => {
 		expect(written).toEqual([{ role: "admin" }]);
 	});
 
-	it("grants nothing to an unverified listed address when someone signed up earlier, sign-up closed", async () => {
+	it("grants nothing to an unverified listed address when another account signed in first, sign-up closed", async () => {
 		cfg.ALPHA_ADMIN_EMAILS = "ops@example.org";
 		limited = true;
-		olderRows = [{ id: "first" }];
+		firstRows = [{ userId: "first" }];
+		userRows = [{ email: "ops@example.org", emailVerified: false, role: null }];
+		passwordRows = [{ id: "acc" }];
+		await expect(applySignInAdmin("u1", undefined)).resolves.toBeNull();
+		expect(written).toEqual([]);
+	});
+
+	it("grants nothing to an unverified listed address once the account that signed in first was deleted", async () => {
+		cfg.ALPHA_ADMIN_EMAILS = "ops@example.org";
+		limited = true;
+		firstRows = [{ userId: null }];
 		userRows = [{ email: "ops@example.org", emailVerified: false, role: null }];
 		passwordRows = [{ id: "acc" }];
 		await expect(applySignInAdmin("u1", undefined)).resolves.toBeNull();

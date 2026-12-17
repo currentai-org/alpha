@@ -1621,6 +1621,20 @@ export const ipPepper = pgTable(
 	(t) => [check("ip_pepper_single_row", sql`${t.id} = 1`)]
 );
 
+// ── first_sign_in (which account signed in first on this stack) ───────────────────────────
+// One row, written once (configuredAdmins.ts firstSignedIn): the account that first started a session
+// here, by any sign-in method. On a self-host with no mailer only that account may take admin from a
+// listed address, so deleting it hands the grant to nobody: the column goes null and the row stays.
+export const firstSignIn = pgTable(
+	"first_sign_in",
+	{
+		id: smallint("id").primaryKey().default(1),
+		userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [check("first_sign_in_single_row", sql`${t.id} = 1`)]
+);
+
 // ── memory_notes (a person's memory notes, Settings → Memory) ─────────────────────────────
 // Markdown the person writes, reads and edits. A turn loads the relevant ones before the request
 // (memory/loadNotes.ts), so the model never has to call a tool for them. `every_conversation` loads

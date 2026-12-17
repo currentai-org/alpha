@@ -17,9 +17,11 @@
 // provider, or the first account of a mailless stack with closed sign-up, when it has a password
 // (selfHostSignUp.ts). Nobody checks a typed address without a mailer, so an unverified account is never
 // granted admin while ALPHA_OPEN_SIGNUP=true, and once sign-up is closed only the first account to sign
-// up is. People brought in by an Open WebUI import keep their original dates and do not count as having
-// signed up. A hosted deployment ignores ALPHA_ADMIN_EMAILS.
-import { and, eq, lt, ne, or } from "drizzle-orm";
+// up is, and only while it exists: deleting it passes the grant to nobody. The first account is the first
+// to start a session, by any method (firstSignedIn), so people brought in by an Open WebUI import, who
+// keep their original dates and never signed in, do not count. A hosted deployment ignores
+// ALPHA_ADMIN_EMAILS.
+import { and, eq, sql } from "drizzle-orm";
 import { config } from "$lib/chat/server/config";
 import { getDb, schema } from "$lib/chat/server/db/client";
 import { selfHostEdition } from "$lib/chat/server/edition";
@@ -88,23 +90,35 @@ export function grantsConfiguredAdmin(input: {
 }
 
 /**
- * Did anyone sign up before this account? An imported person has no sign-in method, or only the
- * organisation's login, so neither counts. Ordered by (created_at, id), as undoLosingFirstSignUp is.
+ * The account that first started a session on this stack, by any sign-in method, recorded once and kept.
+ * The first call seeds it from the oldest account that signed up (a sign-in method other than the
+ * organisation's login) or holds a session. An imported person has neither, so never counts, and an
+ * operator whose first sign-in was through the organisation's login does. Deleting that account leaves
+ * null, so the first-account grant then goes to nobody. Ordered by (created_at, id), as
+ * undoLosingFirstSignUp is.
  */
-async function olderSignUpExists(than: { id: string; createdAt: Date }): Promise<boolean> {
-	const { user, account } = schema;
-	const older = await getDb()
-		.select({ id: user.id })
-		.from(user)
-		.innerJoin(account, eq(account.userId, user.id))
-		.where(
-			and(
-				ne(account.providerId, ORG_OIDC_PROVIDER_ID),
-				or(lt(user.createdAt, than.createdAt), and(eq(user.createdAt, than.createdAt), lt(user.id, than.id)))
-			)
-		)
-		.limit(1);
-	return older.length > 0;
+let firstKnown: { userId: string | null } | null = null;
+export async function firstSignedIn(): Promise<string | null> {
+	if (firstKnown?.userId) return firstKnown.userId;
+	const db = getDb();
+	await db.execute(sql`
+		INSERT INTO first_sign_in (id, user_id)
+		SELECT 1, u.id FROM "user" u
+		WHERE EXISTS (SELECT 1 FROM session s WHERE s.user_id = u.id)
+			OR EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id <> ${ORG_OIDC_PROVIDER_ID})
+		ORDER BY u.created_at, u.id
+		LIMIT 1
+		ON CONFLICT (id) DO NOTHING
+	`);
+	const [row] = await db.select({ userId: schema.firstSignIn.userId }).from(schema.firstSignIn).limit(1);
+	// Only a set id is kept in memory: a null one can be the account just deleted, or no row yet.
+	firstKnown = row?.userId ? { userId: row.userId } : null;
+	return row?.userId ?? null;
+}
+
+/** Test seam: forget the first account firstSignedIn read. */
+export function resetFirstSignedInForTest(): void {
+	firstKnown = null;
 }
 
 /**
@@ -115,11 +129,14 @@ export async function applySignInAdmin(
 	userId: string,
 	claimRole: "admin" | "member" | undefined
 ): Promise<"granted" | "removed" | null> {
+	// Recorded at every sign-in on a self-host, listed or not, so the first account is known before an
+	// address is ever listed.
+	if (selfHostEdition()) await firstSignedIn();
 	const listed = listedAdminEmails();
 	if (listed.size === 0 && claimRole === undefined) return null;
 	const { user } = schema;
 	const [row] = await getDb()
-		.select({ email: user.email, emailVerified: user.emailVerified, role: user.role, createdAt: user.createdAt })
+		.select({ email: user.email, emailVerified: user.emailVerified, role: user.role })
 		.from(user)
 		.where(eq(user.id, userId))
 		.limit(1);
@@ -134,8 +151,7 @@ export async function applySignInAdmin(
 				.from(schema.account)
 				.where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, "credential")))
 				.limit(1);
-			firstPasswordAccount =
-				password.length > 0 && !(await olderSignUpExists({ id: userId, createdAt: row.createdAt }));
+			firstPasswordAccount = password.length > 0 && (await firstSignedIn()) === userId;
 		}
 		listedAdmin = grantsConfiguredAdmin({ listed, email: row.email, emailVerified, firstPasswordAccount });
 	}
