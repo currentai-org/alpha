@@ -247,6 +247,7 @@ export function convertChatParts(
 	}
 
 	const partCount = Math.max(1, Math.ceil(order.length / cap));
+	const sourceCount = source.length;
 	const title = cleanTitle(chat.title);
 	// What the source holds for this chat. A one-part chat's fingerprint is the hash of this object, with what
 	// its messages reference added when they reference anything.
@@ -317,7 +318,7 @@ export function convertChatParts(
 				updatedAt: new Date(last ? updatedMs : lastMs),
 				messages,
 				fingerprint,
-				sourceMessages: part === 0 ? source.length : 0,
+				sourceMessages: part === 0 ? sourceCount : 0,
 				skipped: part === 0 ? skipped : [],
 				droppedBlocks,
 				attachmentSkips,
