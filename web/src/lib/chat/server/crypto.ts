@@ -1,6 +1,5 @@
-// Shared Web-Crypto primitives for the app's stateless HMAC proof cookies (the admin gate in
-// adminToken.ts and the RAG-admin gate in rag/ragAuth.ts), built on the global `crypto.subtle` with
-// no library. Both auth paths share this one definition so they can't drift. Edge-safe: no
+// Shared Web-Crypto primitives for the app's stateless HMAC proof cookies (the RAG-admin gate in
+// rag/ragAuth.ts), built on the global `crypto.subtle` with no library. Edge-safe: no
 // `node:crypto` / Buffer, so it works in the Vercel serverless runtime.
 
 /** Lowercase hex-encode an ArrayBuffer. */
