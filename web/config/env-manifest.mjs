@@ -986,7 +986,7 @@ export const ENV_MANIFEST = {
 		desc: "PostHog host for the browser. Default the same-origin /rs proxy, which forwards to POSTHOG_INGEST_HOST.",
 	},
 	PUBLIC_POSTHOG_KEY: {
-		desc: "PostHog project token. Public by design (write-only). Unset, analytics are off.",
+		desc: "PostHog project token. Public by design (write-only). Unset, analytics are off. Read at build as well: the page's Content-Security-Policy names PostHog's hosts only when the build had it, so set it for the build, not only at runtime.",
 	},
 	PUBLIC_POSTHOG_LEGACY_KEY: {
 		desc: "The previous PostHog project token, set only while a project move settles (CUR-439). A browser with nothing stored under PUBLIC_POSTHOG_KEY starts from the distinct_id it had under this token (analytics.ts legacyDistinctId), so returning visitors are not counted as new. Unset, or equal to PUBLIC_POSTHOG_KEY, does nothing. Public by design, like the key it replaces.",
