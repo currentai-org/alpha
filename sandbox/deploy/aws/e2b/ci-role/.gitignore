@@ -1,0 +1,4 @@
+# OpenTofu working files: provider downloads, saved plans and any local state.
+.terraform/
+*.tfplan
+terraform.tfstate*

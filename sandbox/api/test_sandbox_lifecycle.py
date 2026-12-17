@@ -6,7 +6,7 @@ import store as store_mod
 
 
 class RecordingBackend:
-    name = "docker"
+    name = "e2b"
 
     def __init__(self, fail=False):
         self.destroyed, self.swept, self.fail = [], [], fail

@@ -6,7 +6,8 @@
 # the service, or code that escaped the sandbox, could reach any public site from the operator's egress IP.
 #
 # The control is a destination allowlist rather than a per-process one because the service's own outbound
-# needs are tiny and stable: the Docker socket proxy when that backend is selected, and the Axiom log sink.
+# needs are tiny and stable: the backend's own link (the Docker socket proxy or the E2B link) when that backend
+# is selected, and the Axiom log sink.
 #
 # TWO ALLOWLISTS, ONE LIST. The connect filter (nftables, below) says which ADDRESSES may be dialled. The
 # name filter (AGENT_DNS, below) says which NAMES may be turned into addresses. They are generated from the
@@ -74,12 +75,14 @@ url_host() {
 allow_names() { printf '%s\n' "$ALLOW_HOSTS" | tr ',' '\n' | sed '/^[[:space:]]*$/d' | sort -u; }
 
 # Internal hosts the service dials by URL and pins by address: never names in the public allowlist. The Docker
-# socket proxy (DOCKER_HOST) joins only when a deploy selects the docker backend, so a bwrap deploy gains no reach
-# into another app on the org's private network. A unix:// socket has no host to pin; the backend refuses it anyway.
+# socket proxy (DOCKER_HOST) joins only when a deploy selects the docker backend, the default, and the E2B link only
+# when it selects e2b, so a bwrap deploy gains no reach into another app on the org's private network. A unix://
+# socket has no host to pin; the docker backend refuses it anyway.
 pinned_hosts() {
-    if [ "${AGENT_SANDBOX_BACKEND:-docker}" = "docker" ]; then
-        case "${DOCKER_HOST:-}" in tcp://*) url_host "$DOCKER_HOST" ;; esac
-    fi
+    case "${AGENT_SANDBOX_BACKEND:-docker}" in
+        docker) case "${DOCKER_HOST:-}" in tcp://*) url_host "$DOCKER_HOST" ;; esac ;;
+        e2b) for u in "${E2B_API_URL:-}" "${E2B_SANDBOX_URL:-}"; do [ -n "$u" ] && url_host "$u"; done ;;
+    esac
     return 0
 }
 
