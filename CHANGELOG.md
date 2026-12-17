@@ -16,6 +16,10 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+## [0.3.0-preview.47](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.46...v0.3.0-preview.47) (2026-12-17)
+
+One database migration (0061) clears the session and account ids that "Get involved" form rows already hold. The column stays, so the previous release can still write to it.
+
 ### What operators must set
 
 - `PUBLIC_ORIGIN` must be set for `/.well-known/oauth-cimd` (the Hugging Face sign-in client document) to be served. Every URL in it comes from `PUBLIC_ORIGIN`, and with it unset the route answers 404. The compose stacks and the Helm chart already set it.
@@ -27,6 +31,22 @@ attempt limits and to sandbox container isolation.
 - The admin-token login is gone: `ADMIN_CLI_LOGIN`, `ADMIN_TOKEN`, `ADMIN_TOKEN_MAX_FAILS` and `ADMIN_TOKEN_WINDOW_MIN` are no longer read, a `?token=` link signs no one in, and `/chat/api/user/validate-token` answers 404. An account is admin only by its own role: list your address in `ALPHA_ADMIN_EMAILS`, or have an admin set your role on the members page. Remove the four keys from `.env`.
 - An MCP tool runs without the confirmation card only when its server marks it both read-only and closed-world (`openWorldHint: false`). The Google connector marks its Drive reads open-world, so Drive searches and reads now ask first, until the member sets that tool to Allow in Settings → Connectors.
 - With the sandbox profile, web signs a token good for five minutes for each call to the sandbox service, and the service refuses a token with no `exp` (`AGENT_AUTH_REQUIRE_EXP=1`). agent-init gives web a copy of the key readable only by web's user. Nothing to set.
+
+### Features
+
+* **selfhost:** the first password account needs the stack's setup code ([#856](https://github.com/currentai-org/alpha/pull/856))
+
+### Bug Fixes
+
+* **auth:** an account is admin only by its own role ([#854](https://github.com/currentai-org/alpha/pull/854))
+* **chat:** the client metadata document and cookie security follow PUBLIC_ORIGIN ([#848](https://github.com/currentai-org/alpha/pull/848))
+* **contribute:** form rows carry no session or account id, and the daily sweep expires them ([#846](https://github.com/currentai-org/alpha/pull/846))
+* **currentbot:** release.sh carries CURRENTBOT_STAFF into the bot's config ([#849](https://github.com/currentai-org/alpha/pull/849))
+* **mcp:** /admin adds an MCP server only at a public address ([#851](https://github.com/currentai-org/alpha/pull/851))
+* **mcp:** a read-only tool skips the confirm card only when closed-world ([#853](https://github.com/currentai-org/alpha/pull/853))
+* **models:** the second-opinion seats and production picker name the SEA-LION v5 model hosted serves ([#852](https://github.com/currentai-org/alpha/pull/852))
+* **sandbox:** web's token to the sandbox service expires in five minutes ([#858](https://github.com/currentai-org/alpha/pull/858))
+* **web:** name PostHog's hosts in the CSP only when the build has a key ([#857](https://github.com/currentai-org/alpha/pull/857))
 
 ## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
 
