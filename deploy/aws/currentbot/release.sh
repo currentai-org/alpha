@@ -15,7 +15,8 @@
 #             leaves unset, and a config of placeholders the bot needs to start. An optional one the store lacks is skipped.
 #             ONLY="<KEY> <KEY>" writes those parameters alone (the word config names the config one). It stops before
 #             writing anything if the config parameter would lose a setting it holds, unless CONFIG_DROP_OK names
-#             that setting. Prints names only. Needs ssm:PutParameter on the
+#             that setting. It stops before writing anything if Slack's auth.test refuses the store's SLACK_BOT_TOKEN,
+#             and says why. Prints names only. Needs ssm:PutParameter on the
 #             secrets and config and kms:Encrypt and kms:GenerateDataKey on the key; nothing here can read a secret back.
 #   release   IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest>, once cosign verifies the bot's CI signed it on main, is
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
@@ -170,6 +171,21 @@ secrets)
 		done
 		SECRETS=$(for k in $SECRETS; do case " ${ONLY//[[:space:]]/ } " in *" $k "*) echo "$k" ;; esac; done)
 		[ "${PLACEHOLDER:-}" = 1 ] || OPTIONAL="" # a key asked for by name must be in the store
+	fi
+	# A bot token Slack refuses would replace a working one on the host and disconnect the bot, so the store's token
+	# is put to Slack's auth.test before anything is written. The header goes to curl on stdin, never in its arguments.
+	if [ "${PLACEHOLDER:-}" != 1 ] && case " ${SECRETS//$'\n'/ } " in *" SLACK_BOT_TOKEN "*) true ;; *) false ;; esac; then
+		if v=$(get SLACK_BOT_TOKEN) && [ -n "$v" ]; then
+			verdict=$(printf 'Authorization: Bearer %s\n' "$v" |
+				curl -sS --max-time 20 -X POST -H @- https://slack.com/api/auth.test 2>&1 |
+				python3 -c 'import json, sys
+try: d = json.load(sys.stdin)
+except ValueError: print("no answer Slack could be read from"); sys.exit()
+print("ok" if d.get("ok") is True else str(d.get("error") or "not ok"))') || verdict="no answer"
+			v=""
+			[ "$verdict" = ok ] || { echo "Slack's auth.test refuses SLACK_BOT_TOKEN from $DOPPLER_PROJECT/$DOPPLER_CONFIG ($verdict). Nothing was written: put a working token in the store first" >&2; exit 1; }
+			echo "SLACK_BOT_TOKEN passes Slack's auth.test"
+		fi
 	fi
 	if [ -n "$want_config" ]; then
 		cfg=$(new_config)

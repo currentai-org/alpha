@@ -3,7 +3,8 @@
 # signed by the bot's CI on main is released, and whether a host already on the tag, healthy, is released again. The stub's get-command-invocation prints a command's output as the AWS CLI does with --output text: the
 # output, then a newline of its own (measured: "f690c2a989a1\nhealthy\n\n").
 # Also secrets: with PLACEHOLDER=1, the word for every secret but the optional ones, which it leaves unset; with ONLY,
-# the named parameters alone; and never a config that loses a live setting unless CONFIG_DROP_OK names it.
+# the named parameters alone; never a config that loses a live setting unless CONFIG_DROP_OK names it; and nothing
+# at all when Slack's auth.test refuses the store's bot token.
 # Run: ./release.test.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -56,7 +57,17 @@ case "$1 $2" in
 *) printf '%s\n' "$*" >> "$WORK/docker" ;;
 esac
 S
-chmod +x "$work/bin/aws" "$work/bin/doppler" "$work/bin/cosign" "$work/bin/docker"
+# curl: Slack's auth.test. Records the header it read on stdin and answers as SLACK_AUTH says (ok by default).
+cat > "$work/bin/curl" <<'S'
+#!/bin/bash
+cat > "$WORK/curl-stdin"; printf '%s\n' "$*" > "$WORK/curl-args"
+case "${SLACK_AUTH:-ok}" in
+ok) echo '{"ok":true,"team":"t"}' ;;
+down) echo "curl: (6) Could not resolve host: slack.com" >&2; exit 6 ;;
+*) printf '{"ok":false,"error":"%s"}\n' "$SLACK_AUTH" ;;
+esac
+S
+chmod +x "$work/bin/aws" "$work/bin/doppler" "$work/bin/cosign" "$work/bin/docker" "$work/bin/curl"
 DIGEST=ghcr.io/currentai-org/currentbot@sha256:$(printf 'a%.0s' $(seq 64))
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
@@ -151,6 +162,18 @@ secrets LIVE="$LIVE_OK"
 check "a changed value alone is written" "$rc $(grep -c '/config$' "$work/put")" "0 1"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
+
+secrets LIVE="$LIVE_OK" SLACK_AUTH=invalid_auth
+check "a bot token Slack's auth.test refuses writes nothing" "$rc $wrote" "1 "
+check "it names Slack's error" "$(grep -c 'refuses SLACK_BOT_TOKEN from p/c (invalid_auth)\. Nothing was written' <<<"$out")" 1
+check "the token goes to Slack in a header on stdin, never in an argument" \
+	"$(cat "$work/curl-stdin") $(grep -c 'Bearer' "$work/curl-args")" "Authorization: Bearer v 0"
+secrets LIVE="$LIVE_OK" SLACK_AUTH=down
+check "a Slack it cannot reach writes nothing" "$rc $wrote" "1 "
+secrets ONLY=TAFEREEL_KEY SLACK_AUTH=invalid_auth
+check "ONLY without SLACK_BOT_TOKEN does not ask Slack" "$rc $wrote" "0 /currentbot-dev/TAFEREEL_KEY "
+secrets LIVE="$LIVE_OK"
+check "a token Slack accepts is written" "$rc $(grep -c '/SLACK_BOT_TOKEN$' "$work/put")" "0 1"
 
 rc=0
 out=$(env PATH="$work/bin:$PATH" WORK="$work" STORE="SLACK_BOT_TOKEN" LIVE="$LIVE_OK" DOPPLER_PROJECT=p DOPPLER_CONFIG=c \
