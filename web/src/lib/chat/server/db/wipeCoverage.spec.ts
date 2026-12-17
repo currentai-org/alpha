@@ -165,7 +165,7 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 	},
 	first_sign_in: {
 		verdict: "exempt",
-		why: "one row naming which account signed in first on a self-host, so the admin grant for a listed address cannot pass to anyone else. An id only, no content. Deleting the account nulls it (ON DELETE SET NULL); Forget everything keeps the account, so the row still names it.",
+		why: "one row naming which account signed in first on a self-host, so the admin grant for a listed address cannot pass to anyone else. An account id and when it was written, no content. Deleting the account nulls it (ON DELETE SET NULL); Forget everything keeps the account, so the row still names it.",
 	},
 	memory_notes: {
 		verdict: "wiped",
