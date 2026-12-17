@@ -122,8 +122,8 @@ METRICS_TOKEN = os.environ.get("AGENT_METRICS_TOKEN", "")                     # 
 # ---- auth (chat's) -------------------------------------------------------------------------------------------
 WEBUI_SECRET_KEY = os.environ.get("WEBUI_SECRET_KEY", "")
 AUTH_DISABLED = os.environ.get("AGENT_AUTH_DISABLED", "") == "1"        # dev only
-# Off by default: a token with no `exp` validates forever, but requiring a claim chat's issuer omits would lock out
-# every user. Flip it once a real chat token is checked to carry `exp`.
+# On, a token with no `exp` is refused. The compose stacks turn it on: web mints each token from the key with a
+# five-minute `exp`. Off by default for a deployment whose operator-minted AGENT_SERVICE_TOKEN may carry none.
 AUTH_REQUIRE_EXP = os.environ.get("AGENT_AUTH_REQUIRE_EXP", "") == "1"
 # The sandbox is for signed-in accounts. Chat's token is one shared service token and the subject is a hash, so only
 # chat can tell a guest from an account; it says so in X-Agent-Account. On unless AGENT_REQUIRE_ACCOUNT=0; the dev
