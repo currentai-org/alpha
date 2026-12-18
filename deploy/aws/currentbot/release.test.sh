@@ -149,6 +149,9 @@ secrets LIVE="$LIVE_MORE" CONFIG_DROP_OK="OLD_SETTING OTHER_SETTING"
 check "with all of them named, it writes the config" "$rc $(grep -c '/config$' "$work/put")" "0 1"
 secrets LIVE="$LIVE_OK"
 check "a changed value alone is written" "$rc $(grep -c '/config$' "$work/put")" "0 1"
+# The bot posts its capability offers only when CURRENTBOT_OFFERS=post reaches it, through this config parameter.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_OFFERS"
+check "a store holding CURRENTBOT_OFFERS writes it to the config" "$rc $(grep -cx 'CURRENTBOT_OFFERS=v' "$work/config")" "0 1"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
 
