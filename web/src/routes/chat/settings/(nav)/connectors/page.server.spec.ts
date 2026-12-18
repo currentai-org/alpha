@@ -115,11 +115,16 @@ describe("Settings → Connectors load", () => {
 	it("with mcp-servers on, lists each tool marked read-only or not, with the visitor's saved choices", async () => {
 		flag.on = true;
 		const data = (await load(event())) as {
-			servers: { name: string; host: string; tools: { fnName: string; readOnly: boolean }[] }[];
+			servers: { name: string; host: string; tools: { fnName: string; readOnly: boolean; runsWithoutAsking: boolean }[] }[];
 			policies: Record<string, string>;
 		};
 		expect(data.servers.map((s) => [s.name, s.host])).toEqual([["stub", "mcp-stub.e2e.invalid"]]);
 		expect(Object.fromEntries(data.servers[0].tools.map((t) => [t.fnName, t.readOnly]))).toEqual({
+			stub__get_setting: true,
+			stub__set_setting: false,
+			stub__get_admin_lock: true,
+		});
+		expect(Object.fromEntries(data.servers[0].tools.map((t) => [t.fnName, t.runsWithoutAsking]))).toEqual({
 			stub__get_setting: true,
 			stub__set_setting: false,
 			stub__get_admin_lock: true,

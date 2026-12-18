@@ -2,13 +2,12 @@
  * Coverage for wipeUserData — the GDPR "clear everything we hold about you" wipe behind the trash-all
  * (DELETE /api/v2/conversations). Asserts the two things that matter:
  *   1. Everything tied to the guest is cleared: conversations, settings, the session, and their own
- *      message_events + contributions (keyed by the userId the writers stamp, which for a guest is the
- *      sessionId).
+ *      message_events (keyed by the userId its writer stamps, which for a guest is the sessionId).
  *   2. The ONE carve-out holds: safety reports are RETAINED (detached, with conversationId, userId
  *      and sessionId nulled), not deleted — and the returned summary counts what was cleared + retained for honest disclosure.
  * Also asserts scoping: another session's rows are untouched — INCLUDING when that session shares the
- * caller's IP. The wipe must not key message_events/contributions by ipHash, or one click from a campus
- * NAT would erase strangers' "Get involved" signups; the third test pins that.
+ * caller's IP. The wipe must not key message_events by ipHash, or one click from a campus
+ * NAT would reset strangers' rate-limit counters; the third test pins that.
  */
 import { describe, expect, it, afterEach, vi } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -64,8 +63,7 @@ async function seedSettings(sessionId: string) {
 async function seedSession(sessionId: string) {
 	await getDb().insert(schema.sessions).values({ id: newId(), sessionId, doc: {} });
 }
-// Seeds mirror the real writers: rateLimit.ts and api/contribute both stamp
-// `userId = user._id ?? sessionId` alongside the ipHash.
+// Seeds mirror the real writer: rateLimit.ts stamps `userId = user._id ?? sessionId` alongside the ipHash.
 async function seedMessageEvent(sessionId: string, ip: string) {
 	await getDb().insert(schema.messageEvents).values({
 		id: newId(),
@@ -75,18 +73,6 @@ async function seedMessageEvent(sessionId: string, ip: string) {
 		doc: {},
 	});
 }
-async function seedContribution(sessionId: string, ip: string) {
-	await getDb()
-		.insert(schema.contributions)
-		.values({
-			id: newId(),
-			kind: "subscribe",
-			email: "x@example.com",
-			userId: sessionId,
-			ipHash: hashIp(ip, "contribution"),
-		});
-}
-
 async function countSettings(sessionId: string) {
 	return (
 		await getDb()
@@ -111,15 +97,6 @@ async function countMessageEvents(sessionId: string) {
 			.where(eq(schema.messageEvents.userId, sessionId))
 	).length;
 }
-async function countContributions(sessionId: string) {
-	return (
-		await getDb()
-			.select({ id: schema.contributions.id })
-			.from(schema.contributions)
-			.where(eq(schema.contributions.userId, sessionId))
-	).length;
-}
-
 async function reportIdentity(id: string) {
 	const [row] = await getDb()
 		.select({
@@ -173,7 +150,6 @@ describe.sequential("wipeUserData", () => {
 		await seedSettings(sessionId);
 		await seedSession(sessionId);
 		await seedMessageEvent(sessionId, ip);
-		await seedContribution(sessionId, ip);
 
 		try {
 			const summary = await wipeUserData({ sessionId });
@@ -183,7 +159,6 @@ describe.sequential("wipeUserData", () => {
 				conversations: 1,
 				settings: 1,
 				messageEvents: 1,
-				contributions: 1,
 				localInferenceEndpoints: 0,
 				storageLocations: 0,
 				safetyEvents: 0,
@@ -196,7 +171,6 @@ describe.sequential("wipeUserData", () => {
 			expect(await countSettings(sessionId)).toBe(0);
 			expect(await countSessions(sessionId)).toBe(0);
 			expect(await countMessageEvents(sessionId)).toBe(0);
-			expect(await countContributions(sessionId)).toBe(0);
 
 			// ...except the safety report, which survives with nothing pointing back to the person: the
 			// done screen says so in as many words.
@@ -282,22 +256,18 @@ describe.sequential("wipeUserData", () => {
 		expect(await countMessageEvents(theirs)).toBe(1);
 	});
 
-	it("leaves a stranger's signup and rate-limit rows alone when they share the caller's IP", async () => {
+	it("leaves a stranger's rate-limit rows alone when they share the caller's IP", async () => {
 		const mine = `wipe-${newId()}`;
 		const theirs = `keep-${newId()}`;
 		const sharedIp = "203.0.113.7"; // campus NAT / carrier CGNAT: one IP, many people
 
 		await seedMessageEvent(mine, sharedIp);
 		await seedMessageEvent(theirs, sharedIp);
-		await seedContribution(mine, sharedIp);
-		await seedContribution(theirs, sharedIp);
 
 		const summary = await wipeUserData({ sessionId: mine });
 
 		expect(summary.messageEvents).toBe(1);
-		expect(summary.contributions).toBe(1);
 		expect(await countMessageEvents(theirs)).toBe(1);
-		expect(await countContributions(theirs)).toBe(1);
 	});
 
 	it("asks the sandbox service to kill the sandbox of every conversation an account delete removes, under the account's id", async () => {

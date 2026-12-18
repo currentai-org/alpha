@@ -63,6 +63,12 @@ describe("acceptedEffort never sends an effort the serving pair rejects", () => 
 		expect(acceptedEffort("openai/gpt-oss-120b", HF, undefined)).toBeUndefined();
 	});
 
+	it("sends SEA-LION v5 medium when a person asks for high, which it answers 400 to, and never none", () => {
+		const gateway = "https://gateway.example.test/v1";
+		for (const e of ["none", "low", "medium"] as const) expect(acceptedEffort("aisingapore/Qwen-SEA-LION-v5-27B", gateway, e)).toBe(e);
+		expect(acceptedEffort("aisingapore/Qwen-SEA-LION-v5-27B", gateway, "high")).toBe("medium");
+	});
+
 	it("passes the wanted effort through for a model with no rows", () => {
 		expect(acceptedEffort("allenai/Olmo-3-32B-Think", HF, "none")).toBe("none");
 	});
@@ -93,6 +99,12 @@ describe("Mistral Large 4 on the production gateway", () => {
 	it("reads the gateway's row through the deployment's gatewayHost, and no other host gets it", () => {
 		expect(measuredEffortSupport(LARGE_4, GATEWAY)).toBe(true);
 		expect(measuredEffortSupport(LARGE_4, "https://other-gateway.example.test/v1")).toBeUndefined();
+	});
+
+	it("reads it through a host the deployment lists in gatewayAliases, so a proxy to the gateway sends efforts too", () => {
+		expect(measuredEffortSupport(LARGE_4, "https://gateway-proxy.example.test/v1")).toBe(true);
+		expect(acceptedEffort(LARGE_4, "https://gateway-proxy.example.test/v1", "none")).toBe("low");
+		expect(measuredEffortSupport("aisingapore/Qwen-SEA-LION-v5-27B", "https://gateway-proxy.example.test/v1")).toBe(true);
 	});
 });
 

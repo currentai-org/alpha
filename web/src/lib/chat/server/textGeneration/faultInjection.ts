@@ -120,9 +120,6 @@
 // `answer_recites_preamble`, in textGeneration/index.ts, streams the fenced turn's preamble in
 // place of an answer with no model call, and the honesty stream's one retry then answers as
 // `canned_reply`, so a spec sees the recital replaced on screen without a live model.
-// `groundcheck_removes_claim` answers as `canned_reply` does, then runs groundcheck on it
-// whatever the flag and the retrieval, with a stub detector and reviser that delete one word
-// (groundcheckFaultCheck), so a spec reads X-ray's Fact check count without the detector service.
 // `answer_streams_past_cap`, in textGeneration/index.ts, streams a fixed answer a token every
 // half second for longer than the watchdog's total cap, which the fault shortens to
 // STREAMS_PAST_CAP_FAULT_MS, so a spec sees a turn still streaming at its cap finish instead of being cut.
@@ -271,7 +268,6 @@ export const FAULT_NAMES = [
 	"sandbox_host_full",
 	"input_screen_unfinished",
 	"answer_recites_preamble",
-	"groundcheck_removes_claim",
 	"answer_streams_past_cap",
 	// One sentence at once, then a sentence every two seconds, so a spec that drops the stream
 	// after the first sentence sees new text arrive afterwards while the turn is still running.

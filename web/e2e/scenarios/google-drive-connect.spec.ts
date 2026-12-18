@@ -2,7 +2,8 @@
 // e2e-area: @agent @settings
 //
 // A signed-in person connects their Google account from Settings → Connectors, then asks a question a
-// file in their Drive answers, and the turn calls the connector's read-only Drive search.
+// file in their Drive answers, allows the confirmation card, and the turn calls the connector's read-only
+// Drive search.
 //
 // Google and the connector are answered inside the app under the `google_connector_stub` fault
 // (src/lib/chat/server/connectors/googleE2eStub.ts); everything between them is the real code: the
@@ -167,6 +168,14 @@ test(
 		await composerHydrated(page);
 		await composer.fill(QUESTION);
 		await sendOpensConversation(page, { timeout: 60_000 });
+		// The connector marks its Drive reads open-world, as the real one does, so the search waits for the person.
+		const card = page.locator('[data-agent-confirm-card]').first();
+		await expect(card, 'no confirmation card for the Drive search').toContainText(
+			'search_drive_files on google',
+			{ timeout: 90_000 }
+		);
+		await card.getByRole('button', { name: 'Allow', exact: true }).click();
+		await expect(card).toContainText('— Allowed.', { timeout: 15_000 });
 		const reply = page.locator('[data-message-role="assistant"]').last();
 		await expect(turnDone(reply), 'the Drive question never finished').toBeVisible({
 			timeout: 90_000

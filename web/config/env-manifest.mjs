@@ -65,12 +65,12 @@
 // messageUpdates.ts) therefore fires and retries on Preview but never on Production.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 export const ENV_MANIFEST = {
-	ADMIN_CLI_LOGIN: {},
-	ADMIN_TOKEN: { secret: true },
-	// brute-force lockout for the admin CLI-token check (validate-token/+server.ts, adminTokenRate.ts) —
-	// unset -> the sized default is correct.
-	ADMIN_TOKEN_MAX_FAILS: {},
-	ADMIN_TOKEN_WINDOW_MIN: {},
+	ADDRESS_HEADER: {
+		desc: "Behind a proxy only: the request header that carries the visitor's address, X-Forwarded-For for most proxies. The Node server (adapter-node) reads it, and the per-address limits count by it. Unset, the address is the connection's own, so behind a proxy everyone counts as one visitor and web logs a warning. Leave it unset with no proxy, where anyone could write the header. Not read on Vercel.",
+	},
+	XFF_DEPTH: {
+		desc: "With ADDRESS_HEADER=X-Forwarded-For: how many proxies stand in front of web, so which address from the header's end is the visitor's. Default 1. Read by the Node server only.",
+	},
 	AGENT_GENERATION_TIMEOUT_MS: {
 		desc: "Watchdog for an agent-mode turn, in ms. Default 155000, which is also the ceiling: a larger value is clamped (see deadlineLadder.ts). Needs a redeploy to change.",
 	},
@@ -79,6 +79,10 @@ export const ENV_MANIFEST = {
 	},
 	AGENT_SERVICE_MODEL: {
 		desc: "Model id shown for agent turns. Unset, the agent service reports it at run time.",
+	},
+	AGENT_SERVICE_KEY: {
+		secret: true,
+		desc: "The sandbox service's signing key. Set, the app mints its own token for each call, good for five minutes, in place of AGENT_SERVICE_TOKEN. The compose stacks' sandbox profile sets it from the agent-token volume.",
 	},
 	AGENT_SERVICE_TOKEN: {
 		secret: true,
@@ -116,7 +120,7 @@ export const ENV_MANIFEST = {
 		desc: "\"true\" allows the app to be embedded in an iframe on other sites. Read at build time by sveltekit.config.js.",
 	},
 	ALLOW_INSECURE_COOKIES: {
-		desc: "\"true\" sends session cookies without the Secure attribute. For local HTTP only.",
+		desc: "\"true\" sends session cookies without the Secure attribute when PUBLIC_ORIGIN is not https. For local HTTP only; an https PUBLIC_ORIGIN always gets Secure cookies.",
 	},
 	ALPHA_ADMIN_EMAILS: {
 		desc: "Self-host only. Addresses (comma- or space-separated) whose account gets the admin role each time it signs in, so a fresh stack gets its first admin without SQL. Counted only when the address is the account's own: verified by a mailed code or the login provider, or the one password account of a mailless stack with closed sign-up. Taking an address off the list removes nothing. A hosted deployment ignores it.",
@@ -504,17 +508,11 @@ export const ENV_MANIFEST = {
 		secret: true,
 		desc: "Test only: Postgres URL of the database of recorded model replies that preview scenario runs replay. Read only for requests carrying the fault-inject token. Never set in production. Unset on preview, a replayed turn logs the misconfiguration and runs live.",
 	},
-	ENABLE_ASSISTANTS: {
-		desc: "\"true\" turns on chat-ui's assistants feature.",
-	},
 	ENABLE_CONFIG_MANAGER: {
 		desc: "\"true\" lets admins override configuration at run time.",
 	},
 	ENTITY_SCOPE_MODEL: {
 		desc: "The RAG entity-scope guard's model (CUR-4816). models.ts registers it like any side-call model: on the Mistral side-call lane when MISTRAL_MODELS lists it and side-call-own-lane is on (CUR-5024), otherwise on the compare endpoint (SECOND_OPINION_BASE_URL/API_KEY); unregistered, the guard falls back to the default endpoint and logs an error. On a Vercel deployment config.ts serves ROLE_MODELS in config/inference.ts and ignores this var (CUR-2277); it decides only off Vercel (local dev, CI, evals).",
-	},
-	EXPOSE_API: {
-		desc: "Deprecated upstream chat-ui setting. Setting it only logs a deprecation warning.",
 	},
 	FALLBACK_BASE_URL: {
 		desc: "Host for the backup lane. Unset, the backup lane uses HF_BASE_URL with HF_TOKEN and HF_BILL_TO.",
@@ -551,6 +549,10 @@ export const ENV_MANIFEST = {
 	},
 	SEARCH_CONTACT: {
 		desc: "How the public search engines can reach this install's operator (an email address or a page), sent in their User-Agent; Wikimedia asks every script for one. Unset, the deployment's contactEmail, else this project's repository.",
+	},
+	OPENALEX_API_KEY: {
+		secret: true,
+		desc: "Optional OpenAlex key for scholarly search, free at openalex.org. Unset, OpenAlex answers about 100 searches a day per address, then refuses until midnight UTC while the other engines answer; a key raises that tenfold.",
 	},
 	KIWIX_MODE: {
 		desc: "The older form of WIKIPEDIA_CHAIN, read only while that is unset: only is kiwix, anything else (fallback, the default) is wikipedia,kiwix.",
@@ -608,7 +610,7 @@ export const ENV_MANIFEST = {
 	},
 	FOLKWAYS_TOKEN_GATEWAY: {
 		secret: true,
-		desc: "Token the folkways adapter sends to the folkways service.",
+		desc: "Token the folkways adapter sends to the folkways service. Required outside development: unset in a production build, or with FOLKWAYS_ENVIRONMENT other than development, the adapter sends Folkways nothing.",
 	},
 	FOLKWAYS_UPSTREAM_API_KEY: {
 		secret: true,
@@ -650,13 +652,6 @@ export const ENV_MANIFEST = {
 	},
 	// Google sign-in — optional: unset means Google is simply absent from the
 	// sign-in screen rather than a failure, same posture as OPENID_CLIENT_ID/loginEnabled below.
-	GROUNDCHECK_TOKEN: {
-		secret: true,
-		desc: "Bearer token for the groundcheck service. Set with GROUNDCHECK_URL.",
-	},
-	GROUNDCHECK_URL: {
-		desc: "Base URL of the groundcheck service, which flags unsupported spans in answers. The groundcheck flag decides whether it is used; the flag on with this unset logs a config error and skips the check.",
-	},
 	GOOGLE_CLIENT_ID: {
 		desc: "Google OAuth client id. Set, sign-in offers Google; unset, Google is absent from the sign-in screen.",
 	},
@@ -752,9 +747,6 @@ export const ENV_MANIFEST = {
 	LLM_ROUTER_ROUTES_PATH: {
 		desc: "chat-ui router: path to the routes policy JSON file. Config, not a switch: its flag turns the router on.",
 	},
-	LLM_SUMMARIZATION: {
-		desc: "Not read. A feature flag decides whether conversations get generated titles.",
-	},
 	LOCALITY_SEMANTIC_ENABLED: {
 		desc: "\"true\" turns on the embedding-based locality check. Default off.",
 	},
@@ -784,6 +776,10 @@ export const ENV_MANIFEST = {
 	},
 	METRICS_PORT: {
 		desc: "Port for the metrics server. Default 5565.",
+	},
+	METRICS_TOKEN: {
+		secret: true,
+		desc: "Bearer token the /chat/metrics route requires. Unset, that route answers 404; the metrics server on METRICS_PORT is unaffected.",
 	},
 	MOCK_OIDC_CLIENT_ID: {
 		desc: "Test only: client id for a stand-in sign-in provider.",
@@ -990,7 +986,7 @@ export const ENV_MANIFEST = {
 		desc: "PostHog host for the browser. Default the same-origin /rs proxy, which forwards to POSTHOG_INGEST_HOST.",
 	},
 	PUBLIC_POSTHOG_KEY: {
-		desc: "PostHog project token. Public by design (write-only). Unset, analytics are off.",
+		desc: "PostHog project token. Public by design (write-only). Unset, analytics are off. Read at build as well: the page's Content-Security-Policy names PostHog's hosts only when the build had it, so set it for the build, not only at runtime.",
 	},
 	PUBLIC_POSTHOG_LEGACY_KEY: {
 		desc: "The previous PostHog project token, set only while a project move settles (CUR-439). A browser with nothing stored under PUBLIC_POSTHOG_KEY starts from the distinct_id it had under this token (analytics.ts legacyDistinctId), so returning visitors are not counted as new. Unset, or equal to PUBLIC_POSTHOG_KEY, does nothing. Public by design, like the key it replaces.",
@@ -1092,6 +1088,9 @@ export const ENV_MANIFEST = {
 	},
 	GUEST_SESSIONS_PER_HOUR_PER_IP: {
 		desc: "New guest sessions one address may start in an hour. Default 600, enough for a venue on one NAT address; an event with more people behind one address raises it. 0 turns the limit off.",
+	},
+	SHARE_LINK_DAYS: {
+		desc: "Days a read-only share link opens for, from when it was made or last updated. Default 30. 0 means links never expire.",
 	},
 	RATE_LIMIT_IP_MULTIPLIER: {
 		desc: "Per-IP limit as a multiple of RATE_LIMIT. Default 200, so 4,000 a minute from one address. 0 turns the per-IP limit off.",
@@ -1265,7 +1264,7 @@ export const ENV_MANIFEST = {
 		desc: "Limits SyftHub sources to one tag.",
 	},
 	TASK_MODEL: {
-		desc: "Model for side calls such as titles, the search classifier and groundcheck. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
+		desc: "Model for side calls such as titles and the search classifier. Off a Vercel deployment only; on Vercel, config/inference.ts decides.",
 	},
 	THIRD_OPINION_DISPLAY_NAME: {
 		desc: "Display name of the second second-opinion model.",

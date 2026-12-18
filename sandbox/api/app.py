@@ -73,10 +73,11 @@ SCRATCH_ROOT = os.environ.get("AGENT_SCRATCH_ROOT", "").strip() or None
 SCRATCH_STALE_SECS = float(os.environ.get("AGENT_SCRATCH_STALE_SECS", "7200"))
 
 # ---- the sandbox backend -----------------------------------------------------------------------------------
-# `e2b` (the default, and what the hosted service runs) is the conversation's own microVM on our E2B install
-# (sandbox_e2b.py). `docker` is a hardened container per conversation for a self-hosted stack (sandbox_docker.py).
-# `bwrap` is a child of this process, kept for local stacks and the test suite, which set it explicitly.
-AGENT_SANDBOX_BACKEND = os.environ.get("AGENT_SANDBOX_BACKEND", "e2b").strip().lower()
+# `docker` (the default) is a hardened container per conversation through a socket proxy (sandbox_docker.py), what
+# the deploy/ and selfhost/ stacks run. `e2b` is the conversation's own microVM on an E2B install, E2B's cloud or an
+# org's own (sandbox_e2b.py). `bwrap` is a child of this process, kept for local stacks and the test suite, which set
+# it explicitly.
+AGENT_SANDBOX_BACKEND = os.environ.get("AGENT_SANDBOX_BACKEND", "docker").strip().lower()
 E2B_API_URL = os.environ.get("E2B_API_URL", "")
 E2B_SANDBOX_URL = os.environ.get("E2B_SANDBOX_URL", "")
 E2B_TEMPLATE = os.environ.get("E2B_TEMPLATE", "")  # empty takes E2BConfig.template, the one default
@@ -121,8 +122,8 @@ METRICS_TOKEN = os.environ.get("AGENT_METRICS_TOKEN", "")                     # 
 # ---- auth (chat's) -------------------------------------------------------------------------------------------
 WEBUI_SECRET_KEY = os.environ.get("WEBUI_SECRET_KEY", "")
 AUTH_DISABLED = os.environ.get("AGENT_AUTH_DISABLED", "") == "1"        # dev only
-# Off by default: a token with no `exp` validates forever, but requiring a claim chat's issuer omits would lock out
-# every user. Flip it once a real chat token is checked to carry `exp`.
+# On, a token with no `exp` is refused. The compose stacks turn it on: web mints each token from the key with a
+# five-minute `exp`. Off by default for a deployment whose operator-minted AGENT_SERVICE_TOKEN may carry none.
 AUTH_REQUIRE_EXP = os.environ.get("AGENT_AUTH_REQUIRE_EXP", "") == "1"
 # The sandbox is for signed-in accounts. Chat's token is one shared service token and the subject is a hash, so only
 # chat can tell a guest from an account; it says so in X-Agent-Account. On unless AGENT_REQUIRE_ACCOUNT=0; the dev
@@ -401,6 +402,8 @@ def _build_docker_backend():
                      memory_mb=int(env.get("AGENT_SANDBOX_MEMORY_MB", "1024") or 1024),
                      pids=int(env.get("AGENT_SANDBOX_PIDS", "256") or 256),
                      tmpfs_mb=int(env.get("AGENT_SANDBOX_TMPFS_MB", "512") or 512),
+                     max_per_account=int(env.get("AGENT_SANDBOX_MAX_PER_ACCOUNT", "4") or 4),
+                     max_total=int(env.get("AGENT_SANDBOX_MAX_TOTAL", "10") or 10),
                      runtime=runtime),
         log_event=_log_event)
     backend.check_runtime()

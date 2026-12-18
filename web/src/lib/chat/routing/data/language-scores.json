@@ -1130,6 +1130,36 @@
 			"url": "https://studio.weval.org/public/blueprints/family/XzPHJwka1NkEQYsW04CDw7eZzjj8N2VT",
 			"measures": "Belebele checks whether a model understands a short text in this language well enough to answer multiple-choice questions about it.",
 			"doesNotMeasure": "It doesn’t measure how well the model writes in the language, whether it gets everyday tasks right, or whether its answers are culturally appropriate or safe, which is why we also ask people who speak the language to rate answers. This score is provisional: CIP’s run was still going, so it rests on 112 of the 900 questions, and Mistral Medium 3.5 is shown Mistral Large 4’s score until it is measured itself."
+		},
+		"belebele-currentai-2026-12-14-sea-lion-qwen-v5-27b": {
+			"name": "Belebele (100 random questions per language)",
+			"version": "c8e56b6fb6e58e7000e648ffb8828375ac7c059b",
+			"ran": "2026-12-14",
+			"questions": 100,
+			"chance": 0.25,
+			"url": "https://huggingface.co/datasets/facebook/belebele",
+			"measures": "Belebele checks whether a model understands a short text in this language well enough to answer multiple-choice questions about it.",
+			"doesNotMeasure": "It doesn’t measure how well the model writes in the language, whether it gets everyday tasks right, or whether its answers are culturally appropriate or safe, which is why we also ask people who speak the language to rate answers. This score rests on 100 of the 900 questions, drawn at random, so it can be a few points off the full test."
+		},
+		"belebele-currentai-2026-12-14-sea-lion-qwen-v5-397b": {
+			"name": "Belebele (100 random questions per language)",
+			"version": "c8e56b6fb6e58e7000e648ffb8828375ac7c059b",
+			"ran": "2026-12-14",
+			"questions": 100,
+			"chance": 0.25,
+			"url": "https://huggingface.co/datasets/facebook/belebele",
+			"measures": "Belebele checks whether a model understands a short text in this language well enough to answer multiple-choice questions about it.",
+			"doesNotMeasure": "It doesn’t measure how well the model writes in the language, whether it gets everyday tasks right, or whether its answers are culturally appropriate or safe, which is why we also ask people who speak the language to rate answers. This score rests on the same 100 of the 900 questions as SEA-LION v5 27B’s, drawn at random, so it can be a few points off the full test. It gave no letter on 1 Tagalog, 2 Tamil, 3 Khmer, 6 Lao questions, and those count as wrong."
+		},
+		"belebele-currentai-2026-12-14-mistral-khm-lao": {
+			"name": "Belebele (100 random questions per language)",
+			"version": "c8e56b6fb6e58e7000e648ffb8828375ac7c059b",
+			"ran": "2026-12-14",
+			"questions": 100,
+			"chance": 0.25,
+			"url": "https://huggingface.co/datasets/facebook/belebele",
+			"measures": "Belebele checks whether a model understands a short text in this language well enough to answer multiple-choice questions about it.",
+			"doesNotMeasure": "It doesn’t measure how well the model writes in the language, whether it gets everyday tasks right, or whether its answers are culturally appropriate or safe, which is why we also ask people who speak the language to rate answers. This score rests on 100 of the 900 questions, drawn at random, so it can be a few points off the full test. Mistral Large 4 gave no letter on 17 Khmer and 20 Lao questions (it ran out of room while reasoning), and those count as wrong."
 		}
 	},
 	"scores": {
@@ -1741,6 +1771,36 @@
 			},
 			"mistral-medium": {
 				"swh": 0.87
+			}
+		},
+		"belebele-currentai-2026-12-14-sea-lion-qwen-v5-27b": {
+			"sea-lion-qwen-v5-27b": {
+				"ind": 0.97,
+				"vie": 0.95,
+				"tgl": 0.92,
+				"tam": 0.88,
+				"khm": 0.91,
+				"lao": 0.81
+			}
+		},
+		"belebele-currentai-2026-12-14-sea-lion-qwen-v5-397b": {
+			"sea-lion-qwen-v5-397b": {
+				"ind": 0.96,
+				"vie": 0.96,
+				"tgl": 0.9,
+				"tam": 0.89,
+				"khm": 0.91,
+				"lao": 0.85
+			}
+		},
+		"belebele-currentai-2026-12-14-mistral-khm-lao": {
+			"mistral-medium": {
+				"khm": 0.41,
+				"lao": 0.46
+			},
+			"mistral-large-4": {
+				"khm": 0.78,
+				"lao": 0.71
 			}
 		}
 	}

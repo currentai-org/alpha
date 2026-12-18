@@ -100,6 +100,11 @@ describe("the registry gate while the model provider is unreachable", () => {
 		expect(H.ready).not.toHaveBeenCalled();
 	});
 
+	it("the version endpoint update.sh reads does not wait on the registry", async () => {
+		await expect(throughHook("/chat/api/version")).rejects.toThrow("reached authenticateRequest");
+		expect(H.ready).not.toHaveBeenCalled();
+	});
+
 	it("a chat POST gets a 503 JSON saying the model is unavailable, and goes no further", async () => {
 		const auth = await import("$lib/chat/server/auth");
 

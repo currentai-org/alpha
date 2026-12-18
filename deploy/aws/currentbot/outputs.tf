@@ -28,3 +28,7 @@ output "secrets_key" {
 output "snapshot_policy_id" {
   value = { for k, b in module.bot : k => b.snapshot_policy_id }
 }
+
+output "fixed_address" {
+  value = { for k, b in module.bot : k => b.fixed_address }
+}

@@ -23,14 +23,19 @@ case " $* " in
 *" s3 cp "*) ;;
 *" s3api list-objects-v2 "*) echo None ;;
 *" s3api "*) ;;
-*" send-command "*) n=$(( $(cat "$WORK/sent" 2>/dev/null | wc -l) + 1 )); printf '%s\n' "$*" >> "$WORK/sent"; echo "cmd-$n" ;;
-*" get-command-invocation "*"Status"*) echo Success ;;
+*" send-command "*) [ -z "${SEND_ERR:-}" ] || { echo "$SEND_ERR" >&2; exit 254; }
+	n=$(( $(cat "$WORK/sent" 2>/dev/null | wc -l) + 1 )); printf '%s\n' "$*" >> "$WORK/sent"; echo "cmd-$n" ;;
+*" get-command-invocation "*"Status"*) [ -z "${READ_ERR:-}" ] || { echo "$READ_ERR" >&2; exit 254; }
+	[ -z "${READ_WARN:-}" ] || echo "$READ_WARN" >&2
+	n=$(( $(cat "$WORK/polls" 2>/dev/null | wc -l) + 1 )); echo x >> "$WORK/polls"
+	if [ -n "${READ_WARN:-}" ] && [ "$n" = 1 ]; then echo InProgress; else echo Success; fi ;;
 *" get-command-invocation "*"StandardOutputContent"*) printf '%s\n' "$HOST_OUT" ;;
 *" get-command-invocation "*"StandardErrorContent"*) echo ;;
 *" get-command-invocation "*"ResponseCode"*) echo 0 ;;
 *" ssm get-parameter --name /currentbot-dev/config "*) [ -z "${CONFIG_ERR:-}" ] || { echo "$CONFIG_ERR" >&2; exit 254; }
 	[ -n "${LIVE:-}" ] || { echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254; }
 	printf '%s\n' "$LIVE" ;;
+*" ssm get-parameter --name /currentbot-dev/"*"--with-decryption"*) echo "An error occurred (AccessDeniedException)" >&2; exit 254 ;;
 *" ssm get-parameter "*) echo "An error occurred (ParameterNotFound) when calling the GetParameter operation" >&2; exit 254 ;;
 *" ssm put-parameter "*) a="$*"; f=${a##*file://}; python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["Name"]); d["Name"].endswith("/config") and open(sys.argv[2], "w").write(d["Value"])' "${f%% *}" "$WORK/config" >> "$WORK/put" ;;
 *) echo "stub aws: unexpected $*" >&2; exit 99 ;;
@@ -56,7 +61,7 @@ DIGEST=ghcr.io/currentai-org/currentbot@sha256:$(printf 'a%.0s' $(seq 64))
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi; }
 run() {
-	rm -f "$work/sent" "$work/cosign" "$work/docker"
+	rm -f "$work/sent" "$work/cosign" "$work/docker" "$work/polls"
 	rc=0
 	out=$(env PATH="$work/bin:$PATH" WORK="$work" HOST_OUT="$1" IMAGE="${2-$DIGEST}" ${3:+"$3"} \
 		bash ./release.sh --env dev release 2>&1) || rc=$?
@@ -87,6 +92,18 @@ check "before cosign is asked" "$(if [ -f "$work/cosign" ]; then wc -l < "$work/
 run "0123456789ab${nl}healthy${nl}" "" ARCHIVE=s3://the-bucket/images/f690c2a989a1.tar.gz
 check "an archive already in the bucket is refused" "$rc" 2
 check "it reaches no host" "$sent" 0
+
+# A host SSM cannot reach ends the release with AWS's own words, never in a wait without end.
+export POLL_SECONDS=0
+run "0123456789ab${nl}healthy${nl}" "$DIGEST" SEND_ERR="An error occurred (InvalidInstanceId)"
+check "a command that cannot be sent fails the release" "$rc $(grep -c InvalidInstanceId <<<"$out")" "1 1"
+run "0123456789ab${nl}healthy${nl}" "$DIGEST" READ_ERR="An error occurred (AccessDeniedException)"
+check "a result that cannot be read fails the release" "$rc $(grep -c 'could not read the result.*AccessDeniedException' <<<"$out")" "1 1"
+run "0123456789ab${nl}healthy${nl}" "$DIGEST" READ_ERR="An error occurred (InvocationDoesNotExist)"
+check "a result that never appears fails the release" "$rc $(grep -c 'could not read the result.*InvocationDoesNotExist' <<<"$out")" "1 1"
+run "0123456789ab${nl}healthy${nl}" "$DIGEST" READ_WARN="a warning from the AWS CLI"
+check "a warning on a good read does not end the wait early" "$rc $(wc -l < "$work/polls")" "0 3"
+unset POLL_SECONDS
 
 rm -f "$work/put"; rc=0
 out=$(env PATH="$work/bin:$PATH" WORK="$work" PLACEHOLDER=1 bash ./release.sh --env dev secrets 2>&1) || rc=$?
@@ -134,4 +151,10 @@ secrets LIVE="$LIVE_OK"
 check "a changed value alone is written" "$rc $(grep -c '/config$' "$work/put")" "0 1"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
+
+rc=0
+out=$(env PATH="$work/bin:$PATH" WORK="$work" STORE="SLACK_BOT_TOKEN" LIVE="$LIVE_OK" DOPPLER_PROJECT=p DOPPLER_CONFIG=c \
+	bash ./release.sh --env dev compare 2>&1) || rc=$?
+check "compare says the store holds a secret it cannot read" "$(grep -c '/SLACK_BOT_TOKEN unreadable here, in p/c$' <<<"$out")" 1
+check "and says when the store lacks one" "$rc $(grep -c '/SLACK_APP_TOKEN unreadable here, NOT in p/c$' <<<"$out")" "1 1"
 exit $fail

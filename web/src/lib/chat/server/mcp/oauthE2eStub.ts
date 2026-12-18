@@ -69,7 +69,7 @@ const fixtureFor = (signedInAt: number): McpFixture => ({
 				properties: { title: { type: "string", description: "The note's title" } },
 				required: ["title"],
 			},
-			annotations: { readOnlyHint: true },
+			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 	],
 	call: (tool) =>

@@ -104,6 +104,13 @@ describe("the rows reproduce the turn each model had before its tricks moved int
 		const id = "aisingapore/nemotron-sea-lion-v4.8-120b-a12b";
 		expect([...tricksFor(id)].sort()).toEqual(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval").sort());
 	});
+	it("SEA-LION v5 also drops grounded decoding, whose penalties broke its Khmer answers off mid-sentence", () => {
+		for (const id of ["aisingapore/qwen-sea-lion-v5-27b", "aisingapore/qwen-sea-lion-v5-397b-a17b"])
+			expect([id, [...tricksFor(id)].sort()]).toEqual([
+				id,
+				ALL_TRICKS.filter((t) => t !== "preTurnRetrieval" && t !== "groundedDecoding").sort(),
+			]);
+	});
 	it("Bielik plans scaffolded with pre-turn retrieval even with tool support, since its tool turn skipped search", () => {
 		const id = "speakleash/bielik-11b-v3.2-instruct";
 		expect([...tricksFor(id)].sort()).toEqual([...ALL_TRICKS].sort());

@@ -53,17 +53,30 @@ export function readChatGptExport(text: string, owner: { email: string; name?: s
 		const kept = Object.keys(messages);
 		if (!kept.length) continue;
 
-		/** The node itself if kept, else its nearest kept ancestor. A parent loop or a missing node ends the walk. */
+		/** The node itself if kept, else its nearest kept ancestor. A parent loop or a missing node ends the walk.
+		 *  Remembered for every node a walk passes, so a long run of dropped nodes is walked once. */
+		const nearestKept = new Map<string, string | null>();
 		const keptAt = (start: unknown): string | null => {
 			const seen = new Set<string>();
+			const path: string[] = [];
 			let at = typeof start === "string" ? start : null;
+			let found: string | null = null;
 			while (at !== null && !seen.has(at)) {
-				if (messages[at]) return at;
+				if (messages[at]) {
+					found = at;
+					break;
+				}
+				if (nearestKept.has(at)) {
+					found = nearestKept.get(at)!;
+					break;
+				}
 				seen.add(at);
+				path.push(at);
 				const parent = mapping[at]?.parent;
 				at = typeof parent === "string" ? parent : null;
 			}
-			return null;
+			for (const p of path) nearestKept.set(p, found);
+			return found;
 		};
 		for (const key of kept) messages[key].parentId = keptAt(mapping[key]?.parent);
 		// Children in ChatGPT's own order: walk the tree from each root and list kept nodes as they come.

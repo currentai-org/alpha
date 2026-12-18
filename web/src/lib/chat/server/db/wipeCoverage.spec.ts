@@ -60,8 +60,8 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		why: "Analytics keyed by HMAC ipHash — deleted directly.",
 	},
 	contributions: {
-		verdict: "wiped",
-		why: "Get-Involved submissions keyed by HMAC ipHash — deleted directly.",
+		verdict: "exempt",
+		why: "Get-Involved form rows carry no session or account id (user_id is never written, and migration 0061 cleared it), so no row can be tied to the caller; ipHash is a shared-IP key the daily sweep clears after the 24-hour rate-limit window. The privacy notice keeps a contribution's email until the person withdraws consent or asks for deletion.",
 	},
 	reports: {
 		verdict: "exempt",
@@ -77,7 +77,7 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 	},
 	token_caches: {
 		verdict: "wiped",
-		why: "CUR-434 revisit: keyed by the raw Hugging Face user id (users.hfUserId), NOT by uid/_id — confirmed against auth.ts's own tokenCaches.insertOne call rather than assumed. wipeUserData reads hfUserId off the users row before deleting it.",
+		why: "CUR-434 revisit: keyed by the raw Hugging Face user id (users.hfUserId), NOT by uid/_id. Nothing writes these rows now; an older version may have left some. wipeUserData reads hfUserId off the users row before deleting it.",
 	},
 	account: {
 		verdict: "wiped",
@@ -163,6 +163,10 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "which Alpha rows an Open WebUI import made of a person's rows, their old user id included. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
 	},
+	first_sign_in: {
+		verdict: "exempt",
+		why: "one row naming which account signed in first on a self-host, so the admin grant for a listed address cannot pass to anyone else. An account id and when it was written, no content. Deleting the account nulls it (ON DELETE SET NULL); Forget everything keeps the account, so the row still names it.",
+	},
 	memory_notes: {
 		verdict: "wiped",
 		why: "memory notes a person wrote in Settings → Memory. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",
@@ -214,7 +218,7 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 };
 
 /** Column names that make a table user-scoped. ipHash counts: it is pseudonymous, not anonymous, so
- *  Art. 17 still reaches it — that is exactly why message_events and contributions are wiped. */
+ *  Art. 17 still reaches it — that is exactly why message_events is wiped. */
 const USER_KEY = /^(userId|sessionId|ipHash)$/;
 
 function userScopedTables(): string[] {
@@ -237,7 +241,7 @@ function userScopedTables(): string[] {
 		// OWN `email` column, not a foreign-keyed userId — the invitee may not even have a `user` row
 		// yet. Named explicitly rather than widening USER_KEY, which would drag in every table with a
 		// plain `email` column regardless of whether it identifies a person (e.g. `contributions`,
-		// already wiped by ipHash, doesn't need email in the regex to be caught).
+		// already caught by its ipHash column, doesn't need email in the regex to be caught).
 		const name = getTableName(value);
 		const scoped =
 			name === "users" ||

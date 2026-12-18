@@ -71,7 +71,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [local]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -107,7 +107,7 @@ services:
   qwen3guard:
     profiles: [safety, safety-qwen3guard-only]
     logging: *logging
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -135,6 +135,9 @@ services:
       LLAMA_ARG_CACHE_TYPE_K: q8_0
       LLAMA_ARG_CACHE_TYPE_V: q8_0
       LLAMA_ARG_FLASH_ATTN: "on"
+      # MiB of past prompts kept to reuse. llama.cpp's own default is 8192, which a long session grows into
+      # until the box is out of memory; at 0 it reads a long chat again on every turn.
+      LLAMA_ARG_CACHE_RAM: ${GUARD_PROMPT_CACHE_MIB:-256}
     volumes: ["${LOCAL_MODELS_DIR:-models}:/models"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
@@ -157,7 +160,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [safety]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -185,12 +188,16 @@ services:
       LLAMA_ARG_CACHE_TYPE_K: q8_0
       LLAMA_ARG_CACHE_TYPE_V: q8_0
       LLAMA_ARG_FLASH_ATTN: "on"
+      # As Qwen3Guard above: past prompts kept to reuse.
+      LLAMA_ARG_CACHE_RAM: ${GUARD_PROMPT_CACHE_MIB:-256}
     volumes: ["${LOCAL_MODELS_DIR:-models}:/models"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 5s
       timeout: 3s
-      retries: 120
+      # 20 minutes before unhealthy: a first start downloads the 2 GB GGUF, which takes well over the
+      # other services' 10 on a slow link. A cached model is healthy in under a minute either way.
+      retries: 234
       start_period: 30s
     restart: unless-stopped
 
@@ -208,7 +215,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [rerank]
-    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:41988e510b6fe0a0b5b9be00a9dbf91d9f0fa691da173d7b06d97d370329fe84}
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server@sha256:bb30a85b3f1963cb1b731c0dc989a6762a5e9cfbb19005796aa0ee9cd8e01ba1}
     command:
       - --host
       - 0.0.0.0
@@ -275,7 +282,7 @@ services:
   # Only with --profile searxng: SearXNG (AGPL-3.0), a metasearch engine, for open-web search without a
   # Firecrawl key. It does nothing until .env also sets SEARXNG_URL=http://searxng:8080, and the app asks it
   # only while FIRECRAWL_API_KEY is unset. It queries the search engines its settings enable
-  # (Brave, Bing, DuckDuckGo, Google and Yahoo) from this machine, so they see this
+  # (Bing, DuckDuckGo, Google and Yahoo) from this machine, so they see this
   # machine's address and never the person's. The settings at the end of this file add the `json` format
   # the app reads and keep the bot limiter off, since only the web service reaches it: its port is not
   # published. With no SEARXNG_SECRET in .env each start picks a random secret, which signs only SearXNG's
@@ -347,7 +354,7 @@ services:
     logging: *logging
     labels: *heal
     profiles: [s3]
-    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d}
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f}
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-${FILES_ACCESS_KEY:-}}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-${FILES_SECRET_KEY:-}}
@@ -388,14 +395,13 @@ services:
   # sockguard.yaml beside this file is the policy. Pinned by digest because the policy is only as good as
   # the proxy enforcing it: the self-host CI's socket-proxy job sends `-v /:/host`,
   # `--privileged`, `--pid host` and `--network host` creates through it and fails unless all are refused.
-  # Anyone who can reach port 2375 on the compose network can create containers within that policy; it
-  # is not published.
+  # Only agent shares its internal network, so no other service can reach port 2375, and it is not published.
   # DOCKER_SOCK_GID is the numeric group of the Docker socket: `stat -c %g /var/run/docker.sock` on Linux.
   sockguard:
     logging: *logging
     labels: *heal
     profiles: [sandbox]
-    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a}
+    image: ${SOCKGUARD_IMAGE:-docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d}
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     read_only: true
     cap_drop: [ALL]
@@ -405,10 +411,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./sockguard.yaml:/etc/sockguard/sockguard.yaml:ro
     environment:
-      # Plain TCP on the compose network, never published; both acknowledgements are sockguard's own.
+      # Plain TCP on the internal sandbox-api network, never published; both acknowledgements are sockguard's own.
       SOCKGUARD_LISTEN_ADDRESS: ":2375"
       SOCKGUARD_LISTEN_INSECURE_ALLOW_PLAIN_TCP: "true"
       SOCKGUARD_LISTEN_INSECURE_ALLOW_UNAUTHENTICATED_CLIENTS: "true"
+    networks: [sandbox-api]
     healthcheck:
       # Checks the Docker API answers through the socket and the proxy's own /health answers.
       test: ["CMD", "/sockguard", "verify"]
@@ -426,9 +433,10 @@ services:
   # One image runs agent-init (which builds it) and agent, and is also the image each sandbox container starts
   # from. Built here, so the sandbox image is named by tag, not digest.
   # agent-init makes the signing key the first time the stack starts, keeps it in the agent-secrets volume and
-  # never overwrites it: a random key that signs the token web sends (the sandbox service accepts only a token
-  # signed with it). Nothing is checked in or defaulted. The token goes to the agent-token volume, the only one
-  # web reads. Delete both volumes (docker volume rm alpha_agent-secrets alpha_agent-token) to rotate it.
+  # never overwrites it: a random key that signs the tokens web sends (the sandbox service accepts only a token
+  # signed with it, carrying an exp). Nothing is checked in or defaulted. A copy readable only by web's user goes
+  # to the agent-token volume, the only one web reads. Delete both volumes (docker volume rm alpha_agent-secrets
+  # alpha_agent-token) to rotate it.
   agent-init:
     logging: *logging
     profiles: [sandbox]
@@ -443,23 +451,29 @@ services:
       - python
       - -c
       - |
-        import pathlib, secrets, jwt
+        import os, pathlib, secrets
         d = pathlib.Path("/secrets")
         def keep(name):
             p = d / name
             if not p.exists():
                 p.write_text(secrets.token_hex(32))
-                p.chmod(0o644)
+            # Only agent-init and the sandbox service, both root, read the key: owner-only, on every start.
+            p.chmod(0o600)
             return p.read_text().strip()
         key = keep("webui-secret-key")
-        out = pathlib.Path("/agent-token/token")
-        out.write_text(jwt.encode({"sub": "alpha-web"}, key, algorithm="HS256"))
-        out.chmod(0o644)
-        print("sandbox token ready")
+        # web and the worker (uid 1000) sign a token good for five minutes for each call with it; owner-only.
+        out = pathlib.Path("/agent-token/key")
+        out.touch(mode=0o600)
+        os.chown(out, 1000, 1000)
+        out.chmod(0o600)
+        out.write_text(key)
+        # The long-lived token earlier releases left here: the sandbox service now refuses a token with no exp.
+        pathlib.Path("/agent-token/token").unlink(missing_ok=True)
+        print("sandbox key ready")
     volumes: [agent-secrets:/secrets, agent-token:/agent-token]
 
   # The sandbox service (sandbox/). Never published to the host: web reaches it at http://agent:8731 with
-  # the token agent-init made, and every other caller gets a 401. Nothing in this directory switches its auth off.
+  # tokens signed by agent-init's key, and every other caller gets a 401. Nothing in this directory switches its auth off.
   agent:
     logging: *logging
     labels: *heal
@@ -475,14 +489,21 @@ services:
       - |
         export WEBUI_SECRET_KEY="$$(cat /secrets/webui-secret-key)"
         exec /usr/local/bin/entrypoint.sh python serve.py
+    # default so web reaches it, sandbox-api so it reaches sockguard.
+    networks: [default, sandbox-api]
     environment:
       AGENT_SANDBOX_BACKEND: docker
       DOCKER_HOST: tcp://sockguard:2375
       AGENT_SANDBOX_IMAGE: alpha-selfhost-agent
       AGENT_SANDBOX_ALLOW_TAG: "1"
+      # Every token web sends carries an exp (it mints them from the key for five minutes); one without is refused.
+      AGENT_AUTH_REQUIRE_EXP: "1"
       AGENT_DB_PATH: /data/tasks.db
       # runsc runs each sandbox under gVisor; README.md, "Private and public stacks", says how to install it.
       AGENT_SANDBOX_RUNTIME: ${AGENT_SANDBOX_RUNTIME:-}
+      # Sandboxes at once, for one account and for everyone together: README.md, "Code sandbox".
+      AGENT_SANDBOX_MAX_PER_ACCOUNT: ${AGENT_SANDBOX_MAX_PER_ACCOUNT:-4}
+      AGENT_SANDBOX_MAX_TOTAL: ${AGENT_SANDBOX_MAX_TOTAL:-10}
       # Whether strangers can use this stack (sandbox_docker.py public_reasons): a public stack refuses to run code
       # on the default runc. Only whether each sign-in route is set reaches the sandbox, never its secret.
       AUTOMATIC_LOGIN: ${AUTOMATIC_LOGIN:-true}
@@ -495,6 +516,8 @@ services:
       timeout: 3s
       retries: 30
       start_period: 20s
+    # Past this, Docker restarts the service; the sandboxes are containers of their own and stay.
+    mem_limit: 1g
     restart: unless-stopped
 
   # Only with --profile google: Connect Google, a person's own Gmail, Calendar and picked Drive files, read-only, in chat.
@@ -686,6 +709,8 @@ services:
       SEARCH_LOCAL_ONLY: ${SEARCH_LOCAL_ONLY:-}
       # How the public search engines reach you (an email address or a page), sent in their User-Agent.
       SEARCH_CONTACT: ${SEARCH_CONTACT:-}
+      # Optional: a free key raises OpenAlex's limit of about 100 searches a day per address tenfold.
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
       # Sized for the bundled CPU reranker on 4 cores, where it scores 1,000 characters in 0.44 to 1.36 s
       # (14 CI runs): 12 documents of 400 characters take 2.1 to 6.5 s against the 10 s deadline, and the
       # 32 x 1,200 a hosted reranker gets 17 to 52 s. These assume 4 cores; on 2, 6 documents of 300 fit. Raise all three for a faster
@@ -729,7 +754,7 @@ services:
       PUBLIC_APP_DESCRIPTION: ${PUBLIC_APP_DESCRIPTION:-An open AI chat, self-hosted}
       # The worker service below runs long tasks, so chat may offer to queue one (run_in_background).
       WORKER_LONG_TASKS: ${WORKER_LONG_TASKS:-on}
-    # With --profile sandbox, agent-init leaves the sandbox service's token in agent-token, and the image's
+    # With --profile sandbox, agent-init leaves the sandbox service's signing key in agent-token, and the image's
     # start (web/scripts/serve.mjs) takes it while the sandbox runs. Set AGENT_SERVICE_TOKEN and
     # SANDBOX_URL in .env instead to point web at a sandbox service of your own. serve.mjs also
     # copies deploy/'s FILES_ACCESS_KEY/FILES_SECRET_KEY to the AWS_* names the app reads.
@@ -767,7 +792,7 @@ services:
   # root with every capability dropped so it can open the socket whatever group owns it on this host.
   heal-proxy:
     logging: *logging
-    image: docker.io/codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
+    image: docker.io/codeswhat/sockguard:3.5.0@sha256:8fb6a6d427fc42f3edd2d3fbe80d7889c37ddf3a991f1aaabc5ff8ca8f6ec47d
     command: ["serve", "-c", "/etc/sockguard/sockguard.yaml"]
     user: "0:0"
     read_only: true
@@ -835,6 +860,13 @@ networks:
     ipam:
       config:
         - subnet: ${HEAL_SUBNET:-10.253.247.0/29}
+  # Only sockguard and agent: no other service can reach the Docker socket proxy, and the proxy reaches out to
+  # nothing. Fixed for the same reason as heal. Set SANDBOX_API_SUBNET if this range is taken on your host.
+  sandbox-api:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SANDBOX_API_SUBNET:-10.253.247.8/29}
 
 configs:
   # The master-key service's writer, shared with deploy/compose.yaml.
@@ -846,10 +878,12 @@ configs:
   # --profile searxng's settings: SearXNG's defaults, plus the json format the app reads, with the bot
   # limiter and image proxy off. Its default web engines are DuckDuckGo and Google CSE only, and both
   # answer a cloud host's address with a CAPTCHA or "too many requests", which empties every search.
-  # Brave, Bing and Yahoo, off by default, answer such a host, so they are on as well.
+  # Bing and Yahoo, off by default, answer such a host, so they are on as well. Brave stays off: it gives its
+  # own redirect in place of each page's address, so no result can be opened.
   searxng_settings:
     content: |
-      use_default_settings: true
+      # SearXNG's defaults, less the radio engine: it looks up all.api.radio-browser.info at every start.
+      use_default_settings: {engines: {remove: [radio browser]}}
       general:
         instance_name: Alpha search
       server:
@@ -860,8 +894,6 @@ configs:
         safe_search: 1
         formats: [html, json]
       engines:
-        - name: brave
-          disabled: false
         - name: bing
           disabled: false
         - name: yahoo

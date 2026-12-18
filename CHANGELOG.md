@@ -1,5 +1,298 @@
 # Changelog
 
+## Unreleased
+
+### Maintenance policy
+
+0.3.0 is Alpha's last feature release. After it, Alpha gets security fixes only, shipped as 0.3.x patch
+releases: no new features, and no fixes for bugs that aren't security holes. Report a vulnerability as
+[`SECURITY.md`](SECURITY.md) says.
+
+A `deploy/` stack moves to each patch release with `./update.sh`, which verifies the new image's signature
+first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers forking.
+
+### Upgrading from an earlier preview
+
+Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
+attempt limits and to sandbox container isolation.
+
+## [0.3.0-preview.47](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.46...v0.3.0-preview.47) (2026-12-17)
+
+One database migration (0061) clears the session and account ids that "Get involved" form rows already hold. The column stays, so the previous release can still write to it.
+
+### What operators must set
+
+- `PUBLIC_ORIGIN` must be set for `/.well-known/oauth-cimd` (the Hugging Face sign-in client document) to be served. Every URL in it comes from `PUBLIC_ORIGIN`, and with it unset the route answers 404. The compose stacks and the Helm chart already set it.
+- An https `PUBLIC_ORIGIN` now makes the app's cookies Secure even when `ALLOW_INSECURE_COOKIES=true`. `COOKIE_SECURE=false` still turns it off.
+- The sandbox service's signing key file is made owner-only (0600) on every start, existing installs included. Nothing to set.
+- The page's Content-Security-Policy names PostHog's hosts only when `PUBLIC_POSTHOG_KEY` is set at build, so the published image allows no PostHog host. A build that sends analytics sets the key for the build.
+- On a self-host with no mailer, the first password account needs the stack's setup code: `deploy/setup.sh` prints it, and `deploy/first-sign-up-code.sh` prints it again from `.env`. A stack that already has an account is unaffected. A script that creates the first account sends the code in the `x-alpha-setup-code` header.
+- The Folkways adapter needs `FOLKWAYS_TOKEN_GATEWAY` outside development. With it unset, a production build or a `FOLKWAYS_ENVIRONMENT` other than `development` sends Folkways nothing.
+- /admin → MCP servers adds a server only at a public https address. A URL on a private network (10.0.0.0/8 or fc00::/7, as an IP or a name that resolves there) is refused, and a server added there is reached through a fetch that checks each address it connects to. A server on your own network goes in `MCP_SERVERS`, which is read when the database is new; entries already in the list keep working.
+- The admin-token login is gone: `ADMIN_CLI_LOGIN`, `ADMIN_TOKEN`, `ADMIN_TOKEN_MAX_FAILS` and `ADMIN_TOKEN_WINDOW_MIN` are no longer read, a `?token=` link signs no one in, and `/chat/api/user/validate-token` answers 404. An account is admin only by its own role: list your address in `ALPHA_ADMIN_EMAILS`, or have an admin set your role on the members page. Remove the four keys from `.env`.
+- An MCP tool runs without the confirmation card only when its server marks it both read-only and closed-world (`openWorldHint: false`). The Google connector marks its Drive reads open-world, so Drive searches and reads now ask first, until the member sets that tool to Allow in Settings → Connectors.
+- With the sandbox profile, web signs a token good for five minutes for each call to the sandbox service, and the service refuses a token with no `exp` (`AGENT_AUTH_REQUIRE_EXP=1`). agent-init gives web a copy of the key readable only by web's user. Nothing to set.
+
+### Features
+
+* **selfhost:** the first password account needs the stack's setup code ([#856](https://github.com/currentai-org/alpha/pull/856))
+
+### Bug Fixes
+
+* **auth:** an account is admin only by its own role ([#854](https://github.com/currentai-org/alpha/pull/854))
+* **chat:** the client metadata document and cookie security follow PUBLIC_ORIGIN ([#848](https://github.com/currentai-org/alpha/pull/848))
+* **contribute:** form rows carry no session or account id, and the daily sweep expires them ([#846](https://github.com/currentai-org/alpha/pull/846))
+* **currentbot:** release.sh carries CURRENTBOT_STAFF into the bot's config ([#849](https://github.com/currentai-org/alpha/pull/849))
+* **mcp:** /admin adds an MCP server only at a public address ([#851](https://github.com/currentai-org/alpha/pull/851))
+* **mcp:** a read-only tool skips the confirm card only when closed-world ([#853](https://github.com/currentai-org/alpha/pull/853))
+* **models:** the second-opinion seats and production picker name the SEA-LION v5 model hosted serves ([#852](https://github.com/currentai-org/alpha/pull/852))
+* **sandbox:** web's token to the sandbox service expires in five minutes ([#858](https://github.com/currentai-org/alpha/pull/858))
+* **web:** name PostHog's hosts in the CSP only when the build has a key ([#857](https://github.com/currentai-org/alpha/pull/857))
+
+## [0.3.0-preview.46](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.45...v0.3.0-preview.46) (2026-12-17)
+
+One database migration (0060) adds a `first_sign_in` table. Two changes can need an operator's attention after upgrading:
+
+- `/chat/metrics` answers only `Authorization: Bearer <METRICS_TOKEN>`, and 404 with no `METRICS_TOKEN` set. The metrics server on `METRICS_PORT` is unchanged.
+- The sandbox service defaults to the docker backend when `AGENT_SANDBOX_BACKEND` is unset. The deploy and self-host stacks already set it.
+
+### Features
+
+* **chat:** an admin can block or delete a member from the members page ([#825](https://github.com/currentai-org/alpha/pull/825))
+* **selfhost:** the delete dialog says the operator's backups can keep a copy ([#831](https://github.com/currentai-org/alpha/pull/831))
+* **selfhost:** the stack records which account signed in first, once ([#833](https://github.com/currentai-org/alpha/pull/833))
+* **sandbox:** default the sandbox backend to docker; e2b stays a backend you pick ([#646](https://github.com/currentai-org/alpha/pull/646))
+
+### Bug Fixes
+
+* **chat:** a cookie-bearing write must name this site as its origin, whatever its content type ([#834](https://github.com/currentai-org/alpha/pull/834))
+* **chat:** the URL guard refuses IPv4-compatible, site-local and local-use NAT64 addresses ([#839](https://github.com/currentai-org/alpha/pull/839))
+* **chat:** log lines blank fields named like a credential ([#840](https://github.com/currentai-org/alpha/pull/840))
+* **chat:** the /chat/metrics route answers only a METRICS_TOKEN bearer ([#841](https://github.com/currentai-org/alpha/pull/841))
+* **deploy:** update.sh checks out the commit its verified image was built from ([#827](https://github.com/currentai-org/alpha/pull/827))
+* **deploy:** setup.sh fits the pieces that need no memory on a busy machine ([#836](https://github.com/currentai-org/alpha/pull/836))
+* **selfhost:** a new install writes random database passwords ([#828](https://github.com/currentai-org/alpha/pull/828))
+* **selfhost:** .env and backups are readable by their owner only ([#829](https://github.com/currentai-org/alpha/pull/829))
+* **import:** a chat longer than one conversation arrives in parts ([#830](https://github.com/currentai-org/alpha/pull/830))
+* **web:** the image installs pnpm through corepack, checked against its sha512, and its build stages use node 24.24.0 ([#838](https://github.com/currentai-org/alpha/pull/838), [#843](https://github.com/currentai-org/alpha/pull/843))
+
+## [0.3.0-preview.45](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.44...v0.3.0-preview.45) (2026-12-16)
+
+No database migration. Three sign-in changes can turn a person away after upgrading:
+
+- A self-host with no mailer refuses sign-in by email code. Password sign-in is unchanged; set a mailer to keep code sign-in.
+- A first sign-in through Google, GitHub, Hugging Face or an organisation's login makes an account only when the provider marks the email address verified.
+- An install behind a proxy that leaves `ADDRESS_HEADER` unset counts all its visitors under the proxy's address for sign-in limits; the `[address]` warning at start names the setting.
+
+The sandbox profile adds an internal `sandbox-api` network (`SANDBOX_API_SUBNET` changes its subnet), and `update.sh` removes sandboxes created before it.
+
+### Bug Fixes
+
+* **chat:** sign-in codes and passwords have a per-account attempt limit as well as a per-address one ([#814](https://github.com/currentai-org/alpha/pull/814))
+* **chat:** a self-host with no mailer refuses the sign-in code routes, and closed sign-up also covers a code sign-in that would make an account ([#815](https://github.com/currentai-org/alpha/pull/815))
+* **chat:** a provider sign-in makes an account only for a verified email ([#818](https://github.com/currentai-org/alpha/pull/818))
+* **chat:** sign-in limits count the connection's address when no proxy names the visitor ([#816](https://github.com/currentai-org/alpha/pull/816))
+* **chat:** a CPU self-host's reasoning cap also reaches llama.cpp's server ([#810](https://github.com/currentai-org/alpha/pull/810))
+* **selfhost:** the sandbox's socket proxy reaches only the containers it made ([#817](https://github.com/currentai-org/alpha/pull/817))
+* **selfhost:** the datasette and sandbox service images take Debian's passwd and login.defs 1:4.17.5, so both publish for the release ([#824](https://github.com/currentai-org/alpha/pull/824))
+* **deps:** semver 7.8.6 ([#812](https://github.com/currentai-org/alpha/pull/812))
+* **ds:** the inline-style lint rule checks an attribute in linear time ([#821](https://github.com/currentai-org/alpha/pull/821))
+
+## [0.3.0-preview.44](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.43...v0.3.0-preview.44) (2026-12-16)
+
+No database migration. One setting is refused: with the money-cap profile, a `MONEY_CAP_ALPHA_KEY` under 50 characters stops the gateway at start, naming the setting (`openssl rand -hex 32` makes one).
+
+A reasoning model on a CPU self-host now answers inside the turn's time limit: the CPU profile caps its reasoning per request. Develop offers SEA-LION v5 397B, as production does.
+
+### Features
+
+* **chat:** a deployment can name `gatewayAliases`, hosts that reach the same gateway, so its measured model profiles apply through a proxy too ([#790](https://github.com/currentai-org/alpha/pull/790))
+* **models:** develop offers SEA-LION v5 397B, and Auto there picks it for Lao and Vietnamese ([#809](https://github.com/currentai-org/alpha/pull/809))
+
+### Bug Fixes
+
+* **chat:** a CPU self-host's chat requests carry a reasoning cap (vLLM's `thinking_token_budget`), so the first answer token arrives before the turn's time limit. A server that doesn't know the field ignores it ([#808](https://github.com/currentai-org/alpha/pull/808))
+* **chat:** a trailing source-title list is stripped from Thai, Lao, Khmer and Burmese answers ([#806](https://github.com/currentai-org/alpha/pull/806), [#807](https://github.com/currentai-org/alpha/pull/807))
+* **chat:** PDFs are read in a child process that is ended past 384 MB or its time limit, so one large PDF no longer ends the server ([#793](https://github.com/currentai-org/alpha/pull/793))
+* **chat:** all attachments in one message, nested archives included, share one 200 MB unzip budget ([#794](https://github.com/currentai-org/alpha/pull/794))
+* **chat:** an imported conversation over 1,000 messages is skipped with the reason in the import report, where a long one used memory growing with its square ([#792](https://github.com/currentai-org/alpha/pull/792))
+* **chat:** a DOCX read's time limit starts when its turn in the queue comes ([#795](https://github.com/currentai-org/alpha/pull/795))
+* **chat:** a workspace invitation or role change accepts only admin or member ([#795](https://github.com/currentai-org/alpha/pull/795), [#796](https://github.com/currentai-org/alpha/pull/796))
+* **chat:** the Open WebUI import no longer links a sign-in to an account it matched by email alone; pass `--link-by-email` to link it ([#795](https://github.com/currentai-org/alpha/pull/795))
+* **deploy:** the money-cap gateway runs Otari 0.73.0 and contacts no server of its own ([#804](https://github.com/currentai-org/alpha/pull/804))
+* **deploy:** `setup.sh` offers your own model server when you pay no provider ([#805](https://github.com/currentai-org/alpha/pull/805))
+* **selfhost:** `update.sh` accepts only the image signed by its own release tag's build ([#791](https://github.com/currentai-org/alpha/pull/791))
+* **selfhost:** the datasette and storage-backup images take current Debian 13 bases ([#798](https://github.com/currentai-org/alpha/pull/798), [#800](https://github.com/currentai-org/alpha/pull/800))
+
+### Documentation
+
+* **selfhost:** chat sealing is an opt-in; the README says how to offer it and what a sealed account gives up ([#803](https://github.com/currentai-org/alpha/pull/803))
+
+## [0.3.0-preview.43](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.42...v0.3.0-preview.43) (2026-12-14)
+
+No database migration, no breaking change and no new setting.
+
+### Bug Fixes
+
+* **chat:** the streaming loop cut counts combining marks as part of a word and holds back a word that ends on one, so a long Thai answer is no longer cut mid-stream with "I got stuck repeating myself". A Thai clause repeated for a full window is still cut ([#788](https://github.com/currentai-org/alpha/pull/788))
+
+## [0.3.0-preview.42](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.41...v0.3.0-preview.42) (2026-12-14)
+
+No database migration and no new setting. One setup value is refused: `ALPHA_PROVIDER=publicai`.
+
+### Features
+
+* **setup:** `setup.sh` no longer offers the Public AI Inference Utility as an account; `ALPHA_PROVIDER` takes `mistral` or `other`, and `publicai` is refused with a message naming the two. Any OpenAI-compatible endpoint, the utility's included, still works as your own model server ([#784](https://github.com/currentai-org/alpha/pull/784))
+
+### Bug Fixes
+
+* **chat:** SEA-LION v5 turns, on the 27B and the 397B, no longer send grounded decoding's frequency and presence penalties, only their answer cap ([#786](https://github.com/currentai-org/alpha/pull/786))
+
+### Continuous Integration
+
+* the failed-backup check stops waiting out restic's retries ([#785](https://github.com/currentai-org/alpha/pull/785))
+
+## [0.3.0-preview.41](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.40...v0.3.0-preview.41) (2026-12-14)
+
+No database migration, no breaking change and no new setting.
+
+### Features
+
+* **chat:** the production picker names SEA-LION v5 397B next to the 27B, and the gateway's listing decides which one is offered; Auto routes to the 397B on its measured reading scores. Hosted Alpha, whose gateway key lists only the 397B, offers SEA-LION again ([#783](https://github.com/currentai-org/alpha/pull/783))
+
+### Bug Fixes
+
+* **chat:** with the repetition guard on, an ordinary long answer in Khmer, Tamil or Burmese is no longer replaced with "I got stuck repeating myself". The guard now counts a script's combining marks as part of a word; a Tamil clause repeated three times is still caught ([#778](https://github.com/currentai-org/alpha/pull/778))
+
+## [0.3.0-preview.40](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.39...v0.3.0-preview.40) (2026-12-14)
+
+No database migration and no breaking change. Four new optional `.env` keys: `ADDRESS_HEADER` and `XFF_DEPTH` behind a proxy, and `AGENT_SANDBOX_MAX_PER_ACCOUNT` and `AGENT_SANDBOX_MAX_TOTAL` for the code sandbox.
+
+### Features
+
+* **chat:** SEA-LION v5 (Qwen) 27B takes the place of v4.8 in the picker and in Auto. A chat, saved pick or saved default on v4.8 carries on with v5, and a host that still serves v4.8 keeps it. v5 reads photos. Auto sends Southeast Asian languages, Khmer and Lao included, to v5 on measured reading scores ([#775](https://github.com/currentai-org/alpha/pull/775))
+* **selfhost:** the code sandbox runs at most 4 at once for one account and 10 for the whole stack (`AGENT_SANDBOX_MAX_PER_ACCOUNT`, `AGENT_SANDBOX_MAX_TOTAL`; 0 is no limit). A fifth for one account removes that account's longest unused one with its files. When all 10 places are taken, the longest unused one goes after 15 minutes idle, and until then chat says the server is full ([#774](https://github.com/currentai-org/alpha/pull/774))
+
+### Bug Fixes
+
+* **selfhost:** a sandbox command that prints more than 1 MB is stopped, and the model is told to write long output to a file. Spreadsheets are read in a separate process with its own limits, and the sandbox service has a 1 GB memory limit ([#764](https://github.com/currentai-org/alpha/pull/764))
+* **selfhost:** behind a TLS proxy, the READMEs now give `ADDRESS_HEADER` and `XFF_DEPTH`, so per-address limits count each visitor rather than the proxy. Web logs one warning when a forwarded address arrives with `ADDRESS_HEADER` unset ([#765](https://github.com/currentai-org/alpha/pull/765))
+* **chat:** Word files are read in a process of their own with a 256 MB heap and a 20-second limit, so a heavy file can't stop the server ([#767](https://github.com/currentai-org/alpha/pull/767))
+* **chat:** the chat API answers an unknown bearer token with 401, where it answered 500 ([#769](https://github.com/currentai-org/alpha/pull/769))
+* **analytics:** `/rs` answers 404 when `PUBLIC_POSTHOG_KEY` is unset, and with a key it forwards only the paths the browser library uses ([#770](https://github.com/currentai-org/alpha/pull/770))
+* **library:** describing an uploaded image works when the vision model answers in parts, as Mistral Large 4 does ([#773](https://github.com/currentai-org/alpha/pull/773))
+
+### Documentation
+
+* **selfhost:** "Before you invite people" in `deploy/README.md`: the database password, who can read `.env` and backups, how long a deleted chat stays in old backups, and a hostname of Alpha's own ([#772](https://github.com/currentai-org/alpha/pull/772))
+* **currentbot:** moving Currentbot to a new AWS account has been rehearsed end to end, from stopping the host to the new host, and so has copying its data between two accounts ([#771](https://github.com/currentai-org/alpha/pull/771), [#768](https://github.com/currentai-org/alpha/pull/768))
+
+### Tests
+
+* **selfhost:** the smoke test prints every source an answer cites ([#756](https://github.com/currentai-org/alpha/pull/756))
+
+## [0.3.0-preview.39](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.38...v0.3.0-preview.39) (2026-12-14)
+
+No database migration and no breaking change. One new optional `.env` key: `OPENALEX_API_KEY`.
+
+A members-only stack on v0.3.0-preview.31 to v0.3.0-preview.37 still needs one upgrade by hand first: the v0.3.0-preview.38 entry below says how, and you can go straight to v0.3.0-preview.39.
+
+### Features
+
+* **selfhost:** a per-account password limit. Ten wrong passwords pause password sign-in for that account until 15 minutes after the first one, and the right password resets the count. Other ways of signing in are not affected ([#762](https://github.com/currentai-org/alpha/pull/762))
+* **search:** `OPENALEX_API_KEY` raises OpenAlex's daily limit. Without a key, academic search stops after about 100 searches a day from one address ([#753](https://github.com/currentai-org/alpha/pull/753))
+
+### Bug Fixes
+
+* **selfhost:** listed admins without a mailer. On a stack that sends no email, an address in `ALPHA_ADMIN_EMAILS` becomes an admin by password only when its account was the first to sign up. People brought in by an Open WebUI import don't count as having signed up, and anyone who is already an admin stays one ([#761](https://github.com/currentai-org/alpha/pull/761))
+* **chat:** Word files measured before they are read. One that unpacks past 64 MB, or past 500,000 tags and attributes, is refused as too large to read; an ordinary document of 100,000 words is still read ([#763](https://github.com/currentai-org/alpha/pull/763))
+* **chat:** a 502 from the model partway through an answer is tried again, where it could end the answer ([#757](https://github.com/currentai-org/alpha/pull/757))
+* **chat:** when a catalog search finds nothing, the model goes on to your earlier chats before it answers ([#752](https://github.com/currentai-org/alpha/pull/752))
+* **chat:** on a self-host with the code sandbox, a guest who asks for code or a long task is told that signing in makes it possible ([#748](https://github.com/currentai-org/alpha/pull/748))
+* **selfhost:** web search no longer cites links that name no host. Brave is off in the bundled SearXNG, because it gives its own redirect path in place of each page's address ([#751](https://github.com/currentai-org/alpha/pull/751))
+* **selfhost:** asked to run code, an install without a sandbox more often says that its operator can turn one on, and calls it Code sandbox, as `setup.sh` does ([#747](https://github.com/currentai-org/alpha/pull/747), [#755](https://github.com/currentai-org/alpha/pull/755)). The start-up log names the profile that exists, `sandbox` ([#758](https://github.com/currentai-org/alpha/pull/758))
+* **selfhost:** `bundle.sh` and `backup.sh` read Docker Compose's whole output, where they could stop early and name two database images or keep waiting for a database that was ready ([#754](https://github.com/currentai-org/alpha/pull/754))
+* **settings:** the help text of the answer settings no longer mentions agent mode, which is gone ([#760](https://github.com/currentai-org/alpha/pull/760))
+
+### Tests
+
+* **deploy:** CI upgrades a stack whose `.env` says nothing about guest chat ([#749](https://github.com/currentai-org/alpha/pull/749)), and the upgrade check passes on a commit that carries a release tag ([#750](https://github.com/currentai-org/alpha/pull/750))
+* **selfhost:** the nightly install with a real model is asked for a long task ([#746](https://github.com/currentai-org/alpha/pull/746))
+* **ci:** a release's Datasette image gets the same two hours to publish as Alpha's own ([#759](https://github.com/currentai-org/alpha/pull/759))
+
+## [0.3.0-preview.38](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.37...v0.3.0-preview.38) (2026-12-14)
+
+**Upgrade once by hand if your stack is members-only and on v0.3.0-preview.31 to v0.3.0-preview.37.** Members-only means guest chat is off, which has been the default since v0.3.0-preview.31. On those versions `update.sh` cannot read the version it is moving from, so it stops and changes nothing, and an hourly timer only logs the failure. In `deploy/`, with your own values:
+
+```sh
+ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh
+git fetch --tags && git checkout v0.3.0-preview.38
+# set ALPHA_IMAGE=ghcr.io/currentai-org/alpha:0.3.0-preview.38 in .env, then:
+docker compose pull && docker compose up -d
+```
+
+`update.sh` works from this version on. Stacks with guest chat on can run it as usual.
+
+No database migration and no breaking change. Two new optional `.env` keys: `SHARE_LINK_DAYS` and `GUARD_PROMPT_CACHE_MIB`.
+
+### Features
+
+* **selfhost:** sharing a chat by link is on without any setting, and a link stops working 30 days after it was made or last updated. Expiry ends the link, never the conversation. With guest chat off, a link opens only for people who can sign in. `SHARE_LINK_DAYS` changes the lifetime, and `ALPHA_FLAGS=-share-links` turns sharing off. If you had already turned sharing on, links last updated more than 30 days ago stop opening after this upgrade; set `SHARE_LINK_DAYS=0` first to keep them ([#725](https://github.com/currentai-org/alpha/pull/725))
+* **deploy:** when the provider refuses the model key in `.env`, the start stops and names `OPENAI_API_KEY`, where it said only that web was unhealthy ([#721](https://github.com/currentai-org/alpha/pull/721))
+* **selfhost:** Settings → Account offers to bring in a ChatGPT or a Claude export, on without any setting. Imported chats are stored without passing the safety screen. `ALPHA_FLAGS=-chatgpt-import` and `ALPHA_FLAGS=-claude-import` turn them off ([#735](https://github.com/currentai-org/alpha/pull/735))
+
+### Bug Fixes
+
+* **chat:** an answer no longer leaves out what the model wrote just before it used a tool, so a two-part question keeps the first half of its answer ([#733](https://github.com/currentai-org/alpha/pull/733))
+* **selfhost:** each safety classifier keeps at most 256 MiB of past prompts, where a long session could grow until a 6 GB box ran out of memory. `GUARD_PROMPT_CACHE_MIB` raises it on a bigger box ([#738](https://github.com/currentai-org/alpha/pull/738))
+* **selfhost:** `update.sh` waits for web after it adds Qwen3Guard to a Shieldstral stack, where it reported a failed update although the stack was fine ([#732](https://github.com/currentai-org/alpha/pull/732))
+* **selfhost:** a repeat Open WebUI import leaves an expired share link closed ([#731](https://github.com/currentai-org/alpha/pull/731))
+* **deploy:** `update.sh` reads the running version on a members-only stack, and while the model provider is down ([#719](https://github.com/currentai-org/alpha/pull/719))
+* **selfhost:** the bundled SearXNG no longer looks up a radio directory's server when it starts ([#720](https://github.com/currentai-org/alpha/pull/720))
+* **currentbot:** replacing the bot's host keeps its outbound address. Self-hosted Alpha is unaffected ([#729](https://github.com/currentai-org/alpha/pull/729))
+* **currentbot:** a release that can't reach the bot's host stops with the error, where it waited without end. Self-hosted Alpha is unaffected ([#743](https://github.com/currentai-org/alpha/pull/743))
+* **deps:** css-what 8.1.0, for GHSA-4x64-245j-54h4 ([#734](https://github.com/currentai-org/alpha/pull/734))
+
+### Removed
+
+* **chat:** groundcheck, with the X-ray's "Fact check" step it fed ([#723](https://github.com/currentai-org/alpha/pull/723)), the setting that sent attached documents as text only ([#722](https://github.com/currentai-org/alpha/pull/722)), and a record of search sources nothing read ([#724](https://github.com/currentai-org/alpha/pull/724))
+* **chat:** code no page or route reached, and the settings `ENABLE_ASSISTANTS`, `EXPOSE_API` and `LLM_SUMMARIZATION`, which no longer turned anything on. If one is still in your `.env`, you can delete it ([#727](https://github.com/currentai-org/alpha/pull/727))
+
+### Documentation
+
+* **selfhost:** the README says how long a message or chat the safety screen finishes on a CPU ([#737](https://github.com/currentai-org/alpha/pull/737)), and that the first start downloads a 1.1 GB model ([#730](https://github.com/currentai-org/alpha/pull/730))
+* **currentbot:** the AWS packet lists every role, says how the bot's data moves, and checks the image's signature and the data disk before the old bot stops ([#740](https://github.com/currentai-org/alpha/pull/740), [#744](https://github.com/currentai-org/alpha/pull/744))
+* **docs:** the personas that judge answers now run in this repository ([#739](https://github.com/currentai-org/alpha/pull/739))
+
+### Tests
+
+* **deploy:** a members-only stack is upgraded from the newest release in CI ([#745](https://github.com/currentai-org/alpha/pull/745)), and the spending cap is checked with guest chat off ([#741](https://github.com/currentai-org/alpha/pull/741))
+* **selfhost:** CI checks that guests are screened and capped on one stack ([#742](https://github.com/currentai-org/alpha/pull/742))
+* **ci:** the open-model review no longer fails a change to the lockfile alone ([#736](https://github.com/currentai-org/alpha/pull/736))
+* **release:** the release gate finds the isolation check behind more than 100 other runs ([#716](https://github.com/currentai-org/alpha/pull/716))
+* **ci:** the stand-in model's image is fetched again when its registry refuses, so a refusal no longer fails the self-host and end-to-end checks on the first try ([#728](https://github.com/currentai-org/alpha/pull/728))
+
+## [0.3.0-preview.37](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.36...v0.3.0-preview.37) (2026-12-11)
+
+No database migration, no breaking change and no new `.env` key.
+
+### Safety
+
+* **safety:** every safety rule needs a higher score to fire. Shieldstral's default goes from 0.5 to 0.8, self-harm method from 0.45 to 0.75 and child grooming from 0.2 to 0.5, and the hosted S1 classifier's rules move from 0.5 to 0.8 (self-harm from 0.45 to 0.75) ([#584](https://github.com/currentai-org/alpha/pull/584))
+
+### Bug Fixes
+
+* **safety:** the crime rule no longer declines plain computation in the sandbox, lawfully published public records such as a city's annual accounts, or questions about the assistant itself ([#712](https://github.com/currentai-org/alpha/pull/712))
+* **selfhost:** an answer from your own model server names the model that wrote it, where it said none was reported ([#710](https://github.com/currentai-org/alpha/pull/710))
+* **deploy:** `setup.sh` says when the provider refuses the key you typed, and asks again at a terminal ([#711](https://github.com/currentai-org/alpha/pull/711))
+* **chat:** a self-host's own model server is never sent LiteLLM-only fields, which a strict server refused ([#713](https://github.com/currentai-org/alpha/pull/713))
+* **uploads:** with the local image screen (`CSAM_SCAN_PROVIDER=nsfwjs`), a malformed classifier answer fails closed instead of passing the image; with Shieldstral too, a child-safety hit is still quarantined and reported when the image is also explicit; and `setup.sh` says the operator still owns detecting and reporting CSAM ([#581](https://github.com/currentai-org/alpha/pull/581))
+* **history:** Settings offers chat encryption only where new chats are really sealed, and with sealing on but no history MAC key, signed-in people without a history key can chat again ([#714](https://github.com/currentai-org/alpha/pull/714))
+
+### Tests
+
+* **history:** the sealed-chat tests turn on sealing, and a deleted shared chat's link is covered ([#709](https://github.com/currentai-org/alpha/pull/709))
+
 ## [0.3.0-preview.36](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.34...v0.3.0-preview.36) (2026-12-11)
 
 There is no v0.3.0-preview.35: that version was never tagged, so update from v0.3.0-preview.34 straight to this one.

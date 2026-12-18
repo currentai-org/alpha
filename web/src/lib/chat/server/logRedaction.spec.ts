@@ -168,3 +168,20 @@ describe("server log lines never carry a user's message body", () => {
 		expect(JSON.parse(line)).toMatchObject({ qLength: 42, model: "mistral-large-2512", ms: 812, ok: true });
 	});
 });
+
+describe("server log lines never carry a credential", () => {
+	const SECRET = "credential-sentinel-not-a-key";
+	it.each(["token", "accessToken", "refresh_token", "apiKey", "api_key", "clientSecret", "password", "authorization", "cookie", "set-cookie", "otp"])(
+		"replaces `%s` whole, at the top and one level down",
+		(field) => {
+			const [line] = capture((logger) => logger.info({ [field]: SECRET, req: { headers: { [field]: SECRET } } }, "a call"));
+			expect(line).not.toContain(SECRET);
+			expect(JSON.parse(line)[field]).toBe("<redacted>");
+		},
+	);
+
+	it("keeps a count named like one, and a field that only starts with one", () => {
+		const [line] = capture((logger) => logger.info({ token: 3, inputTokens: 120, tokenKind: "bearer" }, "usage"));
+		expect(JSON.parse(line)).toMatchObject({ token: 3, inputTokens: 120, tokenKind: "bearer" });
+	});
+});

@@ -31,15 +31,7 @@ export type GETModelsResponse = Array<{
 	isRouter: boolean;
 }>;
 
-export type GETOldModelsResponse = Array<{
-	id: string;
-	name: string;
-	displayName: string;
-	transferTo?: string;
-}>;
-
 export interface FeatureFlags {
-	enableAssistants: boolean;
 	loginEnabled: boolean;
 	// Whether sign-in is MANDATORY (config.AUTOMATIC_LOGIN === "true"), distinct from loginEnabled (is
 	// sign-in merely configured/offered). handle.ts's two server-side force-login gates require BOTH, so
@@ -74,6 +66,8 @@ export interface FeatureFlags {
 	streamFollowEnabled: boolean;
 	/** Where the status links lead (statusPage.ts statusPageUrl()); null on a self-host with no STATUS_PAGE_URL, and then no link shows. */
 	statusPageUrl: string | null;
+	/** ALPHA_EDITION is "selfhost" (edition.ts selfHostEdition()): the operator, not us, keeps the backups. */
+	selfHost: boolean;
 	/** May this signed-in account share read-only chat links (share-links flag)? */
 	shareLinksEnabled: boolean;
 	/** May this caller tag chats? Signed in, since a tag is kept on the account. */

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { detectDegenerateRepetition, REPETITION_MIN_OCCURRENCES } from "./repetitionGuard";
+import MARKED_SCRIPTS from "./repetitionGuard.marks.json";
 
 // Real captures, not synthesised text: the same real-capture discipline degeneration.ts's
 // own suite uses. All three came from the same prompt, "Bawo ni, se o le ran mi lowo pelu nkankan?"
@@ -77,5 +78,19 @@ describe("detectDegenerateRepetition — the probe", () => {
 					"PLEASE HELP ME WITH SOMETHING TODAY."
 			).repeated
 		).toBe(true);
+	});
+
+	// Ordinary long answers from SEA-LION v5 in three scripts that write vowels as combining marks.
+	it.each(Object.entries(MARKED_SCRIPTS))(
+		"flags no ordinary long answer in a script that writes vowels as marks (%s)",
+		(_lang, text) => {
+			const v = detectDegenerateRepetition(text);
+			expect(v.repeated, `ngram: ${v.ngram}`).toBe(false);
+		}
+	);
+
+	it("still flags a clause in such a script repeated three times", () => {
+		const clause = "காலநிலை மாற்றம் என்பது பூமியின் சராசரி வெப்பநிலை நீண்ட காலமாக உயர்வது. ";
+		expect(detectDegenerateRepetition(clause.repeat(3)).repeated).toBe(true);
 	});
 });

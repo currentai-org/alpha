@@ -296,9 +296,11 @@ type ExtraConfigKeys =
 	| "FALLBACK_BASE_URL"
 	| "FALLBACK_API_KEY"
 	| "OLD_MODELS"
-	| "ENABLE_ASSISTANTS"
 	| "METRICS_ENABLED"
 	| "METRICS_PORT"
+	// Bearer the public /chat/metrics route requires. Unset → that route answers 404; the
+	// standalone server on METRICS_PORT serves without it.
+	| "METRICS_TOKEN"
 	// Service-wide daily request cap (cost/abuse guardrail) — enforced in conversation/[id]/+server.
 	| "GLOBAL_DAILY_REQUEST_CAP"
 	// Firecrawl open-web search auth (POST /v2/search + /v2/scrape, Bearer auth). Required — unlike
@@ -327,6 +329,8 @@ type ExtraConfigKeys =
 	// How the public search engines can reach this install's operator (an email address or a page), sent in
 	// their User-Agent. Wikimedia blocks agents with no contact. Unset: the deployment's contact, else the repository.
 	| "SEARCH_CONTACT"
+	// Optional OpenAlex key, sent as a bearer. Unset, OpenAlex answers about 100 searches a day per address.
+	| "OPENALEX_API_KEY"
 	// Base URL of an OpenAI-compatible speech API for read-aloud. Unset → the Hugging Face router.
 	| "READ_ALOUD_BASE_URL"
 	// Optional bearer for READ_ALOUD_BASE_URL; unset sends no Authorization header.

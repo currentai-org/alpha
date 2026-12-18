@@ -1,9 +1,10 @@
 # The one-key install against a real model, once a night: deploy/setup.sh with only a Mistral key,
 # deploy/compose.yaml as it writes it, and Mistral's API answering (.github/deploy-real-model-smoke.sh).
 # A member signs in, and gets an answer to a plain question, to one that searched the web and cites a
-# source, and to one about a document attached to the turn. Every other self-host job runs a mock model.
+# source, and to one about a document attached to the turn. Asked for a long task, which this install cannot
+# run, it names the operator's Code sandbox. Every other self-host job runs a mock model.
 #
-# Spend: three turns and their side calls, priced from web's token accounting at above-list rates; a run
+# Spend: four turns and their side calls, priced from web's token accounting at above-list rates; a run
 # over $0.25 fails, and every run prints its figure in the job summary. At most once a day.
 #
 # The key is CHAT_MODEL_API_KEY in the qa config, a spend-limited key of its own, read from Doppler with

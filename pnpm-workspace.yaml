@@ -65,7 +65,7 @@ overrides:
   devalue: ^5.9.4
   # payload's minimatch 3 needs brace-expansion 1; only web's 5.x line is lifted.
   brace-expansion@^5: ^5.0.12
-  # minimatch 11 below 11.0.10 carries GHSA-cf2h-pxjq-68xw and its siblings (eslint, glob, stryker).
+  # minimatch 11 below 11.0.10 carries GHSA-cf2h-pxjq-68xw and its siblings (eslint, glob).
   minimatch@^11: ^11.0.10
   # tar below 8.0.2 carries 21 advisories, and no node-pre-gyp release takes tar 8. Only
   # @vercel/nft (adapter-vercel's file tracer) reaches node-pre-gyp here, and it never runs the install

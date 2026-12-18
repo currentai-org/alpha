@@ -356,12 +356,23 @@ const LIST_SEPARATOR = /[–—|•]|\[\d+\]|\n/; // an en/em-dash, pipe, bullet
 // program" alike. Alphanumeric look-around anchors the whole run to word boundaries so a short title
 // ("AI Act", "New York") does NOT match the prefix of a longer word ("AI action", "New Yorkers").
 // Returns null for a title too short/generic to match safely (fewer than 2 such words).
+// Thai, Lao, Khmer and Burmese put no space between words, so there a whole title can be one "word"
+// (normalizeForMatch only splits it where a combining mark sits); such a title counts as distinctive
+// when it is at least UNSPACED_TITLE_MIN letters long, and every piece of it is kept.
+const UNSPACED_SCRIPT = /^[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]+$/u;
+const UNSPACED_TITLE_MIN = 6;
 function titleMatcher(title: string): RegExp | null {
-	const words = normalizeForMatch(title)
-		.split(" ")
-		.filter((w) => w.length >= 2 || /\d/.test(w));
-	if (words.length < 2) return null;
-	return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join("[\\W_]+")})(?![\\p{L}\\p{N}])`, "giu");
+	const pieces = normalizeForMatch(title).split(" ").filter(Boolean);
+	const unspaced =
+		pieces.length > 0 &&
+		pieces.every((w) => UNSPACED_SCRIPT.test(w)) &&
+		pieces.join("").length >= UNSPACED_TITLE_MIN;
+	const words = unspaced ? pieces : pieces.filter((w) => w.length >= 2 || /\d/.test(w));
+	if (words.length < 2 && !unspaced) return null;
+	// `\W` is ASCII-only and so also matches Thai or Khmer letters; between the pieces of an unspaced
+	// title only what normalizeForMatch dropped (marks, punctuation) may sit.
+	const join = unspaced ? "[^\\p{L}\\p{N}]+" : "[\\W_]+";
+	return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join(join)})(?![\\p{L}\\p{N}])`, "giu");
 }
 
 /**

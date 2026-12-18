@@ -17,7 +17,6 @@
 	import type { SafetyRule } from '$lib/chat/types/SafetyRule';
 	import {
 		classifyRules,
-		factCheckStep,
 		formatDay,
 		ragSources,
 		screenOrder,
@@ -541,17 +540,6 @@
 				why: m.message_stepHonestyWhy(),
 				tone: fixes.length ? 'note' : 'ok'
 			});
-
-			// Only when the fact check ran on this answer; the count comes from its stamp.
-			if (message.groundcheckNotice) {
-				out.push({
-					id: 'factcheck',
-					icon: RiFileSearchLine,
-					title: 'Fact check',
-					...factCheckStep(message.groundcheckNotice),
-					why: 'Each claim was compared with the sources this answer used, and any none of them back is taken out.'
-				});
-			}
 
 			const titleHelper = assistStep('title');
 			if (titleHelper) out.push(titleHelper);

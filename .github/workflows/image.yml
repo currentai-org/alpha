@@ -61,9 +61,31 @@ jobs:
           echo "::error::Images publish only from main or a vX.Y.Z tag; this run is on $REF."
           exit 1
 
+  # A version-bump pull request skips the self-host walks, so a tag goes ahead only on main's newest green
+  # walk of the same code (.github/scripts/main-walked.sh). A refusal names the run to fix and the rerun.
+  main-walked:
+    name: the tag's code passed main's self-host walk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # main-walked.sh lists selfhost.yml's runs on main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Has main's newest self-host run passed this code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_SHA: ${{ github.sha }}
+        run: .github/scripts/main-walked.sh
+
   build:
     name: build ${{ matrix.platform }}
-    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    needs: main-walked
+    if: ${{ !cancelled() && ((github.ref_type == 'tag' && needs.main-walked.result == 'success') || github.ref == 'refs/heads/main') }}
     strategy:
       fail-fast: true
       matrix:
@@ -451,8 +473,10 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           cosign=$(sed -nE "s/^cosign=(.+)$/\1/p" deploy/update.sh)
-          identity=$(sed -nE "s/^identity='(.+)'$/\1/p" deploy/update.sh)
-          [ -n "$cosign" ] && [ -n "$identity" ] || { echo "could not read cosign= or identity= from deploy/update.sh" >&2; exit 1; }
+          prefix=$(sed -nE "s/^identity_tag='(.+)'$/\1/p" deploy/update.sh)
+          [ -n "$cosign" ] && [ -n "$prefix" ] || { echo "could not read cosign= or identity_tag= from deploy/update.sh" >&2; exit 1; }
+          version=${VERSION#v}
+          identity="$prefix${version//./\\.}\$"
           verified=$(docker run --rm "$cosign" verify "$IMAGE:${VERSION#v}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp "$identity")

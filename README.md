@@ -2,6 +2,11 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/currentai-org/alpha/badge)](https://scorecard.dev/viewer/?uri=github.com/currentai-org/alpha)
 
+**Maintenance after 0.3.0.** 0.3.0 is Alpha's last feature release. After it, Alpha gets security fixes only,
+shipped as 0.3.x patch releases: no new features, and no fixes for bugs that aren't security holes. Report a
+vulnerability as [`SECURITY.md`](SECURITY.md) says. To take Alpha further, fork it;
+[`GOVERNANCE.md`](GOVERNANCE.md) covers forking.
+
 Alpha is an open-source chat app that answers with open models, cites its sources, and shows how each
 answer was made. You can run it on your own machine, in your own cloud account, or with a model provider
 you trust. It is the code that serves [alpha.aipotluck.org](https://alpha.aipotluck.org), part of
@@ -32,14 +37,12 @@ You need:
 - 2 CPUs, a 2 GB machine (which leaves about 1.4 GB free) and about 10 GB of free disk
 - a key from an OpenAI-compatible model provider
 
-`setup.sh` offers two providers: [Mistral](https://console.mistral.ai) (open-weight models) and the
-[Public AI Inference Utility](https://platform.publicai.co) (Apertus, an open-source model from the Swiss
-AI Initiative). Any other OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging
-Face's router.
+`setup.sh` names one provider, [Mistral](https://console.mistral.ai) (open-weight models). Any other
+OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging Face's router.
 
 <!-- tier1-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.36 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.47 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/deploy
 ./setup.sh
 echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
@@ -55,8 +58,9 @@ service is healthy. In CI, on 2 CPUs and 2 GB, these commands reach a cited answ
 a peak of 1.4 to 1.7 GB. On a fresh machine the `pull` downloads the images first, which takes a
 few minutes more.
 
-Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`. It is
-the admin account, so /admin opens for it. Sign-up closes after that first account, and nobody chats
+Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`, giving
+the setup code `setup.sh` printed (`./first-sign-up-code.sh` prints it again). It is the admin account, so
+/admin opens for it. Sign-up closes after that first account, and nobody chats
 without one. [`deploy/README.md`](deploy/README.md#guest-chat) says how to let guests in.
 
 To check the install without a browser, send one turn that searches the web first. The command asks for
@@ -101,7 +105,7 @@ CPU and RAM come from the preset's `box` in `deploy/features.json`, an entry in 
 | Preset | CPU and RAM | Accounts and services | What leaves the machine | Pays | Public demo |
 | --- | --- | --- | --- | --- | --- |
 | `laptop-offline` | 4 CPUs, 6 GB (`tier1-local`) | none | nothing | no | none yet |
-| `box-provider` | 2 CPUs, 2 GB (`tier1-walk`) | one chat account, asked for by `setup.sh`: Mistral (La Plateforme), Public AI Inference Utility (Apertus) or your OpenAI-compatible server (vLLM, Ollama, LiteLLM); turns go to it | turns and searches | yes | running |
+| `box-provider` | 2 CPUs, 2 GB (`tier1-walk`) | one chat account, asked for by `setup.sh`: Mistral (La Plateforme) or your OpenAI-compatible server (vLLM, Ollama, LiteLLM); turns go to it | turns and searches | yes | running |
 | `my-cloud` | 2 CPUs, 2 GB (`tier1-walk`) | an OpenAI-compatible model server of your own (its URL and key): turns go to your server; a Postgres database of your own (its URL): accounts and conversations go to that database; an S3-compatible bucket (endpoint, bucket, region, access key): people's files go to that bucket, encrypted per owner | turns and searches | yes | none yet |
 <!-- preset-levels:end -->
 
@@ -118,7 +122,6 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Chat model** | off | | | | | | required | | |
 | | a provider | Mistral (La Plateforme) | an OpenAI-compatible /v1 API | nothing here | a Mistral API key (console.mistral.ai) | per token, at Mistral's prices | turns go to Mistral | open weight (Large 3 and Small 4, Apache-2.0) | `setup.sh` |
-| | a provider | Public AI Inference Utility (Apertus) | an OpenAI-compatible /v1 API | nothing here | a Public AI Inference Utility key (platform.publicai.co) | the utility's own terms | turns go to the Public AI Inference Utility | open source (Apertus: weights, data and code) | `setup.sh` |
 | | your cloud | Your OpenAI-compatible server (vLLM, Ollama, LiteLLM) | an OpenAI-compatible /v1 API | nothing here | an OpenAI-compatible model server of your own (its URL and key) | your cloud's bill for the machine | turns go to your server | whatever model you serve | `setup.sh` |
 | | this machine | Qwen2.5 1.5B on CPU (llama.cpp) | an OpenAI-compatible /v1 API | 3.2 GB, 2 CPUs (`tier1-local`) | nothing | none | stays on this machine; the model downloads once from Hugging Face. Slower and weaker than a hosted model: a first answer takes 22 to 56 s on 2 CPUs. | open weight (Apache-2.0) | `setup.sh` |
 | **Database** | off | | | | | | required | | |
@@ -168,7 +171,7 @@ The base, the app, postgres and the file store, needs 0.5 GB, 2 CPUs and about 1
 | **Connect Google** | off | | | | | | Settings → Connectors has no Connect Google, and no turn reads anyone's Google account. | | |
 | | this machine | Read-only Gmail, Calendar and Drive through google_workspace_mcp, with your own Google OAuth client | an MCP server | unmeasured | a Google OAuth client of your own (console.cloud.google.com) | none | a person who connects their account has their mail, calendar and files read from Google into their turns; the connector stores nothing | open source (google_workspace_mcp, MIT) over Google's APIs | selfhost/ (--profile google, `GOOGLE_CONNECT_CLIENT_ID`, `GOOGLE_CONNECT_CLIENT_SECRET`) |
 | **MCP servers** | off | | | | | | No MCP server is set up for everyone, and guests get none; a signed-in person can still add one in Settings → Connectors. | | |
-| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | an MCP server | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only runs only after the person allows it; a guest's turn gets a configured server only when its entry says "guests": true | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
+| | your cloud | MCP servers you name in MCP_SERVERS, and ones a signed-in person adds in Settings → Connectors | an MCP server | nothing here | nothing | whatever each server charges | a turn's tool arguments go to that server; a tool not marked read-only and closed-world runs only after the person allows it; a guest's turn gets a configured server only when its entry says "guests": true | whatever each server is | `MCP_SERVERS` (a `JSON` array), or Settings → Connectors |
 
 Measured together:
 
@@ -177,8 +180,8 @@ Measured together:
 - base and the 1.5B local model, with nothing else fit 4 CPUs, 6 GB (`tier1-local`).
 <!-- features-table:end -->
 
-Where a piece runs and how open it is are separate choices. A hosted model can still be open source
-(Apertus on the Public AI Inference Utility) or open weight (Mistral's).
+Where a piece runs and how open it is are separate choices. A hosted model can still be open weight,
+as Mistral's are.
 
 ### Build from source with no account
 
@@ -196,24 +199,26 @@ You need:
 
 <!-- readme-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.36 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.47 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/selfhost
-sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
-  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" .env.example > .env
+(umask 077 && sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env)
 echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
 docker compose --profile local up --build --wait
 ```
 <!-- readme-walk:end -->
 
-The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET` and
-`CONTRIBUTION_IP_PEPPER`. The local model needs no other values.
+The `sed` line copies `.env.example` to `.env` with a fresh random `BETTER_AUTH_SECRET`,
+`CONTRIBUTION_IP_PEPPER` and database password (`POSTGRES_PASSWORD`), readable by you alone (`umask 077`). The local model needs no other values.
 
 The first start builds the image (under 3 minutes in CI on 2 CPUs and 8 GB) and downloads the model.
 `docker compose logs -f web` shows the app's log while you wait. Answers are slower and weaker than a
 hosted model's. `selfhost/README.md` names a smaller model for a low-memory machine.
 
 Open http://localhost:3000 and create an account with the address you put in `ALPHA_ADMIN_EMAILS`: the
-first account, and the admin. To check the install without a browser, send one turn. The command asks for
+first account, and the admin. The sign-in page asks for the setup code `../deploy/first-sign-up-code.sh`
+prints from your `.env`. To check the install without a browser, send one turn. The command asks for
 the password, and creates the account if you haven't yet:
 
 <!-- readme-walk-answer:start -->
@@ -480,10 +485,10 @@ When a chat turn runs code, writes a file or lists a conversation's files, chat 
 
 - `sandbox/api/sandbox_mcp.py` serves the tools (`run_code`, `run_command`, `read_file`, `write_file`,
   `write_table`, `list_files`), and `sandbox/api/app.py` the rest of the service's API.
-- `AGENT_SANDBOX_BACKEND` picks the sandbox and defaults to `e2b`.
-  `sandbox/api/sandbox_e2b.py` gives each conversation its own microVM on a self-hosted
-  [E2B](https://github.com/e2b-dev/infra) install. `docker` runs each conversation's code in a container on the
-  same Docker host, which the `deploy/` and `selfhost/` stacks' `sandbox` profile uses. `bwrap` runs it under
+- `AGENT_SANDBOX_BACKEND` picks the sandbox and defaults to `docker`, which runs each conversation's code in a
+  container on the same Docker host, as the `deploy/` and `selfhost/` stacks' `sandbox` profile does. `e2b`
+  (`sandbox/api/sandbox_e2b.py`) gives each conversation its own microVM on E2B's cloud or an
+  [E2B](https://github.com/e2b-dev/infra) install of your own. `bwrap` runs it under
   bubblewrap on the same machine.
 - `sandbox/deploy/e2b-template/` builds the sandbox image.
 

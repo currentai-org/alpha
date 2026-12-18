@@ -162,6 +162,81 @@ jobs:
   # One line to the alerts channel when the scan turns red, and one when it recovers
   # (.github/scripts/alert-on-change.sh), whatever the platform count. This job fails while the scan is red, so
   # its own history is what alert-on-change.sh reads.
+  # The other images a self-host stack can run, scanned the same way and warn-only for now: a finding shows
+  # in this run's summary and annotations but does not turn the run red, so the release gate above stays the
+  # only blocking one until these have a baseline.
+  scan-others:
+    name: scan ${{ matrix.name }}${{ !matrix.gate && ' (warn only)' || '' }}
+    # A manual run from a branch can try it before merge; it publishes nothing and alerts no one.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sandbox service
+            context: sandbox
+            file: sandbox/deploy/Dockerfile
+            gate: true
+          - name: sandbox template
+            context: sandbox/deploy/e2b-template
+            file: sandbox/deploy/e2b-template/Dockerfile
+          - name: datasette
+            context: selfhost/datasette
+            file: selfhost/datasette/Dockerfile
+            gate: true
+          - name: storage backup
+            context: storage-backup
+            file: storage-backup/Dockerfile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ runner.temp }}/buildkitd-docker-hub-mirror.toml
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          tags: alpha-image-scan:other
+          load: true
+
+      - name: Scan the image for known vulnerabilities
+        id: grype
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: alpha-image-scan:other
+          fail-build: false
+          only-fixed: false
+          output-format: json
+
+      # An image marked gate fails here, as its release build would. The others only warn: the verdict
+      # becomes an annotation and the step passes.
+      - name: Summarise, failing or warning on a fixable high or critical vulnerability
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ steps.grype.outputs.json }}
+          NAME: ${{ matrix.name }}
+          GATE: ${{ matrix.gate && 'true' || 'false' }}
+        run: |
+          set -o pipefail
+          if ! ./deploy/grype-summary.sh "$REPORT" "$NAME" --gate | tee -a "$GITHUB_STEP_SUMMARY"; then
+            if [ "$GATE" = true ]; then
+              echo "::error title=$NAME image::a fixable high or critical vulnerability; its next release build would fail"
+              exit 1
+            fi
+            echo "::warning title=$NAME image::a fixable high or critical vulnerability; see this job's summary"
+          fi
+
   alert:
     name: Main's image passes the release gate
     needs: scan
@@ -202,4 +277,35 @@ jobs:
           STATE=ok
           [ "$SCAN" = success ] || STATE=firing
           STATE=$STATE WHAT=$WHAT .github/scripts/alert-on-change.sh
+          [ "$STATE" = ok ]
+
+  # The datasette and sandbox service scans fail on a fixable high or critical (the others fail only when
+  # their build does). A change of state posts once, as the web image's alert does.
+  alert-others:
+    name: The other self-host images pass their release gates
+    needs: scan-others
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' }}
+    environment: watchers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # alert-on-change.sh reads earlier runs of this workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Post on a change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: The other self-host images pass their release gates
+          SCAN: ${{ needs.scan-others.result }}
+          SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: the datasette or sandbox service image has a fixable high or critical vulnerability, or a nightly image build failed; the run's job summaries name it
+        run: |
+          STATE=ok
+          [ "$SCAN" = success ] || STATE=firing
+          STATE=$STATE .github/scripts/alert-on-change.sh
           [ "$STATE" = ok ]

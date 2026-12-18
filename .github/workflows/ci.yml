@@ -132,7 +132,7 @@ jobs:
         run: pnpm i18n:compile
       - name: Headless Chromium
         working-directory: web
-        run: pnpm exec playwright install --with-deps chromium-headless-shell
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium-headless-shell
       # vite.config.ts's client project excludes the files that already failed when this job first ran.
       - name: Component tests
         working-directory: web
@@ -311,6 +311,10 @@ jobs:
         run: .github/scripts/isolation-fresh.test.sh
       - name: a version bump merges only after a green isolation check under 7 days old
         run: .github/scripts/release-bump-isolation.test.sh
+      - name: a change counts as version-only exactly when it moves the version and nothing else
+        run: .github/scripts/version-only.test.sh
+      - name: a tag deploys only on main's newest green self-host walk of the same code
+        run: .github/scripts/main-walked.test.sh
       - name: the README walk runs a continued command as one
         run: .github/selfhost-readme-walk.test.sh
       - name: the self-host updater puts a failed release back without deleting data
@@ -323,6 +327,8 @@ jobs:
         run: deploy/smoke.test.sh
       - name: every setting the self-host README names reaches the published-image stack's web and worker
         run: deploy/env-parity.test.sh
+      - name: a model key the provider refuses stops the start and names OPENAI_API_KEY, without printing the key
+        run: deploy/model-key-check.test.sh
       # image.yml runs only on main, so its vulnerability gate is proven here, on every pull request.
       - name: the image gate fails a fixable high or critical
         run: deploy/grype-summary.test.sh

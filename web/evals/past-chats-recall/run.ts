@@ -48,6 +48,9 @@ const outDir = arg("out", ".cache/past-chats-recall");
 // before round 1. The server's web search takes round 0 and returns pages that say nothing about this
 // person (stubbed: no network, no cost).
 const webFirst = process.argv.includes("--web-first");
+// --catalog-first: the turn where the server searches the catalog before round 1 and it holds nothing on
+// the question.
+const catalogFirst = process.argv.includes("--catalog-first");
 const cacheDir = join(outDir, "cache");
 mkdirSync(cacheDir, { recursive: true });
 
@@ -120,7 +123,7 @@ async function readStream(res: Response): Promise<{ message: Msg; finish: string
 	return { message, finish, usage };
 }
 
-/** `trial` joins the cache key only, so each trial is its own sample of the model. */
+/** `trial` joins the cache key, so each trial keeps its own file; the fence makes its request differ. */
 async function complete(body: object, trial: number): Promise<{ message: Msg; finish: string; usage: unknown }> {
 	const key = createHash("sha256").update(JSON.stringify({ body, trial, stream: true })).digest("hex");
 	const file = join(cacheDir, `${key}.json`);
@@ -165,7 +168,9 @@ interface Run {
 
 async function runOne(q: RecallQuestion, model: string, trial: number): Promise<Run> {
 	const started = Date.now();
-	const fence = "Q_recall";
+	// Random in a live turn. Here it is fixed per question and trial: a rerun still hits the disk cache, and no
+	// two trials send the same request, which a caching gateway would answer with one reply.
+	const fence = `Q_${createHash("sha256").update(`${q.id} ${trial}`).digest("hex").slice(0, 8)}`;
 	const system = nativeSystemPrompt({
 		modelId: model,
 		fence,
@@ -179,6 +184,7 @@ async function runOne(q: RecallQuestion, model: string, trial: number): Promise<
 		locals: undefined,
 		web: webFirst,
 		...(webFirst ? { preSearch: { query: q.question } } : {}),
+		...(catalogFirst ? { searchDocumentsFirst: q.question } : {}),
 		pastChats: OWNER,
 		engines: {
 			web: (async (query: string) => ({

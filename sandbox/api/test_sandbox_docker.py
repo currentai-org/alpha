@@ -7,11 +7,26 @@ removes. No CI job runs this backend against the real proxy and daemon."""
 from __future__ import annotations
 
 import base64
+import contextlib
+import itertools
 import json
+import threading
+import tracemalloc
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
-from sandbox_backend import SandboxError, Tier, key_for, sandbox_env
-from sandbox_docker import WORK, DockerBackend, DockerConfig, public_reasons, public_refusal
+from sandbox_backend import SandboxAccountLimit, SandboxBusy, SandboxError, Tier, key_for, sandbox_env
+from sandbox_docker import (
+    JUST_USED_SECS,
+    OUTPUT_MAX_BYTES,
+    SPARE_AFTER_SECS,
+    WORK,
+    DockerBackend,
+    DockerConfig,
+    public_reasons,
+    public_refusal,
+)
 
 IMAGE = "example.org/sandbox@sha256:" + "a" * 64
 EXEC_BODY_LIMIT = 65536
@@ -21,6 +36,25 @@ class ApiError(Exception):
     def __init__(self, status_code: int, msg: str = ""):
         super().__init__(msg or f"status {status_code}")
         self.status_code = status_code
+
+
+class Frames:
+    """docker-py's CancellableStream: frames to iterate, a close, and the response that holds the connection."""
+
+    def __init__(self, frames):
+        self.frames, self.closed, self.taken = iter(frames), False, 0
+        self.let_go: list[bool] = []
+        self._response = SimpleNamespace(close=lambda: self.let_go.append(True))
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.taken += 1
+        return next(self.frames)
+
+    def close(self):
+        self.closed = True
 
 
 class FakeApi:
@@ -106,11 +140,21 @@ class FakeApi:
         self.execs[eid] = {"cmd": cmd, **k}
         return {"Id": eid}
 
-    def exec_start(self, eid, demux=False, socket=False):
-        self._rec("exec_start", eid, demux=demux, socket=socket)
-        out, err, code = self.exec_answer(self.execs[eid]["cmd"])
+    def exec_start(self, eid, stream=False, demux=False):
+        self._rec("exec_start", eid, stream=stream, demux=demux)
+        cmd = self.execs[eid]["cmd"]
+        if not stream and not demux:
+            return b""
+        out, err, code = self.exec_answer(cmd)
+        if not stream:  # docker-py gathers it all
+            self.execs[eid]["ExitCode"] = code
+            return out if isinstance(out, bytes) else b"".join(out), err
         self.execs[eid]["ExitCode"] = code
-        return out, err
+        # As Docker frames it: the wrapper's process id first, then stdout and stderr in frames of their own.
+        assert 'echo $$; exec "$@"' in cmd, cmd
+        chunks = [out] if isinstance(out, bytes) else out
+        self.stream = Frames(itertools.chain([(b"4242\n", None)], ((c, None) for c in chunks if c), [(None, err)] if err else []))
+        return self.stream
 
     def exec_inspect(self, eid):
         return {"ExitCode": self.execs[eid].get("ExitCode"), "Running": False}
@@ -337,6 +381,66 @@ def test_exec_past_its_timeout_reads_as_timed_out(monkeypatch):
     assert r.timed_out and r.code is None
 
 
+def test_a_command_that_prints_endlessly_is_stopped_at_the_limit_with_the_service_s_memory_flat():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    given = 0
+
+    def endless():
+        nonlocal given
+        # Ends at 64 MB, so a backend that reads it all fails here rather than taking the machine down.
+        while given < 64_000_000:
+            given += 32_768
+            yield b"y\n" * 16_384
+    api.exec_answer = lambda argv: (endless(), b"", 0)
+    exec_create, let_go_at_kill = api.exec_create, []
+
+    def watched(*a, **kw):
+        if any("kill -s KILL" in x for x in a[1]):
+            let_go_at_kill.append(bool(api.stream.let_go))
+        return exec_create(*a, **kw)
+    api.exec_create = watched
+    tracemalloc.start()
+    try:
+        r = b.exec(h, ["yes"], 120)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert r.cut and not r.timed_out and r.code is None
+    assert r.stdout.startswith("y\ny\n") and len(r.stdout) == OUTPUT_MAX_BYTES
+    assert given < OUTPUT_MAX_BYTES + 100_000 and peak < 5 * OUTPUT_MAX_BYTES
+    # The command's own process group is killed, by the id its wrapper printed.
+    assert api.execs[f"e{len(api.execs) - 1}"]["cmd"][-3:] == ['kill -s KILL -- "-$1"', "_", "4242"]
+    # The connection is let go first: while it is open, Docker reports no later command as ended, the kill included.
+    assert let_go_at_kill == [True]
+
+
+def test_an_exec_docker_could_not_start_reports_docker_s_own_words_and_code():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    said = b"OCI runtime exec failed: exec failed: unable to start container process\n"
+    api.exec_start = lambda eid, stream=False, demux=False: Frames([(said, None)])
+    api.exec_inspect = lambda eid: {"ExitCode": 126}
+    r = b.exec(h, ["true"], 5)
+    assert (r.stdout, r.code, r.cut) == (said.decode(), 126, False)
+
+
+def test_a_file_read_up_to_its_own_limit_is_not_stopped_by_the_output_limit():
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    data = b"z" * 4_000_001
+    api.exec_answer = lambda argv: ((f"{WORK}/big\n".encode() if "realpath" in argv[-1] else base64.b64encode(data)), b"", 0)
+    assert b.read(h, "big", len(data)) == data
+
+
+def test_a_listing_past_its_limit_drops_the_record_the_limit_cut(monkeypatch):
+    b, api = backend()
+    h = b.connect("alice", "conv1", Tier.RUN_CODE)
+    monkeypatch.setattr("sandbox_docker._LIST_MAX_BYTES", 11)
+    api.exec_answer = lambda argv: (b"a.csv\t10\x1eb\t12345\x1e", b"", 0)
+    assert b.list(h, 10) == [("a.csv", 10)]
+
+
 def test_read_and_write_go_through_exec_and_stay_inside_the_workspace():
     b, api = backend()
     h = b.connect("alice", "conv1", Tier.RUN_CODE)
@@ -351,7 +455,7 @@ def test_read_and_write_go_through_exec_and_stay_inside_the_workspace():
             written.append(base64.b64decode(script.split()[-2].strip("'")))
             return b"", b"", 0
         if "head -c" in script:
-            return base64.b64encode(b"".join(written)), b"", 0
+            return base64.b64encode(b"".join(written)[:int(script.split()[-1])]), b"", 0
         return b"", b"", 0
     api.exec_answer = answer
     data = b"x" * (48 * 1024 + 10)
@@ -415,6 +519,124 @@ def test_a_write_that_fails_part_way_leaves_no_part_written_file():
     with pytest.raises(SandboxError, match="could not be written"):
         b.write(h, "attachments/orders.csv", b"x" * 100_000)
     assert scripts[-1].startswith("rm -f -- ") and scripts[-1].endswith("attachments/orders.csv")
+
+
+# -- how many run at once -------------------------------------------------------------------------------------------
+
+
+def clocked(**cfg):
+    b, api = backend(**cfg)
+    now = [10_000.0]
+    b._clock = lambda: now[0]
+    return b, api, now
+
+
+def running(api) -> int:
+    return sum(1 for i in api.containers_by_name.values() if i["State"].get("Running"))
+
+
+def test_one_account_never_has_more_sandboxes_than_its_cap_and_loses_its_longest_unused():
+    b, api, now = clocked(max_per_account=3)
+    b.connect("bob", "his", Tier.RUN_CODE)
+    for i in range(10):
+        now[0] += JUST_USED_SECS
+        b.connect("alice", f"conv{i}", Tier.RUN_CODE)
+        assert running(api) <= 4
+        if i == 2:  # used again, so conv1 is now the longest unused
+            now[0] += 1
+            b.connect("alice", "conv0", Tier.RUN_CODE)
+        if i == 3:
+            assert b.find("alice", "conv1", Tier.RUN_CODE) is None
+            assert b.find("alice", "conv0", Tier.RUN_CODE) is not None
+    assert running(api) == 4
+    assert b.find("bob", "his", Tier.RUN_CODE) is not None, "another account's sandbox is left alone"
+
+
+def test_sandboxes_asked_for_at_the_same_moment_hold_the_cap_too():
+    b, api = backend(max_per_account=2, max_total=0)
+
+    def ask(i):
+        with contextlib.suppress(SandboxAccountLimit):
+            b.connect("alice", f"conv{i}", Tier.RUN_CODE)
+    with ThreadPoolExecutor(12) as pool:
+        list(pool.map(ask, range(12)))
+    assert running(api) == 2
+
+
+def test_a_sandbox_just_handed_out_is_not_taken_though_the_others_are_all_busy():
+    b, api, now = clocked(max_per_account=2)
+    busy = b.connect("alice", "busy", Tier.RUN_CODE)
+    b._running[busy.key] += 1
+    b.connect("alice", "back", Tier.RUN_CODE)
+    now[0] += 60
+    b.connect("alice", "back", Tier.RUN_CODE)  # its command has not started
+    with pytest.raises(SandboxAccountLimit):
+        b.connect("alice", "new", Tier.RUN_CODE)
+    assert b.find("alice", "back", Tier.RUN_CODE) is not None
+
+
+def test_a_sandbox_with_a_command_running_is_not_taken_and_the_person_is_told_why():
+    b, api, now = clocked(max_per_account=1)
+    h = b.connect("alice", "busy", Tier.RUN_CODE)
+    started, finish = threading.Event(), threading.Event()
+
+    def slow(argv):
+        started.set()
+        finish.wait(10)
+        return b"", b"", 0
+    api.exec_answer = slow
+    with ThreadPoolExecutor(1) as pool:
+        job = pool.submit(b.exec, h, ["sleep", "60"], 60)
+        assert started.wait(10)
+        with pytest.raises(SandboxAccountLimit, match="already has 1 code sandboxes in use"):
+            b.connect("alice", "second", Tier.RUN_CODE)
+        finish.set()
+        job.result()
+    now[0] += JUST_USED_SECS
+    b.connect("alice", "second", Tier.RUN_CODE)
+    assert running(api) == 1
+
+
+def test_the_total_cap_holds_across_accounts_until_one_has_sat_unused_and_says_why():
+    b, api, now = clocked(max_total=3)
+    for who in ("ann", "ben", "cat"):
+        now[0] += 1
+        b.connect(who, "c", Tier.RUN_CODE)
+    with pytest.raises(SandboxBusy, match=r"This server already has 3 code sandboxes in use.*unused for 15 minutes"):
+        b.connect("dan", "c", Tier.RUN_CODE)
+    assert running(api) == 3
+    b.connect("ann", "c", Tier.RUN_CODE)  # one that exists is still reached
+    now[0] += SPARE_AFTER_SECS - 1  # ben's is now exactly that long unused, ann's was used since
+    b.connect("dan", "c", Tier.RUN_CODE)
+    assert running(api) == 3
+    assert b.find("ben", "c", Tier.RUN_CODE) is None and b.find("ann", "c", Tier.RUN_CODE) is not None
+
+
+def test_a_conversation_back_while_its_sandbox_is_removed_gets_a_new_one():
+    b, api, now = clocked(max_per_account=2)
+    for c in ("one", "other"):
+        b.connect("alice", c, Tier.RUN_CODE)
+        now[0] += JUST_USED_SECS
+    remove, back = api.remove_container, []
+    with ThreadPoolExecutor(1) as pool:
+        def slow(*a, **kw):
+            if not back:
+                back.append(pool.submit(b.connect, "alice", "one", Tier.RUN_CODE))
+                with contextlib.suppress(TimeoutError):  # it has to wait for this removal
+                    back[0].result(0.5)
+            return remove(*a, **kw)
+        api.remove_container = slow
+        b.connect("alice", "two", Tier.RUN_CODE)
+        h = back[0].result(10)
+    assert "alpha-sbx-" + h.key in api.containers_by_name, "it was handed the sandbox being removed"
+    assert running(api) == 2
+
+
+def test_a_cap_of_zero_is_no_cap():
+    b, api = backend(max_per_account=0, max_total=0)
+    for i in range(15):
+        b.connect("alice", f"conv{i}", Tier.RUN_CODE)
+    assert running(api) == 15
 
 
 # -- gVisor and the public stack -----------------------------------------------------------------------------------

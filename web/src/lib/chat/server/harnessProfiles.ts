@@ -112,6 +112,14 @@ type HarnessProfile = Readonly<{
 	 */
 	reasoningTokens?: number;
 	/**
+	 * The most tokens this model may spend reasoning before it must answer, sent as vLLM's per-request
+	 * `thinking_token_budget` and llama.cpp's `reasoning_budget_tokens`; the server then closes the
+	 * reasoning and the answer starts. Keep it above 0: llama.cpp's server takes 0 as no cap. Absent means no cap. For a reasoning model on a CPU, whose unbounded reasoning
+	 * runs the turn past the generation watchdog before its first answer token. A server that does not
+	 * know the field ignores it.
+	 */
+	thinkingTokenBudget?: number;
+	/**
 	 * How long this model may take to its first chunk before the turn hedges or moves to the next lane.
 	 * Absent means the default timings in endpoints/failover.ts. Only a model measured to
 	 * prefill slower than those defaults gets one. A model with a lane behind it stays under the output
@@ -242,6 +250,13 @@ const SCAFFOLDED: HarnessProfile = Object.freeze({ tricks: ALL_TRICKS });
 // requests (config/tool-call-probe.json) calls RAG and web search itself, and keeps the other tricks
 // its row was offered and tested with until an A/B on that model drops one.
 const TOOL_RETRIEVAL: readonly HarnessTrick[] = Object.freeze(ALL_TRICKS.filter((t) => t !== "preTurnRetrieval"));
+// TOOL_RETRIEVAL without grounded decoding: the model's own sampling. Grounded decoding's frequency and
+// presence penalties push down the tokens a script repeats most, so SEA-LION v5 397B on the hosted key
+// broke a Khmer answer off mid-sentence, dropped its subscript marks (U+17D2) and slipped in Burmese
+// letters; the same prompt with temperature 0.1 alone came back whole. answerCapFor still caps the length.
+const TOOL_RETRIEVAL_OWN_SAMPLING: readonly HarnessTrick[] = Object.freeze(
+	TOOL_RETRIEVAL.filter((t) => t !== "groundedDecoding")
+);
 
 const PLAIN: HarnessProfile = Object.freeze({});
 // Mistral Large 4, under La Plateforme's id and the gateway's.
@@ -251,6 +266,12 @@ const MISTRAL_LARGE_4: HarnessProfile = Object.freeze({ contextTokens: 524_288, 
  * One row per model the catalog can serve (every model with a qualification record, which is what
  * MODEL_ALLOWLIST may offer) plus the side-call models whose words reach the visitor. The evidence for each field is with the field's ticket.
  */
+// The CPU row's reasoning cap. At 64, minicpm5-1b under vLLM on 2 CPUs gives its first answer token in
+// about 36 s on a ~3,150-token prompt, with the same answer length; a cap of 256 does not bind on it.
+// On llama.cpp's server, Qwen3-4B-Thinking-2507 on 2 CPUs answers "Say hello." in 77 tokens at 64,
+// against about 300 uncapped.
+const CPU_THINKING_TOKEN_BUDGET = 64;
+
 /** A model on the self-host's bundled CPU llama.cpp: its default alias's row, and LOCAL_MODEL_ALIAS's. */
 const LOCAL_CPU: HarnessProfile = {
 	tricks: ["preTurnRetrieval", "groundedDecoding"],
@@ -258,6 +279,7 @@ const LOCAL_CPU: HarnessProfile = {
 	ignoresNamedToolChoice: true,
 	compactFence: true,
 	hedges: false,
+	thinkingTokenBudget: CPU_THINKING_TOKEN_BUDGET,
 };
 
 const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
@@ -308,6 +330,29 @@ const HARNESS_PROFILES: Readonly<Record<string, HarnessProfile>> = {
 	"aisingapore/qwen-sea-lion-v4-32b-it": { reasoningTokens: 4_096 },
 	// Healthy first token p90 is 21.4s across deployments.
 	"aisingapore/gemma-sea-lion-v4-27b-it": { ...SCAFFOLDED, autoRepickGiveUpMs: 25_000 },
+	// tricks, callsTools: 54 of 54 answered requests called the right tool with the right argument, choosing
+	// between two tools in Indonesian, Vietnamese and English.
+	// reasoningTokens: it reasons before every answer, so it gets the allowance SEA-LION v4 32B has.
+	// firstChunkMs, autoRepickGiveUpMs: kept at v4.8's. On a ~4,000-token prompt at medium effort the first
+	// word comes at a median of 3.7 s, and at 20 s at worst with no effort set.
+	"aisingapore/qwen-sea-lion-v5-27b": {
+		firstChunkMs: 20_000,
+		tricks: TOOL_RETRIEVAL_OWN_SAMPLING,
+		callsTools: true,
+		reasoningTokens: 4_096,
+		autoRepickGiveUpMs: 25_000,
+	},
+	// callsTools: 5 of 5 on the tool-call probe (config/tool-call-probe.json), and 14 of 15 answered requests
+	// called the right tool on the hosted key; the 15th answered without one.
+	// reasoningTokens, firstChunkMs, autoRepickGiveUpMs: kept at the 27B's. On a ~4,000-token prompt on the
+	// hosted key the first chunk came at 1.9-2.6 s and the first answer word at 3.1-4.4 s over 5 requests.
+	"aisingapore/qwen-sea-lion-v5-397b-a17b": {
+		firstChunkMs: 20_000,
+		tricks: TOOL_RETRIEVAL_OWN_SAMPLING,
+		callsTools: true,
+		reasoningTokens: 4_096,
+		autoRepickGiveUpMs: 25_000,
+	},
 	// firstChunkMs: first chunk arrives at 9-16s on a ~4.7k-token prompt over the gateway, so a 12s
 	// failover deadline hands every picked turn to the fallback.
 	// callsTools (calculate-tool probe): 32 of 32 right with tools, 29 of 32 on the planner.
@@ -504,6 +549,11 @@ export function contextTokensFor(modelId: string | undefined): number {
 /** Tokens this model reasons before answering, on top of the answer reserve. Quiet on a miss. */
 export function reasoningTokensFor(modelId: string | undefined): number {
 	return harnessProfileFor(modelId, { requested: false }).reasoningTokens ?? 0;
+}
+
+/** The reasoning cap this model's requests carry, or null for none. Quiet on a miss. */
+export function thinkingTokenBudgetFor(modelId: string | undefined): number | null {
+	return harnessProfileFor(modelId, { requested: false }).thinkingTokenBudget ?? null;
 }
 
 /** Whether this model is flattened while no probe row covers it. Quiet on a miss, as above. */

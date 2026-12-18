@@ -33,6 +33,9 @@ export interface UserReport {
 		skipped: { id: string; reason: string }[];
 	};
 	messages: { in: number; skipped: number; stored: number };
+	/** Chats longer than one conversation holds, each written as `parts` consecutive conversations. Not a skip:
+	 *  every message is in one of them. */
+	split: { id: string; parts: number }[];
 	messageSkips: { chatId: string; messageId: string; reason: string }[];
 	/** Files a message carried that it holds no reference to. The message itself imported; this is not a parity failure. */
 	attachmentSkips: { chatId: string; messageId: string; fileId: string; reason: string }[];
@@ -118,6 +121,7 @@ export function formatReport(r: ImportReport): string {
 		if (u.sealRefused) out.push(`  REFUSED: chats not imported: ${u.sealRefused}`);
 		if (u.droppedBlocks) out.push(`  ${u.droppedBlocks} non-text content blocks were left out of message text`);
 		for (const s of c.skipped) out.push(`  skipped conversation ${s.id}: ${s.reason}`);
+		for (const s of u.split) out.push(`  conversation ${s.id} arrived as ${s.parts} conversations, its parts in order: it has more messages than one holds`);
 		for (const s of u.messageSkips) out.push(`  skipped message ${s.messageId} (chat ${s.chatId}): ${s.reason}`);
 		for (const s of u.attachmentSkips) out.push(`  message ${s.messageId} (chat ${s.chatId}) imported without file ${s.fileId}: ${s.reason}`);
 		for (const s of u.files.skipped) out.push(`  skipped file ${s.id}: ${s.reason}`);
@@ -168,6 +172,7 @@ export function emptyUserReport(sourceId: string, email: string): UserReport {
 		accountNote: null,
 		conversations: { in: 0, imported: 0, updated: 0, unchanged: 0, skipped: [] },
 		messages: { in: 0, skipped: 0, stored: 0 },
+		split: [],
 		messageSkips: [],
 		attachmentSkips: [],
 		files: { in: 0, imported: 0, unchanged: 0, skipped: [], sidecars: 0, sidecarNotes: [] },

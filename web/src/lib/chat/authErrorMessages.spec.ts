@@ -15,6 +15,13 @@ describe("friendlyAuthErrorMessage", () => {
 		expect(message.toLowerCase()).toContain("cancelled");
 	});
 
+	it("tells a person whose provider hasn't verified their address that no account was made and what to do", () => {
+		const message = friendlyAuthErrorMessage("sign_up_email_not_verified");
+		expect(message).not.toContain("sign_up_email_not_verified");
+		expect(message).toContain("no account was made");
+		expect(message.toLowerCase()).toContain("verify");
+	});
+
 	it("still names an unlisted code rather than dropping it silently", () => {
 		expect(friendlyAuthErrorMessage("some_new_code")).toBe(
 			"Linking failed (some_new_code). Try again in a moment."

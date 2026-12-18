@@ -12,7 +12,7 @@ services:
     environment:
       AGENT_AUTH_DISABLED: "1"             # demo only — remove and set WEBUI_SECRET_KEY for shared use.
       AGENT_DB_PATH: "/data/tasks.db"
-      AGENT_SANDBOX_BACKEND: "bwrap"       # the host-local runner; the code default is e2b, which needs an E2B install
+      AGENT_SANDBOX_BACKEND: "bwrap"       # the host-local runner; the code default is docker, which needs a socket proxy
       AGENT_SANDBOX: "${AGENT_SANDBOX:-bwrap}"
     volumes: [sandbox-data:/data]
     # bwrap needs unprivileged user namespaces in the container; if the host refuses them, uncomment:

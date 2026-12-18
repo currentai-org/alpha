@@ -194,6 +194,7 @@ describe("parity report", () => {
 		accountNote: null,
 		conversations: { in: 2, imported: 1, updated: 0, unchanged: 0, skipped: [{ id: "c2", reason: "why" }] },
 		messages: { in: 5, skipped: 1, stored: 4 },
+		split: [] as { id: string; parts: number }[],
 		messageSkips: [],
 		attachmentSkips: [],
 		files: { in: 2, imported: 1, unchanged: 0, skipped: [{ id: "f2", reason: "why" }], sidecars: 1, sidecarNotes: [] },

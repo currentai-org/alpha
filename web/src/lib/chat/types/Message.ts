@@ -463,16 +463,6 @@ export type Message = Partial<Timestamps> & {
 		sourceCount: number;
 	};
 
-	// What groundcheck (groundcheckStage.ts) did to this answer, so the provenance trace can
-	// tell a check that removed claims from one that passed it and one that never ran. Absent when the
-	// check never applied (flag off, nothing retrieved, a decline, a cut-off answer). A sourced answer
-	// that skipped it for code-rendered numbers or a guard's rewrite carries "stood-down".
-	groundcheckNotice?: {
-		outcome: GroundcheckOutcome;
-		/** Claims deleted on a `revised` or `emptied` answer. Absent on answers stamped earlier. */
-		removed?: number;
-	};
-
 	// Independent cross-checks the user opted into, in the order they were requested
 	// (second opinion, then third, …). Each is ANOTHER open model's take on the same
 	// question — neutral triangulation so the user can compare, never a synthesized
@@ -579,19 +569,6 @@ export interface AssistedBy {
 	provider?: string;
 	backend?: string;
 }
-
-/** How a groundcheck run ended (groundcheck.ts). "revised" and "emptied" changed the answer; "clean"
- *  and "kept" checked it and left it; the rest never finished a check, so the answer shipped as written. */
-export type GroundcheckOutcome =
-	| "clean"
-	| "revised"
-	| "emptied"
-	| "kept"
-	| "truncated"
-	| "too-many"
-	| "detect-failed"
-	| "revise-failed"
-	| "stood-down";
 
 /** A memory note one turn loaded, as the note under the answer names it (memory/loadNotes.ts). */
 export type LoadedMemoryNote = { id: string; title: string; reason: "every-conversation" | "matched"; matched?: string[] };

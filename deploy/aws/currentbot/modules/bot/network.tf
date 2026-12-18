@@ -56,3 +56,20 @@ resource "aws_vpc_security_group_egress_rule" "https" {
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
 }
+
+# Slack's IP allow-list refuses the bot's token from any address it doesn't name, so a replaced host must leave from
+# the same one. Releasing the address can't be undone, so a destroy refuses it.
+resource "aws_eip" "host" {
+  count  = var.fixed_address ? 1 : 0
+  domain = "vpc"
+  tags   = { Name = local.bot }
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_eip_association" "host" {
+  count         = var.fixed_address ? 1 : 0
+  allocation_id = aws_eip.host[0].id
+  instance_id   = aws_instance.host.id
+}

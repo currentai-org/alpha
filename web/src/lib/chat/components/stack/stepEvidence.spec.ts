@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Message } from '$lib/chat/types/Message';
 import {
 	classifyRules,
-	factCheckStep,
 	formatDay,
 	joinNames,
 	ragSources,
@@ -235,22 +234,3 @@ describe('a page retrieved as several passages', () => {
 	});
 });
 
-describe('factCheckStep', () => {
-	it('says how many claims a revised answer lost when the stamp carries the count', () => {
-		expect(factCheckStep({ outcome: 'revised', removed: 1 }).what).toBe('Removed 1 claim no source supports.');
-		expect(factCheckStep({ outcome: 'revised', removed: 3 }).what).toBe('Removed 3 claims no source supports.');
-	});
-
-	it('names no number for an answer stamped before the count existed', () => {
-		expect(factCheckStep({ outcome: 'revised' }).what).toBe('Removed claims no source supports.');
-	});
-
-	it('says a check that never finished left the answer as written, never that it passed', () => {
-		for (const outcome of ['truncated', 'too-many', 'detect-failed', 'revise-failed'] as const) {
-			expect(factCheckStep({ outcome })).toEqual({
-				what: 'The fact check couldn’t finish, so the answer is shown as written.',
-				tone: 'note'
-			});
-		}
-	});
-});

@@ -15,8 +15,9 @@
  * `open_webui_import_ids` records each one with a hash of what was written (idMap.ts). A rerun finds it
  * there, so nothing is written twice, and brings it up to date when it was edited in Open WebUI since: a
  * memory's text, a note's file, a link's snapshot. Alpha wins a clash. A memory the person also edited in
- * Alpha, and anything they deleted or revoked in Alpha, is kept as Alpha has it and named in the report's
- * `kept`, so an edit at the source is never lost silently and a deletion is never undone.
+ * Alpha, anything they deleted or revoked in Alpha, and a link that has expired are kept as Alpha has them
+ * and named in the report's `kept`, so an edit at the source is never lost silently and a deletion is never
+ * undone.
  */
 import { and, eq } from "drizzle-orm";
 import { ObjectId } from "bson";
@@ -27,7 +28,7 @@ import { collections } from "$lib/chat/server/database";
 import { MAX_MEMORY_NOTES, MAX_NOTE_BODY_CHARS, MAX_NOTE_TITLE_CHARS } from "$lib/chat/server/db/memoryNotes";
 import { cleanFolderName } from "$lib/chat/utils/chatFolders";
 import { buildShareSnapshot } from "$lib/chat/server/share/snapshot";
-import { isShareToken } from "$lib/chat/server/share/sharedConversations";
+import { isShareToken, shareLinkExpired } from "$lib/chat/server/share/sharedConversations";
 import { convertChat, epochToMs, IMPORT_ORIGIN } from "./convert";
 import { importEntries, recordImportId, sourceHash, type ImportedEntry } from "./idMap";
 import type { FileDeps } from "./files";
@@ -250,9 +251,11 @@ export async function importShares(
 		const conversation = await collections.conversations.findOne({ userId: ownerId, syncClientId: share.chatId, syncOrigin: IMPORT_ORIGIN });
 		if (!conversation) return { skip: "the shared chat was not imported, so the link has nothing to show" };
 		const conversationId = conversation._id.toString();
-		const [existing] = await getDb().select({ conversationId: s.conversationId, userId: s.userId }).from(s).where(eq(s.id, share.id));
+		const [existing] = await getDb().select({ conversationId: s.conversationId, userId: s.userId, updatedAt: s.updatedAt }).from(s).where(eq(s.id, share.id));
 		if (existing && (existing.conversationId !== conversationId || existing.userId !== owner)) return { skip: "another conversation already has a link with this token" };
 		if (known && !existing) return { kept: "refreshed in Open WebUI since the first import, and revoked in Alpha; not made again" };
+		// Updating the row would restart its lifetime and open the link again.
+		if (existing && shareLinkExpired(existing.updatedAt)) return { kept: "refreshed in Open WebUI since the first import, and expired in Alpha; not opened again" };
 		if (!existing) {
 			const [other] = await getDb().select({ id: s.id }).from(s).where(and(eq(s.conversationId, conversationId), eq(s.userId, owner)));
 			if (other) return { skip: "the conversation already has an Alpha share link, which is kept" };
@@ -273,7 +276,8 @@ export async function importShares(
 			if (existing) {
 				await getDb().update(s).set({ title: snapshot.title, doc, updatedAt: new Date() }).where(and(eq(s.id, share.id), eq(s.userId, owner)));
 			} else {
-				await getDb().insert(s).values({ id: share.id, conversationId, userId: owner, title: snapshot.title, doc, createdAt: sharedAt, updatedAt: sharedAt });
+				// A link's lifetime runs from `updatedAt`, so an imported one gets its full lifetime from today.
+				await getDb().insert(s).values({ id: share.id, conversationId, userId: owner, title: snapshot.title, doc, createdAt: sharedAt, updatedAt: new Date() });
 			}
 			await recordImportId("share", owner, share.id, share.id, hash);
 		});

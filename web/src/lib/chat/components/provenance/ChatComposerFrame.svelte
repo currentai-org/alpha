@@ -12,7 +12,7 @@
 	import { localLanguageName } from '$lib/chat/routing/languages';
 	import { route, shownLanguage, stillLearning } from '$lib/chat/routing/router';
 	import { languageSupport } from '$lib/chat/routing/benchmarks';
-	import { AUTO, modelChoice, modelPickRequest, modelPickerOpenRequest, pickerChoice } from '$lib/chat/routing/choice';
+	import { AUTO, modelChoice, modelPickRequest, modelPickerOpenRequest, pickerChoice, replacedChoice } from '$lib/chat/routing/choice';
 	import { languageModelFor } from '$lib/chat/routing/languageModel';
 	import { useDraftAnalysis } from '$lib/chat/routing/draftAnalysis.svelte';
 	import { mergeClef } from '$lib/chat/routing/clef';
@@ -207,6 +207,12 @@
 		// The registry's own id (its casing), which is what settings validates against.
 		return servedIdOf(catalog.find((m) => m.id === id)?.gatewayId, servedIds);
 	}
+	// A pick saved on this device for a model that was since replaced becomes its successor, so the
+	// picker names the model that will answer.
+	$effect(() => {
+		const next = replacedChoice($modelChoice, servedIds);
+		if (next) modelChoice.set(next);
+	});
 	// A pick asked for from elsewhere (a composer notice's "Use Mistral Large 3") goes through choose().
 	$effect(() => {
 		const requested = $modelPickRequest;

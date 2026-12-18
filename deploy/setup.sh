@@ -13,7 +13,7 @@
 #   ALPHA_PRESET    laptop-offline, box-provider or my-cloud: saved answers to the three questions (my-cloud:
 #                   your model server, Postgres and bucket, whose details it then asks for)
 #   ALPHA_LEAVE     nothing, or providers (turns and searches may go to the providers you have accounts with)
-#   ALPHA_KEYS      the accounts you have, comma-separated: mistral, publicai, own-model-server, postgres, s3, hf
+#   ALPHA_KEYS      the accounts you have, comma-separated: mistral, own-model-server, postgres, s3, hf
 #   ALPHA_PAY       yes or no
 #   ALPHA_UPLOADS   screen, off, unscanned or hma: whether people may upload pictures and files, and how they are checked
 #                   for child sexual abuse material (unset with no terminal to ask on: off). hma takes
@@ -24,7 +24,7 @@
 #   ALPHA_TASK_MODEL the model for side calls (titles, whether to search); the first Mistral Small listed when unset
 #   ALPHA_DATABASE_URL, ALPHA_S3_ENDPOINT, ALPHA_S3_BUCKET, ALPHA_S3_REGION, ALPHA_S3_ACCESS_KEY,
 #   ALPHA_S3_SECRET_KEY, ALPHA_HF_TOKEN  the details of the accounts it uses
-# The older ALPHA_PROVIDER=mistral|publicai|other still works: it stands for that one account, and
+# The older ALPHA_PROVIDER=mistral|other still works: it stands for that one account, and
 # ALPHA_SEARCH=off for search=off.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -49,10 +49,10 @@ has() { case ",$1," in *",$2,"*) return 0 ;; esac; return 1; } # has LIST ITEM
 # --- The three questions, or a preset's saved answers -----------------------------------------------
 leave=${ALPHA_LEAVE:-} keys=${ALPHA_KEYS-} pay=${ALPHA_PAY:-} keys_set=${ALPHA_KEYS+set}
 case "${ALPHA_PROVIDER:-}" in
-	mistral | publicai) [ -n "$keys_set" ] || { keys=$ALPHA_PROVIDER keys_set=set; } ;;
+	mistral) [ -n "$keys_set" ] || { keys=$ALPHA_PROVIDER keys_set=set; } ;;
 	other) [ -n "$keys_set" ] || { keys=own-model-server keys_set=set; } ;;
 	"") ;;
-	*) say "ALPHA_PROVIDER is mistral, publicai or other, not '$ALPHA_PROVIDER'"; exit 2 ;;
+	*) say "ALPHA_PROVIDER is mistral or other, not '$ALPHA_PROVIDER'"; exit 2 ;;
 esac
 [ -z "${ALPHA_PROVIDER:-}" ] || { leave=${leave:-providers}; pay=${pay:-yes}; }
 # A preset's answers come from presets.tsv (generated from features.json); what you set yourself wins.
@@ -84,8 +84,8 @@ if [ -z "$leave" ]; then
 fi
 case "$leave" in nothing | providers) ;; *) say "ALPHA_LEAVE is nothing or providers, not '$leave'"; exit 2 ;; esac
 
-accounts=(mistral publicai own-model-server postgres s3 hf)
-labels=("a Mistral API key (console.mistral.ai)" "a Public AI Inference Utility key (platform.publicai.co)"
+accounts=(mistral own-model-server postgres s3 hf)
+labels=("a Mistral API key (console.mistral.ai)"
 	"an OpenAI-compatible model server of your own" "a Postgres database of your own"
 	"an S3-compatible bucket" "a Hugging Face token")
 if [ -z "$keys_set" ] && [ "$leave" = providers ]; then
@@ -93,7 +93,7 @@ if [ -z "$keys_set" ] && [ "$leave" = providers ]; then
 	for i in "${!accounts[@]}"; do say "  $((i + 1))) ${labels[$i]}"; done
 	ask a ": "
 	for n in $a; do
-		case "$n" in [1-6]) keys="${keys:+$keys,}${accounts[$((n - 1))]}" ;; *) say "pick numbers 1 to 6"; exit 2 ;; esac
+		case "$n" in [1-5]) keys="${keys:+$keys,}${accounts[$((n - 1))]}" ;; *) say "pick numbers 1 to 5"; exit 2 ;; esac
 	done
 fi
 [ "$leave" = providers ] || keys=""
@@ -189,11 +189,14 @@ for f in "${features[@]}"; do
 		fi
 		if [ "${LEAVES[$i]}" = 1 ] && [ "$leave" = nothing ]; then r="it would leave this machine"
 		elif [ "${KEYS[$i]}" != - ] && ! has "$keys" "${KEYS[$i]%%,*}"; then r="it needs ${ACCT[$i]}"
-		elif [ "$pay" = no ] && [ "${MONEY[$i]}" != none ]; then r="it costs money"
+		# A server of your own is offered either way: who pays for it is your business, not a provider's bill.
+		elif [ "$pay" = no ] && [ "${MONEY[$i]}" != none ] && [ "${KEYS[$i]%%,*}" != own-model-server ]; then r="it costs money"
 		elif [ "${P[$i]}" = local-only ] && [ "$leave" != nothing ]; then r="only when nothing may leave"
 		elif [ "${SETUP[$i]}" = "setup.sh, if chosen" ]; then r="off unless you choose it: ALPHA_PICK=$f=${P[$i]}, or c at the prompt"
 		elif [ "${SETUP[$i]}" != setup.sh ]; then r="by hand: ${SETUP[$i]}"
-		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$left" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
+		# Memory left can be below zero on a busy machine; a piece that needs none (the bundled database, the
+		# files volume) still fits there.
+		elif [ "${WHERE[$i]}" = local ] && { [ "${RAM[$i]}" -gt "$((left < 0 ? 0 : left))" ] || [ "${CPU[$i]}" -gt "$cpus" ]; }; then
 			r="it doesn't fit: it needs $(gb "${RAM[$i]}") and ${CPU[$i]} CPUs, and $(gb "$((left < 0 ? 0 : left))") and $cpus CPUs are left beside $spent"
 			[ "${SHORT[$i]}" = - ] || r="$r. ${SHORT[$i]}"
 		fi
@@ -307,7 +310,6 @@ profiles=() lines=()
 add() { lines+=("$@"); }
 case "$(choice chat)" in
 	mistral) base_url=https://api.mistral.ai/v1 models=${ALPHA_MODELS:-mistral-large-2512,mistral-small-2603} ;;
-	publicai) base_url=https://api.publicai.co/v1 models=${ALPHA_MODELS:-swiss-ai/apertus-v1.5-70b} ;;
 	own-server)
 		base_url=${ALPHA_BASE_URL:-}
 		[ -n "$base_url" ] || ask base_url "Your model server's base URL, ending in /v1: "
@@ -448,6 +450,10 @@ umask 077
 	echo "# Safety screen: $screen."
 	echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
 	echo "CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)"
+	# The bundled databases' passwords, read by Postgres only when it creates an empty volume: a new
+	# install gets its own, and an existing .env, which this script never overwrites, keeps the one it has.
+	echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+	echo "MONEY_CAP_DB_PASSWORD=$(openssl rand -hex 24)"
 	echo "FILES_ACCESS_KEY=$files_access"
 	echo "FILES_SECRET_KEY=$files_secret"
 	echo
@@ -486,6 +492,7 @@ fi
 
 say ""
 say "Wrote deploy/.env. Next: docker compose pull && docker compose up -d --wait"
+say "Setup code for the first account: $(./first-sign-up-code.sh .env). The sign-in page asks for it when you create that account; ./first-sign-up-code.sh prints it again."
 if [ -z "$task" ] && [ "$(choice chat)" != local ]; then
 	say "Side calls (titles, whether to search) run on the chat model, since no Mistral Small is listed. If it reasons before answering, set TASK_MODEL in .env to a fast model MODEL_ALLOWLIST names."
 fi

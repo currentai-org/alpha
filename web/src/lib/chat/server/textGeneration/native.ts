@@ -4,7 +4,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { NativeToolKit } from "../endpoints/types";
-import { nativeToolKit, type NativeGrounding } from "./nativeTools";
+import { nativeToolKit } from "./nativeTools";
 import { mcpServersKitForTurn, mcpToolsClause } from "$lib/chat/server/mcp/turnKit";
 import { composeKits } from "$lib/chat/server/mcp/serversKit";
 import { laneFeatureFacts, resolveFeatureFacts, servingClause } from "./persona";
@@ -89,7 +89,6 @@ export async function toolTurnPrompt(
 	fence: string;
 	laneRewrites: Record<string, Array<[string, string]>>;
 	kit: NativeToolKit;
-	grounding: () => NativeGrounding;
 	/** The memory notes this turn loaded (memory/forTurn.ts), for the note under the answer. */
 	memoryNotes: LoadedMemoryNote[];
 }> {
@@ -212,7 +211,6 @@ export async function toolTurnPrompt(
 		fence,
 		laneRewrites,
 		kit: [mcpKit, catalog?.kit].reduce<NativeToolKit>((kit, extra) => (extra ? composeKits(kit, extra) : kit), baseKit),
-		grounding: () => baseKit.grounding(),
 		memoryNotes: memory.state === "on" ? memory.loaded : [],
 	};
 }

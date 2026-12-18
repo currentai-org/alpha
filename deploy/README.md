@@ -51,7 +51,6 @@ The chat providers it knows:
 | Account | Base URL | Models it allows | Key from |
 | --- | --- | --- | --- |
 | `mistral` | `https://api.mistral.ai/v1` | `mistral-large-2512`, `mistral-small-2603` (open weight) | console.mistral.ai |
-| `publicai` | `https://api.publicai.co/v1` | `swiss-ai/apertus-v1.5-70b` (open source) | platform.publicai.co |
 | `own-model-server` | yours, asked for | the ids you give, or every model its `GET /models` lists | your provider |
 
 Every answer can come from the environment, so a script can run it, for example
@@ -67,11 +66,20 @@ engine and none of the built-in sources (Wikipedia, Wikinews, arXiv, OpenAlex, H
 link is fetched directly. This stack bundles no local Wikipedia archive, so such a turn finds no web results
 unless you point `KIWIX_URL` at one.
 
+OpenAlex, the built-in source for academic papers, answers about 100 searches a day from one address without
+a key, then refuses until midnight UTC while the other sources answer. Set `OPENALEX_API_KEY` in `.env` to a
+free key from [openalex.org](https://openalex.org) (Settings, "API key") to raise that tenfold.
+
 A changed value in `.env` takes effect on the next `docker compose up -d`, which recreates the services
 it changes.
 
+Every start first asks the provider whether it takes `OPENAI_API_KEY`. If it refuses the key, `docker compose up`
+stops with `service "model-key-check" didn't complete successfully`, and `docker compose logs model-key-check`
+says what to change. A provider that can't be reached doesn't stop the start.
+
 Open http://localhost:3000. The app listens on 127.0.0.1 only. Before anyone else uses it, put a
-TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin and set `ALLOW_INSECURE_COOKIES=false`.
+TLS proxy in front, set `PUBLIC_ORIGIN` to its https origin (which makes every cookie Secure), and tell web
+where to find each visitor's address ([Behind a proxy](#behind-a-proxy)).
 
 Every variable in `.env` reaches web and the worker, so each setting `../selfhost/README.md`,
 "Configuration", describes works here too, including `ALPHA_FLAGS`, `ALPHA_OPEN_SIGNUP`, `ALPHA_ADMIN_EMAILS`,
@@ -191,6 +199,8 @@ reaches the model unscreened. You own screening. Two classifiers screen every tu
   and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
   `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened each turn
   in 3 to 20 s. On 2 CPUs checks miss their deadline and turns go on unscreened.
+  Each classifier keeps up to 256 MiB of past prompts, so a long chat is not read again from the start;
+  on a bigger box, raise it with `GUARD_PROMPT_CACHE_MIB` in `.env`.
   `../selfhost/README.md`, "A safety screen", says which rules fail closed when it runs out of time. By
   hand, in `.env`: `COMPOSE_PROFILES=search,rerank,safety,qwen3guard`,
   `GUARD_SHADOW_URL=http://shieldstral:8080` and `QWEN3GUARD_URL=http://qwen3guard:8080`. A stack set up
@@ -206,7 +216,7 @@ The server deletes expired guest data itself, once a day, with no cron: `../self
 ("Expired guest data") says what goes and how to confirm a run with `docker compose logs web`.
 
 The image is `ghcr.io/currentai-org/alpha`, for linux/amd64 and linux/arm64. `compose.yaml` pins a
-release tag (`0.3.0-preview.36`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
+release tag (`0.3.0-preview.47`). <!-- x-release-please-version --> Other tags: `X.Y.Z` and `X.Y` for each release, `stable` for the newest
 release, `main` and `sha-<commit>` when a maintainer runs the workflow by hand on main. There is no
 `latest`. Pre-release tags (`X.Y.Z-preview.N`, `-rc.N`) publish only their own tag, never `X.Y` or `stable`.
 Releases are semver tags (`vX.Y.Z` in git, `X.Y.Z` on the image), never date tags. `main` is the
@@ -242,13 +252,50 @@ for _ in 1 2 3 4; do curl -sI http://localhost:3000/healthcheck | grep -i x-serv
 `replicas` in `compose.two-web.yaml` sets the count. Stay under about nine processes at `PG_POOL_MAX=10`,
 since stock Postgres allows 100 connections.
 
+## Behind a proxy
+
+Every connection then comes from the proxy, so web would count all your visitors as one person in its
+per-address limits: new guests, messages, sign-in codes, uploads. Add these to `.env` and run `docker compose up -d`:
+
+```
+ADDRESS_HEADER=X-Forwarded-For
+XFF_DEPTH=1
+```
+
+`XFF_DEPTH` is how many proxies stand in front of web. The proxy must send `X-Forwarded-For`: Caddy does on
+its own, and nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. With no proxy, leave
+both unset: anyone could then write an address of their choice into that header. If the header arrives while
+`ADDRESS_HEADER` is unset, web logs one `[address]` warning. CI's `deploy-public-service` job sends guests from
+two addresses through a proxy and checks that each gets a limit of its own.
+
+## Before you invite people
+
+- **Keep your own database password.** The database is reachable only from the stack's own network. `setup.sh`
+  writes a random `POSTGRES_PASSWORD` (and `MONEY_CAP_DB_PASSWORD` for the gateways' databases); a `.env` written
+  by hand without one gets `alpha`. Postgres reads it only at the first start, and changing `.env` later locks the
+  app out. Don't attach services of your own to that network.
+- **Keep `.env` and the backups to yourself.** `setup.sh` makes `.env` readable by you alone. If you wrote it by hand
+  on a host other people log in to, run `chmod 600 .env`. `backup.sh` keeps `backups/` and every file in it to its
+  owner.
+- **Deleted chats stay in older backups.** When someone deletes a chat or their account, copies stay in each backup
+  until you delete it or it ages out. With restic's default schedule that takes up to a year. Tell people so, or keep
+  fewer backups with `RESTIC_FORGET`.
+- **Give Alpha a hostname of its own.** Don't run a site you don't control on another port of that host or on a
+  neighbouring subdomain.
+- **Plan for long documents.** Web reads uploaded documents itself, so chat can slow for everyone while it works
+  through a large one. On a busy stack, run [more than one web process](#more-than-one-web-process).
+- **Upgrades bring new scripts too.** `update.sh` checks the image's signature. The compose file and scripts come from
+  the release's git tag, so to read them before they run, [upgrade by hand](#upgrade).
+
 ## Guest chat
 
 Guest chat is off: a visitor who isn't signed in is sent to sign-in and gets no guest session. To let
 anyone chat without an account, add `AUTOMATIC_LOGIN=false` to `.env` and restart web. Before you open it
 to the public, put these in front of the stack:
 
-- [A safety screen](#a-safety-screen) on each turn. It lets a turn through when it can't answer in time.
+- [A safety screen](#a-safety-screen) on each turn. When it runs out of time on a short message, the turn is
+  declined if a child-safety check went unanswered, and otherwise answered without the checks that did. CI's
+  `deploy-screen-and-cap` job shows both, on a stack with the spending cap below.
 - [A spending cap per person](#a-spending-cap-per-person), so one guest can't spend your whole budget.
 - An edge proxy with a per-address limit on new sessions, since a guest can drop their cookie and start
   again. CI's `deploy-public-service` job runs this shape: an nginx edge in front of web, and Otari between
@@ -259,6 +306,18 @@ to the public, put these in front of the stack:
   [../selfhost/README.md](../selfhost/README.md), "Private and public stacks", says, and add
   `AGENT_SANDBOX_RUNTIME=runsc` to `.env`. The same holds when open sign-up, a mailer, or a Google, GitHub or
   Hugging Face login lets strangers make an account.
+
+## Share a chat by link
+
+A signed-in person can share a chat: "Share chat" in its menu makes a read-only link to the chat as it
+stands, and they can stop sharing there or in Settings, "Data & privacy". While guest chat is off, as
+shipped, the link opens only for people who can sign in to your Alpha; a signed-out member signs in first
+and lands on the chat. With `AUTOMATIC_LOGIN=false` it opens for anyone who has it.
+
+A link stops working 30 days after it was made or last updated, and the dialog shows the date. Change that
+with `SHARE_LINK_DAYS` in `.env` and restart the stack; `0` means links never expire. The new number applies to links
+already made too. To turn sharing off, set `ALPHA_FLAGS=-share-links`: the menu row goes, and existing links
+stop opening.
 
 ## Message limits
 
@@ -306,7 +365,7 @@ spent their budget. Alpha then tells them the budget is used up and the UTC time
 ```sh
 COMPOSE_PROFILES=money-cap            # beside any profiles already listed
 OPENAI_BASE_URL=http://money-cap:8000/api/v1
-OPENAI_API_KEY=<a long random key>    # the same value as MONEY_CAP_ALPHA_KEY
+OPENAI_API_KEY=<openssl rand -hex 32> # at least 50 characters; the same value as MONEY_CAP_ALPHA_KEY
 MODEL_GATEWAY_SENDS_USER=true         # each person's id reaches Otari as `user`
 MONEY_CAP_ALPHA_KEY=<the same key>
 MONEY_CAP_PROVIDER_KEY=<your Mistral API key>
@@ -378,11 +437,11 @@ attestation. Check both before you run a new tag:
 <!-- x-release-please-start-version -->
 
 ```sh
-cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.36 \
+cosign verify ghcr.io/currentai-org/alpha:0.3.0-preview.47 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/currentai-org/alpha/\.github/workflows/image\.yml@refs/(tags/v.+|heads/main)$'
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/image.yml@refs/tags/v0.3.0-preview.47
 
-gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.36 --repo currentai-org/alpha
+gh attestation verify oci://ghcr.io/currentai-org/alpha:0.3.0-preview.47 --repo currentai-org/alpha
 ```
 
 The first command passes only if the signature came from that workflow in this repository, run for a
@@ -390,7 +449,7 @@ version tag or for main. The second checks the provenance: which commit and whic
 the image. Each platform image also carries an SPDX SBOM:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.36 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/currentai-org/alpha:0.3.0-preview.47 --format '{{ json .SBOM }}'
 ```
 
 <!-- x-release-please-end -->
@@ -407,9 +466,9 @@ Check a download before you unpack it:
 <!-- x-release-please-start-version -->
 
 ```sh
-gh release download v0.3.0-preview.36 --repo currentai-org/alpha
+gh release download v0.3.0-preview.47 --repo currentai-org/alpha
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.36 \
+  --certificate-identity https://github.com/currentai-org/alpha/.github/workflows/github-release.yml@refs/tags/v0.3.0-preview.47 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum -c SHA256SUMS
 ```
@@ -506,12 +565,14 @@ undo them. Back up first, every time.
 2. Back up the database and people's files: `ALPHA_COMPOSE_DIR=. ../selfhost/backup.sh` writes
    `backups/<UTC time>/` here, with `db.sql.gz` and `local-files.tar.gz`. It stops `web` and `worker` for
    the seconds the volume copy takes.
-3. Verify the new tag as above, then set it in `.env`: `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
+3. Verify the new tag as above. Then move this checkout to it with `git fetch --tags && git checkout v<version>`,
+   because a release can add services and settings to `compose.yaml`, and set the image in `.env`:
+   `ALPHA_IMAGE=ghcr.io/currentai-org/alpha:<version>`.
 4. `docker compose pull && docker compose up -d`.
 5. `SMOKE_CHAT_PATH= SMOKE_SIGN_IN=1 ./smoke.sh` signs in with your admin account's password and sends one turn to the upgraded stack. With a mailer
    set up there is no password sign-in, so sign in in the browser and ask a question there.
 
-To roll back, set `ALPHA_IMAGE` back to the old tag and restore the backup from step 2 into a fresh
+To roll back, check out the old tag, set `ALPHA_IMAGE` back to it and restore the backup from step 2 into a fresh
 stack. Anything written after that backup is lost:
 
 ```sh
@@ -533,6 +594,11 @@ unattended updater renames it on its next run, within the hour.
 release the sandbox refuses to start on Docker's default runtime there, and chat's code tools are off until
 it runs under gVisor. Web and chat keep working. Install gVisor and add `AGENT_SANDBOX_RUNTIME=runsc` to
 `.env`, as [Guest chat](#guest-chat) says, then run `docker compose up -d`.
+
+**If `COMPOSE_PROFILES` in `.env` names `money-cap`:** Otari now needs `MONEY_CAP_ALPHA_KEY` to be at least 50
+characters. When it is shorter, the `money-cap` service stops with a message naming it, `docker compose up
+--wait` reports it failed, and chat gets no answers until it runs. Before upgrading, make a new key with `openssl rand -hex 32`, put it in `.env` as both
+`MONEY_CAP_ALPHA_KEY` and `OPENAI_API_KEY`, then upgrade as above.
 
 **From a preview whose `.env` has no `CUSTODIAL_STORAGE_BACKEND` line:** local disk is now the default. If
 `.env` says `BUNDLED_FILES=0` (a bucket of your own), add `CUSTODIAL_STORAGE_BACKEND=s3` before `up -d`, or
@@ -566,6 +632,11 @@ updates all the same, so on the timer they are in `journalctl -u alpha-update`; 
 sudo ./update.sh --install-timer   # every hour, as the checkout's owner; journalctl -u alpha-update shows each run
 ./update.sh --check                # only say what it would do
 ```
+
+A members-only stack (guest chat off, the default since 0.3.0-preview.31) on 0.3.0-preview.37 or earlier
+cannot update itself: its running app sends `update.sh`'s version check to sign-in, so each run stops with
+"nothing answers". Upgrade it once by hand, as "Upgrade" above says, to 0.3.0-preview.38 or later;
+`update.sh` works from then on.
 
 On a release from before `update.sh` existed, copy it into `deploy/` from the repository's main
 branch first; it keeps itself there across checkouts. It takes only X.Y.Z releases unless `.env` sets

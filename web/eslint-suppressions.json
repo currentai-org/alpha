@@ -86,7 +86,7 @@
   },
   "e2e/scenarios/document-attachments.spec.ts": {
     "e2e/no-model-wording-assertion": {
-      "count": 10
+      "count": 9
     }
   },
   "e2e/scenarios/empty-answer.spec.ts": {
@@ -327,11 +327,6 @@
   "e2e/scenarios/work-with-an-answer.spec.ts": {
     "e2e/no-model-wording-assertion": {
       "count": 6
-    }
-  },
-  "e2e/scenarios/xray-fact-check-count.spec.ts": {
-    "e2e/no-model-wording-assertion": {
-      "count": 2
     }
   },
   "e2e/tour/a2-a4-stage.tour.ts": {

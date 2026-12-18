@@ -1,3 +1,4 @@
+import { servedSuccessor } from "../../../../config/picker";
 import { ObjectId } from "bson";
 import { isMinorSibling } from "$lib/chat/routing/modelVersion";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
@@ -29,6 +30,7 @@ import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
 import { historyKeyCreationOffered, historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
 import { statusPageUrl } from "$lib/chat/server/statusPage";
+import { selfHostEdition } from "$lib/chat/server/edition";
 import { custodialStorageViewEnabledForUser } from "$lib/chat/server/storage/custodialStorageGate";
 import { collections } from "$lib/chat/server/database";
 import { defaultModel, models } from "$lib/chat/server/models";
@@ -128,7 +130,6 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 	const accountId = locals.user?._id?.toString();
 	const custodialStorageAllowed = accountId ? await custodialStorageViewEnabledForUser(accountId) : false;
 	return {
-		enableAssistants: config.ENABLE_ASSISTANTS === "true",
 		loginEnabled: loginEnabled(),
 		// Ships the SAME condition handle.ts's two server-side force-login gates require alongside
 		// loginEnabled, so client code can't re-derive "configured means required" from loginEnabled
@@ -166,6 +167,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		streamFollowEnabled: streamFollowEnabled(),
 		// The settings list's and an error notice's status links lead here, and are left out when it is null.
 		statusPageUrl: statusPageUrl(),
+		// The delete dialog's backups sentence shows only here: a self-host's operator keeps backups we never see.
+		selfHost: selfHostEdition(),
 		// The "Share chat" row and Data & privacy's Shared links list. A link needs an account to own it
 		// and revoke it, so signed out it never shows.
 		shareLinksEnabled: Boolean(accountId) && shareLinksEnabled(),
@@ -341,9 +344,11 @@ export async function getLayoutSettings(locals: App.Locals): Promise<LayoutSetti
 		settings &&
 		!effectiveValidModelIdSchema.safeParse(settings?.activeModel).success
 	) {
-		settings.activeModel = defaultModel.id;
+		// A saved model that was replaced on the picker becomes its successor; any other becomes the default.
+		const next = servedSuccessor(settings.activeModel, models.map((m) => m.id)) ?? defaultModel.id;
+		settings.activeModel = next;
 		await collections.settings.updateOne(authCondition(locals), {
-			$set: { activeModel: defaultModel.id },
+			$set: { activeModel: next },
 		});
 	}
 

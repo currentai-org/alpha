@@ -18,8 +18,8 @@ the inside, which is how `stack.sh` releases and checks it.
 ## What it does not do yet
 
 - **Serve the public.** Nothing listens beyond `127.0.0.1:3000`. Before anyone else uses it, put a TLS endpoint in
-  front (a load balancer with an ACM certificate, or a proxy on the host) and set `PUBLIC_ORIGIN` to its https origin
-  and `ALLOW_INSECURE_COOKIES=false`. This root has not been run with one.
+  front (a load balancer with an ACM certificate, or a proxy on the host) and set `PUBLIC_ORIGIN` to its https origin,
+  which makes every cookie Secure. This root has not been run with one.
 - **Change the host without downtime.** A changed setup replaces the host, and the old one goes before the new one
   is up, so nothing serves for several minutes. Fine while nothing serves from it; the public endpoint should bring
   a swap that starts the new host first.

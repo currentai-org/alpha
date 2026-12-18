@@ -21,6 +21,7 @@ import { differenceInMinutes } from "date-fns/differenceInMinutes";
 import { subMinutes } from "date-fns/subMinutes";
 import { config } from "$lib/chat/server/config";
 import { sha256 } from "$lib/chat/utils/sha256";
+import { UnknownApiToken } from "$lib/chat/server/unknownApiToken";
 import { z } from "zod";
 import { dev } from "$app/env";
 import { error, type Cookies } from "@sveltejs/kit";
@@ -29,7 +30,6 @@ import { withTransaction } from "$lib/chat/server/db/client";
 import { captureServerException } from "$lib/chat/server/errorTracking";
 import { logger } from "$lib/chat/server/logger";
 import { ObjectId } from "bson";
-import { adminTokenManager, ADMIN_PROOF_COOKIE } from "./adminToken";
 import { getAuth } from "./betterAuth";
 import { OIDConfig, loginEnabled } from "./oidcConfig";
 import { migrateAnonymousConversations, migrateAnonymousSettings } from "./migrateAnonymousSession";
@@ -42,6 +42,7 @@ import { acquireLock, isDBLocked, releaseLock } from "$lib/chat/server/dbLock";
 import { Semaphores } from "$lib/chat/types/Semaphore";
 import { isMintedGuestToken, mintGuestToken } from "./guestSession";
 import { sessionCookieName } from "./sessionCookieName";
+import { cookieSecure } from "./cookieSecure";
 import { getRequestEvent } from "$app/server";
 import { spendGuestSessionMint } from "./db/guestSessionMintAllowance";
 
@@ -64,10 +65,12 @@ export type OIDCTokens = TokenEndpointResponse & TokenEndpointResponseHelpers;
 // OIDConfig/loginEnabled is unaffected.
 export { OIDConfig, loginEnabled };
 
-export const secure = z
-	.boolean()
-	.default(!(dev || config.ALLOW_INSECURE_COOKIES === "true"))
-	.parse(config.COOKIE_SECURE === "" ? undefined : config.COOKIE_SECURE === "true");
+export const secure = cookieSecure({
+	dev,
+	cookieSecure: config.COOKIE_SECURE,
+	allowInsecureCookies: config.ALLOW_INSECURE_COOKIES,
+	publicOrigin: config.PUBLIC_ORIGIN,
+});
 
 /**
  * `lax`, unconditionally.
@@ -191,8 +194,8 @@ async function mintAnonymousSession(): Promise<MintedAnonSession> {
 }
 
 /** The routes a signed-out visitor still gets a session on when sign-in is mandatory: signing in itself,
- *  whose older OAuth flow carries its CSRF state in this cookie, and the admin panel, which binds its
- *  password grant to the session (adminToken.ts). Both are exempt from hooks/handle.ts's sign-in gates. */
+ *  whose older OAuth flow carries its CSRF state in this cookie, and the admin panel. Both are exempt from
+ *  hooks/handle.ts's sign-in gates. */
 const SIGN_IN_SURFACE = ["/login", "/api/auth", "/admin"];
 
 /**
@@ -551,25 +554,6 @@ async function getCoupledCookieHash(cookie: CookieRecord): Promise<string | unde
 	return await sha256(cookieValue);
 }
 
-/**
- * The isAdmin composition every authenticateRequest() branch returns: a stored admin flag OR a
- * same-instance admin-token grant OR the durable cross-instance admin-proof cookie. One
- * function so a future change to any of the three checks — in particular the proof-cookie
- * escalation, which two of five branches had inlined and three hadn't — reaches every branch
- * instead of only the ones that happened to include it.
- */
-export async function composeIsAdmin(
-	userIsAdmin: boolean | undefined,
-	sessionId: Session["sessionId"],
-	proofCookie: string | undefined
-): Promise<boolean> {
-	return (
-		!!userIsAdmin ||
-		adminTokenManager.isAdmin(sessionId) ||
-		(await adminTokenManager.verifyProof(proofCookie, sessionId))
-	);
-}
-
 // The shadow `users`/`conversations` doc-store rows are keyed by this hash, NOT by Better
 // Auth's own user.id — a query joining workspace membership (member.userId, Better Auth's raw id)
 // against conversations (conversations.userId, this hash) has to convert first, or it silently
@@ -596,14 +580,8 @@ export async function authenticateRequest(
 	// guaranteed to be ObjectId-shaped) is looked up or created on first login, and this returns in the
 	// exact shape every other branch already returns — so authCondition, requireAuth/requireAdmin, and
 	// every conversations/settings/admin read downstream are unaffected by which system signed someone
-	// in. Falls through to the branches below (trusted-header, HF-cookie, bearer-token, anonymous) when
+	// in. Falls through to the branches below (trusted-header, HF-cookie, anonymous) when
 	// there's no Better Auth session, so retiring the old HF flow later is a subtraction, not a rewrite.
-	//
-	// Deliberately NOT unified with the bearer-token API path below: that path resolves identity from a
-	// raw HF token via whoami-v2 for programmatic/API access, a different thing from a browser session.
-	// A person who signs in via Better Auth's Hugging Face provider and separately calls the API with a
-	// raw HF token gets two distinct identities today — unifying them means reading the linked account's
-	// access token out of Better Auth's own `account` table, which is separate work.
 	const betterAuthSession = await getAuth()
 		.api.getSession({ headers })
 		.catch((err) => {
@@ -741,12 +719,12 @@ export async function authenticateRequest(
 			// copied the address once at first login and nothing else about it.
 			user: { ...user, emailVerified: baUser.emailVerified === true, role: baUser.role ?? undefined },
 			// See the comment above: intentionally not the HF token even when the provider IS Hugging
-			// Face — locals.token's few consumers (endpointOai.ts, apiToken.ts, billing-orgs) already
+			// Face — locals.token's few consumers (endpointOai.ts, apiToken.ts) already
 			// treat it as optional and degrade gracefully, the same posture a guest session already gets.
 			token: undefined,
 			sessionId,
 			secretSessionId: baSession.token,
-			isAdmin: await composeIsAdmin(user.isAdmin, sessionId, cookie.get(ADMIN_PROOF_COOKIE)),
+			isAdmin: !!user.isAdmin,
 		};
 	}
 
@@ -778,90 +756,23 @@ export async function authenticateRequest(
 			sessionId,
 			secretSessionId,
 			mintedSession,
-			// Durable admin: the proof cookie survives across serverless instances (the in-memory
-			// adminTokenManager.isAdmin only sees grants made on this same instance). Bound to this
-			// sessionId, so an invalidated/regenerated session above won't carry an old grant.
-			isAdmin: await composeIsAdmin(result.user?.isAdmin, sessionId, cookie.get(ADMIN_PROOF_COOKIE)),
+			isAdmin: !!result.user?.isAdmin,
 		};
 	}
 
-	// The cron endpoints carry `Authorization: Bearer ${CRON_SECRET}` (Vercel sends it to EVERY cron
-	// invocation), which is NOT an HF token — let them through instead of trying (and failing → 500)
-	// to resolve it as an API bearer here. Cleanup, the temporary-chat sweep and probes then run their own CRON_SECRET gate; warm is
-	// deliberately unauthenticated (204-only, fire-and-forget, server-throttled).
+	// A chat API request with no session and an `Authorization: Bearer` header is refused: the chat API has no
+	// tokens of its own, and a token it doesn't know is never sent anywhere to be checked. The scheduled jobs
+	// are let through, because they carry `Bearer ${CRON_SECRET}` (Vercel sends it to EVERY cron invocation):
+	// cleanup, the temporary-chat sweep and probes run their own CRON_SECRET gate; warm is deliberately
+	// unauthenticated (204-only, fire-and-forget, server-throttled).
 	const cronPath = chatRoutePath(url.pathname);
 	const cronBearerExempt =
 		cronPath === `${CHAT_API_PATH}/cleanup` ||
 		cronPath === `${CHAT_API_PATH}/temporary-sweep` ||
 		cronPath === `${CHAT_API_PATH}/probes` ||
 		cronPath === `${CHAT_API_PATH}/warm`;
-	if (isApi && !cronBearerExempt) {
-		const authorization = headers.get("Authorization");
-		if (authorization?.startsWith("Bearer ")) {
-			const token = authorization.slice(7);
-			const hash = await sha256(token);
-			sessionId = secretSessionId = hash;
-
-			// Honor the 5-minute cache TTL by query (Postgres has no TTL index; rows are GC'd separately).
-			const cacheHit = await collections.tokenCaches.findOne({
-				tokenHash: hash,
-				createdAt: { $gt: new Date(Date.now() - 5 * 60 * 1000) },
-			});
-			if (cacheHit) {
-				const user = await collections.users.findOne({ hfUserId: cacheHit.userId });
-				if (!user) {
-					throw new Error("User not found");
-				}
-				return {
-					user,
-					sessionId,
-					token,
-					secretSessionId,
-					isAdmin: await composeIsAdmin(user.isAdmin, sessionId, cookie.get(ADMIN_PROOF_COOKIE)),
-				};
-			}
-
-			// Bound the token-verify call so a slow/unreachable HF can't hang the auth path (and the
-			// serverless instance) indefinitely. A timeout can't verify the token, so map it to
-			// Unauthorized rather than stalling the request until the platform kills the invocation.
-			let response: Response;
-			try {
-				response = await fetch("https://huggingface.co/api/whoami-v2", {
-					headers: { Authorization: `Bearer ${token}` },
-					signal: AbortSignal.timeout(10000),
-				});
-			} catch (err) {
-				logger.warn({ err }, "[auth] whoami-v2 fetch failed/timed out — treating as unauthorized");
-				// `cause` so a downstream handler can tell a timeout from a refusal; the log line does not travel
-				// with the error.
-				throw new Error("Unauthorized", { cause: err });
-			}
-
-			if (!response.ok) {
-				throw new Error("Unauthorized");
-			}
-
-			const data = await response.json();
-			const user = await collections.users.findOne({ hfUserId: data.id });
-			if (!user) {
-				throw new Error("User not found");
-			}
-
-			await collections.tokenCaches.insertOne({
-				tokenHash: hash,
-				userId: data.id,
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			});
-
-			return {
-				user,
-				sessionId,
-				secretSessionId,
-				token,
-				isAdmin: await composeIsAdmin(user.isAdmin, sessionId, cookie.get(ADMIN_PROOF_COOKIE)),
-			};
-		}
+	if (isApi && !cronBearerExempt && headers.get("Authorization")?.startsWith("Bearer ")) {
+		throw new UnknownApiToken();
 	}
 
 	// Generate a new session if none exists. Not coalesced against any other cookie-less request — see

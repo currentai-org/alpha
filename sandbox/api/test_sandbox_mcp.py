@@ -5,10 +5,15 @@ need bwrap and skip without it; CI installs it (ci.yml's sandbox tests job).
 """
 
 import contextlib
+import io
 import json
+import resource
 import shutil
+import time
+import zipfile
 
 import app
+import openpyxl
 import pytest
 import sandbox_mcp
 from fastapi.testclient import TestClient
@@ -71,8 +76,11 @@ def test_lists_seven_tools_and_marks_only_reads_read_only(client):
     r = client.post("/mcp/", headers=HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     tools = {t["name"]: t for t in rpc(r)["result"]["tools"]}
     assert set(tools) == {"run_code", "run_command", "read_file", "write_file", "write_table", "list_files", "put_file"}
-    read_only = {n for n, t in tools.items() if t.get("annotations", {}).get("readOnlyHint")}
-    # chat asks before any tool without readOnlyHint (web mcp/serverTools.ts isReadOnly)
+    read_only = {
+        n for n, t in tools.items()
+        if t.get("annotations", {}).get("readOnlyHint") and t.get("annotations", {}).get("openWorldHint") is False
+    }
+    # chat asks before any tool without readOnlyHint and openWorldHint false (web mcp/serverTools.ts isReadOnly)
     assert read_only == {"read_file", "list_files"}
 
 
@@ -567,7 +575,8 @@ def test_the_model_is_told_how_long_its_files_really_last_on_each_backend():
     assert sandbox_mcp.files_lifetime(14400, "e2b") == "Files you write stay until this conversation has gone 4 hours unused."
     assert sandbox_mcp.files_lifetime(3600, "bwrap") == "Files you write stay until this conversation has gone 1 hour unused."
     assert sandbox_mcp.files_lifetime(14400, "docker") == (
-        "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts.")
+        "Files you write stay until this conversation has gone 4 hours unused, or the machine running the sandbox restarts "
+        "or needs the room for another conversation.")
     assert "rest of the conversation" not in sandbox_mcp.files_lifetime(600, "docker")
 
 
@@ -615,3 +624,71 @@ def test_put_file_takes_a_file_past_the_sdks_default_4_mib_request_body(client):
     assert not is_error, text
     _, out = call(client, "run_code", {"code": "import hashlib\nprint(hashlib.sha256(open('attachments/big.bin','rb').read()).hexdigest())"})
     assert hashlib.sha256(data).hexdigest() in out
+
+
+def test_a_run_stopped_for_its_output_tells_the_model_the_output_was_cut(monkeypatch, client):
+    def cut(self, h, argv, timeout, *, stdin=None):
+        return sandbox_mcp.sandbox_backend.ExecResult("y\n" * 500_000, "", None, 12, cut=True)
+    monkeypatch.setattr(sandbox_mcp.sandbox_backend.BwrapBackend, "exec", cut)
+    is_error, text = call(client, "run_command", {"command": "yes"})
+    assert not is_error and text.startswith("Stopped before it finished: it printed more than the sandbox's output limit")
+    assert "send the output to a file" in text and "more characters cut" in text and len(text) < 7_000
+
+
+def test_a_workbook_that_unpacks_past_the_limit_is_refused_before_it_is_opened():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z, z.open("xl/worksheets/sheet1.xml", "w") as f:
+        for _ in range(51):
+            f.write(b"0" * 1_000_000)
+    assert len(buf.getvalue()) < sandbox_mcp.WRITE_MAX_BYTES
+    with pytest.raises(sandbox_mcp.SandboxRefused, match="unpacks to more than 50 MB"):
+        sandbox_mcp.table_from_bytes("t.xlsx", buf.getvalue())
+
+
+def test_a_small_workbook_naming_only_its_far_corner_is_refused_at_the_cell_limit():
+    book = openpyxl.Workbook()
+    book.worksheets[0]["A1"] = "Item"
+    book.worksheets[0]["XFD1048576"] = 1
+    buf = io.BytesIO()
+    book.save(buf)
+    assert len(buf.getvalue()) < 10_000
+    with pytest.raises(sandbox_mcp.SandboxRefused, match="more than 2,000,000 cells"):
+        sandbox_mcp.table_from_bytes("t.xlsx", buf.getvalue())
+
+
+@pytest.mark.parametrize(("part", "bomb"), [
+    ("xl/styles.xml", lambda x: x.replace(b"</cellXfs>", b"<xf/>" * 9_000_000 + b"</cellXfs>")),
+    ("xl/worksheets/sheet1.xml", lambda x: x.replace(b"</sheetData>", b"</sheetData>" + b"<a/>" * 11_000_000)),
+    ("xl/workbook.xml", lambda x: x.replace(b"<workbook ", b"<workbook " + b" ".join(
+        b'a%d="1"' % i for i in range(3_000_000)) + b" ")),
+])
+def test_a_small_workbook_that_is_costly_in_any_part_is_refused_within_its_own_process_limits(part, bomb):
+    book = openpyxl.Workbook()
+    book.worksheets[0].append(["Item", "Net"])
+    book.worksheets[0].append(["Rent", 1])
+    plain, buf = io.BytesIO(), io.BytesIO()
+    book.save(plain)
+    with zipfile.ZipFile(plain) as src, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
+        for name in src.namelist():
+            body = src.read(name)
+            made = bomb(body) if name == part else body
+            assert name != part or len(made) > len(body)
+            out.writestr(name, made)
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    started = time.monotonic()
+    with pytest.raises(sandbox_mcp.SandboxRefused, match="could not be read as a table"):
+        sandbox_mcp.table_from_bytes("t.xlsx", buf.getvalue())
+    assert time.monotonic() - started < sandbox_mcp.XLSX_READ_SECS
+    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before < 50_000, "KB the service itself grew by"
+
+
+def test_a_large_plain_table_still_reads():
+    book = openpyxl.Workbook(write_only=True)
+    sheet = book.create_sheet()
+    sheet.append([f"Column {i}" for i in range(20)])
+    for r in range(10_000):
+        sheet.append([f"row {r}", *range(r, r + 19)])
+    buf = io.BytesIO()
+    book.save(buf)
+    header, rows = sandbox_mcp.table_from_bytes("t.xlsx", buf.getvalue())
+    assert len(header) == 20 and len(rows) == 10_000 and rows[-1][:2] == ["row 9999", 9999]

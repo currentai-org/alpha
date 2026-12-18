@@ -138,6 +138,26 @@ describe("the turn's deadline", () => {
 		expect(result).toBe("answer");
 		expect(waits).toEqual([1_000]);
 	});
+
+	it("tries a 502 again after our own short wait when the wait its page names cannot fit", async () => {
+		const { result, waits } = await onceThenOk(status(502, { "retry-after": "60" }), {
+			now,
+			deadlineAt: now + 36_000,
+			random: () => 0.5,
+		});
+		expect(result).toBe("answer");
+		expect(waits).toEqual([500]);
+	});
+
+	it("takes the wait a 502 names when it fits, and gives up when even a short one does not", async () => {
+		expect((await onceThenOk(status(502, { "retry-after": "2" }), { now, deadlineAt: now + 36_000 })).waits).toEqual([2_000]);
+		expect((await onceThenOk(status(502, { "retry-after": "60" }), { now, deadlineAt: now + 10_000, random: () => 0.5 })).sends).toBe(1);
+	});
+
+	it("still gives up at once on a 429 or 503 that names a wait too long for the turn", async () => {
+		for (const s of [429, 503])
+			expect((await onceThenOk(status(s, { "retry-after": "60" }), { now, deadlineAt: now + 36_000 })).sends).toBe(1);
+	});
 });
 
 describe("reporting and cancelling", () => {

@@ -8,7 +8,7 @@
 // * editor: operator, plus changes to what visitors get: tuning saves and RAG writes. No visitor
 //   data.
 // * admin: editor, plus visitors' reports, the debug config dump, the deployment's MCP server list (config
-//   write), and managing other people's roles.
+//   write), and the Members page: other people's roles, blocking and deleting accounts.
 //
 // Impersonation is granted to no role, which is how the plugin turns it off.
 
@@ -41,7 +41,7 @@ const adminGrants = {
 	...editorGrants,
 	reports: ["read"],
 	config: ["read", "write"],
-	user: ["list", "get", "set-role", "ban"],
+	user: ["list", "get", "set-role", "ban", "delete"],
 	session: ["list", "revoke"],
 } as const;
 

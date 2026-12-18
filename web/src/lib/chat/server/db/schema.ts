@@ -932,8 +932,9 @@ export type NewReportRow = typeof reports.$inferInsert;
 // ── contributions ("Get involved" capture) ──────────────────────────────────────
 // Public contribution write point — the single place "Stay informed" (subscribe) and
 // "Raise your hand" (contribute) submissions land. Written by saveContribution
-// (db/contributions.ts). Carries an `ip` column holding the pseudonymised client IP (see ipHash.ts),
-// so the per-IP daily cap is counted in the DB.
+// (db/contributions.ts). Carries an `ip_hash` column holding the pseudonymised client IP (see ipHash.ts),
+// so the per-IP daily cap is counted in the DB; the daily sweep (cleanup.ts) clears it once the cap's
+// 24-hour window has passed. Nothing written to a row ties it to a session or an account.
 export const contributions = pgTable(
 	"contributions",
 	{
@@ -952,6 +953,8 @@ export const contributions = pgTable(
 		detail: text("detail"),
 		/** Routing language tag (ISO 639-3, optional variety) of a `data_interest` row. */
 		language: text("language"),
+		// Not written: a row carries no session or account id. Migration 0061 cleared the values
+		// rows held; the column stays so the release before can still insert, and goes in a later migration.
 		userId: text("user_id"),
 		// Keyed HMAC of the client IP, never the raw IP (see db/ipHash.ts) — privacy-first per-IP
 		// daily-cap key. Honest column name so nothing downstream mistakes it for a raw address.
@@ -1245,7 +1248,7 @@ export type NewAlertStateRow = typeof alertState.$inferInsert;
 //
 // Keyed on `userId` (the shadow `users.id`), not email. `userId` is the SAME identity space
 // every other per-user content table here keys on
-// (settings.userId, conversations.userId, messageEvents.userId, contributions.userId — all populated
+// (settings.userId, conversations.userId, messageEvents.userId — all populated
 // from `authCondition(locals)`/`locals.user._id.toString()`, never Better Auth's own `user.id`
 // directly, see the `user`/`users` split comment above). Email is a mutable attribute on the Better
 // Auth `user` row, not a stable identity, and — unlike every sibling table — this feature has no
@@ -1619,6 +1622,20 @@ export const ipPepper = pgTable(
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [check("ip_pepper_single_row", sql`${t.id} = 1`)]
+);
+
+// ── first_sign_in (which account signed in first on this stack) ───────────────────────────
+// One row, written once (configuredAdmins.ts firstSignedIn): the account that first started a session
+// here, by any sign-in method. On a self-host with no mailer only that account may take admin from a
+// listed address, so deleting it hands the grant to nobody: the column goes null and the row stays.
+export const firstSignIn = pgTable(
+	"first_sign_in",
+	{
+		id: smallint("id").primaryKey().default(1),
+		userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [check("first_sign_in_single_row", sql`${t.id} = 1`)]
 );
 
 // ── memory_notes (a person's memory notes, Settings → Memory) ─────────────────────────────

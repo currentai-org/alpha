@@ -37,7 +37,7 @@ import { isDirectLane } from "./directLane";
 import { selfHostEdition } from "$lib/chat/server/edition";
 import { hfBillToHeader } from "$lib/chat/server/hfBillTo";
 import { dropsReasoning, reasoningOffRequest } from "./thinkFilter";
-import { contextTokensFor, takesStrictLane } from "../../harnessProfiles";
+import { contextTokensFor, takesStrictLane, thinkingTokenBudgetFor } from "../../harnessProfiles";
 import { fitHistory, MessageTooLongError } from "./fitHistory";
 
 import { acceptedEffort, rolesNeedFlattening } from "../../modelProfiles";
@@ -966,6 +966,10 @@ export async function endpointOai(
 				return (await roleCapableDeployment(modelId, baseURL, apiKey)) ?? modelId;
 			};
 
+			// A reasoning model on a CPU gets a cap on its reasoning (harnessProfiles.ts `thinkingTokenBudget`),
+			// so its answer starts inside the generation watchdog. vLLM reads `thinking_token_budget` and
+			// llama.cpp's server `reasoning_budget_tokens`; each ignores the other's.
+			const thinkingTokenBudget = thinkingTokenBudgetFor(profileModel);
 			const body = {
 				model: modelId,
 				messages: messagesOpenAI,
@@ -1030,6 +1034,9 @@ export async function endpointOai(
 					...body,
 					...(effort ? { reasoning_effort: effort } : {}),
 					...(reasoningOff ? reasoningOff.fields : {}),
+					...(thinkingTokenBudget !== null
+						? { thinking_token_budget: thinkingTokenBudget, reasoning_budget_tokens: thinkingTokenBudget }
+						: {}),
 					model: wireModel,
 					messages: msgs,
 					...(toolChoice && kit ? { tools: kit.definitions, tool_choice: wireToolChoice(toolChoice, requestedModel) } : {}),

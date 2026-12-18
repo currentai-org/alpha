@@ -13,8 +13,8 @@ import { ignoresNamedToolChoice } from "$lib/chat/server/harnessProfiles";
  * models do (modelsCatalog.ts), gets the key endpointOai would send it. That lane is null on the bundled
  * llama.cpp's model, whose server ignores the forced tool choice (harnessProfiles.ts).
  *
- * The forced-tool side calls that must run on that lane (violenceRecheck, groundcheck) open their
- * client here rather than each re-deriving the lane.
+ * The forced-tool side call that must run on that lane (violenceRecheck) opens its client here
+ * rather than re-deriving the lane.
  */
 async function taskModelClient(
 	timeoutMs: number,

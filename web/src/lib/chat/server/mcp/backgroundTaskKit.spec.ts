@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/chat/server/logger", () => ({
@@ -150,6 +151,13 @@ describe("logLongTaskPostureAtBoot", () => {
 		expect(info).toHaveBeenCalledTimes(1);
 		expect(info.mock.calls[0][0]).toMatchObject({ longTasks: false, agentService: false });
 		expect(info.mock.calls[0][1]).toMatch(/long tasks are off[^]*no agent service[^]*ALPHA_PICK=agent=docker/);
+	});
+
+	it("names a profile deploy/compose.yaml has and a section selfhost/README.md has", () => {
+		const repoFile = (path: string) => readFileSync(new URL(`../../../../../../${path}`, import.meta.url), "utf8");
+		const [, profile, section] = /--profile (\S+) \(selfhost\/README\.md, "([^"]+)"\)/.exec(boot(true, "", "on").mock.calls[0][1]) ?? [];
+		expect(repoFile("deploy/compose.yaml")).toMatch(new RegExp(`^ +profiles: \\[${profile}\\]$`, "m"));
+		expect(repoFile("selfhost/README.md")).toMatch(new RegExp(`^## ${section}\\b`, "m"));
 	});
 
 	it("says long tasks are on with the agent service and the worker", () => {

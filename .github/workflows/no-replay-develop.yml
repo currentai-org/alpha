@@ -19,8 +19,8 @@
 # The job's budget is 20 minutes wall (40 for a run of the @on-demand specs), held by its timeout; a run that
 # needs longer is a defect to fix here.
 #
-# Every Monday the same job runs the cross-conversation isolation check instead (the @on-demand spec,
-# e2e/scenarios/cross-conversation-isolation.spec.ts), and so does a manual run with grep "@on-demand".
+# A manual run with grep "@on-demand" runs the cross-conversation isolation check instead (the @on-demand
+# spec, e2e/scenarios/cross-conversation-isolation.spec.ts). Nothing schedules it: it is run before a release.
 # Such a run is titled "Isolation check on develop", which is how release.yml finds the newest one: a
 # release tags only after a green one under 7 days old (.github/scripts/isolation-fresh.sh).
 # .github/scripts/isolation-verdict.mjs grades it in place of the per-spec report: a leak, or a path that
@@ -34,7 +34,7 @@
 name: No-replay scenarios on develop
 # A prove_red run gets its own title: it fails on purpose, and release.yml's gate reads the newest run titled
 # "Isolation check on develop", so a proof run must never hold a release.
-run-name: ${{ inputs.prove_red == 'leak' && 'Isolation alert proof (prove_red, no scenario ran)' || (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '' }}
+run-name: ${{ inputs.prove_red == 'leak' && 'Isolation alert proof (prove_red, no scenario ran)' || (inputs.grep == '@on-demand') && 'Isolation check on develop' || '' }}
 
 on:
   # zizmor: ignore[dangerous-triggers] Deploy runs only on a push to main, a release tag or a manual run, never on a pull request; this job checks out the default branch, never the triggering head, and runs only when that run deployed main
@@ -43,8 +43,6 @@ on:
     types: [completed]
   schedule:
     - cron: "41 5 * * *"
-    # The isolation check, Mondays at 06:17 UTC. isolation below names this string; change both together.
-    - cron: "17 6 * * 1"
   workflow_dispatch:
     inputs:
       grep:
@@ -62,16 +60,16 @@ permissions:
   contents: read
 
 # Runs wait for each other rather than overlap, but GitHub keeps one pending run per group and cancels the
-# older, so a deploy landing while an isolation run waits would cancel it. Isolation runs (the Monday schedule,
-# a grep "@on-demand" dispatch) therefore queue in a group of their own, and may overlap a default run.
+# older, so a deploy landing while an isolation run waits would cancel it. Isolation runs (a grep "@on-demand"
+# dispatch) therefore queue in a group of their own, and may overlap a default run.
 concurrency:
-  group: no-replay-develop${{ (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && '-isolation' || '' }}
+  group: no-replay-develop${{ (inputs.grep == '@on-demand') && '-isolation' || '' }}
   cancel-in-progress: false
 
 jobs:
   no-replay:
-    # An isolation run (the Monday schedule, a grep "@on-demand" dispatch) is named apart in the Actions list.
-    name: ${{ (inputs.grep == '@on-demand' || github.event.schedule == '17 6 * * 1') && 'Isolation check on develop' || '@no-replay scenarios, signed in, on develop' }}
+    # An isolation run (a grep "@on-demand" dispatch) is named apart in the Actions list.
+    name: ${{ (inputs.grep == '@on-demand') && 'Isolation check on develop' || '@no-replay scenarios, signed in, on develop' }}
     # A deploy run counts only when it deployed main to develop; a tag deploys production.
     if: >-
       github.repository == 'currentai-org/alpha' &&
@@ -81,17 +79,17 @@ jobs:
     # 24.04, not ubuntu-latest: Playwright's --with-deps has no package list for Ubuntu 26.04.
     runs-on: ubuntu-24.04
     # An @on-demand run gets 40: the isolation check's own timeout is 32.
-    timeout-minutes: ${{ (inputs.grep != '' || github.event.schedule == '17 6 * * 1') && 40 || 20 }}
+    timeout-minutes: ${{ (inputs.grep != '') && 40 || 20 }}
     outputs:
       leaks: ${{ steps.verdict.outputs.leaks }}
     env:
       SCENARIO_CHAT_SURFACE: "1"
       SCENARIO_WORKERS: "1"
-      # "1" on an isolation run: the Monday schedule, or a manual run asking for it.
-      ISOLATION: ${{ (inputs.grep == '@on-demand' || inputs.prove_red == 'leak' || github.event.schedule == '17 6 * * 1') && '1' || '' }}
-      GREP: ${{ inputs.grep || (github.event.schedule == '17 6 * * 1' && '@on-demand') || '@no-replay' }}
+      # "1" on an isolation run: a manual run asking for it.
+      ISOLATION: ${{ (inputs.grep == '@on-demand' || inputs.prove_red == 'leak') && '1' || '' }}
+      GREP: ${{ inputs.grep || '@no-replay' }}
       # An @on-demand spec runs only when asked for by name (playwright.config.ts).
-      SCENARIO_ON_DEMAND: ${{ (inputs.grep != '' || github.event.schedule == '17 6 * * 1') && '1' || '' }}
+      SCENARIO_ON_DEMAND: ${{ (inputs.grep != '') && '1' || '' }}
       PROVE_RED: ${{ inputs.prove_red || 'none' }}
       EXPECTED_SPECS: "13"
       # Playwright resolves a relative name from the config's folder, so this one is absolute.
@@ -123,7 +121,7 @@ jobs:
         if: steps.secrets.outputs.ready == 'true' && env.PROVE_RED != 'leak'
         run: |
           pnpm install --frozen-lockfile
-          cd web && pnpm exec playwright install --with-deps chromium
+          cd web && sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && pnpm exec playwright install --with-deps chromium
 
       - name: Assert the suite collected every @no-replay spec
         if: steps.secrets.outputs.ready == 'true' && env.GREP == '@no-replay' && env.PROVE_RED != 'leak'

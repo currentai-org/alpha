@@ -5,7 +5,8 @@
  */
 import { writable } from 'svelte/store';
 import { browser } from '$app/env';
-import { catalog, servedIdOf } from './catalog';
+import { catalog, catalogByGatewayId, servedIdOf } from './catalog';
+import { servedSuccessor } from '../../../../config/picker';
 import { heuristicClassify } from './heuristic';
 import { languageModelFor } from './languageModel';
 import type { DraftAnalysis } from './classifier';
@@ -46,6 +47,16 @@ export function pickerChoice(auto: boolean, stored: string, settingsCatalogId: s
 	return auto ? stored : (settingsCatalogId ?? '');
 }
 
+/**
+ * The catalog id that carries on a saved pick whose model was replaced on the picker and is not served
+ * here, or undefined when the pick stands as it is (config/picker.ts SUCCESSORS).
+ */
+export function replacedChoice(choice: string, servedIds: readonly string[]): string | undefined {
+	const gatewayId = catalog.find((m) => m.id === choice)?.gatewayId;
+	if (!gatewayId || servedIdOf(gatewayId, servedIds)) return undefined;
+	return catalogByGatewayId(servedSuccessor(gatewayId, servedIds))?.id;
+}
+
 export interface Resolution {
 	/** A served model id, or undefined to keep the caller's own default. */
 	modelId?: string;
@@ -74,7 +85,8 @@ export function resolveModel(
 	opts: RouteOptions & { analysis?: DraftAnalysis; largeTaskModel?: string; languageModels?: Readonly<Record<string, string>> } = {}
 ): Resolution {
 	if (choice !== AUTO) {
-		const picked = catalog.find((m) => m.id === choice);
+		const current = replacedChoice(choice, servedIds) ?? choice;
+		const picked = catalog.find((m) => m.id === current);
 		// A model the catalog doesn't list, such as one on the person's own local server
 		// (`local:<endpoint>:<model>`, localModels.ts), is picked by its served id, so it counts as
 		// served exactly when that id is. Without this, every local pick would be named unavailable.

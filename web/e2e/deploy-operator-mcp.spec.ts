@@ -8,7 +8,8 @@
 //   2. a signed-in editor's remove is refused with 403;
 //   3. a guest's question runs the query;
 //   4. the admin removes the server, and the next guest question runs none;
-//   5. the admin adds it again by URL, marked for guests, and the next guest question runs it.
+//   5. the admin's add of the same URL is refused, since it resolves to the stack's 10.0.0.0/8 network and /admin
+//      adds only a server at a public address; the next guest question still runs none.
 //
 // Environment: SELFHOST_BASE_URL (default http://localhost:3000), SELFHOST_DIR (deploy/, for the psql that
 // reads sign-in codes and sets roles), OPERATOR_MCP_URL (the proxy's URL as web reaches it).
@@ -55,7 +56,7 @@ async function guestAsks(browser: Browser): Promise<string> {
 	return text;
 }
 
-test("an admin adds and removes an MCP server for everyone in /admin, and a guest's next turn follows", async ({
+test("an admin removes an MCP server for everyone in /admin, can't add one on a private network, and a guest's next turn follows", async ({
 	browser
 }) => {
 	const admin = await staff(browser, 'admin');
@@ -89,10 +90,10 @@ test("an admin adds and removes an MCP server for everyone in /admin, and a gues
 	await admin.getByLabel('URL').fill(SERVER_URL);
 	await admin.getByLabel('Offer its tools to guests too').check();
 	await admin.getByRole('button', { name: 'Add server' }).click();
-	await expect(admin.getByRole('status')).toContainText('Added datasette');
-	const afterAdd = await guestAsks(browser);
-	expect(afterAdd, 'a server added in /admin was not offered on the next guest turn').toContain(
+	await expect(admin.getByRole('alert')).toContainText('at a public address', { timeout: 15_000 });
+	await expect(admin.locator('[data-mcp-server="datasette"]')).toHaveCount(0);
+	const afterRefusedAdd = await guestAsks(browser);
+	expect(afterRefusedAdd, 'a server refused in /admin ran on the next guest turn').not.toContain(
 		QUERY_RAN
 	);
-	expect(afterAdd).toContain(VALUE);
 });

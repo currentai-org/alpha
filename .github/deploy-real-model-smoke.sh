@@ -7,11 +7,12 @@
 #   - a person signs up, signs out and signs in with a password;
 #   - as that member, deploy/smoke.sh gets an answer to a plain question, and then one that searched the
 #     web and cites a source, with neither Wikimedia nor arXiv refusing this cloud host (403, 429);
+#   - asked for a long task, which this install has no sandbox to run, the answer names the operator's Code sandbox;
 #   - a turn with a document attached is answered from a fact only that document holds.
 #
 #   MISTRAL_API_KEY=... .github/deploy-real-model-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
-# Spend: three turns, plus the side calls they make (a title, whether to search) on Mistral Small. Every
+# Spend: four turns, plus the side calls they make (a title, whether to search) on Mistral Small. Every
 # turn's tokens come from web's "[usage] token accounting" log lines and are priced at
 # PRICE_IN_USD_PER_M and PRICE_OUT_USD_PER_M, set above Mistral Large's list price so the figure is a
 # ceiling; side calls log no usage, and the cap leaves room for them. A run whose priced turns pass
@@ -63,10 +64,11 @@ echo "stack up in $(($(date +%s) - started)) s" | tee -a "$summary"
 jar="$work/jar"
 email="real-model-$(date +%s)@example.org"
 password="member-$(cat /proc/sys/kernel/random/uuid)"
+setup_code() { ./first-sign-up-code.sh .env; } # the first account's setup code
 auth() { # PATH BODY
 	local code
 	code=$(curl -s -o "$work/auth" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
-		-H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
+		-H "x-alpha-setup-code: $(setup_code)" -H 'content-type: application/json' -d "$2" "$BASE/chat/api/auth/$1")
 	[ "$code" = 200 ] || fail "$1 answered HTTP $code: $(head -c 300 "$work/auth")"
 }
 auth sign-up/email "$(jq -cn --arg e "$email" --arg p "$password" '{email:$e, password:$p, name:"Member"}')"
@@ -81,6 +83,7 @@ echo "chat: $(grep -m1 '^ok   answer' "$work/chat.log" | cut -c1-200)" | tee -a 
 SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_WEB_SEARCH=always ./smoke.sh | tee "$work/search.log" ||
 	fail "the web search turn failed: $(tail -n 3 "$work/search.log")"
 echo "web search: $(grep -m1 '^ok   cited' "$work/search.log")" | tee -a "$summary"
+grep -E '^ +\[[0-9]+\] ' "$work/search.log" | tee -a "$summary"
 # Wikimedia and arXiv refuse requests from cloud hosts that do not follow their API policy (429, 403).
 # This runner is a cloud host, so a refusal of either here is the one a cloud self-host would see.
 docker compose logs --no-color --no-log-prefix web 2>/dev/null |
@@ -92,6 +95,12 @@ echo "search engines that failed: ${failed:-none}" | tee -a "$summary"
 refused=$(jq -rs 'map(select((.engine | test("^(wikipedia|wikinews|arxiv)")) and (.status == 403 or .status == 429))) | length' \
 	"$work/engines-failed.jsonl")
 [ "$refused" -eq 0 ] || fail "Wikimedia or arXiv refused this cloud host's search: $failed"
+
+# This preset sets up no sandbox. A person who asks for a long task is told what would turn one on.
+SMOKE_CHAT_PATH='' SMOKE_JAR="$jar" SMOKE_EXPECT='Code sandbox' \
+	SMOKE_PROMPT='Can you run a long task in the background for me while I close this tab?' ./smoke.sh | tee "$work/longtask.log" ||
+	fail "the long-task turn failed: $(tail -n 3 "$work/longtask.log")"
+echo "long task: $(grep -m1 '^ok   answer' "$work/longtask.log" | cut -c1-300)" | tee -a "$summary"
 
 # Upload: a document attached to a turn, as the composer sends one (its bytes in base64, named
 # "base64;<name>"), holding a fact the model cannot know from anywhere else.
@@ -116,7 +125,7 @@ echo "ok   upload: $(tr '\n' ' ' <<< "$answer" | cut -c1-200)" | tee -a "$summar
 docker compose logs --no-color --no-log-prefix web 2>/dev/null |
 	jq -cR 'fromjson? | objects | select((.message // .msg) == "[usage] token accounting")' > "$work/usage.jsonl" || true
 turns=$(wc -l < "$work/usage.jsonl")
-[ "$turns" -ge 3 ] || fail "web logged token accounting for $turns turns, not 3, so the spend cannot be counted"
+[ "$turns" -ge 4 ] || fail "web logged token accounting for $turns turns, not 4, so the spend cannot be counted"
 spend=$(jq -rs --argjson pi "$PRICE_IN_USD_PER_M" --argjson po "$PRICE_OUT_USD_PER_M" \
 	'(map(.promptTokens // 0) | add) as $i | (map(.completionTokens // 0) | add) as $o
 	| "\($i) \($o) \((($i * $pi + $o * $po) / 1000000 * 10000 | round) / 10000)"' "$work/usage.jsonl")

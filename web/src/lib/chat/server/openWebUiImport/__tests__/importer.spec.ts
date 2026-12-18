@@ -23,7 +23,7 @@ import { cleanupTestData, createTestConversation, createTestUser } from "$lib/ch
 import { ORG_OIDC_PROVIDER_ID } from "$lib/chat/server/orgOidc";
 import { runImport } from "../importer";
 import { readOpenWebUiSqlite } from "../readSqlite";
-import { IMPORT_ORIGIN } from "../convert";
+import { IMPORT_ORIGIN, MAX_IMPORTED_MESSAGES } from "../convert";
 import { formatReport, reportParity, type ImportReport } from "../report";
 import { importedPath, sidecarPath, type FileDeps } from "../files";
 import { addChat, applyOpenWebUi013Shapes, attachment, buildFixture, FIXTURE_FILES, NEW_CHAT, OWUI_0_13_4_REVISION } from "./owuiFixture";
@@ -54,7 +54,7 @@ afterEach(async () => {
 	await cleanupTestData();
 });
 
-const run = (opts: { dryRun?: boolean } = {}) =>
+const run = (opts: { dryRun?: boolean; linkByEmail?: boolean } = {}) =>
 	runImport(readOpenWebUiSqlite(dbPath), { model: "fixture-model", oauthProvider: "oidc", ...opts });
 const userOf = (r: ImportReport, email: string) => {
 	const u = r.users.find((x) => x.email.toLowerCase() === email.toLowerCase());
@@ -216,10 +216,23 @@ describe.sequential("Open WebUI import", () => {
 		expect(reportParity(second)).toBe(true);
 	});
 
-	it("matches a person who already has an Alpha account on email, and links their subject id rather than making a second person", async () => {
+	it("matches a person who already has an Alpha account on email, and gives that account no sign-in Open WebUI's unverified email vouches for", async () => {
 		const baId = `ba-${randomUUID()}`;
 		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
 		const report = await run();
+
+		expect(userOf(report, "bob@example.org").account).toBe("matched on email, subject id not linked");
+		const people = await getDb().select().from(schema.user).where(eq(schema.user.email, "bob@example.org"));
+		expect(people).toHaveLength(1);
+		expect(await getDb().select().from(schema.account).where(eq(schema.account.userId, baId))).toEqual([]);
+		const shadow = new ObjectId(await shadowUserId(baId));
+		expect(await collections.conversations.countDocuments({ userId: shadow })).toBe(1);
+	});
+
+	it("with the operator's --link-by-email, links an email-matched person's subject id rather than making a second person", async () => {
+		const baId = `ba-${randomUUID()}`;
+		await getDb().insert(schema.user).values({ id: baId, name: "Bob Existing", email: "bob@example.org", emailVerified: true });
+		const report = await run({ linkByEmail: true });
 
 		expect(userOf(report, "bob@example.org").account).toBe("matched on email, subject id linked");
 		const people = await getDb().select().from(schema.user).where(eq(schema.user.email, "bob@example.org"));
@@ -559,5 +572,39 @@ describe.sequential("Open WebUI import where history is sealed", () => {
 
 		const again = await runImport(readClaudeExport(JSON.stringify(claudeFixture()), { email: "" }), { model: "fixture-model", owner: user._id, sealWritesOn: () => false });
 		expect(again.users[0].conversations).toMatchObject({ imported: 0, unchanged: 2 });
+	});
+
+	it("a chat longer than one conversation holds arrives as its parts in order, every message stored, and the report names it", async () => {
+		const { user } = await createTestUser();
+		const n = MAX_IMPORTED_MESSAGES * 2 + MAX_IMPORTED_MESSAGES / 2;
+		const exportOf = () =>
+			JSON.stringify([
+				{
+					uuid: "long-chat",
+					name: "A long chat",
+					created_at: "2026-12-01T00:00:00Z",
+					chat_messages: Array.from({ length: n }, (_, i) => ({ uuid: `m${i}`, sender: i % 2 ? "assistant" : "human", text: `message ${i}` })),
+				},
+			]);
+		const report = await runImport(readClaudeExport(exportOf(), { email: "" }), { model: "fixture-model", owner: user._id, sealWritesOn: () => false });
+
+		const mine = report.users[0];
+		expect(mine.conversations).toMatchObject({ in: 1, imported: 1, skipped: [] });
+		expect(mine.messages).toEqual({ in: n, skipped: 0, stored: n });
+		expect(mine.split).toEqual([{ id: expect.any(String), parts: 3 }]);
+		expect(reportParity(report)).toBe(true);
+		expect(formatReport(report)).toContain("arrived as 3 conversations");
+
+		const parts = await collections.conversations.find({ userId: user._id, syncOrigin: IMPORT_ORIGIN }).toArray();
+		expect(parts.map((c) => c.title).sort()).toEqual(["A long chat (part 1 of 3)", "A long chat (part 2 of 3)", "A long chat (part 3 of 3)"]);
+		const texts = parts
+			.sort((a, b) => a.title.localeCompare(b.title))
+			.flatMap((c) => c.messages.filter((m) => m.from !== "system").map((m) => m.content));
+		expect(texts).toEqual(Array.from({ length: n }, (_, i) => `message ${i}`));
+		for (const c of parts) expect(c.messages.length).toBeLessThanOrEqual(MAX_IMPORTED_MESSAGES + 1);
+
+		const again = await runImport(readClaudeExport(exportOf(), { email: "" }), { model: "fixture-model", owner: user._id, sealWritesOn: () => false });
+		expect(again.users[0].conversations).toMatchObject({ imported: 0, unchanged: 1 });
+		expect(await collections.conversations.countDocuments({ userId: user._id, syncOrigin: IMPORT_ORIGIN })).toBe(3);
 	});
 });

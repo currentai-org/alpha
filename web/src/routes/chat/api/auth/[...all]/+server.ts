@@ -1,11 +1,11 @@
 // Better Auth's own SvelteKit catch-all — self-contained, serves every /chat/api/auth/*
 // request directly via auth.handler. Does not touch event.locals; the authenticateRequest bridge in
 // server/auth.ts is what resolves a Better Auth session into the app's existing locals shape.
-import { toSvelteKitHandler } from "better-auth/svelte-kit";
 import { getAuth } from "$lib/chat/server/betterAuth";
 import { workspaceOrgCreationEnabled } from "$lib/chat/server/workspacesGate";
 import { ensureFlagsPolled } from "$lib/chat/server/flags";
 import { demoMode } from "$lib/chat/server/demo";
+import { requestWithVisitorAddress } from "$lib/chat/server/visitorAddress";
 import { error, type RequestEvent } from "@sveltejs/kit";
 
 // getAuth() is a memoized lazy singleton (see betterAuth.ts) — cheap to call per request, and the only
@@ -39,7 +39,7 @@ async function handler(event: RequestEvent) {
 	if (organizationRouteBlocked(event)) {
 		error(404, "Not found");
 	}
-	return toSvelteKitHandler(getAuth())(event);
+	return getAuth().handler(requestWithVisitorAddress(event));
 }
 
 export const GET = handler;

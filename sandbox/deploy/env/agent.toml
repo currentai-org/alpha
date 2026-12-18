@@ -84,7 +84,7 @@
   # Bearer token for /metrics. The counters are aggregate, so an open endpoint would leak traffic volume
   # rather than content, but there is no reason to leave it open.
   AGENT_METRICS_TOKEN = "REPLACE-with-a-random-token"
-  # SANDBOX: AGENT_SANDBOX_BACKEND=e2b (the code default). The run-code tools run in the
+  # SANDBOX: AGENT_SANDBOX_BACKEND=e2b, which render_env.py sets. The run-code tools run in the
   # conversation's own E2B microVM, never on this host, so the bwrap profile's knobs (AGENT_SANDBOX,
   # AGENT_SANDBOX_REQUIRED, AGENT_RLIMIT*, AGENT_TMPFS_BYTES) configure nothing here and are not set.
   # /healthz `sandbox` names the backend. The E2B key is a Doppler secret and the E2B host comes from the deploy.

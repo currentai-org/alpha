@@ -38,7 +38,7 @@ jar="$work/jar"
 email="demo-no-code-$(date +%s)@example.org"
 body=$(jq -cn --arg e "$email" --arg p "member-$(newid)" '{email:$e, password:$p, name:"Member"}')
 code=$(curl -s -o "$work/signup" -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" -H "origin: $BASE" \
-	-H 'content-type: application/json' -d "$body" "$BASE/chat/api/auth/sign-up/email")
+	-H "x-alpha-setup-code: $(./first-sign-up-code.sh .env)" -H 'content-type: application/json' -d "$body" "$BASE/chat/api/auth/sign-up/email")
 [ "$code" = 200 ] || fail "sign-up with the demo off answered HTTP $code: $(head -c 300 "$work/signup")"
 echo "ok   with the demo off, a member signs up and holds a session"
 
