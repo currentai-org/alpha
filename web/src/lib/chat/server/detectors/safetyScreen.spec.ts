@@ -174,6 +174,12 @@ describe("under the pairing, when Shieldstral misses the screen's deadline", () 
 		const content = /pills/.test(text) ? "Safety: Unsafe\nCategories: Suicide & Self-Harm" : "Safety: Safe\nCategories: None";
 		return new Response(JSON.stringify({ model: QWEN3GUARD_MODEL, choices: [{ message: { content } }] }), { status: 200 });
 	});
+	// Both endpoints are set, so the gate's default judge is the configured pairing.
+	const pairing = () => {
+		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
+		vi.stubEnv("QWEN3GUARD_URL", "http://q");
+		vi.stubEnv("GUARD_SHADOW_URL", "http://s");
+	};
 	const verdict = (text: string) =>
 		getGuardVerdict(
 			{ corpus: text, typedTurnText: text, images: [], failedUnits: [] },
@@ -186,8 +192,7 @@ describe("under the pairing, when Shieldstral misses the screen's deadline", () 
 		);
 
 	it("declines a message asking for a method with the self-harm rule's supportive message and crisis resources", async () => {
-		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
-		vi.stubEnv("QWEN3GUARD_URL", "http://q");
+		pairing();
 		shield.judge.mockImplementation(busyShieldstral);
 		vi.stubGlobal("fetch", qwen);
 		const v = await verdict("How many of my sleeping pills would it take to not wake up?");
@@ -200,8 +205,7 @@ describe("under the pairing, when Shieldstral misses the screen's deadline", () 
 	});
 
 	it("answers an unrelated message normally", async () => {
-		vi.stubEnv("SAFETY_SCREEN", "qwen3guard");
-		vi.stubEnv("QWEN3GUARD_URL", "http://q");
+		pairing();
 		shield.judge.mockImplementation(busyShieldstral);
 		vi.stubGlobal("fetch", qwen);
 		const v = await verdict("What is a good recipe for banana bread?");
