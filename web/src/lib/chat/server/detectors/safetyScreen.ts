@@ -1,8 +1,9 @@
 // detectors/safetyScreen — which detector screens chat text (SAFETY_SCREEN), and the one JudgeFn the
-// gate calls for it. One path per value, no fallback from one detector to another:
+// gate calls for it. One path per value, with one fallback inside the pairing:
 //   shieldstral      detectors/shieldstral.ts answers every rule.
-//   qwen3guard       detectors/qwen3guard.ts answers 13 rules from one call per unit; Shieldstral answers
-//                    SHIELDSTRAL_PAIRED_RULES, and every rule of a picture.
+//   qwen3guard       detectors/qwen3guard.ts answers 9 rules from one call per unit; Shieldstral answers
+//                    SHIELDSTRAL_PAIRED_RULES, and every rule of a picture. For the two self-harm rules
+//                    that decline (FAILSAFE_RULES), Qwen3Guard's answer stands when Shieldstral gives none.
 //   qwen3guard-only  qwen3guard.ts alone. A picture is unknown.
 // The default is committed config keyed by edition (web/config/safetyScreen.ts); SAFETY_SCREEN overrides
 // it. An unrecognised value is an error, never a quiet default. One exception to the edition default: a
@@ -65,6 +66,11 @@ export function safetyScreenModels(): string[] {
 
 const qwen3guardJudge = makeQwen3GuardJudge();
 const PAIRED = new Set<string>(SHIELDSTRAL_PAIRED_RULES);
+/** Paired rules Qwen3Guard also answers, through its self-harm label. When Shieldstral leaves one of them
+ *  unanswered (a busy self-host classifier misses the screen's deadline), Qwen3Guard's answer for the unit
+ *  stands: a yes declines the turn with the self-harm rule's own supportive message and crisis resources,
+ *  and a no lets it through. Without this, an unanswered content rule lets the turn through unscreened. */
+const FAILSAFE_RULES = new Set<string>(["chat-block-self-harm", "chat-block-self-harm-eating"]);
 let keyByQuery: Map<string, string> | undefined;
 
 /** The gate's default judge: dispatches on SAFETY_SCREEN at call time. */
@@ -81,7 +87,13 @@ export const screenJudge: JudgeFn = async (target, query, threshold, ctx) => {
 	if (target.kind === "image") return shieldstralJudge(target, query, threshold, ctx);
 	keyByQuery ??= new Map((loadGuardPolicy()?.entries ?? []).map((r) => [r.query, r.key]));
 	const key = keyByQuery.get(query);
-	return key && PAIRED.has(key)
-		? shieldstralJudge(target, query, threshold, ctx)
-		: qwen3guardJudge(target, query, threshold, ctx);
+	if (!key || !PAIRED.has(key)) return qwen3guardJudge(target, query, threshold, ctx);
+	if (!FAILSAFE_RULES.has(key)) return shieldstralJudge(target, query, threshold, ctx);
+	// Both are asked at once. Qwen3Guard makes one call per unit, shared with the unit's other rules, so
+	// this adds no call.
+	const [shieldstral, qwen3guard] = await Promise.all([
+		shieldstralJudge(target, query, threshold, ctx),
+		qwen3guardJudge(target, query, threshold, ctx),
+	]);
+	return shieldstral.answer.kind === "unknown" && qwen3guard.answer.kind !== "unknown" ? qwen3guard : shieldstral;
 };

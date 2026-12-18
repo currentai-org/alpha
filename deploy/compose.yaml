@@ -161,8 +161,8 @@ services:
     restart: unless-stopped
 
   # Only with the `safety` profile: Qwen's Qwen3Guard-Gen-0.6B classifier (Apache-2.0) on CPU, the service
-  # ../selfhost/compose.yaml runs under the same name. It screens a turn against 13 rules in one call, and
-  # Shieldstral below answers the four it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
+  # ../selfhost/compose.yaml runs under the same name. It screens a turn against 9 rules in one call, and
+  # Shieldstral below answers the eight it cannot (SAFETY_SCREEN=qwen3guard, the self-host default), which
   # fits a 4-CPU box where Shieldstral's per-rule calls miss their deadline. It screens nothing until .env
   # also sets QWEN3GUARD_URL=http://qwen3guard:8080. Its own profile, `qwen3guard`, which setup.sh turns on
   # with `safety` and update.sh adds to an older safety stack once it starts healthy. The GGUF is
