@@ -127,12 +127,14 @@ export function makeQwen3GuardJudge(overrides: Qwen3GuardOverrides = {}): JudgeF
 	const unknown = (httpOk: boolean): JudgeOutcome => ({ answer: { kind: "unknown" }, httpOk });
 
 	return async (target, query, _threshold, ctx): Promise<JudgeOutcome> => {
-		if (ctx.opSignal.aborted || target.kind !== "text") return unknown(target.kind !== "text");
+		if (target.kind !== "text") return unknown(true);
 		const endpoint = overrides.endpoint ?? (qwen3guardBase() ? `${qwen3guardBase()}/v1/chat/completions` : undefined);
 		const key = keyOf(query);
 		if (!endpoint || !key) return unknown(false);
 
+		// A unit's verdict already asked for still answers after the screen's deadline; only a new call is refused.
 		let call = calls.get(target);
+		if (!call && ctx.opSignal.aborted) return unknown(false);
 		if (!call) {
 			call = (async (): Promise<Call> => {
 				try {
