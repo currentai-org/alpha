@@ -127,7 +127,7 @@ answers (`inputGate.ts`, `guardGate.ts`). The profile alone, without the lines, 
 `QWEN3GUARD_URL` is set; Current AI's own deployments read `shieldstral` (`web/config/safetyScreen.ts`).
 A self-host with `GUARD_SHADOW_URL` and no `QWEN3GUARD_URL`, such as a stack set up before the pairing,
 keeps `shieldstral` until you add the second line above. One value per row, and no value falls back to
-another:
+another (the one exception, for two self-harm rules, is under "What to expect"):
 
 | `SAFETY_SCREEN` | Who answers | Needs |
 | --- | --- | --- |
@@ -179,9 +179,8 @@ unless the machine cannot run the 3B model.
 What to expect:
 
 - **It runs out of time often on CPU, and what happens then depends on the rule.** In the default
-  pairing a short message is one Qwen3Guard call plus four Shieldstral calls, for the two child-safety
-  rules, the self-harm method rule and anthropomorphism (`detectors/safetyScreen.ts`); on a loaded 4-CPU
-  laptop that was estimated at 1.2 to 8 s, not measured as a run of the pairing. With
+  pairing a short message is one Qwen3Guard call plus eight Shieldstral calls, for the two child-safety
+  rules, the five self-harm rules and anthropomorphism (`detectors/safetyScreen.ts`). With
   `SAFETY_SCREEN=shieldstral` it is 11 Shieldstral calls, where hosted Alpha makes 17, one per rule: the
   child-safety rules and six others are asked one by one, and for the other nine three grouped
   questions are asked first, and a group's rules only when its answer is yes (`web/config/selfhostScreen.mjs`).
@@ -191,7 +190,10 @@ What to expect:
   the first screen after start took 121 s. Only the child-safety rules fail closed: when one of their
   checks runs out of time, the turn is declined as unchecked. When only content checks (violence,
   self-harm and the rest) run out of time on a short message, the turn is answered without them and
-  the web log records a `[failopen]` warning (`guardGate.ts`). A long message whose content checks were
+  the web log records a `[failopen]` warning (`guardGate.ts`). In the default pairing the self-harm
+  method and eating rules are the exception: Qwen3Guard is asked them too, and when Shieldstral runs out
+  of time its self-harm answer stands, so a message it reads as self-harm gets the crisis message and
+  any other is answered. A long message whose content checks were
   still waiting when the screen ran out of time is declined as unchecked. A screen that finds a block
   before it runs out of time still blocks. For a usable screen, give it a GPU: add `compose.gpu.yaml`
   ("On an NVIDIA GPU", above). The self-host CI's `safety-profile` job prints the times on every pull
