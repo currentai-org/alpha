@@ -614,7 +614,7 @@ services:
     labels: *heal
     profiles: [money-cap-litellm]
     # BerriAI/litellm v1.112.3 (2026-12-07), pinned by digest.
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:083269b7619034e75be8fbbd04aa05abadcdd509cc48b786338bd81bf5754ab4}
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     configs:
       - source: litellm_config
@@ -652,7 +652,7 @@ services:
   money-cap-litellm-init:
     logging: *logging
     profiles: [money-cap-litellm]
-    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799}
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm@sha256:083269b7619034e75be8fbbd04aa05abadcdd509cc48b786338bd81bf5754ab4}
     entrypoint: ["python", "/app/litellm-init.py"]
     configs:
       - source: litellm_init
