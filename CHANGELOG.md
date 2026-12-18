@@ -16,6 +16,14 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+## [0.3.0-preview.48](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.47...v0.3.0-preview.48) (2026-12-18)
+
+### Bug Fixes
+
+* **alerting:** a degraded dependency re-alerts at most every 6 hours ([#873](https://github.com/currentai-org/alpha/pull/873))
+* **currentbot:** CURRENTBOT_OFFERS reaches the bot through its config parameter ([#872](https://github.com/currentai-org/alpha/pull/872))
+* **selfhost:** the default safety screen asks Shieldstral every self-harm rule ([#717](https://github.com/currentai-org/alpha/pull/717))
+
 ## [0.3.0-preview.47](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.46...v0.3.0-preview.47) (2026-12-17)
 
 One database migration (0061) clears the session and account ids that "Get involved" form rows already hold. The column stays, so the previous release can still write to it.
