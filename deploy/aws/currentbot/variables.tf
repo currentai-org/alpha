@@ -20,6 +20,8 @@ variable "bots" {
     data_snapshot = optional(string)
     # One outbound address that outlives the host, for a Slack app whose IP allow-list names it.
     fixed_address = optional(bool, false)
+    # IAM role ARNs that may decrypt this bot's parameters besides its host, dev only (modules/bot, host.tf).
+    extra_decryptors = optional(list(string), [])
   }))
   default = { prd = {} }
   validation {

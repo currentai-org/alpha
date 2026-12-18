@@ -66,3 +66,17 @@ variable "alarm_topic_arn" {
   description = "The SNS topic every alarm of this bot notifies (the root's alerting.tf)."
   type        = string
 }
+
+variable "extra_decryptors" {
+  description = "IAM role ARNs besides the host's that the secrets key lets decrypt, through SSM only. Dev only."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = var.env == "dev" || length(var.extra_decryptors) == 0
+    error_message = "Only dev's secrets key may name extra decryptors; prd's stays the host's alone."
+  }
+  validation {
+    condition     = alltrue([for a in var.extra_decryptors : can(regex("^arn:aws:iam::[0-9]{12}:role/.+$", a))])
+    error_message = "extra_decryptors takes IAM role ARNs."
+  }
+}

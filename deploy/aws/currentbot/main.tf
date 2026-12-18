@@ -58,6 +58,7 @@ module "bot" {
   ami                      = each.value.ami
   data_snapshot            = each.value.data_snapshot
   fixed_address            = each.value.fixed_address
+  extra_decryptors         = each.value.extra_decryptors
   tags                     = local.tags
   permissions_boundary_arn = var.permissions_boundary_arn
   iam_path                 = var.iam_path

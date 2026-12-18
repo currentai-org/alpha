@@ -83,29 +83,65 @@ resource "aws_iam_instance_profile" "host" {
 # anyone. Encrypt and GenerateDataKey, which release.sh's put-parameter uses, stay open. The account's root keeps
 # kms:* on the key, so an administrator can still rewrite this policy: that is the break-glass, and it leaves a
 # PutKeyPolicy event in CloudTrail.
+#
+# On dev, var.extra_decryptors may name other roles that read a parameter through SSM: they may Decrypt only via SSM,
+# and re-encrypting and grants stay the host's alone. With the list empty, as on prd, the policy is the single deny
+# above, unchanged.
+locals {
+  key_admin = {
+    Sid       = "AccountAdministers"
+    Effect    = "Allow"
+    Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.this.account_id}:root" }
+    Action    = "kms:*"
+    Resource  = "*"
+  }
+  host_only = [{
+    Sid       = "OnlyTheHostDecrypts"
+    Effect    = "Deny"
+    Principal = { AWS = "*" }
+    Action    = ["kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
+    Resource  = "*"
+    Condition = { ArnNotEquals = { "aws:PrincipalArn" = aws_iam_role.host.arn } }
+  }]
+  host_and_extra = [
+    {
+      Sid       = "OnlyTheHostReEncryptsOrGrants"
+      Effect    = "Deny"
+      Principal = { AWS = "*" }
+      Action    = ["kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
+      Resource  = "*"
+      Condition = { ArnNotEquals = { "aws:PrincipalArn" = aws_iam_role.host.arn } }
+    },
+    {
+      # A negated operator with several values refuses a principal that matches none of them.
+      Sid       = "OnlyTheHostAndNamedRolesDecrypt"
+      Effect    = "Deny"
+      Principal = { AWS = "*" }
+      Action    = "kms:Decrypt"
+      Resource  = "*"
+      Condition = { ArnNotEquals = { "aws:PrincipalArn" = concat([aws_iam_role.host.arn], var.extra_decryptors) } }
+    },
+    {
+      Sid       = "NamedRolesDecryptOnlyThroughSSM"
+      Effect    = "Deny"
+      Principal = { AWS = "*" }
+      Action    = "kms:Decrypt"
+      Resource  = "*"
+      Condition = {
+        ArnEquals       = { "aws:PrincipalArn" = var.extra_decryptors }
+        StringNotEquals = { "kms:ViaService" = "ssm.${var.region}.amazonaws.com" }
+      }
+    },
+  ]
+}
+
 resource "aws_kms_key" "secrets" {
-  description         = "${local.name} secrets: only ${local.name}-host may decrypt"
+  description         = length(var.extra_decryptors) == 0 ? "${local.name} secrets: only ${local.name}-host may decrypt" : "${local.name} secrets: only ${local.name}-host and named roles, through SSM, may decrypt"
   enable_key_rotation = true
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "AccountAdministers"
-        Effect    = "Allow"
-        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.this.account_id}:root" }
-        Action    = "kms:*"
-        Resource  = "*"
-      },
-      {
-        Sid       = "OnlyTheHostDecrypts"
-        Effect    = "Deny"
-        Principal = { AWS = "*" }
-        Action    = ["kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
-        Resource  = "*"
-        Condition = { ArnNotEquals = { "aws:PrincipalArn" = aws_iam_role.host.arn } }
-      },
-    ]
-  })
+  policy = (length(var.extra_decryptors) == 0
+    ? jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.host_only) })
+    : jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.host_and_extra) })
+  )
 }
 
 resource "aws_kms_alias" "secrets" {
