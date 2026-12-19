@@ -37,7 +37,7 @@ locals {
       state_key         = "env:/production/agent/terraform.tfstate"
     }
   }
-  agent_stacks = { for k, v in local.all_agent_stacks : k => v if contains(var.stacks, k) }
+  agent_stacks = var.enable_agent_deploy_roles ? { for k, v in local.all_agent_stacks : k => v if contains(var.stacks, k) } : {}
   account      = data.aws_caller_identity.current.account_id
   part         = data.aws_partition.current.partition
 }
