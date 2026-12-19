@@ -152,6 +152,9 @@ check "a changed value alone is written" "$rc $(grep -c '/config$' "$work/put")"
 # The bot posts its capability offers only when CURRENTBOT_OFFERS=post reaches it, through this config parameter.
 secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_OFFERS"
 check "a store holding CURRENTBOT_OFFERS writes it to the config" "$rc $(grep -cx 'CURRENTBOT_OFFERS=v' "$work/config")" "0 1"
+# The alert pass reads its channels and its post switch through the same parameter.
+secrets LIVE="$LIVE_OK" STORE="$ALL CURRENTBOT_ALERT_CHANNELS CURRENTBOT_ALERT_EXPLAIN"
+check "a store holding the alert settings writes both to the config" "$rc $(grep -cxE 'CURRENTBOT_ALERT_(CHANNELS|EXPLAIN)=v' "$work/config")" "0 2"
 secrets CONFIG_ERR="An error occurred (AccessDeniedException)"
 check "a config it cannot read writes nothing" "$rc $wrote" "1 "
 
