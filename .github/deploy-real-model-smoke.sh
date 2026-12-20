@@ -12,6 +12,9 @@
 #
 #   MISTRAL_API_KEY=... .github/deploy-real-model-smoke.sh   # from the repository root; ALPHA_IMAGE picks web's image
 #
+# TASK_MODEL_UNSET=1 drops the TASK_MODEL line setup.sh writes, so side calls and the support check run on
+# the first model the list offers, as on a provider self-host where the operator left it unset.
+#
 # Spend: four turns, plus the side calls they make (a title, whether to search) on Mistral Small. Every
 # turn's tokens come from web's "[usage] token accounting" log lines and are priced at
 # PRICE_IN_USD_PER_M and PRICE_OUT_USD_PER_M, set above Mistral Large's list price so the figure is a
@@ -55,6 +58,11 @@ ALPHA_PRESET=box-provider ALPHA_KEYS=mistral ALPHA_API_KEY="$MISTRAL_API_KEY" AL
 	./setup.sh < /dev/null > "$work/setup.log" 2>&1 || { cat "$work/setup.log" >&2; fail "setup.sh failed"; }
 grep -qx 'OPENAI_BASE_URL=https://api.mistral.ai/v1' .env || fail "setup.sh did not point chat at Mistral's API"
 echo "setup.sh wrote: $(grep -E '^(COMPOSE_PROFILES|OPENAI_BASE_URL|TASK_MODEL)=' .env | tr '\n' ' ')" | tee -a "$summary"
+if [ "${TASK_MODEL_UNSET:-}" = 1 ]; then
+	sed -i '/^TASK_MODEL=/d' .env
+	! grep -q '^TASK_MODEL=' .env || fail "TASK_MODEL is still set in .env"
+	echo "TASK_MODEL removed from .env: side calls run on the first listed model" | tee -a "$summary"
+fi
 
 started=$(date +%s)
 docker compose up -d --wait --wait-timeout 900

@@ -16,6 +16,11 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+    inputs:
+      task_model_unset:
+        description: "Leave TASK_MODEL unset, so side calls and the support check run on the first listed model"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,4 +60,5 @@ jobs:
       - name: The one-key install answers, for real
         env:
           MISTRAL_API_KEY: ${{ steps.key.outputs.key }}
+          TASK_MODEL_UNSET: ${{ inputs.task_model_unset && '1' || '' }}
         run: ./.github/deploy-real-model-smoke.sh
