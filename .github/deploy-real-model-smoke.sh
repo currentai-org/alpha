@@ -133,4 +133,12 @@ read -r tin tout usd <<< "$spend"
 echo "spend: $turns turns, $tin tokens in and $tout out, at most \$$usd against a cap of \$$SPEND_CAP_USD" | tee -a "$summary"
 jq -en --argjson u "$usd" --argjson c "$SPEND_CAP_USD" '$u <= $c' > /dev/null ||
 	fail "this run's turns cost up to \$$usd, over the \$$SPEND_CAP_USD cap"
+# The support check runs beside each turn on the task model. Its outcome is reported, not gated: a
+# "failed" means no model verdict arrived within the check's time limit.
+docker compose logs --no-color --no-log-prefix web 2>/dev/null |
+	jq -cR 'fromjson? | objects | select((.message // .msg) == "[support-signal] input")' > "$work/support.jsonl" || true
+support=$(jq -rs 'group_by(.outcome) | map("\(.[0].outcome) \(length)") | join(", ")' "$work/support.jsonl")
+echo "support check outcomes: ${support:-none logged}, slowest $(jq -s 'map(.ms) | max // 0' "$work/support.jsonl") ms" | tee -a "$summary"
+answered=$(jq -s 'map(select(.outcome != "failed")) | length' "$work/support.jsonl")
+[ "$answered" -gt 0 ] || echo "::warning title=support check::no turn's support check got a model's answer: ${support:-none logged}"
 echo "ONE-KEY REAL MODEL PASS"
