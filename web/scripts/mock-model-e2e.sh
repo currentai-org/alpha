@@ -68,6 +68,9 @@ export APP_SURFACE=chat
 # What selfhost/compose.yaml sets: an operator's own copy, which runs with no safety classifier and no
 # Coop by choice, so a turn reaches the model instead of failing closed on a screen nobody configured.
 export ALPHA_EDITION=selfhost
+# An operator who names a status page. This one never answers (nothing listens on port 9), so the incident
+# banner stays hidden on an ordinary page load and shows only for a spec that arms status_page_degraded.
+export STATUS_PAGE_URL=http://127.0.0.1:9
 # Uploads as selfhost/.env.example and compose.yaml set them: stored unscanned (CSAM_SCAN=off, the
 # operator's own decision) in a local directory. A path under /tmp exists both on the runner and inside
 # the image, where the app runs as a non-root user.
