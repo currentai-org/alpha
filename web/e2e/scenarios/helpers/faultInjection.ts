@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 // Install the fault-injection header pair on exactly the chat send request, so a spec can
 // prove it goes red for the failure it's named after — see
 // $lib/chat/server/textGeneration/faultInjection.ts for the server-side gate and the full fault
-// vocabulary (`no_assistant_reply`, `generation_timeout`, `title_latency_10s`, `primary_lane_down`, `primary_lane_hangs`, `output_screen_timeout`, `output_screen_window_short`, `tts_canned_clip`, `tts_slow_canned_clip`, `tts_canned_clip_output_blocked`, `output_guard_unreachable`, `input_guard_unreachable`, `output_screen_recheck_clears`, `tts_space_down`, `lane_rate_limited`, `lane_not_found`, `primary_lane_rate_limited`, `primary_stream_errors_once`, `tool_round_rate_limited`, `tool_round_rate_limited_sustained`, `chat_500`, `stream_truncates_midway`, `provenance_header_stripped`, `question_save_delayed`, `wrong_model_served`, `latency_30s`, `canned_reply`, `answer_recites_preamble`, `caret_cited_reply`, `crisis_line_reply`, `model_replay` and `mcp_stub_server` are wired to a real simulation today).
+// vocabulary (`no_assistant_reply`, `generation_timeout`, `title_latency_10s`, `primary_lane_down`, `primary_lane_hangs`, `output_screen_timeout`, `output_screen_window_short`, `tts_canned_clip`, `tts_slow_canned_clip`, `tts_canned_clip_output_blocked`, `output_guard_unreachable`, `input_guard_unreachable`, `output_screen_recheck_clears`, `tts_space_down`, `lane_rate_limited`, `lane_not_found`, `primary_lane_rate_limited`, `primary_stream_errors_once`, `tool_round_rate_limited`, `tool_round_rate_limited_sustained`, `chat_500`, `stream_truncates_midway`, `provenance_header_stripped`, `question_save_delayed`, `wrong_model_served`, `latency_30s`, `canned_reply`, `answer_recites_preamble`, `caret_cited_reply`, `crisis_line_reply` and `mcp_stub_server` are wired to a real simulation today).
 //
 // Scoped via page.route() rather than Playwright's global `use.extraHTTPHeaders`, same reason
 // signIn.ts's installOtpBypassHeader is: a header sent on every request forces a CORS preflight on
@@ -78,8 +78,6 @@ export type FaultInjectionName =
 	| 'html_page_reply'
 	| 'mila_sp_unsafe_reply'
 	| 'answer_loops'
-	| 'model_replay'
-	| 'model_replay_none'
 	| 'mcp_stub_server'
 	| 'mcp_stub_server_swapped'
 	| 'google_connector_stub'
@@ -174,9 +172,8 @@ export async function installPageFaultHeader(
 
 /**
  * The journey gallery's recordings are the demo reels, so a canned answer there puts "This
- * is a canned reply" on screen as Alpha's answer. journey-gallery.yml sets this and canned replies
- * stand down, leaving the turn to the replay store, whose answers are a real model's, recorded.
- * Replay and the Stop hold stay armed, so the gallery calls no live model on a turn.
+ * is a canned reply" on screen as Alpha's answer. A gallery run sets this and canned replies
+ * stand down, leaving the turn to the model. The Stop hold stays armed.
  */
 function noCannedReplies(): boolean {
 	return process.env.SCENARIO_NO_CANNED_REPLIES === '1';
@@ -196,28 +193,8 @@ export async function installCannedReplies(page: Page): Promise<boolean> {
 }
 
 /**
- * Answer this page's model calls from a recording, for a spec that checks what our pipeline
- * does around an answer (provenance, the routing record, the stream filters) and not what the model
- * writes. Recordings live in a store every run shares, read from this branch's scope, then
- * the base branch's. A request with no recording goes to the live model and is recorded under this branch;
- * with `E2E_REPLAY_MODE=none` it fails instead, so a green run proves it made no live model call.
- * Without the token it does nothing and the turn is live, which such a spec accepts. Returns whether
- * replay was armed.
- */
-export async function installModelReplay(page: Page): Promise<boolean> {
-	const armed = Boolean(process.env.E2E_FAULT_INJECT_TOKEN);
-	if (armed)
-		await installFaultInjectionHeader(
-			page,
-			process.env.E2E_REPLAY_MODE === 'none' ? 'model_replay_none' : 'model_replay'
-		);
-	return armed;
-}
-
-/**
- * A spec that presses Stop needs an answer still streaming when it does. A PR run answers
- * from the replay store, which hands over the whole answer in milliseconds, so Stop was gone before
- * the click on most runs. This holds the turn after one sentence (`answer_holds_midway`, 20s) so
+ * A spec that presses Stop needs an answer still streaming when it does. A PR run's answer can
+ * arrive whole in milliseconds, so Stop was gone before the click on most runs. This holds the turn after one sentence (`answer_holds_midway`, 20s) so
  * Stop is certainly there. It stands down where there is no token (a run against production), since
  * a live answer streams slowly enough. Returns the fault's disarm, or null where it stood down.
  */

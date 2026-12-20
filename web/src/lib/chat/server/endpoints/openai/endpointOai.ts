@@ -29,7 +29,6 @@ import { wireModelId } from "./providerPin";
 import { endpointApiKey } from "$lib/chat/server/endpointKey";
 import { peekServedModel, sameModelId, withServedModel, withoutLitellmProvider } from "./servedModelPeek";
 import { isSameMistralModel, routerUpstreamFor } from "$lib/chat/server/mistralVersions";
-import { MOCK_HEADER, replayOrRecord, type ReplayMode } from "./modelReplay";
 import { getRequestContext } from "$lib/chat/server/requestContext";
 import { budgetedRetry, meterRoundTokens } from "$lib/chat/server/db/longTaskTokenAllowance";
 import { modelPrice } from "$lib/chat/server/modelPrice";
@@ -119,9 +118,6 @@ const SERVES_USER_ANSWER_HEADER = "ChatUI-Serves-User-Answer";
  * marker above. customFetch strips it before the request leaves, so no host ever sees it.
  */
 const FAULT_SUBSTITUTE_HEADER = "ChatUI-Fault-Substitute-Model";
-
-/** Per-request carrier for the `model_replay` faults' mode, stripped the same way. */
-const FAULT_REPLAY_HEADER = "ChatUI-Fault-Model-Replay";
 
 /**
  * Macro expansion: `{{name}}` inside a LOCAL endpoint's custom header VALUE (defaultHeaders,
@@ -329,46 +325,15 @@ export async function endpointOai(
 		let gatewayCooldownRetried = false;
 		const outgoing = new Headers(init?.headers);
 		const substitute = outgoing.get(FAULT_SUBSTITUTE_HEADER) ?? undefined;
-		const replayHeader = outgoing.get(FAULT_REPLAY_HEADER);
-		// The answer call names its mode in a header; a side call through this endpoint (title,
-		// search decision, reasoning summary) inherits the request's mode from its context instead.
-		const replay: ReplayMode | null =
-			replayHeader === "none" ? "none" : replayHeader ? "new_episodes" : (getRequestContext()?.replayMode ?? null);
-		if (substitute || replay) {
+		if (substitute) {
 			outgoing.delete(FAULT_SUBSTITUTE_HEADER);
-			outgoing.delete(FAULT_REPLAY_HEADER);
 			init = { ...init, headers: outgoing };
 		}
 		for (let attempt = 1; attempt <= SAME_BACKEND_RETRY_ATTEMPTS; attempt++) {
 			const sentAt = Date.now();
 			const sent = init;
-			let response = replay
-				? await replayOrRecord(url, sent, (i) => baseFetch(url, i), { requestedModel, attempt }, replay, {
-						// Keyed on our id, not the wire id MISTRAL_CHAT_MODEL_MAP resolves it to, so an env
-						// pin change does not miss every recording (modelReplay.ts keyedBody).
-						appModelId: servedAs ?? requestedModel,
-					})
-				: await baseFetch(url, init);
+			let response = await baseFetch(url, sent);
 			if (substitute) response = await withServedModel(response, substitute);
-
-			// The wrong_model_served fault stands for a gateway that swaps the model on every call. A mock
-			// answer (a PR run's replay miss, modelReplay.ts) has none of the gateway headers the
-			// substitution check below reads, so that check would pass the swap through as the turn's answer
-			// under the substitute's id. It is shed here with the same 503. Neither the fault nor a mock
-			// answer reaches production.
-			if (substitute && response.headers.get(MOCK_HEADER) === "1") {
-				await response.body?.cancel().catch(() => {});
-				logger.error(
-					{ requestedModel, served: substitute, substituted: true, mock: true, attempt },
-					"[serving] wrong_model_served fault on a mock answer — shedding as the gateway check would"
-				);
-				return new Response(
-					JSON.stringify({
-						error: { message: "model substitution exhausted retries", type: "server_error" },
-					}),
-					{ status: 503, headers: { "content-type": "application/json" } }
-				);
-			}
 
 			// A 429 here reports a deployment cooldown at the gateway, rather than any rate limit
 			// applied to this deployment's key. LiteLLM puts the interval in the 429's body prose
@@ -660,17 +625,12 @@ export async function endpointOai(
 			locals,
 			servesUserAnswer,
 			substituteServedModel: substitute,
-			replayModelCalls,
-		}: Pick<
-			EndpointParameters,
-			"conversationId" | "locals" | "servesUserAnswer" | "substituteServedModel" | "replayModelCalls"
-		>,
+		}: Pick<EndpointParameters, "conversationId" | "locals" | "servesUserAnswer" | "substituteServedModel">,
 		modelId: string
 	) => ({
 		"ChatUI-Conversation-ID": conversationId?.toString() ?? "",
 		[SERVES_USER_ANSWER_HEADER]: servesUserAnswer ? "1" : "0",
 		...(substitute ? { [FAULT_SUBSTITUTE_HEADER]: substitute } : {}),
-		...(replayModelCalls ? { [FAULT_REPLAY_HEADER]: replayModelCalls } : {}),
 		"X-use-cache": "false",
 		...(config.USE_USER_TOKEN === "true" && locals?.token
 			? { Authorization: `Bearer ${locals.token}` }
@@ -704,7 +664,6 @@ export async function endpointOai(
 			provider,
 			servesUserAnswer,
 			substituteServedModel,
-			replayModelCalls,
 			rateLimitEveryLane,
 			paymentRequiredEveryLane,
 		}) => {
@@ -748,7 +707,7 @@ export async function endpointOai(
 					...endUser(locals),
 					...extraBody,
 				},
-				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel, replayModelCalls }, modelId),
+				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel }, modelId),
 			};
 			logger.info({ ...describeRequest(sent.body, sent.headers, isTestDeployment()), lane }, "[request] sent");
 			const openAICompletion = await openai.completions.create(body, { ...sent, signal: abortSignal });
@@ -782,7 +741,6 @@ export async function endpointOai(
 			rateLimitToolRoundSustained,
 			toolTranscript,
 			substituteServedModel,
-			replayModelCalls,
 			rateLimitEveryLane,
 			paymentRequiredEveryLane,
 		}) => {
@@ -1001,7 +959,7 @@ export async function endpointOai(
 					...endUser(locals),
 					...extraBody,
 				},
-				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel, replayModelCalls }, modelId),
+				headers: requestHeaders({ conversationId, locals, servesUserAnswer, substituteServedModel }, modelId),
 			});
 
 			// Handle both streaming and non-streaming responses with appropriate processors. Each resolves

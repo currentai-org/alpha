@@ -88,7 +88,6 @@ const STATEFUL_SERVER_SPECS = [
 	'src/routes/chat/api/v2/keys/history/history-key.stateful.spec.ts',
 	// the second-opinion panel skips a seat marked busy under the request's scope, on real alert_state.
 	'src/routes/chat/api/second-opinion/busySeats.stateful.spec.ts',
-	'src/lib/chat/server/endpoints/openai/replayStore.spec.ts',
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',

@@ -42,8 +42,6 @@ import {
 	QUESTION_SAVE_DELAY_MS,
 	outputScreenWindowFaultMs,
 	resolveFaultInjection,
-	resolveGuardLive,
-	resolveReplayMode,
 	SESSION_RATE_LIMIT_FAULT,
 	DAILY_TURN_CAP_FAULT,
 	unreachableGuardJudge,
@@ -440,11 +438,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// turn resolves to null in one branch, so there's no reason to defer it into the stream body where
 	// ctx gets built. See faultInjection.ts for the full gate.
 	const faultInjection = await resolveFaultInjection(request);
-	// A scenario run replays every model call this turn makes, from the answer to its side
-	// calls, which read the mode from the request's context.
-	const replayMode = await resolveReplayMode(request);
-	if (replayMode) updateRequestContext({ replayMode });
-	if (await resolveGuardLive(request)) updateRequestContext({ guardLive: true });
 	// The turn checks and writes history MACs as after a MAC key rotation. See sealedTurn.ts.
 	if (faultInjection === "history_mac_key_rotated") updateRequestContext({ macKeyRotated: true });
 	// A long task's turn meters its model rounds against the account's daily long-task budget, which the
@@ -461,7 +454,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// stream exists, so a spec sees what a visitor gets when the turn's request itself fails.
 	if (faultInjection === "chat_500") error(500, "Internal Error");
 	// The router is an ocean away from fra1; open its connection while retrieval runs (upstreamFetch.ts).
-	if (!replayMode) preconnectRouter();
+	preconnectRouter();
 
 	// A new generation invalidates any stale stop marker for this conversation.
 	// The abortedGenerations collection is the cross-pod abort channel:
@@ -3990,7 +3983,6 @@ export async function POST({ request, locals, params, getClientAddress }) {
 			// fault" from "the fault never reached the server". Only present when resolveFaultInjection
 			// accepted the caller's secret, which is preview/development only.
 			...(faultInjection ? { "X-Fault-Injected": faultInjection } : {}),
-			...(replayMode ? { "X-Model-Replay": replayMode } : {}),
 		},
 	});
 }

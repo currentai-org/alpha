@@ -5,7 +5,7 @@ import { chatEntry } from './helpers/chatEntry';
 import { phrase } from './helpers/text';
 import { warmupContext } from './helpers/warmup';
 import { pinnedChatEntry } from './helpers/servedModel';
-import { installFaultInjectionHeader, installModelReplay } from './helpers/faultInjection';
+import { installFaultInjectionHeader } from './helpers/faultInjection';
 import { journeyStep } from './helpers/journeyStep';
 import { startChattingPastWelcome } from './helpers/welcome';
 import { backendHost, laneVendor } from '../../src/lib/chat/servingProvenance';
@@ -57,16 +57,6 @@ test(
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {
 			await startChattingPastWelcome(welcomeDialog);
-		});
-
-		// The answer's model bytes come from a committed recording; the routing record, the
-		// badge and every check below run for real on them. With no recording for this request the turn
-		// is live and recorded for `pnpm replay:harvest`.
-		test.info().annotations.push({
-			type: 'SOL-92',
-			description: (await installModelReplay(page))
-				? 'model calls replayed'
-				: 'live (no fault token)'
 		});
 
 		await page.goto(chatEntry(), { waitUntil: 'commit' });

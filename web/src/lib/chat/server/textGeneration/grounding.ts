@@ -600,7 +600,7 @@ export function stripResponseTags(text: string): string {
 // An answer drawn from an attached policy can say only "the attached policy", so the
 // person can't tell which file was read. The file name reaches the model only in
 // prepareTurnMedia's `<document name="…">` wrapper, so the note rides only a conversation holding one,
-// and every turn without a document keeps its prompt, and its replay key, unchanged. Models often
+// and every turn without a document keeps its prompt unchanged. Models often
 // repeat the question's "the attached policy" instead of the document's own title, so the note names
 // both and says the question's wording is not enough.
 export const ATTACHED_DOCUMENT_NOTE =

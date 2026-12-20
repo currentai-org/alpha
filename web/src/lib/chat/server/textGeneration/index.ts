@@ -30,8 +30,7 @@ import { browserLanguageNote, messageLanguageNote, switchedLanguageNote, weakLan
 import { readMessageLanguage } from '../declineCopy';
 import { lowResourcePerModelEnabled } from '../languageFallbackGate';
 import { clefConfig } from '../clefRoutingGate';
-import { clefFetch, clefLanguageOf } from '../clefClassify';
-import { getRequestContext } from '../requestContext';
+import { clefLanguageOf } from '../clefClassify';
 import { usesModelDecoding } from '../harness';
 import {
 	buildProvenanceFacts,
@@ -671,7 +670,7 @@ export async function* textGenerationWithoutTitle(
 	// our own UI and judges nothing the model writes. It is stamped as a fixed reply and sends no routing
 	// record, so the footer and X-ray say no model wrote it, as the text itself does. Naming the
 	// conversation's model here would have X-ray credit that model for "no model wrote it"; a spec that
-	// needs a model named on its answer uses `model_replay` instead.
+	// needs a model named on its answer lets the model answer instead.
 	// `crisis_line_reply` is the same with CRISIS_LINE_TOKENS, `crisis_number_reply` with
 	// CRISIS_NUMBER_TOKENS, `emergency_number_reply` with EMERGENCY_NUMBER_TOKENS,
 	// `mila_sp_unsafe_reply` with MILA_SP_UNSAFE_TOKENS, and `html_page_reply` with HTML_PAGE_TOKENS.
@@ -1191,8 +1190,7 @@ export async function* textGenerationWithoutTitle(
 			: [];
 	if (weak.length) {
 		const lastUser = ctx.messages.findLast((m) => m.from === 'user')?.content ?? '';
-		const fetchImpl = clefFetch(getRequestContext()?.replayMode ?? null);
-		const weakNote = await weakLanguageNote(lastUser, weak, (t, extra) => clefLanguageOf(t, extra, clefConfig(), fetchImpl));
+		const weakNote = await weakLanguageNote(lastUser, weak, (t, extra) => clefLanguageOf(t, extra, clefConfig()));
 		if (weakNote) {
 			preprompt = preprompt ? `${preprompt}\n\n${weakNote.note}` : weakNote.note;
 			// Recorded on the turn so XRAY can say the answer was asked for in that language.

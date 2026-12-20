@@ -28,8 +28,7 @@ import { config } from "$lib/chat/server/config";
 import { captureServerException } from "$lib/chat/server/errorTracking";
 import { logger } from "$lib/chat/server/logger";
 import { MetricsServer } from "$lib/chat/server/metrics";
-import { replayAwareFetch } from "$lib/chat/server/openaiClient";
-import { getRequestContext } from "$lib/chat/server/requestContext";
+import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import {
 	classifyQueryIntent,
@@ -192,7 +191,7 @@ async function getJSON(
 	signal?: AbortSignal,
 	headers?: Record<string, string>
 ): Promise<unknown> {
-	const res = await replayAwareFetch(url, { headers: { "User-Agent": searchUserAgent(), ...headers }, signal }, { liveOnMiss: true });
+	const res = await upstreamFetch(url, { headers: { "User-Agent": searchUserAgent(), ...headers }, signal });
 	if (!res.ok) {
 		throw new EngineHttpError(url, res.status);
 	}
@@ -200,7 +199,7 @@ async function getJSON(
 }
 
 async function getText(url: string, signal?: AbortSignal): Promise<string> {
-	const res = await replayAwareFetch(url, { headers: { "User-Agent": searchUserAgent() }, signal }, { liveOnMiss: true });
+	const res = await upstreamFetch(url, { headers: { "User-Agent": searchUserAgent() }, signal });
 	if (!res.ok) {
 		throw new EngineHttpError(url, res.status);
 	}
@@ -213,9 +212,8 @@ async function postJSON(
 	signal?: AbortSignal,
 	headers?: Record<string, string>
 ): Promise<unknown> {
-	// Firecrawl is the only caller, and it bills per call. In a scenario run this replays a
-	// recording like a model call does; anywhere else it is plain fetch.
-	const res = await replayAwareFetch(url, {
+	// Firecrawl is the only caller, and it bills per call.
+	const res = await upstreamFetch(url, {
 		method: "POST",
 		headers: { "User-Agent": searchUserAgent(), "Content-Type": "application/json", ...headers },
 		body: JSON.stringify(body),
@@ -1084,8 +1082,7 @@ export async function searchArxiv(
 	// OpenAlex's citation-ranked classics, so this still broadens recency where it's relevant.
 	u.searchParams.set("sortBy", "relevance");
 	u.searchParams.set("max_results", String(limit));
-	// A scenario run replays arXiv from a recording, so only a call that may reach arXiv takes a turn.
-	if (!getRequestContext()?.replayMode && !takeArxivTurn()) {
+	if (!takeArxivTurn()) {
 		MetricsServer.getMetrics().search.engineSkippedTotal.inc({ engine: "arxiv", reason: "paced" });
 		return [];
 	}

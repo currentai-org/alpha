@@ -27,16 +27,6 @@ export interface RequestContext {
 	hubCalls?: Record<string, number>;
 	/** How many of those Hub calls answered 429. */
 	hubThrottled?: number;
-	/** The model replay mode this request's scenario run asked for (faultInjection.ts's
-	 *  resolveReplayMode), read by every model call the turn makes: the answer, its side calls through
-	 *  endpointOai.ts, and the SDK clients openaiClient.ts builds. Undefined on any request without the
-	 *  fault-inject token. */
-	replayMode?: import("$lib/chat/server/endpoints/openai/modelReplay").ReplayMode;
-	/** A `@real-screen` spec on a run that calls live models asked for the live guard
-	 *  (faultInjection.ts's resolveGuardLive), so detectors/shieldstral.ts calls it live and records over
-	 *  a stored verdict that shieldstral.ts's guardRefreshDue marks due, off-peak. Undefined
-	 *  on any request without the fault-inject token. */
-	guardLive?: boolean;
 	/** This send asked for the `history_mac_key_rotated` fault, read by sealedTurn.ts's macRing, so the
 	 *  turn checks and writes MACs as a deployment does after its MAC key is rotated. Undefined on any
 	 *  request without the fault-inject token. */

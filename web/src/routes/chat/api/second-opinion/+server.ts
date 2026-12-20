@@ -21,13 +21,8 @@ import { parseVerdict } from "$lib/chat/server/compareVerdict";
 import { earlierTurns, earlierTurnsBlock, type EarlierTurn } from "$lib/chat/server/secondOpinionContext";
 import { prepareTurnMedia } from "$lib/chat/server/chat/prepareTurnMedia";
 import { multimodalEnabled } from "$lib/chat/server/textOnly";
-import {
-	resolveBusyScope,
-	resolveFaultInjection,
-	resolveReplayMode,
-} from "$lib/chat/server/textGeneration/faultInjection";
+import { resolveBusyScope, resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import { busyModels } from "$lib/chat/server/modelBusy";
-import { updateRequestContext } from "$lib/chat/server/requestContext";
 import { panelModelReadsImages } from "$lib/chat/server/panelImages";
 import type { EndpointMessage } from "$lib/chat/server/endpoints/types";
 import {
@@ -311,12 +306,6 @@ async function questionAttachments(
 export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
 	requireAuth(locals);
 	const fault = await resolveFaultInjection(request);
-	// A scenario run's panel replays like its turn does (conversation/[id]/+server.ts): each panelist
-	// and the aggregator read the mode from the request's context, so a recorded panel calls no model.
-	// Without it every run's panel went live, two GLM-5.2 calls each on the provider whose concurrency
-	// units production shares (hfProviderPin.ts). Null for every real request.
-	const replayMode = await resolveReplayMode(request);
-	if (replayMode) updateRequestContext({ replayMode });
 
 	// The compare/second-opinion token's HF Inference-Providers permission is granted org-scoped
 	// ("on behalf of" the organisation), not user-scoped — so every call on this route needs

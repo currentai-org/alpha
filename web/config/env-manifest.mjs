@@ -429,7 +429,7 @@ export const ENV_MANIFEST = {
 	// through src/lib/server/runtimeEnv.js, which falls back to the Vercel variable named in its desc, so
 	// all five stay unset on Vercel and no env store changes until the host move sets them.
 	GIT_REF: {
-		desc: "The git branch this deployment was built from (runtimeEnv.js gitRef()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_REF instead and that is the fallback. Decides the Mistral key lane, the passkey RP ID on develop, the per-PR preview checks and the replay scope, so a host that serves previews must set it.",
+		desc: "The git branch this deployment was built from (runtimeEnv.js gitRef()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_REF instead and that is the fallback. Decides the Mistral key lane, the passkey RP ID on develop, and the per-PR preview checks, so a host that serves previews must set it.",
 	},
 	GIT_SHA: {
 		desc: "The commit this deployment was built from (runtimeEnv.js gitSha()). Unset on Vercel, which supplies VERCEL_GIT_COMMIT_SHA instead and that is the fallback. Read at build time for PUBLIC_COMMIT_SHA (sveltekit.config.js, which then asks git) and the PostHog source-map release, and at runtime for log lines and the journeys page.",
@@ -503,10 +503,6 @@ export const ENV_MANIFEST = {
 	E2E_OTP_BYPASS_TOKEN: {
 		secret: true,
 		desc: "Test only: shared secret that lets end-to-end tests skip the sign-in code send limit for @example.org addresses on preview and development, and authorizes flag-override cookies on hosted previews. Never set in production.",
-	},
-	REPLAY_DATABASE_URL: {
-		secret: true,
-		desc: "Test only: Postgres URL of the database of recorded model replies that preview scenario runs replay. Read only for requests carrying the fault-inject token. Never set in production. Unset on preview, a replayed turn logs the misconfiguration and runs live.",
 	},
 	ENABLE_CONFIG_MANAGER: {
 		desc: "\"true\" lets admins override configuration at run time.",

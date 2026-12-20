@@ -7,7 +7,6 @@ import { test, expect } from './helpers/test';
 import { answerShapeEntry } from './helpers/chatEntry';
 import { signInAsFreshUser } from './helpers/session';
 import { startChattingPastWelcome } from './helpers/welcome';
-import { installModelReplay } from './helpers/faultInjection';
 import { turnDone } from './helpers/turn';
 import { failIfStorageThrottled } from './helpers/storageThrottle';
 
@@ -19,7 +18,6 @@ test(
 	async ({ page }) => {
 		test.setTimeout(180_000);
 		await signInAsFreshUser(page);
-		await installModelReplay(page);
 
 		const welcomeDialog = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 		await page.addLocatorHandler(welcomeDialog, async () => {

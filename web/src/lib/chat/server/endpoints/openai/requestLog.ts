@@ -30,7 +30,6 @@ const PARAM_KEYS = [
 const HEADER_VALUES = new Set([
 	"chatui-serves-user-answer",
 	"chatui-fault-substitute-model",
-	"chatui-fault-model-replay",
 	"x-use-cache",
 	"user-agent",
 ]);
