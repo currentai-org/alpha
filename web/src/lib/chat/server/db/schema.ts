@@ -953,9 +953,6 @@ export const contributions = pgTable(
 		detail: text("detail"),
 		/** Routing language tag (ISO 639-3, optional variety) of a `data_interest` row. */
 		language: text("language"),
-		// Not written: a row carries no session or account id. Migration 0061 cleared the values
-		// rows held; the column stays so the release before can still insert, and goes in a later migration.
-		userId: text("user_id"),
 		// Keyed HMAC of the client IP, never the raw IP (see db/ipHash.ts) — privacy-first per-IP
 		// daily-cap key. Honest column name so nothing downstream mistakes it for a raw address.
 		ipHash: text("ip_hash"),
