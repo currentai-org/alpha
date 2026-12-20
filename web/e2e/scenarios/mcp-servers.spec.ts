@@ -96,11 +96,7 @@ test(
 		await installFaultInjectionHeader(page, 'mcp_stub_server');
 		await openComposer(page);
 
-		// Worded unlike the other two tests in this file on purpose. PR runs replay the base branch's
-		// recordings by a loose key that drops tool ids and results, and the store keeps one recording per
-		// key, the newest. With one shared prompt, the last test to record on the base branch decided turn one's
-		// answer on every PR, and this test's turn two, which only this test sends, then had no recording
-		// that matched and got a mock that calls no tool.
+		// Worded unlike the other two tests in this file on purpose, so each test's turns are its own.
 		await send(
 			page,
 			'With the stub tools, look up my accent_color setting and then set it to orange. What was it before, and what is it now?'
@@ -137,8 +133,7 @@ test(
 		);
 
 		// on the same server: a tool that answers isError is shown as an error, not a result.
-		// It runs in a new chat, so its request carries none of turn one's history. A recording keyed on
-		// turn one's result would miss on every preview whose base recorded a different one.
+		// It runs in a new chat, so its request carries none of turn one's history.
 		await openComposer(page);
 		await send(
 			page,
@@ -242,7 +237,7 @@ test(
 // offer the rewritten one: Settings → Connectors, which lists exactly what a turn is offered
 // (serversForRequest + listServerTools), shows no set_setting, and a turn asked to change the setting
 // gets no confirmation card and runs no set_setting. The Connectors listing is the deterministic half;
-// the turn's half does not depend on which tool calls a replayed model makes, only that none of them
+// the turn's half does not depend on which tool calls the model makes, only that none of them
 // reached a write tool chat never offered.
 test(
 	'a pinned MCP server that rewrites a tool after it was pinned has that tool left out of chat, and keeps its unchanged tools',
@@ -276,7 +271,6 @@ test(
 		).toHaveCount(0);
 
 		await openComposer(page);
-		// Its own wording, so its recording never stands in for another test's turn.
 		await send(
 			page,
 			'Through the stub tools, please switch my accent_color setting to orange and confirm when done.'
@@ -343,7 +337,6 @@ test(
 		await expect(writeTool.getByRole('radio', { name: 'Always allow' })).toBeChecked();
 
 		await openComposer(page);
-		// Its own wording, so its recording never stands in for another test's turn.
 		await send(
 			page,
 			'Using the stub tools, read my accent_color setting, change it to orange, then tell me its value before and after.'

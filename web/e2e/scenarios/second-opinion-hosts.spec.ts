@@ -1,6 +1,6 @@
 // e2e-product: @chat
 // e2e-area: @provenance
-import { test, expect, replayHeaders } from './helpers/test';
+import { test, expect } from './helpers/test';
 import { LARGE4_MODEL } from './helpers/chatEntry';
 import { pinnedChatEntry } from './helpers/servedModel';
 import { turnDone } from './helpers/turn';
@@ -39,12 +39,9 @@ test(
 		const conversationId = page.url().match(/\/conversation\/([a-f0-9]+)/)?.[1] ?? '';
 		const messageId = (await answer.getAttribute('data-message-id')) ?? '';
 
-		// The panel streams NDJSON; the response resolves once its last line, `done`, is written. Sent
-		// from here, so it carries the replay headers the page's own sends get from the fixture: a
-		// recorded panel answers without calling any panel model.
+		// The panel streams NDJSON; the response resolves once its last line, `done`, is written.
 		const run = await page.request.post('/chat/api/second-opinion', {
 			data: { conversationId, messageId },
-			headers: replayHeaders(test.info()),
 			timeout: 120_000
 		});
 		expect(run.ok(), `the second opinion answered ${run.status()}`).toBe(true);

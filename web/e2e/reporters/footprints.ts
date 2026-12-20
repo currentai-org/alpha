@@ -9,7 +9,7 @@
 // E2E_FOOTPRINTS=1, which every scenario-suite-check run sets. This reporter unions every attempt's
 // lines per test and writes e2e-footprints/footprints.json at shard end. That sits outside Playwright's
 // outputDir (web/test-results by default), which every Playwright process empties as it starts, so a
-// second process in the same job (the replay-miss rerun) would delete the first run's file before this
+// second process in the same job would delete the first run's file before this
 // reporter could add to it. It never fails a run, and nothing reads the file yet: selection is
 // unchanged until the selector lands.
 //

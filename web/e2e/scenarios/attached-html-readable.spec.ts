@@ -26,8 +26,7 @@ test(
 		const composer = page.getByLabel('Message AI Potluck');
 		await composer.click({ timeout: 30_000 });
 
-		// Fixed, not random: a PR run answers from a recording keyed on the request, so the page must be
-		// the same bytes every run (record it once with the `scenarios:record` label).
+		// Fixed, not random, so the page is the same bytes every run.
 		const tag = 'T7Q4';
 		const navWord = `ZK-NAV-${tag}`;
 		const bodyWord = `ZK-BODY-${tag}`;

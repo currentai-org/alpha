@@ -112,11 +112,7 @@
 // web sources cited in Large 3's caret shapes ("Tokyo^1,2^"), so a spec sees each marker link to its
 // source. `crisis_line_reply` does the same with a crisis answer that names the US 988 line
 // first, so a spec sees the honesty stream put findahelpline.com and the person's local emergency
-// services ahead of it on whichever turn path the visitor is on. `model_replay`, in
-// endpoints/openai/modelReplay.ts, answers the answer's model calls from a committed recording when one
-// matches the request and records the live response when none does, so a spec that reads provenance or
-// a stream filter runs the whole pipeline without a live answer. `model_replay_none` does the
-// same and fails any call with no recording, so a run proves it made no live model call.
+// services ahead of it on whichever turn path the visitor is on.
 // `answer_recites_preamble`, in textGeneration/index.ts, streams the fenced turn's preamble in
 // place of an answer with no model call, and the honesty stream's one retry then answers as
 // `canned_reply`, so a spec sees the recital replaced on screen without a live model.
@@ -128,10 +124,8 @@
 // sources pointer a visitor reads when a grounded answer bails, in the language they wrote in.
 
 import { isTestDeployment } from "$lib/chat/server/deployEnv";
-import type { ReplayMode } from "$lib/chat/server/endpoints/openai/modelReplay";
 import { hmacSha256, timingSafeEqual } from "$lib/chat/server/crypto";
 import { config } from "$lib/chat/server/config";
-import { updateRequestContext } from "$lib/chat/server/requestContext";
 import { coopCallTimeoutMs } from "$lib/chat/server/moderation";
 import type { JudgeFn } from "$lib/chat/server/guardScreenTypes";
 import RULES from "$lib/chat/server/rules.json";
@@ -244,8 +238,6 @@ export const FAULT_NAMES = [
 	// the real detector and no model call.
 	"mila_sp_unsafe_reply",
 	"answer_loops",
-	"model_replay",
-	"model_replay_none",
 	"mcp_stub_server",
 	// The same stub with pins on its entry, listing set_setting rewritten since it was pinned
 	// (mcp/e2eStub.ts `stubMcpServerSwapped`), so a spec sees chat leave the changed tool out.
@@ -360,38 +352,6 @@ export async function resolveFaultInjection(req: Request): Promise<FaultInjectio
 	if (!(await carriesFaultInjectToken(req))) return null;
 	const requested = req.headers.get("x-e2e-fault-inject") ?? "";
 	return isFaultInjectionName(requested) ? requested : null;
-}
-
-/** The model replay mode this request asked for, behind the same gate as a fault. Read from its
- *  own `x-e2e-replay` header (`mock` by default; `new_episodes`, or `all` on a retry, in a record run; `none`), so a scenario spec replays by default and can
- *  still inject one named fault beside it; the `model_replay` faults still ask for it on their own. */
-export async function resolveReplayMode(req: Request): Promise<ReplayMode | null> {
-	const header = req.headers.get("x-e2e-replay");
-	const fault = req.headers.get("x-e2e-fault-inject");
-	if (!header && fault !== "model_replay" && fault !== "model_replay_none") return null;
-	if (!(await carriesFaultInjectToken(req))) return null;
-	if (header === "none" || fault === "model_replay_none") return "none";
-	if (header === "all") return "all";
-	if (header === "mock") return "mock";
-	if (header === "nearest") return "nearest";
-	return "new_episodes";
-}
-
-/** Puts this request's replay mode (resolveReplayMode) in its request context, where every model call
- *  reads it, and returns it. hooks/handle.ts calls it for every request, so a route that never reads the
- *  mode itself still replays. Sets nothing, and returns null, for a request the gate refuses. */
-export async function adoptReplayMode(req: Request): Promise<ReplayMode | null> {
-	const mode = await resolveReplayMode(req);
-	if (mode) updateRequestContext({ replayMode: mode });
-	return mode;
-}
-
-/** Whether this send asked for the live guard screen, from its own `x-e2e-guard: live` header
- *  behind the same gate as a fault. A `@real-screen` spec sends it on any run that calls live models,
- *  so such a run reads what the live screen says rather than a recording of it. */
-export async function resolveGuardLive(req: Request): Promise<boolean> {
-	if (req.headers.get("x-e2e-guard") !== "live") return false;
-	return carriesFaultInjectToken(req);
 }
 
 /** The busy-mark scope a spec asks for, from `x-e2e-busy-scope` behind the same gate as a

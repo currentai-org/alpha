@@ -1,7 +1,6 @@
 import type { ClientOptions } from "openai";
 import type OpenAI from "openai";
 import { config } from "$lib/chat/server/config";
-import { getRequestContext } from "$lib/chat/server/requestContext";
 import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 
 /**
@@ -41,24 +40,7 @@ export async function createOpenAIClient(
 	const { OpenAI } = await import("openai");
 	return new OpenAI({
 		...opts,
-		fetch: opts.fetch ?? replayAwareFetch,
+		fetch: opts.fetch ?? upstreamFetch,
 		maxRetries: Number(Reflect.get(config, "OPENAI_MAX_RETRIES")) || 0,
 	});
-}
-
-/**
- * A scenario run's SDK calls (search classifier, turn planner, task-model tool calls, MCP
- * router) replay like its answer does. Outside such a request this is plain `fetch`. A caller that
- * passes its own `fetch` (endpointOai.ts) handles replay there.
- */
-export async function replayAwareFetch(
-	url: string | URL | Request,
-	init?: RequestInit,
-	/** `liveOnMiss`: see replayOrRecord. The SDK passes only the first two arguments, so its calls never set it. */
-	opts: { liveOnMiss?: boolean } = {}
-): Promise<Response> {
-	const mode = getRequestContext()?.replayMode;
-	if (!mode) return upstreamFetch(url, init);
-	const { replayOrRecord } = await import("$lib/chat/server/endpoints/openai/modelReplay");
-	return replayOrRecord(url, init, (i) => upstreamFetch(url, i), { sdkCall: true }, mode, opts);
 }

@@ -236,8 +236,6 @@ export default defineConfig(
 			'src/lib/chat/server/chatRequest.ts',
 			// The main answer path, which applies the profile itself around native-first and the strict lane.
 			'src/lib/chat/server/endpoints/openai/endpointOai.ts',
-			// The replay recorder matches recorded request paths; it sends nothing.
-			'src/lib/chat/server/endpoints/openai/modelReplay.ts',
 			// The Folkways adapter forwards a client's own body upstream; it builds none.
 			'src/routes/folkways-adapter/**',
 			// Shieldstral and Qwen3Guard are classifier endpoints with their own chat templates and no profile row.

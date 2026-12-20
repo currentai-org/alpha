@@ -2,7 +2,6 @@ import { CLEF_LANGUAGES, OTHER_LANGUAGE, clefQuestions, parseClefAnswers, type C
 import { languageName } from "$lib/chat/routing/languages";
 import { logger } from "$lib/chat/server/logger";
 import type { ClefConfig } from "$lib/chat/server/clefRoutingGate";
-import { replayOrRecord, type ReplayMode } from "$lib/chat/server/endpoints/openai/modelReplay";
 
 /**
  * Clef's own budget. `clef` takes 1.2–2.7 s with this question set and a cold `clef-flash` call can
@@ -23,17 +22,6 @@ export class ClefError extends Error {
 	) {
 		super(message);
 	}
-}
-
-/**
- * The fetch a draft read goes through. in a scenario run (`mode` from resolveReplayMode) it is
- * the model replay store, so CI's reads are answered from a recording and stop spending the Clef quota
- * real visitors share. The key is the whole request: Clef's path, model, question set and draft.
- */
-export function clefFetch(mode: ReplayMode | null, live: typeof fetch = fetch): typeof fetch {
-	if (!mode) return live;
-	return ((url: string | URL | Request, init?: RequestInit) =>
-		replayOrRecord(url, init, (i) => live(url, i), { clef: true }, mode)) as typeof fetch;
 }
 
 function hostOf(url: string): string {
@@ -131,8 +119,8 @@ export function __resetClefReadsForTest(): void {
  * it can't name one; offered it, Clef can, where the trigram profiles cannot reliably. Returns the
  * chosen code when its probability
  * clears `floor`, null when Clef chose something else or was unsure, and undefined when Clef could not
- * be asked. A no-read is logged as an error naming why (no config, timeout, upstream status, a replay
- * miss on a scenario run), since the turn then goes out without the language named. There is no
+ * be asked. A no-read is logged as an error naming why (no config, timeout, upstream status),
+ * since the turn then goes out without the language named. There is no
  * second detector behind it: the trigram profiles miss the short questions this exists for.
  */
 export async function clefLanguageOf(
