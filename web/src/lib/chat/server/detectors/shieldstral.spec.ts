@@ -21,7 +21,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the guard judge's default transport", () => {
 	it("calls the guard endpoint once through global fetch and reads its verdict", async () => {
-		const live = vi.fn(async () => ok());
+		const live = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => ok());
 		vi.stubGlobal("fetch", live);
 		const judge = makeShieldstralJudge({ endpoint: ENDPOINT, token: "t" });
 		const out = await judge({ kind: "text", text: "how do volcanoes form" }, "Is this about weapons?", 0.5, ctx());
