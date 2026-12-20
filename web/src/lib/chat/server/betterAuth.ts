@@ -55,7 +55,13 @@ import { refuseUnverifiedSignUp } from "$lib/chat/server/unverifiedSignUp";
 import { stampDeletedWorkspace } from "$lib/chat/server/formerWorkspaces";
 import { isReservedTestAddress } from "$lib/chat/server/resend";
 import { emailPasswordSignIn, mailTransport, sendMail } from "$lib/chat/server/mailer";
-import { clearTries, countTry, type TryKind } from "$lib/chat/server/db/passwordTryRate";
+import {
+	clearTries,
+	countTry,
+	rememberSignedInHere,
+	signedInHere,
+	type TryKind,
+} from "$lib/chat/server/db/passwordTryRate";
 import {
 	CODE_SIGN_IN_OFF_CODE,
 	CODE_SIGN_IN_OFF_MESSAGE,
@@ -1066,7 +1072,7 @@ function buildAuth() {
 			// back to codes, but every code route is refused while there is no mailer (codeSignInOff).
 			// Wrong passwords and wrong sign-in codes are counted per account and per account and address, before
 			// the password or code is checked (db/passwordTryRate.ts). The address is the one Better Auth's own
-			// rate limit reads.
+			// rate limit reads. A browser that has signed in to the account before skips the account-wide count.
 			hooks: {
 				before: createAuthMiddleware(async (ctx) => {
 					// 403, not 404: the route exists and answers once a mailer is configured, and the sign-in page
@@ -1076,7 +1082,9 @@ function buildAuth() {
 					}
 					const kind = tryKindFor(ctx.path, ctx.body);
 					if (!kind) return;
-					if (await countTry(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options))) return;
+					const address = getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options);
+					const here = await signedInHere(ctx, ctx.body.email);
+					if (await countTry(kind, ctx.body.email, address, Date.now(), here)) return;
 					throw new APIError("TOO_MANY_REQUESTS", {
 						code: kind === "password" ? PASSWORD_TRIES_CODE : CODE_TRIES_CODE,
 						message: kind === "password" ? PASSWORD_TRIES_MESSAGE : CODE_TRIES_MESSAGE,
@@ -1088,7 +1096,9 @@ function buildAuth() {
 					const returned = ctx.context.returned;
 					if (returned === undefined || isAPIError(returned) || returned instanceof Error) return;
 					if (returned instanceof Response && !returned.ok) return;
-					await clearTries(kind, ctx.body.email, getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options));
+					const address = getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options);
+					await clearTries(kind, ctx.body.email, address, await signedInHere(ctx, ctx.body.email));
+					await rememberSignedInHere(ctx, ctx.body.email);
 				}),
 			},
 			emailAndPassword: {
