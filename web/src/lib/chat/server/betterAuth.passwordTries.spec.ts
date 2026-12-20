@@ -1,7 +1,9 @@
 /**
  * Wrong passwords and wrong sign-in codes for one account: one address gets a few a window, every address
- * together gets a ceiling an hour, and one address can't use up the ceiling for the others. A new code does
- * not start the count again. The app's own auth handler and real Postgres.
+ * together gets a ceiling an hour, and one address can't use up the ceiling for the others. A browser that
+ * signed in to the account before is not held by that ceiling until the password changes. A new code does not
+ * start the count again.
+ * The app's own auth handler and real Postgres.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { desc, eq, sql } from "drizzle-orm";
@@ -49,7 +51,8 @@ import { cleanupTestData } from "$lib/chat/server/api/__tests__/testHelpers";
 const ACCOUNT = "owner@example.org";
 const RIGHT = "the-right-password-1234";
 
-async function post(path: string, body: object, n: number): Promise<Response> {
+/** POST to the auth handler from address `n`, carrying `cookie` when given. */
+async function post(path: string, body: object, n: number, cookie?: string): Promise<Response> {
 	return getAuth().handler(
 		new Request(`http://localhost:5173${AUTH_BASE_PATH}${path}`, {
 			method: "POST",
@@ -57,6 +60,7 @@ async function post(path: string, body: object, n: number): Promise<Response> {
 				"content-type": "application/json",
 				origin: "http://localhost:5173",
 				"x-forwarded-for": `198.51.${Math.floor(n / 250)}.${n % 250}`,
+				...(cookie ? { cookie } : {}),
 			},
 			body: JSON.stringify(body),
 		})
@@ -64,8 +68,26 @@ async function post(path: string, body: object, n: number): Promise<Response> {
 }
 
 /** One password sign-in from address `n`; answers the status. */
-async function signIn(password: string, n: number, email = ACCOUNT): Promise<number> {
-	return (await post("/sign-in/email", { email, password }, n)).status;
+async function signIn(password: string, n: number, email = ACCOUNT, cookie?: string): Promise<number> {
+	return (await post("/sign-in/email", { email, password }, n, cookie)).status;
+}
+
+/** The signed-in-here cookie a response sets, as a request's cookie header; null when it sets none. */
+function signedInHereCookie(res: Response): string | null {
+	for (const line of res.headers.getSetCookie()) {
+		const pair = line.split(";")[0];
+		if (/signed_in_here=/.test(pair)) return pair;
+	}
+	return null;
+}
+
+/** Sign in with the right password from address `n` and keep the browser's signed-in-here cookie. */
+async function browserThatSignedIn(n: number, email = ACCOUNT): Promise<string> {
+	const res = await post("/sign-in/email", { email, password: RIGHT }, n);
+	expect(res.status).toBe(200);
+	const cookie = signedInHereCookie(res);
+	expect(cookie, "a right password leaves the signed-in-here cookie").toBeTruthy();
+	return cookie as string;
 }
 
 /** Send a new sign-in code to `email` and read it back from the verification table. */
@@ -187,5 +209,62 @@ describe.sequential("wrong sign-in codes for one account", () => {
 	it("and wrong passwords draw on separate counters", async () => {
 		for (let i = 0; i < TRIES_PER_ACCOUNT_MAX; i++) await signIn("wrong-password", i);
 		expect((await post("/sign-in/email-otp", { email: ACCOUNT, otp: await newCode() }, 1)).status).toBe(200);
+	});
+});
+
+describe.sequential("a browser that signed in to the account before", () => {
+	it("signs in with the right password once strangers fill the ceiling; strangers stay refused", async () => {
+		const owners = await browserThatSignedIn(1);
+		for (let i = 0; i < 100; i++) await signIn(`wrong-password-${i}`, 10 + i);
+		expect(await signIn(RIGHT, 300)).toBe(429);
+		// From an address the owner hasn't used: the browser is what is recognised, not the address.
+		expect(await signIn(RIGHT, 301, ACCOUNT, owners)).toBe(200);
+		// The owner's sign-in does not hand strangers a fresh ceiling.
+		expect(await signIn(RIGHT, 302)).toBe(429);
+		expect(await signIn("wrong-password", 303)).toBe(429);
+	});
+
+	it("still signs in with the right code after strangers fill the account's code ceiling", async () => {
+		const first = await post("/sign-in/email-otp", { email: ACCOUNT, otp: await newCode() }, 1);
+		expect(first.status).toBe(200);
+		const owners = signedInHereCookie(first);
+		expect(owners, "a right code leaves the signed-in-here cookie").toBeTruthy();
+		let code = await newCode();
+		for (let i = 0; i < TRIES_PER_ACCOUNT_MAX + 1; i++) {
+			if (i % 3 === 0) code = await newCode();
+			await post("/sign-in/email-otp", { email: ACCOUNT, otp: wrong(code) }, 10 + i);
+		}
+		expect((await post("/sign-in/email-otp", { email: ACCOUNT, otp: await newCode() }, 300)).status).toBe(429);
+		const ownerTry = await post("/sign-in/email-otp", { email: ACCOUNT, otp: await newCode() }, 301, owners as string);
+		expect(ownerTry.status).toBe(200);
+	});
+
+	it("is still held by its own address's limit", async () => {
+		const owners = await browserThatSignedIn(1);
+		for (let i = 0; i < TRIES_PER_ADDRESS_MAX; i++) expect(await signIn("wrong-password", 2, ACCOUNT, owners)).toBe(401);
+		expect(await signIn(RIGHT, 2, ACCOUNT, owners)).toBe(429);
+	});
+
+	it("only for that account, and not with an altered cookie", async () => {
+		await getAuth().api.signUpEmail({ body: { email: "other@example.org", password: RIGHT, name: "Other" } });
+		const others = await browserThatSignedIn(1, "other@example.org");
+		const owners = await browserThatSignedIn(2);
+		const at = owners.indexOf("=") + 1;
+		const altered = `${owners.slice(0, at)}${owners[at] === "A" ? "B" : "A"}${owners.slice(at + 1)}`;
+		for (let i = 0; i < 100; i++) await signIn(`wrong-password-${i}`, 10 + i);
+		expect(await signIn(RIGHT, 300, ACCOUNT, others)).toBe(429);
+		expect(await signIn(RIGHT, 301, ACCOUNT, altered)).toBe(429);
+		expect(await signIn(RIGHT, 302, ACCOUNT, owners)).toBe(200);
+	});
+
+	it("is forgotten once the account's password changes", async () => {
+		const owners = await browserThatSignedIn(1);
+		const NEW = "a-changed-password-1234";
+		const ctx = await getAuth().$context;
+		const found = await ctx.internalAdapter.findUserByEmail(ACCOUNT);
+		if (!found) throw new Error("the account signed up in beforeEach is missing");
+		await ctx.internalAdapter.updatePassword(found.user.id, await ctx.password.hash(NEW));
+		for (let i = 0; i < 100; i++) await signIn(`wrong-password-${i}`, 10 + i);
+		expect(await signIn(NEW, 301, ACCOUNT, owners)).toBe(429);
 	});
 });

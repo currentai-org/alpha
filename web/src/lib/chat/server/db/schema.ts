@@ -323,9 +323,8 @@ export const account = pgTable(
 		accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
 		refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
 		scope: text("scope"),
-		// Unused: the email/password plugin (the only thing that ever populates this) is not enabled,
-		// because sign-in is passkey and email-OTP only, with no password. Kept because
-		// it's part of Better Auth's core account schema regardless of which plugins are active.
+		// The password hash, on the "credential" row only, written by Better Auth's email-and-password
+		// sign-in. Every write to the row moves updatedAt, which the signed-in-here cookie keys on.
 		password: text("password"),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
