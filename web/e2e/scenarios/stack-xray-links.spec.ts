@@ -319,6 +319,77 @@ test.describe('x-ray card links', () => {
 	);
 });
 
+// Opens X-ray from the composer chip on the latest answer and checks the answer's start and its footer
+// both sit above the panel. A failure prints the boxes it measured.
+async function expectAnswerAndFooterAbovePanel(page: Page, opts: { banner?: boolean } = {}) {
+	const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
+	await page.addLocatorHandler(welcome, async () => {
+		await welcome.getByRole('button', { name: /start chatting/i }).click();
+	});
+	await installFaultInjectionHeader(page, 'caret_cited_reply');
+	await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
+	const composer = page.getByLabel('Message AI Potluck');
+	await composer.click({ timeout: 30_000 });
+	await composer.fill(`What are the capitals of Japan and Australia? ${Date.now()}`);
+	await composer.press('Enter');
+	const reply = page.locator('[data-message-role="assistant"]').last();
+	const footer = reply.getByRole('button', { name: 'Retry' });
+	await expect(footer, 'the turn never finished').toBeVisible({ timeout: 60_000 });
+
+	if (opts.banner)
+		await expect(
+			page.locator('[data-status-banner="degraded"]'),
+			'the incident banner never showed'
+		).toBeVisible({ timeout: 30_000 });
+
+	await page
+		.getByRole('button', { name: 'X-ray — see what happened behind the answer' })
+		.click({ timeout: 15_000 });
+	const panel = page.locator('[data-accessory-panel="xray"]');
+	await expect(panel, 'X-ray did not open').toBeVisible({ timeout: 15_000 });
+	const boxes = async () => ({
+		thread: await page.getByTestId('chat-scroll').boundingBox(),
+		text: await reply.locator('.prose').boundingBox(),
+		row: await footer.boundingBox(),
+		panel: await panel.boundingBox(),
+		bodies: await panel
+			.locator('.xray-body')
+			.evaluateAll((els) => els.map((el) => (el as HTMLElement).offsetHeight)),
+		banner: await page.locator('[data-status-banner]').boundingBox()
+	});
+	try {
+		await expectAboveTheFold();
+	} catch (err) {
+		console.log(`x-ray footer boxes: ${JSON.stringify(await boxes())}`);
+		throw err;
+	}
+
+	async function expectAboveTheFold() {
+		// Polled, since the panel eases open. Both gaps are px: the answer's start below the thread's
+		// top edge, and the footer's bottom above the panel's top edge.
+		await expect
+			.poll(
+				async () => {
+					const thread = await page.getByTestId('chat-scroll').boundingBox();
+					const text = await reply.locator('.prose').boundingBox();
+					const row = await footer.boundingBox();
+					const top = await panel.boundingBox();
+					if (!thread || !text || !row || !top) return null;
+					return {
+						start: Math.round(text.y - thread.y) >= 0,
+						footer: Math.round(top.y - (row.y + row.height)) >= 0
+					};
+				},
+				{
+					message:
+						"the open X-ray panel hides the answer's start or its footer on a 690px window, so the answer can't be read beside X-ray",
+					timeout: 5_000
+				}
+			)
+			.toEqual({ start: true, footer: true });
+	}
+}
+
 // A laptop on a projector is about 690px tall. X-ray's tab bodies were a fixed 384px and the
 // panel sits above the composer, so opening it there left no room for the answer it describes. The
 // caret_cited_reply fault answers with no model call, so the answer's height is the same every run.
@@ -372,47 +443,25 @@ test.describe('x-ray on a short window', () => {
 		{ tag: ['@preview-only', '@F6'] },
 		async ({ page }) => {
 			test.setTimeout(120_000);
-			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
-			await page.addLocatorHandler(welcome, async () => {
-				await welcome.getByRole('button', { name: /start chatting/i }).click();
-			});
-			await installFaultInjectionHeader(page, 'caret_cited_reply');
-			await page.goto(CHAT_ENTRY, { waitUntil: 'commit' });
-			const composer = page.getByLabel('Message AI Potluck');
-			await composer.click({ timeout: 30_000 });
-			await composer.fill(`What are the capitals of Japan and Australia? ${Date.now()}`);
-			await composer.press('Enter');
-			const reply = page.locator('[data-message-role="assistant"]').last();
-			const footer = reply.getByRole('button', { name: 'Retry' });
-			await expect(footer, 'the turn never finished').toBeVisible({ timeout: 60_000 });
-
-			await page
-				.getByRole('button', { name: 'X-ray — see what happened behind the answer' })
-				.click({ timeout: 15_000 });
-			const panel = page.locator('[data-accessory-panel="xray"]');
-			await expect(panel, 'X-ray did not open').toBeVisible({ timeout: 15_000 });
-			// Polled, since the panel eases open. Both gaps are px: the answer's start below the thread's
-			// top edge, and the footer's bottom above the panel's top edge.
-			await expect
-				.poll(
-					async () => {
-						const thread = await page.getByTestId('chat-scroll').boundingBox();
-						const text = await reply.locator('.prose').boundingBox();
-						const row = await footer.boundingBox();
-						const top = await panel.boundingBox();
-						if (!thread || !text || !row || !top) return null;
-						return {
-							start: Math.round(text.y - thread.y) >= 0,
-							footer: Math.round(top.y - (row.y + row.height)) >= 0
-						};
-					},
-					{
-						message:
-							"the open X-ray panel hides the answer's start or its footer on a 690px window, so the answer can't be read beside X-ray",
-						timeout: 5_000
-					}
-				)
-				.toEqual({ start: true, footer: true });
+			await expectAnswerAndFooterAbovePanel(page);
 		}
+	);
+
+	// The incident banner sits above the thread and takes its height, so the same answer has less room
+	// above the panel while the status page reports a problem.
+	test(
+		'with the incident banner showing, X-ray opened on a 690px window keeps the whole answer and its footer above the panel',
+		{ tag: ['@preview-only', '@F6'] },
+		async ({ page }) => {
+			test.setTimeout(120_000);
+			await installFaultInjectionHeader(
+				page,
+				'status_page_degraded',
+				/(?:\/chat)?\/api\/status$/,
+				'GET'
+			);
+			await expectAnswerAndFooterAbovePanel(page, { banner: true });
+		}
+	);
 	);
 });
