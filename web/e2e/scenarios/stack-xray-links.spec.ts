@@ -463,5 +463,4 @@ test.describe('x-ray on a short window', () => {
 			await expectAnswerAndFooterAbovePanel(page, { banner: true });
 		}
 	);
-	);
 });
