@@ -48,6 +48,13 @@ async function answeredModelRow(page: Page, modelId: string, answerWait: { timeo
 	return card;
 }
 
+// The gap map is the website's, which a build without it (the public chat repository's own, such as
+// the hosted develop deployment or the mock-model run) does not carry: its /product pages redirect to
+// the site's host, and a row has no gap-map link to show (stackXRayLayers.ts's `entityBases`).
+async function websiteHere(page: Page) {
+	return (await page.request.get('/product/apertus', { maxRedirects: 0 })).ok();
+}
+
 // The X-Ray describes the model that served, so a turn that failed over to a backup shows the backup's
 // row and every Large 3 assertion below reads as an X-Ray bug. Read the stored failover record first and
 // name it, so a red here says the lane went silent rather than that the card is wrong.
@@ -98,11 +105,7 @@ test.describe('x-ray card links', () => {
 			test.setTimeout(180_000);
 			const card = await answeredModelRow(page, APERTUS, { timeout: 90_000 });
 			const mapLink = card.getByRole('link', { name: /see on the gap map/i });
-			// The gap map is the website's, which a build without it (the public chat repository's own,
-			// such as the hosted develop deployment) does not carry: its /product pages redirect to the
-			// site's host, and the row has no gap-map link to show (stackXRayLayers.ts's `entityBases`).
-			const websiteHere = (await page.request.get('/product/apertus', { maxRedirects: 0 })).ok();
-			if (websiteHere) {
+			if (await websiteHere(page)) {
 				await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
 					timeout: 15_000
 				});
@@ -237,9 +240,17 @@ test.describe('x-ray card links', () => {
 			test.setTimeout(180_000);
 			const card = await answeredModelRow(page, LARGE_4, { timeout: 90_000 });
 			const mapLink = card.getByRole('link', { name: /see on the gap map/i });
-			await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
-				timeout: 15_000
-			});
+			const mapHere = await websiteHere(page);
+			if (mapHere) {
+				await expect(mapLink, 'the model row shows no gap-map link once opened').toBeVisible({
+					timeout: 15_000
+				});
+			} else {
+				await expect(
+					mapLink,
+					'the model row links a gap map this deployment does not serve'
+				).toHaveCount(0);
+			}
 			await expect(card).toContainText('Mistral Large 4');
 			await expect(card).toContainText('Mistral AI');
 			await expect(card, 'the model row still describes Apertus').not.toContainText(
@@ -250,13 +261,15 @@ test.describe('x-ray card links', () => {
 				card.getByRole('link', { name: 'HuggingFace' }),
 				'the model row links a Hugging Face card Large 4 does not have'
 			).toHaveCount(0);
-			const mapHref = await mapLink.getAttribute('href');
-			const landing = await page.request.get(mapHref ?? '', { maxRedirects: 0 });
-			expect(landing.status(), `${mapHref} did not redirect`).toBe(307);
-			expect(
-				landing.headers()['location'],
-				"the model row's gap-map link lands on another model's page"
-			).not.toBe('/product/apertus');
+			if (mapHere) {
+				const mapHref = await mapLink.getAttribute('href');
+				const landing = await page.request.get(mapHref ?? '', { maxRedirects: 0 });
+				expect(landing.status(), `${mapHref} did not redirect`).toBe(307);
+				expect(
+					landing.headers()['location'],
+					"the model row's gap-map link lands on another model's page"
+				).not.toBe('/product/apertus');
+			}
 
 			// Which host the turn was SENT to decides whether anything stood between the app and Mistral.
 			// A preview's Mistral lane may be the staging router, which forwards to La
