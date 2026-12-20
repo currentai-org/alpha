@@ -16,6 +16,23 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+## [0.3.0-preview.49](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.48...v0.3.0-preview.49) (2026-12-20)
+
+One database migration (0062) drops `contributions.user_id`, which nothing has written since 0.3.0-preview.47. Its `.down.sql` re-adds the column as nullable text without values.
+
+### Features
+
+* **deploy:** a production release tag releases the hosted worker on the image it published ([#885](https://github.com/currentai-org/alpha/pull/885))
+
+### Bug Fixes
+
+* **chat:** an unreadable Mistral model list no longer posts an alert ([#886](https://github.com/currentai-org/alpha/pull/886))
+* **chat:** the answer's footer stays above X-ray while the incident banner shows ([#879](https://github.com/currentai-org/alpha/pull/879))
+* **currentbot:** the alert pass's deployment sources, channels and post switch reach the bot ([#875](https://github.com/currentai-org/alpha/pull/875), [#876](https://github.com/currentai-org/alpha/pull/876))
+* **db:** drop `contributions.user_id` ([#880](https://github.com/currentai-org/alpha/pull/880))
+* **db-compare:** run.sh passes Alpha's first-account setup code ([#878](https://github.com/currentai-org/alpha/pull/878))
+* **deploy:** the money-cap LiteLLM pin moves to v1.114.2, which carries the access-control backports ([#877](https://github.com/currentai-org/alpha/pull/877))
+
 ## [0.3.0-preview.48](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.47...v0.3.0-preview.48) (2026-12-18)
 
 ### Bug Fixes

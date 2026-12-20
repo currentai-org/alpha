@@ -42,7 +42,7 @@ OpenAI-compatible endpoint works too, such as vLLM, Ollama, LiteLLM, or Hugging 
 
 <!-- tier1-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.48 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.49 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/deploy
 ./setup.sh
 echo "ALPHA_ADMIN_EMAILS=you@example.org" >> .env  # your own address: the first admin
@@ -199,7 +199,7 @@ You need:
 
 <!-- readme-walk:start -->
 ```sh
-git clone --branch v0.3.0-preview.48 https://github.com/currentai-org/alpha.git  # x-release-please-version
+git clone --branch v0.3.0-preview.49 https://github.com/currentai-org/alpha.git  # x-release-please-version
 cd alpha/selfhost
 (umask 077 && sed -e "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" \
   -e "s/^CONTRIBUTION_IP_PEPPER=.*/CONTRIBUTION_IP_PEPPER=$(openssl rand -hex 32)/" \
