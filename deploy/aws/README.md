@@ -99,6 +99,23 @@ database (schema `pgboss`), so it needs the same config as the web it serves:
 The worker also runs the daily cleanup and the minute's probes (`web/src/lib/chat/server/worker/schedules.ts`).
 `web/vercel.json` registers no cron, so a web on Vercel with no worker runs neither.
 
+### Releasing the worker from CI
+
+A worker released by hand runs whatever image its last `stack.sh release` named, so it falls behind the web each
+time a release ships. `-var release_github_subject=repo:<owner>/<repo>:environment:worker-production` adds a role
+that GitHub's OIDC token for that environment may assume, which may only send this stack's `alpha-web-release`
+document to this host with an image of `image_repo` by digest (`release.tf`). It cannot run any other command, read
+the env secret or start another image. The account needs GitHub's OIDC provider (`token.actions.githubusercontent.com`)
+first. Set the repository's `worker-production` environment to admit only `v*.*.*` tags, with the variables
+`WORKER_RELEASE_ROLE` (`tofu output release_role_arn`), `WORKER_DOCUMENT` (`release_document`), `WORKER_INSTANCE_ID`
+(`instance_id`) and `WORKER_REGION`. `image.yml` then releases the worker on each production release tag (vX.Y.Z,
+vX.Y.Z-preview.N, vX.Y.Z-rc.N, the tags `deploy.yml` deploys) once the digest passed every gate.
+
+A CI release pins its digest on the host until the next `stack.sh release`, which goes back to the env's
+`ALPHA_IMAGE`. The apply that adds the release script changes the host's first-boot script, so it replaces the host
+once (`user_data_replace_on_change`): the worker holds no state of its own, and the queue keeps its jobs, but the
+new host has a new `instance_id` for `WORKER_INSTANCE_ID`.
+
 ## Backups
 
 With `database=external` and `files=external` the backups are the providers' own (Neon's branch restore, the bucket's
@@ -115,7 +132,8 @@ which is for rehearsals only.
 `stack` (`web`), `role` (`web` or `worker`), `database` (`rds` or `external`), `files` (`s3` or `external`), `region` (`eu-central-1`),
 `vpc_cidr` (`10.40.0.0/16`), `instance_type` (`t4g.small`),
 `db_instance_class` (`db.t4g.micro`), `db_storage_gb` (20), `postgres_version` (`17`), `db_backup_days` (7),
-`disposable` (false), `ami` (empty reads Amazon Linux 2023's current arm64 image). `deploy/SIZING.md` says when to go
+`disposable` (false), `ami` (empty reads Amazon Linux 2023's current arm64 image), `release_github_subject` (empty: no CI
+release role), `image_repo` (`ghcr.io/currentai-org/alpha`, the only image a CI release may start). `deploy/SIZING.md` says when to go
 bigger.
 
 ## Cost

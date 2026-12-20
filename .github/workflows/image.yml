@@ -23,6 +23,9 @@
 # when a release or a person needs one. There is no `latest`: deploy/compose.yaml and
 # selfhost/compose.release.yaml pin a version.
 #
+# The worker job then releases the hosted production worker on the digest a production release tag published
+# (deploy/aws/release.tf, .github/scripts/release-worker.sh).
+#
 # No pull_request trigger: a pull request never publishes, and selfhost.yml already builds and smokes
 # the image from source on every change to it.
 name: Publish image
@@ -521,3 +524,60 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --notes-file "$RUNNER_TEMP/notes.md"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft \
             --jq '"published \(.url) (draft: \(.isDraft)) with ghcr.io/\(env.GITHUB_REPOSITORY)@\(env.DIGEST)"' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The hosted production worker (deploy/aws, role=worker) on the digest that passed every gate and took the version
+  # tags, so the worker runs the release its web runs instead of whatever image someone last released by hand. Only
+  # the tags deploy.yml deploys to production release it (.github/scripts/release-worker.sh refuses the rest). The
+  # `worker-production` environment admits only v*.*.* tags and holds the variables WORKER_RELEASE_ROLE (the stack's
+  # release_role_arn), WORKER_INSTANCE_ID, WORKER_DOCUMENT (release_document) and WORKER_REGION; the role may only
+  # send that document to that host, with an image of this repository by digest (deploy/aws/release.tf). An
+  # environment without them gets a notice and releases nothing, so a fork publishes images and touches no host.
+  # A worker that fails to come up fails this run; the tags and the GitHub release are already out by then.
+  worker:
+    name: release the hosted worker
+    needs: [publish, release-tags]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: worker-production
+    concurrency:
+      group: worker-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the OIDC token configure-aws-credentials exchanges for the stack's release role
+    env:
+      WORKER_RELEASE_ROLE: ${{ vars.WORKER_RELEASE_ROLE }}
+      WORKER_INSTANCE_ID: ${{ vars.WORKER_INSTANCE_ID }}
+      WORKER_DOCUMENT: ${{ vars.WORKER_DOCUMENT }}
+      WORKER_REGION: ${{ vars.WORKER_REGION }}
+    steps:
+      - name: Skip without a configured worker
+        id: configured
+        run: |
+          if [ -n "$WORKER_RELEASE_ROLE" ] && [ -n "$WORKER_INSTANCE_ID" ] && [ -n "$WORKER_DOCUMENT" ] && [ -n "$WORKER_REGION" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::worker-production names no worker (WORKER_RELEASE_ROLE, WORKER_INSTANCE_ID, WORKER_DOCUMENT, WORKER_REGION): no release"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.configured.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/release-worker.sh
+          sparse-checkout-cone-mode: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.configured.outputs.ok == 'true'
+        with:
+          role-to-assume: ${{ env.WORKER_RELEASE_ROLE }}
+          aws-region: ${{ env.WORKER_REGION }}
+          role-session-name: worker-release-${{ github.run_id }}
+
+      - name: Release the worker on the verified digest
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: .github/scripts/release-worker.sh
