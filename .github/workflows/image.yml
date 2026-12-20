@@ -532,6 +532,7 @@ jobs:
   # release_role_arn), WORKER_INSTANCE_ID, WORKER_DOCUMENT (release_document) and WORKER_REGION; the role may only
   # send that document to that host, with an image of this repository by digest (deploy/aws/release.tf). An
   # environment without them gets a notice and releases nothing, so a fork publishes images and touches no host.
+  # Only the newest release tag releases it, so a re-run of an older tag never moves the worker back.
   # A worker that fails to come up fails this run; the tags and the GitHub release are already out by then.
   worker:
     name: release the hosted worker
