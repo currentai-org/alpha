@@ -130,10 +130,14 @@ async function accountTag(ctx: TryCookieContext, email: string): Promise<string>
 	return createHmac("sha256", secret).update(`signed-in-here:${who}:${since}`).digest("base64url");
 }
 
+/** One account tag: a SHA-256 HMAC in unpadded base64url, which has no "." to split on. */
+const ACCOUNT_TAG = /^[A-Za-z0-9_-]{43}$/;
+
+/** The tags in this browser's signed cookie; anything not shaped like a tag is dropped, never matched. */
 async function heldTags(ctx: TryCookieContext): Promise<string[]> {
 	const cookie = ctx.context.createAuthCookie(SIGNED_IN_HERE_COOKIE);
 	const held = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
-	return held ? held.split(".") : [];
+	return held ? held.split(".").filter((t) => ACCOUNT_TAG.test(t)) : [];
 }
 
 /** Whether the browser sending this request has given the right password or code for `email` before. */
