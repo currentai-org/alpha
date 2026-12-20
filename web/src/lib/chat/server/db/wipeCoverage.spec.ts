@@ -61,7 +61,7 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 	},
 	contributions: {
 		verdict: "exempt",
-		why: "Get-Involved form rows carry no session or account id (user_id is never written, and migration 0061 cleared it), so no row can be tied to the caller; ipHash is a shared-IP key the daily sweep clears after the 24-hour rate-limit window. The privacy notice keeps a contribution's email until the person withdraws consent or asks for deletion.",
+		why: "Get-Involved form rows carry no session or account id (the table has no user_id column since migration 0062), so no row can be tied to the caller; ipHash is a shared-IP key the daily sweep clears after the 24-hour rate-limit window. The privacy notice keeps a contribution's email until the person withdraws consent or asks for deletion.",
 	},
 	reports: {
 		verdict: "exempt",
