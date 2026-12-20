@@ -599,12 +599,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "language": {
-          "name": "language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ip_hash": {
           "name": "ip_hash",
           "type": "text",
