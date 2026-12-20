@@ -9,8 +9,9 @@
 //
 // A handful of addresses together can still fill the account-wide counter, so a browser that has signed in to
 // the account before does not draw on it: a right password or code leaves a signed cookie naming the account
-// (by an HMAC of its email, never the email itself), and a try that carries it counts on its address's counter
-// only. Strangers' tries can then pause the account for strangers, but not for a browser its owner has used.
+// (by an HMAC of its email and password hash, never the email itself), and a try that carries it counts on its
+// address's counter only. Strangers' tries can then pause the account for strangers, but not for a browser its
+// owner has used. Changing or resetting the password retires every browser's cookie for the account.
 //
 // A try is counted before its password or code is checked, in one statement, so tries sent at the same moment
 // are each counted too. A window is fixed from its first try and refused tries do not extend it. An address
@@ -101,6 +102,12 @@ export interface TryCookieContext {
 	context: {
 		secret: string;
 		createAuthCookie(name: string, attributes?: object): { name: string; attributes: object };
+		internalAdapter: {
+			findUserByEmail(
+				email: string,
+				options?: { includeAccounts: boolean },
+			): Promise<{ accounts: { providerId: string; password?: string | null }[] } | null>;
+		};
 	};
 }
 
@@ -109,11 +116,16 @@ const SIGNED_IN_HERE_MS = 180 * 24 * 60 * 60_000;
 /** Accounts one browser is remembered for, newest first; older ones drop off. */
 const SIGNED_IN_HERE_ACCOUNTS_MAX = 5;
 
-/** The account's name in the cookie: an HMAC of its email, so the cookie holds no email. */
-function accountTag(email: string): string {
+/**
+ * The account's name in the cookie: an HMAC of its email and its current password hash, so the
+ * cookie holds no email, and changing or resetting the password retires every browser's tag.
+ */
+async function accountTag(ctx: TryCookieContext, email: string): Promise<string> {
 	const secret = String(config.BETTER_AUTH_SECRET ?? "");
 	const who = email.trim().toLowerCase();
-	return createHmac("sha256", secret).update(`signed-in-here:${who}`).digest("base64url");
+	const found = await ctx.context.internalAdapter.findUserByEmail(who, { includeAccounts: true });
+	const password = found?.accounts.find((a) => a.providerId === "credential")?.password ?? "";
+	return createHmac("sha256", secret).update(`signed-in-here:${who}:${password}`).digest("base64url");
 }
 
 async function heldTags(ctx: TryCookieContext): Promise<string[]> {
@@ -124,13 +136,13 @@ async function heldTags(ctx: TryCookieContext): Promise<string[]> {
 
 /** Whether the browser sending this request has given the right password or code for `email` before. */
 export async function signedInHere(ctx: TryCookieContext, email: string): Promise<boolean> {
-	return (await heldTags(ctx)).includes(accountTag(email));
+	return (await heldTags(ctx)).includes(await accountTag(ctx, email));
 }
 
 /** Set on the response to a right password or code, restarting the cookie's lifetime. */
 export async function rememberSignedInHere(ctx: TryCookieContext, email: string): Promise<void> {
 	const cookie = ctx.context.createAuthCookie(SIGNED_IN_HERE_COOKIE, { maxAge: SIGNED_IN_HERE_MS / 1000 });
-	const tag = accountTag(email);
+	const tag = await accountTag(ctx, email);
 	const tags = [tag, ...(await heldTags(ctx)).filter((t) => t !== tag)].slice(0, SIGNED_IN_HERE_ACCOUNTS_MAX);
 	await ctx.setSignedCookie(cookie.name, tags.join("."), ctx.context.secret, cookie.attributes);
 }

@@ -1,7 +1,8 @@
 /**
  * Wrong passwords and wrong sign-in codes for one account: one address gets a few a window, every address
  * together gets a ceiling an hour, and one address can't use up the ceiling for the others. A browser that
- * signed in to the account before is not held by that ceiling. A new code does not start the count again.
+ * signed in to the account before is not held by that ceiling until the password changes. A new code does not
+ * start the count again.
  * The app's own auth handler and real Postgres.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -254,5 +255,16 @@ describe.sequential("a browser that signed in to the account before", () => {
 		expect(await signIn(RIGHT, 300, ACCOUNT, others)).toBe(429);
 		expect(await signIn(RIGHT, 301, ACCOUNT, altered)).toBe(429);
 		expect(await signIn(RIGHT, 302, ACCOUNT, owners)).toBe(200);
+	});
+
+	it("is forgotten once the account's password changes", async () => {
+		const owners = await browserThatSignedIn(1);
+		const NEW = "a-changed-password-1234";
+		const ctx = await getAuth().$context;
+		const found = await ctx.internalAdapter.findUserByEmail(ACCOUNT);
+		if (!found) throw new Error("the account signed up in beforeEach is missing");
+		await ctx.internalAdapter.updatePassword(found.user.id, await ctx.password.hash(NEW));
+		for (let i = 0; i < 100; i++) await signIn(`wrong-password-${i}`, 10 + i);
+		expect(await signIn(NEW, 301, ACCOUNT, owners)).toBe(429);
 	});
 });
