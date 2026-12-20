@@ -113,8 +113,9 @@ vX.Y.Z-preview.N, vX.Y.Z-rc.N, the tags `deploy.yml` deploys) once the digest pa
 
 A CI release pins its digest on the host until the next `stack.sh release`, which goes back to the env's
 `ALPHA_IMAGE`. The apply that adds the release script changes the host's first-boot script, so it replaces the host
-once (`user_data_replace_on_change`): the worker holds no state of its own, and the queue keeps its jobs, but the
-new host has a new `instance_id` for `WORKER_INSTANCE_ID`.
+once (`user_data_replace_on_change`), whatever its `role`. A worker holds no state of its own and the queue keeps its
+jobs, but the new host has a new `instance_id` for `WORKER_INSTANCE_ID`. A `role=web` stack is down while its new
+host boots, so apply it in a quiet window.
 
 ## Backups
 

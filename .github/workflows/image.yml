@@ -580,5 +580,6 @@ jobs:
         if: steps.configured.outputs.ok == 'true'
         env:
           TAG: ${{ github.ref_name }}
+          IMAGE: ${{ env.IMAGE }} # the workflow's image repository, which release.tf's image_repo must match
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: .github/scripts/release-worker.sh
