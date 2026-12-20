@@ -1340,16 +1340,13 @@ describe("warmMistralVersions — the answer-version list", () => {
 			MISTRAL_CHAT_API_KEY: "router-key",
 		});
 
-	it("records mistral:versions unhealthy when the router refuses the list", async () => {
+	it("an unreadable list records no failed probe, so it never posts an alert", async () => {
 		routerLane();
 		fetchMock.mockResolvedValue(new Response("nope", { status: 404 }));
 		const { warmMistralVersions } = await import("./warm");
 		await warmMistralVersions();
-		expect(recordProbeMock).toHaveBeenCalledWith(
-			"mistral:versions",
-			false,
-			expect.objectContaining({ severity: "degraded" })
-		);
+		expect(fetchMock).toHaveBeenCalled();
+		expect(recordProbeMock).not.toHaveBeenCalledWith("mistral:versions", false, expect.anything());
 	});
 
 	it("records mistral:versions healthy when the router lists the models", async () => {

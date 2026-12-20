@@ -620,10 +620,11 @@ export async function warmSyftCatalog(): Promise<void> {
 	});
 }
 
-/** Read Mistral's model list on a deployment with a Mistral lane, and alert when it can't be read.
- *  That list is how an answer's `*-latest` alias is credited to its dated version; when it
- *  is unreadable every Large 3 answer is badged with the alias, with only an error log line to show
- *  for it. */
+/** Read Mistral's model list on a deployment with a Mistral lane. That list is how an answer's
+ *  `*-latest` alias is credited to its dated version; when it is unreadable every Mistral answer is
+ *  badged with the alias and the answers themselves are unaffected. A failed read is logged and
+ *  degrades the badge only: it never posts an alert. A good read still records the probe healthy,
+ *  so an alert left firing from before clears once the list is readable again. */
 const MISTRAL_VERSIONS_THROTTLE_MS = 600_000;
 let lastMistralVersionsAt = 0;
 export async function warmMistralVersions(): Promise<void> {
@@ -637,7 +638,8 @@ export async function warmMistralVersions(): Promise<void> {
 		{ leg: "mistral-versions", ok: read, lane: lane.keyEnv, ms: Date.now() - now },
 		"[warm] leg"
 	);
-	await recordProbe("mistral:versions", read, {
+	if (!read) return;
+	await recordProbe("mistral:versions", true, {
 		label: "Mistral model list (answer versions)",
 		severity: "degraded",
 		runbook:
