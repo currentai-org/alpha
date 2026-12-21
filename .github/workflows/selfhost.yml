@@ -553,9 +553,9 @@ jobs:
           exit 0
 
       # SAFETY_SCREEN_ON_TIMEOUT, shown both ways on this runner: a message whose content checks ran out of time
-      # is answered by default and refused with `decline`, and either way the web log says it timed out. CPU
-      # speed decides whether a turn times out at all, so not seeing one is a warning; a timed-out turn handled
-      # against its setting fails the job.
+      # is answered by default and refused with `decline`, and either way the web log says it timed out. The
+      # smoke pauses the classifier after the child checks to make that happen. Not catching such a turn is a
+      # warning; a timed-out turn handled against its setting fails the job.
       - name: A turn the screen timed out on is answered, or refused with SAFETY_SCREEN_ON_TIMEOUT=decline
         if: steps.smoke.outputs.code == '0' || steps.smoke.outputs.code == '1'
         timeout-minutes: 18
