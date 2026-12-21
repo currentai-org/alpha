@@ -59,6 +59,8 @@ jobs:
       # through `tofu show -json -config`.
       - name: secrets-out-of-state on its fixtures and on Currentbot's root
         run: bash deploy/aws/standup/secrets-out-of-state.test.sh
+      - name: step 8's state reads and parameter deletion
+        run: bash deploy/aws/standup/step8-currentbot.test.sh
       # The host's run and reboot-check scripts as OpenTofu renders them, against stub tools.
       - name: Currentbot's host scripts
         run: bash deploy/aws/currentbot/test-host-scripts.sh

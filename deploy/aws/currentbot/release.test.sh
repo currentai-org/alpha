@@ -163,4 +163,33 @@ out=$(env PATH="$work/bin:$PATH" WORK="$work" STORE="SLACK_BOT_TOKEN" LIVE="$LIV
 	bash ./release.sh --env dev compare 2>&1) || rc=$?
 check "compare says the store holds a secret it cannot read" "$(grep -c '/SLACK_BOT_TOKEN unreadable here, in p/c$' <<<"$out")" 1
 check "and says when the store lacks one" "$rc $(grep -c '/SLACK_APP_TOKEN unreadable here, NOT in p/c$' <<<"$out")" "1 1"
+
+# status: the script it sends, run here against a stub docker that holds CONTAINER or none, or does not answer.
+mkdir -p "$work/host"
+cat > "$work/host/docker" <<'S'
+#!/bin/bash
+[ "${CONTAINER:-}" != down ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+case "$1" in
+ps) [ -z "${CONTAINER:-}" ] || echo 0123456789ab ;;
+inspect) [ -n "${CONTAINER:-}" ] || { echo "Error: No such object" >&2; exit 1; }
+	case "$*" in *json*) echo '[{"End":"T1","Output":"healthy\n"}]' ;; *) echo "state running since T0, health healthy" ;; esac ;;
+esac
+S
+chmod +x "$work/host/docker"
+status() {
+	rm -f "$work/sent" "$work/polls"
+	env PATH="$work/bin:$PATH" WORK="$work" HOST_OUT="" bash ./release.sh --env dev status > /dev/null 2>&1
+	hrc=0
+	hout=$(sed -nE 's/.*echo ([A-Za-z0-9+\/=]+) \| base64 -d \| bash.*/\1/p' "$work/sent" | base64 -d |
+		env PATH="$work/host:$PATH" CONTAINER="$1" bash 2>&1) || hrc=$?
+}
+status ""
+check "status on a host never released says no container is running, and nothing else" \
+	"$hrc:$hout" "0:no container is running: currentbot-dev was never released here"
+status up
+check "status on a running container prints its state and newest check" \
+	"$hrc:$hout" "0:state running since T0, health healthy${nl}newest check: T1 healthy"
+status down
+check "status fails when docker does not answer" "$hrc:$(grep -c 'no container is running' <<<"$hout" || true)" "1:0"
+
 exit $fail

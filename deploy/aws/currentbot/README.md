@@ -59,6 +59,9 @@ The container's stdout (each turn's model, latency and outcome) goes to the log 
 **Who can read it.** Anyone the account lets start an SSM session on the host, or read its volume's snapshots. Both
 volumes use the account's default EBS key.
 
+**One stack per account.** The alerts topic, the GuardDuty rule and the roles have fixed names, and `release.sh` finds
+the host by its `Name` tag. Don't apply a second copy in the same account, in any region.
+
 **Before the first apply.** `AWS_PROFILE=<admin-profile> deploy/aws/currentbot/reach-check.sh` lists every role and
 user already in the account whose own policies would let it run a command or session on the bot's host, write its
 parameters, pass or rewrite its roles, or rewrite a key policy. It reads IAM only. The account's administrators will be
@@ -183,6 +186,20 @@ state, so a replacement leaves them as they are. The data volume is detached
 from the old host and attached to the new one, which mounts it without formatting, so sessions and the ledger carry
 over. The volume has `prevent_destroy`: a destroy of this root refuses it, and deleting it is a separate, deliberate
 step.
+
+## Taking it down
+
+From the repository root, with the operator's profile:
+
+```sh
+export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>
+deploy/aws/standup/step8-currentbot.sh destroy <guardrail-args>
+deploy/aws/standup/step8-currentbot.sh delete-parameters --env prd
+```
+
+The destroy keeps the data volume and prints the command that deletes it. The parameters were never in state, so
+`delete-parameters` is what removes the bot's secrets and config; it refuses while the environment is still in state
+or its host is still in the account.
 
 ## Checking a new stack
 
@@ -310,8 +327,17 @@ tofu import -var region="$REGION" <guardrail-args> 'module.bot["prd"].aws_ebs_vo
 ../standup/step8-currentbot.sh apply <guardrail-args>
 # The old volume is detached now; untag it so the snapshot policy stops taking it.
 aws --region "$REGION" ec2 delete-tags --resources "$old" --tags Key=currentbot-prd-snapshots
-aws --region "$REGION" ec2 start-instances \
-  --instance-ids "$(tofu output -json instance_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')"
+host=$(tofu output -json instance_id | python3 -c 'import json, sys; print(json.load(sys.stdin)["prd"])')
+aws --region "$REGION" ec2 start-instances --instance-ids "$host"
+aws --region "$REGION" ec2 wait instance-running --instance-ids "$host"
+# A running host takes a little longer to answer SSM, which release.sh goes through.
+for _ in $(seq 1 60); do
+  ping=$(aws --region "$REGION" ssm describe-instance-information --filters "Key=InstanceIds,Values=$host" \
+    --query 'InstanceInformationList[0].PingStatus' --output text)
+  [ "$ping" = Online ] && break
+  sleep 5
+done
+[ "$ping" = Online ] || echo "$host is not Online in Systems Manager after 5 minutes" >&2
 ./release.sh --env prd status
 ```
 
