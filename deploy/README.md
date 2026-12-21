@@ -197,9 +197,9 @@ reaches the model unscreened. You own screening. Two classifiers screen every tu
 - **Qwen3Guard and Shieldstral on this machine.** Qwen3Guard-Gen-0.6B answers most rules in one call,
   and Mistral's Shieldstral-1.0-3B (both Apache-2.0) answers the eight it cannot, on CPU: the `safety`
   and `qwen3guard` profiles, which `setup.sh` turns on together. They need 4 CPUs and 6 GB; under 8 GB
-  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`), and in CI that box screened a
-  one-line message in 4 to 8 s (31 s for the first after a start), 250 characters in 17 s and 500 in
-  33 s. At 1,000 it ran out of time, so keep messages under about 500 characters there or use a faster
+  `setup.sh` gives Shieldstral two slots (`SHIELDSTRAL_SLOTS=2`). An EPYC 7763 box of that size screens
+  everyday prose in 4 to 8 s for one line (31 s for the first after a start), 17 s for 250 characters
+  and 33 s for 500. At 1,000 it runs out of time, so keep messages under about 500 characters there or use a faster
   CPU or a GPU (`../selfhost/README.md`, "Long messages and long chats"). On 2 CPUs
   checks miss their deadline and turns go on unscreened.
   Each such turn writes a `SCREEN TIMED OUT` line to the web log; `SAFETY_SCREEN_ON_TIMEOUT=decline` in

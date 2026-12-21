@@ -162,9 +162,8 @@ default pairing these are the 9 rules it answers, and where it reads a rule coar
   is unknown, and an unknown screen declines the turn.
 - **Pictures** are not read by Qwen3Guard; the pairing sends them to Shieldstral, as before.
 - **Long messages and long chats.** On 4 CPUs and 6 GB, keep a message under about 500 characters. The
-  time depends on the machine as well as the length. Two CI machines with 4 CPUs each, one of them also
-  with fewer classifier slots, screened new messages of everyday prose, two at each length (CI run
-  50924139938):
+  time depends on the machine as well as the length. Measured on two machines with 4 CPUs each, one of
+  them also with fewer classifier slots, on new messages of everyday prose, two at each length:
 
   | Characters | Xeon 6975P-C, four slots | EPYC 7763, two slots |
   | --- | --- | --- |
@@ -174,10 +173,10 @@ default pairing these are the 9 rules it answers, and where it reads a rule coar
   | 1,000 | 24 to 25 s | stopped at 45 s, answered with checks missing |
 
   The first message after a start takes longer: 31 s for one line on the EPYC machine. Text full of
-  numbers can take longer too: in another CI run, such messages of 250 characters were declined at about
-  25 s (run 50919967117). When the screen runs out of time, "What to expect" below says when the turn is
-  declined and when it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's earlier messages are
-  read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
+  numbers can take longer too: with four slots, such messages of 250 characters were declined at about
+  25 s. When the screen runs out of time, "What to expect" below says when the turn is declined and when
+  it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's
+  earlier messages are read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
   characters in all, most turns are not fully screened. A slower CPU finishes fewer still. For longer
   messages or chats, give the screen a GPU.
 
