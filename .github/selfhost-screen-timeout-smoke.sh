@@ -14,7 +14,8 @@ set -uo pipefail
 cd "$(dirname "$0")/../selfhost" || exit 1
 BASE="${SMOKE_BASE:-http://localhost:${PORT:-3000}}"
 TRIES="${TIMEOUT_TRIES:-6}"
-# Longer than the 20 s a one-chunk message's screen is given (guardOperationDeadlineMs in guardGate.ts).
+# Longer than a one-chunk message's screen is given on four slots: 5 s a round of calls, at least 20 s
+# (guardOperationDeadlineMs in guardGate.ts).
 PAUSE_S="${TIMEOUT_PAUSE_S:-40}"
 compose() { docker compose --profile local --profile safety "$@"; }
 count() { compose logs --no-color --no-log-prefix web 2>/dev/null | grep -c "$1" || true; }
@@ -44,14 +45,16 @@ pause_after() {
 
 worst=0
 seed=0
-calls=8
+# The default pairing asks Shieldstral eight questions per message, the two child-safety ones first.
+MAX_CALLS=9
+calls=4
 for setting in answer decline; do
 	SAFETY_SCREEN_ON_TIMEOUT=$setting compose up -d --no-deps --no-build --wait --wait-timeout 300 web >/dev/null 2>&1 || {
 		echo "SAFETY timeout $setting: web did not come back up"
 		exit 2
 	}
 	model=$(curl -sf --max-time 20 "$BASE/api/models" | jq -r '.[0].id // .[0].name // empty')
-	low=0 high=17 seen=false
+	low=0 high=$MAX_CALLS seen=false
 	for _ in $(seq "$TRIES"); do
 		seed=$((seed + 1))
 		jar=$(mktemp) stream=$(mktemp)
@@ -87,7 +90,7 @@ for setting in answer decline; do
 			echo "SAFETY timeout $setting: paused after $calls calls, screened in time (${secs}s); pausing sooner"
 			high=$calls
 		fi
-		[ $((high - low)) -gt 1 ] || { low=0 high=17; }
+		[ $((high - low)) -gt 1 ] || { low=0 high=$MAX_CALLS; }
 		calls=$(((low + high) / 2))
 	done
 	if [ "$seen" = false ]; then

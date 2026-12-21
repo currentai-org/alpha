@@ -570,6 +570,15 @@ jobs:
           fi
           exit "$code"
 
+      # Screen time by message length, on four slots: selfhost/README.md's numbers. Reported, never failed.
+      - name: How long the screen takes as a message gets longer
+        if: steps.smoke.outputs.code == '0' || steps.smoke.outputs.code == '1'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          ./.github/selfhost-screen-times.sh 2>&1 | tee smoke-logs/screen-times.log
+          grep -E '^SCREEN ' smoke-logs/screen-times.log >> "$GITHUB_STEP_SUMMARY"
+
       - name: Save the model cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.smoke.outputs.code == '0'
         continue-on-error: true
@@ -1678,7 +1687,7 @@ jobs:
           if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           git fetch --quiet --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD -- deploy/ .github/deploy-compose-image.sh .github/actions/compose-image/ .github/deploy-tier1-standin.compose.yaml \
-            .github/selfhost-safety-smoke.sh .github/workflows/selfhost.yml)
+            .github/selfhost-safety-smoke.sh .github/selfhost-screen-times.sh .github/workflows/selfhost.yml)
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No deploy/ or screen-smoke change in this pull request; main runs this job." >> "$GITHUB_STEP_SUMMARY"
@@ -1741,6 +1750,18 @@ jobs:
             # deadline (the SAFETY lines say which). CPU speed decides that, so it is reported, not failed.
             echo "::warning title=tier-1 screen::the screen smoke exited $code. Read the SAFETY lines in the summary."
           fi
+
+      # Screen time by message length in the 6 GB box, on two slots: deploy/README.md's numbers. Reported,
+      # never failed.
+      - name: How long the screen takes as a message gets longer
+        if: steps.scope.outputs.run == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          COMPOSE_FILE: compose.yaml:${{ github.workspace }}/.github/deploy-tier1-standin.compose.yaml
+          SAFETY_DIR: deploy
+          SAFETY_COMPOSE_ARGS: ""
+        run: ./.github/selfhost-screen-times.sh 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Qwen3Guard that cannot start (its weights missing, with no network to fetch them from) must leave the
       # stack on Shieldstral, say how to switch, and not be tried again by the next hourly run.
