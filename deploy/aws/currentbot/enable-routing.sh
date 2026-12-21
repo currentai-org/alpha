@@ -12,7 +12,8 @@
 # CURRENTBOT_ROUTE_REPOS. The apply is limited to this environment (-target) and asks before it changes anything.
 #
 # CHECK=1 changes nothing: it names what the store holds, shows the plan and the run script's diff, and lists which
-# routing names the running bot has.
+# routing names the running bot has. Without it, a run with no terminal needs APPLY=1, and every refusal (APPLY, a
+# config that would lose a setting) comes before the first write. Offline test: enable-routing.test.sh.
 set -euo pipefail
 ENV=""
 if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
@@ -73,6 +74,32 @@ fi
 [ "$lacks" = 0 ] || [ "$check" = 1 ] || { echo "not changed: the store lacks a key above" >&2; exit 1; }
 [ "$check" = 1 ] || : "${ROUTE_REPOS:?set ROUTE_REPOS, the owner/name repositories routing may open issues in}"
 
+# Every refusal the later steps could make is made here, before the store or a parameter is written: a refusal after
+# the writes would leave the store and the parameters changed and the host not.
+if [ "$check" != 1 ] && [ ! -t 0 ] && [ "${APPLY:-}" != 1 ]; then
+	# Step 8 asks before it applies; with no terminal to ask on, it would stop after the writes below.
+	echo "not changed: no terminal to confirm step 8's apply on. Run CHECK=1 to read the plan, then again with APPLY=1" >&2
+	exit 3
+fi
+echo "== parameters against the store (release.sh compare)"
+rc=0
+cmp=$("$here/release.sh" --env "$ENV" compare) || rc=$?
+printf '%s\n' "$cmp"
+# Exit 1 is "something differs", which a first run expects (the route keys are new); anything else means it did not run.
+[ "$rc" -le 1 ] || [ "$check" = 1 ] || { echo "not changed: release.sh compare failed (exit $rc)" >&2; exit 1; }
+# The secrets run below refuses a config parameter that would lose a setting CONFIG_DROP_OK does not name. This
+# script writes CURRENTBOT_ROUTE_REPOS itself, so the store lacking it now loses nothing.
+drops=$(printf '%s\n' "$cmp" | sed -n "s|^/currentbot-$ENV/config \([A-Za-z0-9_]*\) DIFFERS: secrets would drop it\$|\1|p")
+bad=""
+for k in $drops; do
+	case " CURRENTBOT_ROUTE_REPOS ${CONFIG_DROP_OK:-} " in *" $k "*) ;; *) bad="$bad $k" ;; esac
+done
+if [ -n "$bad" ] && [ "$check" != 1 ]; then
+	echo "not changed: /currentbot-$ENV/config would lose:$bad. Add them to the store, or name them in CONFIG_DROP_OK" >&2
+	exit 2
+fi
+[ -z "$bad" ] || echo "a real run would stop here: /currentbot-$ENV/config would lose:$bad"
+
 if [ "$check" != 1 ]; then
 	if [ "${FROM_READ_APP:-}" = 1 ]; then
 		for s in ID INSTALLATION_ID PRIVATE_KEY; do
@@ -104,15 +131,24 @@ if [ "$check" = 1 ]; then
 	"$here/release.sh" --env "$ENV" run-script
 else
 	INSTALL=1 "$here/release.sh" --env "$ENV" run-script
-	echo "waiting two minutes for the restart"
-	sleep 120
 fi
 
 echo "== the running bot"
 # A stopped or unhealthy container still has its env, so its names alone would read as routing on.
-state=$("$here/release.sh" --env "$ENV" status)
+healthy() { printf '%s\n' "$state" | grep -q '^state running .*, health healthy$'; }
+# After the restart the container reads "starting" until its first health check passes, up to Docker's 120 s start
+# period and beyond, so status is read every 15 s until healthy or 300 s have been waited. Check mode reads it once.
+budget=300 every=15 waited=0
+if [ "$check" = 1 ]; then budget=0; fi
+while :; do
+	if [ "$budget" -gt 0 ]; then sleep "$every"; waited=$((waited + every)); fi
+	# Mid-restart the container may not exist yet, so a failed read is one more answer that is not healthy.
+	state=$("$here/release.sh" --env "$ENV" status 2>&1) || true
+	if healthy || [ "$waited" -ge "$budget" ]; then break; fi
+	echo "not healthy yet after ${waited}s: $(printf '%s\n' "$state" | head -1)"
+done
 printf '%s\n' "$state"
-if ! printf '%s\n' "$state" | grep -q '^state running .*, health healthy$'; then
+if ! healthy; then
 	[ "$check" = 1 ] && { echo "routing is off: the bot is not running and healthy"; exit 0; }
 	echo "routing is off: the bot is not running and healthy" >&2
 	exit 1
