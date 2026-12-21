@@ -113,7 +113,10 @@ by name only.
 `enable-routing.sh --env <env> [tofu args]` runs those steps for task routing (the route App's three keys, the
 tracker's two keys and `CURRENTBOT_ROUTE_REPOS`) and ends with `env-names`. `CHECK=1` writes nothing: it says which
 keys the store holds, shows the plan, the run-script diff and what the container has. `FROM_READ_APP=1` copies the
-route keys from the store's `GITHUB_APP_*` trio, for an App that already holds the issue permission.
+route keys from the store's `GITHUB_APP_*` trio, for an App that already holds the issue permission. Before it writes
+anything it refuses a run with no terminal and no `APPLY=1` (step 8 could not ask before applying) and runs `release.sh
+compare`, refusing when the config parameter would lose a setting `CONFIG_DROP_OK` does not name. After the restart it
+reads `status` every 15 s until the bot is healthy, for up to 300 s.
 
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
