@@ -17,7 +17,7 @@
  * import-time has no side effects (serverless-friendly: no eager connect at module load)" contract.
  * Constructing the drizzle adapter calls getDb(), which THROWS synchronously if DATABASE_URL/
  * POSTGRES_URL is unset, so a bare top-level `export const auth = betterAuth({ database:
- * drizzleAdapter(getDb(), ...) })` would crash on import alone in any environment without a DB
+ * authDatabase() })` would crash on import alone in any environment without a DB
  * configured: every cold serverless instance and any DB-less build/test run.
  */
 import { DEPLOYMENT } from "$lib/deployment";
@@ -32,8 +32,7 @@ import { oAuthProxy } from "better-auth/plugins/oauth-proxy";
 import { admin } from "better-auth/plugins/admin";
 import { sveltekitCookies } from "better-auth/svelte-kit";
 import { passkey } from "@better-auth/passkey";
-import { drizzleAdapter } from "@better-auth/drizzle-adapter";
-import { getDb, schema } from "$lib/chat/server/db/client";
+import { authDatabase } from "$lib/chat/server/authDatabase";
 import { config } from "$lib/chat/server/config";
 import { OIDConfig } from "$lib/chat/server/oidcConfig";
 import { AUTH_BASE_PATH, CIMD_PATH, base } from "$lib/chat/paths";
@@ -891,7 +890,7 @@ export function codeSignInOff(path: string | undefined): boolean {
 // (with its own literal plugins/database/etc. types) isn't assignable to.
 function buildAuth() {
 	return betterAuth({
-			database: drizzleAdapter(getDb(), { provider: "pg", schema, usePlural: false }),
+			database: authDatabase(),
 			secret: config.BETTER_AUTH_SECRET,
 			// Production answers on www. and chat. per request; everywhere else this is still
 			// the static PUBLIC_ORIGIN. See authOrigins.ts.
