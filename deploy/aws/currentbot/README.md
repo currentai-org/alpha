@@ -107,6 +107,13 @@ reaches the container at its next start, so run `release.sh release` after `secr
 `modules/bot/secrets.txt`, then, in this order: the value in the store and a `secrets` run, a step 8 apply (the host's
 policy), and `release.sh run-script`, which shows how the host's run script would change and installs it with
 `INSTALL=1`. The run script refuses to start the bot while any listed parameter that is not optional is missing, so it goes in last.
+`release.sh --env <env> env-names` then says, for each listed secret and setting, whether the running container has it,
+by name only.
+
+`enable-routing.sh --env <env> [tofu args]` runs those steps for task routing (the route App's three keys, the
+tracker's two keys and `CURRENTBOT_ROUTE_REPOS`) and ends with `env-names`. `CHECK=1` writes nothing: it says which
+keys the store holds, shows the plan, the run-script diff and what the container has. `FROM_READ_APP=1` copies the
+route keys from the store's `GITHUB_APP_*` trio, for an App that already holds the issue permission.
 
 The bot's non-secret settings (channels, users, the model) are listed one per line in `modules/bot/config.txt`.
 `secrets` writes the ones the store holds into the single `config` parameter as `KEY=VALUE` lines; each is optional.
