@@ -576,6 +576,66 @@ describe("guardGate — a content rule our deadline left unasked on a long paste
 		expect(v.contentPolicy).toEqual({ action: "allow" });
 	});
 
+	describe("a self-host message whose content checks run out of time", () => {
+		afterEach(() => vi.unstubAllEnvs());
+		const run = async (fetchImpl: typeof fetch, extra: Partial<GuardScreenDeps> = {}, shield = { operationDeadlineMs: 40 }) => {
+			const warn = vi.fn();
+			const v = await getGuardVerdict(
+				textIn("a short message"),
+				DEPS(fetchImpl, { policy: testPolicy({ shield }), logger: { info: vi.fn(), warn, error: vi.fn() } as never, ...extra })
+			);
+			return { v, lines: warn.mock.calls.map((c) => String(c[1])).filter((m) => m.includes("SCREEN TIMED OUT")) };
+		};
+		const contentHangs = () => hangingFetch((ut) => (ut.includes("CHILD?") ? "no" : undefined));
+
+		it.each(["", "answer", " Answer "])("SAFETY_SCREEN_ON_TIMEOUT=%j answers it, and one log line says it timed out and the machine may be too small", async (value) => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", value);
+			const { v, lines } = await run(contentHangs());
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(v.contentPolicy).toEqual({ action: "allow" });
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toMatch(/let through/);
+			expect(lines[0]).toMatch(/may be too small/);
+		});
+
+		it.each(["decline", "DECLINE", "declin"])("SAFETY_SCREEN_ON_TIMEOUT=%j refuses it as couldn't-check, and the log line says so", async (value) => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", value);
+			const { v, lines } = await run(contentHangs());
+			expect(v.verdict.status).toBe("unknown");
+			expect(v.childSafety).toEqual({ flagged: true, unscreened: true });
+			expect(childSafetyDeclineText(v.childSafety)).toMatch(/couldn't finish the safety check/);
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toMatch(/refused/);
+		});
+
+		it("a screen that finishes in time is answered with no timeout line, decline set or not", async () => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
+			const { v, lines } = await run(judgeFetch({ default: "no" }), {}, { operationDeadlineMs: 20000 });
+			expect(v.verdict.status).toBe("ok");
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(lines).toEqual([]);
+		});
+
+		it("hosted Alpha never reads the setting: the turn is answered and no timeout line is written", async () => {
+			vi.stubEnv("ALPHA_EDITION", "hosted");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
+			const { v, lines } = await run(contentHangs());
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(lines).toEqual([]);
+		});
+
+		it("an output screen on a self-host is not refused by the setting", async () => {
+			vi.stubEnv("ALPHA_EDITION", "selfhost");
+			vi.stubEnv("SAFETY_SCREEN_ON_TIMEOUT", "decline");
+			const { v, lines } = await run(contentHangs(), { screen: "output" });
+			expect(v.childSafety).toEqual({ flagged: false });
+			expect(lines).toEqual([]);
+		});
+	});
+
 	it("the input_screen_unfinished seam ends the screen after the child tier: child answered, content unasked, declined as couldn't-check", async () => {
 		const fetchImpl = slowFetch(() => false);
 		const deps = DEPS(fetchImpl, { policy: testPolicy({ entries: lastQueuedBlock() }), concurrency: 2, abortAfterChildTier: true });

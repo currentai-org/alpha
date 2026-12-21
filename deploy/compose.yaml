@@ -806,6 +806,7 @@ services:
       # Qwen3Guard, paired with Shieldstral when both are set (SAFETY_SCREEN unset reads the pairing then).
       QWEN3GUARD_URL: ${QWEN3GUARD_URL:-}
       SAFETY_SCREEN: ${SAFETY_SCREEN:-}
+      SAFETY_SCREEN_ON_TIMEOUT: ${SAFETY_SCREEN_ON_TIMEOUT:-}
       SHIELDSTRAL_SLOTS: ${SHIELDSTRAL_SLOTS:-}
       ZENTROPI_S1_ENDPOINT_URL: ${ZENTROPI_S1_ENDPOINT_URL:-}
       HF_TOKEN: ${HF_TOKEN:-}

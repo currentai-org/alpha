@@ -552,6 +552,24 @@ jobs:
           fi
           exit 0
 
+      # SAFETY_SCREEN_ON_TIMEOUT, shown both ways on this runner: a message whose content checks ran out of time
+      # is answered by default and refused with `decline`, and either way the web log says it timed out. CPU
+      # speed decides whether a turn times out at all, so not seeing one is a warning; a timed-out turn handled
+      # against its setting fails the job.
+      - name: A turn the screen timed out on is answered, or refused with SAFETY_SCREEN_ON_TIMEOUT=decline
+        if: steps.smoke.outputs.code == '0' || steps.smoke.outputs.code == '1'
+        timeout-minutes: 18
+        run: |
+          set +e
+          ./.github/selfhost-screen-timeout-smoke.sh 2>&1 | tee smoke-logs/screen-timeout.log
+          code=${PIPESTATUS[0]}
+          grep -E '^SAFETY ' smoke-logs/screen-timeout.log >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = 1 ]; then
+            echo "::warning title=selfhost screen timeout::no turn timed out on content checks alone. Read screen-timeout.log in the selfhost-safety artifact."
+            exit 0
+          fi
+          exit "$code"
+
       - name: Save the model cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.smoke.outputs.code == '0'
         continue-on-error: true

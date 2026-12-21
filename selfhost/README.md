@@ -190,7 +190,11 @@ What to expect:
   the first screen after start took 121 s. Only the child-safety rules fail closed: when one of their
   checks runs out of time, the turn is declined as unchecked. When only content checks (violence,
   self-harm and the rest) run out of time on a short message, the turn is answered without them and
-  the web log records a `[failopen]` warning (`guardGate.ts`). In the default pairing the self-harm
+  the web log records a `[failopen]` warning (`guardGate.ts`) and a `SCREEN TIMED OUT` line saying the
+  machine may be too small. To refuse those turns instead, set `SAFETY_SCREEN_ON_TIMEOUT=decline` in
+  `.env` and run `docker compose up -d` again with your profiles: the person is told the safety check
+  couldn't finish and can try again. The default is `answer`, because on a slow CPU `decline` refuses
+  many ordinary messages. In the default pairing the self-harm
   method and eating rules are the exception: Qwen3Guard is asked them too, and when Shieldstral runs out
   of time its self-harm answer stands, so a message it reads as self-harm gets the crisis message and
   any other is answered. A long message whose content checks were
@@ -780,6 +784,7 @@ Compose reads `.env` next to `compose.yaml`.
 | `GUARD_SHADOW_URL` | none | A Shieldstral endpoint's base. Set, every turn is screened and a block stops it; with the `safety` profile, `http://shieldstral:8080`. |
 | `QWEN3GUARD_URL` | none | A Qwen3Guard-Gen-0.6B endpoint's base, read when `SAFETY_SCREEN` is `qwen3guard` or `qwen3guard-only`; with the `safety` profile, `http://qwen3guard:8080`. |
 | `SAFETY_SCREEN` | `qwen3guard` on a self-host | `qwen3guard`, `shieldstral` or `qwen3guard-only` (A safety screen, above). |
+| `SAFETY_SCREEN_ON_TIMEOUT` | `answer` | What happens to a short message whose content checks run out of time: `answer` lets it through without them, `decline` refuses it as unchecked. Any other value refuses. |
 | `SAFETY_MODEL_URL`, `SAFETY_MODEL_FILE` | a pinned Shieldstral Q4_K_M GGUF | With `--profile safety`: the GGUF the classifier downloads, and the file name it is kept under. Change both together. |
 | `ALPHA_IMAGE` | `ghcr.io/currentai-org/alpha:0.3.0-preview.49` | With `compose.release.yaml` only: another release tag or a digest of the app image. | <!-- x-release-please-version -->
 | `SMTP_URL` | none | Your mail server, as `smtp://user:password@host:587` (or `smtps://` on 465). Sign-in codes and workspace invitations go out through it. Unset, people sign in with email and password instead. |
