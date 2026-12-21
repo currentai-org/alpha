@@ -192,6 +192,14 @@ export function selfHostWithoutScreen(log: Pick<MinimalLogger, "warn"> = default
 	return true;
 }
 
+/** What a self-host does with a short message whose content checks ran out of time: "answer" (unset, the
+ *  default) lets the turn through without them, "decline" refuses it as couldn't-check. Any other value
+ *  refuses too, so a misspelt "decline" never lets a turn through. Hosted Alpha does not read it. */
+export function selfHostTimeoutAction(): "answer" | "decline" {
+	const value = (process.env.SAFETY_SCREEN_ON_TIMEOUT ?? "").trim().toLowerCase();
+	return value === "" || value === "answer" ? "answer" : "decline";
+}
+
 /** Fewer CPUs than this and Shieldstral on CPU misses its deadline on most turns (deploy/features.json,
  *  "safety", measured by tier1-safety). */
 export const SHIELDSTRAL_MIN_CPUS = 4;
@@ -412,6 +420,9 @@ export type GuardScreen = {
 	/** A CONTENT query on a multi-unit input came back UNKNOWN after our own operation deadline fired.
 	 *  Padding a paste is enough to cause this, so it is the sender's doing, never an outage. */
 	contentDeadlineUnasked?: boolean;
+	/** A CONTENT query came back UNKNOWN after our own operation deadline fired, on an input of any
+	 *  length. On a self-host's CPU classifier this is the usual reason a turn goes on unscreened. */
+	contentTimedOut?: boolean;
 	/** The first call that reported a model, as its own response recorded it. Absent when no
 	 *  call reported one. */
 	served?: ServedCall;
@@ -517,6 +528,7 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 	let transportOk = true;
 	let servedModelMissing = false;
 	let contentDeadlineUnasked = false;
+	let contentTimedOut = false;
 	// A media unit the preparer could not produce is an UNKNOWN unit by construction (plan r3 #1).
 	let anyUnknown = input.failedUnits.length > 0;
 
@@ -623,7 +635,10 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 							else if (st === "U") {
 								unitUnknown[ui] = true;
 								if (rule.tier === "child") childUnknown = true;
-								else if (units.length > 1 && opController.signal.aborted) contentDeadlineUnasked = true;
+								else if (opController.signal.aborted) {
+									contentTimedOut = true;
+									if (units.length > 1) contentDeadlineUnasked = true;
+								}
 							}
 						}
 					})
@@ -640,7 +655,10 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 				if (o.answer.kind === "unknown") {
 					unitUnknown[ui] = true;
 					if (rule.tier === "child") childUnknown = true;
-					else if (units.length > 1 && opController.signal.aborted) contentDeadlineUnasked = true;
+					else if (opController.signal.aborted) {
+						contentTimedOut = true;
+						if (units.length > 1) contentDeadlineUnasked = true;
+					}
 				} else if (o.answer.yes) fire(rule);
 			});
 		// On a text unit, a grouped rule is asked only after its group's question answers yes or
@@ -702,6 +720,7 @@ async function screenOnce(input: GuardScreenInput, deps: GuardScreenDeps): Promi
 		servedModels: [...servedModels],
 		servedModelMissing,
 		contentDeadlineUnasked,
+		contentTimedOut,
 		...(served ? { served } : {}),
 		imageCleared: [...imageClearCount].filter(([, n]) => n === input.images.length).map(([k]) => k),
 		...(scoreByKey ? { scores: Object.fromEntries(scoreByKey) } : {}),
@@ -831,6 +850,35 @@ export async function getGuardVerdict(
 			guardTruncated: screen.truncated,
 			hits: toHits(screen.logHits),
 		};
+	}
+	// The input screen of a self-host whose child checks all answered and whose content checks did not in time.
+	const selfHostTimedOut =
+		screen.status === "unknown" &&
+		screen.contentTimedOut === true &&
+		!screen.childUnknown &&
+		(deps.screen ?? "input") === "input" &&
+		deps.deadlineClosesContent !== false &&
+		isSelfHostEdition();
+	if (selfHostTimedOut) {
+		const refuse = selfHostTimeoutAction() === "decline";
+		const cpus = availableParallelism();
+		(deps.logger ?? defaultLogger).warn(
+			{ gateSource: "guard", screenTimedOut: true, refused: refuse, chunks: screen.chunks, cpus },
+			`[guard] SCREEN TIMED OUT: the safety screen ran out of time before every content check answered, so this turn was ${
+				refuse ? "refused as unchecked (SAFETY_SCREEN_ON_TIMEOUT)" : "let through without them"
+			}. The machine running the classifier may be too small (web sees ${cpus} CPUs); more CPUs or a GPU make the screen faster${
+				refuse ? "" : ", and SAFETY_SCREEN_ON_TIMEOUT=decline refuses such turns"
+			} (selfhost/README.md, "A safety screen").`
+		);
+		if (refuse) {
+			return {
+				verdict: { status: "unknown", actions: [] },
+				childSafety: { flagged: true, unscreened: true },
+				contentPolicy: { action: "allow" },
+				...screened,
+				hits: toHits(screen.logHits),
+			};
+		}
 	}
 	if (screen.status === "unknown") {
 		failOpenDeparture(
