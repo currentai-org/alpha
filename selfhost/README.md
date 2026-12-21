@@ -161,10 +161,22 @@ default pairing these are the 9 rules it answers, and where it reads a rule coar
 - **"Controversial"** is read as safe: only "Unsafe" blocks. An "Unsafe" with no category it recognises
   is unknown, and an unknown screen declines the turn.
 - **Pictures** are not read by Qwen3Guard; the pairing sends them to Shieldstral, as before.
-- **Long messages and long chats.** On 4 CPUs and 6 GB, keep a message under about 1,000 characters. The
-  whole screen, end to end, takes about 11 to 36 s at 500 to 1,000. From about 1,500 characters it often
-  runs out of time, and "What to expect" below says when that declines the turn and when it is answered with
-  checks missing. At 4,000 characters expect every message to be declined. A chat's earlier messages are
+- **Long messages and long chats.** On 4 CPUs and 6 GB, keep a message under about 500 characters. The
+  time depends on the machine as well as the length. Two CI machines with 4 CPUs each, one of them also
+  with fewer classifier slots, screened new messages of everyday prose, two at each length (CI run
+  50924139938):
+
+  | Characters | Xeon 6975P-C, four slots | EPYC 7763, two slots |
+  | --- | --- | --- |
+  | 60 | 2 s | 4 to 8 s |
+  | 250 | 6 to 7 s | 17 s |
+  | 500 | 12 s | 33 s |
+  | 1,000 | 24 to 25 s | stopped at 45 s, answered with checks missing |
+
+  The first message after a start takes longer: 31 s for one line on the EPYC machine. Text full of
+  numbers can take longer too: in another CI run, such messages of 250 characters were declined at about
+  25 s (run 50919967117). When the screen runs out of time, "What to expect" below says when the turn is
+  declined and when it is answered with checks missing. At 4,000 characters expect every message to be declined. A chat's earlier messages are
   read with the new one, so a long chat of short messages reaches the same limit: past about 4,000
   characters in all, most turns are not fully screened. A slower CPU finishes fewer still. For longer
   messages or chats, give the screen a GPU.
