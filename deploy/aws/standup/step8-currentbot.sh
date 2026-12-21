@@ -18,7 +18,7 @@
 # or refused, the volume goes back into state and nothing changed. delete-volume deletes one such volume, named, and
 # only one this stack made that no state holds any more: a separate step, after any snapshot you want to keep.
 # delete-parameters deletes every parameter under /currentbot-<env>/, which release.sh wrote and no state holds. It
-# refuses while the environment is still in state.
+# refuses while the environment, or a stack from before environments, is still in state.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -58,11 +58,12 @@ data_volumes() {
 if [ "$PASS" = delete-parameters ]; then
 	[ "${1:-}" = --env ] && [[ "${2:-}" =~ ^(dev|prd)$ ]] || { echo "say delete-parameters --env dev or --env prd" >&2; exit 2; }
 	env=$2
-	if grep -qF "module.bot[\"$env\"]." <<<"$STATE"; then
+	# aws_instance.host with no module before it is a stack from before environments, whose bot reads these too.
+	if grep -qF "module.bot[\"$env\"]." <<<"$STATE" || grep -qE '^aws_instance\.host(\[|$)' <<<"$STATE"; then
 		echo "nothing deleted: $env is still in this stack's state; run destroy first" >&2
 		exit 1
 	fi
-	names=$(aws ssm get-parameters-by-path --region "$REGION" --path "/currentbot-$env" --query 'Parameters[].Name' --output text)
+	names=$(aws ssm get-parameters-by-path --region "$REGION" --path "/currentbot-$env" --recursive --query 'Parameters[].Name' --output text)
 	n=0
 	# One call each: delete-parameters takes ten at most, and reports a name it did not delete without failing.
 	for p in $names; do

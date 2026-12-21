@@ -26,6 +26,8 @@ S
 cat > "$work/bin/aws" <<'S'
 #!/bin/bash
 case " $* " in
+# Like the real call, it lists a nested name only when asked with --recursive.
+*" ssm get-parameters-by-path "*"--path /currentbot-prd "*"--recursive "*) printf '/currentbot-prd/A\t/currentbot-prd/B\n/currentbot-prd/config\n/currentbot-prd/old/C\n' ;;
 *" ssm get-parameters-by-path "*"--path /currentbot-prd "*) printf '/currentbot-prd/A\t/currentbot-prd/B\n/currentbot-prd/config\n' ;;
 *" ssm get-parameters-by-path "*) echo None ;;
 *" ssm delete-parameter "*) a="$*"; echo "${a##*--name }" >> "$WORK/deleted" ;;
@@ -57,10 +59,12 @@ check "a stack from before environments is refused" "$rc" 2
 
 run "module.bot[\"prd\"].aws_instance.host$nl" delete-parameters --env prd
 check "delete-parameters refuses while the environment is in state" "$rc:$deleted" "1:"
+run "aws_instance.host$nl" delete-parameters --env prd
+check "delete-parameters refuses while a stack from before environments has its host" "$rc:$deleted" "1:"
 run denied delete-parameters --env prd
 check "delete-parameters deletes nothing when state cannot be read" "$rc:$deleted" "1:"
 run "aws_sns_topic.alerts$nl" delete-parameters --env prd
-check "delete-parameters deletes the environment's parameters after a destroy" "$rc:$deleted" "0:/currentbot-prd/A /currentbot-prd/B /currentbot-prd/config "
+check "delete-parameters deletes the environment's parameters after a destroy, nested ones too" "$rc:$deleted" "0:/currentbot-prd/A /currentbot-prd/B /currentbot-prd/config /currentbot-prd/old/C "
 run "" delete-parameters --env dev
 check "with none to delete it says so" "$rc:$(tail -n 1 <<<"$out")" "0:deleted 0 parameter(s) under /currentbot-dev/"
 run "" delete-parameters

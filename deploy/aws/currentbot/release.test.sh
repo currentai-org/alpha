@@ -185,7 +185,7 @@ status() {
 }
 status ""
 check "status on a host never released says no container is running, and nothing else" \
-	"$hrc:$hout" "0:no container is running: currentbot-dev was never released here, or is stopped"
+	"$hrc:$hout" "0:no container is running: currentbot-dev was never released here"
 status up
 check "status on a running container prints its state and newest check" \
 	"$hrc:$hout" "0:state running since T0, health healthy${nl}newest check: T1 healthy"

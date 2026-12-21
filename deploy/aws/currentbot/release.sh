@@ -316,7 +316,7 @@ PY
 	;;
 status)
 	# docker ps succeeds with no output when there is no such container, and fails when docker itself does not answer.
-	on_host "id=\$(docker ps -aq --filter 'name=^/$BOT\$') || exit 1; [ -n \"\$id\" ] || { echo 'no container is running: $BOT was never released here, or is stopped'; exit 0; }; docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
+	on_host "id=\$(docker ps -aq --filter 'name=^/$BOT\$') || exit 1; [ -n \"\$id\" ] || { echo 'no container is running: $BOT was never released here'; exit 0; }; docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
 	;;
 env-names)
 	# Which of the listed secrets and settings the running container was given: names only, filtered on the host
