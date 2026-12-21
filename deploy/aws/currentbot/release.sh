@@ -20,7 +20,7 @@
 #   release   IMAGE=ghcr.io/currentai-org/currentbot@sha256:<digest>, once cosign verifies the bot's CI signed it on main, is
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.
-#   status    the container's state and its newest health verdict.
+#   status    the container's state and its newest health verdict, or that no container is running.
 #   env-names for each secret and setting listed in modules/bot, whether the running container has it: names only.
 #   compare   reads nothing into the output but names and verdicts: for each secret, whether the parameter's sha256
 #             equals the sha256 of what secrets would write (same, DIFFERS, missing, unreadable here); for the config
@@ -315,7 +315,8 @@ PY
 	exit "$bad"
 	;;
 status)
-	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
+	# docker ps succeeds with no output when there is no such container, and fails when docker itself does not answer.
+	on_host "id=\$(docker ps -aq --filter 'name=^/$BOT\$') || exit 1; [ -n \"\$id\" ] || { echo 'no container is running: $BOT was never released here, or is stopped'; exit 0; }; docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
 	;;
 env-names)
 	# Which of the listed secrets and settings the running container was given: names only, filtered on the host

@@ -328,8 +328,9 @@ deletion and tears down the old stack. You delete your copied snapshot; the volu
 
 ## Taking it down
 
-`docs/aws-org-standup.md`, Step 8, has the commands. The destroy keeps the data volume. These also stay until you
-delete them: the bot's parameters under `/currentbot-prd/`, the volume's snapshots, the `currentbot-slack` connection
+`docs/aws-org-standup.md`, Step 8, has the commands. The destroy keeps the data volume. The bot's
+parameters under `/currentbot-prd/` were never in state: after the destroy, delete them with
+`deploy/aws/standup/step8-currentbot.sh delete-parameters --env prd`. These also stay until you delete them: the volume's snapshots, the `currentbot-slack` connection
 and destination, the engineer's permission set, the service-linked roles, and everything step 1 made.
 
 The destroy refuses while the stack holds the Elastic IP, because releasing an address can't be undone. To go ahead,

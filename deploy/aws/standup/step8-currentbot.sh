@@ -5,6 +5,7 @@
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh apply [tofu args]
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh destroy [tofu args]
 #   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh delete-volume --volume <id>
+#   AWS_PROFILE=<admin profile> STATE_BUCKET=<name> deploy/aws/standup/step8-currentbot.sh delete-parameters --env <env>
 #
 # The production account runs prd, the default; the development account passes -var 'bots={dev={}}'.
 #
@@ -16,23 +17,63 @@
 # which has prevent_destroy: it leaves state first and stays in the account, detached, with its snapshots. Declined
 # or refused, the volume goes back into state and nothing changed. delete-volume deletes one such volume, named, and
 # only one this stack made that no state holds any more: a separate step, after any snapshot you want to keep.
+# delete-parameters deletes every parameter under /currentbot-<env>/, which release.sh wrote and no state holds. It
+# refuses while the environment is still in state.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 : "${STATE_BUCKET:?set STATE_BUCKET}"
-PASS=${1:?say apply, destroy or delete-volume}
+PASS=${1:?say apply, destroy, delete-volume or delete-parameters}
 shift
-case "$PASS" in apply | destroy | delete-volume) ;; *) echo "say apply, destroy or delete-volume" >&2; exit 2 ;; esac
+case "$PASS" in apply | destroy | delete-volume | delete-parameters) ;; *) echo "say apply, destroy, delete-volume or delete-parameters" >&2; exit 2 ;; esac
 
 init_root "$REPO_ROOT/deploy/aws/currentbot"
+
+# The addresses in state, one per line; none before the first apply, when tofu fails with "No state file was found".
+# Any other failure is printed and fails.
+state_list() {
+	local out err rc=0
+	private_dir
+	err=$_PLAN_DIR/state-list.err
+	out=$(tofu state list 2>"$err") || rc=$?
+	if [ "$rc" != 0 ]; then
+		grep -q 'No state file was found' "$err" && return 0
+		cat "$err" >&2
+		return "$rc"
+	fi
+	[ -z "$out" ] || printf '%s\n' "$out"
+}
+# Made here, in the script's own shell: a subshell's exit would remove the directory it made.
+private_dir
+STATE=$(state_list)
 
 # The data volumes in state, one "<address> <volume id>" line each.
 data_volumes() {
 	local a
-	tofu state list | grep -E '^module\.bot\["[a-z0-9-]+"\]\.aws_ebs_volume\.data$' | while read -r a; do
+	printf '%s\n' "$STATE" | grep -E '^module\.bot\["[a-z0-9-]+"\]\.aws_ebs_volume\.data$' | while read -r a; do
 		echo "$a $(tofu state show -no-color "$a" | awk -F'"' '$1 ~ /^ *id *= *$/ {print $2; exit}')"
 	done
 }
+
+if [ "$PASS" = delete-parameters ]; then
+	[ "${1:-}" = --env ] && [[ "${2:-}" =~ ^(dev|prd)$ ]] || { echo "say delete-parameters --env dev or --env prd" >&2; exit 2; }
+	env=$2
+	if grep -qF "module.bot[\"$env\"]." <<<"$STATE"; then
+		echo "nothing deleted: $env is still in this stack's state; run destroy first" >&2
+		exit 1
+	fi
+	names=$(aws ssm get-parameters-by-path --region "$REGION" --path "/currentbot-$env" --query 'Parameters[].Name' --output text)
+	n=0
+	# One call each: delete-parameters takes ten at most, and reports a name it did not delete without failing.
+	for p in $names; do
+		[ "$p" != None ] || continue
+		aws ssm delete-parameter --region "$REGION" --name "$p"
+		echo "deleted $p"
+		n=$((n + 1))
+	done
+	echo "deleted $n parameter(s) under /currentbot-$env/"
+	exit 0
+fi
 
 if [ "$PASS" = delete-volume ]; then
 	[ "${1:-}" = --volume ] && [[ "${2:-}" =~ ^vol-[0-9a-f]+$ ]] || { echo "say delete-volume --volume vol-<id>" >&2; exit 2; }
@@ -77,7 +118,9 @@ if [ "$PASS" = destroy ]; then
 		echo "kept: ${v%% *} ${v##* }, the bot's sessions and ledger. To delete it, after any snapshot you want:"
 		echo "  deploy/aws/standup/step8-currentbot.sh delete-volume --volume ${v##* }"
 	done
-	echo "state lists $(tofu state list | wc -l) resources"
+	echo "the bot's parameters stay too; delete-parameters --env <env> deletes them"
+	left=$(state_list)
+	echo "state lists $(printf '%s' "$left" | grep -c . || true) resources"
 	exit 0
 fi
 
@@ -85,7 +128,7 @@ fi
 # among them: a plan would delete them all and build anew. Its README section moves it first. The alerting
 # resources (alerting.tf) live at the root on purpose, so the test is the old host's address, as split-shared-host.sh
 # reads it.
-if tofu state list | grep -qx 'aws_instance\.host'; then
+if grep -qx 'aws_instance\.host' <<<"$STATE"; then
 	echo "this stack predates environments (its state has top-level resources); see deploy/aws/currentbot/README.md," \
 		"A stack from before environments" >&2
 	exit 2
