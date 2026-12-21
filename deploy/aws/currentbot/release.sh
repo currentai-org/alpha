@@ -21,6 +21,7 @@
 #             pulled, saved, uploaded to the bot's bucket and loaded on the host, which checks the file's sha256, restarts on it and waits for the first health verdict. Exit 0 healthy; 4 "Slack is not
 #             connected", which is what placeholder tokens give; anything else 1.
 #   status    the container's state and its newest health verdict.
+#   env-names for each secret and setting listed in modules/bot, whether the running container has it: names only.
 #   compare   reads nothing into the output but names and verdicts: for each secret, whether the parameter's sha256
 #             equals the sha256 of what secrets would write (same, DIFFERS, missing, unreadable here); for the config
 #             parameter, the same per key. Exit 1 if anything differs, is unreadable, or is missing and not named in
@@ -39,8 +40,8 @@ NO_TOFU=1 # nothing here runs OpenTofu
 
 ENV=""
 if [ "${1:-}" = --env ]; then ENV=${2:-}; shift 2 || true; fi
-case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status, run-script or release-script" >&2; exit 2 ;; esac
-CMD=${1:?say secrets, release, status, run-script or release-script}
+case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd, then secrets, release, status, env-names, run-script or release-script" >&2; exit 2 ;; esac
+CMD=${1:?say secrets, release, status, env-names, run-script or release-script}
 cd "$(dirname "$0")"
 
 BOT=currentbot-$ENV
@@ -312,6 +313,16 @@ PY
 status)
 	on_host "docker inspect -f 'state {{.State.Status}} since {{.State.StartedAt}}, health {{.State.Health.Status}}' $BOT; docker inspect -f '{{json .State.Health.Log}}' $BOT | python3 -c 'import json, sys; l = json.load(sys.stdin) or []; print(\"newest check: \" + (l[-1][\"End\"] + \" \" + l[-1][\"Output\"].strip().splitlines()[0] if l else \"none yet\"))'"
 	;;
+env-names)
+	# Which of the listed secrets and settings the running container was given: names only, filtered on the host
+	# against the lists, so no line of a value (a PEM's included) leaves it.
+	# shellcheck disable=SC2086 # one name per word
+	want=$(printf -- "-e %s " $SECRETS $CONFIG)
+	have=$(on_host "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $BOT | cut -d= -f1 | grep -xF $want | sort -u")
+	for k in $SECRETS $CONFIG; do
+		if printf '%s\n' "$have" | grep -qx "$k"; then echo "set   $k"; else echo "unset $k"; fi
+	done
+	;;
 run-script)
 	# The run script's section of the first-boot template, rendered with this environment's values (render.py).
 	# shellcheck disable=SC2086,SC2116 # one space-separated list
@@ -338,7 +349,7 @@ release-script)
 	on_host "set -e; f=/usr/local/sbin/$BOT-release; echo $b64 | base64 -d > \$f.new; chmod 0700 \$f.new; bash -n \$f.new; if [ -e \$f ]; then diff -u \$f \$f.new && echo 'no change' || true; else echo \"\$f is missing\"; fi; if [ $go = 1 ]; then mv \$f.new \$f; echo installed \$f; else rm -f \$f.new; echo 'not installed: read the diff, then INSTALL=1'; fi"
 	;;
 *)
-	echo "say secrets, release, status, run-script or release-script" >&2
+	echo "say secrets, release, status, env-names, run-script or release-script" >&2
 	exit 2
 	;;
 esac
