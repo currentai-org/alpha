@@ -21,6 +21,18 @@ case "$ENV" in dev | prd) ;; *) echo "say --env dev or --env prd" >&2; exit 2 ;;
 : "${DOPPLER_PROJECT:?set DOPPLER_PROJECT}" "${DOPPLER_CONFIG:?set DOPPLER_CONFIG}"
 here=$(cd "$(dirname "$0")" && pwd)
 check=${CHECK:-0}
+# Check mode writes nothing: an APPLY or INSTALL left in the operator's shell must not turn it into a change.
+[ "$check" != 1 ] || unset APPLY INSTALL
+# Step 8 must see only this environment's target and the adopted variables: a stray -target or -destroy in the
+# arguments, or a missing var file, could plan a change (even a destroy) to the other environment's host.
+has_vars=0
+for a in "$@"; do
+	case "$a" in
+	-target* | -destroy | -replace*) echo "not run: $a is not allowed here; the apply is limited to module.bot[\"$ENV\"]" >&2; exit 2 ;;
+	-var-file=adopted.tfvars | -var-file=*/adopted.tfvars) has_vars=1 ;;
+	esac
+done
+[ "$has_vars" = 1 ] || { echo "not run: pass -var-file=adopted.tfvars, the variables step 8 was adopted with" >&2; exit 2; }
 first=${DOPPLER_CONFIG%%,*}
 ROUTE="CURRENTBOT_ROUTE_APP_ID CURRENTBOT_ROUTE_APP_INSTALLATION_ID CURRENTBOT_ROUTE_APP_PRIVATE_KEY"
 TRACKER="TAFEREEL_KEY TAFEREEL_DEPLOY_KEY"
@@ -34,6 +46,13 @@ in_store() {
 	return 1
 }
 
+# in_first KEY: whether the first config in DOPPLER_CONFIG, the one FROM_READ_APP copies from and writes to, holds
+# a non-empty KEY.
+in_first() {
+	local v
+	v=$(doppler secrets get "$1" --project "$DOPPLER_PROJECT" --config "$first" --plain 2>/dev/null) && [ -n "$v" ]
+}
+
 echo "== store: $DOPPLER_PROJECT/$DOPPLER_CONFIG"
 need="$TRACKER"
 if [ "${FROM_READ_APP:-}" = 1 ]; then need="$need GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY"; else need="$need $ROUTE"; fi
@@ -41,6 +60,12 @@ lacks=0
 for k in $need; do
 	if in_store "$k"; then echo "has   $k"; else echo "lacks $k"; lacks=1; fi
 done
+if [ "${FROM_READ_APP:-}" = 1 ]; then
+	# The copy reads the first config only, so the App's keys must be there, not merely somewhere in the list.
+	for k in GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY; do
+		in_first "$k" || { echo "lacks $k in $DOPPLER_PROJECT/$first, the config FROM_READ_APP copies from"; lacks=1; }
+	done
+fi
 if [ "${FROM_READ_APP:-}" = 1 ]; then
 	# An App id is public; printed so the operator can see which App is about to route.
 	echo "App id: $(doppler secrets get GITHUB_APP_ID --project "$DOPPLER_PROJECT" --config "$first" --plain 2>/dev/null || echo unreadable)"
@@ -81,10 +106,17 @@ else
 	INSTALL=1 "$here/release.sh" --env "$ENV" run-script
 	echo "waiting two minutes for the restart"
 	sleep 120
-	"$here/release.sh" --env "$ENV" status
 fi
 
 echo "== the running bot"
+# A stopped or unhealthy container still has its env, so its names alone would read as routing on.
+state=$("$here/release.sh" --env "$ENV" status)
+printf '%s\n' "$state"
+if ! printf '%s\n' "$state" | grep -q '^state running .*, health healthy$'; then
+	[ "$check" = 1 ] && { echo "routing is off: the bot is not running and healthy"; exit 0; }
+	echo "routing is off: the bot is not running and healthy" >&2
+	exit 1
+fi
 names=$("$here/release.sh" --env "$ENV" env-names | grep -E " (CURRENTBOT_ROUTE_|TAFEREEL_)")
 printf '%s\n' "$names"
 if printf '%s\n' "$names" | grep -q '^unset'; then
