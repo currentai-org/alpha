@@ -92,9 +92,11 @@ from the first that holds it. The store must hold every secret in `modules/bot/s
 `OSO_API_KEY` (the Gap Map tools' key), `TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY` (the read-only task-tracker tool,
 which the bot turns on only when both are set), and `CURRENTBOT_ROUTE_APP_ID`, `CURRENTBOT_ROUTE_APP_INSTALLATION_ID` and
 `CURRENTBOT_ROUTE_APP_PRIVATE_KEY` (the GitHub App that opens issues for the coding agent on the repositories in the
-`CURRENTBOT_ROUTE_REPOS` setting; the bot routes tasks only when all three, that setting and the task-tracker pair are set). A key the store lacks stops `secrets` with "<KEY> is not in
+`CURRENTBOT_ROUTE_REPOS` setting; the bot routes tasks only when all three, that setting and the task-tracker pair are set),
+and `AXIOM_QUERY_TOKEN` and `AXIOM_ORG_ID` (a read-only Axiom query token and the organization's id; the bot reads the
+site's logs, as aggregates only, only when both are set). A key the store lacks stops `secrets` with "<KEY> is not in
 <project>/<config>" before it writes the config parameter, except one listed in `modules/bot/optional-secrets.txt`:
-`TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY`, the three `CURRENTBOT_ROUTE_APP_*` keys, and `LINEAR_CLIENT_ID` and
+`TAFEREEL_KEY` and `TAFEREEL_DEPLOY_KEY`, the three `CURRENTBOT_ROUTE_APP_*` keys, the Axiom pair, and `LINEAR_CLIENT_ID` and
 `LINEAR_CLIENT_SECRET`, the Linear OAuth client pair. With the Linear pair set, the bot mints its
 Linear token at every start and refuses to start if that fails; without it, the bot uses `LINEAR_API_TOKEN`. So
 `secrets` skips an optional key the store lacks (an existing parameter is left as it is: delete it to stop using it),
