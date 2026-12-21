@@ -18,7 +18,9 @@
 # or refused, the volume goes back into state and nothing changed. delete-volume deletes one such volume, named, and
 # only one this stack made that no state holds any more: a separate step, after any snapshot you want to keep.
 # delete-parameters deletes every parameter under /currentbot-<env>/, which release.sh wrote and no state holds. It
-# refuses while the environment, or a stack from before environments, is still in state.
+# refuses while the environment, or a stack from before environments, is still in state, and while the account has the
+# environment's host, or one from before environments, named currentbot: a wrong
+# STATE_BUCKET reads as a stack never applied.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -61,6 +63,17 @@ if [ "$PASS" = delete-parameters ]; then
 	# aws_instance.host with no module before it is a stack from before environments, whose bot reads these too.
 	if grep -qF "module.bot[\"$env\"]." <<<"$STATE" || grep -qE '^aws_instance\.host(\[|$)' <<<"$STATE"; then
 		echo "nothing deleted: $env is still in this stack's state; run destroy first" >&2
+		exit 1
+	fi
+	hosts=$(aws ec2 describe-instances --region "$REGION" --filters "Name=tag:project,Values=currentbot" \
+		"Name=tag:Name,Values=currentbot,currentbot-$env" "Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped" \
+		--query 'Reservations[].Instances[].InstanceId' --output text) || {
+		echo "nothing deleted: could not look for the $env bot's host in this account" >&2
+		exit 1
+	}
+	if [ -n "$hosts" ] && [ "$hosts" != None ]; then
+		echo "nothing deleted: this account still has the $env bot's host ($hosts), though this state does not;" \
+			"check STATE_BUCKET, then run destroy first" >&2
 		exit 1
 	fi
 	names=$(aws ssm get-parameters-by-path --region "$REGION" --path "/currentbot-$env" --recursive --query 'Parameters[].Name' --output text)

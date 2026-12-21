@@ -1,7 +1,7 @@
 #!/bin/bash
 # Offline test of step8-currentbot.sh against stub tofu and aws: a first apply prints no state-file error, any other
 # failure to read state stops the script, and delete-parameters deletes one environment's parameters and only once
-# that environment has left state.
+# that environment has left state and its host has left the account.
 # Run: ./step8-currentbot.test.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -31,6 +31,11 @@ case " $* " in
 *" ssm get-parameters-by-path "*"--path /currentbot-prd "*) printf '/currentbot-prd/A\t/currentbot-prd/B\n/currentbot-prd/config\n' ;;
 *" ssm get-parameters-by-path "*) echo None ;;
 *" ssm delete-parameter "*) a="$*"; echo "${a##*--name }" >> "$WORK/deleted" ;;
+# HOST is the instance the account still has for prd, "denied" a lookup that fails. It answers only the full filter.
+*" ec2 describe-instances "*"Name=tag:project,Values=currentbot Name=tag:Name,Values=currentbot,currentbot-prd Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped "*)
+	[ "$HOST" != denied ] || { echo 'UnauthorizedOperation: ec2:DescribeInstances' >&2; exit 254; }
+	echo "$HOST" ;;
+*" ec2 describe-instances "*"Name=tag:Name,Values=currentbot,currentbot-dev "*) echo ;;
 *" sts get-caller-identity "*) echo 000000000000 ;;
 *) echo "stub aws: unexpected $*" >&2; exit 99 ;;
 esac
@@ -42,7 +47,7 @@ run() { # run STATE ARGS...
 	local s=$1; shift
 	rm -f "$work/tofu" "$work/deleted"
 	rc=0
-	out=$(env PATH="$work/bin:$PATH" WORK="$work" STATE="$s" STATE_BUCKET=b REGION=eu-west-3 AWS_PROFILE=p \
+	out=$(env PATH="$work/bin:$PATH" WORK="$work" STATE="$s" HOST="${HOST:-}" STATE_BUCKET=b REGION=eu-west-3 AWS_PROFILE=p \
 		bash ./step8-currentbot.sh "$@" 2>&1 </dev/null) || rc=$?
 	deleted=$(cat "$work/deleted" 2>/dev/null | tr '\n' ' ' || true)
 }
@@ -63,6 +68,12 @@ run "aws_instance.host$nl" delete-parameters --env prd
 check "delete-parameters refuses while a stack from before environments has its host" "$rc:$deleted" "1:"
 run denied delete-parameters --env prd
 check "delete-parameters deletes nothing when state cannot be read" "$rc:$deleted" "1:"
+HOST=i-0abc run none delete-parameters --env prd
+check "delete-parameters refuses while the account has the environment's host, though no state file was found" "$rc:$deleted" "1:"
+check "and names the host" "$(grep -c 'prd bot.s host (i-0abc)' <<<"$out" || true)" 1
+HOST=denied run none delete-parameters --env prd
+check "delete-parameters deletes nothing when it cannot look for the host" "$rc:$deleted" "1:"
+check "and says that is why" "$(grep -c 'could not look for the prd bot.s host' <<<"$out" || true)" 1
 run "aws_sns_topic.alerts$nl" delete-parameters --env prd
 check "delete-parameters deletes the environment's parameters after a destroy, nested ones too" "$rc:$deleted" "0:/currentbot-prd/A /currentbot-prd/B /currentbot-prd/config /currentbot-prd/old/C "
 run "" delete-parameters --env dev

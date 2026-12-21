@@ -568,7 +568,8 @@ deploy/aws/standup/step8-currentbot.sh delete-volume --volume <volume-id>
 ```
 
 The bot's parameters were never in state, so the destroy leaves them too. This deletes every one under
-`/currentbot-prd/`, and refuses while `prd` is still in state:
+`/currentbot-prd/`, and refuses while `prd` is still in state or its host is still in the
+account:
 
 ```sh step8-delete-parameters
 export AWS_PROFILE=<admin-profile> STATE_BUCKET=<state-bucket>

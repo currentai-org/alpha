@@ -198,7 +198,8 @@ deploy/aws/standup/step8-currentbot.sh delete-parameters --env prd
 ```
 
 The destroy keeps the data volume and prints the command that deletes it. The parameters were never in state, so
-`delete-parameters` is what removes the bot's secrets and config; it refuses while the environment is still in state.
+`delete-parameters` is what removes the bot's secrets and config; it refuses while the environment is still in state
+or its host is still in the account.
 
 ## Checking a new stack
 
