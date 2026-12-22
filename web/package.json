@@ -231,7 +231,7 @@
 		"nodemailer": "^10.5.0",
 		"openai": "^7.32.0",
 		"openid-client": "^6.8.7",
-		"papaparse": "^5.7.0",
+		"papaparse": "^5.7.1",
 		"pg-boss": "^12.40.0",
 		"pino": "^10.4.0",
 		"pino-pretty": "^13.1.3",
