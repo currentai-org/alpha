@@ -162,9 +162,8 @@ jobs:
   # One line to the alerts channel when the scan turns red, and one when it recovers
   # (.github/scripts/alert-on-change.sh), whatever the platform count. This job fails while the scan is red, so
   # its own history is what alert-on-change.sh reads.
-  # The other images a self-host stack can run, scanned the same way and warn-only for now: a finding shows
-  # in this run's summary and annotations but does not turn the run red, so the release gate above stays the
-  # only blocking one until these have a baseline.
+  # The other images a self-host stack can run, scanned the same way. One marked gate turns the run red on a
+  # fixable high or critical finding; the sandbox template only warns, in this run's summary and annotations.
   scan-others:
     name: scan ${{ matrix.name }}${{ !matrix.gate && ' (warn only)' || '' }}
     # A manual run from a branch can try it before merge; it publishes nothing and alerts no one.
@@ -187,6 +186,7 @@ jobs:
           - name: storage backup
             context: storage-backup
             file: storage-backup/Dockerfile
+            gate: true
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -303,7 +303,7 @@ jobs:
           SCAN: ${{ needs.scan-others.result }}
           SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          WHAT: the datasette or sandbox service image has a fixable high or critical vulnerability, or a nightly image build failed; the run's job summaries name it
+          WHAT: the datasette, sandbox service or storage backup image has a fixable high or critical vulnerability, or a nightly image build failed; the run's job summaries name it
         run: |
           STATE=ok
           [ "$SCAN" = success ] || STATE=firing
