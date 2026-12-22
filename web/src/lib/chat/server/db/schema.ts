@@ -453,6 +453,8 @@ export const member = pgTable(
 	(t) => [
 		index("member_organization_idx").on(t.organizationId),
 		index("member_user_idx").on(t.userId),
+		// Remove deletes one row by its id, so a second row for the same person would keep their access.
+		uniqueIndex("member_org_user_unique").on(t.organizationId, t.userId),
 	]
 );
 

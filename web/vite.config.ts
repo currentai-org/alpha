@@ -97,6 +97,10 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/betterAuth.invitationMail.spec.ts',
 	// a member's role can be set to admin or member only, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.memberRole.spec.ts',
+	// one person has at most one membership in a workspace, so Remove ends their access.
+	'src/lib/chat/server/betterAuth.oneMembership.spec.ts',
+	// migration 0063 on a database of its own that already holds duplicate memberships.
+	'src/lib/chat/server/db/__tests__/oneMembershipMigration.spec.ts',
 	'src/lib/chat/server/__tests__/generations.spec.ts',
 	// a probe or turn marks a model down and Auto routes around it, against real alert_state.
 	'src/lib/chat/server/__tests__/autoSkipsDownModel.spec.ts',

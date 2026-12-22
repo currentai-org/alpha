@@ -16,6 +16,13 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+### Workspace memberships
+
+One database migration (0063) allows one membership per person per workspace. Where someone already has
+several rows in one workspace, it keeps one: an owner row first, then an admin row, then the oldest. The
+others are deleted, and `.down.sql` does not restore them. Before it, removing a person from a workspace
+could leave them with access.
+
 ## [0.3.0-preview.49](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.48...v0.3.0-preview.49) (2026-12-20)
 
 One database migration (0062) drops `contributions.user_id`, which nothing has written since 0.3.0-preview.47. Its `.down.sql` re-adds the column as nullable text without values.
