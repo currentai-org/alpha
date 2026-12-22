@@ -1,5 +1,4 @@
 # Digest of the build inputs the E2B hosts' template must be rebuilt from (scripts/e2b_template_lock.py).
 # It moves in the PR that changes those inputs: `python scripts/e2b_template_lock.py --write`. It does not say that a
-# host was rebuilt. After the merge, run agent-service-deploy.yml with build_template, preview first, then production
-# before or with its next release, and read "ready in" and "smoke: ok" in each run's log: a failed build only warns.
+# host was rebuilt. After the merge, rebuild both: deploy/aws/e2b/README.md, "Template builds from CI".
 inputs = e5440142c5bde02a82ee7b5b49a71cda213e503ec4148c58814d504460ee60ce

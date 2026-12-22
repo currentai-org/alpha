@@ -12,9 +12,10 @@ changes them learns that a rebuild has to follow. The lock moves in the same PR:
     python scripts/e2b_template_lock.py --write     # in sandbox/
 
 A host builds only from the image main has signed, so the rebuild comes after the merge: run
-agent-service-deploy.yml with `build_template`, target preview first, then production before or with its next
-release. That job only warns when a build fails, and nothing compares the lock with a host, so read its log for
-both: "ready in" and "smoke: ok" say the template was rebuilt.
+agent-service-deploy.yml with `build_template`, for preview from main, then for production on the first release tag
+that has the change. That job only warns when it rebuilds nothing, and nothing compares the lock with a host, so read
+its log for both: "ready in" and "smoke: ok" say the template was rebuilt. A host whose stack sets `sandbox_image`
+goes back to that image within 30 minutes, so apply the new one there too (deploy/aws/e2b/README.md).
 
 The lock sits outside deploy/e2b-template/, so editing it neither enters the build context nor sets off the
 deploy's rebuild by itself. A dependency change reaches this lock only through the pins the guest image
@@ -46,8 +47,7 @@ _LOCK_LINE = re.compile(r"^inputs\s*=\s*([0-9a-f]{64})\s*$", re.M)
 _HEADER = """\
 # Digest of the build inputs the E2B hosts' template must be rebuilt from (scripts/e2b_template_lock.py).
 # It moves in the PR that changes those inputs: `python scripts/e2b_template_lock.py --write`. It does not say that a
-# host was rebuilt. After the merge, run agent-service-deploy.yml with build_template, preview first, then production
-# before or with its next release, and read "ready in" and "smoke: ok" in each run's log: a failed build only warns.
+# host was rebuilt. After the merge, rebuild both: deploy/aws/e2b/README.md, "Template builds from CI".
 """
 
 
@@ -153,8 +153,9 @@ def drift(deploy: Path = DEPLOY) -> str | None:
     return (
         f"The E2B template's build inputs changed (now {now}; {was}). Run `python scripts/e2b_template_lock.py "
         "--write` in sandbox/ and commit the lock in the same PR. Then the hosts need a rebuild, which can only follow "
-        "the merge: run agent-service-deploy.yml with build_template, preview first, then production before or with its "
-        'next release, and read "ready in" and "smoke: ok" in each log, because a failed build only warns. '
+        "the merge: run agent-service-deploy.yml with build_template, for preview from main, then for production on the "
+        "first release tag that has the change, and read each log, because a failed build only warns "
+        '(deploy/aws/e2b/README.md, "Template builds from CI"). '
         "The digest covers: " + ", ".join(input_files(deploy))
     )
 
