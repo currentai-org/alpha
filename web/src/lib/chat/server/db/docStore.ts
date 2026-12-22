@@ -39,6 +39,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { ObjectId } from "bson";
 import { getDb, withTransaction } from "./client";
 import { newId } from "./ids";
+import { isUniqueViolation } from "./uniqueViolation";
 
 // ── extended-JSON encode / decode ────────────────────────────────────────────
 function isObjectIdLike(v: unknown): v is { toHexString(): string } {
@@ -151,12 +152,6 @@ export interface AdaptedCollection<T> {
 
 function col(table: PgTable, prop: string): PgColumn {
 	return (table as unknown as Record<string, PgColumn>)[prop];
-}
-
-/** Postgres unique_violation (23505), however drizzle wraps the driver error. */
-function isUniqueViolation(err: unknown): boolean {
-	const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
-	return e?.code === "23505" || e?.cause?.code === "23505";
 }
 
 function coerceId(v: unknown): string {
