@@ -1,5 +1,5 @@
-"""The E2B template lock fails a PR that changes what the sandbox image is built from without recording a
-rebuild, and stays out of the way of everything else (scripts/e2b_template_lock.py).
+"""The E2B template lock fails a PR that changes what the sandbox image is built from without moving
+the lock, and stays out of the way of everything else (scripts/e2b_template_lock.py).
 
 A two-file pin bump is replayed on a copy of deploy/: it keeps test_e2b_template.py's pin check green, so it
 passes every other PR gate, and must turn the lock check red.
@@ -56,8 +56,8 @@ def _bump(path: Path, lib: str, version: str) -> None:
 
 
 def test_the_committed_lock_matches_the_template_inputs_on_this_tree():
-    """Red here means this tree changed the template inputs without moving deploy/e2b-template.lock: rebuild
-    the template, then `python scripts/e2b_template_lock.py --write`."""
+    """Red here means this tree changed the template inputs without moving deploy/e2b-template.lock: run
+    `python scripts/e2b_template_lock.py --write`, and rebuild the template on both hosts after the merge."""
     assert drift() is None, drift()
 
 
@@ -77,7 +77,7 @@ def test_a_two_file_pin_bump_fails_the_lock_though_the_pin_agreement_check_passe
 
     why = drift(deploy)
     assert why is not None
-    assert "build-on-host.sh" in why and "--write" in why
+    assert "build_template" in why and "--write" in why
 
 
 def test_the_same_bump_passes_once_the_lock_is_moved_with_it(deploy: Path):
