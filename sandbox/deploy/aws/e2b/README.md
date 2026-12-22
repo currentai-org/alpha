@@ -94,6 +94,10 @@ from `ci-role/`: `<prefix>-ci-develop` for the develop host and `<prefix>-ci-pro
 `ci-role/` has its own state in the same bucket, so a cutover's `tofu destroy` never takes the roles, and it finds
 hosts by tag, so a new host needs no change there. `deploy/aws/standup/step1-ci-roles.sh` applies it.
 
+A change to the template's build inputs needs such a run after its merge, preview first, then production before or
+with its next release. The job only warns when a build fails, and nothing flags a host that wasn't rebuilt, so read
+"ready in" and "smoke: ok" in each run's log.
+
 ## Changing the hugepage count
 
 Every running sandbox reserves its whole guest memory from the host's hugepage pool, so `hugepages` divided by the
