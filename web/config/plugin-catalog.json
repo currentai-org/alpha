@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "name": "current-ai-starter",
+  "displayName": "Current AI Starter",
+  "description": "Curated plugins that work in more than one AI client.",
+  "plugins": [
+    {
+      "id": "grant-writer",
+      "version": "0.1.0",
+      "displayName": "Grant Writer",
+      "description": "Draft and tighten grant proposals for non-profits.",
+      "publisher": {
+        "name": "Current AI",
+        "url": "https://www.currentai.org"
+      },
+      "license": "MIT",
+      "categories": [
+        "Non-profit",
+        "Writing"
+      ],
+      "permissions": [
+        {
+          "id": "instructions",
+          "reason": "Adds writing guidance to chats where you use it."
+        }
+      ],
+      "skills": [
+        {
+          "name": "grant-proposal",
+          "description": "Use when drafting or reviewing a grant proposal or letter of inquiry.",
+          "instructions": "Help the user write a grant proposal. First ask for the funder, amount, deadline and the change they want to make, if missing. Then draft: summary, need, approach, outcomes with measures, budget narrative, and sustainability. Use plain language. Never invent statistics, partners or commitments; mark every gap as [NEEDS INPUT]. End with a checklist of open items."
+        }
+      ],
+      "mcpServers": []
+    },
+    {
+      "id": "notion",
+      "version": "0.1.0",
+      "displayName": "Notion",
+      "description": "Search and use your team's Notion pages in chat.",
+      "publisher": {
+        "name": "Current AI",
+        "url": "https://www.currentai.org"
+      },
+      "license": "MIT",
+      "categories": [
+        "Productivity"
+      ],
+      "permissions": [
+        {
+          "id": "network",
+          "hosts": [
+            "mcp.notion.com"
+          ],
+          "reason": "Connects to Notion's hosted service."
+        },
+        {
+          "id": "account",
+          "reason": "You sign in to Notion and choose what to share."
+        }
+      ],
+      "skills": [],
+      "mcpServers": [
+        {
+          "name": "notion",
+          "displayName": "Notion",
+          "transport": "streamable-http",
+          "url": "https://mcp.notion.com/mcp",
+          "auth": "oauth"
+        }
+      ]
+    }
+  ]
+}

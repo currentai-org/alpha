@@ -238,6 +238,8 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		await db.delete(schema.openWebUiImportIds).where(eq(schema.openWebUiImportIds.userId, uid));
 		// The person's skills (Settings → Skills); their files go with each skill by cascade.
 		await db.delete(schema.skills).where(eq(schema.skills.userId, uid));
+		// The plugins they installed; what each added is a server or skill deleted above.
+		await db.delete(schema.installedPlugins).where(eq(schema.installedPlugins.userId, uid));
 		// The person's recurring runs. Their pg-boss schedules remove themselves at their next firing, which
 		// finds no row (worker/userSchedules.ts fireUserSchedule).
 		await db.delete(schema.userSchedules).where(eq(schema.userSchedules.userId, uid));

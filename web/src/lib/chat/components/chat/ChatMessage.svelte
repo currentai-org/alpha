@@ -63,6 +63,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import HistoryNotice from './HistoryNotice.svelte';
 	import PastChatsNotice from './PastChatsNotice.svelte';
 	import MemoryNotesNotice from './MemoryNotesNotice.svelte';
+	import SkillNotice from './SkillNotice.svelte';
 	import AgentRouteNotice from './AgentRouteNotice.svelte';
 	import SearchUnfinishedNotice from './SearchUnfinishedNotice.svelte';
 	import SearchEmptyNotice from './SearchEmptyNotice.svelte';
@@ -1230,6 +1231,11 @@ Modified by Current AI from huggingface/chat-ui.
 			<!-- the person's memory notes this answer was written with, and why each was read. -->
 			{#if message.memoryNotes?.length && !loading}
 				<MemoryNotesNotice notes={message.memoryNotes} />
+			{/if}
+
+			<!-- the skill this answer was written with, and the plugin it came from. -->
+			{#if message.skill && !loading}
+				<SkillNotice skill={message.skill} />
 			{/if}
 
 			<!-- older exchanges were left out so the chat fit the model's context. -->

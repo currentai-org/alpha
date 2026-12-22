@@ -29,8 +29,8 @@ import { SEARCH_QUERY_LANGUAGE_FLAG } from "../search/queryLanguage";
 import { readMessageLanguage } from "../declineCopy";
 import { pastChatsForTurn } from "../pastChatSearchGate";
 import { memoryForTurn, withMemory } from "../memory/forTurn";
-import { skillForTurn, withSkill } from "../skills/forTurn";
-import { skillCatalogForTurn } from "../skills/catalog";
+import { skillForTurn, withSkill, type SkillForTurn } from "../skills/forTurn";
+import { skillCatalogForTurn, type SkillCatalog } from "../skills/catalog";
 import { ragWillSearch } from "../rag";
 import type { LoadedMemoryNote } from "$lib/chat/types/Message";
 
@@ -91,6 +91,9 @@ export async function toolTurnPrompt(
 	kit: NativeToolKit;
 	/** The memory notes this turn loaded (memory/forTurn.ts), for the note under the answer. */
 	memoryNotes: LoadedMemoryNote[];
+	/** The skill a leading /name ran, and the catalog the model may load one from, for the same note. */
+	skill: SkillForTurn | null;
+	catalog: SkillCatalog | null;
 }> {
 	const web = (ctx.webSearchMode ?? "off") !== "off";
 	// The link the person pasted, read through read_page (nativeTools.ts) as the pipeline turn
@@ -212,5 +215,7 @@ export async function toolTurnPrompt(
 		laneRewrites,
 		kit: [mcpKit, catalog?.kit].reduce<NativeToolKit>((kit, extra) => (extra ? composeKits(kit, extra) : kit), baseKit),
 		memoryNotes: memory.state === "on" ? memory.loaded : [],
+		skill,
+		catalog,
 	};
 }

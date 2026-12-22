@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
-import type { LoadedMemoryNote } from "./Message";
+import type { LoadedMemoryNote, LoadedSkill } from "./Message";
 import type { InferenceProvider } from "@huggingface/inference";
 import type { RagSource } from "./Rag";
 import type { SearchSource } from "./Search";
@@ -25,6 +25,7 @@ export type MessageUpdate =
 	| MessageAttachmentNoticeUpdate
 	| MessageHistoryNoticeUpdate
 	| MessageMemoryNotesUpdate
+	| MessageSkillUpdate
 	| MessageAgentRouteNoticeUpdate
 	| MessageSupportNoticeUpdate
 	| MessageFixedReplyUpdate
@@ -62,6 +63,7 @@ export enum MessageUpdateType {
 	AttachmentNotice = "attachmentNotice",
 	HistoryNotice = "historyNotice",
 	MemoryNotes = "memoryNotes",
+	Skill = "skill",
 	AgentRouteNotice = "agentRouteNotice",
 	SupportNotice = "supportNotice",
 	FixedReply = "fixedReply",
@@ -379,6 +381,11 @@ interface MessageAttachmentNoticeUpdate {
 interface MessageMemoryNotesUpdate {
 	type: MessageUpdateType.MemoryNotes;
 	notes: LoadedMemoryNote[];
+}
+
+interface MessageSkillUpdate {
+	type: MessageUpdateType.Skill;
+	skill: LoadedSkill;
 }
 
 interface MessageHistoryNoticeUpdate {

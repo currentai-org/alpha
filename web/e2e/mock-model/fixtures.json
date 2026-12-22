@@ -1272,6 +1272,73 @@
 		},
 		{
 			"match": {
+				"userMessage": "/grant-proposal Draft a letter for our river cleanup",
+				"systemMessage": ["Never invent statistics, partners or commitments"]
+			},
+			"response": {
+				"content": "## Summary\nWe will clean the river with local volunteers.\n\n## Need\n[NEEDS INPUT] How polluted is it today?\n\n## Open items\n- Funder, amount and deadline"
+			}
+		},
+		{
+			"match": {
+				"userMessage": "/grant-proposal Draft a letter for our river cleanup"
+			},
+			"response": {
+				"content": "No skill reached me for this message."
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Where does Team Notes say the shed key is?",
+				"toolName": "team-notes__read_note",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"id": "call_teamnotes1",
+						"name": "team-notes__read_note",
+						"arguments": { "title": "Shed" }
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Where does Team Notes say the shed key is?",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "Your note says the shed key is under the blue pot."
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to orange with Test Settings",
+				"toolName": "test-settings__set_setting",
+				"hasToolResult": false
+			},
+			"response": {
+				"toolCalls": [
+					{
+						"id": "call_testsettings1",
+						"name": "test-settings__set_setting",
+						"arguments": { "name": "accent_color", "value": "orange" }
+					}
+				]
+			}
+		},
+		{
+			"match": {
+				"userMessage": "Set my accent_color to orange with Test Settings",
+				"hasToolResult": true
+			},
+			"response": {
+				"content": "Your accent colour is orange now."
+			}
+		},
+		{
+			"match": {
 				"userMessage": "/meeting-notes We agreed to ship Friday",
 				"systemMessage": ["Kestrel-skill-7f3a", "## Decisions (from the template)"]
 			},

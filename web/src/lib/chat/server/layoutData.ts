@@ -24,6 +24,7 @@ import { usageLimits } from "$lib/chat/server/usageLimits";
 import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { pastChatSearchEnabled } from "$lib/chat/server/pastChatSearchGate";
 import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
+import { pluginsEnabled } from "$lib/chat/server/plugins/plugins";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
 import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
@@ -162,6 +163,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		memoryNotesEnabled: Boolean(accountId) && memoryNotesEnabled(),
 		// Settings → Skills and the /name a message runs. Skills belong to an account, so signed out it never shows.
 		skillsEnabled: Boolean(accountId) && skillsEnabled(),
+		// Settings → Plugins. What a plugin adds belongs to an account, so signed out it never shows.
+		pluginsEnabled: Boolean(accountId) && pluginsEnabled(),
 		// Settings → Scheduled runs. A schedule belongs to an account and its runs need a worker beside this web.
 		scheduledRunsEnabled: Boolean(accountId) && longTasksAvailable(),
 		streamFollowEnabled: streamFollowEnabled(),

@@ -38,6 +38,8 @@ MOCK_MODEL_ID="${MOCK_MODEL_ID:-mistral-large-2610}"
 # self-host run signs in with an emailed code, as the sign-in specs expect, and not with a password.
 MAIL_IMAGE="${MAIL_IMAGE:-docker.io/axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d}"
 MAIL_PORT="${MAIL_PORT:-1025}"
+# The catalog Settings → Plugins offers (e2e/local/plugin-catalog.mjs): the starter one and test connectors.
+CATALOG_PORT="${CATALOG_PORT:-4020}"
 
 : "${DATABASE_URL:?DATABASE_URL must name a migrated Postgres this run may write to}"
 if [ -f "$WEB_DIR/.env.local" ]; then
@@ -138,8 +140,11 @@ export GOOGLE_CONNECTOR_URL=https://google-connector.e2e.invalid/mcp
 E2E_FAULT_INJECT_TOKEN="$(openssl rand -hex 32)"
 export E2E_FAULT_INJECT_TOKEN
 
+export PLUGIN_CATALOG_URL="http://127.0.0.1:$CATALOG_PORT/catalog.json"
+
 cleanup() {
 	local code=$?
+	[ -n "${CATALOG_PID:-}" ] && kill "$CATALOG_PID" 2>/dev/null || true
 	docker logs mock-model-e2e-aimock > "$LOG_DIR/aimock.log" 2>&1 || true
 	curl -s --max-time 5 "http://127.0.0.1:$MOCK_PORT/__aimock/journal?limit=500" > "$LOG_DIR/aimock-journal.json" 2>/dev/null || true
 	docker rm -f mock-model-e2e-aimock mock-model-e2e-mail > /dev/null 2>&1 || true
@@ -174,6 +179,9 @@ cleanup() {
 	fi
 }
 trap cleanup EXIT
+
+PLUGIN_CATALOG_PORT="$CATALOG_PORT" node "$WEB_DIR/e2e/local/plugin-catalog.mjs" > "$LOG_DIR/plugin-catalog.log" 2>&1 &
+CATALOG_PID=$!
 
 docker rm -f mock-model-e2e-aimock > /dev/null 2>&1 || true
 docker run -d --name mock-model-e2e-aimock -p "127.0.0.1:$MOCK_PORT:4010" \

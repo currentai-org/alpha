@@ -285,6 +285,8 @@ type ExtraConfigKeys =
 	// OAuth apps the operator registered with MCP authorization servers that offer no dynamic client
 	// registration (GitHub's, Slack's), as JSON keyed by issuer (mcp/operatorClients.ts).
 	| "MCP_OAUTH_CLIENTS"
+	// The plugin catalog Settings → Plugins reads (plugins/catalog.ts); unset, the committed starter one.
+	| "PLUGIN_CATALOG_URL"
 	// HF inference base URL — the backup serving lane for the primary model (same checkpoint, non-
 	// sovereign host) when CSCS is the primary OPENAI_BASE_URL. Unset → primary is single-lane.
 	| "HF_BASE_URL"

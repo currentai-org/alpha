@@ -1100,6 +1100,19 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "CUR-5785",
 	},
 	{
+		key: "plugins",
+		scope: "account",
+		specs: { on: "plugins.spec.ts" },
+		codeDefault: "off",
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"Settings → Plugins, where a signed-in person browses the plugin catalog (PLUGIN_CATALOG_URL or config/plugin-catalog.json) and installs or uninstalls a plugin: a set of skills and MCP servers added to their own (plugins/plugins.ts). What a plugin adds still follows the skills and mcp-servers flags",
+		whenAbsent: "dark: no Plugins page or nav entry; skills and servers a plugin already added keep working and can be removed in Settings → Skills and Connectors",
+		ticket: "plugin-marketplace-experiment",
+	},
+	{
 		key: "past-chat-search",
 		scope: "account",
 		specs: { on: "past-chat-search.spec.ts", off: "memory-coming-soon.spec.ts" },

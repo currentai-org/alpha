@@ -18,6 +18,7 @@ import RiChatCheckLine from '~icons/ri/chat-check-line';
 import RiInformationLine from '~icons/ri/information-line';
 import RiPulseLine from '~icons/ri/pulse-line';
 import RiFlagLine from '~icons/ri/flag-line';
+import RiPuzzleLine from '~icons/ri/puzzle-line';
 import RiPlugLine from '~icons/ri/plug-line';
 import RiArchiveLine from '~icons/ri/archive-line';
 import RiStickyNoteLine from '~icons/ri/sticky-note-line';
@@ -66,6 +67,8 @@ export interface SettingsSectionInput {
 	memoryNotesEnabled?: boolean;
 	/** The `skills` flag for a signed-in account (layout data's `skillsEnabled`): Skills opens /chat/settings/skills. */
 	skillsEnabled?: boolean;
+	/** The `plugins` flag for a signed-in account (layout data's `pluginsEnabled`): Plugins opens /chat/settings/plugins. */
+	pluginsEnabled?: boolean;
 	/** Layout data's `scheduledRunsEnabled`: Scheduled runs opens /chat/settings/scheduled-runs. */
 	scheduledRunsEnabled?: boolean;
 }
@@ -105,6 +108,7 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		googleConnectorEnabled?: boolean;
 		memoryNotesEnabled?: boolean;
 		skillsEnabled?: boolean;
+		pluginsEnabled?: boolean;
 		scheduledRunsEnabled?: boolean;
 	};
 	return {
@@ -118,6 +122,7 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		connectorsEnabled: data.mcpServersEnabled === true || data.googleConnectorEnabled === true,
 		memoryNotesEnabled: data.memoryNotesEnabled === true,
 		skillsEnabled: data.skillsEnabled === true,
+		pluginsEnabled: data.pluginsEnabled === true,
 		scheduledRunsEnabled: data.scheduledRunsEnabled === true
 	};
 }
@@ -159,6 +164,7 @@ const SECTION_SLUGS = new Set([
 	'connectors',
 	'memory',
 	'skills',
+	'plugins',
 	'scheduled-runs'
 ]);
 
@@ -174,7 +180,8 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 		href: at(slug),
 		label,
 		icon,
-		current: path === at(slug),
+		// A page inside a section, such as one plugin's, keeps its section current.
+		current: path === at(slug) || path.startsWith(`${at(slug)}/`),
 		group
 	});
 
@@ -182,6 +189,8 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 		entry('personalization', m.product_personalization(), RiUserHeartLine),
 		// The person's memory notes, which a turn loads when they fit the message.
 		...(input.signedIn && input.memoryNotesEnabled ? [entry('memory', m.product_memory(), RiStickyNoteLine)] : []),
+		// The plugin catalog, whose plugins add skills and connectors.
+		...(input.signedIn && input.pluginsEnabled ? [entry('plugins', m.product_plugins(), RiPuzzleLine)] : []),
 		// The person's skills, which /name in a message runs.
 		...(input.signedIn && input.skillsEnabled ? [entry('skills', m.product_skills(), RiToolsLine)] : []),
 		// The person's recurring runs, which chat sets up, with a Stop for each.

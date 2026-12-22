@@ -181,6 +181,11 @@
 						<div class="flex min-w-0 flex-col gap-0.5">
 							<span class="type-body text-fg-1"><code>/{skill.name}</code></span>
 							<span class="type-caption break-words text-fg-2">{skill.description}</span>
+							{#if skill.plugin}
+								<span class="type-caption text-fg-2" data-testid="skill-plugin">
+									Added by the <a class="underline" href={`${base}/settings/plugins/${skill.plugin.id}`}>{skill.plugin.name}</a> plugin.
+								</span>
+							{/if}
 						</div>
 						<div class="flex shrink-0 items-center gap-2">
 							<a

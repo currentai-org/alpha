@@ -39,6 +39,20 @@ describe("the Connectors settings tab", () => {
 	});
 });
 
+describe("the Plugins settings tab", () => {
+	const at = (path: string, signedIn = true) =>
+		settingsSections({ base, path, ...settingsNavInputs({ pluginsEnabled: true }), signedIn }).find((s) => s.href === `${base}/settings/plugins`);
+
+	it("is listed for a signed-in account only", () => {
+		expect(at(`${base}/settings`, false)).toBeUndefined();
+		expect(at(`${base}/settings`)?.current).toBe(false);
+	});
+
+	it("stays current on one plugin's own page", () => {
+		expect(at(`${base}/settings/plugins/notion`)?.current).toBe(true);
+	});
+});
+
 // The sidebar, the settings layout and the phone-width list each read the section gates through
 // settingsNavInputs, so a gate read wrong here is wrong in all three places at once.
 describe("settingsNavInputs reads every section gate from the layout data", () => {

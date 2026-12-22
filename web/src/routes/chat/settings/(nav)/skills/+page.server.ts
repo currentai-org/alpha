@@ -1,6 +1,7 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { base } from "$lib/chat/paths";
 import { deleteSkill, listSkills, MAX_SKILLS, saveSkill, SkillStoreRefused } from "$lib/chat/server/db/skills";
+import { pluginNames } from "$lib/chat/server/plugins/plugins";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
 import { checkSkill } from "$lib/chat/server/skills/importCheck";
 import { MAX_SKILL_BUNDLE_BYTES, readSkillBundle, SkillRefused, type SkillBundle, type SkillFile } from "$lib/chat/shared/skillBundle";
@@ -16,9 +17,18 @@ function owner(locals: App.Locals): string {
 }
 
 export const load: PageServerLoad = async ({ locals }) => {
-	const skills = await listSkills(owner(locals));
+	const userId = owner(locals);
+	const skills = await listSkills(userId);
+	const plugins = await pluginNames(userId, skills);
 	return {
-		skills: skills.map((s) => ({ id: s.id, name: s.name, description: s.description, updatedAt: s.updatedAt.toISOString() })),
+		skills: skills.map((s) => ({
+			id: s.id,
+			name: s.name,
+			description: s.description,
+			updatedAt: s.updatedAt.toISOString(),
+			// The plugin that added it (Settings → Plugins), or null for one the person added.
+			plugin: plugins.get(s.installedPluginId ?? "") ?? null,
+		})),
 		limits: { skills: MAX_SKILLS },
 	};
 };

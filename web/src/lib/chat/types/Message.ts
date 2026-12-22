@@ -410,6 +410,10 @@ export type Message = Partial<Timestamps> & {
 	// so the note under the answer survives reload.
 	memoryNotes?: LoadedMemoryNote[];
 
+	// The person's skill this answer was written with, and the plugin that added it when one did. Absent
+	// when none ran. Persisted so the note under the answer survives reload.
+	skill?: LoadedSkill;
+
 	// Agent was on Auto and the agent service's route check failed or timed out, so the selected
 	// model answered without anyone deciding the turn was ordinary. Persisted so the note survives reload.
 	agentRouteFailed?: true;
@@ -571,4 +575,7 @@ export interface AssistedBy {
 }
 
 /** A memory note one turn loaded, as the note under the answer names it (memory/loadNotes.ts). */
+/** The skill a turn ran: `plugin` is the display name of the plugin that added it. */
+export type LoadedSkill = { name: string; plugin?: string };
+
 export type LoadedMemoryNote = { id: string; title: string; reason: "every-conversation" | "matched"; matched?: string[] };

@@ -209,6 +209,11 @@
 					</Inline>
 				{/if}
 			</div>
+			{#if server.plugin}
+				<p class="type-caption text-fg-2" data-connector-plugin={server.plugin.id}>
+					Added by the <a class="underline" href="{base}/settings/plugins/{server.plugin.id}">{server.plugin.name}</a> plugin.
+				</p>
+			{/if}
 			{#if server.signIn === "connect"}
 				<p class="type-body text-fg-2">Sign in to this server to let chat use its tools.</p>
 			{:else if server.signIn === "reconnect"}

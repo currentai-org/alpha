@@ -10,7 +10,8 @@
 import type { NativeToolKit, NativeToolResult, StreamedToolCall } from "$lib/chat/server/endpoints/types";
 import { logger } from "$lib/chat/server/logger";
 import { invokedSkillName } from "$lib/chat/shared/skillBundle";
-import { skillMessage, skillsEnabled, type SkillDeps } from "./forTurn";
+import type { LoadedSkill } from "$lib/chat/types/Message";
+import { loadedSkill, skillMessage, skillsEnabled, type SkillDeps } from "./forTurn";
 
 export const LOAD_SKILL_TOOL = "load_skill";
 /** Characters the catalog may take in the system prompt; skills past it are left out, newest kept. */
@@ -25,7 +26,13 @@ const defaultDeps: CatalogDeps = {
 	skillFilesOf: async (u, id) => (await import("$lib/chat/server/db/skills")).skillFilesOf(u, id),
 };
 
-export type SkillCatalog = { clause: string; kit: NativeToolKit; names: string[] };
+export type SkillCatalog = {
+	clause: string;
+	kit: NativeToolKit;
+	names: string[];
+	/** The skill the model loaded so far this turn, for the note under the answer. */
+	loaded(): LoadedSkill | null;
+};
 
 const attr = (t: string) => t.replace(/[<>]/g, (c) => (c === "<" ? "&lt;" : "&gt;")).replace(/"/g, "'");
 
@@ -73,7 +80,7 @@ export async function skillCatalogForTurn(locals: App.Locals | undefined, messag
 	const { clause, names } = catalogClause(listed);
 	if (!clause) return null;
 	const offered = new Set(names);
-	let loaded = false;
+	let loaded: LoadedSkill | null = null;
 	const kit: NativeToolKit = {
 		label: "skills",
 		definitions: [
@@ -104,7 +111,7 @@ export async function skillCatalogForTurn(locals: App.Locals | undefined, messag
 			try {
 				const skill = await deps.skillByName(user, name);
 				if (!skill) return result(`The skill "${name}" was deleted.`);
-				loaded = true;
+				loaded = loadedSkill(skill);
 				logger.info({ leg: "skills", skill: name }, "[skills] loaded by description");
 				return result(skillMessage(skill, await deps.skillFilesOf(user, skill.id), "description"));
 			} catch (err) {
@@ -113,5 +120,5 @@ export async function skillCatalogForTurn(locals: App.Locals | undefined, messag
 			}
 		},
 	};
-	return { clause, kit, names };
+	return { clause, kit, names, loaded: () => loaded };
 }

@@ -14,7 +14,7 @@ import { configuredMcpServers, mcpServersEnabled } from "$lib/chat/server/mcp/se
 import { isReadOnly, listServerTools } from "$lib/chat/server/mcp/serverTools";
 import { readMcpToolPolicies, serversForRequest } from "$lib/chat/server/mcp/turnKit";
 import { checkNewServer, sealServerToken, userServerConfigs } from "$lib/chat/server/mcp/userServers";
-import { oauthStateOf, serverUsesOAuth } from "$lib/chat/server/mcp/oauthConnect";
+import { serverUsesOAuth, signInNeeded } from "$lib/chat/server/mcp/oauthConnect";
 import { isMcpOAuthStubFault, mcpOAuthFetchFor } from "$lib/chat/server/mcp/oauthE2eStub";
 import {
 	createUserMcpServer,
@@ -22,6 +22,7 @@ import {
 	listUserMcpServers,
 	type UserMcpServerRow,
 } from "$lib/chat/server/db/userMcpServers";
+import { pluginNames } from "$lib/chat/server/plugins/plugins";
 import { resolveFaultInjection } from "$lib/chat/server/textGeneration/faultInjection";
 import {
 	forgetAccessToken,
@@ -67,11 +68,10 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	const ownIdByName = new Map(ownRows.map((r) => [r.name, r.id]));
 	// An OAuth server with no tokens yet offers Connect; one whose sign-in stopped working offers
 	// Reconnect. Neither is in `general`, which holds only servers a turn can reach.
-	const signInOf = (row: UserMcpServerRow): "connect" | "reconnect" | null => {
-		if (row.authKind !== "oauth") return null;
-		if (!oauthStateOf(row).tokens?.access_token) return "connect";
-		return row.needsReconnect || leftOut.has(row.id) ? "reconnect" : null;
-	};
+	const signInOf = (row: UserMcpServerRow) => signInNeeded(row) ?? (leftOut.has(row.id) ? ("reconnect" as const) : null);
+	// The plugin that added a server, so the page can say so (Settings → Plugins).
+	const plugins = accountId ? await pluginNames(accountId, ownRows) : new Map<string, { id: string; name: string }>();
+	const pluginOf = (name: string) => plugins.get(ownRows.find((r) => r.name === name)?.installedPluginId ?? "") ?? null;
 	// Listings are cached for a few minutes, which would hide a sign-in the provider stopped honouring in
 	// that time. Under the OAuth stand-in's faults the page asks every server again, so a spec sees the
 	// provider's answer on the next load. Everywhere else the cached listing stands.
@@ -108,6 +108,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 				host: new URL(s.url).host,
 				// Set for a server the person added, which they can remove; absent for the operator's.
 				ownId: ownIdByName.get(s.name) ?? null,
+				plugin: pluginOf(s.name),
 				signIn: null as "connect" | "reconnect" | null,
 				tools: tools
 					.filter((t) => t.server === s.name)
@@ -125,6 +126,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 				name: row.name,
 				host: new URL(row.url).host,
 				ownId: row.id,
+				plugin: pluginOf(row.name),
 				signIn: signInOf(row),
 				tools: [] as { fnName: string; name: string; description: string; readOnly: boolean; runsWithoutAsking: boolean }[],
 			})),

@@ -915,6 +915,9 @@ export const ENV_MANIFEST = {
 	PG_PRECONNECT: {
 		desc: "\"off\" stops the server from opening a database connection at boot.",
 	},
+	PLUGIN_CATALOG_URL: {
+		desc: "The plugin catalog Settings → Plugins offers while the plugins flag is on: an address answering a schema version 1 catalog as JSON, which may be on the operator's own network. Unset, the starter catalog in web/config/plugin-catalog.json.",
+	},
 	POSTHOG_CLI_API_KEY: {
 		secret: true,
 		desc: "PostHog personal key scoped to error_tracking:write, used at build time by scripts/upload-posthog-sourcemaps.mjs to upload client source maps. Unset, the build deletes the maps instead. The running app does not read it.",

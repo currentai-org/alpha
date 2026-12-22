@@ -6,6 +6,7 @@
 
 import { flagEnabledOr } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
+import type { LoadedSkill } from "$lib/chat/types/Message";
 import { invokedSkillName } from "$lib/chat/shared/skillBundle";
 
 export const SKILLS_FLAG = "skills";
@@ -18,9 +19,9 @@ export function skillsEnabled(): boolean {
 /** Characters of a skill one turn carries, SKILL.md and its text files together. */
 export const SKILL_CHARS_PER_TURN = 20_000;
 
-export type SkillForTurn = { name: string; text: string };
+export type SkillForTurn = LoadedSkill & { text: string };
 
-type Skill = { id: string; name: string; description: string; source: string };
+type Skill = { id: string; name: string; description: string; source: string; plugin?: string | null };
 type File = { path: string; data: Buffer };
 
 export type SkillDeps = {
@@ -92,11 +93,16 @@ export async function skillForTurn(locals: App.Locals | undefined, message: stri
 	try {
 		const skill = await deps.skillByName(user, name);
 		if (!skill) return null;
-		return { name: skill.name, text: skillMessage(skill, await deps.skillFilesOf(user, skill.id)) };
+		return { ...loadedSkill(skill), text: skillMessage(skill, await deps.skillFilesOf(user, skill.id)) };
 	} catch (err) {
 		logger.warn({ leg: "skills", err: err instanceof Error ? err.message : String(err) }, "[skills] read failed; the turn goes on without the skill");
 		return null;
 	}
+}
+
+/** How the note under the answer names this skill, with the plugin that added it when one did. */
+export function loadedSkill(skill: Pick<Skill, "name" | "plugin">): LoadedSkill {
+	return { name: skill.name, ...(skill.plugin ? { plugin: skill.plugin } : {}) };
 }
 
 /** The system prompt with the invoked skill after it, or unchanged when none. */

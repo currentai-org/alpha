@@ -36,6 +36,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { PausedRounds } from "../endpoints/types";
+import type { PluginManifest } from "../plugins/catalogFormat";
 import { ANSWER_REPORT_REASON_KEYS, REPORT_STATUS_KEYS } from "../../reportReasons";
 
 // Postgres bytea for binary file payloads (GridFS replacement).
@@ -1527,6 +1528,9 @@ export const userMcpServers = pgTable(
 		// Set when a refresh failed or the server refused the tokens; the turn leaves the server
 		// out and Settings → Connectors offers Reconnect. Cleared by a completed authorization.
 		needsReconnect: boolean("needs_reconnect").notNull().default(false),
+		// The plugin that added this server, or null for one the person added. Uninstalling deletes the
+		// plugin's row, and this cascade takes the server and its sealed sign-in with it.
+		installedPluginId: text("installed_plugin_id").references(() => installedPlugins.id, { onDelete: "cascade" }),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [uniqueIndex("user_mcp_servers_user_name_idx").on(t.userId, t.name)]
@@ -1686,6 +1690,26 @@ export const openWebUiImportIds = pgTable(
 
 export type OpenWebUiImportIdRow = typeof openWebUiImportIds.$inferSelect;
 
+// ── installedPlugins (a plugin a person installed in Settings → Plugins) ─────────────────────
+// `manifest` is the catalog entry as it was reviewed and installed, so the page can say what a plugin
+// added after the catalog changes or drops it. What it added is ordinary `skills` and
+// `user_mcp_servers` rows that name this one in `installed_plugin_id`.
+export const installedPlugins = pgTable(
+	"installed_plugins",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		pluginId: text("plugin_id").notNull(),
+		manifest: jsonb("manifest").$type<PluginManifest>().notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [uniqueIndex("installed_plugins_user_plugin_idx").on(t.userId, t.pluginId)]
+);
+
+export type InstalledPluginRow = typeof installedPlugins.$inferSelect;
+
 // ── skills, skill_files (a person's skills, Settings → Skills) ───────────────────────────────
 // A skill in the Agent Skills format (shared/skillBundle.ts): SKILL.md kept as uploaded in `source`,
 // with its name and description read out for lookup, and every supporting file beside it. Typing
@@ -1701,6 +1725,8 @@ export const skills = pgTable(
 		name: text("name").notNull(),
 		description: text("description").notNull(),
 		source: text("source").notNull(),
+		// The plugin that added this skill, or null for one the person added; cascades as on userMcpServers.
+		installedPluginId: text("installed_plugin_id").references(() => installedPlugins.id, { onDelete: "cascade" }),
 		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 	},

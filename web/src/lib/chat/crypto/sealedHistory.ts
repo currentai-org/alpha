@@ -48,6 +48,7 @@ type Shape = 'string' | 'number' | 'boolean' | 'object' | 'array';
 const BODY_SHAPES: Record<SealedMessageField, Shape> = {
 	content: 'string',
 	memoryNotes: 'array',
+	skill: 'object',
 	origin: 'string',
 	reasoning: 'string',
 	webSearch: 'object',

@@ -566,6 +566,7 @@ async function pipelinePrompt(ctx: TextGenerationContext, turnPrefs: TurnPrefere
 		serving,
 		provenanceFacts,
 		memoryNotes: memory.state === "on" ? memory.loaded : [],
+		skill,
 		promptBlockOff,
 		calculateTool,
 		decoding: tuning.decoding
@@ -1013,6 +1014,8 @@ export async function* textGenerationWithoutTitle(
 	const calculateTool = built.kind === 'pipeline' && built.calculateTool;
 	// The memory notes this turn loaded, named before the answer so the note under it can say so.
 	if (built.memoryNotes.length) yield { type: MessageUpdateType.MemoryNotes, notes: built.memoryNotes };
+	// The skill a leading /name ran, named the same way. One the model loads itself is named in the loop below.
+	if (built.skill) yield { type: MessageUpdateType.Skill, skill: { name: built.skill.name, plugin: built.skill.plugin } };
 
 	// Read-aloud: maybeRunMcpTool seals a Kokoro clip of the text a turn speaks, or says why it can't.
 	// Fail-open: it never throws, so speech failing never blocks the answer.
@@ -1305,6 +1308,7 @@ export async function* textGenerationWithoutTitle(
 		status: MessageUpdateStatus.KeepAlive,
 		message: phaseMarker('thinking')
 	};
+	let skillNamed = false;
 	for await (const update of generate(
 		{
 			...ctx,
@@ -1374,6 +1378,11 @@ export async function* textGenerationWithoutTitle(
 				ctx.timings.genToFirstTokenMs = genToFirstTokenMs;
 				ctx.timings.rawFirstTokenMs = rawFirstTokenMs;
 			}
+		}
+		const pickedSkill = skillNamed ? null : (built.kind === 'tools' ? built.catalog : skills)?.loaded();
+		if (pickedSkill) {
+			skillNamed = true;
+			yield { type: MessageUpdateType.Skill, skill: pickedSkill };
 		}
 		if (update.type === MessageUpdateType.FinalAnswer) {
 			finalText = update.text;

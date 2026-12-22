@@ -37,6 +37,13 @@ export function oauthStateOf(row: UserMcpServerRow, secret = credentialSecret())
 	}
 }
 
+/** What the person still has to do for this server's tools to reach chat: sign in, sign in again, or nothing. */
+export function signInNeeded(row: UserMcpServerRow): "connect" | "reconnect" | null {
+	if (row.authKind !== "oauth") return null;
+	if (!oauthStateOf(row).tokens?.access_token) return "connect";
+	return row.needsReconnect ? "reconnect" : null;
+}
+
 /** A provider over the row that writes every change back to it, sealed. */
 export function providerForRow(
 	row: UserMcpServerRow,
