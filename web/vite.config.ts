@@ -91,6 +91,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/betterAuth.accountMerge.spec.ts',
 	'src/lib/chat/server/betterAuth.rateLimitStorage.spec.ts',
 	'src/lib/chat/server/betterAuth.selfInvite.spec.ts',
+	// removing a member cancels their other pending invitations to that workspace.
+	'src/lib/chat/server/betterAuth.removedMemberInvites.spec.ts',
 	// an invitation names admin or member, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.inviteRole.spec.ts',
 	// the mail a real invite sends, through the plugin and the app's own hook.

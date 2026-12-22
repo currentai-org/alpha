@@ -91,7 +91,7 @@ import {
 	siteInviteAllowed,
 	recordSiteInviteSend,
 } from "$lib/chat/server/db/workspaceInviteRate";
-import { pendingInvitationCount } from "$lib/chat/server/pendingInvitations";
+import { cancelPendingInvitations, pendingInvitationCount } from "$lib/chat/server/pendingInvitations";
 import {
 	targetEmailSendAllowed,
 	recordTargetEmailSend,
@@ -396,10 +396,10 @@ export const ORG_ROLES = {
 // "owner", so an admin could otherwise set anyone to "owner" through /organization/update-member-role.
 export const WORKSPACE_MEMBER_ROLES = ["admin", "member"] as const;
 
-// Runs after the plugin's permission checks and before the member row changes. The role may be a
-// comma-separated list, so every part must be one of WORKSPACE_MEMBER_ROLES. Exported as the same
-// object the organization plugin below receives, so a spec can drive the real endpoint with it.
+// Both run after the plugin's permission checks and before the member row changes. Exported as the same
+// object the organization plugin below receives, so a spec can drive the real endpoints with it.
 export const WORKSPACE_MEMBER_ROLE_HOOKS = {
+	// The role may be a comma-separated list, so every part must be one of WORKSPACE_MEMBER_ROLES.
 	beforeUpdateMemberRole: async ({ newRole }: { newRole: string | string[] }) => {
 		const parts = (Array.isArray(newRole) ? newRole : [newRole])
 			.flatMap((role) => String(role).split(","))
@@ -410,6 +410,17 @@ export const WORKSPACE_MEMBER_ROLE_HOOKS = {
 				message: `A workspace member's role can only be ${WORKSPACE_MEMBER_ROLES.join(" or ")}.`,
 			});
 		}
+	},
+	// Removing someone also cancels their pending invitations to that workspace. This runs before the
+	// member row is deleted; if the cancel fails, the removal fails with it and the admin sees the error.
+	beforeRemoveMember: async ({
+		user,
+		organization,
+	}: {
+		user: { email: string };
+		organization: { id: string };
+	}) => {
+		await cancelPendingInvitations(organization.id, user.email);
 	},
 };
 
@@ -1221,7 +1232,7 @@ function buildAuth() {
 					// audit table (admin_audit is the SITE admin console's own, a different actor namespace —
 					// see its schema.ts header comment — not reused here for that reason).
 					organizationHooks: {
-						// Only admin and member can be set on a member; see WORKSPACE_MEMBER_ROLE_HOOKS.
+						// Which roles a member can be given, and what a removal cancels.
 						...WORKSPACE_MEMBER_ROLE_HOOKS,
 						// Only a join method with a flow behind it can be stored, so no workspace
 						// reads as joinable a way nobody can use.
