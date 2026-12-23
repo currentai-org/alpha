@@ -52,6 +52,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { tour } from '$lib/chat/tour/tour.svelte';
 	import { wipedThisSession } from '$lib/chat/stores/deleteAll';
 	import McpAppPills from '$lib/chat/components/mcpApps/McpAppPills.svelte';
+	import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 	import AiDisclosureBanner from '$lib/chat/components/AiDisclosureBanner.svelte';
 	import ContributeDialog from './ContributeDialog.svelte';
 	import WeakSpotsModal from './WeakSpotsModal.svelte';
@@ -181,7 +182,9 @@ Modified by Current AI from huggingface/chat-ui.
 	// Plugin apps as pills (the `mcp-app-pills` flag). Null leaves the header exactly as it is without them.
 	/** The composer's one open panel: X-ray and its neighbours below the message box, or an app above it. */
 	let composerPanel = $state<string | null>(null);
-	const mcpApps = $derived((page.data as { mcpApps?: { meterPill: boolean } | null }).mcpApps ?? null);
+	const mcpApps = $derived((page.data as { mcpApps?: { pills: McpAppPillInfo[] } | null }).mcpApps ?? null);
+	/** The session's figures are on a pill, so the header does not repeat them. */
+	const usageOnPill = $derived(mcpApps?.pills.some((p) => p.house?.live === 'session-usage') ?? false);
 
 	let isReadOnly = $derived(!models.some((model) => model.id === currentModel.id));
 
@@ -1363,7 +1366,7 @@ Modified by Current AI from huggingface/chat-ui.
 			{#snippet actions()}
 				<!-- XRAY moved to the composer (an X-ray pill beside Private); the header keeps the footprint (unless it is shown as an app pill above the message box),
 				     top-right at every size — the compact trigger on phones, the full one on larger screens. -->
-				{#if !mcpApps?.meterPill || crisisEnded || formerWorkspace}
+				{#if !usageOnPill || crisisEnded || formerWorkspace}
 					<div class="hidden md:block"><SessionFootprint forget={false} /></div>
 					<div class="md:hidden"><SessionFootprint compact forget={false} /></div>
 				{/if}
@@ -1703,7 +1706,7 @@ Modified by Current AI from huggingface/chat-ui.
 			{#if heldSeconds > 0}{@render heldLine('px-2 pb-1')}{/if}
 			<McpAppPills
 				{messages}
-				meter={mcpApps.meterPill}
+				known={mcpApps.pills}
 				{shared}
 				bind:panel={composerPanel}
 				thread={chatContainer}

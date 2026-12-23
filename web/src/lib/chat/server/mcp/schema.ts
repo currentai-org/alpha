@@ -18,6 +18,10 @@ export type McpTool = {
 		/** Named subschemas a property points at with `$ref` (pydantic and zod put nested types here). */
 		$defs?: Record<string, unknown>;
 		definitions?: Record<string, unknown>;
+		/** Alternatives, which may each have required properties of their own. */
+		anyOf?: unknown;
+		oneOf?: unknown;
+		allOf?: unknown;
 	};
 	/** MCP tool annotations (spec 2025-03-26+). Hints from the server, never a guarantee: only
 	 *  `readOnlyHint: true` lets a tool run without the person confirming. */
@@ -35,6 +39,8 @@ export type McpToolAnnotations = {
 	destructiveHint?: boolean;
 	idempotentHint?: boolean;
 	openWorldHint?: boolean;
+	/** A display name, from before tools had a `title` of their own. */
+	title?: string;
 };
 
 const ANNOTATION_HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const;

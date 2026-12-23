@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import type { McpAppPillInfo } from "$lib/chat/mcpApps/payload";
 import type { BackendModel } from "$lib/chat/server/models";
 
 export type GETModelsResponse = Array<{
@@ -96,9 +97,9 @@ export interface FeatureFlags {
 	mcpServersEnabled: boolean;
 	// The `google-connector` flag (connectors/google.ts): Connect Google, which also opens the Connectors tab.
 	googleConnectorEnabled: boolean;
-	/** The `mcp-app-pills` flag with its sandbox origin set (mcp/apps/config.ts): plugin apps as header pills.
-	 *  `meterPill` is whether the session meter shows as one, in place of the header's own. Null is off. */
-	mcpApps: { meterPill: boolean } | null;
+	/** The `mcp-app-pills` flag with its sandbox origin set (mcp/apps/config.ts): plugin apps as pills above
+	 *  the message box, with those of Alpha's own servers, which are known at once. Null is off. */
+	mcpApps: { pills: McpAppPillInfo[] } | null;
 	// Auto model routing (autoRoutingGate.ts): deployment-wide. Off, the composer's model menu offers
 	// no Auto and a new chat starts on the model chosen in settings.
 	autoRoutingEnabled: boolean;

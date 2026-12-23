@@ -101,7 +101,7 @@ export function settingsSchema(activeModelSchema: z.ZodType<string> = validModel
 				message: `At most ${MAX_MCP_TOOL_POLICIES} tool choices`,
 			})
 			.optional(),
-		// Which tools' MCP Apps have a pill, under the same keys, and what chat data each server's apps may
+		// Whether each tool's MCP App has its pill (yes unless false), under the same keys, and what chat data each server's apps may
 		// read. Only the listed usage fields can be granted; anything else is refused.
 		mcpAppPills: z
 			.record(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), z.boolean())

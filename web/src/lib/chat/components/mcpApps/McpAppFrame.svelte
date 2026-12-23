@@ -20,24 +20,31 @@
 		usage: UsageSource;
 		/** The tallest the frame may be; an app with more to show scrolls inside it. */
 		maxHeight: number;
-		/** Alpha's own app, which is also told the theme's type. */
-		builtIn?: boolean;
+		/** Also tell the app the theme's type: an extra for Alpha's own (hostStyles.ts `houseType`). */
+		houseLook?: boolean;
 		/** The app asked to be closed. */
 		onclose: () => void;
 	}
-	let { app, call, title, usage, maxHeight, builtIn = false, onclose }: Props = $props();
+	let { app, call, title, usage, maxHeight, houseLook = false, onclose }: Props = $props();
 
 	/** Nothing heard by then: the app is broken, or its frame was blocked. */
 	const START_TIMEOUT_MS = 15_000;
 	/** How long an app may take to put itself away before its frame goes regardless. */
 	const TEARDOWN_MS = 250;
 	const MIN_HEIGHT = 64;
+	/** The frame's height until the app says its own. An app drawn to fill its window has none to say but the
+	 *  height it was given, so this is also what such an app keeps. */
+	const START_HEIGHT = 400;
+	/** How long a started app has to say its height before it is shown at the one it was given. */
+	const SIZE_WAIT_MS = 200;
 
 	let box = $state<HTMLDivElement>();
 	let frame = $state<HTMLIFrameElement>();
 	let phase = $state<'starting' | 'running' | 'failed'>('starting');
 	/** What the app last asked for. */
-	let wanted = $state(MIN_HEIGHT);
+	let wanted = $state(START_HEIGHT);
+	/** Its height is settled enough to show, so a small app does not flash tall as it opens. */
+	let sized = $state(false);
 	const most = $derived(Math.max(MIN_HEIGHT, Math.min(maxHeight, 720)));
 	const height = $derived(Math.min(Math.max(wanted, MIN_HEIGHT), most));
 	let bridge: AppBridge | undefined;
@@ -57,7 +64,7 @@
 			availableDisplayModes: ['inline' as const],
 			containerDimensions: { width: box?.clientWidth ?? 0, maxHeight: most },
 			platform: 'web' as const,
-			...(builtIn ? { [HOUSE_TYPE_KEY]: houseType(box as HTMLDivElement) } : {}),
+			...(houseLook ? { [HOUSE_TYPE_KEY]: houseType(box as HTMLDivElement) } : {}),
 			...(chatData ? { [CHAT_DATA_META_KEY]: chatData } : {})
 		};
 	}
@@ -102,6 +109,7 @@
 		b.addEventListener('initialized', () => {
 			if (phase === 'running') return;
 			phase = 'running';
+			setTimeout(() => (sized = true), SIZE_WAIT_MS);
 			const { arguments: args, result } = $state.snapshot(call);
 			void b.sendToolInput({ arguments: args });
 			void b.sendToolResult(result as Parameters<typeof b.sendToolResult>[0]);
@@ -109,7 +117,9 @@
 			b.setHostContext(context());
 		});
 		b.addEventListener('sizechange', ({ height: asked }) => {
-			if (asked) wanted = asked;
+			if (!asked) return;
+			wanted = asked;
+			sized = true;
 		});
 		b.addEventListener('requestteardown', () => onclose());
 		await b.connect(frameTransport(target, new URL(app.sandboxUrl).origin));
@@ -138,11 +148,16 @@
 	});
 </script>
 
-<div bind:this={box} class="relative w-full" data-mcp-app={app.toolName} data-mcp-app-state={phase}>
+<div
+	bind:this={box}
+	class={['relative w-full overflow-hidden', phase !== 'failed' && !sized && 'h-16']}
+	data-mcp-app={app.toolName}
+	data-mcp-app-state={phase}
+>
 	{#if phase === 'failed'}
 		<p class="m-0 p-5 type-body text-fg-2" role="alert">{m.product_mcpAppFailed()}</p>
 	{:else}
-		{#if phase === 'starting'}
+		{#if !sized}
 			<div class="absolute inset-0 grid place-items-center"><Spinner label={m.product_mcpAppLoading()} /></div>
 		{/if}
 		<!-- The proxy page's own sandbox, as the spec sets it; the app inside it gets scripts and nothing more. -->
@@ -152,7 +167,7 @@
 			sandbox="allow-scripts allow-same-origin"
 			referrerpolicy="no-referrer"
 			class="block w-full border-0 bg-transparent"
-			class:invisible={phase === 'starting'}
+			class:invisible={!sized}
 			{height}
 		></iframe>
 	{/if}

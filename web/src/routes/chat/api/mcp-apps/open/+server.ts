@@ -13,6 +13,7 @@ const bodySchema = z.object({
 	fnName: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
 	conversationId: z.string().regex(/^[0-9a-f]{24}$/).optional(),
 	confirmId: z.string().regex(/^[0-9a-f]{24}$/).optional(),
+	held: z.boolean().optional(),
 });
 
 const STATUS: Record<OpenRefusal, number> = { unavailable: 404, needs_conversation: 409, not_allowed: 403, failed: 502 };
@@ -23,7 +24,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 	if (!mcpAppsFor()) error(404, "Not found");
 	const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Invalid request");
-	const { fnName, conversationId, confirmId } = parsed.data;
+	const { fnName, conversationId, confirmId, held } = parsed.data;
 	const userId = locals.user?._id ?? locals.sessionId;
 	if (!userId) error(401, "Unauthorized");
 	await enforceRequestRateLimits({
@@ -35,7 +36,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 	const conversation = conversationId ? await loadOwnedConversation(locals, conversationId) : undefined;
 	const outcome = await openPillFor(
 		locals,
-		{ fnName, ...(confirmId ? { confirmId } : {}), ...(conversation ? { conversationId: conversation } : {}) },
+		{ fnName, ...(confirmId ? { confirmId } : {}), ...(held ? { held } : {}), ...(conversation ? { conversationId: conversation } : {}) },
 		await resolveFaultInjection(request)
 	);
 	if (!outcome.ok) return json({ reason: outcome.reason }, { status: STATUS[outcome.reason] });

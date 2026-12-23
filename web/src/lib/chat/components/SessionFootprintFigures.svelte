@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The session's energy and time at a glance, live from the page's own store: what the closed meter shows,
-	// whether that is the header's own trigger (SessionFootprint) or the meter's app pill above the message box (mcpApps/McpAppPills).
+	// whether that is the header's own trigger (SessionFootprint) or an app's pill above the message box (mcpApps/liveLabels.ts).
 	import { untrack } from 'svelte';
 	import { Badge } from '@aipotluck/alpha-ds';
 	import RiFlashlightLine from '~icons/ri/flashlight-line';
@@ -68,6 +68,7 @@
 	class:text-fg-1={footprint.hasActivity && !revealing}
 	class:text-accent-1-text={revealing}
 	class:invisible={!footprint.started}
+	data-footprint-figures
 >
 	{#key energyTick}
 		<span class="flex items-center gap-1" class:footprint-glint={energyTick > 0}>

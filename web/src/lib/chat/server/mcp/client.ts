@@ -42,6 +42,8 @@ export type McpConnection = {
 	call(name: string, args: Record<string, unknown>, opts?: McpCallOptions): Promise<McpCallResult>;
 	/** Read one resource, as the server holds it: an MCP App's `ui://` page. */
 	readResource(uri: string, opts?: { timeoutMs?: number }): Promise<McpResourceContent[]>;
+	/** One resource's `_meta` in the server's resource list; undefined when it lists none, as MCP Apps lets it. */
+	listedResourceMeta(uri: string, opts?: { timeoutMs?: number }): Promise<Record<string, unknown> | undefined>;
 	close(): Promise<void>;
 };
 
@@ -201,6 +203,10 @@ export async function connectMcp(
 		async readResource(uri, readOpts) {
 			const res = await client.readResource({ uri }, readOpts?.timeoutMs ? { timeout: readOpts.timeoutMs } : undefined);
 			return res.contents as McpResourceContent[];
+		},
+		async listedResourceMeta(uri, listOpts) {
+			const res = await client.listResources(undefined, listOpts?.timeoutMs ? { timeout: listOpts.timeoutMs } : undefined);
+			return res.resources.find((r) => r.uri === uri)?._meta;
 		},
 		async close() {
 			try {

@@ -6,9 +6,9 @@
 	import RiCloseLine from '~icons/ri/close-line';
 	import { m } from '$lib/paraglide/messages.js';
 	import { CHAT_API_PATH } from '$lib/chat/paths';
-	import type { UsageSource } from '$lib/chat/mcpApps/chatData';
 	import type { McpAppConfirm, McpAppOpenResponse, McpAppPayload, McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 	import type { McpAppCall } from '$lib/chat/mcpApps/pillRules';
+	import { useSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
 	import AgentConfirmPrompt from '../chat/AgentConfirmPrompt.svelte';
 	import McpAppFrame from './McpAppFrame.svelte';
 	import McpAppIcon from './McpAppIcon.svelte';
@@ -17,16 +17,17 @@
 		id: string;
 		pill: McpAppPillInfo;
 		name: string;
-		/** The result a tool with inputs opens on: the newest in this chat. */
+		/** The result to open on, the newest in this chat, for a tool that takes inputs. Without one it is called. */
 		held?: McpAppCall;
 		/** The open conversation, where a tool that may change something asks first. */
 		conversationId?: string;
-		usage: UsageSource;
 		/** The tallest it may be and still leave the message box in place. */
 		maxHeight: number;
 		onclose: () => void;
 	}
-	let { id, pill, name, held, conversationId, usage, maxHeight, onclose }: Props = $props();
+	let { id, pill, name, held, conversationId, maxHeight, onclose }: Props = $props();
+	/** Where the figures an app may have been granted come from (mcpApps/chatData.ts). */
+	const usage = useSessionFootprintStore();
 
 	let view = $state<
 		| { is: 'loading' }
@@ -42,7 +43,7 @@
 
 	const connects = $derived(
 		view.is === 'app'
-			? [...(view.app.csp.connectDomains ?? []), ...(view.app.csp.resourceDomains ?? []), ...(view.app.csp.frameDomains ?? [])]
+			? [...new Set([view.app.csp.connectDomains, view.app.csp.resourceDomains, view.app.csp.frameDomains].flatMap((d) => d ?? []))]
 			: []
 	);
 
@@ -51,6 +52,7 @@
 			if (!gone) view = next;
 		};
 		view = { is: 'loading' };
+		const onResult = held;
 		try {
 			const res = await fetch(`${CHAT_API_PATH}/mcp-apps/open`, {
 				method: 'POST',
@@ -58,7 +60,8 @@
 				body: JSON.stringify({
 					fnName: pill.fnName,
 					...(conversationId ? { conversationId } : {}),
-					...(confirmId ? { confirmId } : {})
+					...(confirmId ? { confirmId } : {}),
+					...(onResult ? { held: true } : {})
 				})
 			});
 			if (!res.ok) {
@@ -71,7 +74,7 @@
 			}
 			const body = (await res.json()) as McpAppOpenResponse;
 			if (body.status === 'confirm') return show({ is: 'confirm', card: body });
-			const call = body.call ?? held;
+			const call = body.call ?? onResult;
 			show(call ? { is: 'app', app: body, call } : { is: 'error', text: m.product_mcpAppFailed() });
 		} catch {
 			show({ is: 'error', text: m.product_mcpAppFailed() });
@@ -104,7 +107,7 @@
 	data-mcp-app-surface
 >
 	<div bind:offsetHeight={headHeight} class="flex shrink-0 items-center gap-2 py-2 pr-2 pl-4 text-fg-2">
-		{#if !pill.builtIn}<McpAppIcon src={pill.icon} />{/if}
+		{#if !pill.house}<McpAppIcon src={pill.icon} />{/if}
 		<h2 class="m-0 min-w-0 flex-1 truncate type-label">{name}</h2>
 		<Button variant="ghost" size="icon-sm" aria-label={m.product_mcpAppClose({ title: name })} onclick={onclose}>
 			<RiCloseLine aria-hidden="true" />
@@ -138,13 +141,13 @@
 				title={name}
 				{usage}
 				maxHeight={maxHeight - headHeight - footHeight - 2}
-				builtIn={pill.builtIn}
+				houseLook={pill.house !== undefined}
 				{onclose}
 			/>
 		{/if}
 	</div>
 	<div bind:offsetHeight={footHeight} class="shrink-0">
-		{#if !pill.builtIn}
+		{#if !pill.house}
 			<!-- Whose UI this is, always in Alpha's own frame, where the app cannot draw over it. -->
 			<p class="m-0 border-t border-line-1 px-4 py-2 type-caption text-fg-3 wrap-anywhere" data-mcp-app-source>
 				{m.product_mcpAppFrom({ server: pill.server })}

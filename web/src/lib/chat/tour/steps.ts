@@ -7,7 +7,6 @@
  * real feature, and the tour waits until the person comes back to it.
  */
 import { m } from '$lib/paraglide/messages.js';
-import { METER_FN_NAME } from '$lib/chat/mcpApps/pillRules';
 
 export interface TourStep {
 	id: string;
@@ -50,8 +49,8 @@ export const TOUR_STEPS: TourStep[] = [
 	},
 	{
 		id: 'footprint',
-		// The header's own meter, or its pill above the message box when it is shown as an app.
-		selector: `[data-footprint-trigger], [data-mcp-app-pill="${METER_FN_NAME}"]`,
+		// The header's own meter, or the app pill above the message box that shows its figures.
+		selector: '[data-footprint-trigger], [data-mcp-app-pill]:has([data-footprint-figures])',
 		title: () => m.tour_footprintTitle(),
 		body: () => m.tour_footprintBody(),
 		cta: { label: () => m.tour_footprintCta() }

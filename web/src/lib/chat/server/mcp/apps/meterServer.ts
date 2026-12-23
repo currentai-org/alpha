@@ -4,13 +4,17 @@
 // The tool returns no usage. Those numbers are counted in the person's browser and Alpha tells people they are
 // not sent anywhere (textGeneration/persona.ts SESSION_METER_FACT), so the page hands them straight to the
 // app's frame (mcpApps/chatData.ts) and this server never sees them. It is therefore kept from the model
-// (`visibility: ["app"]`), which could only report an empty answer.
+// (`visibility: ["app"]`), which could only report an empty answer, and declares that a person may open it
+// (`entrypoints`), as any plugin's tool can.
 import { m } from "$lib/paraglide/messages.js";
 import { getLocale } from "$lib/paraglide/runtime.js";
 import { CHAT_DATA_FIELDS, CHAT_DATA_META_KEY } from "$lib/chat/mcpApps/chatData";
-import { METER_SERVER_NAME, METER_TOOL } from "$lib/chat/mcpApps/pillRules";
 import { css, script } from "$lib/chat/mcpApps/sessionMeter/view.ts?mcp-app";
 import { originScopedFetch, type McpServerConfig } from "../servers";
+
+/** Reserved: no plugin may use the name (house.ts). */
+export const METER_SERVER_NAME = "session-meter";
+export const METER_TOOL = "show_session_meter";
 
 const METER_URI = "ui://session-meter/meter.html";
 const METER_URL = "https://session-meter.alpha.invalid/mcp";
@@ -26,7 +30,7 @@ function answer(method: string, params: Record<string, unknown>, deps: MeterDeps
 			return {
 				protocolVersion: params.protocolVersion ?? "2025-06-18",
 				capabilities: { tools: {}, resources: {} },
-				serverInfo: { name: METER_SERVER_NAME, version: "1.0.0" },
+				serverInfo: { name: METER_SERVER_NAME, title: m.product_mcpAppMeterTitle(), version: "1.0.0" },
 			};
 		case "tools/list":
 			return {
@@ -38,7 +42,7 @@ function answer(method: string, params: Record<string, unknown>, deps: MeterDeps
 						inputSchema: { type: "object", properties: {} },
 						annotations: { readOnlyHint: true, openWorldHint: false },
 						_meta: {
-							ui: { resourceUri: METER_URI, visibility: ["app"] },
+							ui: { resourceUri: METER_URI, visibility: ["app"], entrypoints: [{ type: "global" }] },
 							[CHAT_DATA_META_KEY]: [...CHAT_DATA_FIELDS],
 						},
 					},
@@ -68,6 +72,8 @@ export function sessionMeterServer(deps: MeterDeps): McpServerConfig {
 		url: METER_URL,
 		headers: {},
 		origin,
+		variant: getLocale(),
+		house: { live: "session-usage" },
 		fetch: originScopedFetch(origin, async (_url, init) => {
 			if ((init?.method ?? "GET").toUpperCase() !== "POST") return new Response(null, { status: 405 });
 			const msg = JSON.parse(String(init?.body ?? "{}")) as { id?: number | string; method: string; params?: Record<string, unknown> };

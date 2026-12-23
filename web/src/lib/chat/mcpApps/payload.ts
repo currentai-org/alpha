@@ -19,7 +19,7 @@ export interface McpAppPayload {
 	/** The proxy page's address, on the sandbox origin, carrying this app's policy. */
 	sandboxUrl: string;
 	toolName: string;
-	/** The call the click made. Absent for a tool with inputs, which opens on a result the chat already holds. */
+	/** The call the click made. Absent when the app opens on a result the chat already holds. */
 	call?: McpAppCall;
 	/** The chat fields this app asked for and was granted; empty for every other app. */
 	fields: ChatDataField[];
@@ -43,6 +43,13 @@ export interface McpAppPillInfo extends McpAppTool {
 	plugin: string;
 	/** The plugin's icon as an inline image; absent when it has none that can be shown. */
 	icon?: string;
-	/** Built into Alpha rather than a plugin the person connected. */
-	builtIn: boolean;
+	/** Alpha's own app, and its extras. Absent for every plugin; the server says so of its own servers only. */
+	house?: HouseExtras;
 }
+
+/** What an app of Alpha's own may have beyond what MCP Apps gives every app. All of it is optional. */
+export interface HouseExtras {
+	/** Text on its pill that changes as the chat goes on: which one, of those the page can draw (liveLabels.ts). */
+	live?: LiveLabel;
+}
+export type LiveLabel = "session-usage";

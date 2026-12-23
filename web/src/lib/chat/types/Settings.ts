@@ -122,7 +122,7 @@ export interface Settings extends Timestamps {
 	 * `server__tool` name: allow (no confirmation card), ask (the default) or block (never runs).
 	 */
 	mcpToolPolicies?: Record<string, McpToolPolicy>;
-	/** Settings → Connectors. Whether each tool's MCP App has a pill, keyed as `mcpToolPolicies` is. */
+	/** Settings → Connectors. Whether each tool's MCP App has its pill, keyed as `mcpToolPolicies` is. Absent is yes. */
 	mcpAppPills?: Record<string, boolean>;
 	/** Settings → Connectors. The chat data each server's apps may read, keyed by server name and a hash of
 	 *  its address (server/mcp/apps/choices.ts `grantKey`). Absent for a server is none. */

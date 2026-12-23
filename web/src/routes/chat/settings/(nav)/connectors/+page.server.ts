@@ -35,9 +35,10 @@ import {
 	googleServerFor,
 } from "$lib/chat/server/connectors/google";
 import { CHAT_DATA_FIELDS, type ChatDataField } from "$lib/chat/mcpApps/chatData";
-import { METER_FN_NAME, METER_SERVER_NAME, pillChosen } from "$lib/chat/mcpApps/pillRules";
 import { grantKey, readMcpAppChoices } from "$lib/chat/server/mcp/apps/choices";
 import { mcpAppsFor } from "$lib/chat/server/mcp/apps/config";
+import { HOUSE_SERVER_NAMES } from "$lib/chat/server/mcp/apps/house";
+import { appServersFor, listApps } from "$lib/chat/server/mcp/apps/pills";
 import { sandboxServerFor, withSandboxDefaults } from "$lib/chat/server/mcp/sandboxServer";
 import { deleteUserGoogleConnection, getUserGoogleConnection } from "$lib/chat/server/db/userGoogleConnections";
 
@@ -91,10 +92,10 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	return {
 		signedIn: Boolean(accountId),
 		mcpServers,
-		// The choices about plugins' apps, or null while pills are off. The meter's is its own switch, since it
-		// is Alpha's own app and no connected service.
-		apps: appChoices
-			? { pills: appChoices.pills, grants: appChoices.grants, meter: pillChosen(appChoices.pills, METER_FN_NAME, true) }
+		// Every app that can have a pill, and the person's choices about them. Null while pills are off, or when
+		// the choices could not be read: they are saved whole, so a change would then write over the rest.
+		apps: appChoices?.pills
+			? { list: await listApps(await appServersFor(locals, faultInjection), policies), pills: appChoices.pills, grants: appChoices.grants }
 			: null,
 		// Null when the flag is off. `available` is false when the operator has not finished setting it up.
 		google: googleOn
@@ -136,8 +137,6 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 						readOnly: t.annotations?.readOnlyHint === true,
 						// Whether it runs without the card when the person has made no choice (serverTools.ts isReadOnly).
 						runsWithoutAsking: isReadOnly(t),
-						// It brings a UI, so it can have a pill in chat. `later`: only once an answer has used it.
-						app: s !== sandbox && t.app?.resourceUri ? { later: t.app.needsInput } : null,
 					})),
 			})),
 			...signInRows.map((row) => ({
@@ -152,7 +151,6 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 					description: string;
 					readOnly: boolean;
 					runsWithoutAsking: boolean;
-					app: { later: boolean } | null;
 				}[],
 			})),
 		],
@@ -172,7 +170,7 @@ export const actions: Actions = {
 			token: String(form.get("token") ?? ""),
 		};
 		const own = await listUserMcpServers(accountId);
-		const taken = [...(await configuredMcpServers()).map((s) => s.name), ...own.map((r) => r.name), GOOGLE_SERVER_NAME, METER_SERVER_NAME];
+		const taken = [...(await configuredMcpServers()).map((s) => s.name), ...own.map((r) => r.name), GOOGLE_SERVER_NAME, ...HOUSE_SERVER_NAMES];
 		const checked = checkNewServer(input, taken, own.length);
 		// The token is never echoed back, even on a refusal.
 		if (!checked.ok) return fail(400, { error: checked.error, name: input.name, url: input.url });

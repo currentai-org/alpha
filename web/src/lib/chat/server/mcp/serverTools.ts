@@ -158,7 +158,7 @@ export async function listServerTools(
 	const apps = mcpAppsFor() !== null;
 	const perServer = await Promise.all(
 		servers.map(async (server) => {
-			const key = `${server.url}|${Object.keys(server.headers).sort().join(",")}|${canonicalJson(server.pins ?? null)}${apps ? "|apps" : ""}`;
+			const key = `${server.url}|${Object.keys(server.headers).sort().join(",")}|${canonicalJson(server.pins ?? null)}|${server.variant ?? ""}${apps ? "|apps" : ""}`;
 			const hit = cache.get(server.name);
 			if (!opts.fresh && hit && hit.key === key && now() - hit.at < LIST_TTL_MS) return hit.tools;
 			const started = now();

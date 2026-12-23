@@ -7,7 +7,9 @@
 	import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 	import { m } from "$lib/paraglide/messages.js";
 	import type { ChatDataField } from "$lib/chat/mcpApps/chatData";
-	import { METER_FN_NAME } from "$lib/chat/mcpApps/pillRules";
+	import { pillName } from "$lib/chat/mcpApps/pillNames";
+	import { pillShown } from "$lib/chat/mcpApps/pillRules";
+	import McpAppIcon from "$lib/chat/components/mcpApps/McpAppIcon.svelte";
 	import type { ActionData, PageData } from "./$types";
 
 	// Settings → Connectors. Each service chat is connected to, its tools, and the person's
@@ -82,11 +84,13 @@
 		return runsWithoutAsking && p === "ask" ? "allow" : p;
 	}
 
-	// The same for plugins' apps: which have a pill in chat, and which chat data each server's may read.
+	// The same for apps: which have their pill in chat, and which chat data each server's may read.
 	// svelte-ignore state_referenced_locally
 	let pills = $state<Record<string, boolean>>({ ...data.apps?.pills });
 	// svelte-ignore state_referenced_locally
 	let grants = $state<Record<string, ChatDataField[]>>({ ...data.apps?.grants });
+	/** A tool set to never run has no pill to choose about. */
+	const apps = $derived((data.apps?.list ?? []).filter((a) => mcpToolPolicyFor(policies, a.fnName) !== "block"));
 	const FIELD_LABELS: Record<ChatDataField, () => string> = {
 		"usage.energy": m.product_mcpAppFieldEnergy,
 		"usage.water": m.product_mcpAppFieldWater,
@@ -98,8 +102,8 @@
 		const before = pills;
 		pills = { ...pills, [fnName]: on };
 		if (!(await save({ mcpAppPills: pills }))) pills = before;
-		// The chat reads whether the meter is an app from the layout's data.
-		else if (fnName === METER_FN_NAME) await invalidateAll();
+		// The chat page has some pills from the layout's data.
+		else await invalidateAll();
 	}
 
 	async function grant(key: string, field: ChatDataField, on: boolean) {
@@ -141,17 +145,26 @@
 		something asks you before it runs, unless you set it to always allow.
 	</p>
 
-	{#if data.apps}
-		<section class="flex flex-col gap-3" aria-labelledby="connector-meter" data-connector-meter>
-			<h2 id="connector-meter" class="type-subhead text-fg-1">{m.product_mcpAppMeterTitle()}</h2>
-			<p class="type-body text-fg-2">{m.product_mcpAppMeterSetting()}</p>
-			<label class="flex items-center justify-between gap-4 type-body text-fg-1">
-				{m.product_mcpAppPillSwitch()}
-				<Switch.Root
-					checked={pills[METER_FN_NAME] ?? data.apps.meter}
-					onCheckedChange={(on: boolean) => void choosePill(METER_FN_NAME, on)}><Switch.Thumb /></Switch.Root
-				>
-			</label>
+	{#if apps.length > 0}
+		<section class="flex flex-col gap-3" aria-labelledby="connector-apps" data-connector-apps>
+			<h2 id="connector-apps" class="type-subhead text-fg-1">{m.product_mcpAppsSetting()}</h2>
+			<p class="type-body text-fg-2">{m.product_mcpAppsSettingWhat()}</p>
+			{#each apps as app (app.fnName)}
+				<label class="flex items-center justify-between gap-4 type-body text-fg-1" data-connector-pill={app.fnName}>
+					<span class="flex min-w-0 items-center gap-2">
+						<McpAppIcon src={app.icon} />
+						<span class="min-w-0 wrap-anywhere">
+							{pillName(app, data.apps?.list ?? []).name}
+							{#if app.needsInput}<span class="block type-caption text-fg-2">{m.product_mcpAppPillLater()}</span>{/if}
+							{#if app.house?.live}<span class="block type-caption text-fg-2">{m.product_mcpAppMeterSetting()}</span>{/if}
+						</span>
+					</span>
+					<Switch.Root
+						checked={pillShown(pills, app.fnName)}
+						onCheckedChange={(on: boolean) => void choosePill(app.fnName, on)}><Switch.Thumb /></Switch.Root
+					>
+				</label>
+			{/each}
 		</section>
 	{/if}
 
@@ -292,18 +305,6 @@
 									<Toggle {value}>{label}</Toggle>
 								{/each}
 							</ToggleGroup>
-							{#if data.apps && tool.app}
-								<label class="flex items-center justify-between gap-4 type-body text-fg-1" data-connector-pill={tool.fnName}>
-									<span>
-										{m.product_mcpAppPillSwitch()}
-										{#if tool.app.later}<span class="block type-caption text-fg-2">{m.product_mcpAppPillLater()}</span>{/if}
-									</span>
-									<Switch.Root
-										checked={pills[tool.fnName] === true}
-										onCheckedChange={(on: boolean) => void choosePill(tool.fnName, on)}><Switch.Thumb /></Switch.Root
-									>
-								</label>
-							{/if}
 						</li>
 					{/each}
 				</ul>

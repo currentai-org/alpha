@@ -9,6 +9,7 @@ import { flagEnabledOr } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
 import { isValidUrl, isValidUrlStrict, ssrfSafeFetch, ssrfStrictFetch } from "$lib/chat/server/urlSafety";
 import { readOperatorServerList } from "./operatorServerList";
+import type { HouseExtras } from "$lib/chat/mcpApps/payload";
 
 /** PostHog flag key. Owner: chat. Gates whether configured servers' tools are offered at all. */
 export const MCP_SERVERS_FLAG = "mcp-servers";
@@ -43,6 +44,11 @@ export type McpServerConfig = {
 	/** Set on every server configuredMcpServers returns: the operator's, which the guest rule covers. A mark
 	 *  rather than object identity, so a configuration re-read mid-turn cannot let one through. */
 	operator?: true;
+	/** Alpha's own server, answered in-process (apps/house.ts), and what its app may have beyond any plugin's.
+	 *  Set in code alone: no configuration, stored row or listing is read for it, so no plugin can claim it. */
+	house?: HouseExtras;
+	/** Set when one address lists different text, by language: its listings are cached apart. */
+	variant?: string;
 };
 
 export type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;

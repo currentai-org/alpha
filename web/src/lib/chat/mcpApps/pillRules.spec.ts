@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { latestAppCall, mustAsk, pillAction, pillChosen, type McpAppCall } from "./pillRules";
+import { latestAppCall, mustAsk, pillAction, pillShown, type McpAppCall } from "./pillRules";
 
-const ready = { chosen: true, policy: "ask", hasResult: false, hasConversation: true } as const;
-const reader = { needsInput: false, asks: false };
-const writer = { needsInput: false, asks: true };
-const lookup = { needsInput: true, asks: false };
+const ready = { policy: "ask", hasResult: false, hasConversation: true } as const;
+const reader = { needsInput: false, takesInput: false, asks: false };
+const writer = { needsInput: false, takesInput: false, asks: true };
+const lookup = { needsInput: true, takesInput: true, asks: false };
 
 describe("pillAction", () => {
-	it("shows no pill the person did not choose", () => {
-		expect(pillAction(reader, { ...ready, chosen: false })).toBeNull();
-	});
 	it("shows no pill for a tool the person turned off, even with a result to show", () => {
 		expect(pillAction(reader, { ...ready, policy: "block" })).toBeNull();
 		expect(pillAction(lookup, { ...ready, policy: "block", hasResult: true })).toBeNull();
@@ -19,7 +16,16 @@ describe("pillAction", () => {
 		expect(pillAction(lookup, { ...ready, hasResult: true })).toBe("result");
 	});
 	it("never calls a tool with required inputs, whatever the person allowed", () => {
-		expect(pillAction({ needsInput: true, asks: true }, { ...ready, policy: "allow", hasResult: true })).toBe("result");
+		expect(pillAction({ ...lookup, asks: true }, { ...ready, policy: "allow", hasResult: true })).toBe("result");
+	});
+	it("opens a tool with optional inputs on the chat's result when there is one, running nothing", () => {
+		const map = { needsInput: false, takesInput: true, asks: true };
+		expect(pillAction(map, ready)).toBe("call");
+		expect(pillAction(map, { ...ready, hasResult: true })).toBe("result");
+		expect(pillAction(map, { ...ready, hasResult: true, hasConversation: false })).toBe("result");
+	});
+	it("calls a tool with no inputs afresh, whatever the chat holds", () => {
+		expect(pillAction(reader, { ...ready, hasResult: true })).toBe("call");
 	});
 	it("holds back a tool that asks first until there is a chat to ask in", () => {
 		expect(pillAction(writer, { ...ready, hasConversation: false })).toBeNull();
@@ -36,15 +42,14 @@ describe("mustAsk", () => {
 	});
 });
 
-describe("pillChosen", () => {
-	it("is off for a plugin until chosen, and on for a built-in app until taken away", () => {
-		expect(pillChosen(undefined, "notes__card")).toBe(false);
-		expect(pillChosen({ notes__card: true }, "notes__card")).toBe(true);
-		expect(pillChosen({}, "session-meter__show", true)).toBe(true);
-		expect(pillChosen({ "session-meter__show": false }, "session-meter__show", true)).toBe(false);
+describe("pillShown", () => {
+	it("is yes for every app until the person hides it", () => {
+		expect(pillShown({}, "notes__card")).toBe(true);
+		expect(pillShown({ notes__card: true }, "notes__card")).toBe(true);
+		expect(pillShown({ notes__card: false }, "notes__card")).toBe(false);
 	});
-	it("reads no choice from the object's own prototype", () => {
-		expect(pillChosen({}, "constructor")).toBe(false);
+	it("is no when the choices could not be read, since any might be one they hid", () => {
+		expect(pillShown(null, "notes__card")).toBe(false);
 	});
 });
 

@@ -1,12 +1,14 @@
 <script lang="ts">
-	// The app pills: one line directly above the message box, with one pill per plugin app the person chose to
-	// show and this chat has something for it to open. The only place app pills appear. Alpha's own meter comes
-	// first and is drawn from the first paint; plugins' join after it once their servers have answered, so
-	// nothing already there moves. With no pill to show, nothing is drawn.
+	// The app pills: one line directly above the message box, with one pill per app of every connected plugin,
+	// less those the person hid and those with nothing to open in this chat yet. The only place app pills
+	// appear. Whose app it is makes no difference here. Pills known with the page are drawn from its first
+	// paint, and the rest join after them once their servers have answered, so nothing already there moves.
+	// With no pill to show, nothing is drawn.
 	//
 	// The open app sits between the thread and the line, as X-ray and the composer's other panels do, at the
 	// message box's width and only as tall as leaves the box where it is.
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { on } from 'svelte/events';
 	import { slide } from 'svelte/transition';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { page } from '$app/state';
@@ -14,27 +16,21 @@
 	import { CHAT_API_PATH } from '$lib/chat/paths';
 	import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 	import { floatingDrop, panelRoom } from '$lib/chat/mcpApps/panelRoom';
-	import {
-		latestAppCall,
-		METER_FN_NAME,
-		METER_SERVER_NAME,
-		METER_TOOL,
-		pillAction
-	} from '$lib/chat/mcpApps/pillRules';
-	import { useSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
+	import { pillName } from '$lib/chat/mcpApps/pillNames';
+	import { latestAppCall, pillAction } from '$lib/chat/mcpApps/pillRules';
 	import type { Message } from '$lib/chat/types/Message';
-	import { footprintShort } from '$lib/chat/utils/footprintShort';
 	import { answerFooterDelta } from '../stack/xrayScroll';
 	import ScrollRow from '../ScrollRow.svelte';
-	import SessionFootprintFigures from '../SessionFootprintFigures.svelte';
 	import McpAppPanel from './McpAppPanel.svelte';
 	import McpAppPill from './McpAppPill.svelte';
+	import { useLiveLabels } from './liveLabels';
 
 	interface Props {
 		messages: Pick<Message, 'mcpCalls'>[];
-		/** Alpha's own meter shows here as an app, in place of the header's. */
-		meter: boolean;
-		/** Someone else's chat: only Alpha's own app, since nothing here is this person's to act on. */
+		/** The pills known with the page. */
+		known?: McpAppPillInfo[];
+		/** Someone else's chat: only the pills known with the page, since the rest are this person's own plugins
+		 *  and nothing here is theirs to act on. */
 		shared?: boolean;
 		/** The composer's one open panel, shared with its other pills, so opening one closes the rest. */
 		panel?: string | null;
@@ -44,57 +40,42 @@
 		 *  taking its height in the page would push the box down. */
 		floating?: boolean;
 	}
-	let { messages, meter, shared = false, panel = $bindable(null), thread, floating = false }: Props = $props();
+	let { messages, known = [], shared = false, panel = $bindable(null), thread, floating = false }: Props = $props();
 
 	/** Clear of the fade at the thread's bottom edge. */
 	const CLEAR_OF_FADE_PX = 40;
-	const OPENING_MS = 1000;
 
 	const uid = $props.id();
-	const usage = useSessionFootprintStore();
+	const liveLabels = useLiveLabels();
 	const conversationId = $derived(
 		page.route.id?.includes('/conversation/[id]') && !shared ? page.params.id : undefined
 	);
 
-	const meterPill: McpAppPillInfo = {
-		fnName: METER_FN_NAME,
-		server: METER_SERVER_NAME,
-		tool: METER_TOOL,
-		title: m.product_mcpAppMeterTitle(),
-		plugin: m.product_mcpAppMeterTitle(),
-		needsInput: false,
-		asks: false,
-		policy: 'ask',
-		builtIn: true
-	};
-	let plugins = $state<McpAppPillInfo[]>([]);
+	/** Every pill, those known with the page among them, once their servers have answered. */
+	let listed = $state<McpAppPillInfo[]>();
+	const pills = $derived(listed ?? known);
 
 	onMount(async () => {
 		if (shared) return;
 		try {
 			const res = await fetch(`${CHAT_API_PATH}/mcp-apps/pills`);
 			if (!res.ok) return;
-			const { pills } = (await res.json()) as { pills: McpAppPillInfo[] };
-			plugins = pills.filter((p) => !p.builtIn);
+			listed = ((await res.json()) as { pills: McpAppPillInfo[] }).pills;
 		} catch {
-			// No plugin pills this time; the chat itself is unaffected.
+			// No more pills this time; the chat itself is unaffected.
 		}
 	});
 
 	const shown = $derived(
-		[...(meter ? [meterPill] : []), ...plugins].flatMap((pill) => {
-			const held = pill.needsInput ? latestAppCall(messages, pill) : undefined;
+		pills.flatMap((pill) => {
+			const held = pill.takesInput ? latestAppCall(messages, pill) : undefined;
 			const action = pillAction(pill, {
-				chosen: true,
 				policy: pill.policy,
 				hasResult: held !== undefined,
 				hasConversation: conversationId !== undefined
 			});
 			if (!action) return [];
-			const name = pill.plugin === pill.title ? pill.plugin : m.product_mcpAppPillName({ plugin: pill.plugin, title: pill.title });
-			// Counted over every app the person chose, so a pill keeps its words when a neighbour joins it.
-			const several = plugins.filter((p) => p.server === pill.server).length > 1;
-			return [{ pill, held, name, text: several ? name : pill.plugin }];
+			return [{ pill, held, ...pillName(pill, pills) }];
 		})
 	);
 
@@ -131,7 +112,7 @@
 		if (was === fnName) return;
 		if (floating) drop = floatingDrop(spaceAround());
 		measure();
-		keepAnswer = newestInView();
+		keepAnswer = newestInView() ? newest() : undefined;
 		openFn = fnName;
 		panel = panelKey(fnName);
 		await tick();
@@ -184,8 +165,11 @@
 	}
 
 	const newest = () => [...(thread?.querySelectorAll('[data-message-id]') ?? [])].at(-1);
-	/** The newest answer's end was on screen as the app opened, so it stays there while the thread gives up height. */
-	let keepAnswer = false;
+	/** The newest answer's end was on screen as the app opened, so it stays there while the thread gives up
+	 *  height: past the opening too, since an app grows as it loads, until the reader scrolls for themselves. */
+	let keepAnswer: Element | undefined;
+	/** What a reader does to scroll. Where the thread is says less: the browser moves it too as its height changes. */
+	const READER_SCROLLS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
 	function newestInView(): boolean {
 		const end = newest()?.getBoundingClientRect().bottom;
 		return end !== undefined && end <= viewOf().bottom + 1;
@@ -205,22 +189,21 @@
 		if (!openFn || !root) return;
 		const observer = new ResizeObserver(() => {
 			measure();
-			const answer = keepAnswer && newest();
 			// The same rule X-ray's panel opens by: the end of the answer stays readable above it.
-			if (answer && thread) thread.scrollBy({ top: answerFooterDelta(viewOf(), answer.getBoundingClientRect(), CLEAR_OF_FADE_PX) });
+			if (thread && keepAnswer && keepAnswer === newest())
+				thread.scrollBy({ top: answerFooterDelta(viewOf(), keepAnswer.getBoundingClientRect(), CLEAR_OF_FADE_PX) });
 		});
 		for (const el of [root, root.parentElement, thread]) if (el) observer.observe(el);
-		// After the panel has opened the thread is the reader's again.
-		const settled = setTimeout(() => (keepAnswer = false), OPENING_MS);
+		const scroller = thread;
+		const letGo = () => (keepAnswer = undefined);
+		const off = scroller ? READER_SCROLLS.map((what) => on(scroller, what, letGo, { passive: true })) : [];
 		return () => {
-			clearTimeout(settled);
 			observer.disconnect();
+			for (const stop of off) stop();
 		};
 	});
 	const motion = $derived({ duration: prefersReducedMotion.current ? 0 : 200 });
 </script>
-
-{#snippet figures()}<SessionFootprintFigures />{/snippet}
 
 {#if shown.length > 0}
 	<!-- Escape closes the app from whatever has focus in here. -->
@@ -241,7 +224,6 @@
 								name={open.name}
 								held={open.held}
 								{conversationId}
-								{usage}
 								maxHeight={room}
 								onclose={() => void close(open.pill.fnName)}
 							/>
@@ -251,16 +233,14 @@
 			</div>
 			<ScrollRow role="group" aria-label={m.product_mcpAppsLabel()} data-mcp-app-pills>
 				{#each shown as { pill, name, text } (pill.fnName)}
-					<!-- Live figures belong to the one pill made here, by identity: nothing a server lists can be it. -->
-					{@const own = pill === meterPill}
 					<McpAppPill
 						{pill}
 						{text}
-						name={own ? `${name}. ${m.chat_footprintTrigger(footprintShort(usage))}` : name}
+						{name}
 						open={openFn === pill.fnName}
 						controls="{uid}-app"
 						onclick={() => void toggle(pill.fnName)}
-						label={own ? figures : undefined}
+						live={pill.house?.live && liveLabels[pill.house.live]}
 					/>
 				{/each}
 			</ScrollRow>

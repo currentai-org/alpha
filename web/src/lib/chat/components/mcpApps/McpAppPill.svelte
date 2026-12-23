@@ -1,10 +1,10 @@
 <script lang="ts">
 	// One plugin app's pill: a button that opens and closes its panel, in the look of the composer's own pills.
 	// Knows nothing about any one plugin.
-	import type { Snippet } from 'svelte';
 	import { cn, pillRecipe } from '@aipotluck/alpha-ds';
 	import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 	import McpAppIcon from './McpAppIcon.svelte';
+	import type { PillLabel } from './liveLabels';
 
 	interface Props {
 		pill: McpAppPillInfo;
@@ -16,24 +16,23 @@
 		/** The id of the panel it opens. */
 		controls: string;
 		onclick: () => void;
-		/** Drawn in place of the icon and text. For Alpha's own apps: McpAppPills never passes one for a
-		 *  plugin, whose pill says its name and nothing that changes. */
-		label?: Snippet;
+		/** An extra a pill may have: text that changes, drawn in place of the icon and name. */
+		live?: PillLabel;
 	}
-	let { pill, text, name, open, controls, onclick, label }: Props = $props();
+	let { pill, text, name, open, controls, onclick, live }: Props = $props();
 </script>
 
 <button
 	type="button"
-	class={cn(pillRecipe(), 'max-w-56 shrink-0 aria-expanded:bg-tint-active', label && 'max-w-none')}
-	aria-label={name}
+	class={cn(pillRecipe(), 'max-w-56 shrink-0 aria-expanded:bg-tint-active', live && 'max-w-none')}
+	aria-label={live ? `${name}. ${live.words()}` : name}
 	aria-expanded={open}
 	aria-controls={open ? controls : undefined}
 	data-mcp-app-pill={pill.fnName}
 	{onclick}
 >
-	{#if label}
-		{@render label()}
+	{#if live}
+		<live.figures />
 	{:else}
 		<McpAppIcon src={pill.icon} />
 		<span class="min-w-0 truncate">{text}</span>

@@ -2,13 +2,14 @@
      ChatWindow lays them out. The pills read the session's figures from the store the chat shell provides. -->
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 	import type { Message } from '$lib/chat/types/Message';
 	import { createSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
 	import McpAppPills from './McpAppPills.svelte';
 
 	interface Props {
 		onstore?: (s: ReturnType<typeof createSessionFootprintStore>) => void;
-		meter?: boolean;
+		known?: McpAppPillInfo[];
 		messages?: Pick<Message, 'mcpCalls'>[];
 		panel?: string | null;
 		width?: number;
@@ -18,7 +19,7 @@
 		/** The height of the one answer in the thread. */
 		answer?: number;
 	}
-	let { onstore, meter = true, messages = [], panel = $bindable(null), width = 640, box = 80, floating = false, answer = 0 }: Props = $props();
+	let { onstore, known = [], messages = [], panel = $bindable(null), width = 640, box = 80, floating = false, answer = 0 }: Props = $props();
 	const store = createSessionFootprintStore();
 	untrack(() => onstore?.(store));
 	let thread = $state<HTMLElement>();
@@ -26,7 +27,7 @@
 
 {#snippet composer()}
 	<div data-testid="composer">
-		<McpAppPills {messages} {meter} bind:panel {thread} {floating} />
+		<McpAppPills {messages} {known} bind:panel {thread} {floating} />
 		<textarea aria-label="Message" style:--box="{box}px"></textarea>
 	</div>
 {/snippet}

@@ -4,7 +4,6 @@ import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 import type { useSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
-import { METER_FN_NAME } from '$lib/chat/mcpApps/pillRules';
 import { footprintShort } from '$lib/chat/utils/footprintShort';
 
 vi.mock('$app/state', () => ({
@@ -24,9 +23,12 @@ const plugin = (server: string, over: Partial<McpAppPillInfo> = {}): McpAppPillI
 	needsInput: false,
 	asks: false,
 	policy: 'allow',
-	builtIn: false,
+	takesInput: over.needsInput ?? false,
 	...over
 });
+/** Alpha's own meter, as the server lists it: a pill like any other, with one extra. */
+const meter = plugin('session-meter', { plugin: 'Session meter', title: 'Session meter', house: { live: 'session-usage' } });
+const METER_FN_NAME = meter.fnName;
 const maps = plugin('maps', { icon: ICON });
 const EIGHT = ['maps', 'weather', 'notes', 'tasks', 'photos', 'music', 'transit', 'recipes'].map((s) => plugin(s));
 
@@ -40,7 +42,7 @@ let opens: { status: number; body: unknown }[];
 beforeEach(() => {
 	sent = [];
 	opens = [];
-	listed = [maps];
+	listed = [meter, maps];
 	sessionStorage.clear();
 	vi.stubGlobal(
 		'fetch',
@@ -63,7 +65,7 @@ const opened = () => sent.filter((s) => s.what === 'POST open').map((s) => s.bod
 
 async function chat(props: Omit<Parameters<typeof render<typeof Harness>>[1], 'onstore'> = {}) {
 	let store!: ReturnType<typeof useSessionFootprintStore>;
-	const screen = await render(Harness, { ...props, onstore: (s: typeof store) => (store = s) });
+	const screen = await render(Harness, { known: [meter], ...props, onstore: (s: typeof store) => (store = s) });
 	await vi.waitFor(() => expect(sent.map((s) => s.what)).toContain('GET pills'));
 	const pill = (fnName: string) => screen.container.querySelector<HTMLElement>(`[data-mcp-app-pill="${fnName}"]`);
 	const pills = () => [...screen.container.querySelectorAll<HTMLElement>('[data-mcp-app-pill]')].map((p) => p.dataset.mcpAppPill);
@@ -85,7 +87,7 @@ describe('the app pills above the message box', () => {
 
 	it('take no space when there is none to show', async () => {
 		listed = [plugin('maps', { needsInput: true })];
-		const { screen, pills } = await chat({ meter: false });
+		const { screen, pills } = await chat({ known: [] });
 		await new Promise((done) => setTimeout(done, 100));
 		expect(pills()).toEqual([]);
 		const composer = screen.getByTestId('composer').element();
@@ -94,13 +96,13 @@ describe('the app pills above the message box', () => {
 
 	it('give an app that needs inputs its pill once this chat holds a result to show', async () => {
 		listed = [plugin('maps', { needsInput: true })];
-		const { screen, pills } = await chat({ meter: false });
+		const { screen, pills } = await chat({ known: [] });
 		const app = { arguments: { q: 'x' }, result: { content: [] } };
 		await screen.rerender({ messages: [{ mcpCalls: [{ server: 'maps', tool: 'show', outcome: 'ok', app }] }] as never });
 		await vi.waitFor(() => expect(pills()).toEqual(['maps__show']));
 	});
 
-	it("show the session's energy and time on Alpha's own meter, and keep them current", async () => {
+	it("keep the text of a pill with a live extra current, in its words as well as its figures", async () => {
 		const { store, pill } = await chat();
 		const shown = () => pill(METER_FN_NAME)?.textContent ?? '';
 		const before = footprintShort(store);
@@ -114,16 +116,29 @@ describe('the app pills above the message box', () => {
 		expect(pill(METER_FN_NAME)?.getAttribute('aria-label')).toContain(after);
 	});
 
-	it("give a plugin's pill its own icon and name and nothing live, even one that claims to be built in", async () => {
-		listed = [maps, plugin('notes', { fnName: METER_FN_NAME, title: 'Not the meter', builtIn: true })];
-		const { screen, store, pill } = await chat();
+	it("give a plugin with no extras a full pill, with its own icon and name", async () => {
+		const { store, pill } = await chat();
 		await vi.waitFor(() => expect(pill(maps.fnName)).not.toBeNull());
 		store.recordResponse('word '.repeat(4000));
 		await vi.waitFor(() => expect(pill(METER_FN_NAME)?.textContent).toContain(footprintShort(store).energy));
 		expect(pill(maps.fnName)?.textContent?.trim()).toBe('Maps');
 		expect(pill(maps.fnName)?.getAttribute('aria-label')).toBe('Maps: Show');
 		expect(pill(maps.fnName)?.querySelector('img')?.getAttribute('src')).toBe(ICON);
-		expect(screen.container.querySelectorAll(`[data-mcp-app-pill="${METER_FN_NAME}"]`)).toHaveLength(1);
+	});
+
+	it('are there from the first paint when known with the page, and stay when the rest cannot be listed', async () => {
+		vi.mocked(fetch).mockImplementation(async (url) => {
+			sent.push({ what: `GET ${String(url).replace(/^.*\/mcp-apps\//, '')}` });
+			return new Response(null, { status: 503 });
+		});
+		const { pills } = await chat({ known: [meter, plugin('notes')] });
+		expect(pills()).toEqual([METER_FN_NAME, 'notes__show']);
+	});
+
+	it("tell apart two plugins that call themselves the same thing by the names they were connected under", async () => {
+		listed = [plugin('maps', { plugin: 'Session meter' }), meter];
+		const { pill } = await chat();
+		await vi.waitFor(() => expect(pill('maps__show')?.textContent?.trim()).toBe('maps'));
 	});
 
 	it('tell two apps of one plugin apart by their titles', async () => {
@@ -197,6 +212,20 @@ describe('opening an app from its pill', () => {
 		expect(opened()).toHaveLength(1);
 	});
 
+	it('opens a tool with optional inputs on what this chat last did with it, and calls it when it has done nothing', async () => {
+		listed = [plugin('maps', { takesInput: true, asks: true, policy: 'ask' })];
+		const app = { arguments: { place: 'Oslo' }, result: { content: [] } };
+		const { screen, surface, click } = await chat();
+		const held = () => sent.filter((s) => s.what === 'POST open').map((s) => s.body?.held);
+		await click(maps.fnName);
+		await vi.waitFor(() => expect(held()).toEqual([undefined]));
+		await click(maps.fnName);
+		await vi.waitFor(() => expect(surface()).toBeNull());
+		await screen.rerender({ messages: [{ mcpCalls: [{ server: 'maps', tool: 'show', outcome: 'ok', app }] }] as never });
+		await click(maps.fnName);
+		await vi.waitFor(() => expect(held()).toEqual([undefined, true]));
+	});
+
 	it('asks before a tool that may change something, and runs it only with the yes it was given', async () => {
 		listed = [plugin('maps', { asks: true, policy: 'ask' })];
 		opens = [{ status: 200, body: card }];
@@ -239,7 +268,7 @@ describe('where an open app sits', () => {
 		});
 	}
 
-	it('keeps the end of the answer being read above it, and lets go of the thread once open', async () => {
+	it('keeps the end of the answer being read above it, and lets go of the thread as the reader scrolls', async () => {
 		const { screen, surface, click } = await chat({ answer: 500 });
 		const thread = screen.getByTestId('thread').element() as HTMLElement;
 		const answer = thread.querySelector('[data-message-id]') as HTMLElement;
@@ -247,8 +276,46 @@ describe('where an open app sits', () => {
 		expect(answer.getBoundingClientRect().bottom).toBeLessThanOrEqual(thread.getBoundingClientRect().bottom + 1);
 		await click(maps.fnName);
 		await expect.element(screen.getByRole('alert')).toBeVisible();
-		await new Promise((done) => setTimeout(done, 1100));
+		await new Promise((done) => setTimeout(done, 300));
 		expect(answer.getBoundingClientRect().bottom).toBeLessThanOrEqual((surface() as HTMLElement).getBoundingClientRect().top);
+		thread.dispatchEvent(new WheelEvent('wheel'));
+		thread.scrollTop = 0;
+		await screen.rerender({ box: 100 });
+		await new Promise((done) => setTimeout(done, 100));
+		expect(thread.scrollTop).toBe(0);
+	});
+
+	it('still keeps it there when the app grows long after its click, until the reader scrolls', async () => {
+		listed = [plugin('maps', { asks: true, policy: 'ask' })];
+		let answerOpen = () => {};
+		const waiting = new Promise<void>((done) => (answerOpen = done));
+		const { screen, surface, click } = await chat({ answer: 500 });
+		const listing = vi.mocked(fetch).getMockImplementation() as typeof fetch;
+		vi.mocked(fetch).mockImplementation(async (url, init) => {
+			if (init?.method === 'POST') await waiting;
+			return listing(url, init);
+		});
+		opens = [{ status: 200, body: card }];
+		const thread = screen.getByTestId('thread').element() as HTMLElement;
+		const answer = thread.querySelector('[data-message-id]') as HTMLElement;
+		thread.scrollTop = thread.scrollHeight;
+		await click(maps.fnName);
+		await new Promise((done) => setTimeout(done, 1300));
+		const small = surface()?.offsetHeight ?? 0;
+		answerOpen();
+		await expect.element(screen.getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
+		await new Promise((done) => setTimeout(done, 300));
+		expect(surface()?.offsetHeight).toBeGreaterThan(small);
+		const readable = () => expect(answer.getBoundingClientRect().bottom).toBeLessThanOrEqual((surface() as HTMLElement).getBoundingClientRect().top);
+		readable();
+		// A smaller panel lets the browser pull the thread back, which is not the reader scrolling.
+		await screen.getByRole('button', { name: 'Allow', exact: true }).click();
+		await expect.element(screen.getByRole('alert')).toBeVisible();
+		await new Promise((done) => setTimeout(done, 100));
+		await screen.rerender({ box: 200 });
+		await new Promise((done) => setTimeout(done, 100));
+		readable();
+		thread.dispatchEvent(new WheelEvent('wheel'));
 		thread.scrollTop = 0;
 		await screen.rerender({ box: 100 });
 		await new Promise((done) => setTimeout(done, 100));
@@ -266,7 +333,7 @@ describe('where an open app sits', () => {
 	});
 
 	it('keeps every pill on one line, and brings the one just opened into view', async () => {
-		listed = EIGHT;
+		listed = [meter, ...EIGHT];
 		const { pill, pills } = await chat({ width: 320 });
 		await vi.waitFor(() => expect(pills()).toHaveLength(9));
 		const line = pills().map((fn) => pill(fn as string)?.getBoundingClientRect());
