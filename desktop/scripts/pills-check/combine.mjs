@@ -29,6 +29,10 @@ edit("desktop/server/environment.mjs", (text) =>
 		.replace("PLUGIN_UIS = false", "PLUGIN_UIS = true")
 		.replace("ORIGIN: origin,", 'ORIGIN: origin, DATASETTE_MCP_URL: "http://127.0.0.1:8899/mcp", MCP_SERVERS: \'[{"name":"excalidraw","url":"https://mcp.excalidraw.com/mcp"}]\',')
 );
+// An address of Alpha's own that leads off it, to see the window come back.
+edit("desktop/server/main.mjs", (text) =>
+	text.replace("if (admit(req, res)) handler(req, res);", 'if (!admit(req, res)) return;\n\t\tif (req.url === "/leave-test") return res.writeHead(303, { location: "https://example.com/left" }).end();\n\t\thandler(req, res);')
+);
 // Two things the ordinary walk has no need of: another size, and the last of several controls with one name.
 edit("desktop/scripts/walk/window-mac.swift", (text) =>
 	text.replace(
@@ -50,8 +54,15 @@ case "press-last":
 default: fail("no such command`
 	)
 );
+const PRESS = "$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()";
 edit("desktop/scripts/walk/window-windows.ps1", (text) =>
-	text.replace(
+	// A button that opens something can be expanded there, not pressed.
+	text.replace(PRESS, () => `$found = $null
+		if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$found)) { $found.Invoke() }
+		else {
+			$fold = $button.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+			if ($fold.Current.ExpandCollapseState -eq 'Expanded') { $fold.Collapse() } else { $fold.Expand() }
+		}`).replace(
 		"	default { throw",
 		`	'resize' { $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize([double]$What, [double]$Name) }
 	'press-last' {

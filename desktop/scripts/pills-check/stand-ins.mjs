@@ -15,14 +15,15 @@ const DRAWING = JSON.stringify([
 	{ type: "text", id: "t1", x: 140, y: 135, text: "Potluck", fontSize: 28 },
 ]);
 
-export const startModel = () =>
+export const startModel = (settings) =>
 	listen(8898, async (req, res) => {
 		if (req.url.endsWith("/models")) return res.end(JSON.stringify({ object: "list", data: [{ id: MODEL, object: "model" }] }));
 		const asked = JSON.parse(await body(req));
 		const last = asked.messages.findLastIndex((m) => m.role === "user");
 		const answered = asked.messages.slice(last).some((m) => m.role === "tool");
 		const tool = asked.tools?.map((t) => t.function?.name).find((name) => name?.endsWith("create_view"));
-		const words = answered ? "Here is your drawing." : "A potluck is a meal where everyone brings a dish to share.";
+		const inside = () => `http://127.0.0.1:${JSON.parse(readFileSync(settings, "utf8")).port}/leave-test`;
+		const words = /links/i.test(JSON.stringify(asked.messages[last]?.content)) ? `See [the outside](https://example.org/from-answer) and [the redirect](${inside()}) now.` : answered ? "Here is your drawing." : "A potluck is a meal where everyone brings a dish to share.";
 		const usage = { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940 };
 		const base = { id: "s", created: 1, model: MODEL };
 		if (!asked.stream) {

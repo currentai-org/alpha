@@ -65,7 +65,7 @@ app.install();
 mkdirSync(app.dataDir, { recursive: true });
 const settings = join(app.dataDir, "settings.json");
 writeFileSync(settings, JSON.stringify({ version: 1, ownerId: "a".repeat(24), model: { kind: "service", baseUrl: "http://127.0.0.1:8898/v1", model: MODEL, models: [MODEL], needsKey: false } }));
-await startModel();
+await startModel(settings);
 await startPlugin(settings);
 
 await check("the app opens", async () => {
@@ -95,9 +95,15 @@ await check("the meter's figures are live", async () => {
 	picture("2-meter-live");
 	return `${first}, then ${figure()}, open throughout`;
 });
+await check("a link in an answer opens in the browser, and the window stays", async () => {
+	await say("Give me links");
+	await until("the links", shows("the redirect"));
+	await pause(2000);
+	app.pressLast("the outside");
+	await until("the browser gets it", () => inBrowser().includes("https://example.org/from-answer"), 15);
+	if (!shows("Message AI Potluck")()) throw new Error("the window left Alpha");
+});
 await check("a plugin that tries to get out of its frame", async () => {
-	app.press("Close Session meter");
-	await pause(1500);
 	await open("Probe");
 	await until("its page reports", () => reports().length > 0, 60);
 	await pause(2500);
@@ -105,7 +111,7 @@ await check("a plugin that tries to get out of its frame", async () => {
 	console.log(JSON.stringify(reports()[0].arguments.results, null, 1));
 });
 await check("a plugin's frame opened nothing in the browser", async () => {
-	if (inBrowser()) throw new Error(inBrowser());
+	if (/example\.com|mailto/.test(inBrowser())) throw new Error(inBrowser());
 });
 await check("the window is as it was", async () => {
 	const { results } = reports()[0].arguments;
@@ -135,10 +141,10 @@ await check("Excalidraw, unmodified: asks, calls its own server, asks, opens the
 	await until("it asks before the link", shows("open this link"));
 	await pause(1200);
 	picture("7-asks-before-link");
-	if (inBrowser()) throw new Error(`opened before the click: ${inBrowser()}`);
+	if (inBrowser().includes("excalidraw")) throw new Error(`opened before the click: ${inBrowser()}`);
 	app.pressLast("Open link");
 	await until("the browser gets it", () => inBrowser().includes("https://excalidraw.com/"), 15);
-	return inBrowser().replace(/#.*/, "#…");
+	return inBrowser().split("\n").at(-1).replace(/#.*/, "#…");
 });
 await check("a pin is there after the app is closed and opened again", async () => {
 	app.press("Plugins");
@@ -170,6 +176,16 @@ await check("an open app, as the window becomes narrow and wide again", async ()
 	picture("10-wide-again");
 	const wide = reports().length - before - narrow;
 	return `moveBefore ${reports()[0].arguments.results.moveBefore}; its page started again ${narrow} time(s) going narrow and ${wide} going back; its tool ran again ${runs() - ran} time(s)`;
+});
+await check("a window that is sent to another site comes back to Alpha", async () => {
+	await say("Give me links");
+	await until("the links", shows("the redirect"));
+	await pause(2000);
+	app.pressLast("the redirect");
+	await pause(8000);
+	picture("11-window-sent-off-site");
+	if (shows("Example Domain")()) throw new Error("another site is in a window of Alpha's");
+	if (inBrowser().includes("example.com/left")) throw new Error("it opened in the browser");
 });
 console.log(`\n${results.join("\n")}`);
 process.exit(results.some((line) => line.startsWith("FAIL")) ? 1 : 0);
