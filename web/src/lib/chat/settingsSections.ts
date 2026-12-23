@@ -249,7 +249,8 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 	// composer's language-gap notice lead. Model routing is developer-only, like Model settings: the
 	// lab still carries a PLACEHOLDER badge, so it is not live for visitors on prod.
 	if (input.devTools) list.push({ ...entry('routing', m.product_modelRouting(), RiFlaskLine, 'potluck'), badge: 'Dev' });
-	list.push(entry('contribute', m.product_contribute(), RiHandHeartLine, 'potluck'));
+	// A contribution is kept in the server's database, and on a desktop that is the person's own.
+	if (!input.personalSpace) list.push(entry('contribute', m.product_contribute(), RiHandHeartLine, 'potluck'));
 	// The evaluation flow itself, one click from the nav, opened inside the settings pane like its siblings.
 	if (input.humanEvalEnabled) list.push(entry('evaluate', m.product_evaluateLanguage(), RiChatCheckLine, 'potluck'));
 	return list;
@@ -266,8 +267,9 @@ export interface SettingsExternalLink {
  * The status page is the deployment's own (page.data.statusPageUrl, statusPage.ts); a self-host with no
  * STATUS_PAGE_URL has none, so the entry is left out rather than sending people to ours.
  */
-export function settingsExternalLinks(statusPageUrl: string | null | undefined): SettingsExternalLink[] {
-	const links: SettingsExternalLink[] = [{ href: '/privacy-notice', label: m.product_aboutPrivacy(), icon: RiInformationLine }];
+export function settingsExternalLinks(statusPageUrl: string | null | undefined, personalSpace = false): SettingsExternalLink[] {
+	// The desktop app has no site to hold the page, which covers the hosted service.
+	const links: SettingsExternalLink[] = personalSpace ? [] : [{ href: '/privacy-notice', label: m.product_aboutPrivacy(), icon: RiInformationLine }];
 	if (statusPageUrl) links.push({ href: statusPageUrl, label: m.product_statusPage(), icon: RiPulseLine });
 	return links;
 }

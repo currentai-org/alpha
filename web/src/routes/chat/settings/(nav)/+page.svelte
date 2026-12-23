@@ -54,7 +54,7 @@ Modified by Current AI from huggingface/chat-ui.
 		</div>
 	{/each}
 	<ul data-surface="2" class="flex flex-col divide-y divide-line-surface border border-line-2 bg-surface-2 rounded-card">
-		{#each settingsExternalLinks(page.data.statusPageUrl) as link (link.href)}
+		{#each settingsExternalLinks(page.data.statusPageUrl, page.data.personalSpace) as link (link.href)}
 			<li>
 				<a
 					href={link.href}

@@ -85,7 +85,11 @@ describe("the desktop app's settings", () => {
 
 	it("lead to the model page and name no account, workspace or report", () => {
 		expect(listed).toContain("/chat/setup");
-		for (const page of ["account", "workspace", "reports"]) expect(listed).not.toContain(`/chat/settings/${page}`);
+		for (const page of ["account", "workspace", "reports", "contribute"]) expect(listed).not.toContain(`/chat/settings/${page}`);
+	});
+
+	it("do not link the hosted service's privacy notice, which covers something else", () => {
+		expect(settingsExternalLinks(null, true)).toEqual([]);
 	});
 
 	it("have no model page anywhere else", () => {

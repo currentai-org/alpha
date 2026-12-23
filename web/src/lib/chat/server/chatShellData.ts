@@ -152,7 +152,7 @@ export async function loadChatShellData(
 		// This install's names, read at runtime so a prebuilt self-host image can carry its own.
 		brand: serverBrand(),
 		// Where this deployment keeps files, so Data & privacy names the real store. Null when unset.
-		fileStore: ((kind) => (typeof kind === 'string' ? kind : null))(configuredKind()),
+		fileStore: localRuntime() ? "this-computer" : ((kind) => (typeof kind === 'string' ? kind : null))(configuredKind()),
 		// The live request log and the lines under an answer follow the language the
 		// visitor chose for the interface, else the one their browser asks for first (chromeCopy.ts,
 		// which also covers languages the main catalogs don't yet); model reply language stays separate.

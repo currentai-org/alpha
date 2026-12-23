@@ -212,7 +212,11 @@
 					<PotluckMark class="size-10" />
 				{/if}
 				<h1 class="type-heading text-fg-1">{current ? m.desktop_changeTitle() : m.desktop_title()}</h1>
-				{#if !current}<p class="max-w-2xl type-body text-fg-2">{m.desktop_intro()}</p>{/if}
+				{#if !current}
+					<p class="max-w-2xl type-body text-fg-2">{m.desktop_intro()}</p>
+				{:else if current.keyMissing}
+					<p class="max-w-2xl type-body text-fg-2">{m.desktop_keyMissing()}</p>
+				{/if}
 			</header>
 
 			<div class="grid items-start gap-4 md:grid-cols-2">

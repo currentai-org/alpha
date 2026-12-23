@@ -8,8 +8,18 @@ import type { LocalRuntime } from "$lib/chat/server/localRuntime";
 const SETUP = `${CHAT_ROUTE_ROOT}/setup`;
 
 /** Accounts, workspaces and administration. Better Auth's endpoints are here so nothing can make an
- *  account beside the owner. */
-const ABSENT = ["/login", "/logout", "/api/auth", "/admin", "/workspace", "/settings/account", "/settings/workspace"];
+ *  account beside the owner. So are contributions, which nobody but the person would ever receive. */
+const ABSENT = [
+	"/login",
+	"/logout",
+	"/api/auth",
+	"/admin",
+	"/workspace",
+	"/settings/account",
+	"/settings/workspace",
+	"/settings/contribute",
+	"/api/contribute",
+];
 
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 

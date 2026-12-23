@@ -1,6 +1,6 @@
 /* Shown before Alpha's own server can draw anything, so it cannot use the design system. */
 :root {
-	color-scheme: light dark;
+	color-scheme: dark; /* what Alpha opens in, so the window does not flash */
 	font-family: system-ui, sans-serif;
 	background: Canvas;
 	color: CanvasText;

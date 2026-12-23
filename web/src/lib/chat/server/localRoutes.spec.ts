@@ -19,7 +19,7 @@ const ask = (path: string, saved: SavedModelConnection | null, init: { method?: 
 	);
 
 describe("the desktop app's routes", () => {
-	it.each(["/login", "/login/callback", "/api/auth/sign-up/email", "/admin", "/workspace/new", "/settings/account"])(
+	it.each(["/login", "/login/callback", "/api/auth/sign-up/email", "/admin", "/workspace/new", "/settings/account", "/api/contribute"])(
 		"has no %s, with or without a model",
 		(path) => {
 			expect(ask(path, connection)?.status).toBe(404);

@@ -56,7 +56,7 @@
 				<PotluckMark class="size-4" />
 			</span>
 			<div class="flex flex-col gap-1">
-				<p class="type-body text-fg-2">{m.data_chatsHome({ organisation: brandOf(page.data).organisation })}</p>
+				<p class="type-body text-fg-2">{page.data.personalSpace ? m.desktop_chatsHome() : m.data_chatsHome({ organisation: brandOf(page.data).organisation })}</p>
 				<p class="type-caption text-fg-3">
 					{#if signedIn}
 						{m.data_keptSignedIn()}
@@ -109,10 +109,13 @@
 		</Surface>
 	</section>
 
-	<a
-		href="/privacy-notice"
-		class="inline-flex items-center gap-1.5 self-start type-caption text-fg-2 underline decoration-line-3 underline-offset-2 hover:text-fg-1"
-	>
-		<RiArrowRightUpLine aria-hidden="true" class="size-3.5" /> {m.data_readPrivacyNotice()}
-	</a>
+	<!-- The notice covers the hosted service, not an app on the person's own computer. -->
+	{#if !page.data.personalSpace}
+		<a
+			href="/privacy-notice"
+			class="inline-flex items-center gap-1.5 self-start type-caption text-fg-2 underline decoration-line-3 underline-offset-2 hover:text-fg-1"
+		>
+			<RiArrowRightUpLine aria-hidden="true" class="size-3.5" /> {m.data_readPrivacyNotice()}
+		</a>
+	{/if}
 </div>

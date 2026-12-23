@@ -566,7 +566,7 @@ Modified by Current AI from huggingface/chat-ui.
 		{/each}
 		<!-- Pages outside settings open in a new tab, so the settings pane stays where it was. -->
 		<Sidebar.Section>
-			{#each settingsExternalLinks(page.data.statusPageUrl) as link (link.href)}
+			{#each settingsExternalLinks(page.data.statusPageUrl, page.data.personalSpace) as link (link.href)}
 				<Sidebar.Item
 					icon={link.icon}
 					href={link.href}
@@ -798,8 +798,9 @@ Modified by Current AI from huggingface/chat-ui.
 	</AlertDialog.Root>
 {/if}
 
-<!-- Above the account row: the dismissible "Get involved" card (not in settings). -->
-{#if !inSettings}
+<!-- Above the account row: the dismissible "Get involved" card (not in settings). Not in the desktop app
+     either: a contribution is kept in the server's database, and there that is the person's own. -->
+{#if !inSettings && !page.data.personalSpace}
 	<GetInvolvedCard />
 {/if}
 <!-- Directly above the account row it points at: where the tour lives, after a skipped welcome. -->

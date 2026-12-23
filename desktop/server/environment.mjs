@@ -36,6 +36,8 @@ export function serverEnvironment({ system, origin, filesDir, installSecret, mod
 		SILENCE_TIMEOUT_MS: "150000",
 		// The largest attachment Alpha takes (web/src/lib/chat/constants/uploadLimits.ts), as in web/Dockerfile.
 		BODY_SIZE_LIMIT: "4500000",
+		// Who the model is told runs this app.
+		BRAND_ORGANISATION_NAME: "the person using it",
 		PUBLIC_APP_DESCRIPTION: "An open AI chat on your own computer",
 		OPENAI_BASE_URL: model?.baseUrl ?? NO_MODEL,
 		OPENAI_API_KEY: (model && modelKey) || "none",

@@ -20,6 +20,13 @@ describe("where files are kept names the store this deployment uses", () => {
 		expect(filesHomeCopy("s3", false, ORG)).toMatch(/S3-compatible file store Example Org set up/);
 	});
 
+	it("the desktop app says this computer, and no organisation or server", () => {
+		for (const copy of copies) {
+			expect(copy("this-computer", false, ORG)).toMatch(/on this computer/);
+			expect(copy("this-computer", false, ORG)).not.toMatch(/Example Org|server|Hugging Face/);
+		}
+	});
+
 	it("the Hugging Face store keeps today's sentences", () => {
 		const organisation = "Current AI";
 		expect(filesHomeCopy("hf-bucket", false, organisation)).toBe(m.data_filesHome({ organisation }));

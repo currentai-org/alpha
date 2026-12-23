@@ -548,7 +548,7 @@
 				id: 'saved',
 				icon: RiSave3Line,
 				title: m.message_stepSavedTitle(),
-				what: m.message_stepSavedWhat({ organisation: brandOf(page.data).organisation }),
+				what: page.data.personalSpace ? m.desktop_savedWhat() : m.message_stepSavedWhat({ organisation: brandOf(page.data).organisation }),
 				tone: 'ok',
 				ms: t?.totalMs,
 				timeLabel: (time) => m.message_stepTimeDone({ time })
