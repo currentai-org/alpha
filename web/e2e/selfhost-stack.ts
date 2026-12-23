@@ -44,6 +44,30 @@ export function setupCodeHeaders(): Record<string, string> {
 	return code ? { 'x-alpha-setup-code': code } : {};
 }
 
+/**
+ * Signs a new person up with a password on the stack at `base`. Better Auth takes three sign-ups from one address
+ * before it asks for a pause, which specs that run side by side reach, so a 429 is waited out for as long as its
+ * answer says and tried again.
+ */
+export async function signUp(
+	request: APIRequestContext,
+	base: string,
+	person: { email: string; password: string }
+): Promise<void> {
+	const send = () =>
+		request.post('/chat/api/auth/sign-up/email', {
+			headers: { 'Content-Type': 'application/json', Origin: base, ...setupCodeHeaders() },
+			data: { ...person, name: '' }
+		});
+	let answer = await send();
+	for (let tries = 1; answer.status() === 429 && tries < 5; tries++) {
+		const seconds = Number(answer.headers()['x-retry-after']) || 10;
+		await new Promise((done) => setTimeout(done, (seconds + 1) * 1000));
+		answer = await send();
+	}
+	expect(answer.status(), `sign-up answers 200: ${await answer.text()}`).toBe(200);
+}
+
 /** `docker compose` in the stack's directory, with COMPOSE_FILE from the job's environment. */
 export function compose(
 	args: string[],
