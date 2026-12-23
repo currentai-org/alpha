@@ -1,11 +1,18 @@
 // e2e-product: @chat
 // e2e-area: @storage
 import { test, expect, type Page } from './helpers/test';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import postgres from 'postgres';
 import { S3Client, GetObjectCommand, CreateBucketCommand } from '@aws-sdk/client-s3';
 import { freshTestEmail, signInWithEmailOtp } from './helpers/signIn';
 import { setFlagOverrides } from './helpers/flagOverride';
+import { chatEntry } from './helpers/chatEntry';
+import { composerHydrated } from './helpers/composer';
+import { sslFor } from './helpers/db';
+import { turnDone } from './helpers/turn';
+import { startChattingPastWelcome } from './helpers/welcome';
 
 // a self-hosted Alpha keeps people's files in its own S3-compatible bucket or on local disk.
 // The app runs from the checked-out tree beside its store (storage-local.sh, storage-local.yml), so
@@ -113,5 +120,96 @@ test(
 			type: 'store check',
 			description: `${BACKEND}: ${stored} is ${raw.length} bytes of age ciphertext; the app returned the ${body.length}-byte original`
 		});
+	}
+);
+
+// A chat attachment the bucket does not take is kept in Postgres instead. The folder it would be written
+// to is made unwritable, so the write fails as a store that is down does, and the row is read directly.
+// Then the owner's key is made unreadable too: with nothing to seal to, the file is refused on the
+// composer and no row is written. Local disk only, since the spec breaks the store by its own files.
+test(
+	'an attachment the store cannot take is kept in Postgres as ciphertext and still opens, and is refused on the composer when it cannot be sealed',
+	{ tag: '@local-storage' },
+	async ({ page, context, baseURL }) => {
+		test.skip(BACKEND !== 'local', 'breaks the store through its directory');
+		test.setTimeout(180_000);
+		const root = process.env.CUSTODIAL_LOCAL_DIR!;
+		const sql = postgres(DATABASE_URL!, { ssl: sslFor(DATABASE_URL!), max: 1 });
+		try {
+			await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
+			const email = freshTestEmail();
+			await signInWithEmailOtp(page, DATABASE_URL!, email);
+			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
+			await page.addLocatorHandler(welcome, () => startChattingPastWelcome(welcome));
+			const [{ id: userId }] = await sql<
+				{ id: string }[]
+			>`select id from "user" where email = ${email}`;
+
+			// A file where the conversations folder belongs: every attachment write under it fails.
+			await mkdir(path.join(root, 'users', userId), { recursive: true });
+			await writeFile(path.join(root, 'users', userId, 'conversations'), '');
+
+			await page.goto(chatEntry(), { waitUntil: 'commit' });
+			await composerHydrated(page);
+			const composer = page.getByLabel('Message AI Potluck');
+			const attach = async (name: string, body: string) => {
+				const dataTransfer = await page.evaluateHandle(
+					({ name, body }) => {
+						const dt = new DataTransfer();
+						dt.items.add(new File([body], name, { type: 'text/plain' }));
+						return dt;
+					},
+					{ name, body }
+				);
+				await page
+					.getByRole('form', { name: 'file dropzone' })
+					.dispatchEvent('dragenter', { dataTransfer });
+				await page.getByText('Drop files to attach').dispatchEvent('drop', { dataTransfer });
+				await expect(page.getByText(name).first(), `${name} never attached`).toBeVisible();
+			};
+
+			const body = `Rota ${crypto.randomUUID()}: Saturday bread, Sunday soup`;
+			await attach('rota.txt', body);
+			await composer.fill('What is on the rota?');
+			await composer.press('Enter');
+			await page.waitForURL(/\/conversation\/[a-f0-9]+/, { timeout: 60_000 });
+			const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+			await expect(
+				turnDone(page.locator('[data-message-role="assistant"]').last()),
+				'the turn never finished'
+			).toBeVisible({ timeout: 60_000 });
+
+			const rows = () =>
+				sql<{ data: Buffer }[]>`select data from files where conversation_id = ${conversationId}`;
+			const [row, ...others] = await rows();
+			expect(row, 'the attachment never reached the files table').toBeTruthy();
+			expect(others).toHaveLength(0);
+			expect(row.data.subarray(0, 21).toString('latin1')).toBe('age-encryption.org/v1');
+			expect(row.data.includes(Buffer.from('Saturday bread')), 'the row holds the text').toBe(
+				false
+			);
+
+			const sha = createHash('sha256').update(body).digest('hex');
+			const back = await page.request.get(`/conversation/${conversationId}/output/${sha}`);
+			expect(back.status()).toBe(200);
+			expect(await back.text()).toBe(body);
+
+			// The owner's key can no longer be read either.
+			const recipient = path.join(root, '_keys', 'user', `${userId}.recipient`);
+			await rm(recipient);
+			await mkdir(recipient);
+			await attach('menu.txt', 'Monday stew');
+			await composer.fill('And the menu?');
+			await composer.press('Enter');
+			await expect(page.getByTestId('attachment-refusal')).toContainText(
+				"Alpha couldn't store your attachment safely",
+				{ timeout: 30_000 }
+			);
+			await expect(composer, 'the refused question was lost').toHaveValue('And the menu?');
+			await expect(page.getByText('menu.txt'), 'the refused file stayed').toHaveCount(0);
+			expect(await rows(), 'a refused file was stored').toHaveLength(1);
+		} finally {
+			await sql.end({ timeout: 5 });
+		}
 	}
 );

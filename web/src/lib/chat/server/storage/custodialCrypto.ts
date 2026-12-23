@@ -125,7 +125,7 @@ export function ownerRecipientPath(grant: Pick<Grant, "root" | "id">): string {
 }
 
 /** Whether these bytes are an age file, by its magic line. */
-function isSealed(head: Uint8Array): boolean {
+export function isSealed(head: Uint8Array): boolean {
 	if (head.length < AGE_MAGIC.length) return false;
 	for (let i = 0; i < AGE_MAGIC.length; i++) if (head[i] !== AGE_MAGIC[i]) return false;
 	return true;
@@ -536,6 +536,35 @@ export async function openCustodialObject(grant: Grant, relPath: string, blob: B
 		report(grant, err, { kid, recipientFp });
 		throw err;
 	}
+}
+
+/**
+ * Open bytes known to be sealed, for whichever of `grants` they were sealed to, tried in order. For a
+ * copy kept outside the bucket, where the caller already knows the bytes are not a person's own age file:
+ * nothing is passed through as plaintext here, so a missing key is a failure.
+ * @throws CustodialCryptoError when no grant's key opens them, or the bucket's own error when a key
+ * object could not be read.
+ */
+export async function openSealedToOneOf(grants: readonly Grant[], content: Uint8Array, keys: KeyStore): Promise<Uint8Array> {
+	const masters = masterSet();
+	let failed: { grant: Grant; err: CustodialCryptoError; kid?: string } | undefined;
+	for (const grant of grants) {
+		let kid: string | undefined;
+		try {
+			const owner = await unwrapOwner(grant, keys, masters);
+			kid = owner.kid;
+			return await decryptWith(owner.identity, content);
+		} catch (e) {
+			if (e instanceof KeyReadFailed) throw e.cause;
+			const code = codeFor(e);
+			const err = e instanceof CustodialCryptoError ? e : new CustodialCryptoError(code, `the copy would not open: ${code}`, { cause: e });
+			// A person with no key of their own says nothing about why the other grant failed.
+			if (!failed || failed.err.code === "key_missing") failed = { grant, err, kid };
+		}
+	}
+	if (!failed) throw new CustodialCryptoError("key_missing", "a sealed copy was read with no owner to open it for");
+	report(failed.grant, failed.err, { kid: failed.kid });
+	throw failed.err;
 }
 
 let canaryRun: Promise<void> | null = null;

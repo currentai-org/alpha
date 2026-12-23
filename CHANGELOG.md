@@ -36,6 +36,11 @@ server makes one extra KMS call the first time it writes a file for a person who
 with an age master still needs a file store only Alpha can write to; [`selfhost/README.md`](selfhost/README.md)
 says why.
 
+When the file store does not take a chat attachment, Alpha keeps it in Postgres. That copy is now sealed to the
+person's key too, and opens the same way. If it can't be sealed (no master key, or a store too far down to read
+the person's key), the composer says the attachment was not stored, and the message can be sent without it.
+Copies already in Postgres still open as they are. With `CUSTODIAL_SEAL_WRITES` off, nothing changes.
+
 ## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
 
 One database migration (0063) allows one membership per person per workspace; "Workspace memberships" above says which row it keeps. Its `.down.sql` drops the index and does not restore the deleted rows.

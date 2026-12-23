@@ -986,7 +986,8 @@ does both on the first start, here and in `deploy/`: its `master-key` service wr
 identity to `keys/master.json` beside `compose.yaml` and never replaces it, and web and the worker seal every
 new file to it, on the `files` volume or in a bucket. **Back up `keys/` yourself**, apart from the backups
 (What to keep safe, below): `down -v` leaves it and `backup.sh` does not copy it, and without it no sealed
-file opens. Files written before an upgrade that brought the key stay plaintext and readable.
+file opens. Files written before an upgrade that brought the key stay plaintext and readable. A chat attachment
+the store does not take goes to Postgres, sealed the same way; if it can't be sealed, Alpha refuses it.
 
 **Keep write access to the file store to Alpha alone.** Before it seals a file, Alpha checks that the owner's
 public key in the store matches their key object, and refuses the write if it does not (the log line's `event`

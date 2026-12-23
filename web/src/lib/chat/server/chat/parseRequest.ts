@@ -7,6 +7,8 @@ import {
 	CHAT_ATTACHMENTS_MAX_COUNT,
 	chatAttachmentsTooLargeMessage,
 	chatAttachmentsTooManyMessage,
+	ATTACHMENT_NOT_STORED_STATUS,
+	attachmentNotStoredMessage,
 	myFilesFullMessage,
 	attachmentAllowanceMessage,
 	SIGN_IN_TO_ATTACH_MESSAGE,
@@ -22,7 +24,7 @@ import { multimodalEnabled } from "$lib/chat/server/textOnly";
 import { loginEnabled } from "$lib/chat/server/oidcConfig";
 import { deployEnv } from "$lib/chat/server/deployEnv";
 import { CLIPBOARD_MIME } from "$lib/chat/constants/mime";
-import { linkedAttachmentLocation, storeChatAttachments } from "$lib/chat/server/storage/attachmentsToCustodial";
+import { AttachmentNotSealedError, linkedAttachmentLocation, storeChatAttachments } from "$lib/chat/server/storage/attachmentsToCustodial";
 import { StorageQuotaExceededError } from "$lib/chat/server/storage/custodialStorage";
 import { flagEmail } from "$lib/chat/server/flagEmail";
 import { runInBackground } from "$lib/chat/server/vercelBackground";
@@ -488,6 +490,7 @@ export async function parseChatRequest(opts: {
 		});
 	} catch (e) {
 		if (e instanceof StorageQuotaExceededError) error(413, myFilesFullMessage());
+		if (e instanceof AttachmentNotSealedError) error(ATTACHMENT_NOT_STORED_STATUS, attachmentNotStoredMessage());
 		throw e;
 	}
 	if (allowanceOwner && attachedSizes.length) await recordAttachments(allowanceOwner, attachedSizes);

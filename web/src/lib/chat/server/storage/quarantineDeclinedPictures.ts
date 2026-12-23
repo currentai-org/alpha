@@ -20,6 +20,7 @@ import { deleteFileByFilename, getFileByFilename } from "$lib/chat/server/db/fil
 import { attachmentPath } from "./attachmentsToCustodial";
 import {
 	custodialStorageConfigured,
+	openFilesTableRow,
 	quarantineAttachmentBytes,
 	quarantineChatAttachment,
 	type AttachmentOwnerRef,
@@ -93,14 +94,15 @@ export async function quarantineDeclinedPictures(
 			const filename = `${conversationId}-${ref.value}`;
 			const row = await getFileByFilename(filename, conversationId);
 			if (row && owners[0] && custodialStorageConfigured()) {
-				const bytes = new Blob([new Uint8Array(row.data)]);
-				if (kept || (await isPicture(bytes))) {
-					if (!kept) {
+				if (!kept) {
+					// Opened, because the check reads the picture's own bytes and evidence is kept unsealed.
+					const bytes = new Blob([new Uint8Array(await openFilesTableRow(owners, ref.value, row.data))]);
+					if (await isPicture(bytes)) {
 						kept = await quarantineAttachmentBytes(owners[0], ref.name, bytes);
 						evidence.push(kept);
 					}
-					await deleteFileByFilename(filename, conversationId);
 				}
+				if (kept) await deleteFileByFilename(filename, conversationId);
 			}
 			if (kept) moved.add(ref.value);
 		} catch (e) {
