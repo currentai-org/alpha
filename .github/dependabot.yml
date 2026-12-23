@@ -13,6 +13,21 @@ updates:
     open-pull-requests-limit: 0
     cooldown:
       default-days: 7
+  # The desktop app keeps its own lockfiles (desktop/pnpm-workspace.yaml).
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
   - package-ecosystem: pip
     directories:
       - /sandbox

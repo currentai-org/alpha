@@ -18,6 +18,7 @@ file covers what an agent needs to change the code safely.
 | `web/drizzle/`                        | Postgres migrations                                                        |
 | `packages/alpha-ds/`                  | The design system (`@aipotluck/alpha-ds`)                                  |
 | `sandbox/`                      | The Python service that runs agent-mode tasks in sandboxes                 |
+| `desktop/`                            | The desktop app: a Tauri shell around `web/`'s build, with no account (`desktop/README.md`) |
 
 ## Commands
 
