@@ -1,5 +1,5 @@
 import { cleanup, render } from 'vitest-browser-svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Harness from './sheet.harness.svelte';
 
 // useSheetOpen() is what lets a floating control outside a sheet (the guided tour's Resume chip)
@@ -39,5 +39,36 @@ describe('useSheetOpen', () => {
 		await expect
 			.poll(readout, { message: 'an unmounted open sheet still counts as open' })
 			.toBe('no');
+	});
+});
+
+describe('an open sheet and the on-screen keyboard', () => {
+	afterEach(() => {
+		cleanup();
+		vi.unstubAllGlobals();
+	});
+
+	it('rises above the keyboard, and stays put for a browser bar or a pinch zoom', async () => {
+		const view = Object.assign(new EventTarget(), {
+			height: window.innerHeight,
+			offsetTop: 0,
+			scale: 1
+		});
+		vi.stubGlobal('visualViewport', view);
+		await render(Harness);
+		toggle('a');
+		const sheet = () => document.querySelector<HTMLElement>('[data-sheet]');
+		await expect.poll(sheet).not.toBeNull();
+		const raised = () => sheet()?.style.getPropertyValue('--sheet-keyboard');
+		const covers = (px: number, scale = 1) => {
+			Object.assign(view, { height: window.innerHeight - px, scale });
+			view.dispatchEvent(new Event('resize'));
+		};
+		covers(300);
+		await expect.poll(raised).toBe('300px');
+		covers(60);
+		await expect.poll(raised).toBe('');
+		covers(300, 2);
+		await expect.poll(raised).toBe('');
 	});
 });

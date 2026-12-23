@@ -28,7 +28,8 @@ export default {
 		},
 		{
 			name: 'Sheet.Popup',
-			description: 'Bottom-anchored, rounded top, max 90dvh, safe-area padding, drag to dismiss.'
+			description:
+				'Bottom-anchored, rounded top, max 90dvh, safe-area padding, above an on-screen keyboard, drag to dismiss.'
 		},
 		{
 			name: 'Sheet.Header',
