@@ -175,6 +175,10 @@ const COVERAGE: Record<string, { verdict: Verdict; why: string }> = {
 		verdict: "wiped",
 		why: "a person's recurring runs, with the prompt each runs. Cascades from users and from the conversation, and deleted explicitly by wipeUserData (step 2d).",
 	},
+	acp_sessions: {
+		verdict: "wiped",
+		why: "which sessions with an outside agent a person started, with their titles. Cascades from users, and deleted explicitly by wipeUserData (step 2d). The conversation itself is held by the agent.",
+	},
 	skills: {
 		verdict: "wiped",
 		why: "skills a person uploaded in Settings → Skills. Cascades from users, and deleted explicitly by wipeUserData (step 2d).",

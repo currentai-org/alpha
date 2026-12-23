@@ -1534,6 +1534,34 @@ export const userMcpServers = pgTable(
 
 export type UserMcpServerRow = typeof userMcpServers.$inferSelect;
 
+// ── acpSessions (which sessions with an outside agent are whose) ─────────────────────────────
+// The agent keeps the conversation; this keeps who started it. One agent can serve everyone on the
+// deployment through one credential, so its own list of sessions says nothing about whose each one is,
+// and nobody is shown or allowed into a session without a row here naming them.
+export const acpSessions = pgTable(
+	"acp_sessions",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		// The agent's name in ACP_AGENTS, and its own id for the session.
+		agent: text("agent").notNull(),
+		sessionId: text("session_id").notNull(),
+		title: text("title"),
+		// Names of the person's own MCP servers they chose to share with this session. Never a token.
+		sharedServers: jsonb("shared_servers").$type<string[]>().notNull().default([]),
+		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		uniqueIndex("acp_sessions_agent_session_idx").on(t.agent, t.sessionId),
+		index("acp_sessions_user_agent_idx").on(t.userId, t.agent, t.updatedAt),
+	]
+);
+
+export type AcpSessionRow = typeof acpSessions.$inferSelect;
+
 // ── userGoogleConnections (a person's Google account, connected in Settings → Connectors) ────
 // At most one per person. `credential` is Google's refresh token, sealed with
 // storage/locations/sealedSecret.ts under its own info string; it never leaves the server. A turn trades

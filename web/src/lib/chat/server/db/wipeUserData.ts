@@ -232,6 +232,8 @@ export async function wipeUserData(keys: WipeKeys): Promise<WipeSummary> {
 		// The connected Google account's sealed refresh token. Google keeps the grant until the person
 		// revokes it at their Google account; without our copy, nothing here can use it again.
 		await db.delete(schema.userGoogleConnections).where(eq(schema.userGoogleConnections.userId, uid));
+		// Which sessions with outside agents were theirs. The conversations themselves are the agents'.
+		await db.delete(schema.acpSessions).where(eq(schema.acpSessions.userId, uid));
 		// The person's memory notes (Settings → Memory).
 		await db.delete(schema.memoryNotes).where(eq(schema.memoryNotes.userId, uid));
 		// What an Open WebUI import made of their rows: ids only, but they name the person's old account.
