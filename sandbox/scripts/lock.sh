@@ -12,8 +12,11 @@
 # withdrawn first. To take a fix for an indirect package sooner, name it in the list, with a comment saying when to
 # drop it. uv keeps a lock's versions and hashes for as long as they fit the list.
 #
+# The uv release is pinned because releases write the same lock differently. After moving the pin, run `make lock`.
+#
 # A directory after the options stands in for sandbox/ (lock.test.sh).
 set -euo pipefail
+UV_VERSION=0.13.16
 check=false
 [ "${1:-}" != --check ] || { check=true; shift; }
 cd "${1:-$(dirname "$0")/..}"
@@ -23,7 +26,7 @@ compile() { # compile LIST LOCK
   while read -r name; do
     named+=(--exclude-newer-package "$name=2100-01-01")
   done < <(sed -nE 's/^([A-Za-z0-9._-]+)(\[[^]]*\])?==.*/\1/p' "$1")
-  uv pip compile --quiet --universal --python-version 3.14 --generate-hashes --only-binary :all: --no-header \
+  uv tool run --quiet "uv@$UV_VERSION" pip compile --quiet --universal --python-version 3.14 --generate-hashes --only-binary :all: --no-header \
     --exclude-newer "7 days" "${named[@]}" -o "$2" "$1" > /dev/null
 }
 

@@ -126,7 +126,7 @@ function badExclusions(text) {
 await new Promise((done) => registry.listen(0, '127.0.0.1', done));
 try {
 	for (const workspace of WORKSPACES) {
-		console.log(`${workspace}: ${settings(workspace).replace('\n', ', ')}`);
+		console.log(`${workspace}: ${settings(workspace).replaceAll('\n', ', ')}`);
 		const refused = await install(workspace, 'too-new', NEW);
 		const why = refused.output.split('\n').find((line) => line.includes('minimumReleaseAge constraint'));
 		check('a version published an hour ago is refused', refused.code !== 0 && Boolean(why), why ?? refused.output);
