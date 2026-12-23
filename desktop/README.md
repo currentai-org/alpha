@@ -34,8 +34,9 @@ pnpm build                                     # installers land in src-tauri/ta
 `pnpm bundle` gathers the server and Node alone, and `pnpm bundle --keep-web-build` reuses `web/build`.
 `pnpm smoke` then walks a first launch without a window; `pnpm test` runs the launcher's tests and
 `cargo test` in `src-tauri/` the shell's. `node scripts/stub-model.mjs` serves a stand-in model to try the
-app with. `.github/workflows/desktop.yml` does all of it on Linux, macOS and Windows and keeps the installers
-as artifacts of the run. Nothing publishes them.
+app with. `.github/workflows/desktop.yml` does all of it on Linux, macOS and Windows. On macOS and Windows it
+then installs the app and uses its real window (`scripts/walk.mjs`). A pull request's run keeps the installers
+as artifacts; a branch push keeps only screenshots. Nothing publishes them.
 
 `desktop/` has its own lockfile and is not in the pnpm workspace; `pnpm-workspace.yaml` here says why.
 

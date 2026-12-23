@@ -79,6 +79,19 @@ jobs:
           for file in src-tauri/target/release/bundle/{deb/*.deb,appimage/*.AppImage,dmg/*.dmg,nsis/*.exe}; do
             if [ -f "$file" ]; then echo "$(basename "$file"): $(($(wc -c < "$file") / 1000000)) MB" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           done
+      - name: Install the app and use its window
+        if: runner.os != 'Linux'
+        timeout-minutes: 15
+        run: |
+          shopt -s nullglob
+          node scripts/walk.mjs src-tauri/target/release/bundle/{dmg/*.dmg,nsis/*.exe} shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: desktop/shots/*.png
+          if-no-files-found: warn
+          retention-days: 14
       # Anyone can download what a public repository's run uploads, so a push only builds.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'push'
