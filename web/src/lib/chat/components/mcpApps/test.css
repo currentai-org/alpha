@@ -1,0 +1,9 @@
+/* For the browser tests that measure layout: the design system and the few utilities these components use.
+   The app's own stylesheet is too large to build for a test. */
+@import 'tailwindcss' source(none);
+@import '@aipotluck/alpha-ds/styles.css';
+@source './*.svelte';
+@source '../ScrollRow.svelte';
+@source '../SessionFootprintFigures.svelte';
+@source '../../../../../../packages/alpha-ds/src/patterns/composer-accessory';
+@source '../../../../../../packages/alpha-ds/src/components/button';
