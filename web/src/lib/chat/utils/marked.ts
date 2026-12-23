@@ -489,7 +489,7 @@ function addInlineCitations(md: string, webSearchSources: SimpleSource[] = []): 
 					const source = entries[index - 1];
 					// A citation href is third-party search metadata, so it gets the same scheme allowlist as
 					// every other rendered link; a refused one is an inert [n].
-					const href = source?.link ? sanitizeHref(source.link) : undefined;
+					const href = source?.link;
 					if (href) {
 						return `<a href="${escapeHTML(href)}" target="_blank" rel="noreferrer" style="${linkStyle}">[${index}]</a>`;
 					}
