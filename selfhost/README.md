@@ -432,6 +432,47 @@ servers without headers, since a header names one of your env vars; a server tha
 `MCP_SERVERS` before the first start. /admin adds only a server at a public address: one on your own
 network (10.0.0.0/8) goes in `MCP_SERVERS` too.
 
+## Outside agents (optional)
+
+`ACP_AGENTS` in `.env` is a JSON list of agents that speak the [Agent Client Protocol](https://agentclientprotocol.com).
+Signed-in people get an **Agents** page in the sidebar, where they chat with an agent, answer what it asks
+before it runs a command or changes a file, stop it, and come back to earlier sessions.
+
+An agent on your network has a `url` (`https`, `wss`, or plain `http` or `ws` inside this stack's own network).
+`headers` maps a header to the name of an env var holding its value, as in `MCP_SERVERS`:
+
+```sh
+ACP_AGENTS=[{"name":"helper","title":"Helper","url":"wss://agents.example.org/acp","headers":{"Authorization":"HELPER_AUTH"}}]
+HELPER_AUTH=Bearer ...
+```
+
+An entry with a `command` starts that program beside the web server, in the folder `cwd`:
+
+```sh
+ACP_AGENTS=[{"name":"opencode","title":"OpenCode","command":"opencode","args":["acp"],"cwd":"/work","env":{"OPENAI_API_KEY":"AGENT_KEY"}}]
+ALPHA_FLAGS=+acp-local-agents
+```
+
+It runs only with the `acp-local-agents` flag on, only for admins, and never on a hosted deployment, because it
+has this server's own access to files and network. It inherits basics such as `PATH` and `HOME`, plus what `env`
+names, and none of the server's other variables. The published image has no agent in it, so this suits an install
+run from source, or an image of your own.
+
+Before you turn agents on:
+
+- **An agent decides when to ask.** Alpha shows every permission request and never answers one by itself, but an
+  agent set to allow something in its own configuration does it without asking.
+- **What an agent answers is not screened.** What a person sends is, as in chat. With `OUTPUT_MODERATION` on, the
+  Agents page is off.
+- **Everyone shares the agent's own credential.** Alpha shows each person only the sessions they started, but the
+  agent sees them all as one client's.
+- **It needs one web process.** Live connections are in that process's memory, so two behind one address need
+  sticky sessions.
+- **A connector's token leaves Alpha only when ticked.** Starting a session, a person can hand the agent the
+  connectors they added with a token. One they signed in to is not offered.
+- The network connection follows a transport the protocol has not finalised, so an agent may need the same
+  draft of it. Starting a program uses the stable one.
+
 ## MCP servers that need an app of yours (optional)
 
 A signed-in person can add an MCP server of their own in Settings → Connectors. When the server signs
