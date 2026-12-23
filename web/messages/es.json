@@ -1664,7 +1664,7 @@
 	"desktop_downloadingModel": "Descargando {name}",
 	"desktop_sofar": "{done} de {total} GB ({percent} %)",
 	"desktop_unpacking": "Descomprimiendo Magnitude…",
-	"desktop_preparing": "Preparando {name}. La primera vez tarda unos minutos, mientras se ajusta a este ordenador.",
+	"desktop_preparing": "Preparando {name}. La primera vez tarda varios minutos, mientras se ajusta a este ordenador.",
 	"desktop_stop": "Detener",
 	"desktop_stopped": "Detenido. Se conserva lo que ya se ha descargado de {name}.",
 	"desktop_carryOn": "Continuar",

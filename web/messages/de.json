@@ -1664,7 +1664,7 @@
 	"desktop_downloadingModel": "{name} wird heruntergeladen",
 	"desktop_sofar": "{done} von {total} GB ({percent} %)",
 	"desktop_unpacking": "Magnitude wird entpackt…",
-	"desktop_preparing": "{name} wird vorbereitet. Das erste Mal dauert ein paar Minuten, weil es auf diesen Computer abgestimmt wird.",
+	"desktop_preparing": "{name} wird vorbereitet. Das erste Mal dauert mehrere Minuten, weil es auf diesen Computer abgestimmt wird.",
 	"desktop_stop": "Anhalten",
 	"desktop_stopped": "Angehalten. Was von {name} schon heruntergeladen ist, bleibt erhalten.",
 	"desktop_carryOn": "Weitermachen",

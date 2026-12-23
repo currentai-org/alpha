@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { MODELS } from "./catalogue.mjs";
 import { download, downloaded } from "./download.mjs";
-import { childOptions, serveModel } from "./engine.mjs";
+import { childOptions, createEngine, serveModel } from "./engine.mjs";
 import { suggest } from "./hardware.mjs";
 
 const GB = 1e9;
@@ -177,6 +178,48 @@ describe("the engine", () => {
 	});
 	it("has no way out to the internet", () => {
 		for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) assert.equal(env[name], "http://127.0.0.1:9");
+	});
+});
+
+describe("loading a model", () => {
+	/** Stands in for the engine: it drops the request that asks for the load, as Node does after five minutes. */
+	const STAND_IN = `
+		let asked = 0;
+		const send = (res, body) => res.end(JSON.stringify(body));
+		const server = require("node:http").createServer((req, res) => {
+			if (req.url === "/api/v1/local-models") return send(res, { models: [{ modelId: "local:one", state: { _tag: "Ready" }, files: [{ path: "/models/qwen3.5-2b.gguf" }] }] });
+			if (req.method === "PUT") return res.writeHead(204).end();
+			if (req.method === "POST") return (asked = Date.now()), req.socket.destroy();
+			if (process.env.DIES && asked) process.exit(1);
+			send(res, { instances: asked ? [{ modelId: "local:one", lifecycle: { _tag: Date.now() - asked > 700 ? "Ready" : "Loading", fraction: 0 } }] : [] });
+		});
+		server.listen(0, "127.0.0.1", () => console.log("MAGNITUDE_ICN_READY " + JSON.stringify({ origin: "http://127.0.0.1:" + server.address().port })));
+		process.stdin.on("end", () => process.exit()).resume();`;
+	let folder, starts;
+	const engine = (env = {}) => {
+		starts = 0;
+		const folders = Object.fromEntries(["engine", "models", "store", "cache", "home"].map((name) => [name, join(folder, name)]));
+		const launch = (_file, _args, options) => (starts++, spawn(process.execPath, ["-e", STAND_IN], { ...options, env: { ...options.env, ...env } }));
+		return createEngine({ folders, build: "b", launch });
+	};
+	before(async () => {
+		folder = await mkdtemp(join(tmpdir(), "alpha-load-"));
+		await mkdir(join(folder, "engine"));
+	});
+	after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+	it("goes on when it takes longer than one request may", async () => {
+		const one = engine();
+		assert.equal(await one.load(MODELS[0]), "local:one");
+		await one.close();
+	});
+
+	it("fails when the engine dies, and does not start it over and over", async () => {
+		const one = engine({ DIES: "1" });
+		await assert.rejects(one.load(MODELS[0]));
+		await new Promise((done) => setTimeout(done, 700));
+		assert.equal(starts, 1);
+		await one.close();
 	});
 });
 

@@ -1731,7 +1731,7 @@
 	"desktop_downloadingModel": "Downloading {name}",
 	"desktop_sofar": "{done} of {total} GB ({percent}%)",
 	"desktop_unpacking": "Unpacking Magnitude…",
-	"desktop_preparing": "Getting {name} ready. The first time takes a few minutes, while it is tuned to this computer.",
+	"desktop_preparing": "Getting {name} ready. The first time takes several minutes, while it is tuned to this computer.",
 	"desktop_stop": "Stop",
 	"desktop_stopped": "Stopped. What is already downloaded of {name} is kept.",
 	"desktop_carryOn": "Carry on",

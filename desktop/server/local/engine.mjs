@@ -61,7 +61,7 @@ export function createEngine({ folders, build, log = () => {}, launch = spawn })
 	let running = null;
 	let starting = null;
 	let closed = false;
-	/** Counts the stops, so a load that was waiting when one came gives up and does not start the child again. */
+	/** Counts the times it ended, so a load that was waiting then gives up and does not start the child again. */
 	let stops = 0;
 	/** The engine's id for each model here, and each model's load. */
 	const ids = new Map();
@@ -98,6 +98,7 @@ export function createEngine({ folders, build, log = () => {}, launch = spawn })
 		child.once("exit", (code, signal) => {
 			if (running?.child !== child) return;
 			running = null;
+			stops++;
 			loads.clear();
 			if (!closed) log(`[engine] ended with ${code ?? signal}; the next question starts it again`);
 		});
@@ -149,8 +150,9 @@ export function createEngine({ folders, build, log = () => {}, launch = spawn })
 		const modelId = await idOf(model, goOn);
 		goOn();
 		let refused;
-		// This answers when the load is queued, which can take as long as the load.
-		ask("/api/v1/instances", { method: "POST", body: { modelId } }).catch((err) => (refused = err));
+		// This answers when the load is done. Node gives up on an answer after five minutes and a first load can take
+		// longer, so only the engine's own refusal counts here; the loop below sees everything else.
+		ask("/api/v1/instances", { method: "POST", body: { modelId } }).catch((err) => err instanceof EngineError && (refused = err));
 		for (;; goOn()) {
 			const { instances } = await ask("/api/v1/instances");
 			const at = instances.findLast((instance) => instance.modelId === modelId)?.lifecycle;
