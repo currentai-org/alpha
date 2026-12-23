@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::webview::{DownloadEvent, NewWindowResponse, WebviewWindowBuilder};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, Wry};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, Wry};
 
 use crate::server::Server;
 
@@ -82,12 +82,34 @@ fn starts_sign_in(url: &Url) -> bool {
     url.path().starts_with("/chat/api/connectors/") && url.path().ends_with("/connect")
 }
 
+/// macOS asks about a link's address first and for its new window second, and only if the address was allowed.
+const ASKS_BEFORE_NEW_WINDOWS: bool = cfg!(target_os = "macos");
+
 /// What to do when the window, or a frame in it, goes to an address: on WebKit nothing says which. An outside one
-/// is refused and not opened in the browser, or a plugin's frame could open pages there with no question. Alpha's
-/// own links ask for a new window instead, which a plugin's frame cannot. A sign-in is the exception: the window
-/// itself is sent on, straight from Alpha's own address.
-fn next(place: Place, from_sign_in: bool) -> Place {
-    if place == Place::Browser && !from_sign_in { Place::Nowhere } else { place }
+/// is not opened in the browser, or a plugin's frame could open pages there with no question. Alpha's own links ask
+/// for a new window instead, which a plugin's frame cannot. A sign-in is the exception: the window itself is sent
+/// on, straight from Alpha's own address.
+///
+/// Where a link's new window is asked about here first, an outside address has to be let through. A frame then
+/// shows what its page's policy lets it, and `stay_home` answers for the window.
+fn next(place: Place, from_sign_in: bool, asks_before_new_windows: bool) -> Place {
+    match place {
+        Place::Browser if from_sign_in => Place::Browser,
+        Place::Browser if asks_before_new_windows => Place::Here,
+        Place::Browser => Place::Nowhere,
+        place => place,
+    }
+}
+
+/// Bring a window that has gone to another site back to Alpha. Page loads are the window's own, never a frame's.
+fn stay_home(window: &WebviewWindow, url: &Url) {
+    let origin = window.try_state::<Server>().and_then(|server| server.origin());
+    if place(url, origin.as_deref()) == Place::Here {
+        return;
+    }
+    if let Some(home) = origin.and_then(|origin| Url::parse(&origin).ok()) {
+        let _ = window.navigate(home);
+    }
 }
 
 fn with_rules<'a>(app: &AppHandle, builder: WebviewWindowBuilder<'a, Wry, AppHandle>) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
@@ -97,7 +119,7 @@ fn with_rules<'a>(app: &AppHandle, builder: WebviewWindowBuilder<'a, Wry, AppHan
         .on_navigation(move |url| {
             let place = sort(&nav, url);
             let from_sign_in = signing_in.swap(place == Place::Here && starts_sign_in(url), Ordering::Relaxed);
-            match next(place, from_sign_in) {
+            match next(place, from_sign_in, ASKS_BEFORE_NEW_WINDOWS) {
                 Place::Here => true,
                 Place::Browser => {
                     let _ = opener::open_browser(url.as_str());
@@ -123,6 +145,7 @@ fn with_rules<'a>(app: &AppHandle, builder: WebviewWindowBuilder<'a, Wry, AppHan
                 Err(_) => NewWindowResponse::Deny,
             }
         })
+        .on_page_load(|window, page| stay_home(&window, page.url()))
         .on_download(|webview, event| {
             if let DownloadEvent::Requested { destination, .. } = event {
                 match webview.path().download_dir() {
@@ -179,9 +202,18 @@ mod tests {
 
     #[test]
     fn an_address_a_frame_goes_to_never_opens_the_browser() {
-        assert_eq!(next(goes("https://example.org/", ORIGIN), false), Place::Nowhere);
-        assert_eq!(next(goes("mailto:a@example.org", ORIGIN), false), Place::Nowhere);
-        assert_eq!(next(goes("http://127.0.0.1:4100/chat", ORIGIN), false), Place::Here);
+        for asks_first in [false, true] {
+            for url in ["https://example.org/", "mailto:a@example.org", "file:///etc/passwd", "http://127.0.0.1:4100/chat"] {
+                assert_ne!(next(goes(url, ORIGIN), false, asks_first), Place::Browser, "{url}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_links_address_is_let_through_where_its_new_window_is_asked_about_second() {
+        assert_eq!(next(goes("https://example.org/", ORIGIN), false, true), Place::Here);
+        assert_eq!(next(goes("file:///etc/passwd", ORIGIN), false, true), Place::Nowhere);
+        assert_eq!(next(goes("https://example.org/", ORIGIN), false, false), Place::Nowhere);
     }
 
     #[test]
@@ -189,8 +221,10 @@ mod tests {
         let goes_on = |url: &str| starts_sign_in(&Url::parse(url).unwrap());
         assert!(goes_on("http://127.0.0.1:4100/chat/api/connectors/mcp/6b2c/connect"));
         assert!(!goes_on("http://127.0.0.1:4100/chat/api/connectors/mcp/callback"));
-        assert_eq!(next(goes("https://example.org/authorize", ORIGIN), true), Place::Browser);
-        assert_eq!(next(goes("file:///etc/passwd", ORIGIN), true), Place::Nowhere);
+        for asks_first in [false, true] {
+            assert_eq!(next(goes("https://example.org/authorize", ORIGIN), true, asks_first), Place::Browser);
+            assert_eq!(next(goes("file:///etc/passwd", ORIGIN), true, asks_first), Place::Nowhere);
+        }
     }
 
     #[test]

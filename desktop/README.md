@@ -108,7 +108,7 @@ exactly; moving to a release on a new major needs an export and import step firs
   cookie. A request without it, under another host name, or from another origin is refused.
 - Secrets travel over the child's own pipe, never in arguments or the environment.
 - The shell defines no commands and grants no capabilities, so no page can call into it. The window shows Alpha's
-  own server and nothing else; links to other sites open in the browser, and a frame that goes to one is refused.
+  own server and nothing else; links to other sites open in the browser.
 - The server gets a fresh environment, so a `DATABASE_URL` or API key the person set for other work stays out.
 
 Another program running as the same person can read that person's files. Nothing here changes that.
@@ -157,7 +157,8 @@ Read the certificates from a protected CI environment that pull requests cannot 
   - `server/listen.mjs` holds the port on `::1` too. `localhost` means both, WebKit tries `::1` first, and another
     program there would be handed the plugin's page and results.
   - On WebKit the shell is not told whether the window or a frame in it is going somewhere, so `window.rs` never opens
-    the browser for that. A plugin that embeds another site shows an empty space there on macOS and Linux.
+    the browser for that. On Linux it refuses, and a plugin that embeds another site shows an empty space there. On
+    macOS it cannot refuse, because a link's address is asked about there before its new window.
 - **Signing in to a plugin.** The service's page opens in the browser and sends the person back to `127.0.0.1` there,
   where `gate.mjs` refuses it for want of the window's cookie. The answer has to reach the window some other way.
 - **Updates.** There is no updater. A new installer replaces the app and keeps the data folder.
