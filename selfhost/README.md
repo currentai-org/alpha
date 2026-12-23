@@ -988,6 +988,12 @@ new file to it, on the `files` volume or in a bucket. **Back up `keys/` yourself
 (What to keep safe, below): `down -v` leaves it and `backup.sh` does not copy it, and without it no sealed
 file opens. Files written before an upgrade that brought the key stay plaintext and readable.
 
+**Keep write access to the file store to Alpha alone.** Before it seals a file, Alpha checks that the owner's
+public key in the store matches their key object, and refuses the write if it does not (the log line's `event`
+is `custodial-seal-refused`). With AWS KMS as the master (`CUSTODIAL_MASTER_KMS_KEYS`), the check covers the
+key object too. With an age master, `keys/master.json` or your own, it relies on the store: sealing keeps files
+from someone who can only read the store, not from someone who can write to it.
+
 To keep files in plaintext, set `CUSTODIAL_SEAL_WRITES=false` in `.env`. To use a master of your own
 instead, generate an age identity, name it in `.env`, and make it the active one. `keys/master.json` is then
 ignored, so do it before the first upload, or keep that file's identity in `CUSTODIAL_MASTER_IDENTITIES`

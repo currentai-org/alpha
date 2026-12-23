@@ -249,7 +249,8 @@ function sealWritesOn(): boolean {
 
 /** The bytes a write stores for this owner: an age file to their recipient while sealing is on, the
  *  content unchanged while it is off. The owner's key is made on their first sealed write.
- *  @throws CustodialCryptoError key_tombstoned for a wiped owner, master_missing with no master. */
+ *  @throws CustodialCryptoError key_tombstoned for a wiped owner, master_missing with no master,
+ *  recipient_mismatch and the rest of `ownerRecipient`'s refusals. */
 async function sealedForWrite(owner: Owner, content: Blob): Promise<Blob> {
 	if (!sealWritesOn()) return content;
 	const recipient = await ownerRecipient(ownerGrant(owner.root, owner.id), bucketKeys, withAdvisoryLock);

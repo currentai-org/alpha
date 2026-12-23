@@ -28,7 +28,7 @@ import { kmsDecrypt, kmsEncrypt, kmsRegion } from "./custodialKms";
 const AGE_MAGIC = new TextEncoder().encode("age-encryption.org/v1\n");
 
 /** What a wipe writes over an owner's key object and their recipient file, the recipient
- *  first, since writes read only that. A write refuses an owner whose recipient reads as this, and key
+ *  first, since every write reads that. A write refuses an owner whose recipient reads as this, and key
  *  creation refuses one whose key object does, so a turn landing after a wipe cannot mint a fresh key. */
 export const KEY_TOMBSTONE = "alpha-custodial-key-tombstone\n";
 
@@ -93,7 +93,9 @@ export type CustodialCryptoErrorCode =
 	/** The master's holder refused or could not be reached: a KMS access denial, throttle or failure. */
 	| "master_unavailable"
 	/** The header or a payload chunk failed authentication: tampering, truncation or corruption. */
-	| "decrypt_failed";
+	| "decrypt_failed"
+	/** The owner's recipient file is not the public half of their key, so a write to it is refused. */
+	| "recipient_mismatch";
 
 export class CustodialCryptoError extends Error {
 	override name = "CustodialCryptoError";
@@ -115,8 +117,8 @@ export function ownerKeyPath(grant: Pick<Grant, "root" | "id">): string {
 	return `_keys/${grant.root === "users" ? "user" : "guest"}/${grant.id}.age`;
 }
 
-/** The owner's public age recipient, in plain text beside their key object. Writes read only this,
- *  so sealing a file never needs the master. It is written once, when the key is made, and never
+/** The owner's public age recipient, in plain text beside their key object. A write seals to it only
+ *  once it matches the key object (`ownerRecipient`). It is written once, when the key is made, and never
  *  rewritten by a master rotation, so its upload time is when the owner's sealing began. */
 export function ownerRecipientPath(grant: Pick<Grant, "root" | "id">): string {
 	return `_keys/${grant.root === "users" ? "user" : "guest"}/${grant.id}.recipient`;
@@ -275,12 +277,73 @@ async function storedBeforeKey(grant: Grant, bucketPath: string, keys: KeyStore)
 	}
 }
 
-/** The owner's public recipient, made with their key on the owner's first sealed write. Never unwraps
- *  a key except to repair a recipient file lost between the two writes of key creation.
- *  @throws CustodialCryptoError key_tombstoned after a wipe, master_missing on a deployment with no master. */
+/** The recipients this instance has matched to their owner's key, as owner to the recipient's hash, so
+ *  only an owner's first write here unwraps their key. Public halves only: no identity is kept, and a
+ *  wipe is still seen, since every write reads the recipient file first. */
+const matchedRecipients = new Map<string, string>();
+const MATCHED_RECIPIENTS_MAX = 10_000;
+
+const ownerName = (grant: Grant) => `${grant.root}:${grant.id}`;
+const sha256Hex = (s: string) => createHash("sha256").update(s).digest("hex");
+
+function rememberRecipient(grant: Grant, recipient: string): void {
+	if (matchedRecipients.size >= MATCHED_RECIPIENTS_MAX) matchedRecipients.delete(matchedRecipients.keys().next().value!);
+	matchedRecipients.set(ownerName(grant), sha256Hex(recipient));
+}
+
+/** Forget which recipients were matched, as a new instance starts. For tests. */
+export function forgetMatchedRecipients(): void {
+	matchedRecipients.clear();
+}
+
+/** `recipient`, the owner's recipient file as just read, once it is known to be the public half of the
+ *  key in their key object. The key object is what reads open with, so sealing to anything else stores
+ *  a file its owner cannot open.
+ *
+ *  With a KMS master this covers the key object too. With an age master it relies on the bucket, which
+ *  has to be trusted (selfhost/README.md).
+ *  @throws CustodialCryptoError recipient_mismatch, or whatever stopped the key object opening. */
+async function matchedRecipient(grant: Grant, bucket: KeyBucket, recipient: string): Promise<string> {
+	let kid: string | undefined;
+	let derivedFp: string | undefined;
+	try {
+		for (let attempt = 0; ; attempt++) {
+			if (matchedRecipients.get(ownerName(grant)) === sha256Hex(recipient)) return recipient;
+			const owner = await unwrapOwner(grant, bucket, masterSet());
+			kid = owner.kid;
+			const derived = await identityToRecipient(owner.identity);
+			derivedFp = hash16(derived);
+			if (derived === recipient) {
+				rememberRecipient(grant, recipient);
+				return recipient;
+			}
+			// A kept-account wipe replaces both objects, so the two reads can straddle it. Read once more.
+			const again = attempt === 0 ? await readRecipient(grant, bucket) : null;
+			if (!again || again === recipient) {
+				throw new CustodialCryptoError("recipient_mismatch", "the owner's recipient file does not match their key");
+			}
+			recipient = again;
+		}
+	} catch (e) {
+		if (e instanceof KeyReadFailed) throw e.cause;
+		if (e instanceof CustodialCryptoError && e.unexpected) {
+			securityLogger.error(
+				{ event: "custodial-seal-refused", code: e.code, ownerHash: hash16(ownerName(grant)), kid, recipientFp: hash16(recipient), derivedFp },
+				"[custodial-crypto] write refused: the owner's recipient could not be matched to their key"
+			);
+		}
+		throw e;
+	}
+}
+
+/** The owner's public recipient, made with their key on the owner's first sealed write, and matched to
+ *  that key before any write seals to it.
+ *  @throws CustodialCryptoError key_tombstoned after a wipe, master_missing on a deployment with no
+ *  master, recipient_mismatch when the recipient file is not the key's own, or the reason the key
+ *  object would not open. */
 export async function ownerRecipient(grant: Grant, bucket: KeyBucket, lock: OwnerLock): Promise<string> {
 	const existing = await readRecipient(grant, bucket);
-	if (existing) return existing;
+	if (existing) return matchedRecipient(grant, bucket, existing);
 	const started = Date.now();
 	const masters = masterSet();
 	// Minted before the lock, because the lock's transaction holds a database connection for as long as
@@ -290,7 +353,7 @@ export async function ownerRecipient(grant: Grant, bucket: KeyBucket, lock: Owne
 	const made = await lock(ownerLockName(grant), async () => {
 		// Another instance may have made it while this one waited.
 		const recipient = await readRecipient(grant, bucket);
-		if (recipient) return { recipient, created: false };
+		if (recipient) return { recipient, created: false, matched: false };
 		const keyObject = await bucket.read(ownerKeyPath(grant));
 		if (keyObject) {
 			if (new TextDecoder().decode(keyObject) === KEY_TOMBSTONE) {
@@ -303,13 +366,16 @@ export async function ownerRecipient(grant: Grant, bucket: KeyBucket, lock: Owne
 			});
 			const repaired = await identityToRecipient(owner.identity);
 			await bucket.write(ownerRecipientPath(grant), new TextEncoder().encode(`${repaired}\n`));
-			return { recipient: repaired, created: false };
+			return { recipient: repaired, created: false, matched: true };
 		}
 		if (!minted) throw new CustodialCryptoError("master_missing", "this deployment holds no master identity to wrap a new key to");
 		await storeKey(grant, bucket, minted);
-		return { recipient: minted.recipient, created: true };
+		return { recipient: minted.recipient, created: true, matched: true };
 	});
 	if (made.created && minted) logKeyCreated(grant, masters.active!, minted, started, lockAsked);
+	// Outside the lock, because matching may call KMS.
+	if (!made.matched) return matchedRecipient(grant, bucket, made.recipient);
+	rememberRecipient(grant, made.recipient);
 	return made.recipient;
 }
 
@@ -373,7 +439,7 @@ export async function replaceOwnerKey(grant: Grant, bucket: KeyBucket, lock: Own
 	logKeyCreated(grant, masters.active, minted, started, lockAsked);
 }
 
-/** Destroy an owner's key: the recipient file first, since writes read only that, then the
+/** Destroy an owner's key: the recipient file first, since every write reads that, then the
  *  key object. Written whether or not the owner ever had a key, so a write that starts after this is
  *  refused either way, and under the creation lock, so a key being made right now cannot land on top. */
 export async function tombstoneOwnerKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock): Promise<void> {
