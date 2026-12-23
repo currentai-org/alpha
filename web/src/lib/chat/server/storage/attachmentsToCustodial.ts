@@ -39,7 +39,8 @@ import type { StorageLocation } from "$lib/chat/server/storage/locations/types";
 // conversation's files table instead, which downloadFile.ts reads when the bucket has no copy. A
 // signed-in person's full quota refuses the turn instead. While sealing is on, the table's copy is sealed
 // to the owner's key like the bucket's, and a file that can't be sealed is refused
-// (AttachmentNotSealedError). The key is in the bucket, so a bucket too far down to read it from refuses too.
+// (AttachmentNotSealedError). The key is in the bucket, so a bucket that can't be read, a throttled Hub token
+// included, refuses too, as does one that takes no writes when the owner has no key yet.
 // With the flag off (or no bucket on the deployment), attachments go to the files table.
 
 /** The last path segment of an attachment's name, or undefined when there is no usable one. */

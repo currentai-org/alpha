@@ -37,8 +37,9 @@ with an age master still needs a file store only Alpha can write to; [`selfhost/
 says why.
 
 When the file store does not take a chat attachment, Alpha keeps it in Postgres. That copy is now sealed to the
-person's key too, and opens the same way. If it can't be sealed (no master key, or a store too far down to read
-the person's key), the composer says the attachment was not stored, and the message can be sent without it.
+person's key too, and opens the same way. The key is in the file store, so the copy can't be sealed while the
+store is down or Hugging Face is throttling the token, nor with no master key. The composer then says the
+attachment was not stored, and the message can be sent without it.
 Copies already in Postgres still open as they are. With `CUSTODIAL_SEAL_WRITES` off, nothing changes.
 
 ## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
