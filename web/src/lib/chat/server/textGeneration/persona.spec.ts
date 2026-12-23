@@ -936,6 +936,12 @@ describe("the native prompt states the account facts the persona prompt does", (
 		expect(native(account)).toContain("never claim to recall, quote or summarize an earlier conversation");
 	});
 
+	it("tells the desktop app's model that chats stay on this computer, never the hosted app's 30 days", () => {
+		const clause = native({ loginOffered: false, signedIn: true, personalSpace: true });
+		expect(clause).toContain("stored on this computer only, and kept until they delete them");
+		expect(clause).not.toMatch(/30 days|servers|this deployment, so/);
+	});
+
 	it("uses the same sentence as the persona prompt, so the two harnesses cannot drift apart", () => {
 		expect(native(GUEST)).toContain(accountClause(GUEST));
 		expect(buildPersonaPrompt("m", undefined, { account: GUEST })).toContain(accountClause(GUEST));

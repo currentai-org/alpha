@@ -18,6 +18,7 @@ import { asksForTheLatest } from "$lib/chat/search/recency";
 import { fetchLinkedPage } from "../search/openSearch";
 import type { TextGenerationContext } from "./types";
 import { loginEnabled } from "$lib/chat/server/oidcConfig";
+import { localMode } from "$lib/chat/server/localRuntime";
 import { todayLine } from "./datetimeTool";
 import { ensureFlagsPolled, flagEnabledOr } from "$lib/chat/server/flags";
 import { resolveSpeakMode } from "$lib/chat/server/speak";
@@ -142,6 +143,7 @@ export async function toolTurnPrompt(
 			account: {
 				loginOffered: loginEnabled(),
 				signedIn: !!ctx.locals?.user,
+				personalSpace: localMode(),
 				pastChats: pastChats.state === "sealed" ? "sealed" : !!pastChatsOwner,
 			},
 			// A backup lane's prompt says it is that lane's model, so its list of models does too.

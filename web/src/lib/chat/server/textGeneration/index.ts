@@ -23,6 +23,7 @@ import {
 } from './persona';
 import { ANSWER_DEFAULTS, fixedLanguage, languageName } from '$lib/chat/answerPreferences';
 import { loginEnabled } from '$lib/chat/server/oidcConfig';
+import { localMode } from '$lib/chat/server/localRuntime';
 import { fenceToolTurn, hardenLastUserTurn, holdsAttachedDocument, REPLY_LANGUAGE_SENTENCE } from './grounding';
 import { digestOmitFor, namesSwitchedLanguage, nativeLanguages, replyLanguageRuleFits, restatesRuleAfterFence, takesCompactFence, weakLanguages } from '../harnessProfiles';
 import { answerDigestFor, fixedLanguageSentence } from './answerClauses';
@@ -451,6 +452,7 @@ async function pipelinePrompt(ctx: TextGenerationContext, turnPrefs: TurnPrefere
 		account: {
 			loginOffered: loginEnabled(),
 			signedIn: !!ctx.locals?.user,
+			personalSpace: localMode(),
 		},
 		// What the composer offers, so the model does not deny the mic and attachments.
 		features: resolveFeatureFacts(ctx.model, {

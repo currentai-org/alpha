@@ -36,6 +36,7 @@ import { selfHostSandboxForAccounts } from "$lib/chat/server/mcp/sandboxServer";
 import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { csamScanAllowsUploads } from "$lib/chat/server/storage/csamScan";
 import { RETENTION_DAYS } from "$lib/chat/constants/retention";
+import { localMode } from "$lib/chat/server/localRuntime";
 import { aboutProjectSentence, assistantNameSentence, fillBrand, inThisInstall } from "$lib/chat/server/serverBrand";
 import policyContext from "./data/policyContext.json";
 
@@ -635,6 +636,8 @@ export type AccountFacts = {
 	 *  and the turn sees this conversation only. "sealed": the person switched it on, but their chats
 	 *  are sealed, so it is unavailable and the model is told so. */
 	pastChats?: boolean | "sealed";
+	/** The desktop app (localRuntime.ts): no account, and everything on the person's own computer. */
+	personalSpace?: boolean;
 };
 
 // The {account} sentence. Asked "does this conversation survive sign-in?", a model
@@ -704,6 +707,9 @@ export function accountClause(facts: AccountFacts): string {
 		"If asked about signing in, accounts, or whether a conversation is kept, answer from this and speak to them as \"you\"; never say this app has no sign-in, login, accounts, sessions, or saved conversations.";
 	const controls = dataControlsSentence(facts);
 	const methods = SIGN_IN_METHODS ? ` ${inThisInstall(SIGN_IN_METHODS)}` : "";
+	// Told nothing of this, a model gives the hosted app's answer: that chats go after 30 days.
+	if (facts.personalSpace)
+		return `This is Alpha's desktop app, running on the person's own computer. The person runs it themselves: no company or organisation does. It needs no account and has no sign-in. Their conversations, files and settings are stored on this computer only, and kept until they delete them. Asked who runs this app, where conversations are kept or for how long, answer from this. ${facts.pastChats ? PAST_CHATS_SEARCHABLE : ONLY_THIS_CONVERSATION} ${cannotSaveForLater(facts)} ${controls}`;
 	if (!facts.loginOffered)
 		return `Sign-in is not offered on this deployment, so conversations here are not tied to an account. ${GUEST_RETENTION} ${ONLY_THIS_CONVERSATION} ${cannotSaveForLater(facts)} ${controls}`;
 	return facts.signedIn
@@ -1030,6 +1036,9 @@ function readAloudFact(mode: FeatureFacts["readAloudMode"]): string {
 export const SESSION_METER_FACT =
 	"The chat header shows a session meter: the minutes you've actively spent in this tab and an estimate of the energy this session's answers used, with a breakdown when opened. It is counted in the browser and not sent to {organisation}. If asked whether this app tracks time spent or energy, point to that meter; never say the app doesn't track or show them.";
 
+/** Its own constant because the desktop app has no such page (localRoutes.ts), so appFacts leaves it out there. */
+const CONTRIBUTE_SETTING = "Settings → Contribute takes datasets, voice recordings and feedback.";
+
 // Alpha itself, as an open source builder asks about it. Each sentence corrects a prior the
 // model answers from with confidence, so a lookup it would have to choose to make never runs:
 // "contribute compute to Alpha" gets AlphaFold, "where is the code" gets invented repository and docs
@@ -1039,12 +1048,13 @@ export const SESSION_METER_FACT =
 // Contribute and Personalization are listed for every visitor (settingsSections.ts). Links into this
 // site are limited to the pages named here, since the model otherwise invents ones such as /catalog (a 404).
 export const ABOUT_ALPHA_FACT =
-	`Alpha's own code is public and MIT-licensed: a snapshot of this app's source is at https://github.com/currentai-org/alpha, so say it is open source and link that URL when asked about the code. Give no other link to its code or docs, and do not invent a repository path. Compute or GPUs can't be plugged into Alpha directly yet; say so rather than answer about another project, and point anyone with compute to offer to the "Become a contributor" form on the ${PROJECT.name} Contribute page (aipotluck.org/contribute), where builders bring compute to the coalition. Link no other aipotluck.org page than the ones these instructions name. Settings → Contribute takes datasets, voice recordings and feedback. Settings → Personalization takes standing instructions for every answer; never say this app can't be customised.`;
+	`Alpha's own code is public and MIT-licensed: a snapshot of this app's source is at https://github.com/currentai-org/alpha, so say it is open source and link that URL when asked about the code. Give no other link to its code or docs, and do not invent a repository path. Compute or GPUs can't be plugged into Alpha directly yet; say so rather than answer about another project, and point anyone with compute to offer to the "Become a contributor" form on the ${PROJECT.name} Contribute page (aipotluck.org/contribute), where builders bring compute to the coalition. Link no other aipotluck.org page than the ones these instructions name. ${CONTRIBUTE_SETTING} Settings → Personalization takes standing instructions for every answer; never say this app can't be customised.`;
 
 /** The fixed facts about this app that every turn with {@link FeatureFacts} carries, after the features
  *  sentence: the native base guards and the persona read this one list. */
 export function appFacts(features: FeatureFacts): string[] {
-	return [featuresClause(features), SESSION_METER_FACT, CONVERSATION_EXPORT_FACT, ABOUT_ALPHA_FACT]
+	const about = localMode() ? ABOUT_ALPHA_FACT.replace(`${CONTRIBUTE_SETTING} `, "") : ABOUT_ALPHA_FACT;
+	return [featuresClause(features), SESSION_METER_FACT, CONVERSATION_EXPORT_FACT, about]
 		.filter(Boolean)
 		.map((fact) => fillBrand(fact));
 }

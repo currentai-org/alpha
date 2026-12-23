@@ -86,6 +86,11 @@ container image or a modified copy should check these terms for themselves:
   Software Foundation licence), `numpy` (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0), `reportlab`
   (BSD).
 
+The desktop installers (`desktop/`) do bundle packages: the ones the server can reach, sharp's LGPL library among
+them, each with its licence file; [PGlite](https://github.com/electric-sql/pglite) (Apache-2.0, with PostgreSQL
+under the PostgreSQL Licence); and Node.js, whose licence is `server/LICENSE.node`. The shell links the Rust
+crates in `desktop/src-tauri/Cargo.lock`.
+
 `pnpm-lock.yaml` also resolves packages for the CMS that is not part of this tree.
 
 ## Hermes licence text (MIT)

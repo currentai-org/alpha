@@ -57,6 +57,18 @@ async function installPackages(root) {
 	);
 }
 
+/** The licence files of every package that is kept: handing out a build carries their terms along. */
+async function copyLicences(base, files) {
+	const packages = new Set([...files].map((path) => /^.*node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+/.exec(path)?.[0]).filter(Boolean));
+	for (const folder of packages) {
+		if (folder.startsWith("desktop")) continue;
+		for (const name of await readdir(join(base, folder))) {
+			if (!/^(licen[cs]e|notice|copying|third.?party)/i.test(name)) continue;
+			await cp(join(base, folder, name), join(SERVER, folder, name), { recursive: true, dereference: true });
+		}
+	}
+}
+
 async function gatherServer(root) {
 	step("Keeping the files the server can reach");
 	const notAMap = (path) => !path.endsWith(".map");
@@ -86,6 +98,7 @@ async function gatherServer(root) {
 		await mkdir(dirname(join(SERVER, path)), { recursive: true });
 		await cp(join(base, path), join(SERVER, path), { dereference: true });
 	}
+	await copyLicences(base, fileList);
 	await writeFile(join(SERVER, "package.json"), '{ "private": true, "type": "module" }\n');
 	await cp(join(REPO, "LICENSE"), join(SERVER, "LICENSE"));
 	await cp(join(REPO, "THIRD_PARTY_NOTICES.md"), join(SERVER, "THIRD_PARTY_NOTICES.md"));
@@ -140,5 +153,5 @@ try {
 }
 const { files, bytes } = await size(SERVER);
 console.log(`\n${relative(REPO, SERVER)}: ${files.length} files, ${Math.round(bytes / 1e6)} MB`);
-const native = files.filter((path) => /\.(node|so|dylib|dll)(\.|$)/.test(path));
+const native = files.filter((path) => /\.(node|dylib|dll)$|\.so(\.|$)/.test(path));
 console.log(`Compiled for this system:\n${native.map((path) => `  ${relative(SERVER, path)}`).join("\n")}`);
