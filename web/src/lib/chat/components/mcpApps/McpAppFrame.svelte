@@ -1,16 +1,18 @@
 <script lang="ts">
 	// One open MCP App: the sandboxed frame and the host's half of the protocol (ext-apps 2026-01-26), run by
 	// the SDK's AppBridge. The app gets its own call and result, Alpha's look and language, and the chat fields
-	// it was granted, and nothing else: no tools, links, messages or model context are offered to it.
+	// it was granted. It may ask for its own server's tools and resources and to open a link (appRequests.ts), and
+	// for nothing else: no messages, model context, downloads or other display modes are offered to it.
 	import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 	import { onDestroy, onMount } from 'svelte';
 	import { Spinner } from '@aipotluck/alpha-ds';
 	import { m } from '$lib/paraglide/messages.js';
 	import { getLocale } from '$lib/paraglide/runtime.js';
 	import { CHAT_DATA_META_KEY, chatDataFor, type UsageSource } from '$lib/chat/mcpApps/chatData';
+	import type { AppRequests } from '$lib/chat/mcpApps/appRequests';
 	import { frameTransport } from '$lib/chat/mcpApps/frameTransport';
 	import { hostLook, houseType, HOUSE_TYPE_KEY } from '$lib/chat/mcpApps/hostStyles';
-	import type { McpAppPayload } from '$lib/chat/mcpApps/payload';
+	import { APP_BLOCKED, type McpAppPayload } from '$lib/chat/mcpApps/payload';
 	import type { McpAppCall } from '$lib/chat/mcpApps/pillRules';
 
 	interface Props {
@@ -18,6 +20,8 @@
 		call: McpAppCall;
 		title: string;
 		usage: UsageSource;
+		/** Answers what the app asks for. */
+		requests: AppRequests;
 		/** The tallest the frame may be; an app with more to show scrolls inside it. */
 		maxHeight: number;
 		/** Also tell the app the theme's type: an extra for Alpha's own (hostStyles.ts `houseType`). */
@@ -25,7 +29,7 @@
 		/** The app asked to be closed. */
 		onclose: () => void;
 	}
-	let { app, call, title, usage, maxHeight, houseLook = false, onclose }: Props = $props();
+	let { app, call, title, usage, requests, maxHeight, houseLook = false, onclose }: Props = $props();
 
 	/** Nothing heard by then: the app is broken, or its frame was blocked. */
 	const START_TIMEOUT_MS = 15_000;
@@ -47,6 +51,9 @@
 	let sized = $state(false);
 	const most = $derived(Math.max(MIN_HEIGHT, Math.min(maxHeight, 720)));
 	const height = $derived(Math.min(Math.max(wanted, MIN_HEIGHT), most));
+	/** The browser refused to run code this app made as it ran. Apps also try that just to see, and go on without it,
+	 *  so it says something only about one that never started. */
+	let blocked = $state(false);
 	let bridge: AppBridge | undefined;
 	let gone = false;
 
@@ -95,10 +102,19 @@
 		const b = new AppBridge(
 			null,
 			{ name: 'Alpha', version: __APP_VERSION__ },
-			{ sandbox: { csp: $state.snapshot(app.csp) } },
+			// Only what is answered below; an app hides or drops what its host does not offer.
+			{ sandbox: { csp: $state.snapshot(app.csp) }, serverTools: {}, serverResources: {}, openLinks: {} },
 			{ hostContext: context() }
 		);
 		bridge = b;
+		// Results pass through as the server sent them; the bridge checks them against the spec's schemas.
+		b.oncalltool = async ({ name, arguments: args }) =>
+			(await requests.callTool({ name, ...(args ? { arguments: args } : {}) })) as Awaited<ReturnType<NonNullable<typeof b.oncalltool>>>;
+		b.onreadresource = async ({ uri }) =>
+			(await requests.readResource({ uri })) as Awaited<ReturnType<NonNullable<typeof b.onreadresource>>>;
+		b.onlistresources = async (params) =>
+			(await requests.listResources(params)) as Awaited<ReturnType<NonNullable<typeof b.onlistresources>>>;
+		b.onopenlink = async ({ url }) => ((await requests.openLink(url)) ? {} : { isError: true });
 		// The proxy says it is ready once. A second time is a page that has been replaced, which gets nothing.
 		let handed = false;
 		b.addEventListener('sandboxready', () => {
@@ -106,6 +122,9 @@
 			handed = true;
 			void b.sendSandboxResourceReady({ html: app.html, sandbox: 'allow-scripts', csp: $state.snapshot(app.csp) });
 		});
+		b.fallbackNotificationHandler = async ({ method }) => {
+			if (method === APP_BLOCKED) blocked = true;
+		};
 		b.addEventListener('initialized', () => {
 			if (phase === 'running') return;
 			phase = 'running';
@@ -155,7 +174,7 @@
 	data-mcp-app-state={phase}
 >
 	{#if phase === 'failed'}
-		<p class="m-0 p-5 type-body text-fg-2" role="alert">{m.product_mcpAppFailed()}</p>
+		<p class="m-0 p-4 type-body text-fg-2" role="alert">{blocked ? m.product_mcpAppBlocked() : m.product_mcpAppFailed()}</p>
 	{:else}
 		{#if !sized}
 			<div class="absolute inset-0 grid place-items-center"><Spinner label={m.product_mcpAppLoading()} /></div>

@@ -8,7 +8,8 @@
 	import { m } from "$lib/paraglide/messages.js";
 	import type { ChatDataField } from "$lib/chat/mcpApps/chatData";
 	import { pillName } from "$lib/chat/mcpApps/pillNames";
-	import { pillShown } from "$lib/chat/mcpApps/pillRules";
+	import { appChoice, withAppChoice } from "$lib/chat/mcpApps/pillRules";
+	import { chooseApp } from "$lib/chat/mcpApps/appChoices.svelte";
 	import McpAppIcon from "$lib/chat/components/mcpApps/McpAppIcon.svelte";
 	import type { ActionData, PageData } from "./$types";
 
@@ -84,12 +85,12 @@
 		return runsWithoutAsking && p === "ask" ? "allow" : p;
 	}
 
-	// The same for apps: which have their pill in chat, and which chat data each server's may read.
+	// The same for apps: which are in chat at all, and which chat data each server's may read. Pinning is done there.
 	// svelte-ignore state_referenced_locally
 	let pills = $state<Record<string, boolean>>({ ...data.apps?.pills });
 	// svelte-ignore state_referenced_locally
 	let grants = $state<Record<string, ChatDataField[]>>({ ...data.apps?.grants });
-	/** A tool set to never run has no pill to choose about. */
+	/** A tool set to never run has no app to choose about. */
 	const apps = $derived((data.apps?.list ?? []).filter((a) => mcpToolPolicyFor(policies, a.fnName) !== "block"));
 	const FIELD_LABELS: Record<ChatDataField, () => string> = {
 		"usage.energy": m.product_mcpAppFieldEnergy,
@@ -98,11 +99,15 @@
 		"usage.answers": m.product_mcpAppFieldAnswers,
 	};
 
-	async function choosePill(fnName: string, on: boolean) {
-		const before = pills;
-		pills = { ...pills, [fnName]: on };
-		if (!(await save({ mcpAppPills: pills }))) pills = before;
-		// The chat page has some pills from the layout's data.
+	async function switchApp(fnName: string, on: boolean) {
+		const before = appChoice(pills, fnName);
+		const choice = on ? "listed" : "off";
+		pills = withAppChoice(pills, fnName, choice);
+		status = "saving";
+		const saved = await chooseApp(fnName, choice);
+		status = saved ? "saved" : "failed";
+		if (!saved) pills = withAppChoice(pills, fnName, before);
+		// The chat page has some of its apps from the layout's data.
 		else await invalidateAll();
 	}
 
@@ -149,19 +154,22 @@
 		<section class="flex flex-col gap-3" aria-labelledby="connector-apps" data-connector-apps>
 			<h2 id="connector-apps" class="type-subhead text-fg-1">{m.product_mcpAppsSetting()}</h2>
 			<p class="type-body text-fg-2">{m.product_mcpAppsSettingWhat()}</p>
+			{#if apps.some((a) => a.takesInput)}
+				<p class="type-body text-fg-2" data-connector-results-kept>{m.product_mcpAppsResultsKept()}</p>
+			{/if}
 			{#each apps as app (app.fnName)}
 				<label class="flex items-center justify-between gap-4 type-body text-fg-1" data-connector-pill={app.fnName}>
 					<span class="flex min-w-0 items-center gap-2">
 						<McpAppIcon src={app.icon} />
 						<span class="min-w-0 wrap-anywhere">
 							{pillName(app, data.apps?.list ?? []).name}
-							{#if app.needsInput}<span class="block type-caption text-fg-2">{m.product_mcpAppPillLater()}</span>{/if}
+							{#if app.takesInput}<span class="block type-caption text-fg-2">{m.product_mcpAppKeepsResults()}</span>{/if}
 							{#if app.house?.live}<span class="block type-caption text-fg-2">{m.product_mcpAppMeterSetting()}</span>{/if}
 						</span>
 					</span>
 					<Switch.Root
-						checked={pillShown(pills, app.fnName)}
-						onCheckedChange={(on: boolean) => void choosePill(app.fnName, on)}><Switch.Thumb /></Switch.Root
+						checked={appChoice(pills, app.fnName) !== "off"}
+						onCheckedChange={(on: boolean) => void switchApp(app.fnName, on)}><Switch.Thumb /></Switch.Root
 					>
 				</label>
 			{/each}

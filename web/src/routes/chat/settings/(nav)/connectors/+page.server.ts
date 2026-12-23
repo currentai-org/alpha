@@ -92,10 +92,10 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	return {
 		signedIn: Boolean(accountId),
 		mcpServers,
-		// Every app that can have a pill, and the person's choices about them. Null while pills are off, or when
-		// the choices could not be read: they are saved whole, so a change would then write over the rest.
+		// Every app a person may open, and their choices about them. Null while apps are off, or when the choices
+		// could not be read: a switch would then show a choice they may not have made.
 		apps: appChoices?.pills
-			? { list: await listApps(await appServersFor(locals, faultInjection), policies), pills: appChoices.pills, grants: appChoices.grants }
+			? { list: await listApps(await appServersFor(locals, faultInjection), policies, appChoices.pills), pills: appChoices.pills, grants: appChoices.grants }
 			: null,
 		// Null when the flag is off. `available` is false when the operator has not finished setting it up.
 		google: googleOn

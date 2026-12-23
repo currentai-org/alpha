@@ -7,3 +7,8 @@
 @source '../SessionFootprintFigures.svelte';
 @source '../../../../../../packages/alpha-ds/src/patterns/composer-accessory';
 @source '../../../../../../packages/alpha-ds/src/components/button';
+@source '../chat/AgentConfirmPrompt.svelte';
+@source '../../../../../../packages/alpha-ds/src/components/sheet';
+@source '../../../../../../packages/alpha-ds/src/components/dialog';
+@source '../../../../../../packages/alpha-ds/src/components/popover';
+@source '../../../../../../packages/alpha-ds/src/internal';

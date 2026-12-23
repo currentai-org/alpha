@@ -1,6 +1,6 @@
-// Which plugins' apps this person has as pills, and opening one.
+// Which plugins' apps this person has in the Plugins list, and opening one.
 //
-// A pill's click is held to the rules a model's call is (serversKit.ts), here on the server where the page
+// A click is held to the rules a model's call is (serversKit.ts), here on the server where the page
 // cannot skip them: only servers this person's turns can reach, never a tool they turned off, and a yes on the
 // confirmation card first for a tool that may change something.
 import type { ObjectId } from "bson";
@@ -8,9 +8,9 @@ import { logger } from "$lib/chat/server/logger";
 import { GOOGLE_SERVER_NAME, googleServerFor } from "$lib/chat/server/connectors/google";
 import type { FaultInjectionName } from "$lib/chat/server/textGeneration/faultInjection";
 import type { McpAppOpenResponse, McpAppPillInfo } from "$lib/chat/mcpApps/payload";
-import { mustAsk, pillAction, pillShown, type McpAppResult } from "$lib/chat/mcpApps/pillRules";
+import { appChoice, mustAsk, pillAction, type McpAppResult } from "$lib/chat/mcpApps/pillRules";
 import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
-import { CONFIRM_WINDOW_MS, dbConfirmStore, takeAppOpenYes } from "../confirm";
+import { CONFIRM_WINDOW_MS, OPEN_APP, dbConfirmStore, takeAppYes, type AppCall } from "../confirm";
 import { configuredServerOpenTo, mcpServersEnabled, type McpServerConfig } from "../servers";
 import { connectServer, isReadOnly, listServerTools, type Connect, type ServerTool } from "../serverTools";
 import { readMcpToolPolicies, serversForRequest } from "../turnKit";
@@ -26,7 +26,7 @@ const OPEN_TIMEOUT_MS = 20_000;
 /** The largest app page passed on. A bundled app is well under this; a larger one is refused, not cut. */
 const MAX_HTML_CHARS = 5_000_000;
 
-/** Every server whose app may have a pill for this person: Alpha's own, then the ones their turns reach. The
+/** Every server whose apps this person may open: Alpha's own, then the ones their turns reach. The
  *  code sandbox is left out, since a click must not start a machine. */
 export async function appServersFor(
 	locals: App.Locals,
@@ -50,7 +50,8 @@ type Policies = Readonly<Record<string, McpToolPolicy>>;
 export function appsFrom(
 	tools: readonly ServerTool[],
 	servers: readonly McpServerConfig[],
-	policies: Policies
+	policies: Policies,
+	choices: McpAppChoices["pills"]
 ): McpAppPillInfo[] {
 	return tools.flatMap((t) => {
 		if (!t.app?.resourceUri || !t.app.forPerson) return [];
@@ -66,21 +67,26 @@ export function appsFrom(
 				takesInput: t.app.takesInput,
 				asks: !isReadOnly(t),
 				policy: mcpToolPolicyFor(policies, t.fnName),
+				pinned: appChoice(choices, t.fnName) === "pinned",
 				...(house ? { house } : {}),
 			},
 		];
 	});
 }
 
-/** The apps the person has as pills: all of them but those they hid and the tools they turned off. */
-export const pillsFrom = (apps: readonly McpAppPillInfo[], choices: McpAppChoices): McpAppPillInfo[] =>
-	apps.filter((a) => a.policy !== "block" && pillShown(choices.pills, a.fnName));
+/** The apps in the person's list: all of them but those they turned off, and those whose tool they did. */
+export const listedFrom = (apps: readonly McpAppPillInfo[], choices: McpAppChoices["pills"]): McpAppPillInfo[] =>
+	apps.filter((a) => a.policy !== "block" && appChoice(choices, a.fnName) !== "off");
 
 /** The apps on `servers`, with their icons. Asks each server what tools it has, and calls none of them. */
-export async function listApps(servers: McpServerConfig[], policies: Policies): Promise<McpAppPillInfo[]> {
+export async function listApps(
+	servers: McpServerConfig[],
+	policies: Policies,
+	choices: McpAppChoices["pills"]
+): Promise<McpAppPillInfo[]> {
 	const tools = await listServerTools(servers);
 	return Promise.all(
-		appsFrom(tools, servers, policies).map(async (app) => {
+		appsFrom(tools, servers, policies, choices).map(async (app) => {
 			const server = servers.find((s) => s.name === app.server);
 			const icon = server && (await inlineIcon(server, tools.find((t) => t.fnName === app.fnName)?.app?.icon));
 			return icon ? { ...app, icon } : app;
@@ -90,13 +96,13 @@ export async function listApps(servers: McpServerConfig[], policies: Policies): 
 
 const pillsOn = async (locals: App.Locals, servers: McpServerConfig[] | Promise<McpServerConfig[]>) => {
 	const [from, choices, policies] = await Promise.all([servers, readMcpAppChoices(locals), readMcpToolPolicies(locals)]);
-	return pillsFrom(await listApps(from, policies), choices);
+	return listedFrom(await listApps(from, policies, choices.pills), choices.pills);
 };
 
 export const listPills = (locals: App.Locals, faultInjection?: FaultInjectionName | null): Promise<McpAppPillInfo[]> =>
 	pillsOn(locals, appServersFor(locals, faultInjection));
 
-/** The pills whose servers are in this process, so a page can have them from its first paint. */
+/** The apps whose servers are in this process, so a page can have them from its first paint. */
 export const listHousePills = (locals: App.Locals): Promise<McpAppPillInfo[]> => pillsOn(locals, houseServers());
 
 /** The spec's one type for an app's page, however its parameter is spaced or cased. */
@@ -109,19 +115,34 @@ export function isAppPage(mimeType: string | undefined): boolean {
 export type OpenRefusal = "unavailable" | "needs_conversation" | "not_allowed" | "failed";
 export type OpenOutcome = { ok: true; response: McpAppOpenResponse } | { ok: false; reason: OpenRefusal };
 
-export interface OpenDeps {
+/** What a person's list is made from. */
+export interface AppDeps {
 	servers: McpServerConfig[];
 	choices: McpAppChoices;
 	policies: Policies;
-	sandboxOrigin: string;
 	connect?: Connect;
+	now?: () => number;
+}
+
+export interface OpenDeps extends AppDeps {
+	sandboxOrigin: string;
 	/** The confirmation card's row, in the person's own conversation. Absent with no conversation. */
 	confirm?: {
-		open(req: { server: string; tool: string; args: Record<string, unknown>; message: string }): Promise<string>;
+		open(req: AppCall & { message: string }): Promise<string>;
 		/** True once, for a yes to this very call that is still fresh. */
-		take(id: string, call: { server: string; tool: string }): Promise<boolean>;
+		take(id: string, call: AppCall): Promise<boolean>;
 	};
-	now?: () => number;
+}
+
+/** One app of the person's list, with its server and everything that server offers. */
+export async function findApp(fnName: string, deps: AppDeps) {
+	const tools = await listServerTools(deps.servers, { connect: deps.connect ?? connectServer });
+	const listed = listedFrom(appsFrom(tools, deps.servers, deps.policies, deps.choices.pills), deps.choices.pills);
+	const pill = listed.find((p) => p.fnName === fnName);
+	const tool = tools.find((t) => t.fnName === fnName);
+	const server = deps.servers.find((s) => s.name === tool?.server);
+	if (!pill || !server || !tool?.app?.resourceUri) return null;
+	return { pill, server, tool, app: tool.app, resourceUri: tool.app.resourceUri, siblings: tools.filter((t) => t.server === server.name) };
 }
 
 export interface OpenRequest {
@@ -138,13 +159,11 @@ export async function openPill(
 	deps: OpenDeps
 ): Promise<OpenOutcome> {
 	const connect = deps.connect ?? connectServer;
-	const tools = await listServerTools(deps.servers, { connect });
-	const pill = pillsFrom(appsFrom(tools, deps.servers, deps.policies), deps.choices).find((p) => p.fnName === req.fnName);
-	const tool = tools.find((t) => t.fnName === req.fnName);
-	const server = deps.servers.find((s) => s.name === tool?.server);
-	if (!pill || !server || !tool?.app?.resourceUri) return { ok: false, reason: "unavailable" };
+	const found = await findApp(req.fnName, deps);
+	if (!found) return { ok: false, reason: "unavailable" };
+	const { pill, server, tool, app, resourceUri: uri } = found;
 
-	const args = tool.app.coldArguments;
+	const args = app.coldArguments;
 	if (!args && !req.held) return { ok: false, reason: "unavailable" };
 	const action = pillAction(pill, {
 		policy: pill.policy,
@@ -155,14 +174,15 @@ export async function openPill(
 	if (action === "call" && mustAsk(pill, pill.policy)) {
 		// pillAction gives no "call" to a tool that asks without a conversation to ask in.
 		const confirm = deps.confirm as NonNullable<OpenDeps["confirm"]>;
+		const call = { server: server.name, tool: tool.tool, args: args ?? {} };
 		if (!req.confirmId) {
 			const title = `run ${tool.tool} on ${server.name}`;
 			const summary = `This tool may change something${tool.annotations?.destructiveHint === true ? ", and the server marks it destructive" : ""}. ${Object.keys(args ?? {}).length ? `It will be called with its own default inputs: ${JSON.stringify(args).slice(0, 300)}` : "It will be called with no inputs."}`;
 			const deadlineAt = (deps.now ?? Date.now)() + CONFIRM_WINDOW_MS;
-			const confirmId = await confirm.open({ server: server.name, tool: tool.tool, args: args ?? {}, message: `${title}. ${summary}` });
+			const confirmId = await confirm.open({ ...call, message: `${title}. ${summary}` });
 			return { ok: true, response: { status: "confirm", confirmId, title, summary, deadlineAt } };
 		}
-		if (!(await confirm.take(req.confirmId, { server: server.name, tool: tool.tool }))) {
+		if (!(await confirm.take(req.confirmId, call))) {
 			return { ok: false, reason: "not_allowed" };
 		}
 	}
@@ -175,7 +195,6 @@ export async function openPill(
 	if (!conn) return { ok: false, reason: "failed" };
 	try {
 		// The page first: a tool that changes something must not run for an app that cannot be shown.
-		const uri = tool.app.resourceUri;
 		const pages = (await conn.readResource(uri, { timeoutMs: OPEN_TIMEOUT_MS })).filter((c) => isAppPage(c.mimeType));
 		// A server may answer with the address spelled its own way.
 		const page = pages.find((c) => c.uri === uri) ?? pages[0];
@@ -189,7 +208,7 @@ export async function openPill(
 		}
 		// The spec has the domains an app needs on its page, or else on the page's entry in the resource list.
 		const about =
-			page._meta?.ui ?? (await conn.listedResourceMeta(uri, { timeoutMs: OPEN_TIMEOUT_MS }).catch(() => undefined))?.ui;
+			page._meta?.ui ?? (await conn.listResources({ timeoutMs: OPEN_TIMEOUT_MS }).catch(() => undefined))?.resources.find((r) => r.uri === uri)?._meta?.ui;
 		let result: McpAppResult | undefined;
 		if (action === "call") {
 			const outcome = await conn.call(tool.tool, args ?? {}, { timeoutMs: OPEN_TIMEOUT_MS, onResult: (r) => (result = r) });
@@ -210,7 +229,7 @@ export async function openPill(
 				sandboxUrl: sandboxUrl(deps.sandboxOrigin, csp),
 				toolName: tool.tool,
 				...(result ? { call: { arguments: args ?? {}, result } } : {}),
-				fields: fieldsFor(tool.app, server, deps.choices.grants),
+				fields: fieldsFor(app, server, deps.choices.grants),
 			},
 		};
 	} catch (e) {
@@ -221,6 +240,19 @@ export async function openPill(
 	}
 }
 
+/** The person's own servers and choices. */
+export async function appDepsFor(
+	locals: App.Locals,
+	faultInjection?: FaultInjectionName | null
+): Promise<Pick<AppDeps, "servers" | "choices" | "policies">> {
+	const [servers, choices, policies] = await Promise.all([
+		appServersFor(locals, faultInjection),
+		readMcpAppChoices(locals),
+		readMcpToolPolicies(locals),
+	]);
+	return { servers, choices, policies };
+}
+
 /** `openPill` for a request, with the person's own servers, choices and conversation. */
 export async function openPillFor(
 	locals: App.Locals,
@@ -229,22 +261,15 @@ export async function openPillFor(
 ): Promise<OpenOutcome> {
 	const apps = mcpAppsFor();
 	if (!apps) return { ok: false, reason: "unavailable" };
-	const [servers, choices, policies] = await Promise.all([
-		appServersFor(locals, faultInjection),
-		readMcpAppChoices(locals),
-		readMcpToolPolicies(locals),
-	]);
 	const conversationId = req.conversationId;
 	return openPill(req, {
-		servers,
-		choices,
-		policies,
+		...(await appDepsFor(locals, faultInjection)),
 		sandboxOrigin: apps.sandboxOrigin,
 		...(conversationId
 			? {
 					confirm: {
-						open: dbConfirmStore(conversationId, "open-app").open,
-						take: (id, call) => takeAppOpenYes(id, conversationId, call),
+						open: dbConfirmStore(conversationId, OPEN_APP).open,
+						take: (id, call) => takeAppYes(id, conversationId, OPEN_APP, call),
 					},
 				}
 			: {}),

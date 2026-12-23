@@ -6,6 +6,7 @@ import { json } from "$lib/chat/server/api/utils/json";
 import { z } from "zod";
 import type { RequestHandler } from "./$types";
 import { loadOwnedConversation } from "$lib/chat/server/loadOwnedConversation";
+import { APP_CALL } from "$lib/chat/server/mcp/confirm";
 import { submitElicitationAnswer } from "$lib/chat/server/mcp/elicitation";
 import { allowToolForLaterTurns } from "$lib/chat/server/mcp/alwaysAllow";
 import { unparkLongTaskFromWeb } from "$lib/chat/server/worker/longTaskQueue";
@@ -41,10 +42,10 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
 
 	if (!result.ok) error(result.status, result.error);
 	// Saved before a parked task is queued again, so the run that makes this call reads it and the task's
-	// next call to the same tool needs no card. Only a confirmation card's tool is set; a failed save
+	// next call to the same tool needs no card. Only a confirmation card's tool is set, a turn's or an app's; a failed save
 	// leaves this yes standing, and the card says the choice was not kept.
 	let always: string | null = null;
-	if (parsed.data.always && result.pending?.inputKey === "confirm") {
+	if (parsed.data.always && (result.pending.inputKey === "confirm" || result.pending.inputKey === APP_CALL)) {
 		always = await allowToolForLaterTurns(locals, result.pending).catch((err) => {
 			logger.warn({ err: err instanceof Error ? err.message : String(err) }, "[mcp-servers] could not save always allow");
 			return null;

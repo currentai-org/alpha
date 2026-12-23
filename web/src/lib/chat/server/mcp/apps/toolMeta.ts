@@ -10,6 +10,8 @@ export interface AppToolMeta {
 	resourceUri?: string;
 	/** False for a tool kept from the model (`visibility: ["app"]`), which the spec says it is never offered. */
 	forModel: boolean;
+	/** False for a tool kept from apps (`visibility: ["model"]`): a call to it from one is refused. */
+	forApp: boolean;
 	/** A person may open its app. False for a tool that is only its app's own helper. */
 	forPerson: boolean;
 	title: string;
@@ -42,7 +44,8 @@ export function appToolOf(
 	const uri = meta.resourceUri ?? tool._meta?.["ui/resourceUri"];
 	const resourceUri = typeof uri === "string" && uri.startsWith("ui://") ? uri : undefined;
 	const forModel = !Array.isArray(meta.visibility) || meta.visibility.includes("model");
-	if (!resourceUri && forModel) return undefined;
+	const forApp = !Array.isArray(meta.visibility) || meta.visibility.includes("app");
+	if (!resourceUri && forModel && forApp) return undefined;
 	const launchable = Array.isArray(meta.entrypoints) && meta.entrypoints.some((e) => ENTRYPOINTS.has((e as { type?: string } | null)?.type ?? ""));
 	// MCP's own order for a display name: the title, and where there is none, the name.
 	const title = text(tool.title) || text(tool.annotations?.title) || text(tool.name.replace(/[_-]+/g, " "));
@@ -54,6 +57,7 @@ export function appToolOf(
 		...(plugin ? { plugin } : {}),
 		...(icon ? { icon } : {}),
 		forModel,
+		forApp,
 		forPerson: forModel || launchable,
 		title,
 		takesInput: !coldArguments || Object.keys(tool.inputSchema?.properties ?? {}).length > 0,

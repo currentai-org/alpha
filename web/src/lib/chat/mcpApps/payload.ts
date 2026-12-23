@@ -34,11 +34,42 @@ export interface McpAppConfirm {
 	deadlineAt: number;
 }
 
+/** What an open app asked of its own server (the spec's `tools/call`, `resources/read` and `resources/list`). The
+ *  page names the app that asked; the server is that app's, whatever the app sent. */
+export type McpAppServerRequest =
+	| {
+			method: "tools/call";
+			name: string;
+			arguments: Record<string, unknown>;
+			/** The card the person has just said yes to. */
+			confirmId?: string;
+			/** The page has a question open already, or a no to this tool: refuse rather than ask. */
+			quiet?: boolean;
+	  }
+	| { method: "resources/read"; uri: string }
+	| { method: "resources/list"; cursor?: string };
+
+export type McpAppServerResponse = { status: "done"; result: Record<string, unknown> } | McpAppConfirm;
+
+/** Why the server refused an app's request. The page has the words the app is told (appRequests.ts). */
+export type McpAppRequestRefusal =
+	| "unavailable"
+	| "not_offered"
+	| "blocked"
+	| "needs_conversation"
+	| "busy"
+	| "not_allowed"
+	| "too_long"
+	| "too_large"
+	| "failed";
+
 export type McpAppOpenResponse = McpAppPayload | McpAppConfirm;
 
-/** A pill as the server lists it. Whether it shows is `pillAction`'s call, on the page's own chat. */
+/** An app as the server lists it. Whether it can open is `pillAction`'s call, on the page's own chat. */
 export interface McpAppPillInfo extends McpAppTool {
 	policy: McpToolPolicy;
+	/** The person gave it a pill of its own. */
+	pinned: boolean;
 	/** The plugin's name: what it calls itself, else the name it was connected under. */
 	plugin: string;
 	/** The plugin's icon as an inline image; absent when it has none that can be shown. */
@@ -53,3 +84,7 @@ export interface HouseExtras {
 	live?: LiveLabel;
 }
 export type LiveLabel = "session-usage";
+
+/** The sandbox page's word that the browser refused to run code an app made as it ran. Not part of the standard:
+ *  it passes between Alpha's two halves, under the prefix the standard keeps for them. */
+export const APP_BLOCKED = "ui/notifications/sandbox-app-blocked";

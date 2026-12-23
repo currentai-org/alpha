@@ -6,13 +6,13 @@ const { keptAppCall, keptAppTools } = await import("./keptCall");
 type ServerTool = import("../serverTools").ServerTool;
 
 const tool = (fnName: string, app?: Partial<ServerTool["app"]>) =>
-	({ fnName, ...(app ? { app: { resourceUri: "ui://a/b", forModel: true, title: "", forPerson: true, takesInput: true, requests: [], ...app } } : {}) }) as ServerTool;
+	({ fnName, ...(app ? { app: { resourceUri: "ui://a/b", forModel: true, forApp: true, title: "", forPerson: true, takesInput: true, requests: [], ...app } } : {}) }) as ServerTool;
 
 describe("which calls are kept whole with an answer", () => {
-	const read = async () => ({ pills: { a__hidden: false }, grants: {} });
-	it("is only those of a tool that takes inputs and has an app whose pill was not hidden", async () => {
-		const tools = [tool("a__card", {}), tool("a__noinputs", { takesInput: false }), tool("a__plain"), tool("a__hidden", {})];
-		expect([...(await keptAppTools(tools, undefined, read))]).toEqual(["a__card"]);
+	const read = async () => ({ pills: { a__off: false, a__pinned: true }, grants: {} });
+	it("is only those of a tool that takes inputs and has an app the person has not turned off, pinned or not", async () => {
+		const tools = [tool("a__card", {}), tool("a__noinputs", { takesInput: false }), tool("a__plain"), tool("a__off", {}), tool("a__pinned", {})];
+		expect([...(await keptAppTools(tools, undefined, read))]).toEqual(["a__card", "a__pinned"]);
 	});
 	it("is none when the person's choices could not be read", async () => {
 		expect((await keptAppTools([tool("a__card", {})], undefined, async () => ({ pills: null, grants: {} }))).size).toBe(0);

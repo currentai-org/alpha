@@ -3,6 +3,7 @@
 // is down drops out of the list for this turn and is retried on the next listing.
 import { createHash } from "node:crypto";
 import { logger } from "$lib/chat/server/logger";
+import { canonicalJson } from "./canonicalJson";
 import { connectMcp, type McpConnection } from "./client";
 import { mcpToolToOpenAITool, readAnnotations, type McpTool, type McpToolAnnotations } from "./schema";
 import type { McpServerConfig } from "./servers";
@@ -57,19 +58,6 @@ export function namespacedName(server: string, tool: string): string {
 	const safeServer = server.replace(/[^a-zA-Z0-9-]/g, "-");
 	const safeTool = tool.replace(/[^a-zA-Z0-9_-]/g, "_");
 	return `${safeServer}__${safeTool}`.slice(0, FN_NAME_MAX);
-}
-
-// JSON with object keys sorted at every depth, so the same tool hashes the same whatever order its
-// server happened to serialize the keys in.
-function canonicalJson(value: unknown): string {
-	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-	if (value && typeof value === "object") {
-		const entries = Object.entries(value as Record<string, unknown>)
-			.filter(([, v]) => v !== undefined)
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-		return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
-	}
-	return JSON.stringify(value) ?? "null";
 }
 
 /**

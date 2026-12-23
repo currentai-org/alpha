@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestAppCall, mustAsk, pillAction, pillShown, type McpAppCall } from "./pillRules";
+import { appChoice, latestAppCall, mustAsk, pillAction, waitsFor, withAppChoice, type McpAppCall } from "./pillRules";
 
 const ready = { policy: "ask", hasResult: false, hasConversation: true } as const;
 const reader = { needsInput: false, takesInput: false, asks: false };
@@ -42,14 +42,30 @@ describe("mustAsk", () => {
 	});
 });
 
-describe("pillShown", () => {
-	it("is yes for every app until the person hides it", () => {
-		expect(pillShown({}, "notes__card")).toBe(true);
-		expect(pillShown({ notes__card: true }, "notes__card")).toBe(true);
-		expect(pillShown({ notes__card: false }, "notes__card")).toBe(false);
+describe("the person's choice for an app", () => {
+	it("is listed until they make one, and a stored yes from before there were pins is a pin", () => {
+		expect(appChoice({}, "notes__card")).toBe("listed");
+		expect(appChoice({ notes__card: true }, "notes__card")).toBe("pinned");
+		expect(appChoice({ notes__card: false }, "notes__card")).toBe("off");
+		expect(appChoice({}, "constructor")).toBe("listed");
 	});
-	it("is no when the choices could not be read, since any might be one they hid", () => {
-		expect(pillShown(null, "notes__card")).toBe(false);
+	it("is off when the choices could not be read, since any might be one they turned off", () => {
+		expect(appChoice(null, "notes__card")).toBe("off");
+	});
+	it("reads back as it was stored, and leaves the others alone", () => {
+		const others = { mail__box: false, maps__show: true };
+		for (const choice of ["off", "listed", "pinned"] as const) {
+			const stored = withAppChoice({ ...others, notes__card: true }, "notes__card", choice);
+			expect(appChoice(stored, "notes__card")).toBe(choice);
+			expect(stored).toMatchObject(others);
+		}
+	});
+});
+
+describe("waitsFor", () => {
+	it("names what an app that cannot open here is missing: a result to show, or a chat to ask in", () => {
+		expect(waitsFor(lookup)).toBe("result");
+		expect(waitsFor(writer)).toBe("chat");
 	});
 });
 

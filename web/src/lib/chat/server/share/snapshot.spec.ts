@@ -41,6 +41,15 @@ describe("share snapshot", () => {
 		expect(stored).not.toContain("the user wants speed");
 	});
 
+	it("leaves out the results kept for a plugin's app, whatever is in them", () => {
+		const chat = tree();
+		const app = { arguments: { q: "salary" }, result: { content: [{ type: "text", text: "kept result" }], structuredContent: { rows: ["kept row"] } } };
+		chat.messages[2].mcpCalls = [{ server: "notes", tool: "lookup", outcome: "ok", ms: 5, app }];
+		const stored = JSON.stringify(buildShareSnapshot(chat, "a1"));
+		expect(stored).toContain("About a metre a day.");
+		for (const kept of ["salary", "kept result", "kept row", "mcpCalls"]) expect(stored).not.toContain(kept);
+	});
+
 	it("falls back to the newest message when the leaf is missing or names nothing here", () => {
 		for (const leaf of [undefined, "not-a-message"]) {
 			expect(buildShareSnapshot(tree(), leaf).turns.map((t) => t.content)).toEqual([

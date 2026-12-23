@@ -57,7 +57,7 @@ function fakeConn(answer?: (opts: McpCallOptions | undefined) => Promise<McpCall
 				return answer ? answer(opts) : new Promise<McpCallResult>(() => {});
 			},
 			readResource: async () => [],
-			listedResourceMeta: async () => undefined,
+			listResources: async () => ({ resources: [] }),
 			close: async () => {},
 		};
 	};

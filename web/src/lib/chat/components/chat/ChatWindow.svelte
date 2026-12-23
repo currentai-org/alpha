@@ -52,6 +52,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { tour } from '$lib/chat/tour/tour.svelte';
 	import { wipedThisSession } from '$lib/chat/stores/deleteAll';
 	import McpAppPills from '$lib/chat/components/mcpApps/McpAppPills.svelte';
+	import { isPinned } from '$lib/chat/mcpApps/appChoices.svelte';
 	import type { McpAppPillInfo } from '$lib/chat/mcpApps/payload';
 	import AiDisclosureBanner from '$lib/chat/components/AiDisclosureBanner.svelte';
 	import ContributeDialog from './ContributeDialog.svelte';
@@ -183,8 +184,8 @@ Modified by Current AI from huggingface/chat-ui.
 	/** The composer's one open panel: X-ray and its neighbours below the message box, or an app above it. */
 	let composerPanel = $state<string | null>(null);
 	const mcpApps = $derived((page.data as { mcpApps?: { pills: McpAppPillInfo[] } | null }).mcpApps ?? null);
-	/** The session's figures are on a pill, so the header does not repeat them. */
-	const usageOnPill = $derived(mcpApps?.pills.some((p) => p.house?.live === 'session-usage') ?? false);
+	/** The person pinned the pill with the session's figures, so the header does not repeat them. */
+	const usageOnPill = $derived(mcpApps?.pills.some((p) => p.house?.live === 'session-usage' && isPinned(p)) ?? false);
 
 	let isReadOnly = $derived(!models.some((model) => model.id === currentModel.id));
 
@@ -1364,7 +1365,7 @@ Modified by Current AI from huggingface/chat-ui.
 				{/if}
 			{/snippet}
 			{#snippet actions()}
-				<!-- XRAY moved to the composer (an X-ray pill beside Private); the header keeps the footprint (unless it is shown as an app pill above the message box),
+				<!-- XRAY moved to the composer (an X-ray pill beside Private); the header keeps the footprint (unless it is pinned as an app pill above the message box),
 				     top-right at every size — the compact trigger on phones, the full one on larger screens. -->
 				{#if !usageOnPill || crisisEnded || formerWorkspace}
 					<div class="hidden md:block"><SessionFootprint forget={false} /></div>

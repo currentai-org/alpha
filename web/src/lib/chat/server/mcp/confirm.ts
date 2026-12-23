@@ -10,6 +10,7 @@
 // person said yes.
 import { ObjectId } from "bson";
 import { collections } from "$lib/chat/server/database";
+import { canonicalJson } from "./canonicalJson";
 
 /** How long the person has to answer. An ordinary turn has about 110s of room under MAX_SAFE for its
  *  waits (deadlineLadder.ts), so 90s fits with the input screen's usual second or two beside it. */
@@ -27,10 +28,22 @@ export interface ConfirmStore {
 	expire(id: string): Promise<boolean>;
 }
 
+/** What asked, when it was not a turn: a person opening an app, or an app calling a tool of its own server. A yes
+ *  to one is never a yes to another. */
+export const OPEN_APP = "open-app";
+export const APP_CALL = "app-call";
+export type AppAsk = typeof OPEN_APP | typeof APP_CALL;
+
+/** One call, as the person is shown it. */
+export interface AppCall {
+	server: string;
+	tool: string;
+	args: Record<string, unknown>;
+}
+
 export function dbConfirmStore(
 	conversationId: ObjectId,
-	/** What asked: a turn's card, or a person opening an app from its pill (apps/openApp.ts). */
-	inputKey: "confirm" | "open-app" = "confirm"
+	inputKey: "confirm" | AppAsk = "confirm"
 ): ConfirmStore {
 	return {
 		async open({ server, tool, args, message }) {
@@ -60,14 +73,40 @@ export function dbConfirmStore(
 }
 
 /**
- * Whether the person said yes to this app's call and it has not been used: true once per yes, false after.
- * The row must be this conversation's, for this server and tool, and still inside its window, so an old or
- * borrowed yes starts nothing. It is read and marked used under one row lock, so two clicks at once get one call.
+ * Opens the question an app's own call waits on, or null while this chat has another of them open: an app that
+ * polls must not stack cards. Checked again once the row is in, so of two that arrive together none or one stays.
  */
-export async function takeAppOpenYes(
+export async function openAppCallCard(
+	conversationId: ObjectId,
+	req: AppCall & { message: string },
+	now = Date.now()
+): Promise<string | null> {
+	const store = dbConfirmStore(conversationId, APP_CALL);
+	const another = async (mine?: string) =>
+		(await collections.mcpElicitations.find({ conversationId, status: "pending" }).toArray()).some(
+			(d) =>
+				d.pending.inputKey === APP_CALL &&
+				(d as { _id?: ObjectId })._id?.toHexString() !== mine &&
+				now - d.createdAt.getTime() <= CONFIRM_WINDOW_MS
+		);
+	if (await another()) return null;
+	const id = await store.open(req);
+	if (!(await another(id))) return id;
+	await store.expire(id);
+	return null;
+}
+
+/**
+ * Whether the person said yes to this very call and it has not been used: true once per yes, false after.
+ * The row must be this conversation's, for the same kind of question, server, tool and arguments, and still
+ * inside its window, so an old, borrowed or altered yes starts nothing. It is read and marked used under one row
+ * lock, so two clicks at once get one call.
+ */
+export async function takeAppYes(
 	id: string,
 	conversationId: ObjectId,
-	call: { server: string; tool: string },
+	kind: AppAsk,
+	call: AppCall,
 	now = Date.now()
 ): Promise<boolean> {
 	if (!ObjectId.isValid(id)) return false;
@@ -77,9 +116,10 @@ export async function takeAppOpenYes(
 			doc.status === "resolved" &&
 			doc.action === "accept" &&
 			doc.usedAt === undefined &&
-			doc.pending.inputKey === "open-app" &&
+			doc.pending.inputKey === kind &&
 			doc.pending.server === call.server &&
 			doc.pending.tool === call.tool &&
+			canonicalJson(doc.pending.args) === canonicalJson(call.args) &&
 			now - doc.createdAt.getTime() <= CONFIRM_WINDOW_MS;
 		return taken ? { $set: { usedAt: new Date(now), updatedAt: new Date(now) } } : null;
 	});

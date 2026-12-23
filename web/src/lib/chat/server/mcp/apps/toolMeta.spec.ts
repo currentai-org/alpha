@@ -28,6 +28,11 @@ describe("appToolOf", () => {
 		expect(appToolOf(tool({ _meta: { ui: { visibility: ["app"] } } }))).toMatchObject({ forModel: false });
 		expect(appToolOf(tool({ _meta: { ui: { resourceUri: "ui://a/b", visibility: ["model", "app"] } } }))).toMatchObject({ forModel: true });
 	});
+	it("marks a tool its server keeps from apps, with or without a UI of its own", () => {
+		expect(appToolOf(tool({ _meta: { ui: { visibility: ["model"] } } }))).toMatchObject({ forApp: false, forModel: true });
+		expect(appToolOf(tool({ _meta: { ui: { resourceUri: "ui://a/b" } } }))).toMatchObject({ forApp: true });
+		expect(appToolOf(tool({ _meta: { ui: { visibility: ["app"] } } }))).toMatchObject({ forApp: true });
+	});
 	it("keeps an app's own helper from a person too, unless its server says a person may open it", () => {
 		const app = (ui: object) => appToolOf(tool({ _meta: { ui: { resourceUri: "ui://a/b", ...ui } } }));
 		expect(app({ visibility: ["app"] })?.forPerson).toBe(false);

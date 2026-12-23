@@ -42,9 +42,14 @@ export type McpConnection = {
 	call(name: string, args: Record<string, unknown>, opts?: McpCallOptions): Promise<McpCallResult>;
 	/** Read one resource, as the server holds it: an MCP App's `ui://` page. */
 	readResource(uri: string, opts?: { timeoutMs?: number }): Promise<McpResourceContent[]>;
-	/** One resource's `_meta` in the server's resource list; undefined when it lists none, as MCP Apps lets it. */
-	listedResourceMeta(uri: string, opts?: { timeoutMs?: number }): Promise<Record<string, unknown> | undefined>;
+	/** One page of the server's resource list. Fails on a server that keeps none, as MCP Apps lets it. */
+	listResources(opts?: { cursor?: string; timeoutMs?: number }): Promise<McpResourceList>;
 	close(): Promise<void>;
+};
+
+export type McpResourceList = {
+	resources: { uri: string; name: string; _meta?: Record<string, unknown> }[];
+	nextCursor?: string;
 };
 
 export type McpResourceContent = {
@@ -204,9 +209,12 @@ export async function connectMcp(
 			const res = await client.readResource({ uri }, readOpts?.timeoutMs ? { timeout: readOpts.timeoutMs } : undefined);
 			return res.contents as McpResourceContent[];
 		},
-		async listedResourceMeta(uri, listOpts) {
-			const res = await client.listResources(undefined, listOpts?.timeoutMs ? { timeout: listOpts.timeoutMs } : undefined);
-			return res.resources.find((r) => r.uri === uri)?._meta;
+		async listResources(listOpts) {
+			const res = await client.listResources(
+				listOpts?.cursor ? { cursor: listOpts.cursor } : undefined,
+				listOpts?.timeoutMs ? { timeout: listOpts.timeoutMs } : undefined
+			);
+			return res as McpResourceList;
 		},
 		async close() {
 			try {

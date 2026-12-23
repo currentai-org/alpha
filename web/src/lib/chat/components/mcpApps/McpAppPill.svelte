@@ -16,17 +16,20 @@
 		/** The id of the panel it opens. */
 		controls: string;
 		onclick: () => void;
+		/** Why it cannot open here, in a few words. A click then goes to the list, which says so. */
+		why?: string;
 		/** An extra a pill may have: text that changes, drawn in place of the icon and name. */
 		live?: PillLabel;
 	}
-	let { pill, text, name, open, controls, onclick, live }: Props = $props();
+	let { pill, text, name, open, controls, onclick, why, live }: Props = $props();
 </script>
 
 <button
 	type="button"
-	class={cn(pillRecipe(), 'max-w-56 shrink-0 aria-expanded:bg-tint-active', live && 'max-w-none')}
+	class={cn(pillRecipe(), 'max-w-56 shrink-0 aria-expanded:bg-tint-active', live && 'max-w-none', why && 'text-fg-3')}
 	aria-label={live ? `${name}. ${live.words()}` : name}
-	aria-expanded={open}
+	aria-expanded={why ? undefined : open}
+	title={why}
 	aria-controls={open ? controls : undefined}
 	data-mcp-app-pill={pill.fnName}
 	{onclick}

@@ -332,3 +332,14 @@ describe("validateExportFile: an import refuses a file it cannot read before wri
 		expect(reason(" ".repeat(EXPORT_MAX_BYTES + 1))).toBe("too-large");
 	});
 });
+
+describe("what is not in an export", () => {
+	it("leaves out the results kept for a plugin's app, in the JSON and the readable copy alike", () => {
+		const app = { arguments: { q: "salary" }, result: { content: [{ type: "text", text: "kept result" }] } };
+		const chat = conversation([{ from: "assistant", content: "An answer.", mcpCalls: [{ server: "notes", tool: "lookup", outcome: "ok", ms: 5, app }] }]);
+		for (const copy of [JSON.stringify(exportedConversation(chat)), conversationMarkdown(chat)]) {
+			expect(copy).toContain("An answer.");
+			expect(copy).not.toMatch(/salary|kept result/);
+		}
+	});
+});

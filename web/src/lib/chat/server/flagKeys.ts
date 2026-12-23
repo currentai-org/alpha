@@ -1197,7 +1197,7 @@ export const FLAG_KEYS = defineFlagKeys([
 		class: "feature",
 		owner: "chat",
 		gates:
-			"MCP App pills (server/mcp/apps/): a plugin's app opened and closed from a pill in one row above the message box, Settings → Connectors' pill and chat data choices, for every connected plugin whose tools declare an MCP Apps UI, and the session meter shown as one more such app in place of the header's own meter. Needs MCP_APPS_SANDBOX_ORIGIN; on without it, no pill is offered and a warning is logged",
+			"MCP App pills (server/mcp/apps/): a Plugins pill above the message box that lists the app of every connected plugin whose tools declare an MCP Apps UI, a pill of its own for each one the person pins, the open app's requests to its own server, and Settings → Connectors' on/off and chat data choices. The session meter is one more such app, and leaves the header while it is pinned. Needs MCP_APPS_SANDBOX_ORIGIN; on without it, no pill is offered and a warning is logged",
 		whenAbsent: "off: the header keeps its own session meter, and a plugin's app is never read, listed or framed",
 		// No tracker ticket: the tag its PostHog flag should carry once one is created.
 		ticket: "mcp-app-pills",

@@ -12,63 +12,17 @@ vi.mock("../userServers", () => ({ userMcpServersFor: async () => own.servers })
 vi.mock("$lib/chat/server/models", () => ({ defaultModel: undefined, models: [] }));
 vi.mock("./config", () => ({ mcpAppsFor: () => ({ sandboxOrigin: "https://apps.example.org" }), SANDBOX_PATH: "/chat/api/mcp-apps/sandbox" }));
 
-const { originScopedFetch } = await import("../servers");
 const { resetServerToolsCache } = await import("../serverTools");
+const { BARE, calls, methods, plugin, reads } = await import("./testPlugin");
 const { grantKey } = await import("./choices");
-const { appsFrom, isAppPage, listHousePills, listPills, openPill, pillsFrom } = await import("./pills");
+const { appsFrom, isAppPage, listHousePills, listPills, listedFrom, openPill } = await import("./pills");
 const { listServerTools } = await import("../serverTools");
 const { METER_SERVER_NAME, METER_TOOL, sessionMeterServer } = await import("./meterServer");
-const { CHAT_DATA_FIELDS, CHAT_DATA_META_KEY } = await import("$lib/chat/mcpApps/chatData");
+const { CHAT_DATA_FIELDS } = await import("$lib/chat/mcpApps/chatData");
 const METER_FN_NAME = `${METER_SERVER_NAME}__${METER_TOOL}`;
 type McpServerConfig = import("../servers").McpServerConfig;
+type Has = import("./testPlugin").Has;
 type OpenDeps = import("./pills").OpenDeps;
-
-const calls: { server: string; tool: string; args?: unknown }[] = [];
-const methods: string[] = [];
-const none = { type: "object", properties: {} };
-const reads = { readOnlyHint: true, openWorldHint: false };
-const ui = { ui: { resourceUri: "ui://plugin/app.html" }, [CHAT_DATA_META_KEY]: [...CHAT_DATA_FIELDS, "chat.messages"] };
-const TOOLS = [
-	{ name: "show", inputSchema: none, annotations: reads, _meta: ui },
-	{ name: "change", inputSchema: none, annotations: { readOnlyHint: false }, _meta: ui },
-	{ name: "lookup", inputSchema: { ...none, required: ["topic"] }, annotations: reads, _meta: ui },
-	{ name: "plain", inputSchema: none, annotations: reads },
-	{ name: "refresh", inputSchema: none, annotations: reads, _meta: { ui: { resourceUri: "ui://plugin/app.html", visibility: ["app"] } } },
-];
-/** The least the spec asks of a server: a tool that names its UI, and the page behind it. */
-const BARE = [{ name: "draw", inputSchema: { type: "object" }, _meta: { ui: { resourceUri: "ui://plugin/app.html" } } }];
-
-interface Has {
-	tools?: object[];
-	/** The page's entry in the resource list, for a server that lists it. */
-	entry?: object;
-	serverInfo?: object;
-}
-function plugin(name: string, resource: object = { mimeType: "text/html;profile=mcp-app", text: "<p>app</p>" }, has: Has = {}): McpServerConfig {
-	const url = `https://${name}.example.org/mcp`;
-	const origin = new URL(url).origin;
-	return {
-		name,
-		url,
-		headers: {},
-		origin,
-		fetch: originScopedFetch(origin, async (_url, init) => {
-			if (init?.method !== "POST") return new Response(null, { status: 405 });
-			const { id, method, params } = JSON.parse(String(init.body)) as { id?: number; method: string; params: { name: string; uri: string; arguments?: unknown } };
-			if (id === undefined) return new Response(null, { status: 202 });
-			methods.push(method);
-			if (method === "tools/call") calls.push({ server: name, tool: params.name, ...(Object.keys(params.arguments ?? {}).length ? { args: params.arguments } : {}) });
-			const result = {
-				initialize: { protocolVersion: "2025-06-18", capabilities: { tools: {}, resources: {} }, serverInfo: { name, version: "1", ...has.serverInfo } },
-				"tools/list": { tools: has.tools ?? TOOLS },
-				"resources/list": has.entry && { resources: [{ uri: "ui://plugin/app.html", name: "app", ...has.entry }] },
-				"tools/call": { content: [{ type: "text", text: "ran" }], structuredContent: { from: name } },
-				"resources/read": { contents: [{ uri: params?.uri, ...resource }] },
-			}[method];
-			return Response.json(result ? { jsonrpc: "2.0", id, result } : { jsonrpc: "2.0", id, error: { code: -32601, message: "no" } });
-		}),
-	};
-}
 
 const notes = plugin("notes");
 const deps = (over: Partial<OpenDeps> = {}): OpenDeps => ({
@@ -89,23 +43,28 @@ beforeEach(() => {
 	resetServerToolsCache();
 });
 
-describe("which plugins get a pill", () => {
+describe("which plugin apps are in the list", () => {
 	const pills = async (servers: McpServerConfig[], choices: Record<string, boolean> | null = {}, policies = {}) =>
-		pillsFrom(appsFrom(await listServerTools(servers), servers, policies), { pills: choices, grants: {} });
+		listedFrom(appsFrom(await listServerTools(servers), servers, policies, choices), choices);
 	const names = async (...of: Parameters<typeof pills>) => (await pills(...of)).map((p) => p.fnName);
 	const all = [METER_FN_NAME, "notes__show", "notes__change", "notes__lookup"];
 
 	it("is any that declares a UI, with nothing set up for it, Alpha's own among them", async () => {
 		expect(await names(deps().servers)).toEqual(all);
 		const [bare] = await pills([plugin("sketch", undefined, { tools: BARE })]);
-		expect(bare).toEqual({ fnName: "sketch__draw", server: "sketch", tool: "draw", title: "draw", plugin: "sketch", needsInput: false, takesInput: false, asks: true, policy: "ask" });
+		expect(bare).toEqual({ fnName: "sketch__draw", server: "sketch", tool: "draw", title: "draw", plugin: "sketch", needsInput: false, takesInput: false, asks: true, policy: "ask", pinned: false });
 	});
 	it("is none for a tool without a UI, one its server keeps for the app itself, or one the person turned off", async () => {
 		expect(await names([notes], {}, { notes__show: "block" })).toEqual(["notes__change", "notes__lookup"]);
 	});
-	it("is none the person hid, whoever made it, and none at all when their choices could not be read", async () => {
+	it("is none the person turned off, whoever made it, and none at all when their choices could not be read", async () => {
 		expect(await names(deps().servers, { [METER_FN_NAME]: false, notes__show: false })).toEqual(["notes__change", "notes__lookup"]);
 		expect(await names(deps().servers, null)).toEqual([]);
+	});
+	it("pins only what the person pinned, Alpha's own among them", async () => {
+		const pinned = async (choices: Record<string, boolean>) => (await pills(deps().servers, choices)).filter((p) => p.pinned).map((p) => p.fnName);
+		expect(await pinned({})).toEqual([]);
+		expect(await pinned({ notes__show: true, notes__change: false })).toEqual(["notes__show"]);
 	});
 	it("gives none of Alpha's own extras to a plugin, whatever it claims in its listing", async () => {
 		const claims = { house: { live: "session-usage" }, builtIn: true };
@@ -120,7 +79,7 @@ describe("which plugins get a pill", () => {
 	});
 });
 
-describe("listing the pills, which every chat page does as it opens", () => {
+describe("listing the apps, which every chat page does as it opens", () => {
 	it("asks each plugin what tools it has and runs none of them, even one that is always allowed", async () => {
 		own.servers = [notes];
 		settings.row = { mcpToolPolicies: { notes__show: "allow", notes__change: "allow" } };
@@ -153,7 +112,7 @@ describe("opening an app", () => {
 		expect(out.ok && out.response.status === "open" && new URL(out.response.sandboxUrl).origin).toBe("https://apps.example.org");
 		expect(calls).toEqual([{ server: "notes", tool: "show" }]);
 	});
-	it("runs nothing for a tool whose pill the person hid, or that they turned off", async () => {
+	it("runs nothing for an app the person turned off, or whose tool they did", async () => {
 		expect(await openPill({ fnName: "notes__show" }, deps({ choices: { pills: { notes__show: false }, grants: {} } }))).toEqual({ ok: false, reason: "unavailable" });
 		expect(await openPill({ fnName: "notes__show" }, deps({ policies: { notes__show: "block" } }))).toEqual({ ok: false, reason: "unavailable" });
 		expect(calls).toEqual([]);
@@ -214,7 +173,7 @@ describe("a tool that may change something", () => {
 		expect(await openPill({ fnName: "notes__change", confirmId: "card-1" }, deps({ confirm }))).toMatchObject({ ok: true, response: { status: "open" } });
 		expect(await openPill({ fnName: "notes__change", confirmId: "card-1" }, deps({ confirm }))).toEqual({ ok: false, reason: "not_allowed" });
 		expect(calls).toEqual([{ server: "notes", tool: "change" }]);
-		expect(confirm.take).toHaveBeenCalledWith("card-1", { server: "notes", tool: "change" });
+		expect(confirm.take).toHaveBeenCalledWith("card-1", { server: "notes", tool: "change", args: {} });
 	});
 	it("does not run on a made-up yes, or with no conversation to ask in", async () => {
 		expect(await openPill({ fnName: "notes__change", confirmId: "made-up" }, deps({ confirm: yes() }))).toEqual({ ok: false, reason: "not_allowed" });

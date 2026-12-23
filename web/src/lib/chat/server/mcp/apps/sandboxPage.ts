@@ -6,9 +6,20 @@
 // The spec asks for that frame's own origin only of the proxy, which is why the page below keeps both.
 import { appCspHeader } from "./csp";
 import { SANDBOX_PATH } from "./config";
+import { APP_BLOCKED } from "$lib/chat/mcpApps/payload";
+
+// First in the app's page: tells the proxy, once, that the browser refused to run code the app made as it ran
+// (eval, WebAssembly, a worker), which only the page it happened in can see. It leaves nothing behind in the page.
+const WATCH = `<script>document.currentScript.remove();document.addEventListener("securitypolicyviolation",function f(e){if(!/^(wasm-)?eval$/.test(e.blockedURI)&&e.effectiveDirective!=="worker-src")return;document.removeEventListener("securitypolicyviolation",f);parent.postMessage({jsonrpc:"2.0",method:"${APP_BLOCKED}",params:{}},"*")})</script>`;
+/** What may stand before the first element: put ahead of it, the watcher would turn the page to quirks mode. */
+const PREFACE = /^(?:\s|<[!]--(?:(?!-->)[^])*-->)*<!doctype[^>]*>/i;
+
+/** A string as a script may hold it: no closing tag in it. */
+const inScript = (text: string) => JSON.stringify(text).replaceAll("<", "\\u003c");
 
 const PROXY_SCRIPT = (host: string) => `
 const HOST = ${JSON.stringify(host)};
+const WATCH = ${inScript(WATCH)};
 const app = document.createElement("iframe");
 app.setAttribute("sandbox", "allow-scripts");
 app.title = "App";
@@ -23,10 +34,12 @@ addEventListener("message", (e) => {
 		if (method === "ui/notifications/sandbox-resource-ready") {
 			if (loaded || typeof e.data.params?.html !== "string") return;
 			loaded = true;
-			app.srcdoc = e.data.params.html;
+			const { html } = e.data.params;
+			const at = ${PREFACE}.exec(html)?.[0].length ?? 0;
+			app.srcdoc = html.slice(0, at) + WATCH + html.slice(at);
 			document.body.append(app);
 		} else if (!reserved && loaded) app.contentWindow.postMessage(e.data, "*");
-	} else if (loaded && e.source === app.contentWindow && !reserved) parent.postMessage(e.data, HOST);
+	} else if (loaded && e.source === app.contentWindow && (!reserved || method === "${APP_BLOCKED}")) parent.postMessage(e.data, HOST);
 });
 parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready", params: {} }, HOST);
 `;
