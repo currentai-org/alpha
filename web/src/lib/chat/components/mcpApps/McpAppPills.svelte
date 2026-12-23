@@ -15,6 +15,8 @@
 	} from '$lib/chat/mcpApps/pillRules';
 	import { useSessionFootprintStore } from '$lib/chat/stores/sessionFootprint.svelte';
 	import type { Message } from '$lib/chat/types/Message';
+	import { footprintShort } from '$lib/chat/utils/footprintShort';
+	import SessionFootprintFigures from '../SessionFootprintFigures.svelte';
 	import McpAppPill from './McpAppPill.svelte';
 
 	interface Props {
@@ -70,16 +72,32 @@
 	);
 </script>
 
+{#snippet figures()}<SessionFootprintFigures />{/snippet}
+
 {#if shown.length > 0}
-	<!-- Several pills on a narrow screen scroll sideways inside their own row, never under the title. -->
+	<!-- Several pills on a narrow screen scroll sideways inside their own row, never under the title. One alone is
+	     not held to that width, so the meter's brief note after a reply is not cut off. -->
 	<div
-		class="flex max-w-52 items-center gap-1.5 overflow-x-auto md:max-w-none md:flex-wrap md:overflow-visible"
+		class={[
+			'flex items-center gap-1.5 md:flex-wrap',
+			shown.length > 1 && 'max-w-52 overflow-x-auto md:max-w-none md:overflow-visible'
+		]}
 		role="group"
 		aria-label={m.product_mcpAppsLabel()}
 		data-mcp-app-pills
 	>
 		{#each shown as { pill, held } (pill.fnName)}
-			<McpAppPill {pill} {held} {conversationId} {usage} {compact} />
+			<!-- Live figures belong to the one pill made here, by identity: nothing a server lists can be it. -->
+			{@const own = pill === meterPill}
+			<McpAppPill
+				{pill}
+				{held}
+				{conversationId}
+				{usage}
+				{compact}
+				label={own ? figures : undefined}
+				labelText={own ? m.chat_footprintTrigger(footprintShort(usage)) : undefined}
+			/>
 		{/each}
 	</div>
 {/if}

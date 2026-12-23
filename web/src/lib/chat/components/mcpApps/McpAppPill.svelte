@@ -2,6 +2,7 @@
 	// One plugin's app behind a pill: a click calls its tool and opens its UI, a second click closes it. Knows
 	// nothing about any one plugin. Phones get a bottom sheet, larger screens a popover, as everything else in
 	// the header does.
+	import type { Snippet } from 'svelte';
 	import { Button, Popover, Sheet, Spinner, useCompact } from '@aipotluck/alpha-ds';
 	import RiCloseLine from '~icons/ri/close-line';
 	import RiWindow2Line from '~icons/ri/window-2-line';
@@ -22,10 +23,16 @@
 		usage: UsageSource;
 		/** The phone header: a smaller pill. */
 		compact?: boolean;
+		/** Drawn on the closed pill in place of its icon and title. For Alpha's own apps: McpAppPills never
+		 *  passes one for a plugin, whose pill says its title and nothing that changes. */
+		label?: Snippet;
+		/** What `label` says, read out after the title, so the name always starts with what the pill opens. */
+		labelText?: string;
 	}
-	let { pill, held, conversationId, usage, compact = false }: Props = $props();
+	let { pill, held, conversationId, usage, compact = false, label, labelText }: Props = $props();
 
 	const phone = useCompact();
+	const name = $derived(label ? [pill.title, labelText].filter(Boolean).join('. ') : undefined);
 	let open = $state(false);
 	let view = $state<
 		| { is: 'loading' }
@@ -95,9 +102,13 @@
 	}
 </script>
 
-{#snippet label()}
-	<RiWindow2Line aria-hidden="true" />
-	<span class="max-w-32 truncate">{pill.title}</span>
+{#snippet face()}
+	{#if label}
+		{@render label()}
+	{:else}
+		<RiWindow2Line aria-hidden="true" />
+		<span class="max-w-32 truncate">{pill.title}</span>
+	{/if}
 {/snippet}
 
 {#snippet body()}
@@ -127,6 +138,7 @@
 				call={view.call}
 				title={pill.title}
 				{usage}
+				builtIn={pill.builtIn}
 				onclose={() => void set(false)}
 			/>
 		{/if}
@@ -146,12 +158,13 @@
 		size={compact ? 'xs' : 'sm'}
 		shape="pill"
 		casing="sentence"
+		aria-label={name}
 		aria-haspopup="dialog"
 		aria-expanded={open}
 		data-mcp-app-pill={pill.fnName}
 		onclick={() => void set(!open)}
 	>
-		{@render label()}
+		{@render face()}
 	</Button>
 	<Sheet.Root bind:open={() => open, (next) => void set(next)}>
 		<Sheet.Portal>
@@ -169,9 +182,10 @@
 			size={compact ? 'xs' : 'sm'}
 			shape="pill"
 			casing="sentence"
+			aria-label={name}
 			data-mcp-app-pill={pill.fnName}
 		>
-			{@render label()}
+			{@render face()}
 		</Popover.Trigger>
 		<Popover.Portal>
 			<Popover.Positioner side="bottom" align="end">
