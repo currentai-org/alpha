@@ -36,7 +36,7 @@ is Current AI's.
 | Font | Source | Licence | Where |
 | --- | --- | --- | --- |
 | Inter Regular and Bold, Copyright 2020 The Inter Project Authors | [rsms/inter](https://github.com/rsms/inter) | SIL OFL-1.1 (`web/src/lib/chat/server/fonts/OFL.txt`) | `web/src/lib/chat/server/fonts/Inter-*.ttf` (used to draw share images) |
-| Inter, Noto Serif, Plus Jakarta Sans, Cormorant Garamond, DM Mono, DM Sans | npm `@fontsource*` packages, installed from the lockfile, not copied into this tree | SIL OFL-1.1 | Imported by `web/src/app.css` |
+| Inter, Noto Serif, Plus Jakarta Sans, Cormorant Garamond, DM Mono, DM Sans | npm `@fontsource*` packages, installed from the lockfile, not copied into this tree | SIL OFL-1.1 | Imported by `web/src/app.css`; Plus Jakarta Sans and DM Mono also by `web/src/lib/chat/mcpApps/sessionMeter/view.css`, which carries them inside the session meter's page |
 | Icon font built from `shared/icons/svg` | Built by `shared/icons/build.mjs` with the fantasticon tool | Drawn for Current AI by its design studio; Current AI's own work | `web/static/fonts/icons/aipotluck-icons.woff2` |
 
 ## Trademarks

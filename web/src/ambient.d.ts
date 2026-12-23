@@ -12,6 +12,12 @@ declare module '*?mcp-app' {
 	export const css: string;
 }
 
+// An icon as SVG text, for a page that is not Svelte (chat/mcpApps/sessionMeter/view.ts).
+declare module '~icons/ri/*?raw' {
+	const svg: string;
+	export default svg;
+}
+
 // Web search shapes are deliberately not declared in the global ambient types.
 
 // SvelteKit 3 still serves these deprecated `$env/*` modules at runtime but ships no types for them

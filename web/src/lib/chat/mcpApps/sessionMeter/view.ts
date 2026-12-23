@@ -3,21 +3,27 @@
 // (server/mcp/apps/meterServer.ts).
 //
 // It speaks MCP Apps over postMessage and reads the numbers from the host context key chatData.ts defines.
-// The words, units and method are the header meter's own functions, so the two cannot drift apart.
+// The words, units, icons and method are the header meter's own, so the two cannot drift apart.
+import arrow from "~icons/ri/arrow-right-s-line?raw";
+import check from "~icons/ri/check-line?raw";
+import close from "~icons/ri/close-line?raw";
+import drop from "~icons/ri/drop-line?raw";
+import flashlight from "~icons/ri/flashlight-line?raw";
+import clock from "~icons/ri/time-line?raw";
 import { m } from "$lib/paraglide/messages.js";
 import { overwriteGetLocale, isLocale, baseLocale } from "$lib/paraglide/runtime.js";
 import {
 	energyBreakdown,
 	estimateEnergyBandWh,
 	estimateEnergyWh,
-	formatElapsedShort,
 	formatEnergy,
-	formatEnergyShort,
 	TYPICAL_AI_PROMPT_WH,
 } from "$lib/chat/utils/energyEstimate";
 import { localizedAnchor, localizedComparison, localizedElapsed } from "$lib/chat/utils/energyCopy";
+import { footprintShort } from "$lib/chat/utils/footprintShort";
 import { formatWater } from "$lib/chat/utils/footprintTotals";
 import { CHAT_DATA_META_KEY, type ChatData } from "../chatData";
+import { HOUSE_TYPE_KEY } from "../hostStyles";
 import { connectToHost } from "../viewBridge";
 import "./view.css";
 
@@ -29,6 +35,14 @@ function el(tag: string, attrs: Record<string, string> = {}, ...children: Child[
 	return node;
 }
 const p = (cls: string, text: string, attrs: Record<string, string> = {}) => el("p", { class: cls, ...attrs }, text);
+/** One of the bundled icons above, never text from outside: it is parsed as markup. */
+function icon(svg: string): SVGElement {
+	const holder = document.createElement("template");
+	holder.innerHTML = svg;
+	const node = holder.content.firstElementChild as SVGElement;
+	node.setAttribute("aria-hidden", "true");
+	return node;
+}
 /** Widths and offsets are set through the DOM: the numbers are data, not markup. */
 function sized(node: HTMLElement, style: Partial<Record<"width" | "left", number>>): HTMLElement {
 	for (const [k, v] of Object.entries(style)) node.style.setProperty(k, `${v}%`);
@@ -43,11 +57,11 @@ let namesSwitzerland = false;
 let data: Partial<ChatData> | undefined;
 let ready = false;
 
-function card(key: string, label: string, value: string, note: string): HTMLElement {
+function card(key: string, svg: string, label: string, value: string, note: string): HTMLElement {
 	return el(
 		"div",
 		{ class: "card", "data-meter": key },
-		p("note", label),
+		el("p", { class: "note label" }, icon(svg), label),
 		p("figure", value, { "data-value": "" }),
 		p("faint", note)
 	);
@@ -68,8 +82,8 @@ function method(energy: NonNullable<ChatData["usage.energy"]>, estimated: number
 		[m.chat_energyScaleTypical(), TYPICAL_AI_PROMPT_WH, "s0"],
 	] as const;
 	const scaleMax = Math.max(energy.wh, TYPICAL_AI_PROMPT_WH);
-	const list = (title: string, mark: string, items: string[]) =>
-		el("div", {}, el("h3", {}, title), ...items.map((i) => p("note", `${mark} ${i}`)));
+	const list = (title: string, mark: string, cls: string, items: string[]) =>
+		el("div", {}, el("h3", {}, title), ...items.map((i) => el("p", { class: `note item ${cls}` }, icon(mark), el("span", {}, i))));
 	return el(
 		"div",
 		{ class: "method" },
@@ -113,13 +127,13 @@ function method(energy: NonNullable<ChatData["usage.energy"]>, estimated: number
 		el(
 			"div",
 			{ class: "cols" },
-			list(m.chat_methodCounted(), "✓", [
+			list(m.chat_methodCounted(), check, "in", [
 				m.chat_energyCountedModel(),
 				m.chat_energyCountedIdle(),
 				m.chat_energyCountedCooling(),
 				m.chat_energyCountedSecondOpinion(),
 			]),
-			list(m.chat_methodNotCounted(), "×", [
+			list(m.chat_methodNotCounted(), close, "out", [
 				m.chat_energyNotCountedHardware(),
 				m.chat_energyNotCountedTraining(),
 				m.chat_energyNotCountedSearch(),
@@ -141,6 +155,12 @@ function render(): void {
 		return;
 	}
 	const active = !!energy || answers.notEstimated > 0;
+	const short = footprintShort({
+		hasEnergy: !!energy,
+		hasActivity: active,
+		energyWh: energy?.wh ?? 0,
+		elapsedMs: time.activeMs,
+	});
 	const range = (low: string, high: string) => m.chat_footprintRange({ low, high });
 	const out: Child[] = [
 		el("h2", {}, m.chat_footprintHeading({ elapsed: localizedElapsed(time.activeMs) })),
@@ -149,8 +169,9 @@ function render(): void {
 			{ class: "cards" },
 			card(
 				"energy",
+				flashlight,
 				m.chat_energy(),
-				energy || !active ? formatEnergyShort(energy?.wh ?? 0) : m.chat_footprintNoEstimateShort(),
+				short.energy,
 				energy && answers.estimated > 0
 					? range(formatEnergy(energy.minWh), formatEnergy(energy.maxWh))
 					: energy || !active
@@ -159,13 +180,14 @@ function render(): void {
 			),
 			card(
 				"water",
+				drop,
 				m.chat_water(),
 				water ? formatWater((water.minL + water.maxL) / 2) : active ? m.chat_notEstimated() : "–",
 				water
 					? `${range(formatWater(water.minL), formatWater(water.maxL))} · ${m.chat_footprintWaterNote()}`
 					: m.chat_estimated()
 			),
-			card("time", m.chat_timeOnline(), formatElapsedShort(time.activeMs), m.chat_thisSessionLower())
+			card("time", clock, m.chat_timeOnline(), short.time, m.chat_thisSessionLower())
 		),
 	];
 	if (answers.notEstimated > 0) {
@@ -182,8 +204,8 @@ function render(): void {
 				el(
 					"p",
 					{ class: "note row" },
-					el("span", {}, m.chat_comparedWith({ anchor: anchor.label })),
-					el("span", {}, formatEnergyShort(energy.wh))
+					el("span", { class: "eyebrow" }, m.chat_comparedWith({ anchor: anchor.label })),
+					el("span", { class: "code" }, short.energy)
 				),
 				el(
 					"div",
@@ -202,7 +224,7 @@ function render(): void {
 	}
 	out.push(p("why", m.chat_footprintWhy()));
 	if (energy) {
-		const details = el("details", {}, el("summary", {}, m.chat_howEstimated()), method(energy, answers.estimated));
+		const details = el("details", {}, el("summary", {}, icon(arrow), m.chat_howEstimated()), method(energy, answers.estimated));
 		(details as HTMLDetailsElement).open = methodOpen;
 		details.addEventListener("toggle", () => (methodOpen = (details as HTMLDetailsElement).open));
 		out.push(details);
@@ -219,6 +241,9 @@ connectToHost({
 		const locale = typeof ctx.locale === "string" ? ctx.locale : baseLocale;
 		overwriteGetLocale(() => (isLocale(locale) ? locale : baseLocale));
 		document.documentElement.lang = locale;
+		for (const [name, value] of Object.entries((ctx[HOUSE_TYPE_KEY] ?? {}) as Record<string, string>)) {
+			document.documentElement.style.setProperty(name, value);
+		}
 		data = ctx[CHAT_DATA_META_KEY] as Partial<ChatData> | undefined;
 		ready = true;
 		render();

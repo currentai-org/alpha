@@ -9,7 +9,7 @@
 	import { getLocale } from '$lib/paraglide/runtime.js';
 	import { CHAT_DATA_META_KEY, chatDataFor, type UsageSource } from '$lib/chat/mcpApps/chatData';
 	import { frameTransport } from '$lib/chat/mcpApps/frameTransport';
-	import { hostLook } from '$lib/chat/mcpApps/hostStyles';
+	import { hostLook, houseType, HOUSE_TYPE_KEY } from '$lib/chat/mcpApps/hostStyles';
 	import type { McpAppPayload } from '$lib/chat/mcpApps/payload';
 	import type { McpAppCall } from '$lib/chat/mcpApps/pillRules';
 
@@ -18,10 +18,12 @@
 		call: McpAppCall;
 		title: string;
 		usage: UsageSource;
+		/** Alpha's own app, which is also told the theme's type. */
+		builtIn?: boolean;
 		/** The app asked to be closed. */
 		onclose: () => void;
 	}
-	let { app, call, title, usage, onclose }: Props = $props();
+	let { app, call, title, usage, builtIn = false, onclose }: Props = $props();
 
 	/** Nothing heard by then: the app is broken, or its frame was blocked. */
 	const START_TIMEOUT_MS = 15_000;
@@ -50,6 +52,7 @@
 			availableDisplayModes: ['inline' as const],
 			containerDimensions: { width: box?.clientWidth ?? 0, maxHeight: maxHeight() },
 			platform: 'web' as const,
+			...(builtIn ? { [HOUSE_TYPE_KEY]: houseType(box as HTMLDivElement) } : {}),
 			...(chatData ? { [CHAT_DATA_META_KEY]: chatData } : {})
 		};
 	}

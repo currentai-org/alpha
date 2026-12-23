@@ -4,14 +4,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/chat/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock("$lib/chat/server/flags", () => ({ flagEnabledOr: () => true, ensureFlagsPolled: async () => {} }));
-vi.mock("$lib/chat/server/database", () => ({ collections: {} }));
+const settings = vi.hoisted(() => ({ row: undefined as object | undefined }));
+vi.mock("$lib/chat/server/database", () => ({ collections: { settings: { findOne: async () => settings.row } } }));
+vi.mock("../operatorServerList", () => ({ readOperatorServerList: async () => ({ servers: [] }) }));
+const own = vi.hoisted(() => ({ servers: [] as unknown[] }));
+vi.mock("../userServers", () => ({ userMcpServersFor: async () => own.servers }));
 vi.mock("$lib/chat/server/models", () => ({ defaultModel: undefined, models: [] }));
 vi.mock("./config", () => ({ mcpAppsFor: () => ({ sandboxOrigin: "https://apps.example.org" }), SANDBOX_PATH: "/chat/api/mcp-apps/sandbox" }));
 
 const { originScopedFetch } = await import("../servers");
 const { resetServerToolsCache } = await import("../serverTools");
 const { grantKey } = await import("./choices");
-const { openPill, pillsFrom } = await import("./pills");
+const { listPills, openPill, pillsFrom } = await import("./pills");
 const { listServerTools } = await import("../serverTools");
 const { sessionMeterServer } = await import("./meterServer");
 const { CHAT_DATA_FIELDS, CHAT_DATA_META_KEY } = await import("$lib/chat/mcpApps/chatData");
@@ -20,6 +24,7 @@ type McpServerConfig = import("../servers").McpServerConfig;
 type OpenDeps = import("./pills").OpenDeps;
 
 const calls: { server: string; tool: string }[] = [];
+const methods: string[] = [];
 const none = { type: "object", properties: {} };
 const reads = { readOnlyHint: true, openWorldHint: false };
 const ui = { ui: { resourceUri: "ui://plugin/app.html" }, [CHAT_DATA_META_KEY]: [...CHAT_DATA_FIELDS, "chat.messages"] };
@@ -42,6 +47,7 @@ function plugin(name: string, resource: object = { mimeType: "text/html;profile=
 			if (init?.method !== "POST") return new Response(null, { status: 405 });
 			const { id, method, params } = JSON.parse(String(init.body)) as { id?: number; method: string; params: { name: string; uri: string; protocolVersion: string } };
 			if (id === undefined) return new Response(null, { status: 202 });
+			methods.push(method);
 			if (method === "tools/call") calls.push({ server: name, tool: params.name });
 			const result = {
 				initialize: { protocolVersion: "2025-06-18", capabilities: { tools: {}, resources: {} }, serverInfo: { name, version: "1" } },
@@ -70,6 +76,7 @@ const yes = () => {
 
 beforeEach(() => {
 	calls.length = 0;
+	methods.length = 0;
 	resetServerToolsCache();
 });
 
@@ -85,6 +92,18 @@ describe("which plugins get a pill", () => {
 	});
 	it("lets the person take the meter's pill away", async () => {
 		expect(await names({ [METER_FN_NAME]: false })).toEqual([]);
+	});
+});
+
+describe("listing the pills, which every chat page does as it opens", () => {
+	it("asks each plugin what tools it has and runs none of them, even one that is always allowed", async () => {
+		own.servers = [notes];
+		settings.row = { mcpAppPills: chosen, mcpToolPolicies: { notes__show: "allow", notes__change: "allow" } };
+		const pills = await listPills({ sessionId: "a-session" } as unknown as App.Locals);
+		expect(pills.map((p) => p.fnName)).toEqual([METER_FN_NAME, "notes__show", "notes__change", "notes__lookup"]);
+		expect(methods).toContain("tools/list");
+		expect(methods).not.toContain("resources/read");
+		expect(calls).toEqual([]);
 	});
 });
 
@@ -156,6 +175,22 @@ describe("chat data", () => {
 	it("does not follow a server's name to another address", async () => {
 		const grants = { [grantKey({ name: "notes", url: "https://elsewhere.example.org/mcp" })]: ["usage.time" as const] };
 		expect(await fields("notes__show", { choices: { pills: chosen, grants } })).toEqual([]);
+	});
+});
+
+describe("the session meter's page", () => {
+	it("carries its own fonts and icons and names no address to load anything from, since its policy allows none", async () => {
+		const out = await openPill({ fnName: METER_FN_NAME }, deps());
+		if (!out.ok || out.response.status !== "open") throw new Error("the meter did not open");
+		const { html, csp } = out.response;
+		expect(csp).toEqual({});
+		expect(html.match(/url\("?data:font\/woff2;base64,/g)).toHaveLength(2);
+		expect(html.match(/url\(\s*["']?(?!["']?data:)[^)]*/g)).toBeNull();
+		expect(html).toContain("<svg ");
+	});
+	it("shares none of that with a plugin, whose page is passed on as it came", async () => {
+		const out = await openPill({ fnName: "notes__show" }, deps());
+		expect(out.ok && out.response.status === "open" && out.response.html).toBe("<p>app</p>");
 	});
 });
 

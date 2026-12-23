@@ -45,7 +45,7 @@ export type HostStyleVariables = Partial<Record<keyof typeof TOKENS | "--font-sa
 export function hostLook(at: HTMLElement): { theme: "light" | "dark"; variables: HostStyleVariables } {
 	const style = getComputedStyle(at);
 	const variables: HostStyleVariables = {
-		// Alpha's own font files are not offered to an app, so its families fall through to the system's.
+		// A plugin's app is offered no font of Alpha's, so its families are the system's.
 		"--font-sans": "system-ui, sans-serif",
 		"--font-mono": "ui-monospace, monospace",
 	};
@@ -57,4 +57,29 @@ export function hostLook(at: HTMLElement): { theme: "light" | "dark"; variables:
 	const system = matchMedia("(prefers-color-scheme: dark)").matches;
 	const dark = scheme.includes("dark") && (!scheme.includes("light") || system);
 	return { theme: dark ? "dark" : "light", variables };
+}
+
+/** Host context key for `houseType`. Ours, and sent only to the apps built into Alpha. */
+export const HOUSE_TYPE_KEY = "org.aipotluck.alpha/type";
+
+/** The theme's type choices MCP Apps has no variable for. Names and measures, not font files: an app that wants
+ *  the faces carries them itself (sessionMeter/view.css). */
+const TYPE_TOKENS = [
+	"--ds-font-sans",
+	"--ds-font-mono",
+	"--ds-ui-font",
+	"--ds-ui-case",
+	"--ds-tracking-tight",
+	"--ds-tracking-label",
+	"--ds-tracking-wide",
+	"--ds-leading-micro",
+	"--ds-leading-small",
+	"--ds-leading-body",
+	"--ds-leading-subhead",
+	"--ds-leading-heading",
+] as const;
+
+export function houseType(at: HTMLElement): Record<string, string> {
+	const style = getComputedStyle(at);
+	return Object.fromEntries(TYPE_TOKENS.map((t) => [t, style.getPropertyValue(t).trim()]).filter(([, v]) => v));
 }

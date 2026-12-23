@@ -1,32 +1,63 @@
-/* Standard MCP Apps variables, set by the host. The fallbacks are system colours, so the view stays readable
-   in a host that sends none. */
+/*! Plus Jakarta Sans, Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans).
+DM Mono, Copyright 2020 The DM Mono Project Authors (https://www.github.com/googlefonts/dm-mono).
+Both under the SIL Open Font License, Version 1.1: https://scripts.sil.org/OFL */
+/* The two faces the header meter is set in, carried in this page alone. Latin covers every language Alpha is
+   translated into; anything else falls to the system's face. */
+@font-face {
+	font-family: "Plus Jakarta Sans";
+	font-weight: 200 800;
+	src: url("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "DM Mono";
+	font-weight: 500;
+	src: url("@fontsource/dm-mono/files/dm-mono-latin-500-normal.woff2") format("woff2");
+}
+
+/* Standard MCP Apps variables, and the theme's type from Alpha (hostStyles.ts houseType). The fallbacks are system
+   colours and Alpha's default type, so the view stays readable in a host that sends neither. */
 * {
 	box-sizing: border-box;
 	margin: 0;
 }
 html {
 	color-scheme: light dark;
+	--sans: var(--ds-font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
+	--ui: var(--ds-ui-font, "DM Mono", ui-monospace, monospace);
+	--micro: var(--font-text-xs-size, 0.625rem);
+	--small: var(--font-text-sm-size, 0.75rem);
+	--medium: var(--font-weight-medium, 500);
+	--accent: var(--color-background-info, AccentColor);
 }
 body {
 	background: transparent;
 	color: var(--color-text-primary, CanvasText);
-	font: var(--font-text-md-size, 0.875rem) / 1.45 var(--font-sans, system-ui, sans-serif);
+	font: var(--font-text-md-size, 0.875rem) / var(--ds-leading-body, 1.55) var(--sans);
 }
 main {
 	display: flex;
 	flex-direction: column;
-	gap: 1rem;
+	gap: 1.25rem;
 	padding: 0.25rem 1.25rem 1.25rem;
 }
+svg {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+}
 h2 {
-	font-size: var(--font-heading-md-size, 1.25rem);
-	font-weight: var(--font-weight-medium, 500);
-	line-height: 1.25;
+	font: var(--medium) var(--font-heading-md-size, 1.25rem) / var(--ds-leading-heading, 1.4) var(--ui);
+	letter-spacing: var(--ds-tracking-tight, -0.03em);
+}
+h3,
+.eyebrow {
+	font: var(--medium) var(--micro) / var(--ds-leading-micro, 1.4) var(--ui);
+	letter-spacing: var(--ds-tracking-label, 0.05em);
+	text-transform: var(--ds-ui-case, uppercase);
 }
 h3 {
 	margin-top: 0.5rem;
-	font-size: var(--font-text-sm-size, 0.75rem);
-	font-weight: var(--font-weight-medium, 500);
+	color: var(--color-text-tertiary, GrayText);
 }
 .cards,
 .cols {
@@ -45,35 +76,67 @@ h3 {
 .card:last-child {
 	grid-column: 1 / -1;
 }
+.label {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+}
+.label svg {
+	color: var(--accent);
+}
 .figure {
 	font-size: var(--font-heading-sm-size, 1rem);
-	font-weight: var(--font-weight-medium, 500);
+	font-weight: var(--font-weight-bold, 700);
+	line-height: var(--ds-leading-subhead, 1.5);
 	font-variant-numeric: tabular-nums;
 }
 .note,
 .faint {
 	color: var(--color-text-secondary, CanvasText);
-	font-size: var(--font-text-sm-size, 0.75rem);
+	font-size: var(--small);
+	line-height: var(--ds-leading-small, 1.5);
 }
 .faint {
 	color: var(--color-text-tertiary, GrayText);
 }
 .row {
 	display: flex;
+	align-items: center;
 	justify-content: space-between;
 	gap: 0.5rem;
 	font-variant-numeric: tabular-nums;
 }
+.code {
+	color: var(--color-text-primary, CanvasText);
+	font-family: var(--ds-font-mono, "DM Mono", ui-monospace, monospace);
+}
+.item {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.375rem;
+	margin-top: 0.375rem;
+}
+.item svg {
+	margin-top: 0.125rem;
+}
+.in svg {
+	color: var(--color-background-success, currentColor);
+}
+.out svg {
+	color: var(--color-text-tertiary, GrayText);
+}
+.row + .note {
+	margin-top: 0.5rem;
+}
 .bar {
 	display: flex;
-	height: 0.5rem;
-	margin: 0.25rem 0;
+	height: 0.375rem;
+	margin: 0.375rem 0;
 	overflow: hidden;
-	border-radius: 999px;
-	background: var(--color-background-tertiary, ButtonFace);
+	background: var(--color-border-secondary, ButtonFace);
 }
 .bar span {
-	background: var(--color-background-info, AccentColor);
+	background: var(--accent);
 }
 .bar .s2 {
 	opacity: 0.55;
@@ -85,7 +148,7 @@ h3 {
 	background: var(--color-text-tertiary, GrayText);
 }
 .why {
-	border-left: 2px solid var(--color-background-info, AccentColor);
+	border-left: 2px solid var(--accent);
 	padding-left: 0.75rem;
 	color: var(--color-text-secondary, CanvasText);
 }
@@ -96,8 +159,31 @@ h3 {
 	padding-top: 0.75rem;
 }
 summary {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: fit-content;
+	padding: 0.25rem 0.625rem;
+	border-radius: var(--border-radius-sm, 0);
 	cursor: pointer;
 	color: var(--color-text-secondary, CanvasText);
+	font: var(--medium) var(--small) / var(--ds-leading-small, 1.5) var(--ui);
+	letter-spacing: var(--ds-tracking-wide, 0.08em);
+	text-transform: var(--ds-ui-case, uppercase);
+}
+summary::-webkit-details-marker {
+	display: none;
+}
+summary svg {
+	width: 1rem;
+	height: 1rem;
+}
+details[open] summary svg {
+	rotate: 90deg;
+}
+summary:hover {
+	background: var(--color-background-tertiary, transparent);
+	color: var(--color-text-primary, CanvasText);
 }
 summary:focus-visible {
 	outline: 2px solid var(--color-ring-primary, Highlight);

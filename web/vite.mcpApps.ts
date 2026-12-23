@@ -2,6 +2,7 @@
 // its CSS beside it, as strings. An MCP App's page has to carry all its code inline, since it runs under a
 // policy that loads nothing, and this keeps the page's source ordinary modules that share Alpha's own.
 import { resolve } from 'node:path';
+import Icons from 'unplugin-icons/vite';
 import { build, type Plugin, type Rollup } from 'vite';
 
 const QUERY = '?mcp-app';
@@ -25,6 +26,8 @@ export function mcpAppViews(): Plugin {
 				logLevel: 'error',
 				// Its own mode, not the outer build's: the view never reads the environment.
 				define: { 'process.env.NODE_ENV': '"production"' },
+				// Icons as SVG text; fonts and anything else a view's CSS names become data: URIs in lib mode.
+				plugins: [Icons({ compiler: 'raw' })],
 				resolve: { alias: { $lib: resolve('src/lib') } },
 				build: {
 					write: false,
