@@ -1,5 +1,5 @@
 # sandbox service — local dev. Uses uv (fast, matches the house pattern). `make help` for targets.
-# Runtime deps live in requirements.txt (the same file the Dockerfile installs from).
+# Runtime deps are listed in requirements.in and locked in requirements.txt, which the Dockerfile installs from.
 
 VENV    := .venv
 PY      := $(VENV)/bin/python
@@ -7,10 +7,12 @@ PY      := $(VENV)/bin/python
 # RAM the kernel can only push to swap. ~/.cache is real disk. In the container this is unset, by design.
 SCRATCH ?= $(HOME)/.cache/sandbox/scratch
 
-.PHONY: help venv test lint typecheck test-live run clean
+.PHONY: help venv lock lock-check test lint typecheck test-live run clean
 
 help:
 	@echo "venv       - create $(VENV) and install requirements-dev.txt (uv)"
+	@echo "lock       - compile requirements.in and guest-libraries.in into their hashed locks (uv)"
+	@echo "lock-check - fail when a lock doesn't match its list"
 	@echo "test       - run offline unit tests with coverage (no model/docker needed)"
 	@echo "lint       - ruff check the source"
 	@echo "typecheck  - pyright over api/ (production code; see [tool.pyright] in pyproject.toml)"
@@ -23,6 +25,14 @@ help:
 venv:
 	@[ -d $(VENV) ] || uv venv $(VENV)
 	uv pip install --python $(PY) -r requirements-dev.txt
+
+# requirements.txt and guest-libraries.txt are compiled, never edited: change the .in file beside each, then this.
+# A guest-libraries change also moves deploy/e2b-template.lock (scripts/e2b_template_lock.py --write).
+lock:
+	scripts/lock.sh
+
+lock-check:
+	scripts/lock.sh --check
 
 test: venv
 	$(PY) -m pytest --cov --cov-report=term-missing

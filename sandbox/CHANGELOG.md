@@ -32,6 +32,8 @@ All notable changes to this project are documented here. The format follows
   scrubbing, the bwrap sandbox profile, and the prompt/step helpers.
 
 ### Changed
+- Both images install Python packages with `pip install --require-hashes`. `requirements.txt` and
+  `deploy/e2b-template/guest-libraries.txt` are now locks, compiled by `make lock` from the `.in` list beside each.
 - Relicensed from Apache-2.0 to MIT; `LICENSE` holds the current terms.
 - Migrated the test suite from the bespoke `check()` harness to **pytest** + `pytest-cov`.
 - Pinned runtime dependencies in `requirements.txt` for reproducible builds.

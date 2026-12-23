@@ -32,6 +32,9 @@ jobs:
           node-version-file: .nvmrc
       - name: Install
         run: pnpm install --frozen-lockfile
+      # pnpm-workspace.yaml's release window, against a registry the script runs itself.
+      - name: pnpm refuses a version under a week old and takes a named security fix
+        run: node .github/scripts/release-age.test.mjs
       # prettier and eslint over web/ and packages/alpha-ds/.
       - name: Lint
         working-directory: web
@@ -230,6 +233,11 @@ jobs:
         with:
           python-version: "3.14"
           enable-cache: false
+      # Both images install from hashed locks. Fix a red here with `make lock` in sandbox/ and commit the result.
+      - name: The hashed locks match their lists
+        run: make lock-check
+      - name: A list changed without its lock is refused
+        run: scripts/lock.test.sh
       - name: Install
         run: make venv
       # `make lint` also names eval/, which this repository does not carry.

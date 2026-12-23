@@ -7,8 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 # What chat's run-code tools and the agent prompt offer (sandbox_mcp.py's tool descriptions, app.py's
-# COMPUTATION_NOTE): guest-libraries.txt, E2B's standard code-interpreter list plus the office formats. The guest
-# has no route to PyPI, so a library missing here can't be installed by the agent.
+# COMPUTATION_NOTE): guest-libraries.in, E2B's standard code-interpreter list plus the office formats. The guest
+# has no route to PyPI, so a library missing here can't be installed by the agent. guest-libraries.txt is that
+# list's hashed lock (scripts/lock.sh): pip refuses a package it doesn't name, or a file whose hash it doesn't hold.
 COPY guest-libraries.txt /tmp/guest-libraries.txt
 # pip check: two pins here that conflict fail the build instead of installing a broken set.
-RUN pip install -r /tmp/guest-libraries.txt && rm /tmp/guest-libraries.txt && pip check
+RUN pip install --require-hashes --only-binary :all: -r /tmp/guest-libraries.txt && rm /tmp/guest-libraries.txt && pip check

@@ -9,6 +9,17 @@ packages:
 # every non-auth line of .npmrc, both silently. In a workspace it reads them from the root
 # file only, so web/'s and payload/'s former settings are merged here.
 
+# pnpm refuses a version published less than a week ago (10080 minutes), direct or indirect, so that a poisoned
+# release can be found and withdrawn before we take it. pnpm checks this when it writes the lockfile;
+# `--frozen-lockfile`, which CI and the builds use, installs what the lockfile holds. To take a security fix
+# sooner, name that one version and say when to remove the line. .github/scripts/release-age.test.mjs checks both:
+#
+#   minimumReleaseAgeExclude:
+#     # GHSA-xxxx-xxxx-xxxx. Remove after 2030-01-08.
+#     - some-package@1.2.3
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+
 # Packages allowed to run install-time build scripts. sharp was web/'s until 0.35, which dropped its
 # install script and ships prebuilt @img/* binaries; payload/ still lists it.
 #
