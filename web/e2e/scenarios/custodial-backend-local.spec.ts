@@ -136,7 +136,10 @@ test(
 		const root = process.env.CUSTODIAL_LOCAL_DIR!;
 		const sql = postgres(DATABASE_URL!, { ssl: sslFor(DATABASE_URL!), max: 1 });
 		try {
-			await setFlagOverrides(context, baseURL!, { 'custodial-storage-view': true });
+			await setFlagOverrides(context, baseURL!, {
+				'custodial-storage-view': true,
+				multimodal: true
+			});
 			const email = freshTestEmail();
 			await signInWithEmailOtp(page, DATABASE_URL!, email);
 			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
@@ -152,6 +155,7 @@ test(
 			await page.goto(chatEntry(), { waitUntil: 'commit' });
 			await composerHydrated(page);
 			const composer = page.getByLabel('Message AI Potluck');
+			await composer.click({ timeout: 30_000 });
 			const attach = async (name: string, body: string) => {
 				const dataTransfer = await page.evaluateHandle(
 					({ name, body }) => {
