@@ -176,9 +176,7 @@ export function createLocalModels({ dataDir, hardware, log = () => {}, fetch, ca
 		/** Answer with this model from now on. It loads in the background, and a question waits for it. */
 		async serve(id) {
 			const model = modelById(id) ?? catalogue.models.find((m) => m.id === id);
-			const running = await theEngine();
-			running.load(model).catch((err) => log(`[local] ${err.message}`));
-			return serveModel({ engine: running, model, log });
+			return serveModel({ engine: await theEngine(), model, instructions: join(folders.home, "instructions.txt"), log });
 		},
 		async close() {
 			control?.abort(new Error("Alpha is closing"));

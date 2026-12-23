@@ -8,7 +8,7 @@
 // from catalogue.mjs instead of the engine's own ids, and questions that wait while the model loads.
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -18,6 +18,8 @@ const HOST = "127.0.0.1";
 const NOWHERE = "http://127.0.0.1:9";
 const READY = "MAGNITUDE_ICN_READY ";
 const START_MS = 90_000;
+/** Only Alpha's instructions for a chat are longer than this. Its side calls (titles, whether to search) are short. */
+const LONG_INSTRUCTIONS = 4_000;
 /** A turn with files in it can be long. Alpha's own limit is smaller. */
 const LARGEST_REQUEST = 32e6;
 
@@ -202,9 +204,42 @@ async function read(req) {
 	return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-/** The address Alpha answers from: the chosen model under its short name, on this computer only. */
-export async function serveModel({ engine, model, log = () => {} }) {
+/**
+ * The address Alpha answers from: the chosen model under its short name, on this computer only.
+ *
+ * Every chat opens with the same long instructions, and a computer with no graphics card needs half a minute or
+ * more to read them. The engine keeps what it has read, so the last ones are kept in the file `instructions` and
+ * read again as soon as the model is loaded, before anyone has asked anything.
+ */
+export async function serveModel({ engine, model, instructions, log = () => {} }) {
 	const key = randomBytes(24).toString("hex");
+	let known = await readFile(instructions, "utf8").catch(() => "");
+	const complete = async (modelId, body, signal) => {
+		const { origin } = await engine.up();
+		return fetch(`${origin}/v1/chat/completions`, {
+			method: "POST",
+			signal,
+			headers: { authorization: `Bearer ${engine.key}`, "content-type": "application/json" },
+			// These models think at length unless told not to, and on an ordinary computer that is minutes.
+			body: JSON.stringify({ ...body, model: modelId, reasoning_effort: "none" }),
+		});
+	};
+	async function readAhead() {
+		const began = Date.now();
+		const seconds = () => `${((Date.now() - began) / 1000).toFixed(1)} s`;
+		const modelId = await engine.load(model);
+		log(`[engine] loaded ${model.id} in ${seconds()}`);
+		if (!known) return;
+		const messages = [{ role: "system", content: known }, { role: "user", content: "Hello" }];
+		await (await complete(modelId, { messages, max_tokens: 1 })).text();
+		log(`[engine] read the instructions after ${seconds()}`);
+	}
+	function remember({ messages }) {
+		const [first] = messages ?? [];
+		if (first?.role !== "system" || typeof first.content !== "string" || first.content.length < LONG_INSTRUCTIONS || first.content === known) return;
+		known = first.content;
+		writeFile(instructions, known, { mode: 0o600 }).catch((err) => log(`[engine] ${err.message}`));
+	}
 	const reply = (res, status, body) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 	const problem = (res, status, message) => reply(res, status, { error: { message, type: "server_error" } });
 
@@ -218,14 +253,8 @@ export async function serveModel({ engine, model, log = () => {} }) {
 			const body = await read(req);
 			const modelId = await engine.load(model);
 			if (gone.signal.aborted) return;
-			const { origin } = await engine.up();
-			const answer = await fetch(`${origin}/v1/chat/completions`, {
-				method: "POST",
-				signal: gone.signal,
-				headers: { authorization: `Bearer ${engine.key}`, "content-type": "application/json" },
-				// These models think at length unless told not to, and on an ordinary computer that is minutes.
-				body: JSON.stringify({ ...body, model: modelId, reasoning_effort: "none" }),
-			});
+			remember(body);
+			const answer = await complete(modelId, body, gone.signal);
 			res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" });
 			// The engine's own id for the model says nothing to a person, so the answer carries the short name.
 			const [theirs, ours] = [`"model":${JSON.stringify(modelId)}`, `"model":${JSON.stringify(model.id)}`];
@@ -244,5 +273,6 @@ export async function serveModel({ engine, model, log = () => {} }) {
 		}
 	});
 	await new Promise((done, failed) => server.once("error", failed).listen({ port: 0, host: HOST, exclusive: true }, done));
+	readAhead().catch((err) => log(`[engine] ${err.message}`));
 	return { baseUrl: `http://${HOST}:${server.address().port}/v1`, key, close: () => (server.closeAllConnections(), server.close()) };
 }

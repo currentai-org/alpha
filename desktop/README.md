@@ -70,6 +70,11 @@ Magnitude's app. It is a child of the launcher, listens on `127.0.0.1` behind a 
 files in Alpha's data folder, and ends with Alpha. Its proxy settings lead nowhere, so it cannot reach the
 internet, and none of the person's environment reaches it.
 
+Two waits are its own. The first load of a model tunes it to the computer, once: from 3.5 minutes to about 10 on CI's
+four systems, and nothing sets it shorter. And with no graphics card, reading Alpha's instructions takes half a minute
+or more, so the launcher keeps the last ones in `local/home/instructions.txt` and has the engine read them at each
+start, before anyone asks.
+
 Magnitude makes no promise about that server's interface, and releases often. To move the pin, change
 `catalogue.mjs` and run `pnpm engine-check` on each system, as CI does. Everything that knows Magnitude is in
 `engine.mjs`, so llama.cpp's server could take its place; its current releases have no build for Intel Macs.

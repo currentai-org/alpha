@@ -224,26 +224,36 @@ describe("loading a model", () => {
 });
 
 describe("the address Alpha answers from", () => {
-	let child, seen, front, loaded;
 	const model = MODELS[0];
+	const INSTRUCTIONS = "Answer plainly. ".repeat(400);
+	let child, seen, front, loaded, folder;
+	const open = async () => {
+		const loading = new Promise((done) => (loaded = () => done("local:qwen:0a1b")));
+		const engine = { key: "engine-key", load: () => loading, up: async () => ({ origin: `http://127.0.0.1:${child.address().port}` }) };
+		seen = [];
+		front = await serveModel({ engine, model, instructions: join(folder, "instructions.txt") });
+	};
 	before(async () => {
+		folder = await mkdtemp(join(tmpdir(), "alpha-front-"));
 		child = createServer(async (req, res) => {
 			let text = "";
 			for await (const chunk of req) text += chunk;
-			seen = { authorization: req.headers.authorization, body: JSON.parse(text) };
+			seen.push({ authorization: req.headers.authorization, body: JSON.parse(text) });
 			const line = `data: ${JSON.stringify({ model: "local:qwen:0a1b", choices: [{ delta: { content: "Hello" } }] })}\n\n`;
 			// Cut in the middle of the id, as a network can.
 			res.writeHead(200, { "content-type": "text/event-stream" }).write(line.slice(0, 20));
 			setTimeout(() => res.end(`${line.slice(20)}data: [DONE]\n\n`), 20);
 		});
 		await new Promise((done) => child.listen(0, "127.0.0.1", done));
-		const loading = new Promise((done) => (loaded = () => done("local:qwen:0a1b")));
-		const engine = { key: "engine-key", load: () => loading, up: async () => ({ origin: `http://127.0.0.1:${child.address().port}` }) };
-		front = await serveModel({ engine, model });
+		await open();
 	});
-	after(() => (front.close(), child.close()));
-	const ask = (key) =>
-		fetch(`${front.baseUrl}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ model: model.id, stream: true, messages: [] }) });
+	after(async () => {
+		front.close();
+		child.close();
+		await rm(folder, { recursive: true, force: true });
+	});
+	const ask = (key, messages = []) =>
+		fetch(`${front.baseUrl}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ model: model.id, stream: true, messages }) });
 
 	it("refuses a program without its key, the engine's own included", async () => {
 		for (const key of ["", "wrong", "engine-key"]) assert.equal((await ask(key)).status, 401);
@@ -252,13 +262,24 @@ describe("the address Alpha answers from", () => {
 
 	it("holds a question while the model loads, then answers under the model's short name", async () => {
 		let answered = false;
-		const answer = ask(front.key).then((res) => ((answered = true), res));
+		const answer = ask(front.key, [{ role: "system", content: INSTRUCTIONS }, { role: "user", content: "a private question" }]).then((res) => ((answered = true), res));
 		await new Promise((done) => setTimeout(done, 80));
 		assert(!answered);
 		loaded();
 		const text = await (await answer).text();
 		assert.match(text, /"model":"qwen3.5-2b"/);
 		assert(!text.includes("local:"));
-		assert.deepEqual([seen.authorization, seen.body.model, seen.body.reasoning_effort], ["Bearer engine-key", "local:qwen:0a1b", "none"]);
+		assert.equal(seen.length, 1, "with nothing known yet, only the question reaches the engine");
+		assert.deepEqual([seen[0].authorization, seen[0].body.model, seen[0].body.reasoning_effort], ["Bearer engine-key", "local:qwen:0a1b", "none"]);
+	});
+
+	it("has the engine read Alpha's instructions ahead on the next start, and keeps no question for that", async () => {
+		await (await ask(front.key, [{ role: "system", content: "Write a title." }, { role: "user", content: "a private question" }])).text();
+		front.close();
+		await open();
+		loaded();
+		while (!seen.length) await new Promise((done) => setTimeout(done, 10));
+		assert.deepEqual([seen[0].body.messages[0].content, seen[0].body.max_tokens], [INSTRUCTIONS, 1]);
+		assert(!JSON.stringify(seen[0].body).includes("private"));
 	});
 });
