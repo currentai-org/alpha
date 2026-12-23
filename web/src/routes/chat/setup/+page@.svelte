@@ -6,7 +6,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import { onMount } from 'svelte';
-	import { Button, Checkbox, Field, Input, Progress, Select, Spinner, ThemeProvider } from '@aipotluck/alpha-ds';
+	import { Button, Checkbox, Field, Input, Select, Spinner, ThemeProvider } from '@aipotluck/alpha-ds';
 	import { m } from '$lib/paraglide/messages.js';
 	import { base } from '$lib/chat/paths';
 	import PotluckMark from '$lib/chat/components/PotluckMark.svelte';
@@ -16,6 +16,7 @@
 		CHAT_THEME_STORAGE_KEY,
 		CHAT_CUSTOM_THEME_STORAGE_KEY
 	} from '$lib/chat/chatTheme';
+	import LocalModel from './LocalModel.svelte';
 	import RiComputerLine from '~icons/ri/computer-line';
 	import RiKey2Line from '~icons/ri/key-2-line';
 	import RiArrowLeftLine from '~icons/ri/arrow-left-line';
@@ -24,14 +25,12 @@
 	let { data }: { data: PageData } = $props();
 	// The page is mounted once per visit and the saved choice only changes with a restart.
 	// svelte-ignore state_referenced_locally
-	const { current, starter } = data;
+	const { current } = data;
 	const API = `${base}/setup`;
 
 	type Ollama = { running: false } | { running: true; models: string[] };
 	let ollama = $state<Ollama | null>(null);
 	let localModel = $state('');
-	let percent = $state<number | null>(null);
-	let downloadFailed = $state(false);
 
 	const OTHER = 'other';
 	const SERVICES = [
@@ -85,41 +84,10 @@
 	onMount(() => {
 		void checkOllama();
 		const timer = setInterval(() => {
-			if (percent === null && !busy && !done) void checkOllama();
+			if (!busy && !done) void checkOllama();
 		}, 3000);
 		return () => clearInterval(timer);
 	});
-
-	async function download() {
-		downloadFailed = false;
-		percent = 0;
-		let finished = false;
-		try {
-			const res = await fetch(`${API}/ollama`, { method: 'POST' });
-			if (!res.ok || !res.body) throw new Error('no download');
-			const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-			let rest = '';
-			for (;;) {
-				const { value, done: end } = await reader.read();
-				if (end) break;
-				const lines = (rest + value).split('\n');
-				rest = lines.pop() ?? '';
-				for (const line of lines.filter(Boolean)) {
-					const step = JSON.parse(line) as { status?: string; error?: string; total?: number; completed?: number };
-					if (step.error) throw new Error(step.error);
-					// The weights are the first and by far the largest file, so the bar follows whichever is larger.
-					if (step.total && step.total > 50_000_000) percent = Math.max(percent ?? 0, Math.floor((100 * (step.completed ?? 0)) / step.total));
-					if (step.status === 'success') finished = true;
-				}
-			}
-			if (!finished) throw new Error('download ended early');
-			await checkOllama();
-		} catch {
-			downloadFailed = true;
-		} finally {
-			percent = null;
-		}
-	}
 
 	async function post(path: string, body: unknown): Promise<{ ok: boolean; problem?: Problem } & Record<string, unknown>> {
 		const res = await fetch(`${API}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -226,36 +194,20 @@
 						{m.desktop_localTitle()}
 					</h2>
 					<p class="type-caption text-fg-2">{m.desktop_localHelp()}</p>
-					{#if ollama === null}
-						<p class="flex items-center gap-2 type-caption text-fg-2" role="status"><Spinner /> {m.desktop_checking()}</p>
-					{:else if !ollama.running}
-						<p class="type-caption text-fg-1">{m.desktop_ollamaMissing()}</p>
-						<div>
-							<Button href="https://ollama.com/download" target="_blank" variant="secondary" size="lg" casing="sentence">{m.desktop_getOllama()}</Button>
-						</div>
-					{:else if ollama.models.length === 0}
-						<p class="type-caption text-fg-1">{m.desktop_starterHelp({ name: starter.name, size: String(starter.gigabytes) })}</p>
-						{#if percent !== null}
-							<div class="flex flex-col gap-2" role="status">
-								<p class="type-caption text-fg-1">{m.desktop_downloading({ name: starter.name, percent: String(percent) })}</p>
-								<Progress.Root value={percent} aria-label={m.desktop_download({ name: starter.name })}>
-									<Progress.Track><Progress.Indicator /></Progress.Track>
-								</Progress.Root>
-							</div>
-						{:else}
-							{#if downloadFailed}<p role="alert" class="type-caption text-fg-1">{m.desktop_downloadFailed()}</p>{/if}
+					<LocalModel api={`${API}/local`} inUse={current?.kind === 'builtin' ? current.model : null} busy={!!busy} use={(model) => save('local', { kind: 'builtin', model })} />
+					{@render refusal('local')}
+					{#if ollama?.running && ollama.models.length}
+						<div class="flex flex-col gap-3 border-t border-line-2 pt-4">
+							<h3 class="type-label text-fg-2">{m.desktop_ollamaTitle()}</h3>
+							{@render modelSelect(ollama.models, () => localModel, (v) => (localModel = v))}
 							<div>
-								<Button variant="primary" size="lg" casing="sentence" onclick={download}>{m.desktop_download({ name: starter.name })}</Button>
+								<Button variant="secondary" size="lg" casing="sentence" disabled={!!busy || !localModel} onclick={() => save('local', { kind: 'ollama', model: localModel })}>
+									{m.desktop_useModel()}
+								</Button>
 							</div>
-						{/if}
-					{:else}
-						{@render modelSelect(ollama.models, () => localModel, (v) => (localModel = v))}
-						{@render refusal('local')}
-						<div>
-							<Button variant="primary" size="lg" casing="sentence" disabled={!!busy || !localModel} onclick={() => save('local', { kind: 'ollama', model: localModel })}>
-								{m.desktop_useModel()}
-							</Button>
 						</div>
+					{:else if ollama}
+						<p class="border-t border-line-2 pt-4 type-caption text-fg-2">{m.desktop_ollamaMissing()}</p>
 					{/if}
 				</section>
 

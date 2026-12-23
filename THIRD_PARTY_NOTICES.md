@@ -91,6 +91,10 @@ them, each with its licence file; [PGlite](https://github.com/electric-sql/pglit
 under the PostgreSQL Licence); and Node.js, whose licence is `server/LICENSE.node`. The shell links the Rust
 crates in `desktop/src-tauri/Cargo.lock`.
 
+A person who asks the desktop app for a local model downloads two more things from their makers: the inference
+server of [Magnitude](https://github.com/magnitudedev/magnitude) (Apache-2.0, with NVIDIA's NVRTC library under the
+licence beside it) and a model (Apache-2.0, `desktop/server/local/catalogue.mjs`). The installer holds neither.
+
 `pnpm-lock.yaml` also resolves packages for the CMS that is not part of this tree.
 
 ## Hermes licence text (MIT)

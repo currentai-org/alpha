@@ -5,6 +5,7 @@ import { localRuntime } from "$lib/chat/server/localRuntime";
 import { checkServiceModel, ollamaConnection, serviceBaseUrl, serviceConnection, serviceModels } from "$lib/chat/server/localModelConnection";
 
 const body = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("builtin"), model: z.string().min(1).max(100) }),
 	z.object({ kind: z.literal("ollama"), model: z.string().min(1).max(300) }),
 	z.object({
 		kind: z.literal("service"),
@@ -22,6 +23,13 @@ export async function POST({ request }) {
 	const parsed = body.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "Bad request");
 	const choice = parsed.data;
+
+	if (choice.kind === "builtin") {
+		const { installed } = await local.localModels.status();
+		const { model } = choice;
+		if (!installed.some((one) => one.id === model)) return json({ ok: false, problem: "model" });
+		return json({ ok: true, ...(await local.saveModelConnection({ kind: "builtin", baseUrl: "", model, models: [model], apiKey: null })) });
+	}
 
 	if (choice.kind === "ollama") {
 		const connection = await ollamaConnection(choice.model);

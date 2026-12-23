@@ -3,8 +3,9 @@
 // 127.0.0.1. web/src/lib/chat/server/localRuntime.ts says why that runtime is an object and not a setting.
 //
 // The shell talks to it over its own pipes, never over the network:
-// - First line in: { dataDir, channel, enterCode, installSecret, modelKey }. Secrets come this way because a
-//   process's arguments and environment can be read by the person's other programs.
+// - First line in: { dataDir, channel, enterCode, installSecret, modelKey, hardware? }. Secrets come this way
+//   because a process's arguments and environment can be read by the person's other programs. The shell never
+//   sends `hardware`: it is for trying the model page as another computer would show it.
 // - Lines out that start with `channel` are messages to the shell. Everything else is log text, and
 //   the random channel word is what keeps log text from being read as a message.
 // - When the pipe in closes, the shell is gone, so this process closes the database and exits.
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { connect, openDatabase } from "./database.mjs";
 import { serverEnvironment } from "./environment.mjs";
 import { createGate } from "./gate.mjs";
+import { createLocalModels } from "./local/manager.mjs";
 import { readSettings, writeSettings } from "./settings.mjs";
 
 const WEB = new URL("../../web/", import.meta.url);
@@ -41,6 +43,7 @@ function ask(message) {
 
 let database;
 let server;
+let localModels;
 /** Nothing is served until the app is ready. */
 let serve = (_req, res) => res.writeHead(503).end();
 let stopping = false;
@@ -53,7 +56,7 @@ async function stop(code) {
 	// Closing waits for the write in progress. The timer is for one that never ends: Postgres recovers from
 	// its log on the next start, as after a power cut.
 	setTimeout(() => process.exit(code), 5_000).unref();
-	await database?.close().catch(() => {});
+	await Promise.allSettled([database?.close(), localModels?.close()]);
 	process.exit(code);
 }
 
@@ -102,14 +105,24 @@ async function run() {
 	if (port !== settings.port) await writeSettings(dataDir, Object.assign(settings, { port }));
 	const host = `${HOST}:${port}`;
 
+	localModels = createLocalModels({ dataDir, hardware: start.hardware, log: (line) => console.error(line) });
+	// A model whose files are gone counts as none, so the model page opens and offers it again.
+	if (settings.model?.kind === "builtin" && !(await localModels.has(settings.model.model))) delete settings.model;
+	let served = { model: settings.model, modelKey };
+	if (settings.model?.kind === "builtin") {
+		const { baseUrl, key } = await localModels.serve(settings.model.model);
+		served = { model: { ...settings.model, baseUrl }, modelKey: key };
+	}
+
 	const filesDir = join(dataDir, "files");
 	await mkdir(filesDir, { recursive: true, mode: 0o700 });
-	const env = serverEnvironment({ system: process.env, origin: `http://${host}`, filesDir, installSecret, model: settings.model, modelKey });
+	const env = serverEnvironment({ system: process.env, origin: `http://${host}`, filesDir, installSecret, ...served });
 	for (const name of Object.keys(process.env)) delete process.env[name];
 	Object.assign(process.env, env);
 
 	({ db: database } = await openDatabase(join(dataDir, "database"), fileURLToPath(new URL("drizzle", WEB))));
 
+	const restart = (after) => setTimeout(() => say({ type: "restart" }), after);
 	globalThis[RUNTIME] = Object.freeze({
 		ownerId: settings.ownerId,
 		connectDatabase: () => connect(database),
@@ -123,9 +136,24 @@ async function run() {
 			const key = apiKey === undefined ? modelKey : apiKey;
 			const { kept } = await ask({ type: "keep-model-key", key });
 			await writeSettings(dataDir, { ...settings, model: { ...model, needsKey: key !== null } });
-			setTimeout(() => say({ type: "restart" }), kept ? RESTART_AFTER_MS : RESTART_AFTER_NOTICE_MS);
+			restart(kept ? RESTART_AFTER_MS : RESTART_AFTER_NOTICE_MS);
 			return { keyKept: kept };
 		},
+		localModels: Object.freeze({
+			status: localModels.status,
+			start: localModels.start,
+			cancel: localModels.cancel,
+			/** Delete a model. When it is the one in use, start again with none chosen. */
+			async remove(id) {
+				const inUse = settings.model?.kind === "builtin" && settings.model.model === id;
+				await localModels.remove(id);
+				if (!inUse) return { restarting: false };
+				const { model: _model, ...rest } = settings;
+				await writeSettings(dataDir, rest);
+				restart(RESTART_AFTER_MS);
+				return { restarting: true };
+			},
+		}),
 	});
 
 	const { handler } = await import(new URL("build/handler.js", WEB).href);

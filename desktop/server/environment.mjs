@@ -44,6 +44,6 @@ export function serverEnvironment({ system, origin, filesDir, installSecret, mod
 		MODEL_ALLOWLIST: model?.models.join(",") ?? "*",
 		...(model?.taskModel ? { TASK_MODEL: model.taskModel } : {}),
 		// A model on this computer gets the short prompt and patience written for CPUs (harnessProfiles.ts).
-		...(model?.kind === "ollama" ? { LOCAL_MODEL_ALIAS: model.model } : {}),
+		...(model?.kind === "ollama" || model?.kind === "builtin" ? { LOCAL_MODEL_ALIAS: model.model } : {}),
 	};
 }

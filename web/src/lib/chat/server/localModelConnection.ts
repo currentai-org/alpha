@@ -1,4 +1,4 @@
-// Finding, checking and downloading the model a desktop Alpha answers with (routes/chat/setup). Runs only
+// Finding and checking the model a desktop Alpha answers with (routes/chat/setup). Runs only
 // there: every caller has a LocalRuntime (localRuntime.ts), so the server these requests leave from is the
 // person's own computer and the addresses are ones they typed.
 import { z } from "zod";
@@ -8,10 +8,6 @@ import type { ModelConnection } from "$lib/chat/server/localRuntime";
 
 /** Ollama's own address on this computer. A server somewhere else is a `service` connection. */
 const OLLAMA = "http://127.0.0.1:11434";
-
-/** The model offered for download when Ollama has none: the one deploy/ and selfhost/ run on a CPU, where it
- *  was measured (selfhost/README.md). */
-export const STARTER_MODEL = { id: "qwen2.5:1.5b", name: "Qwen2.5 1.5B", gigabytes: 1 };
 
 /** Ids that a model list holds and a chat cannot use. */
 const NOT_CHAT = /embed|whisper|transcri|(^|[-_/])tts|rerank|moderation|(^|[-_/])ocr|dall-e|-image|realtime|bge-|voxtral/i;
@@ -35,17 +31,6 @@ export async function ollamaState(): Promise<OllamaState> {
 	} catch {
 		return { running: false };
 	}
-}
-
-/** Ask Ollama to download the starter model. The answer is Ollama's own progress, one JSON object a line.
- *  Closing `signal` stops it; Ollama keeps what it has, so a later try carries on from there. */
-export function pullStarterModel(signal: AbortSignal): Promise<Response> {
-	return fetch(`${OLLAMA}/api/pull`, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ model: STARTER_MODEL.id, stream: true }),
-		signal,
-	});
 }
 
 export async function ollamaConnection(model: string): Promise<ModelConnection | null> {

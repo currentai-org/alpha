@@ -33,7 +33,8 @@ pnpm build                                     # installers land in src-tauri/ta
 
 `pnpm bundle` gathers the server and Node alone, and `pnpm bundle --keep-web-build` reuses `web/build`.
 `pnpm smoke` then walks a first launch without a window; `pnpm test` runs the launcher's tests and
-`cargo test` in `src-tauri/` the shell's. `node scripts/stub-model.mjs` serves a stand-in model to try the
+`cargo test` in `src-tauri/` the shell's. `pnpm engine-check` downloads the engine and the smallest local model
+(1.5 GB) and asks it a question. `node scripts/stub-model.mjs` serves a stand-in model to try the
 app with. `.github/workflows/desktop.yml` does all of it on Linux, macOS and Windows. On macOS and Windows it
 then installs the app and uses its real window (`scripts/walk.mjs`). The run
 uploads screenshots and never an installer: this repository is public, so anyone could download one.
@@ -45,10 +46,33 @@ uploads screenshots and never an installer: this repository is public, so anyone
 Alpha answers with a model, and the installer has no model and no key in it. A key inside a download is
 public, so there will never be one. The first page asks the person to choose:
 
-- **On this computer**, through [Ollama](https://ollama.com), a separate free app. If Ollama has no model yet,
-  the page downloads a small one (about 1 GB). Answers never leave the computer.
+- **On this computer.** Alpha suggests one model for the hardware, with its size and an honest line on speed and
+  quality, and a few others. Nothing is downloaded, the engine included, until the person presses the button. They
+  can stop and carry on, and delete the model later on the same page. If [Ollama](https://ollama.com) is open, its
+  models can be used too.
 - **A model service**, with the person's own key: Mistral, Hugging Face, or any OpenAI-compatible address.
   The key is tried on one real message before it is saved.
+
+### The local model
+
+`server/local/` does it, in the launcher's process:
+
+- `catalogue.mjs` pins the engine and the models: address, size and SHA-256 of each. All the models are Apache-2.0
+  and need no account. Nothing is fetched from anywhere else.
+- `hardware.mjs` reads the memory and the graphics card and picks from that list. Its rules are plain numbers,
+  tested for small, middling and large computers.
+- `download.mjs` fetches a file, carries on after a stop or a lost connection, and gives the file its name only
+  when the checksum matches.
+- `engine.mjs` runs the engine and gives Alpha an ordinary OpenAI-compatible address in front of it.
+
+The engine is the inference server from [Magnitude](https://github.com/magnitudedev/magnitude) (Apache-2.0), without
+Magnitude's app. It is a child of the launcher, listens on `127.0.0.1` behind a key made at each start, keeps its
+files in Alpha's data folder, and ends with Alpha. Its proxy settings lead nowhere, so it cannot reach the
+internet, and none of the person's environment reaches it.
+
+Magnitude makes no promise about that server's interface, and releases often. To move the pin, change
+`catalogue.mjs` and run `pnpm engine-check` on each system, as CI does. Everything that knows Magnitude is in
+`engine.mjs`, so llama.cpp's server could take its place; its current releases have no build for Intel Macs.
 
 ## Where things are kept
 
@@ -56,6 +80,9 @@ public, so there will never be one. The first page asks the person to choose:
 | --- | --- | --- | --- |
 | Data | `~/Library/Application Support/org.aipotluck.alpha/data` | `%LOCALAPPDATA%\org.aipotluck.alpha\data` | `~/.local/share/org.aipotluck.alpha/data` |
 | Log | `~/Library/Logs/org.aipotluck.alpha` | `%LOCALAPPDATA%\org.aipotluck.alpha\logs` | `~/.local/share/org.aipotluck.alpha/logs` |
+
+A downloaded model and its engine are in `local/` inside the data folder. Deleting the last model there from the
+model page deletes the engine too.
 
 The model key goes in the system's keychain. On a computer without a working one it is kept in memory only, and
 the page says it will be asked for again. The install's own secret, which seals credentials saved in

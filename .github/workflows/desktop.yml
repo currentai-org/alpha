@@ -69,6 +69,10 @@ jobs:
         run: pnpm bundle
       - name: Walk a first launch on the gathered server
         run: pnpm smoke
+      # The engine is not in the installer. This is what the app does when a person asks for a local model.
+      - name: Get the local model engine and ask it a question
+        timeout-minutes: 20
+        run: pnpm engine-check
       - name: Shell tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build the installers

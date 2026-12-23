@@ -12,7 +12,8 @@
 		"build": "node scripts/bundle.mjs && tauri build",
 		"tauri": "tauri",
 		"test": "node --test",
-		"smoke": "node scripts/smoke.mjs"
+		"smoke": "node scripts/smoke.mjs",
+		"engine-check": "node scripts/engine-check.mjs"
 	},
 	"dependencies": {
 		"@electric-sql/pglite": "0.6.3",

@@ -21,12 +21,13 @@ import { deployEnvName } from "../../server/runtimeEnv.js";
 /** Where the launcher leaves the runtime. desktop/server/main.mjs uses the same key. */
 export const LOCAL_RUNTIME_KEY = Symbol.for("aipotluck.alpha.localRuntime");
 
-/** `ollama`: a model app on this computer. `service`: any OpenAI-compatible address, usually with a key. */
-export type ModelConnectionKind = "ollama" | "service";
+/** `builtin`: a model Alpha downloaded and runs itself. `ollama`: a model app on this computer. `service`: any
+ *  OpenAI-compatible address, usually with a key. */
+export type ModelConnectionKind = "builtin" | "ollama" | "service";
 
 export interface ModelConnection {
 	kind: ModelConnectionKind;
-	/** OpenAI-compatible base, ending in /v1 for Ollama. */
+	/** OpenAI-compatible base, ending in /v1 for Ollama. Empty for `builtin`: the launcher has a new one each start. */
 	baseUrl: string;
 	/** The model a new chat starts on. */
 	model: string;
@@ -42,7 +43,57 @@ export interface SavedModelConnection extends ModelConnection {
 	keyMissing: boolean;
 }
 
+/** A model this computer can run. Sizes are in bytes. */
+export interface LocalModelChoice {
+	id: string;
+	name: string;
+	maker: string;
+	/** Where the maker or packager describes it. */
+	page: string;
+	quality: "small" | "medium" | "large";
+	/** An estimate for this computer. */
+	speed: "fast" | "steady" | "slow" | "verySlow";
+	/** What is left to download, the engine included. */
+	download: number;
+	/** What it will take up on the disk that it does not yet. */
+	disk: number;
+	/** What the disk must have free to start, and whether it has. */
+	space: number;
+	room: boolean;
+}
+
+export interface LocalModelJob {
+	model: string;
+	phase: "engine" | "unpacking" | "model" | "preparing" | "ready" | "stopped" | "failed";
+	/** Bytes while downloading, a share of 1 while preparing. */
+	done: number;
+	total: number;
+	problem?: "network" | "disk" | "damaged" | "memory" | "engine";
+}
+
+export interface LocalModelsState {
+	freeDisk: number;
+	/** The one to suggest, or null and why there is none. */
+	suggested: string | null;
+	reason: "system" | "memory" | "disk" | null;
+	choices: LocalModelChoice[];
+	installed: { id: string; name: string; bytes: number }[];
+	job: LocalModelJob | null;
+}
+
+/** The models Alpha downloads and runs on this computer (desktop/server/local/). */
+export interface LocalModels {
+	status(): Promise<LocalModelsState>;
+	/** Download it and get it ready, or carry on. Returns why it could not start, or null. */
+	start(id: string): Promise<"memory" | "disk" | null>;
+	/** Stop, and keep what has been downloaded. */
+	cancel(): Promise<void>;
+	/** Delete a model, finished or not. If it was the one in use, the server restarts with none chosen. */
+	remove(id: string): Promise<{ restarting: boolean }>;
+}
+
 export interface LocalRuntime {
+	localModels: LocalModels;
 	/** The owner row's id: 24 hex characters, made once for this computer. */
 	ownerId: string;
 	/** A new connection to the database inside this process. It never touches the network. */
