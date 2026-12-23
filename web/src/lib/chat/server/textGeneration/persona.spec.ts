@@ -2,6 +2,7 @@ import { fillBrand } from "$lib/chat/server/serverBrand";
 import { describe, it, expect } from "vitest";
 import {
 	accountClause,
+	type AccountFacts,
 	buildPersonaPrompt,
 	resolveDecoding,
 	screeningClause,
@@ -908,7 +909,7 @@ describe("the native prompt names an unopened link only when search is off and a
 // a model can tell a guest their chat will not survive signing in. Both prompts have to state the
 // deployment's account facts.
 describe("the native prompt states the account facts the persona prompt does", () => {
-	const native = (account: { loginOffered: boolean; signedIn: boolean }) =>
+	const native = (account: AccountFacts) =>
 		nativeSystemPrompt({ ...NATIVE_BASE, web: true, account });
 
 	it("tells a guest's model that this conversation survives signing in", () => {
@@ -937,7 +938,9 @@ describe("the native prompt states the account facts the persona prompt does", (
 	});
 
 	it("tells the desktop app's model that chats stay on this computer, never the hosted app's 30 days", () => {
-		const clause = native({ loginOffered: false, signedIn: true, personalSpace: true });
+		const account = { loginOffered: false, signedIn: true, personalSpace: true };
+		const clause = accountClause(account);
+		expect(native(account)).toContain(clause);
 		expect(clause).toContain("stored on this computer only, and kept until they delete them");
 		expect(clause).not.toMatch(/30 days|servers|this deployment, so/);
 	});
