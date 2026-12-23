@@ -144,16 +144,18 @@ test(
 			await signInWithEmailOtp(page, DATABASE_URL!, email);
 			const welcome = page.getByRole('dialog', { name: 'Welcome to Alpha' });
 			await page.addLocatorHandler(welcome, () => startChattingPastWelcome(welcome));
-			const [{ id: userId }] = await sql<
-				{ id: string }[]
-			>`select id from "user" where email = ${email}`;
+			await page.goto(chatEntry(), { waitUntil: 'commit' });
+			await composerHydrated(page);
+			// The chat account, which files are stored under, has its own id beside the sign-in one.
+			const [account] = await sql<{ id: string }[]>`
+				select id from users where doc->>'email' = ${email}`;
+			expect(account, 'the chat account was never made').toBeTruthy();
+			const userId = account.id;
 
 			// A file where the conversations folder belongs: every attachment write under it fails.
 			await mkdir(path.join(root, 'users', userId), { recursive: true });
 			await writeFile(path.join(root, 'users', userId, 'conversations'), '');
 
-			await page.goto(chatEntry(), { waitUntil: 'commit' });
-			await composerHydrated(page);
 			const composer = page.getByLabel('Message AI Potluck');
 			await composer.click({ timeout: 30_000 });
 			const attach = async (name: string, body: string) => {
