@@ -59,8 +59,12 @@ from sandbox_backend import (  # noqa: F401  (sandbox_env re-exported)
 # asks more than the maximum gets the maximum, so the caller chooses within a bound only the operator sets.
 RUN_TIMEOUT_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_SECS", "7"))
 RUN_TIMEOUT_MAX_SECS = float(os.environ.get("AGENT_SANDBOX_MCP_TIMEOUT_MAX_SECS", "120"))
-# Chat caps a tool result at 8,000 characters; the rest of the reply is the exit line and the file list.
+# Chat cuts a tool result at 8,000 characters, counted as JavaScript does (serversKit.ts, MAX_RESULT_CHARS), and its cut
+# drops the end. So a run's whole reply stays within that, and only this file decides what the model misses.
+REPLY_MAX_CHARS = 8000
 OUTPUT_MAX_CHARS = 6000
+STDERR_MAX_CHARS = 2000
+AFTER_MAX_CHARS = 3000  # what follows the output: the new files and the notes about tables
 READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
 # Formats that are not text, so a write_file call naming one stores text no spreadsheet, word processor or PDF
@@ -308,10 +312,36 @@ def confine(work: str, rel: str):
         raise SandboxRefused(str(e)) from None
 
 
-def _clip(text: str, limit: int = OUTPUT_MAX_CHARS) -> str:
-    if len(text) <= limit:
+def _size(text: str) -> int:
+    """The length of `text` in JavaScript's characters, where an emoji is two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _clip(text: str, limit: int = OUTPUT_MAX_CHARS, *, keep_end: bool = True) -> str:
+    """`text` within `limit` by `_size`: its start and its end, with the number of characters missing between them. A
+    run's last line often says whether it worked. `keep_end=False` is for text that is itself only a start, whose last
+    characters are not the real end."""
+    if _size(text) <= limit:
         return text
-    return text[:limit] + f"\n… [{len(text) - limit} more characters cut]"
+    units = text.encode("utf-16-le", "surrogatepass")
+    room = limit - 100  # for the line that says what is missing
+    end_room = room // 2 if keep_end else 0
+    # "ignore" drops half an emoji at either edge of the cut.
+    start = units[: 2 * (room - end_room)].decode("utf-16-le", "ignore")
+    end = units[len(units) - 2 * end_room:].decode("utf-16-le", "ignore")
+    missing = len(text) - len(start) - len(end)
+    if not keep_end:
+        return f"{start}\n… [{missing} more characters cut]"
+    return f"{start}\n… [{missing} more characters cut here; the end of the output follows]\n{end}"
+
+
+def _run_reply(first: str, stdout: str, stderr: str, after: list[str], *, keep_end: bool = True) -> str:
+    """What a run answers, within REPLY_MAX_CHARS: its first line, both streams, then the files and notes."""
+    last = _clip("\n".join(after), AFTER_MAX_CHARS, keep_end=False)
+    err = _clip(stderr, STDERR_MAX_CHARS, keep_end=keep_end)
+    room = REPLY_MAX_CHARS - _size(first) - _size(err) - _size(last) - 30  # 30 for the labels and line breaks
+    out = _clip(stdout, min(OUTPUT_MAX_CHARS, room), keep_end=keep_end)
+    return "\n".join(part for part in (first, out and f"stdout:\n{out}", err and f"stderr:\n{err}", last) if part)
 
 
 def run_timeout(asked: str | None) -> float:
@@ -481,9 +511,10 @@ def build_sandbox_server(
             return f"Stopped after {timeout:g} s without finishing.{_background_hint(backend.name)}\n{_clip(res.stdout)}"
         if res.cut:
             log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="output_limit", ms=res.ms)
-            return ("Stopped before it finished: it printed more than the sandbox's output limit, so only the start is"
-                    " below. Print less, or send the output to a file and read the part you need.\n"
-                    f"{_clip(res.stdout)}" + (f"\nstderr:\n{_clip(res.stderr, 2000)}" if res.stderr else ""))
+            return _run_reply(
+                "Stopped before it finished: it printed more than the sandbox's output limit, so only the start is below."
+                " Print less, or send the output to a file and read the part you need.",
+                res.stdout, res.stderr, [], keep_end=False)
         log_event("sandbox_mcp.call", tool=tool, principal=principal, outcome="exit", code=res.code, ms=res.ms)
         written = [(rel, size) for rel, size in _files(backend, h, 501) if (rel, size) not in before]
         changed = [rel for rel, _ in written]
@@ -492,15 +523,8 @@ def build_sandbox_server(
         # Sizes read after the tables are saved again, so the list names what the person will get.
         sizes = dict(_files(backend, h, 501))
         new = [f"{rel} ({sizes.get(rel, size)} bytes)" for rel, size in written]
-        parts = [f"exit code {res.code} ({res.ms} ms)"]
-        if res.stdout:
-            parts.append("stdout:\n" + _clip(res.stdout))
-        if res.stderr:
-            parts.append("stderr:\n" + _clip(res.stderr, 2000))
-        if new:
-            parts.append("new files: " + ", ".join(new[:20]))
-        parts.extend(notes)
-        return "\n".join(parts)
+        files = ["new files: " + ", ".join(new[:20])] if new else []
+        return _run_reply(f"exit code {res.code} ({res.ms} ms)", res.stdout, res.stderr, files + notes)
 
     @server.tool(
         description="Run Python 3 code in this conversation's workspace and return what it printed. "
@@ -535,7 +559,8 @@ def build_sandbox_server(
             h = _existing(ctx)
             if h is None:
                 raise SandboxError("not a file")
-            return _clip(backend.read(h, path, READ_MAX_BYTES).decode("utf-8", "replace"))
+            # A file past READ_MAX_BYTES is read only to there, so the last characters may not be its end.
+            return _clip(backend.read(h, path, READ_MAX_BYTES).decode("utf-8", "replace"), keep_end=False)
         return await to_thread.run_sync(lambda: _refusing(go))
 
     @server.tool(
