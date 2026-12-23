@@ -70,7 +70,7 @@ Magnitude's app. It is a child of the launcher, listens on `127.0.0.1` behind a 
 files in Alpha's data folder, and ends with Alpha. Its proxy settings lead nowhere, so it cannot reach the
 internet, and none of the person's environment reaches it.
 
-Two waits are its own. The first load of a model tunes it to the computer, once: from 3.5 minutes to about 10 on CI's
+Two waits are its own. The first load of a model tunes it to the computer, once: from 4 minutes to 8 on CI's
 four systems, and nothing sets it shorter. And with no graphics card, reading Alpha's instructions takes half a minute
 or more, so the launcher keeps the last ones in `local/home/instructions.txt` and has the engine read them at each
 start, before anyone asks.
@@ -146,4 +146,18 @@ Read the certificates from a protected CI environment that pull requests cannot 
 - **Agents on this computer** (Agent Client Protocol). The launcher would start them: it already runs as the
   person, outside the page, and holds the pipe to the shell, which could show a native prompt before one
   starts. The page should ask Alpha's server, never the shell.
+- **Plugin UIs as pills** (MCP Apps, on the branch `alpha-mcp-ui-pills`). They need a second origin, and on one
+  computer that takes no second domain: a plugin's UI loads from `http://localhost:<port>` while the app stays on
+  `http://127.0.0.1:<port>`. Tried in Chromium and WebKit browsers, not yet in a Tauri window. Once both branches
+  are together:
+  - `server/environment.mjs` sets `MCP_APPS_SANDBOX_ORIGIN` to `http://localhost:<port>`, from the same port as
+    `PUBLIC_ORIGIN`, and adds `+mcp-app-pills` to `ALPHA_FLAGS`.
+  - `server/gate.mjs`, which answers 421 to any host but its own, lets through `GET /chat/api/mcp-apps/sandbox` on
+    `localhost:<port>` and still refuses everything else there. That request comes without the window's cookie,
+    which belongs to `127.0.0.1`, so host, method and path are the whole check.
+  - `place()` in `src-tauri/src/window.rs` probably has to allow that one address. It sends `localhost` to the
+    browser today, and a test there holds that.
+
+  Until then, keep the app itself on `127.0.0.1`: the two names being different is what keeps a plugin's UI away
+  from the chat's cookies.
 - **Updates.** There is no updater. A new installer replaces the app and keeps the data folder.
