@@ -5,14 +5,10 @@
 // SEARCH quietly stops matching — which is the worst possible failure for the surface we reach for
 // when something else is broken.
 //
-// The consumer is not hypothetical. scripts/axiom-alert.mjs:52 is the http-5xx alert, and its query is
-//   ['<log dataset>'] | extend p = parse_json(message) | extend sc = toint(p['status_code']) | where sc >= 500
-// which depends on Vercel's envelope carrying our whole JSON line in `message` AND on `status_code`
-// being a flat top-level key inside it. Rename or nest either and that alert reports zero 5xx forever
-// — silently, because "no rows" and "no errors" are the same answer. p['level'] takes `info`/`warn`,
-// and p['status_code'] and p['request_id'] are present on nearly every record. (The BARE `level` in the
-// alert query is Vercel's own envelope field, whose vocabulary is info/warning, not this formatter's
-// output; do not "fix" one to match the other.)
+// The consumer is not hypothetical. The hosted site's http-5xx alert runs outside this repository and counts
+// production lines whose `status_code` is 500 or more, reading it as a flat top-level key. Rename or
+// nest it and that alert reports zero 5xx forever — silently, because "no rows" and "no errors" are
+// the same answer.
 //
 // A pino major that changed any of this would ship green through CI, the build, and the synthetic
 // turn. That is why `pino` sits in dependabot.yml's npm-major exclude-patterns, and why
