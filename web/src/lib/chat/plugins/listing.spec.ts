@@ -78,6 +78,21 @@ describe("searching the plugins", () => {
 			expect(found(withKeywords({ Notion: ["note"] }), { q: "notes" })).toContain("Notion");
 		});
 
+		it("puts a keyword that starts with the search ahead of a longer one it is only part of", () => {
+			// Keywords of the shared catalog of 2026-12.
+			const all = [
+				plugin("Buffer", { featured: true, keywords: ["social media scheduling", "content calendar", "marketing"] }),
+				plugin("Cal.com", { keywords: ["calendar", "appointments", "meeting link", "book a meeting"] }),
+				plugin("Miro", { featured: true, keywords: ["whiteboard", "sticky notes", "brainstorming"] }),
+				plugin("Mentions", { featured: true, description: "Does many other things for a team, at length, in the way that some catalogs do, with calendar and notes" }),
+				plugin("Notion", { keywords: ["notes", "wiki", "project management"] }),
+				plugin("Read AI", { keywords: ["meeting notes", "note taking"] }),
+			];
+			expect(found(all, { q: "calendar" })).toEqual(["Cal.com", "Buffer", "Mentions"]);
+			expect(found(all, { q: "notes" })).toEqual(["Notion", "Read AI", "Miro", "Mentions"]);
+			expect(found([...all, plugin("Asana", { featured: true, keywords: ["project tracking", "team management"] })], { q: "project management" })).toEqual(["Notion", "Asana"]);
+		});
+
 		it("never puts a keyword ahead of a name, even for a featured plugin", () => {
 			const all = [plugin("Zed", { featured: true, keywords: ["linear"] }), plugin("My Linear"), plugin("Linear")];
 			expect(found(all, { q: "linear" })).toEqual(["Linear", "My Linear", "Zed"]);

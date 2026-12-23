@@ -114,7 +114,8 @@ function haystackOf(p: PluginListing): Haystack {
 		h = {
 			name: spaced(p.displayName),
 			tagline: spaced(taglineOf(p.description)),
-			keywords: spaced((p.keywords ?? []).join(" ")),
+			// Each behind a bar, so "| note" finds one that starts so and " note" one that only has it somewhere.
+			keywords: (p.keywords ?? []).map((k) => `|${spaced(k)}`).join(""),
 			all: spaced([p.displayName, p.description, p.publisher.name, p.id, ...p.categories].join(" ")),
 		};
 		haystacks.set(p, h);
@@ -122,7 +123,7 @@ function haystackOf(p: PluginListing): Haystack {
 	return h;
 }
 
-const hasWord = (text: string, word: string) => text.includes(` ${word}`) || text.includes(` ${singular(word)} `);
+const hasWord = (text: string, word: string, before = " ") => text.includes(before + word) || text.includes(`${before}${singular(word)} `);
 /** Names run words together: "notes" is in Evernote and Goodnotes. A shorter ending is chance, as "art" in Smart. */
 const endsName = (name: string, word: string) => {
 	const one = singular(word);
@@ -130,13 +131,18 @@ const endsName = (name: string, word: string) => {
 };
 
 /** Where a search was answered, best first. A row is as good as the word it answers least well. */
-const EXACT_NAME = 0, IN_NAME = 1, IN_TAGLINE_OR_KEYWORDS = 2, IN_TEXT = 3;
+const EXACT_NAME = 0, IN_NAME = 1, IN_TAGLINE_OR_KEYWORD = 2, INSIDE_KEYWORD = 3, IN_TEXT = 4;
 function rank(h: Haystack, words: string[]): number | null {
 	if (h.name === ` ${words.join(" ")} `) return EXACT_NAME;
+	const startsKeyword = (text: string) => hasWord(h.keywords, text, "| ");
+	// "project management" is one keyword, though its second word starts none.
+	const wholeSearch = startsKeyword(words.join(" "));
 	let worst = IN_NAME;
 	for (const w of words) {
 		if (hasWord(h.name, w) || endsName(h.name, w)) continue;
-		if (hasWord(h.tagline, w) || hasWord(h.keywords, w)) worst = Math.max(worst, IN_TAGLINE_OR_KEYWORDS);
+		if (hasWord(h.tagline, w) || wholeSearch || startsKeyword(w)) worst = Math.max(worst, IN_TAGLINE_OR_KEYWORD);
+		// "sticky notes" is some way from "notes", and "content calendar" from "calendar".
+		else if (hasWord(h.keywords, w)) worst = Math.max(worst, INSIDE_KEYWORD);
 		else if (h.all.includes(w) || hasWord(h.all, w)) worst = IN_TEXT;
 		else return null;
 	}
@@ -144,8 +150,8 @@ function rank(h: Haystack, words: string[]): number | null {
 }
 
 /**
- * The rows these filters keep. A search puts names first, then short descriptions and keywords, then
- * anything else a row says; among equals, featured ones lead, then names that begin with the search. Otherwise by name.
+ * The rows these filters keep. A search puts names first, then short descriptions and the keywords that
+ * start with it, then longer keywords it is only part of, then anything else a row says; among equals, featured ones lead, then names that begin with the search. Otherwise by name.
  */
 export function searchListings(all: readonly PluginListing[], f: PluginFilters): PluginListing[] {
 	const words = spaced(f.q).trim().split(" ").filter(Boolean);
