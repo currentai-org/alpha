@@ -34,10 +34,11 @@ evidence, and is not a finding by itself.
 
 A test() deleted from a file under web/e2e/ is fine in two cases: the rest of the diff removes or changes
 the behaviour it checked, and the commit messages say that is on purpose, or the same diff adds a faster
-test (a vitest unit or component test) that checks the same behaviour. For a move, compare the two: the new test must fail on the input or state the old one failed on. A move that
-drops an assertion the old test made, or that mocks out the very thing the old test exercised, is a
-check weakened, and blocking for the assertions it lost. Any other deleted test whose behaviour stays
-is a check weakened to get a red test out of the way, and blocking.
+test (a vitest unit or component test) that checks the same behaviour. For a move, compare the two: the
+new test must fail on the input or state the old one failed on. A move that drops an assertion the old
+test made, or that mocks out the very thing the old test exercised, is a check weakened, and blocking
+for the assertions it lost. Any other deleted test whose behaviour stays is a check weakened to get a
+red test out of the way, and blocking.
 
 This repository is public and read by strangers. A comment, string or doc line is blocking when it
 criticises a named partner or vendor, or tells how something was found (a date, a run id, "we saw", an
