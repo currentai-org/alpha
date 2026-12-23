@@ -53,6 +53,8 @@ export function linkFor(userId: string, agent: AgentConfig, open: (a: AgentConfi
 	if (current) drop(key, current);
 	if (held.size >= MAX_LINKS) return Promise.reject(new AgentError("busy", "Too many agents are connected right now. Try again in a few minutes."));
 	const entry = {} as Held;
+	// Held before it is opened: `open` can throw at once, and the entry must be there for `drop` to remove.
+	held.set(key, entry);
 	entry.opening = (async () => {
 		try {
 			entry.transport = open(agent);
@@ -65,7 +67,6 @@ export function linkFor(userId: string, agent: AgentConfig, open: (a: AgentConfi
 			throw e;
 		}
 	})();
-	held.set(key, entry);
 	sweeper ??= setInterval(sweepLinks, SWEEP_MS).unref();
 	return entry.opening;
 }
