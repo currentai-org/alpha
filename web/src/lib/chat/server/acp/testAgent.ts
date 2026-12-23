@@ -75,7 +75,8 @@ export function testAgent(opts: { init?: InitializeResponse; signedIn?: boolean;
 			signedIn = true;
 			return {};
 		})
-		.onRequest(methods.agent.logout, () => {
+		.onRequest(methods.agent.logout, ({ params }) => {
+			note("logout", params);
 			signedIn = false;
 			return {};
 		})

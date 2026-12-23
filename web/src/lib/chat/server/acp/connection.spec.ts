@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InitializeResponse } from "@agentclientprotocol/sdk";
-import type { AgentStreamMessage } from "$lib/chat/acp/types";
 import { applyEvent, emptyView } from "$lib/chat/acp/view";
-import { AgentError, AgentLink } from "./connection";
+import { AgentError, AgentLink, type LinkMessage } from "./connection";
 import { MODE_OPTION } from "./fromV1";
 import { FULL, startTestAgent, streamPair } from "./testAgent";
 
@@ -58,7 +57,7 @@ describe("connecting", () => {
 
 	it("tells watchers when the agent goes away, and refuses further work", async () => {
 		const { link, hangUp } = await connect();
-		const heard: AgentStreamMessage[] = [];
+		const heard: LinkMessage[] = [];
 		const stop = link.subscribe((m) => heard.push(m));
 		hangUp();
 		await vi.waitFor(() => expect(heard.at(-1)?.type).toBe("closed"));

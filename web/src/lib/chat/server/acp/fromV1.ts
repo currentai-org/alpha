@@ -13,7 +13,7 @@ import type {
 	ToolCallUpdate,
 } from "@agentclientprotocol/sdk";
 import { cut } from "$lib/chat/acp/view";
-import type { AgentInfo, AgentOption, AgentPart, AgentPlan, AgentSessionEvent, AgentTool, ToolDetail, ToolStatus } from "$lib/chat/acp/types";
+import type { ReportedInfo, AgentOption, AgentPart, AgentPlan, AgentSessionEvent, AgentTool, ToolDetail, ToolStatus } from "$lib/chat/acp/types";
 
 /** The option id that stands for session modes, for an agent that has modes and no config options. */
 export const MODE_OPTION = "alpha:mode";
@@ -168,13 +168,13 @@ export function eventFrom(update: SessionUpdate): AgentSessionEvent | null {
 }
 
 /** Sign-in this page can carry out. A `terminal` method needs an interactive terminal, which Alpha does not offer. */
-function usableAuthMethods(methods: AuthMethod[] | undefined): AgentInfo["authMethods"] {
+function usableAuthMethods(methods: AuthMethod[] | undefined): ReportedInfo["authMethods"] {
 	return (methods ?? [])
 		.filter((m) => ((m as { type?: string }).type ?? "agent") === "agent")
 		.map((m) => ({ id: m.id, name: m.name, ...(m.description ? { description: m.description } : {}) }));
 }
 
-export function infoFrom(init: InitializeResponse): AgentInfo {
+export function infoFrom(init: InitializeResponse): ReportedInfo {
 	const caps: AgentCapabilities = init.agentCapabilities ?? {};
 	const session = caps.sessionCapabilities ?? {};
 	return {

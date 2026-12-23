@@ -71,7 +71,10 @@
 
 	{#if signInFirst}
 		<section class="flex flex-col gap-2" data-agent-sign-in>
-			<p class="m-0 type-body text-fg-1">{info.authMethods.length ? m.product_agentsSignIn({ agent }) : m.product_agentsNoSignIn({ agent })}</p>
+			<p class="m-0 type-body text-fg-1">
+				{#if !info.managesSignIn}{m.product_agentsAskAdmin({ agent })}
+				{:else}{info.authMethods.length ? m.product_agentsSignIn({ agent }) : m.product_agentsNoSignIn({ agent })}{/if}
+			</p>
 			{#each info.authMethods as method (method.id)}
 				<div class="flex flex-col gap-1">
 					<Button variant="secondary" size="sm" class="self-start" disabled={busy} onclick={() => during(() => signIn(method.id))}>

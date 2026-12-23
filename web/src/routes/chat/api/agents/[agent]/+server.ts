@@ -163,12 +163,13 @@ async function run(link: AgentLink, op: Operation, who: { userId: string; agent:
 }
 
 export const POST: RequestHandler = async ({ locals, params, request, getClientAddress }) => {
-	const { userId, agent } = requireAgent(locals, params.agent ?? "");
+	const { userId, agent, managesSignIn } = requireAgent(locals, params.agent ?? "");
 	// A form or plain-text post can come from another site without a preflight; JSON cannot.
 	if (!request.headers.get("content-type")?.startsWith("application/json")) error(415, "Send JSON.");
 	const parsed = operation.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) error(400, "That request is not one Alpha understands.");
 	const op = parsed.data;
+	if ((op.op === "authenticate" || op.op === "signOut") && !managesSignIn) error(403, "Only an admin can sign this agent in or out.");
 	const who = { userId, agent: agent.name };
 	if ("sessionId" in op && op.sessionId !== null && !(await getAcpSession(userId, agent.name, op.sessionId))) error(404, "No such session");
 	if (op.op === "prompt") await enforceRequestRateLimits({ userId, clientAddress: getClientAddress() });

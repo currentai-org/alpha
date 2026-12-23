@@ -102,8 +102,8 @@ export type AgentSessionEvent =
 
 export type AgentAuthMethod = { id: string; name: string; description?: string };
 
-/** What the page may know about a connected agent. */
-export type AgentInfo = {
+/** What an agent said about itself. It stays on the server: a person gets the AgentInfo made for them. */
+export type ReportedInfo = {
 	/** What the agent calls itself. Shown as its own claim, never used to decide anything. */
 	reportedName: string | null;
 	reportedVersion: string | null;
@@ -122,12 +122,18 @@ export type AgentInfo = {
 	accounts: string[];
 };
 
+/** What one person's page may know about a connected agent (server/acp/access.ts, `infoFor`). */
+export type AgentInfo = ReportedInfo & {
+	/** Whether this person may sign the agent in and out. Without it, methods and accounts are empty. */
+	managesSignIn: boolean;
+};
+
 export type AgentSessionSummary = { id: string; title: string | null; updatedAt: string; live: boolean; canOpen: boolean };
 
 /** One message on the page's event stream. */
-export type AgentStreamMessage =
-	| { type: "hello"; info: AgentInfo; sessions: AgentSessionView[]; inputs: InputAsk[] }
-	| { type: "info"; info: AgentInfo }
+export type AgentStreamMessage<Info = AgentInfo> =
+	| { type: "hello"; info: Info; sessions: AgentSessionView[]; inputs: InputAsk[] }
+	| { type: "info"; info: Info }
 	| { type: "session"; view: AgentSessionView }
 	| { type: "event"; sessionId: string; event: AgentSessionEvent }
 	/** A question that belongs to no session, such as one asked during sign-in. */

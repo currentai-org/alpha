@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
 	servers: [] as { name: string; authKind: string }[],
 }));
 
-vi.mock("$lib/chat/server/acp/gate", () => ({ acpAgentsEnabled: () => true, mayUseLocalAgents: () => false }));
+vi.mock("$lib/chat/server/acp/gate", async (original) => ({ ...(await original<object>()), acpAgentsEnabled: () => true, mayUseLocalAgents: () => false }));
 vi.mock("$lib/chat/server/acp/agents", () => ({
 	configuredAgents: () => [
 		{ kind: "remote", name: "helper", title: "Helper", cwd: "/", url: "https://agent.example.org", headers: {} },
@@ -37,7 +37,9 @@ vi.mock("$lib/chat/server/db/acpSessions", () => ({
 	deleteAcpSession: async (_u: string, _a: string, sessionId: string) => void state.rows.delete(sessionId),
 }));
 
+import type { AgentStreamMessage } from "$lib/chat/acp/types";
 import { POST } from "./+server";
+import { GET } from "./events/+server";
 
 let agent: ReturnType<typeof startTestAgent>;
 beforeEach(async () => {
@@ -49,9 +51,9 @@ beforeEach(async () => {
 afterEach(() => (state.link as AgentLink).close());
 
 /** The status of a post, thrown or returned, and what it answered. */
-async function post(userId: string | null, body: unknown, opts: { agent?: string; type?: string } = {}) {
+async function post(userId: string | null, body: unknown, opts: { agent?: string; type?: string; role?: string } = {}) {
 	const event = {
-		locals: { user: userId ? { _id: userId } : undefined },
+		locals: { user: userId ? { _id: userId, role: opts.role } : undefined },
 		params: { agent: opts.agent ?? "helper" },
 		request: new Request("http://localhost/api", { method: "POST", headers: { "content-type": opts.type ?? "application/json" }, body: JSON.stringify(body) }),
 		getClientAddress: () => "127.0.0.1",
@@ -90,6 +92,59 @@ describe("who may do what with an agent", () => {
 
 	it("refuses a post a page on another site could send without asking", async () => {
 		expect((await post("ada", { op: "sessions" }, { type: "text/plain" })).status).toBe(415);
+	});
+});
+
+/** Everything a person's event stream carries while `during` runs, up to the first `until`. */
+async function heard(role: string | undefined, until: AgentStreamMessage["type"], during: () => Promise<unknown> = async () => {}) {
+	const gone = new AbortController();
+	const event = {
+		locals: { user: { _id: "ada", role } },
+		params: { agent: "helper" },
+		request: new Request("http://localhost/api/events", { signal: gone.signal }),
+	} as unknown as Parameters<typeof GET>[0];
+	const reader = (await GET(event)).body!.pipeThrough(new TextDecoderStream()).getReader();
+	const messages: AgentStreamMessage[] = [];
+	const running = during();
+	while (messages.at(-1)?.type !== until) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		for (const line of value.split("\n")) if (line.startsWith("data: ")) messages.push(JSON.parse(line.slice(6)));
+	}
+	await running;
+	gone.abort();
+	return messages;
+}
+
+describe("signing a shared agent in and out", () => {
+	it.each([undefined, "user", "operator"])("is refused to role %s, and nothing reaches the agent", async (role) => {
+		expect((await post("ada", { op: "authenticate", methodId: "browser" }, { role })).status).toBe(403);
+		expect((await post("ada", { op: "signOut" }, { role })).status).toBe(403);
+		expect([...agent.of("authenticate"), ...agent.of("logout")]).toEqual([]);
+	});
+
+	it("is done for an admin", async () => {
+		expect((await post("ada", { op: "signOut" }, { role: "admin" })).status).toBe(200);
+		expect((await post("ada", { op: "authenticate", methodId: "browser" }, { role: "admin" })).status).toBe(200);
+		expect([agent.of("logout"), agent.of("authenticate")].map((calls) => calls.length)).toEqual([1, 1]);
+	});
+
+	// The sign-in happens while each listens, so both the first message and the later update are read.
+	const signIn = () => (state.link as AgentLink).authenticate("browser");
+
+	it("names the accounts in use to an admin", async () => {
+		const [hello, info] = await heard("admin", "info", signIn);
+		const seen = { accounts: ["ada@example.org"], managesSignIn: true, authMethods: [{ id: "browser" }], can: { signOut: true } };
+		expect(hello).toMatchObject({ type: "hello", info: seen });
+		expect(info).toMatchObject({ type: "info", info: seen });
+	});
+
+	it("tells anyone else only whether the agent is signed in, never as whom or how", async () => {
+		const messages = await heard("user", "info", signIn);
+		expect(messages.map((m) => m.type)).toEqual(["hello", "info"]);
+		const unseen = { signedIn: true, accounts: [], managesSignIn: false, authMethods: [], can: { signOut: false } };
+		for (const message of messages) expect(message).toMatchObject({ info: unseen });
+		expect(JSON.stringify(messages)).not.toContain("ada@example.org");
 	});
 });
 

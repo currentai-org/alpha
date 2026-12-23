@@ -24,7 +24,7 @@ import { randomUUID } from "node:crypto";
 import { logger } from "$lib/chat/server/logger";
 import { normalizeElicitationRequest, validateElicitationContent } from "$lib/chat/server/mcp/elicitationSchema";
 import { applyEvent, cut, emptyView } from "$lib/chat/acp/view";
-import type { AgentInfo, AgentPart, AgentSessionEvent, AgentSessionView, AgentStreamMessage, InputAnswer, InputAsk } from "$lib/chat/acp/types";
+import type { AgentPart, AgentSessionEvent, AgentSessionView, AgentStreamMessage, InputAnswer, InputAsk, ReportedInfo } from "$lib/chat/acp/types";
 import { eventFrom, infoFrom, MODE_OPTION, optionsFrom, settingsFrom, toolFrom } from "./fromV1";
 
 export const CLIENT_CAPABILITIES: ClientCapabilities = {
@@ -57,15 +57,18 @@ export class AgentError extends Error {
 /** The agent's own error, as an AgentError. Its text is the agent's, so it is bounded and quoted as such. */
 function agentError(e: unknown): AgentError {
 	if (e instanceof AgentError) return e;
-	if (e instanceof RequestError && e.code === -32000) return new AgentError("auth_required", "The agent needs you to sign in first.");
+	if (e instanceof RequestError && e.code === -32000) return new AgentError("auth_required", "The agent is not signed in. An admin needs to sign it in first.");
 	const said = e instanceof Error ? cut(e.message, 500) : "";
 	return new AgentError("failed", said ? `The agent reported a problem: ${said}` : "The agent reported a problem.");
 }
 
+/** What a connection tells its listeners. It holds all the agent said, so it goes to a person only through `messageFor`. */
+export type LinkMessage = AgentStreamMessage<ReportedInfo>;
+
 type Pending = { sessionId: string | null; settle: (answer: unknown) => void; ask: "permission" | InputAsk; choices?: Set<string> };
 
 export class AgentLink {
-	info: AgentInfo;
+	info: ReportedInfo;
 	/** When someone last watched or used this connection, for the idle sweep. */
 	lastUsed = Date.now();
 	private caps: AgentCapabilities = {};
@@ -80,7 +83,7 @@ export class AgentLink {
 	private readonly pending = new Map<string, Pending>();
 	/** Links the person agreed to open, by the agent's id, until the agent says they finished. */
 	private readonly openedLinks = new Map<string, string | null>();
-	private readonly listeners = new Set<(m: AgentStreamMessage) => void>();
+	private readonly listeners = new Set<(m: LinkMessage) => void>();
 
 	private constructor(
 		stream: Stream,
@@ -166,7 +169,7 @@ export class AgentLink {
 	}
 
 	/** Hears everything from now on, after one `hello` with all that is open. */
-	subscribe(listener: (m: AgentStreamMessage) => void): () => void {
+	subscribe(listener: (m: LinkMessage) => void): () => void {
 		const inputs = [...this.pending.values()].flatMap((p) => (p.sessionId === null && p.ask !== "permission" ? [p.ask] : []));
 		listener({ type: "hello", info: this.info, sessions: [...this.views.values()], inputs });
 		this.listeners.add(listener);
@@ -351,7 +354,7 @@ export class AgentLink {
 		return view;
 	}
 
-	private send(message: AgentStreamMessage): void {
+	private send(message: LinkMessage): void {
 		for (const listener of this.listeners) listener(message);
 	}
 

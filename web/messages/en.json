@@ -51,6 +51,7 @@
 	"product_agentsSignInWith": "Sign in with {method}",
 	"product_agentsSignOut": "Sign out of {agent}",
 	"product_agentsNoSignIn": "{agent} needs a sign-in this page can't carry out. Whoever runs this app can set it up.",
+	"product_agentsAskAdmin": "{agent} isn't signed in. Ask an admin to sign it in.",
 	"product_agentsNew": "New session",
 	"product_agentsSessions": "Your sessions",
 	"product_agentsNoSessions": "Sessions you start with {agent} appear here.",

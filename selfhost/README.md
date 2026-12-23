@@ -466,6 +466,10 @@ Before you turn agents on:
   Agents page is off.
 - **Everyone shares the agent's own credential.** Alpha shows each person only the sessions they started, but the
   agent sees them all as one client's.
+- **Only admins sign an agent in or out.** The agent may use one sign-in for every connection, so the Agents page
+  offers this, and shows the accounts in use, only to a role that may change configuration. Everyone else is told
+  to ask an admin. An agent that keeps a sign-in per connection needs its credential in `headers` instead. Alpha
+  can't restrict sign-in commands of the agent's own that are typed as a message.
 - **It needs one web process.** Live connections are in that process's memory, so two behind one address need
   sticky sessions.
 - **A connector's token leaves Alpha only when ticked.** Starting a session, a person can hand the agent the

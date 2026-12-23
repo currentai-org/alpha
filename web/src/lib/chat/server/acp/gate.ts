@@ -30,6 +30,15 @@ export function localAgentsAllowed(): boolean {
 	return !hostedDeployment() && flagEnabledOr(ACP_LOCAL_AGENTS_FLAG, () => false);
 }
 
+/**
+ * Whether this person may sign an agent in or out, and see the accounts it is signed in with. The protocol
+ * does not tie sign-in to one connection: an agent may keep it in stored tokens that every connection uses,
+ * so one person signing out, or in as themselves, can change it for everyone.
+ */
+export function mayManageAgentSignIn(locals: App.Locals): boolean {
+	return roleGrants(locals.user?.role, { config: "write" });
+}
+
 /** A local agent acts with this server's own access to the machine, so only an admin may drive one. */
 export function mayUseLocalAgents(locals: App.Locals): boolean {
 	return localAgentsAllowed() && roleGrants(locals.user?.role, { config: "write" });
