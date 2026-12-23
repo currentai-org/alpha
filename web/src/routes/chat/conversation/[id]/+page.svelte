@@ -249,6 +249,7 @@ Modified by Current AI from huggingface/chat-ui.
 	// A temporary chat is deleted once, the moment its page goes: another route, another chat,
 	// a reload or a closed tab. The daily sweep catches one whose request never arrived.
 	let temporaryDeleted: string | null = null;
+	let chatWindow = $state<ReturnType<typeof ChatWindow>>();
 	function leaveTemporary(): void {
 		const id = page.params.id;
 		if (!id || !data.temporary || temporaryDeleted === id) return;
@@ -1264,6 +1265,8 @@ Modified by Current AI from huggingface/chat-ui.
 						// The stored OAuth token was revoked or no longer matches scopes.
 						// Restart the OAuth flow and return to this conversation afterwards.
 						const next = encodeURIComponent(`${base}/conversation/${convId}`);
+						// A full load, so the window's own beforeNavigate can't tell it goes to sign-in.
+						await chatWindow?.keepDraftForSignIn();
 						window.location.assign(`${base}/login?next=${next}`);
 					} else {
 						// No toast. The failed turn's bubble renders this same message with its
@@ -2398,6 +2401,7 @@ Modified by Current AI from huggingface/chat-ui.
 {#if currentModel}
 	{@const model = currentModel}
 	<ChatWindow
+		bind:this={chatWindow}
 		loading={$loading}
 		{pending}
 		messages={$wipeCommitted ? [] : (messagesPath as Message[])}
