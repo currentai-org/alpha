@@ -1,0 +1,70 @@
+name: pills-check
+
+# Temporary, removed after its run. Tries this branch's window with alpha-mcp-ui-pills beside it on macOS and Windows.
+# The two are put together on the runner and stay there. Only screenshots are uploaded, never an installer.
+on:
+  push:
+    branches: [alpha-desktop-app]
+    paths: [".github/workflows/pills-check.yml", "desktop/scripts/pills-check/**"]
+
+permissions: {}
+
+concurrency:
+  group: pills-check
+  cancel-in-progress: true
+
+jobs:
+  window:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, runner: macos-15, bundles: dmg }
+          - { name: windows-x64, runner: windows-2025, bundles: nsis }
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - name: Put the two branches together, here only
+        working-directory: .
+        run: node desktop/scripts/pills-check/combine.mjs
+      - name: Install
+        run: |
+          pnpm --dir .. install --frozen-lockfile --filter aipotluck-web...
+          pnpm install --frozen-lockfile
+      - name: Gather the server and its Node
+        run: pnpm bundle
+      - name: Build the app
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: pnpm tauri build --bundles "$BUNDLES" -- --locked
+      - name: Use plugins' apps in its window
+        timeout-minutes: 15
+        run: |
+          shopt -s nullglob
+          node scripts/pills-check/walk.mjs src-tauri/target/release/bundle/{dmg/*.dmg,nsis/*.exe} shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pills-screenshots-${{ matrix.name }}
+          path: desktop/shots/*.png
+          if-no-files-found: warn
+          retention-days: 14
