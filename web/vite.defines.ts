@@ -16,7 +16,7 @@ export function copyEditEnabled(): boolean {
 	return deployEnvName() !== 'production' && !desktopBuild();
 }
 
-/** Whether this is the desktop app's build (desktop/scripts/build-web.mjs), the only one that can run with no
+/** Whether this is the desktop app's build (desktop/scripts/bundle.mjs), the only one that can run with no
  *  account (src/lib/chat/server/localRuntime.ts). Refused beside anything that marks a deployment, so
  *  the setting left in a hosted build's env fails that build instead of shipping the mode. */
 export function desktopBuild(env: Record<string, string | undefined> = process.env): boolean {

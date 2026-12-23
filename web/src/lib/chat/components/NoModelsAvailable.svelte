@@ -35,7 +35,9 @@
 	const unavailable = $derived(page.data.modelsUnavailable === true);
 
 	$effect(() => {
-		if (!unavailable && attempt >= MAX_ATTEMPTS) return;
+		// `attempt` is read first: read only behind `!unavailable`, it would not be tracked while the provider
+		// is down, and the load would be retried once and never again.
+		if (attempt >= MAX_ATTEMPTS && !unavailable) return;
 		const timer = setTimeout(async () => {
 			await safeInvalidate("app:models");
 			attempt += 1;
