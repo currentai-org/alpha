@@ -152,6 +152,14 @@
 			openFn = null;
 		};
 	});
+	// Nor does one whose pill has gone (its result is in another version of the answer): if the pill comes
+	// back, the app waits for a click again.
+	$effect(() => {
+		if (!openFn || open) return;
+		if (panel === panelKey(openFn)) panel = null;
+		openFn = null;
+		drop = 0;
+	});
 	onDestroy(() => {
 		if (panel?.startsWith('app:')) panel = null;
 	});
@@ -216,7 +224,7 @@
 
 {#if shown.length > 0}
 	<!-- Escape closes the app from whatever has focus in here. -->
-	<div bind:this={root} class="w-full pb-2" {onkeydown} data-mcp-apps>
+	<div bind:this={root} role="presentation" class="w-full pb-2" {onkeydown} data-mcp-apps>
 		{#if floating}
 			<div class="drop" style:--drop="{drop}px"></div>
 		{/if}

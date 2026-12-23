@@ -180,6 +180,23 @@ describe('opening an app from its pill', () => {
 		expect(opened()).toEqual([]);
 	});
 
+	it('never reopens an app whose pill went away and came back', async () => {
+		listed = [plugin('maps', { needsInput: true })];
+		const app = { arguments: {}, result: { content: [] } };
+		const messages = [{ mcpCalls: [{ server: 'maps', tool: 'show', outcome: 'ok', app }] }] as never;
+		const { screen, pill, surface, click } = await chat({ messages });
+		await click(maps.fnName);
+		await vi.waitFor(() => expect(opened()).toHaveLength(1));
+		await screen.rerender({ messages: [] });
+		await vi.waitFor(() => expect(pill(maps.fnName)).toBeNull());
+		await expect.element(screen.getByTestId('panel')).toHaveTextContent('none');
+		await screen.rerender({ messages });
+		await vi.waitFor(() => expect(pill(maps.fnName)).not.toBeNull());
+		await new Promise((done) => setTimeout(done, 300));
+		expect(surface()).toBeNull();
+		expect(opened()).toHaveLength(1);
+	});
+
 	it('asks before a tool that may change something, and runs it only with the yes it was given', async () => {
 		listed = [plugin('maps', { asks: true, policy: 'ask' })];
 		opens = [{ status: 200, body: card }];
