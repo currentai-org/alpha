@@ -537,6 +537,7 @@ issues and pull requests are welcome.
   - `docs/guides/upload-file-type-matrix.md` lists what each attached file type goes through.
   - `docs/guides/auto-model-routing.md` explains how Auto picks a model.
   - `docs/guides/local-client-downloads.md` explains the desktop app download links.
+  - `docs/guides/people-on-your-model-gateway.md` explains how to call your model gateway as each signed-in person.
 - `web/UPSTREAM.md` records the chat-ui commit Alpha forked from and which directories descend from it.
 
 `.github/workflows/` holds the CI that checks every pull request, builds and signs the images, cuts

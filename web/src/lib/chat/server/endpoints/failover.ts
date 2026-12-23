@@ -9,9 +9,11 @@ import {
 	isStreamEndedInError,
 	isUpstreamTimeout,
 	rateLimitDetail,
+	statusOf,
 	type HedgeThrottle,
 } from "./retryPolicy";
 import { MessageTooLongError } from "./openai/fitHistory";
+import { gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import { ToolRoundHandoff } from "./openai/calculateTool";
 import { noteAnswered, noteFailed } from "$lib/chat/server/modelBusy";
 
@@ -192,6 +194,14 @@ export class NoFirstChunkError extends Error {
 }
 
 /**
+ * With sign-in tokens on, the gateway saying no to one person: their sign-in, their budget, or a model their
+ * account does not have (a 404). It is answering everyone else, and the same token gets the same answer.
+ */
+function refusesThisPerson(err: unknown): boolean {
+	return gatewayUsesSignIn() && [401, 403, 404].includes(statusOf(err) ?? 0);
+}
+
+/**
  * A failure that says the model answered nobody, so it counts toward the model's busy mark (modelBusy.ts):
  * a 429, a gateway timeout, a 404 or other 5xx, or a lane that sent nothing before its give-up.
  * A 400 or a dropped connection says nothing settled about the model and is left out, and so does the
@@ -199,6 +209,7 @@ export class NoFirstChunkError extends Error {
  * answering everyone else.
  */
 function countsTowardBusy(err: unknown): boolean {
+	if (refusesThisPerson(err)) return false;
 	return (isRateLimited(err) && !isGatewayPolicyLimit(err)) || isUpstreamTimeout(err) || isHardUpstreamFailure(err) || err instanceof NoFirstChunkError;
 }
 
@@ -310,7 +321,7 @@ function hedgeTimer(ms: number): { promise: Promise<typeof HEDGE_TICK>; cancel: 
  *  second attempt computes it again. Nor is the operator's gateway refusing this person under its own
  *  rule (isGatewayPolicyLimit): a second attempt meets the same rule. */
 function worthRetrying(error: unknown, hasNextLane: boolean): boolean {
-	if (error instanceof MessageTooLongError || isGatewayPolicyLimit(error)) return false;
+	if (error instanceof MessageTooLongError || isGatewayPolicyLimit(error) || refusesThisPerson(error)) return false;
 	return !(hasNextLane && isRateLimited(error));
 }
 

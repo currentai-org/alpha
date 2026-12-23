@@ -8,6 +8,7 @@
 // The speech route opens it and synthesizes when the player fetches the clip, and only for whoever owns
 // that conversation: every fetch is a billed synthesis, so a copied URL must not be a ticket to one. DeepInfra keeps neither the text
 // nor the audio (deepinfra.com/docs/data).
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { CHAT_API_PATH } from "$lib/chat/paths";
 import { config } from "$lib/chat/server/config";
 import { firstKey } from "$lib/chat/server/env/firstKey";
@@ -133,7 +134,7 @@ export function synthesizeSpeech(clip: SpeechClip, signal?: AbortSignal): Promis
 	// The token's inference permission is granted on behalf of the org, so the router 403s without it
 	// (the same header transcribe/+server.ts sends).
 	const billTo = custom ? "" : firstKey(["HF_BILL_TO"], "readAloudBillTo", { allowEmpty: true });
-	return fetch(speechUrl(), {
+	return gatewayFetch(speechUrl(), {
 		method: "POST",
 		headers: {
 			...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),

@@ -10,12 +10,12 @@ import { requireAdminPermission } from "$lib/chat/server/adminAuth";
 // config:read.
 export const GET: RequestHandler = async ({ locals, cookies }) => {
 	await requireAdminPermission({ cookies, locals }, { config: "read" });
-	const { models } = await import("$lib/chat/server/models");
+	const { requestModels } = await import("$lib/chat/server/requestModels");
 	return superjsonResponse({
 		OPENAI_BASE_URL: config.OPENAI_BASE_URL,
 		OPENAI_API_KEY_SET: Boolean(config.OPENAI_API_KEY || config.HF_TOKEN),
 		LEGACY_HF_TOKEN_SET: Boolean(config.HF_TOKEN && !config.OPENAI_API_KEY),
-		MODELS_COUNT: models.length,
+		MODELS_COUNT: requestModels().length,
 		NODE_VERSION: process.versions.node,
 	});
 };

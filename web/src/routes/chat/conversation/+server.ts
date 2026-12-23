@@ -23,6 +23,7 @@ import {
 	SESSION_RATE_LIMIT_FAULT,
 } from "$lib/chat/server/textGeneration/faultInjection";
 import { enforceRequestRateLimits } from "$lib/chat/server/chat/rateLimit";
+import { requireGatewayAccess } from "$lib/chat/server/gatewayRefusal";
 import { MetricsServer } from "$lib/chat/server/metrics";
 import { activeWorkspaceIdFor } from "$lib/chat/server/currentWorkspace";
 import { CLIENT_INSTRUCTIONS_MAX_CHARS, exceedsClientInstructionsCap } from "$lib/chat/server/clientInstructions";
@@ -36,6 +37,8 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 
 	// This user's effective registry (catalog + their own local endpoint, if any) — a local model id
 	// only ever validates/resolves against this, never the raw global `models` export.
+	const sent = JSON.parse(body) as { model?: unknown } | null;
+	await requireGatewayAccess(typeof sent?.model === "string" ? sent.model : undefined);
 	const effectiveModels = await getEffectiveModels(locals);
 
 	const parsedBody = z
@@ -45,7 +48,7 @@ export const POST: RequestHandler = async ({ locals, request, getClientAddress }
 			// A temporary chat (temporaryChat.ts): in no list, deleted when its tab leaves it.
 			temporary: z.boolean().optional(),
 		})
-		.safeParse(JSON.parse(body));
+		.safeParse(sent);
 
 	if (!parsedBody.success) {
 		error(400, "Invalid request");

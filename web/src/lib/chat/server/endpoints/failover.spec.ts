@@ -14,6 +14,10 @@ import type { Endpoint, EndpointParameters, TextGenerationStreamOutputSimplified
 const busy = vi.hoisted(() => ({ noteFailed: vi.fn(), noteAnswered: vi.fn() }));
 vi.mock("$lib/chat/server/modelBusy", () => busy);
 
+// Whether people's own sign-in tokens go to the gateway (gatewaySignIn.ts).
+const signIn = vi.hoisted(() => ({ on: false }));
+vi.mock("$lib/chat/server/gatewaySignIn", () => ({ gatewayUsesSignIn: () => signIn.on }));
+
 // Minimal stand-in for a streamed chunk — the wrapper is agnostic to the payload shape, it only cares
 // about WHEN the first value arrives vs. when an error is thrown.
 const chunk = (text: string): TextGenerationStreamOutputSimplified =>
@@ -937,6 +941,24 @@ describe("a silent last lane ends the turn at its give-up, not the watchdog", ()
 			const ep = withFailover([down], { lastLaneGiveUpMs: 3_000, busyKey: "mistralai/mistral-large-2610" });
 			expect(await settleWithin(ep, {} as EndpointParameters, GIVE_UP_WINDOW_MS)).toMatchObject({ status });
 			await vi.waitFor(() => expect(busy.noteFailed, String(status)).toHaveBeenCalledWith("mistralai/mistral-large-2610"));
+		}
+	});
+
+	it("with sign-in tokens on, never counts or resends the gateway refusing one person: signed out, over budget, or not their model", async () => {
+		signIn.on = true;
+		try {
+			for (const status of [401, 403, 404]) {
+				busy.noteFailed.mockClear();
+				const lane = vi.fn<Endpoint>(async () => {
+					throw Object.assign(new Error(`${status}`), { status });
+				});
+				const ep = withFailover([lane], { lastLaneGiveUpMs: 3_000, busyKey: "org/a" });
+				expect(await settleWithin(ep, {} as EndpointParameters, GIVE_UP_WINDOW_MS)).toMatchObject({ status });
+				expect(busy.noteFailed, `${status}: one person's refusal marked the model busy for everyone`).not.toHaveBeenCalled();
+				expect(lane, `${status}: the same token was refused twice`).toHaveBeenCalledTimes(1);
+			}
+		} finally {
+			signIn.on = false;
 		}
 	});
 

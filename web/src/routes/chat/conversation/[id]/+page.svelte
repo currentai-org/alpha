@@ -30,6 +30,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import { deleteTemporaryChat } from "$lib/chat/stores/temporaryChat";
 	import { UrlDependency } from "$lib/chat/types/UrlDependency";
 	import { safeInvalidate } from "$lib/chat/utils/safeInvalidate";
+	import { isGatewayProblem } from "$lib/chat/types/GatewayProblem";
 	import { continuedAnswerStart, visibleAnswerText } from "$lib/chat/utils/continueAnswer";
 	import { wipeCommitted, wipeInProgress } from "$lib/chat/stores/deleteAll";
 	import { base } from "$lib/chat/paths";
@@ -139,6 +140,16 @@ Modified by Current AI from huggingface/chat-ui.
 	const convsStore = useConversationsStore();
 	// Same rule: read the footprint store during init, use it inside the stream callback.
 	const footprint = useSessionFootprintStore();
+
+	// The model gateway refused this person (MODEL_GATEWAY_USES_SIGN_IN). The composer's notice says why and
+	// what to do, in their language, so it takes the toast's place once the page has read the reason.
+	async function showGatewayProblem() {
+		if (!page.data.modelsRefreshMs) return;
+		await safeInvalidate("app:models");
+		if (!page.data.gatewayProblem) return;
+		error.set(undefined);
+		errorHeld.set(false);
+	}
 
 	let convId = $derived(page.params.id ?? "");
 	// Whether a turn is running in the conversation on screen. Keyed by conversation, so a turn still
@@ -971,6 +982,7 @@ Modified by Current AI from huggingface/chat-ui.
 					if (refused && err.retryAfterSeconds) {
 						sendHeldUntil.set(Date.now() + err.retryAfterSeconds * 1000);
 					}
+					if (refused && (err.status === 401 || err.status === 403)) void showGatewayProblem();
 					if (refused && !edited) {
 						if (!notStored) errorHeld.set(true);
 						// The attachment IS the reason for these; leaving it on the composer makes a resend
@@ -1280,6 +1292,7 @@ Modified by Current AI from huggingface/chat-ui.
 						turnErrored = true;
 						// The operator's gateway refused this person under its own rule and said how long:
 						// Send is held and counted down, as for our own limit before the stream.
+						if (isGatewayProblem(update.reason)) void showGatewayProblem();
 						if (update.reason === GATEWAY_LIMIT_REASON && update.retryAfterSeconds) {
 							sendHeldUntil.set(Date.now() + update.retryAfterSeconds * 1000);
 						}

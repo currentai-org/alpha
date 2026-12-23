@@ -11,7 +11,7 @@ import { effectivePreprompt, resolveTurnPreferences } from "$lib/chat/server/tex
 import { authCondition } from "$lib/chat/server/auth";
 import { logger } from "$lib/chat/server/logger";
 import { collections } from "$lib/chat/server/database";
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import { resolveConversationModel } from "$lib/chat/server/conversationModel";
 import { getEffectiveModels } from "$lib/chat/server/localModels";
 import { hydratePostedHistory } from "$lib/chat/server/chat/sealedTurn";
@@ -43,7 +43,7 @@ async function promptResponse(conv: Conversation, messageId: string, locals: App
 	// registry no longer has, and this debug view should show the prompt it WOULD send rather than 404.
 	// See conversationModel.ts.
 	const effectiveModels = await getEffectiveModels(locals);
-	const { model } = resolveConversationModel(effectiveModels, defaultModel, conv.model);
+	const { model } = resolveConversationModel(effectiveModels, requestDefaultModel(), conv.model);
 
 	const messagesUpTo = buildSubtree(conv, messageId);
 	// A message still sealed here was never opened, so a prompt built from it would be missing its words.

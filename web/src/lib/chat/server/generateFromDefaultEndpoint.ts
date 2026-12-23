@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
-import { taskModel, models } from "$lib/chat/server/models";
+import { requestModels, requestTaskModel } from "$lib/chat/server/requestModels";
 import { logger } from "$lib/chat/server/logger";
 import { MessageUpdateType, type MessageUpdate } from "$lib/chat/types/MessageUpdate";
 import type { EndpointMessage } from "./endpoints/types";
@@ -149,7 +149,8 @@ export async function* generateFromDefaultEndpoint({
 		// logs both ids at warn so the swap can be found in Axiom. Once per id per
 		// instance: the misconfiguration is the same on every call, and a title per turn would bury the
 		// line it exists to surface.
-		const found = modelId ? models.find((m) => m.id === modelId) : undefined;
+		const taskModel = requestTaskModel();
+		const found = modelId ? requestModels().find((m) => m.id === modelId) : undefined;
 		if (modelId && !found && !substitutedSideCallIds.has(modelId)) {
 			substitutedSideCallIds.add(modelId);
 			logger.warn(

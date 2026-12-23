@@ -9,7 +9,7 @@ import { error } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { z } from "zod";
 import { requireAdminPermission } from "$lib/chat/server/adminAuth";
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import { buildPersonaPrompt, resolveDecoding } from "$lib/chat/server/textGeneration/persona";
 import sliceJson from "../../../../../../evals/mini/slice.json";
 import {
@@ -108,6 +108,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 	if (!parsed.success) throw error(400, "bad request");
 	const { persona } = parsed.data;
 
+	const defaultModel = requestDefaultModel();
 	const model = defaultModel?.id ?? defaultModel?.name ?? "";
 	// Same identity-token fill as the live chat, so the canary reflects what users would see.
 	const system = buildPersonaPrompt(model, persona);

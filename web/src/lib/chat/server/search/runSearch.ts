@@ -29,7 +29,7 @@ import type { ServingLaneModel } from "$lib/chat/server/endpoints/openai/provide
 import { logger } from "$lib/chat/server/logger";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import { resolveClassifierLane } from "$lib/chat/server/endpoints/openai/providerPin";
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import { embeddingBaseUrl, embeddingEndpointUrl, embeddingModel } from "$lib/chat/server/rag/env";
 import { assistedByEntry } from "$lib/chat/messageProvenance";
 import type { AssistedBy } from "$lib/chat/types/Message";
@@ -119,7 +119,7 @@ export async function decideWebSearch(
 			if (!d.ok) fallback = "vision-call-failed";
 			else {
 				const lane = resolveClassifierLane(
-					servingModel ?? defaultModel,
+					servingModel ?? requestDefaultModel(),
 					config.OPENAI_BASE_URL,
 					config.OPENAI_PROVIDER
 				);
@@ -139,7 +139,7 @@ export async function decideWebSearch(
 				if (!d.ok) fallback = "tool-call-failed";
 				else {
 					const lane = resolveClassifierLane(
-						servingModel ?? defaultModel,
+						servingModel ?? requestDefaultModel(),
 						config.OPENAI_BASE_URL,
 						config.OPENAI_PROVIDER
 					);

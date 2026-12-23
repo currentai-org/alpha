@@ -30,6 +30,7 @@ import {
 	fuzzOverrideAuthorized,
 	fuzzOverrideEnabled,
 } from "$lib/chat/server/flags";
+import { enterGatewayPerson } from "$lib/chat/server/personModels";
 import { flagEmail } from "$lib/chat/server/flagEmail";
 import {
 	ACCOUNT_ROLLOUT_PROBE_HEADER,
@@ -97,6 +98,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				return resolve(event);
 			}
 
+			let needsModels = true;
 			// Gate requests on the model registry — a no-op once built. When the load-time build failed
 			// (upstream blip), this RETRIES it, so a failed top-level await never leaves the
 			// instance permanently unusable (see ensureModelsReady). A later
@@ -134,6 +136,7 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					p === `${CHAT_ROUTE_ROOT}/api/version` ||
 					p.includes("/.well-known/") ||
 					p.startsWith(`${CHAT_ROUTE_ROOT}/admin`);
+				needsModels = !modelFree;
 				if (!modelFree) {
 					const { ensureModelsReady, registryCanServe } = await import("$lib/chat/server/models");
 					const isGet = event.request.method === "GET";
@@ -336,6 +339,10 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				const accountFlags = await accountFlagValues(auth.user._id.toString(), flagEmail(auth.user));
 				if (accountFlags) updateRequestContext({ accountFlags });
 			}
+
+			// With MODEL_GATEWAY_USES_SIGN_IN on, this request's model calls are this person's, and so is the list
+			// of models it shows. A no-op with the setting off.
+			await enterGatewayPerson(auth.user, { list: needsModels });
 
 			// The account's own stored admin flag, as the resolver read it.
 			event.locals.isAdmin = auth.isAdmin;

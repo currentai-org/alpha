@@ -545,6 +545,7 @@ services:
     environment:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-none}
+      MODEL_GATEWAY_USES_SIGN_IN: ${MODEL_GATEWAY_USES_SIGN_IN:-}
     restart: "no"
 
   # A spending cap per person, under the `money-cap` profile: Otari (Apache-2.0) between Alpha and the

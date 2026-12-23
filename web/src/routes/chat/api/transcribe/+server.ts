@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { error } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { VOICE_RECORDING_MAX_BYTES, voiceRecordingTooLargeMessage } from "$lib/chat/constants/uploadLimits";
@@ -135,14 +136,14 @@ export async function POST({ request, locals, getClientAddress }) {
 				);
 				form.append("model", transcriptionModel);
 				form.append("response_format", "json");
-				return fetch(apiUrl, {
+				return gatewayFetch(apiUrl, {
 					method: "POST",
 					headers: token ? { Authorization: `Bearer ${token}` } : {},
 					body: form,
 					signal,
 				});
 			}
-			return fetch(apiUrl, {
+			return gatewayFetch(apiUrl, {
 				method: "POST",
 				headers: {
 					Authorization: `Bearer ${token}`,

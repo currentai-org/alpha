@@ -77,6 +77,7 @@ import { HEDGE_TOOL_ROUNDS_FLAG } from "../failover";
 import { GATEWAY_ERROR_CODE_HEADER } from "../retryPolicy";
 import { upstreamFetch } from "../../upstreamFetch";
 import { backendForDeployment } from "./gatewayDeployments";
+import { gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import {
 	TurnPace,
 	expectedAnswerRoundMs,
@@ -422,10 +423,13 @@ export async function endpointOai(
 			const litellmDeployment = response.headers.get("x-litellm-model-id") || undefined;
 			const litellmBackend =
 				response.headers.get("x-litellm-model-api-base") ||
-				(await backendForDeployment(litellmDeployment, {
-					baseURL,
-					authorization: new Headers(init?.headers).get("authorization"),
-				}));
+				// That list is cached for everyone, and with sign-in tokens on it would be one person's view.
+				(gatewayUsesSignIn()
+					? undefined
+					: await backendForDeployment(litellmDeployment, {
+							baseURL,
+							authorization: new Headers(init?.headers).get("authorization"),
+						}));
 			if (litellmBackend) {
 				routerMetadata = { ...routerMetadata, backend: litellmBackend };
 				const servesUserAnswer =
@@ -611,9 +615,13 @@ export async function endpointOai(
 	const everyLanePaymentRequired = () =>
 		Object.assign(new Error('402 {"error":"Pay-as-you go is not enabled for provider scaleway yet."}'), { status: 402 });
 
+	/** With sign-in tokens on, the token already says who the call is for, and a second name for the same
+	 *  person would be counted as someone else. */
+	const sendsUser = () => (gatewayUsesSignIn() ? undefined : config.MODEL_GATEWAY_SENDS_USER);
+
 	/** Who the call is for, as the operator's own gateway counts per-user limits (gatewayEndUser). */
 	const endUser = (locals: EndpointParameters["locals"]) =>
-		gatewayEndUser(config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
+		gatewayEndUser(sendsUser(), baseURL, config.OPENAI_BASE_URL, {
 			userId: gatewayUserId(locals?.user),
 			sessionId: locals?.sessionId,
 		});
@@ -639,7 +647,7 @@ export async function endpointOai(
 		// lane's own bill-to rides in its defaultHeaders (modelsCatalog.ts), which this still overrides.
 		...hfBillToHeader(baseURL, { ownLane: false }, locals?.billingOrganization),
 		// The operator's gateway may read who the call is for from a header (gatewayEndUserHeader).
-		...gatewayEndUserHeader(config.MODEL_GATEWAY_USER_HEADER, config.MODEL_GATEWAY_SENDS_USER, baseURL, config.OPENAI_BASE_URL, {
+		...gatewayEndUserHeader(config.MODEL_GATEWAY_USER_HEADER, sendsUser(), baseURL, config.OPENAI_BASE_URL, {
 			userId: gatewayUserId(locals?.user),
 			sessionId: locals?.sessionId,
 		}),
@@ -919,7 +927,7 @@ export async function endpointOai(
 					? reasoningOffRequest(modelId, baseURL, config.OPENAI_BASE_URL)
 					: undefined;
 			const modelFor = async (msgs: typeof messagesOpenAI): Promise<string> => {
-				if (!strictLane || !servesUserAnswer || !carriesNonUserRole(msgs))
+				if (!strictLane || !servesUserAnswer || !carriesNonUserRole(msgs) || gatewayUsesSignIn())
 					return reasoningOff?.model ?? modelId;
 				return (await roleCapableDeployment(modelId, baseURL, apiKey)) ?? modelId;
 			};

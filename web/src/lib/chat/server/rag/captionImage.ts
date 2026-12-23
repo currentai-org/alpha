@@ -78,6 +78,11 @@ export function assembleImageText(fields: VisionFields): string {
 	return parts.join("\n\n");
 }
 
+async function requestRegistry() {
+	const { requestModels, requestDefaultModel } = await import("$lib/chat/server/requestModels");
+	return { models: requestModels(), defaultModel: requestDefaultModel() };
+}
+
 /** The vision model id: explicit RAG_VISION_MODEL / router multimodal model, else the first
  *  multimodal model in the registry, else the default served model. The models registry is imported
  *  lazily — it builds itself at import time and throws without OPENAI_BASE_URL, which must not happen
@@ -91,7 +96,7 @@ export async function pickVisionModel(registry?: {
 }): Promise<string> {
 	const configured = ragVisionModel();
 	if (configured) return configured;
-	const { models, defaultModel } = registry ?? (await import("$lib/chat/server/models"));
+	const { models, defaultModel } = registry ?? (await requestRegistry());
 	const mm = models.find((m) => m.multimodal);
 	if (mm) return mm.id;
 	const fallback = defaultModel?.id ?? defaultModel?.name ?? "";

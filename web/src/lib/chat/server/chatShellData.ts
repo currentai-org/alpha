@@ -3,7 +3,9 @@ import { error, type Cookies } from '@sveltejs/kit';
 import { authenticateRequest } from '$lib/chat/server/auth';
 import { GuestSessionMintRefused } from '$lib/chat/server/db/guestSessionMintAllowance';
 import { config } from '$lib/chat/server/config';
-import { defaultModel, registryCanServe } from '$lib/chat/server/models';
+import { requestCanServe, requestDefaultModel } from '$lib/chat/server/requestModels';
+import { gatewayProblem, PAGE_ASKS_EVERY_MS } from '$lib/chat/server/personModels';
+import { gatewayUsesSignIn } from '$lib/chat/server/gatewaySignIn';
 import { servingFor } from '$lib/chat/server/serving';
 import { resolveTriggerStrategy } from '$lib/chat/search/triggerStrategy';
 import { getTuning } from '$lib/chat/server/tuning';
@@ -145,6 +147,7 @@ export async function loadChatShellData(
 		}
 	}
 
+	const defaultModel = requestDefaultModel();
 	const defaultModelId = models[0]?.id ?? defaultModel?.id;
 
 	return {
@@ -181,7 +184,11 @@ export async function loadChatShellData(
 		// True while the model registry cannot serve (its model provider was unreachable): the page still
 		// renders, with an empty model list, and the chat says the model is unavailable instead of
 		// offering a composer. handle.ts lets page loads through in that state.
-		modelsUnavailable: !registryCanServe(),
+		modelsUnavailable: !requestCanServe(),
+		// With MODEL_GATEWAY_USES_SIGN_IN on: why the model gateway is not answering this person, and how
+		// often an open page asks whether their models changed. Both null with the setting off.
+		gatewayProblem: gatewayProblem() ?? null,
+		modelsRefreshMs: gatewayUsesSignIn() ? PAGE_ASKS_EVERY_MS : null,
 		// Models whose turns keep ending on a 429 right now. Auto skips them; a hand pick stays.
 		busyModels: busyModelIds,
 		// How often an open tab re-reads those marks from /chat/api/busy (routing/busyHere.ts).

@@ -46,6 +46,10 @@ grep -q "in OPENAI_API_KEY (403)" "$dir/other-team.out" || fail "other-team: doe
 run good "$base" good-key 0
 run no-key "$base" none 0
 run unset-base "" made-up-key-0123456789 0
+# With people's own sign-in tokens on, the key is not used, so it is neither sent nor allowed to stop a start.
+MODEL_GATEWAY_USES_SIGN_IN=true run sign-in "$base" made-up-key-0123456789 0
+grep -q "not used" "$dir/sign-in.out" || fail "sign-in: the key was checked: $(cat "$dir/sign-in.out")"
+MODEL_GATEWAY_USES_SIGN_IN=false run sign-in-off "$base" made-up-key-0123456789 1
 # A port nothing listens on: a provider that cannot be reached never stops a start.
 closed=$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 run unreachable "http://127.0.0.1:$closed/v1" made-up-key-0123456789 0

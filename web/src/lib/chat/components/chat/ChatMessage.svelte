@@ -4,6 +4,8 @@ SPDX-License-Identifier: Apache-2.0
 Modified by Current AI from huggingface/chat-ui.
 -->
 <script lang="ts">
+	import { gatewayProblemCopy } from '$lib/chat/gatewayProblemCopy';
+	import { isGatewayProblem } from '$lib/chat/types/GatewayProblem';
 	import { messageTooLongMessage } from '$lib/chat/utils/messageTooLong';
 	import type { Message } from '$lib/chat/types/Message';
 	import { untrack } from 'svelte';
@@ -652,7 +654,11 @@ Modified by Current AI from huggingface/chat-ui.
 					update.type === MessageUpdateType.Status && update.status === MessageUpdateStatus.Error
 			)
 	);
-	const errorNoticeMessage = $derived(errorUpdate?.message);
+	const errorNoticeMessage = $derived(
+		isGatewayProblem(errorUpdate?.reason)
+			? (gatewayProblemCopy(errorUpdate.reason, true) ?? errorUpdate.message)
+			: errorUpdate?.message
+	);
 	// Our own time limit ended the turn. The model may have been working the whole time, so
 	// beside Retry the notice offers another model rather than leaving Retry the only way on.
 	const offersAnotherModel = $derived(errorUpdate?.reason === WATCHDOG_TIMEOUT_REASON);

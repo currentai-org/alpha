@@ -14,6 +14,7 @@
 // It fails OPEN. Any check it cannot finish — the key or the endpoint unset, a non-2xx, a network error, a bad body, a result
 // count that is not the window count, or no answer within one budget for the whole check — is `unknown`, and
 // `unknown` never flags. Nothing here logs; the caller logs the verdict, never the text.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { MILA_SP_GUARD } from "../../../../../config/safetyScreen";
 import { judgeApiBase } from "./judgeApiBase";
 
@@ -113,7 +114,7 @@ export async function milaSpScore(text: string, signal?: AbortSignal, overrides:
 	if (!key) return { verdict: "unknown", reason: "config" };
 	const apiBase = overrides.apiBase ?? milaSpApiBase();
 	if (!apiBase) return { verdict: "unknown", reason: "config" };
-	const doFetch = overrides.fetchImpl ?? globalThis.fetch;
+	const doFetch = overrides.fetchImpl ?? gatewayFetch;
 	const threshold = overrides.threshold ?? MILA_SP_GUARD.threshold;
 	const budget = AbortSignal.timeout(overrides.timeoutMs ?? MILA_SP_GUARD.timeoutMs);
 	const callSignal = signal ? AbortSignal.any([signal, budget]) : budget;

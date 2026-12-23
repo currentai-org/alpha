@@ -370,6 +370,9 @@ type ExtraConfigKeys =
 	// MODEL_GATEWAY_USER_HEADER names a header that carries the same id as `user`, for a gateway that reads it from a
 	// header (a LiteLLM set up for Open WebUI reads X-OpenWebUI-User-Id). Needs MODEL_GATEWAY_SENDS_USER=true.
 	| "MODEL_GATEWAY_USER_HEADER"
+	// MODEL_GATEWAY_USES_SIGN_IN=true sends each person's own sign-in token to OPENAI_BASE_URL instead of
+	// OPENAI_API_KEY, and never the key (gatewaySignIn.ts). Unset sends the key.
+	| "MODEL_GATEWAY_USES_SIGN_IN"
 	// Warm-leg debounce test seam (warm.ts): when set, REPLACES every leg's throttle window so the spec
 	// can pick one large enough that real elapsed time cannot reach it. Config, not a flag — nothing is
 	// gated on it and it only widens a debounce. Unset in every deployed config (per-leg defaults stand);

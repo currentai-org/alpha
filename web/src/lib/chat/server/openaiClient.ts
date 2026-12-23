@@ -1,6 +1,7 @@
 import type { ClientOptions } from "openai";
 import type OpenAI from "openai";
 import { config } from "$lib/chat/server/config";
+import { gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import { upstreamFetch } from "$lib/chat/server/upstreamFetch";
 
 /**
@@ -40,6 +41,9 @@ export async function createOpenAIClient(
 	const { OpenAI } = await import("openai");
 	return new OpenAI({
 		...opts,
+		// The SDK refuses to start without a key. With sign-in tokens on, OPENAI_API_KEY may be unset, and
+		// upstreamFetch puts the person's token where this placeholder is.
+		...(!opts.apiKey && gatewayUsesSignIn() ? { apiKey: "signed-in-person" } : {}),
 		fetch: opts.fetch ?? upstreamFetch,
 		maxRetries: Number(Reflect.get(config, "OPENAI_MAX_RETRIES")) || 0,
 	});

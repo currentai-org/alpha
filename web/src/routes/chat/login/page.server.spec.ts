@@ -30,9 +30,10 @@ vi.mock("$lib/chat/server/db/client", () => {
 const { load } = await import("./+page.server");
 
 type User = { id: string } | undefined;
-function fakeEvent(opts?: { user?: User; next?: string }) {
+function fakeEvent(opts?: { user?: User; next?: string; again?: boolean }) {
 	const url = new URL("https://develop.aipotluck.org/chat/login");
 	if (opts?.next !== undefined) url.searchParams.set("next", opts.next);
+	if (opts?.again) url.searchParams.set("again", "1");
 	return { locals: { user: opts?.user }, url } as Parameters<typeof load>[0];
 }
 
@@ -196,5 +197,14 @@ describe("login +page.server load — `next`", () => {
 		);
 		expect(threw.status).toBe(302);
 		expect(threw.location).toBe("/chat/");
+	});
+});
+
+describe("login +page.server load — someone whose organisation sign-in ended while their session goes on", () => {
+	it("is shown the page with sign-in tokens on, and is sent back as before with them off", async () => {
+		cfg.MODEL_GATEWAY_USES_SIGN_IN = "true";
+		expect((await loadProviders({ user: { id: "u" }, again: true, next: "/chat/x" })).next).toBe("/chat/x");
+		cfg.MODEL_GATEWAY_USES_SIGN_IN = "";
+		expect(await catchRedirect(load(fakeEvent({ user: { id: "u" }, again: true })))).toMatchObject({ status: 302 });
 	});
 });

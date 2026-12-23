@@ -13,6 +13,10 @@ const TIMEOUT_MS = 5_000;
 export async function check(env = process.env, fetchImpl = fetch) {
 	const base = (env.OPENAI_BASE_URL || "").trim().replace(/\/+$/, "");
 	const key = (env.OPENAI_API_KEY || "").trim();
+	// Alpha sends each person's own sign-in token there instead, so the key goes nowhere, here included. Any value
+	// but "false" counts: one the app doesn't know stops the app itself, which says so.
+	if (!["", "false"].includes((env.MODEL_GATEWAY_USES_SIGN_IN || "").trim().toLowerCase()))
+		return { ok: true, said: "not used: MODEL_GATEWAY_USES_SIGN_IN is set" };
 	if (!base || !key || key === "none") return { ok: true, said: "no OPENAI_API_KEY to check" };
 	let host = base;
 	try {

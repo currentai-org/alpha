@@ -416,7 +416,7 @@ async function pipelinePrompt(ctx: TextGenerationContext, turnPrefs: TurnPrefere
 	// pre-request serving claim.
 	await ensureFlagsPolled();
 	// The model button lists the registry's listed models (getLayoutModels), and the feature facts name the same list.
-	const { models: listedModels } = await import('$lib/chat/server/models');
+	const listedModels = (await import('$lib/chat/server/requestModels')).requestModels();
 	const provenanceFacts = provenanceFactsEnabled()
 		? buildProvenanceFacts({
 				modelId: ctx.model.id ?? ctx.model.name,

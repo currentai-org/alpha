@@ -33,7 +33,7 @@ import { statusPageUrl } from "$lib/chat/server/statusPage";
 import { selfHostEdition } from "$lib/chat/server/edition";
 import { custodialStorageViewEnabledForUser } from "$lib/chat/server/storage/custodialStorageGate";
 import { collections } from "$lib/chat/server/database";
-import { defaultModel, models } from "$lib/chat/server/models";
+import { requestDefaultModel, requestModels } from "$lib/chat/server/requestModels";
 import type { AnswerLanguage, Emojis, Format, Length, Tone } from "$lib/chat/answerPreferences";
 import { logger } from "$lib/chat/server/logger";
 import { captureServerException } from "$lib/chat/server/errorTracking";
@@ -129,6 +129,7 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 	// evaluate the storage gate against, so that read is skipped: the surface needs an account anyway.
 	const accountId = locals.user?._id?.toString();
 	const custodialStorageAllowed = accountId ? await custodialStorageViewEnabledForUser(accountId) : false;
+	const models = requestModels();
 	return {
 		loginEnabled: loginEnabled(),
 		// Ships the SAME condition handle.ts's two server-side force-login gates require alongside
@@ -237,14 +238,13 @@ export function standIn(model: { id: string; endpoints?: unknown[] }): string | 
 
 export async function getLayoutModels(_locals: App.Locals): Promise<GETModelsResponse> {
 	try {
-		const { models: registry } = await import("$lib/chat/server/models");
 		// This user's local (LAN/self-hosted) endpoint, if any (localModels.ts) — never merged into the
 		// shared registry above, since that array is process-wide; appended here, per-request, so it
 		// only ever appears for the user whose DB row it came from.
 		const local = await resolveLocalModelsForUser(_locals);
 		// Parsed, not just mapped: the schema strips whatever `providers` and `parameters` carry
 		// beyond the fields it names.
-		const listed = [...registry, ...local]
+		const listed = [...requestModels(), ...local]
 			.filter((m) => m.unlisted == false)
 			.map((model) => ({
 				id: model.id,
@@ -337,6 +337,8 @@ export async function getLayoutSettings(locals: App.Locals): Promise<LayoutSetti
 	// Only once a registry has been published. While the model provider is unreachable the registry is
 	// empty and there is no default to reset to, so a saved pick is left as it is rather than the load
 	// throwing on `defaultModel.id`.
+	const models = requestModels();
+	const defaultModel = requestDefaultModel();
 	const canServe = defaultModel !== undefined;
 	const effectiveValidModelIdSchema = await getEffectiveValidModelIdSchema(locals);
 	if (

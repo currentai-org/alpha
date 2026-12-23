@@ -18,9 +18,16 @@
 	not build because the model provider is unreachable. That is neither "starting up" nor
 	"not configured", so it gets its own copy, and the load keeps being retried at the server's retry
 	cooldown so the composer comes back on its own once the provider does.
+
+	A fourth is about the person, not the server: `gatewayProblem` (personModels.ts) says their own sign-in
+	or account is why there are no models, and what to do about it.
 -->
 <script lang="ts">
 	import { page } from "$app/state";
+	import { Button } from "@aipotluck/alpha-ds";
+	import { m } from "$lib/paraglide/messages.js";
+	import { gatewayProblemCopy, offersSignIn, signInAgainHref } from "$lib/chat/gatewayProblemCopy";
+	import type { GatewayProblem } from "$lib/chat/types/GatewayProblem";
 	import { safeInvalidate } from "$lib/chat/utils/safeInvalidate";
 
 	const MAX_ATTEMPTS = 3;
@@ -30,6 +37,9 @@
 
 	let attempt = $state(0);
 	const unavailable = $derived(page.data.modelsUnavailable === true);
+	// With MODEL_GATEWAY_USES_SIGN_IN on, why this person in particular has no models.
+	const problem = $derived((page.data.gatewayProblem ?? undefined) as GatewayProblem | undefined);
+	const problemText = $derived(problem && gatewayProblemCopy(problem, !!page.data.user));
 
 	$effect(() => {
 		if (!unavailable && attempt >= MAX_ATTEMPTS) return;
@@ -41,7 +51,16 @@
 	});
 </script>
 
-{#if unavailable}
+{#if problem && problemText}
+	<div role="alert" class="mx-auto my-20 flex max-w-xl flex-col items-center gap-4 border border-line-2 p-6 text-center">
+		<p class="text-fg-1">{problemText}</p>
+		{#if offersSignIn(problem)}
+			<Button variant="primary" casing="sentence" href={signInAgainHref(page.url)}>
+				{page.data.user ? m.account_signInAgain() : m.product_signIn()}
+			</Button>
+		{/if}
+	</div>
+{:else if unavailable}
 	<div role="alert" class="mx-auto my-20 max-w-xl border border-line-2 p-6 text-center">
 		<h2 class="mb-2 text-subhead font-semibold">The model is unavailable right now</h2>
 		<p class="text-fg-2">

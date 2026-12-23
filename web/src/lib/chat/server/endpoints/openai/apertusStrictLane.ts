@@ -19,6 +19,7 @@
 //
 // Which models take the lane is their `strictLane` field in harnessProfiles.ts.
 
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { logger } from "$lib/chat/server/logger";
 
 /**
@@ -100,7 +101,7 @@ export async function roleCapableDeployment(
 	group: string,
 	baseURL: string,
 	apiKey: string | undefined,
-	fetchImpl: typeof fetch = fetch
+	fetchImpl: typeof fetch = gatewayFetch
 ): Promise<string | undefined> {
 	const hosts = ROLE_CAPABLE_HOSTS[group.trim().toLowerCase()];
 	if (!hosts?.length) return undefined;

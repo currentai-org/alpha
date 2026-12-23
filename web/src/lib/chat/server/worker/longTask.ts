@@ -14,6 +14,7 @@
 // task that already posted a turn picks that turn up, by continuing its answer or, when there is no answer
 // text yet, by a Retry of that answer, so the conversation never carries the task's text twice and
 // the sandbox workspace still holds every file the earlier run wrote.
+import { enterGatewayPerson } from "$lib/chat/server/personModels";
 import { ObjectId } from "bson";
 import { logger } from "$lib/chat/server/logger";
 import {
@@ -419,6 +420,9 @@ export async function defaultLongTaskDeps(): Promise<LongTaskDeps> {
 					const accountFlags = await accountFlagValues(locals.user._id.toString(), flagEmail(locals.user));
 					if (accountFlags) updateRequestContext({ accountFlags });
 				}
+				// Nobody is at the browser, but the task is its owner's, and so are its model calls. It runs on
+				// their stored sign-in, and stops with the sign-in message once that has ended.
+				await enterGatewayPerson(locals.user);
 				return fn();
 			}),
 	};

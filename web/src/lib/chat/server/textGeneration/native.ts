@@ -115,7 +115,7 @@ export async function toolTurnPrompt(
 	const pastChats = await pastChatsForTurn(ctx.locals, turnPrefs.searchPastChats, ctx.conv._id.toString());
 	const pastChatsOwner = pastChats.state === "on" ? pastChats.owner : undefined;
 	const previous = previousServedRecord(ctx.messages);
-	const { models: listedModels } = await import("$lib/chat/server/models");
+	const listedModels = (await import("$lib/chat/server/requestModels")).requestModels();
 	const features = resolveFeatureFacts(ctx.model, {
 		webSearchMode: ctx.webSearchMode,
 		speakMode: resolveSpeakMode(ctx.speakMode, ctx.speakAll),

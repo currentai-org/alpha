@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import type { AnswerLanguage, Emojis, Format, Length, Tone } from "$lib/chat/answerPreferences";
 import type { Timestamps } from "./Timestamps";
 import type { User } from "./User";
@@ -141,7 +141,7 @@ export const DEFAULT_SETTINGS = {
 	// retrying registry init, possibly until the first successful catalog fetch — a getter reads the
 	// live binding at spread/use time instead of freezing "" in for the life of the process.
 	get activeModel() {
-		return defaultModel?.id ?? "";
+		return requestDefaultModel()?.id ?? "";
 	},
 	customPrompts: {},
 	customPromptsEnabled: {},

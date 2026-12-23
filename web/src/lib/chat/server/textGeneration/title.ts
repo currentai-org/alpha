@@ -17,7 +17,7 @@ import {
 import type { Conversation } from "$lib/chat/types/Conversation";
 import type { Message } from "$lib/chat/types/Message";
 import { getReturnFromGenerator } from "$lib/chat/utils/getReturnFromGenerator";
-import { taskModel } from "$lib/chat/server/models";
+import { requestTaskModel } from "$lib/chat/server/requestModels";
 import { titlesAfterAnswer } from "$lib/chat/server/harnessProfiles";
 import { assistedByEnabled } from "$lib/chat/server/assistedByGate";
 import { assistedByEntry } from "$lib/chat/messageProvenance";
@@ -245,7 +245,7 @@ export function titleRequest(
 	modelId: string | undefined
 ): { messages: { from: "user"; content: string }[]; preprompt: string | undefined } {
 	const user = `User message: "${prompt}"`;
-	if (!rolesNeedFlattening(modelId ?? taskModel.id)) {
+	if (!rolesNeedFlattening(modelId ?? requestTaskModel().id)) {
 		return { messages: [{ from: "user", content: user }], preprompt: TITLE_PREPROMPT };
 	}
 	const flat = flattenForApertus([

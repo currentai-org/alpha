@@ -6,7 +6,7 @@ import { config } from "$lib/chat/server/config";
 import { createOpenAIClient } from "$lib/chat/server/openaiClient";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
 import { firstKey } from "$lib/chat/server/env/firstKey";
-import { defaultModel, taskModel } from "$lib/chat/server/models";
+import { requestDefaultModel, requestTaskModel } from "$lib/chat/server/requestModels";
 import { flattenForApertus } from "$lib/chat/server/endpoints/openai/flattenForApertus";
 import { measuredReasoningOff, rolesNeedFlattening } from "$lib/chat/server/modelProfiles";
 import {
@@ -139,7 +139,7 @@ export async function classifySearchNeed(
 		// answer's role flattening and provider pin both skip side calls, so a classifier routed to a
 		// deployment that refuses the system role needs the flatten here too.
 		const user = note ? `User message: "${q}"\n${note}` : `User message: "${q}"`;
-		const flat = rolesNeedFlattening(taskModel.id)
+		const flat = rolesNeedFlattening(requestTaskModel().id)
 			? flattenForApertus([
 					{ role: "system", content: preprompt },
 					{ role: "user", content: user },
@@ -166,7 +166,7 @@ export async function classifySearchNeed(
 				})
 			);
 		if (failed) {
-			logger.warn({ ...failed, modelId: taskModel.id }, "search-need classifier call failed");
+			logger.warn({ ...failed, modelId: requestTaskModel().id }, "search-need classifier call failed");
 			return { shouldSearch: false, ok: false };
 		}
 		const reading = readClassifierVerdict(String(raw ?? ""));
@@ -175,7 +175,7 @@ export async function classifySearchNeed(
 		// length and model, never the reply: it can echo the user's text.
 		if (reading === "malformed") {
 			logger.warn(
-				{ outcome: "malformed", replyLength: String(raw ?? "").length, modelId: taskModel.id },
+				{ outcome: "malformed", replyLength: String(raw ?? "").length, modelId: requestTaskModel().id },
 				"search-need classifier reply was neither yes nor no"
 			);
 		}
@@ -279,7 +279,7 @@ export async function decideSearchViaTool(
 		// A turn served by a visitor-registered local endpoint decides search on the default model: the
 		// classifier carries the deployment's gateway key, which must never reach a URL the visitor typed.
 		const lane = resolveClassifierLane(
-			servingModel && !isLocalLane(servingModel) ? servingModel : defaultModel,
+			servingModel && !isLocalLane(servingModel) ? servingModel : requestDefaultModel(),
 			config.OPENAI_BASE_URL,
 			config.OPENAI_PROVIDER
 		);

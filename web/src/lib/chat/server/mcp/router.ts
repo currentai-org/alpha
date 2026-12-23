@@ -3,7 +3,7 @@
 import { APP_USER_AGENT } from "$lib/chat/constants/app";
 import { config } from "$lib/chat/server/config";
 import { createOpenAIClient } from "$lib/chat/server/openaiClient";
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import { resolveClassifierLane } from "$lib/chat/server/endpoints/openai/providerPin";
 
 // read/repeat/say/speak/play X aloud · out loud · back · to me · text-to-speech · tts · narrate ·
@@ -31,7 +31,7 @@ export async function routerLane(): Promise<{
 		const v = Reflect.get(config, k);
 		return typeof v === "string" && v.trim() ? v.trim() : undefined;
 	};
-	const lane = resolveClassifierLane(defaultModel, cfg("OPENAI_BASE_URL"), cfg("OPENAI_PROVIDER"));
+	const lane = resolveClassifierLane(requestDefaultModel(), cfg("OPENAI_BASE_URL"), cfg("OPENAI_PROVIDER"));
 	const baseURL = lane.baseURL ?? "";
 	const apiKey =
 		lane.apiKey ?? cfg("OPENAI_API_KEY") ?? cfg("HF_TOKEN") ?? "sk-";

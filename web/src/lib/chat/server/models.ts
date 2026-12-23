@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { building } from "$app/env";
 import { APP_SURFACE } from "$lib/surface";
 import { config } from "$lib/chat/server/config";
+import { gatewayUsesSignIn, onModelGateway } from "$lib/chat/server/gatewaySignIn";
 import { mistralChatLane, ticketBranchAllowlist } from "$lib/chat/server/mistralKey";
 import { pickerSpec } from "$lib/chat/server/primaryModel";
 import { selfHostEdition } from "$lib/chat/server/edition";
@@ -453,16 +455,20 @@ const CATALOG_TIMEOUT_MS = 15_000;
 const CATALOG_ATTEMPTS = 3;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const fetchModelCatalog = async (baseURL: string, authToken: string): Promise<CatalogEntry[]> => {
+const fetchModelCatalog = async (
+	baseURL: string,
+	authToken: string,
+	{ attempts = CATALOG_ATTEMPTS, timeoutMs = CATALOG_TIMEOUT_MS } = {}
+): Promise<CatalogEntry[]> => {
 	logger.info({ baseURL }, "[models] Fetching model catalog");
 	let lastErr: unknown;
-	for (let attempt = 1; attempt <= CATALOG_ATTEMPTS; attempt++) {
+	for (let attempt = 1; attempt <= attempts; attempt++) {
 		try {
 			// Use the auth token from the start if available — some APIs rate-limit unauthenticated
 			// requests more aggressively.
-			const response = await fetch(`${baseURL}/models`, {
+			const response = await gatewayFetch(`${baseURL}/models`, {
 				headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
-				signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
+				signal: AbortSignal.timeout(timeoutMs),
 			});
 			logger.info({ status: response.status, attempt }, "[models] Fetch status");
 			if (!response.ok) {
@@ -495,7 +501,7 @@ const fetchModelCatalog = async (baseURL: string, authToken: string): Promise<Ca
 				(typeof status === "number" && status >= 400 && status < 500) ||
 				Boolean(disabled) ||
 				err instanceof z.ZodError;
-			if (terminal || attempt === CATALOG_ATTEMPTS) {
+			if (terminal || attempt === attempts) {
 				throw err;
 			}
 			logger.warn(
@@ -879,6 +885,75 @@ const loadExtraCatalogs = async (): Promise<ExtraCatalog[]> => {
 	return loaded.filter((c): c is ExtraCatalog => c !== null);
 };
 
+/** The models one person can use, and which of them a new chat and the side calls take. */
+export type PersonRegistry = {
+	models: ProcessedModel[];
+	defaultModel?: ProcessedModel;
+	taskModel?: ProcessedModel;
+};
+
+/** One short try: a page waits on this, and personModels.ts asks again within seconds of a failure. */
+const PERSON_CATALOG = { attempts: 1, timeoutMs: 8_000 };
+
+/** What the gateway lists for the person this request is for (gatewayFetch sends their token). */
+export const fetchPersonCatalog = (): Promise<CatalogEntry[]> => {
+	if (!openaiBaseUrl) throw new Error("OPENAI_BASE_URL not set");
+	// A placeholder: gatewayFetch puts the token there. Empty would read as "no token to try" on a 401.
+	return fetchModelCatalog(openaiBaseUrl, "signed-in-person", PERSON_CATALOG);
+};
+
+/** A model id an env var names for the server's own calls. */
+const namedModels = (...keys: string[]): string[] =>
+	keys.flatMap((key) => ((Reflect.get(config, key) as string | undefined) ?? "").split(",").map((id) => id.trim()).filter(Boolean));
+
+/**
+ * One person's registry, from the list the gateway gave them (MODEL_GATEWAY_USES_SIGN_IN on).
+ *
+ * The shaping is the shared registry's: the same allowlist, the same MODELS overrides. What it leaves out is
+ * every lane with a key of its own (the catalog backup, Mistral direct, the Hugging Face pins, the extra
+ * endpoints, the compare host, a MODELS override onto another host), because a call there would be paid for by the deployment and not by the
+ * person. A side-call model is registered when the gateway lists it for them, and is otherwise their first
+ * model: refusing the whole list over a TASK_MODEL one person may not use would lock them out.
+ */
+export const buildPersonRegistry = async (catalog: CatalogEntry[]): Promise<PersonRegistry> => {
+	const baseURL = openaiBaseUrl as string;
+	const shape = (entries: CatalogEntry[]) =>
+		applyOverrides(
+			withMeasuredReasoningEffort(
+				toModelConfigs(entries, { baseURL, isHFRouter, multimodalEnabled: multimodalConfigured() })
+			),
+			getModelOverrides()
+		);
+	const picked = selectAllowedModels(catalog, resolveAllowlistSpec(), "info");
+	const side = new Set(
+		namedModels(
+			"TASK_MODEL",
+			"ARITHMETIC_ROUTE_MODEL",
+			"ENTITY_SCOPE_MODEL",
+			"RAG_VISION_MODEL",
+			"SECOND_OPINION_MODEL",
+			"THIRD_OPINION_MODEL",
+			"COMPARE_PANEL",
+			"AGGREGATOR_MODEL"
+		)
+	);
+	const pickedIds = new Set(picked.map((e) => e.id));
+	const configs = [
+		...shape(picked),
+		...shape(catalog.filter((e) => side.has(e.id) && !pickedIds.has(e.id))).map((m) => ({ ...m, unlisted: true })),
+	];
+	// A MODELS override may name another host. Only the gateway can count a call against this person.
+	const lanes = configs.map((m) => {
+		const onGateway = m.endpoints?.filter((e) => onModelGateway(e.baseURL ?? "")) ?? [];
+		return { ...m, endpoints: onGateway.length ? onGateway : [{ type: "openai" as const, baseURL }] };
+	});
+	const own = await processConfigs(lanes as ModelConfig[]);
+	const defaultModel = own.find(isSelectableModel);
+	if (!defaultModel) return { models: [] };
+	const wanted = (config.TASK_MODEL ?? "").trim();
+	return { models: own, defaultModel, taskModel: own.find((m) => m.id === wanted || m.name === wanted) ?? defaultModel };
+};
+
 /** The gates the published registry was built with. */
 let lastKnownGates: RegistryGates | null = null;
 
@@ -1093,8 +1168,10 @@ const reportInferenceTopology = async (registry: ProcessedModel[]): Promise<void
 const servableModels = (list: ProcessedModel[]): ProcessedModel[] => list.filter(isSelectableModel);
 
 /** Can this instance actually answer a chat turn? The question `/chat/healthcheck` asks, and the one
- *  `models.length` cannot answer — a registry of five unlisted entries is non-empty and serves nobody. */
-export const registryCanServe = (): boolean => servableModels(models).length > 0;
+ *  `models.length` cannot answer — a registry of five unlisted entries is non-empty and serves nobody.
+ *  With sign-in tokens on there is no shared registry to be short of: each person has their own
+ *  (personModels.ts), and what this process can serve is not known until one of them asks. */
+export const registryCanServe = (): boolean => gatewayUsesSignIn() || servableModels(models).length > 0;
 
 const initModels = async (): Promise<void> => {
 	const startedAt = Date.now();
@@ -1223,6 +1300,7 @@ export const refreshRegistryGatesIfChanged = async (): Promise<{
 	gates: RegistryGates;
 }> => {
 	const gates = await resolveRegistryGates();
+	if (gatewayUsesSignIn()) return { changed: false, gates };
 	const changed = lastKnownGates !== null && !gatesEqual(lastKnownGates, gates);
 	if (!changed || models.length === 0) {
 		if (lastKnownGates === null) lastKnownGates = gates;
@@ -1253,6 +1331,7 @@ onRegistryPollLanded(() =>
 // Exported ONLY for the boot loader spec (models.boot.spec.ts) to exercise the snapshot-vs-live paths
 // deterministically; the sole call site remains the module-eval boot below.
 export const bootModels = async (): Promise<void> => {
+	if (gatewayUsesSignIn()) return; // each person's list is read when they ask for it
 	const snapshot = snapshotBootEnabled ? parseModelsSnapshot(modelsSnapshotRaw, openaiBaseUrl) : null;
 	if (snapshot) {
 		try {

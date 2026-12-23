@@ -127,6 +127,11 @@ describe('failureMarksModelBusy', () => {
 		expect(shouldRepick({ ...silentAutoTurn, statusCode: 429, modelSilent: false, reason: GATEWAY_LIMIT_REASON })).toBe(false);
 	});
 
+	it("the gateway refusing this person's own sign-in marks nothing, a model withdrawn from them included", () => {
+		for (const [statusCode, reason] of [[401, 'sign_in_required'], [403, 'gateway_refused'], [404, 'model_withdrawn']] as const)
+			expect(failureMarksModelBusy({ statusCode, modelSilent: false, route: 'direct', reason })).toBe(false);
+	});
+
 	it('a failure that is about our request (400) marks nothing, agent or not', () => {
 		expect(failureMarksModelBusy({ statusCode: 400, modelSilent: false, route: undefined })).toBe(false);
 	});

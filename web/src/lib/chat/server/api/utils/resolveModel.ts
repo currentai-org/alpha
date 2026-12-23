@@ -14,8 +14,8 @@ export async function resolveModel(namespace: string, model?: string) {
 	}
 
 	try {
-		const { models } = await import("$lib/chat/server/models");
-		const found = models.find((m) => m.id === modelId);
+		const { requestModels } = await import("$lib/chat/server/requestModels");
+		const found = requestModels().find((m) => m.id === modelId);
 		if (!found || found.unlisted) {
 			error(404, "Model not found");
 		}

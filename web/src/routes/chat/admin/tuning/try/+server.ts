@@ -5,7 +5,7 @@ import { error } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { z } from "zod";
 import { requireAdminPermission } from "$lib/chat/server/adminAuth";
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import { buildPersonaPrompt, resolveDecoding } from "$lib/chat/server/textGeneration/persona";
 import type { RequestHandler } from "./$types";
 
@@ -22,6 +22,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 	if (!parsed.success) throw error(400, "query is required");
 	const { query, persona } = parsed.data;
 
+	const defaultModel = requestDefaultModel();
 	const model = defaultModel?.id ?? defaultModel?.name ?? "";
 	// Same identity-token fill as the live chat, so the test reflects what users would see.
 	const system = buildPersonaPrompt(model, persona);

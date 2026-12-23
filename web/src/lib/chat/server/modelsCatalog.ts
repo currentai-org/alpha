@@ -34,7 +34,12 @@ function billToDefaultHeaders(baseURL: string | undefined, billTo: string | unde
 // Constrain the upstream router's full catalog to a curated allowlist. `allowlistSpec` is the
 // resolved policy string: "*"/"all" → full catalog; a comma-separated id list → just those ids,
 // reordered to the allowlist order; empty → full catalog (the caller defaults it to Apertus 70B).
-export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: string): CatalogEntry[] {
+export function selectAllowedModels(
+	listed: CatalogEntry[],
+	allowlistSpec: string,
+	/** "info" for one person's list, where a model missing from it is usually a rule and not a fault. */
+	missingLevel: "error" | "info" = "error"
+): CatalogEntry[] {
 	// A model the tool-call probe saw answer without a tool call, or refuse the request, is offered by
 	// no deployment, whatever its host lists or the allowlist names, and nor is a model the probe file
 	// excludes for its answers (toolCallProbe.ts).
@@ -74,13 +79,13 @@ export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: strin
 	if (substituted.length) {
 		// Logged as an error, as a missing id is: config still names an id the gateway dropped, and the alerts on
 		// this line (by its text, and by level) keep firing until config names the new one.
-		logger.error({ substituted }, "[models] allowlisted ids are in no catalog; a listed sibling answers for each");
+		logger[missingLevel]({ substituted }, "[models] allowlisted ids are in no catalog; a listed sibling answers for each");
 	}
 	// A picker id the catalog does not hold is dropped from the picker without a word, so a typo in
 	// config/inference.ts or an id the gateway stopped serving would look like a smaller picker.
 	const missing = allowlist.filter((id) => !byId.has(id) && !substituted.some((s) => s.configured === id));
 	if (filtered.length && missing.length) {
-		logger.error({ missing }, "[models] allowlisted ids are in no catalog and are not offered");
+		logger[missingLevel]({ missing }, "[models] allowlisted ids are in no catalog and are not offered");
 	}
 	if (filtered.length) {
 		logger.info(
@@ -96,7 +101,7 @@ export function selectAllowedModels(listed: CatalogEntry[], allowlistSpec: strin
 	// makes buildModels()/initModels() throw ("Failed to load any models from upstream"), which
 	// ensureModelsReady() already surfaces as a clear request-time error with retry cooldown —
 	// the existing, tested "no models available" path, not a new one.
-	logger.error(
+	logger[missingLevel](
 		{ allowlist, catalogSize: data.length },
 		"[models] Allowlist matched nothing in the live catalog — refusing to widen to the full catalog"
 	);

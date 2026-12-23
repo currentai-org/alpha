@@ -11,13 +11,13 @@ import { html } from "satori-html";
 import InterRegular from "$lib/chat/server/fonts/Inter-Regular.ttf";
 import InterBold from "$lib/chat/server/fonts/Inter-Bold.ttf";
 import { base } from "$lib/chat/paths";
-import { models } from "$lib/chat/server/models";
+import { requestModels } from "$lib/chat/server/requestModels";
 import { render } from "svelte/server";
 import { config } from "$lib/chat/server/config";
 import { serverBrand } from "$lib/chat/server/serverBrand";
 
 export const GET: RequestHandler = (async ({ params }) => {
-	const model = models.find(({ id }) => id === params.model);
+	const model = requestModels().find(({ id }) => id === params.model);
 
 	if (!model || model.unlisted) {
 		redirect(302, `${base}/`);

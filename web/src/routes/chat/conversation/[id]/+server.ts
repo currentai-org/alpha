@@ -9,7 +9,8 @@ import { collections } from "$lib/chat/server/database";
 import { config } from "$lib/chat/server/config";
 import { requestBillTo } from "$lib/chat/server/hfBillTo";
 import { describeServingLane } from "$lib/chat/server/endpoints/openai/providerPin";
-import { models, defaultModel } from "$lib/chat/server/models";
+import { gatewayPersonRefusal, requireGatewayAccess } from "$lib/chat/server/gatewayRefusal";
+import { requestDefaultModel, requestModels } from "$lib/chat/server/requestModels";
 import { resolveConversationModel } from "$lib/chat/server/conversationModel";
 import { workspaceScopeFor } from "$lib/chat/server/currentWorkspace";
 import { formerWorkspaceNameOf, hasWorkspaceMark } from "$lib/chat/server/formerWorkspaces";
@@ -566,10 +567,11 @@ export async function POST({ request, locals, params, getClientAddress }) {
 	// Effective = the shared catalog plus THIS user's own local (LAN/self-hosted) endpoint, if any
 	// (localModels.ts) — never the raw `models` export alone, or a conversation pinned to a local model
 	// would wrongly fall back to the default every turn.
+	await requireGatewayAccess(conv.model);
 	const effectiveModels = await getEffectiveModels(locals);
 	const { model: resolvedModel, retiredId } = resolveConversationModel(
 		effectiveModels,
-		defaultModel,
+		requestDefaultModel(),
 		conv.model
 	);
 	const model = resolvedModel;
@@ -2812,7 +2814,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					const plansThisTurn = mathRouting && plansTurnFor(model) && plannerSeesTurn(messagesForPrompt);
 					if (mathRouting && plansTurnFor(model) && !plansThisTurn)
 						logger.info("[turn-plan] newest message carries a file the planner cannot read; no turn is planned");
-					const planModel = plansThisTurn && planModelId ? models.find((m) => m.id === planModelId) : undefined;
+					const planModel = plansThisTurn && planModelId ? requestModels().find((m) => m.id === planModelId) : undefined;
 					if (plansThisTurn && !planModel)
 						logger.warn({ planModelId }, "[turn-plan] plan model is not registered; no turn is planned");
 					let mathLedger: Ledger | null = null;
@@ -3430,6 +3432,8 @@ export async function POST({ request, locals, params, getClientAddress }) {
 					// The operator's gateway refusing this person under its own rule is their limit, not the
 					// model's: the composer's limit copy, Send held for the gateway's wait, no busy mark.
 					const ownLimit = isGatewayPolicyLimit(err);
+					// With MODEL_GATEWAY_USES_SIGN_IN on, the gateway or the sign-in saying no to this person.
+					const refused = gatewayPersonRefusal(err);
 					const waitSeconds = ownLimit ? retryAfterSeconds(err) : undefined;
 					if (gatewayCapNeedsOperator(err, retryAfterSeconds(err)))
 						logger.error(
@@ -3448,6 +3452,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 							gatewayLimitMessage(err, waitSeconds) ??
 							gatewayBudgetSpentMessage(err, retryAfterSeconds(err)) ??
 							gatewayNewUsersPausedMessage(err) ??
+							refused?.message ??
 							upstreamSilentMessage(err, model.displayName ?? model.name) ??
 							upstreamBusyMessage(err, model.displayName ?? model.name) ??
 							upstreamDroppedMessage(err, model.displayName ?? model.name) ??
@@ -3455,6 +3460,7 @@ export async function POST({ request, locals, params, getClientAddress }) {
 						...(statusCode && { statusCode }),
 						...(err instanceof NoFirstChunkError && { modelSilent: true }),
 						...(ownLimit && { reason: GATEWAY_LIMIT_REASON }),
+						...(refused && { reason: refused.reason }),
 						...(waitSeconds && { retryAfterSeconds: waitSeconds }),
 					});
 					logger.error(err, "Error in conversation stream");

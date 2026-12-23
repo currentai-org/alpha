@@ -24,7 +24,7 @@ import { flagEnabledOr } from "$lib/chat/server/flags";
 import { logger } from "$lib/chat/server/logger";
 import { failOpenDeparture } from "$lib/chat/server/failOpen";
 import { config } from "$lib/chat/server/config";
-import { models } from "$lib/chat/server/models";
+import { requestModels } from "$lib/chat/server/requestModels";
 import { stripThink } from "$lib/chat/server/stripThink";
 import { withTimeout } from "./evidence";
 import type { RagSource } from "$lib/chat/types/Rag";
@@ -82,14 +82,14 @@ let warnedUnpinned = false;
  *  runs, but on a model nobody has measured it against. */
 function entityScopeModelId(): string | undefined {
 	const id = ((Reflect.get(config, "ENTITY_SCOPE_MODEL") as string | undefined) ?? "").trim();
-	if (id && models.some((m) => m.id === id)) {
+	if (id && requestModels().some((m) => m.id === id)) {
 		return id;
 	}
 	// A gateway that prefixes its ids with the publisher ("mistralai/mistral-small-2603") registers
 	// the same model under that id. Unpinned, the guard runs on the chat model, which may reason
 	// through its 3-token budget; on a self-host with Large 4 it dropped an uploaded document's only
 	// hit on 3 of 5 questions.
-	const prefixed = id && !id.includes("/") ? models.find((m) => m.id.endsWith(`/${id}`)) : undefined;
+	const prefixed = id && !id.includes("/") ? requestModels().find((m) => m.id.endsWith(`/${id}`)) : undefined;
 	if (prefixed) {
 		return prefixed.id;
 	}

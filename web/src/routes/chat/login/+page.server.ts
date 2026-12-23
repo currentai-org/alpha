@@ -11,6 +11,7 @@ import { base } from "$lib/chat/paths";
 import { config } from "$lib/chat/server/config";
 import { OIDConfig } from "$lib/chat/server/oidcConfig";
 import { ORG_OIDC_ENV_KEYS, orgOidcProvider } from "$lib/chat/server/orgOidc";
+import { gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import { getAuth } from "$lib/chat/server/betterAuth";
 import { emailPasswordSignIn } from "$lib/chat/server/mailer";
 import { passwordSignUpClosed, setupCodeNeeded } from "$lib/chat/server/selfHostSignUp";
@@ -59,7 +60,10 @@ async function orgProviderName(): Promise<string | null> {
 export const load: PageServerLoad = async (event) => {
 	const next = safeNext(event.url.searchParams.get("next"));
 
-	if (event.locals.user) {
+	// `again` is a signed-in person whose organisation sign-in has ended while their session here goes on
+	// (MODEL_GATEWAY_USES_SIGN_IN): the page is what they came for, and signing in replaces the ended one.
+	const again = gatewayUsesSignIn() && event.url.searchParams.has("again");
+	if (event.locals.user && !again) {
 		throw redirect(302, next ?? `${base}/`, { external: false });
 	}
 	// The no-data demo (demo.ts) offers no sign-in, so its sign-in page sends the visitor back to chat.

@@ -2,6 +2,7 @@ import { m } from '$lib/paraglide/messages.js';
 import { catalog } from './catalog';
 import type { AutoRouteNote } from './state';
 import { GATEWAY_LIMIT_REASON, WATCHDOG_TIMEOUT_REASON } from '$lib/chat/types/MessageUpdate';
+import { isGatewayProblem } from '$lib/chat/types/GatewayProblem';
 
 /** A catalog model's name for a sentence, or its id when the catalog no longer lists it. */
 export function catalogName(id: string): string {
@@ -53,7 +54,8 @@ export function modelAnsweredNobody(statusCode: number | undefined, modelSilent:
  * person it was down while it was working.
  *
  * Nor does the operator's gateway refusing this person under its own rule (`reason`
- * GATEWAY_LIMIT_REASON): that 429 is their limit, and the model is answering everyone else.
+ * GATEWAY_LIMIT_REASON): that 429 is their limit, and the model is answering everyone else. The same goes
+ * for a turn it refused because of who asked (GatewayProblem), a withdrawn model's 404 included.
  */
 export function failureMarksModelBusy(turn: {
 	statusCode: number | undefined;
@@ -61,7 +63,7 @@ export function failureMarksModelBusy(turn: {
 	route: string | undefined;
 	reason?: string;
 }): boolean {
-	if (turn.route === 'agent' || turn.reason === GATEWAY_LIMIT_REASON) return false;
+	if (turn.route === 'agent' || turn.reason === GATEWAY_LIMIT_REASON || isGatewayProblem(turn.reason)) return false;
 	if (turn.reason === WATCHDOG_TIMEOUT_REASON) return turn.modelSilent;
 	return modelAnsweredNobody(turn.statusCode, turn.modelSilent);
 }

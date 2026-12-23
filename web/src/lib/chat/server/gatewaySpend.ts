@@ -9,6 +9,7 @@
 // line rather than failing the usage panel.
 
 import { config } from "$lib/chat/server/config";
+import { gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import { logger } from "$lib/chat/server/logger.js";
 
 export type MemberSpend = {
@@ -41,6 +42,9 @@ export async function gatewaySpendByUser(
 	fetchImpl: typeof fetch = fetch
 ): Promise<Map<string, MemberSpend>> {
 	const out = new Map<string, MemberSpend>();
+	// These rows belong to the shared key's end users. With sign-in tokens on that key is not used, and each
+	// person's spend is on their own account at the gateway.
+	if (gatewayUsesSignIn()) return out;
 	const base = env.OPENAI_BASE_URL?.trim().replace(/\/+$/, "");
 	if (env.MODEL_GATEWAY_SENDS_USER !== "true" || !base || !env.OPENAI_API_KEY || docStoreUserIds.length === 0)
 		return out;

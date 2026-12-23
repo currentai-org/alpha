@@ -21,7 +21,9 @@ export function validateEnvFor(
 	all: Record<string, string | undefined>,
 	where: { surface: AppSurface; deployEnv: DeployEnv | null }
 ): void {
-	const required = bootRequiredKeys(where) as string[];
+	// With people's own sign-in tokens going to the model gateway there is no shared key to require.
+	const keyless = (all.MODEL_GATEWAY_USES_SIGN_IN ?? "").trim().toLowerCase() === "true";
+	const required = (bootRequiredKeys(where) as string[]).filter((k) => !(keyless && k === "OPENAI_API_KEY"));
 	const warned = bootWarnKeys(where) as string[];
 	// config.ts maps Open WebUI's OPENAI_API_BASE_URLS onto OPENAI_BASE_URL; check what it will serve, not the raw name.
 	// Likewise ALPHA_MODELS_FILE, which config.ts has already read and validated: check the endpoint it sets.

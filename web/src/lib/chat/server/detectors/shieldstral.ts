@@ -10,6 +10,7 @@
 // keeps chunking, unit fan-out, the semaphore, the deadline, the merge precedence, the deriver, and the
 // health probe. Adapter-specific config (fetchImpl/endpoint/token/billTo/model) is passed to the factory
 // here, NOT on the gate's GuardScreenDeps — the specs build a judge via makeShieldstralJudge({...}).
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import {
 	SHIELD_SYSTEM_PROMPT,
 	buildShieldUserText,
@@ -63,7 +64,7 @@ export type ShieldstralOverrides = {
 export function makeShieldstralJudge(overrides: ShieldstralOverrides = {}): JudgeFn {
 	return async (target, query, threshold, ctx): Promise<JudgeOutcome> => {
 		if (ctx.opSignal.aborted) return { answer: { kind: "unknown" }, httpOk: false };
-		const doFetch = overrides.fetchImpl ?? globalThis.fetch;
+		const doFetch = overrides.fetchImpl ?? gatewayFetch;
 		const endpoint = overrides.endpoint ?? shieldstralEndpoint();
 		if (!endpoint) return { answer: { kind: "unknown" }, httpOk: false };
 		const token = overrides.token ?? shieldstralToken();

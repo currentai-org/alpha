@@ -6,6 +6,7 @@
 // code has to live in a plain module. Module-level memos (last reported prompt hash, last safety
 // signature) live here too, so both routes share one per-instance memo.
 
+import { gatewayFetch } from '$lib/chat/server/upstreamFetch';
 import { createHash } from 'node:crypto';
 import { env } from '$env/dynamic/private';
 // Static, not dynamic: PUBLIC_COMMIT_SHA is set by sveltekit.config.js's own top-level code
@@ -28,7 +29,7 @@ import {
 import { detectLayers } from './layerDetection';
 import { buildObserveTracePayload } from './observeTrace';
 import { getTuning } from '$lib/chat/server/tuning';
-import { defaultModel } from '$lib/chat/server/models';
+import { requestDefaultModel } from '$lib/chat/server/requestModels';
 import { runInBackground } from '$lib/chat/server/vercelBackground';
 import { passthroughResponseHeaders } from './passthroughHeaders';
 import { json } from './json';
@@ -257,7 +258,7 @@ export async function forwardUpstream(
 	c: ReturnType<typeof cfg>,
 	payload: ChatRequest
 ): Promise<Response> {
-	return fetch(`${c.upstreamBaseUrl}/chat/completions`, {
+	return gatewayFetch(`${c.upstreamBaseUrl}/chat/completions`, {
 		method: 'POST',
 		headers: {
 			'content-type': 'application/json',
@@ -307,7 +308,8 @@ export async function handleObserve(
 				const segments = await loadStablePromptSegments();
 				const hash = stablePromptHash(segments);
 				if (hash !== lastStablePromptHash) {
-					const hostModelId = defaultModel?.id ?? defaultModel?.name ?? 'unknown';
+					const hostModel = requestDefaultModel();
+					const hostModelId = hostModel?.id ?? hostModel?.name ?? 'unknown';
 					const modelAllowlist = resolveModelAllowlist(hostModelId);
 					const modelParameters = await resolveModelParameters();
 					await postPromptsReport(segments, hash, hostModelId, modelAllowlist, modelParameters);

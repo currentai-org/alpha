@@ -1632,7 +1632,13 @@
 		"storage_whereKeptBodyLocal": "b8af9e6d48e0",
 		"storage_whereKeptBodyLocalLinked": "2dbea72daeea",
 		"storage_whereKeptBodyS3": "8b783335ffb9",
-		"storage_whereKeptBodyS3Linked": "4a18d4bcace5"
+		"storage_whereKeptBodyS3Linked": "4a18d4bcace5",
+		"chat_gatewaySignInNeeded": "3fc816c83923",
+		"chat_gatewaySignInEnded": "1a5ca357193e",
+		"chat_gatewaySignInNotRenewed": "7cb7086a8be4",
+		"chat_gatewayRefused": "ad0b516a11ca",
+		"chat_gatewayNoModels": "87f81a583056",
+		"chat_gatewayModelWithdrawn": "364dcb940d52"
 	},
 	"es": {
 		"product_settings": "74a883a037bc",
@@ -3267,7 +3273,13 @@
 		"storage_whereKeptBodyLocal": "b8af9e6d48e0",
 		"storage_whereKeptBodyLocalLinked": "2dbea72daeea",
 		"storage_whereKeptBodyS3": "8b783335ffb9",
-		"storage_whereKeptBodyS3Linked": "4a18d4bcace5"
+		"storage_whereKeptBodyS3Linked": "4a18d4bcace5",
+		"chat_gatewaySignInNeeded": "3fc816c83923",
+		"chat_gatewaySignInEnded": "1a5ca357193e",
+		"chat_gatewaySignInNotRenewed": "7cb7086a8be4",
+		"chat_gatewayRefused": "ad0b516a11ca",
+		"chat_gatewayNoModels": "87f81a583056",
+		"chat_gatewayModelWithdrawn": "364dcb940d52"
 	},
 	"fr": {
 		"product_settings": "74a883a037bc",
@@ -4902,6 +4914,12 @@
 		"storage_whereKeptBodyLocal": "b8af9e6d48e0",
 		"storage_whereKeptBodyLocalLinked": "2dbea72daeea",
 		"storage_whereKeptBodyS3": "8b783335ffb9",
-		"storage_whereKeptBodyS3Linked": "4a18d4bcace5"
+		"storage_whereKeptBodyS3Linked": "4a18d4bcace5",
+		"chat_gatewaySignInNeeded": "3fc816c83923",
+		"chat_gatewaySignInEnded": "1a5ca357193e",
+		"chat_gatewaySignInNotRenewed": "7cb7086a8be4",
+		"chat_gatewayRefused": "ad0b516a11ca",
+		"chat_gatewayNoModels": "87f81a583056",
+		"chat_gatewayModelWithdrawn": "364dcb940d52"
 	}
 }

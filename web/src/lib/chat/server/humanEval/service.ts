@@ -146,14 +146,14 @@ export type LanguageResults =
 export async function resultsFor(language: string): Promise<LanguageResults> {
 	if (!getLanguage(language) || !isLanguageOpen(language, includeDraftLanguages())) return { kind: "closed", language };
 
-	const [candidates, rows, { models: registry }] = await Promise.all([
+	const [candidates, rows, { requestModels }] = await Promise.all([
 		candidatesFor(language, TASK_SET.version),
 		ratingRowsFor(language),
-		import("$lib/chat/server/models"),
+		import("$lib/chat/server/requestModels"),
 	]);
 	const ids = new Set([...candidates.filter((c) => !c.isCheck).map((c) => c.modelId), ...rows.map((r) => r.modelId)]);
 	const nameOf = (id: string) => {
-		const m = registry.find((r) => r.id === id);
+		const m = requestModels().find((r) => r.id === id);
 		return m?.displayName || m?.name || id;
 	};
 

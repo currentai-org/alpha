@@ -11,6 +11,7 @@
 // no child-specific category, no method-versus-distress split for self-harm. The paired screen
 // (detectors/safetyScreen.ts) keeps those rules on Shieldstral; this adapter answers them only in
 // the explicit `qwen3guard-only` mode.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { loadGuardPolicy } from "$lib/chat/server/guardPolicy";
 import type { JudgeFn, JudgeOutcome, JudgeTarget } from "$lib/chat/server/guardScreenTypes";
 
@@ -138,7 +139,7 @@ export function makeQwen3GuardJudge(overrides: Qwen3GuardOverrides = {}): JudgeF
 		if (!call) {
 			call = (async (): Promise<Call> => {
 				try {
-					const doFetch = overrides.fetchImpl ?? globalThis.fetch;
+					const doFetch = overrides.fetchImpl ?? gatewayFetch;
 					const res = await doFetch(endpoint, {
 						method: "POST",
 						headers: { "content-type": "application/json" },

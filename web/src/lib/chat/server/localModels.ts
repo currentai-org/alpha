@@ -32,13 +32,13 @@ import { logger } from "$lib/chat/server/logger";
 import { localEndpointFetch, privateLocalAddressesAllowed } from "$lib/chat/server/localEndpointFetch";
 import { isCloudMetadataHostname, isPrivateHostname } from "$lib/chat/server/urlSafety";
 import {
-	models,
 	processModel,
 	addEndpoint,
 	type ModelConfig,
 	isSelectableModel,
 	type ProcessedModel,
 } from "$lib/chat/server/models";
+import { requestModels } from "$lib/chat/server/requestModels";
 
 /** The non-secret bearer a local endpoint is built with, in place of endpointOai's env-key default. */
 
@@ -333,6 +333,7 @@ export async function resolveLocalModelsForUser(locals: App.Locals): Promise<Pro
  *  site should use in place of the raw `models` import. */
 export async function getEffectiveModels(locals: App.Locals): Promise<ProcessedModel[]> {
 	const local = await resolveLocalModelsForUser(locals);
+	const models = requestModels();
 	return local.length ? [...models, ...local] : models;
 }
 

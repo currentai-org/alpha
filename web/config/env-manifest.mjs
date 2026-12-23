@@ -799,6 +799,9 @@ export const ENV_MANIFEST = {
 	MODEL_GATEWAY_SENDS_USER: {
 		desc: "\"true\" sends the account id, or a guest's session id (a hash of the cookie), as `user` on calls to OPENAI_BASE_URL, so a gateway the operator runs can limit each guest. Pseudonymous but stable per person: pointed at a provider, it leaves the stack. Unset sends nothing.",
 	},
+	MODEL_GATEWAY_USES_SIGN_IN: {
+		desc: "\"true\" sends each signed-in person's own access token from the organisation's sign-in (OIDC_ISSUER) to OPENAI_BASE_URL instead of OPENAI_API_KEY, so the gateway applies that person's spending limit, model list and access. The token is renewed before it expires; when it cannot be, the person is asked to sign in again and nothing is sent. OPENAI_API_KEY is never sent there while this is on, and may be unset. Guests cannot chat. An env var and not a feature flag, so that no failed flag read can bring the shared key back. Setup: docs/guides/people-on-your-model-gateway.md. Unset or \"false\" sends OPENAI_API_KEY; any other value stops the boot.",
+	},
 	MODEL_GATEWAY_USER_HEADER: {
 		desc: "With MODEL_GATEWAY_SENDS_USER=true, also sends the same id in a header of this name, for a gateway that reads who a call is for from a header. A LiteLLM gateway set up for Open WebUI reads X-OpenWebUI-User-Id and creates each person's budget only from it. Only the id, never an email or a name. Unset sends no header.",
 	},
@@ -832,7 +835,7 @@ export const ENV_MANIFEST = {
 	OPENAI_API_KEY: {
 		req: true,
 		secret: true,
-		desc: "Key for OPENAI_BASE_URL.",
+		desc: "Key for OPENAI_BASE_URL. Not needed, and never sent there, with MODEL_GATEWAY_USES_SIGN_IN on.",
 	},
 	OPENAI_API_KEYS: {
 		secret: true,

@@ -99,6 +99,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/betterAuth.inviteRole.spec.ts',
 	// the mail a real invite sends, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.invitationMail.spec.ts',
+	// a person's sign-in token is renewed once across servers, against the stored account row and lock.
+	'src/lib/chat/server/personToken.spec.ts',
 	// a member's role can be set to admin or member only, through the plugin and the app's own hook.
 	'src/lib/chat/server/betterAuth.memberRole.spec.ts',
 	// one person has at most one membership in a workspace, so Remove ends their access.

@@ -1,7 +1,7 @@
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { claudeImportEnabled, requireExportUser } from "$lib/chat/server/dataPortability";
-import { defaultModel } from "$lib/chat/server/models";
+import { requestDefaultModel } from "$lib/chat/server/requestModels";
 import { logger } from "$lib/chat/server/logger";
 import { runImport } from "$lib/chat/server/openWebUiImport/importer";
 import { readClaudeExport } from "$lib/chat/server/openWebUiImport/readClaudeExport";
@@ -25,7 +25,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 		if (e instanceof UnsupportedSourceError) error(400, e.message);
 		throw e;
 	}
-	const report = await runImport(source, { model: defaultModel.id, owner: user._id });
+	const report = await runImport(source, { model: requestDefaultModel().id, owner: user._id });
 	const r = report.users[0];
 	const body = {
 		conversations: r.conversations.in,

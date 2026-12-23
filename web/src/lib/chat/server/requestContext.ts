@@ -23,6 +23,10 @@ export interface RequestContext {
 	evalLayers?: import("$lib/chat/server/evalLayers").EvalLayers;
 	/** The switches the turn actually applied, reported on its finished update. */
 	evalLayersApplied?: import("$lib/chat/server/evalLayers").AppliedEvalLayers;
+	/** With MODEL_GATEWAY_USES_SIGN_IN on, who this request's model calls are for: their token and the models
+	 *  the gateway lists for them (personModels.ts). Undefined for a signed-out visitor and for work no
+	 *  person asked for, whose calls to the gateway are then refused. Always undefined with the setting off. */
+	gatewayPerson?: import("$lib/chat/server/personModels").GatewayPerson;
 	/** Hugging Face Hub calls this request made, by kind, counted by storage/hubFetch.ts. */
 	hubCalls?: Record<string, number>;
 	/** How many of those Hub calls answered 429. */

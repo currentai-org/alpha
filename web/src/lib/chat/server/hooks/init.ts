@@ -8,6 +8,7 @@ import { initExitHandler, onExit } from "$lib/chat/server/exitHandler";
 import { startProcessKeepalive } from "$lib/chat/server/keepalive";
 import { AbortedGenerations } from "$lib/chat/server/abortedGenerations";
 import { MetricsServer } from "$lib/chat/server/metrics";
+import { assertGatewaySignInAtBoot, gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import { firstKey } from "$lib/chat/server/env/firstKey";
 
 export async function initServer(): Promise<void> {
@@ -19,7 +20,8 @@ export async function initServer(): Promise<void> {
 	// it, so a local `pnpm dev` off the unstripped .env scaffold sees exactly that.
 	// This boot path runs outside both the vitest and vite-node strips, so the fix has to be
 	// here rather than upstream.
-	const canonicalToken = firstKey(["OPENAI_API_KEY", "HF_TOKEN"], "canonicalToken");
+	// With MODEL_GATEWAY_USES_SIGN_IN on, neither has to be set.
+	const canonicalToken = firstKey(["OPENAI_API_KEY", "HF_TOKEN"], "canonicalToken", { allowEmpty: gatewayUsesSignIn() });
 	if (canonicalToken && !process.env.HF_TOKEN) {
 		process.env.HF_TOKEN = canonicalToken;
 	}
@@ -32,6 +34,8 @@ export async function initServer(): Promise<void> {
 	}
 
 	logger.info("Starting server...");
+	// People's own sign-in tokens go only to a gateway they can go to safely, and only with a sign-in to take them from.
+	assertGatewaySignInAtBoot();
 	// Per-address caps need a pepper: CONTRIBUTION_IP_PEPPER, or off Vercel one generated once and kept
 	// in Postgres (db/ipPepper.ts). On Vercel an unset pepper stops the boot here. Off Vercel a database
 	// that is not up yet only delays the caps: the process keepalive retries.

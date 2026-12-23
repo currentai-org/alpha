@@ -18,15 +18,8 @@ import { getConfiguredMultimodalModelId } from "./multimodal";
 
 const REASONING_BLOCK_REGEX = /<think>[\s\S]*?(?:<\/think>|$)/g;
 
-// Cache models at module level to avoid redundant dynamic imports on every request
-let cachedModels: ProcessedModel[] | undefined;
-
 async function getModels(): Promise<ProcessedModel[]> {
-	if (!cachedModels) {
-		const mod = await import("../models");
-		cachedModels = (mod as { models: ProcessedModel[] }).models;
-	}
-	return cachedModels;
+	return (await import("$lib/chat/server/requestModels")).requestModels();
 }
 
 /**

@@ -19,6 +19,7 @@
 // An unknown is never a pass. A transport error, a non-2xx, a timeout, a parse error, a served-model
 // mismatch or an answer key mismatch leaves that call's policies unknown, and the gate fails closed on a
 // child rule as it does today. No retry. One info line per failed call, with the reason, never the text.
+import { gatewayFetch } from "$lib/chat/server/upstreamFetch";
 import { S1_JUDGE } from "../../../../../config/safetyScreen";
 import { judgeApiBase } from "./judgeApiBase";
 import S1_RULES_RAW from "$lib/chat/server/rules-s1.json";
@@ -184,7 +185,7 @@ export function makeS1Judge(overrides: S1Overrides = {}): S1UnitJudge {
 		const content = s1Content(phase, text, ctx.userContext);
 		const limiter = ctx.limiter ?? new S1CallLimiter(header.concurrency);
 		const key = overrides.key ?? s1Key();
-		const doFetch = overrides.fetchImpl ?? globalThis.fetch;
+		const doFetch = overrides.fetchImpl ?? gatewayFetch;
 		const apiBase = overrides.endpoint ? undefined : s1ApiBase();
 		const endpoint = overrides.endpoint ?? (apiBase ? `${apiBase}/v1/systemone` : undefined);
 		let calls = 0;

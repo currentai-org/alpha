@@ -8,7 +8,7 @@ import { enforceRequestRateLimits } from "$lib/chat/server/chat/rateLimit";
 import { resolveConversation } from "$lib/chat/server/api/utils/resolveConversation";
 import { authCondition } from "$lib/chat/server/auth";
 import { config as appConfig } from "$lib/chat/server/config";
-import { models } from "$lib/chat/server/models";
+import { requestModels } from "$lib/chat/server/requestModels";
 import { resolveModelIdentity } from "$lib/chat/identity";
 import { generateFromDefaultEndpoint } from "$lib/chat/server/generateFromDefaultEndpoint";
 import { getReturnFromGenerator } from "$lib/chat/utils/getReturnFromGenerator";
@@ -326,7 +326,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	)
 		.filter(Boolean)
 		// Only ids actually registered as endpoints (a bad id is skipped, not fatal).
-		.filter((id) => models.some((m) => m.id === id));
+		.filter((id) => requestModels().some((m) => m.id === id));
 	if (!panelIds.length) {
 		return json(
 			{ available: false, reason: "not_configured" },
@@ -402,7 +402,7 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 	// every panelist as "pending" immediately, then flip each to done/failed as it lands.
 	const panelMeta = seats.map((id) => {
 		const identity = resolveModelIdentity(id);
-		const m = models.find((mm) => mm.id === id);
+		const m = requestModels().find((mm) => mm.id === id);
 		return { model: id, modelShort: identity.short || m?.displayName || id, openness: identity.openness };
 	});
 	const metaById = new Map(panelMeta.map((p) => [p.model, p]));

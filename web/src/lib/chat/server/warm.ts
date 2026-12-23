@@ -35,6 +35,7 @@ import {
 	type RuleVerdict,
 } from "$lib/chat/server/turnBurnRate";
 import { TURN_SPEED_SAMPLE, TURN_SPEED_WINDOW_MS, turnSpeedVerdict } from "$lib/chat/server/turnSpeedVerdict";
+import { gatewayUsesSignIn, onModelGateway } from "$lib/chat/server/gatewaySignIn";
 import { refreshRegistryGatesIfChanged } from "$lib/chat/server/models";
 import { probeDueModels, type ProbeTarget } from "$lib/chat/server/modelProbe";
 import {
@@ -53,7 +54,7 @@ import { probeMistralModelList } from "$lib/chat/server/mistralVersions";
 import { embedText, cosine } from "$lib/chat/server/rag/embed";
 import ragIndex from "$lib/chat/server/rag/data/rag-index.json";
 import { sameServedModel } from "../../../../config/picker";
-import { embeddingModel, syftEnabled, syftRouter } from "$lib/chat/server/rag/env";
+import { embeddingBaseUrl, embeddingEndpointUrl, embeddingModel, syftEnabled, syftRouter } from "$lib/chat/server/rag/env";
 import { getDb } from "$lib/chat/server/db/client";
 import { logger } from "$lib/chat/server/logger";
 import { postChatCompletion } from "$lib/chat/server/chatRequest";
@@ -169,6 +170,8 @@ type WarmLane = { name: "primary" | "mistral"; baseURL: string; key: string; wir
  * OPENAI_BASE_URL. So it is warmed there, under that name.
  */
 async function resolveWarmLane(): Promise<WarmLane | null> {
+	// With sign-in tokens on, a model call is always some person's. This one is nobody's, so it is not made.
+	if (gatewayUsesSignIn()) return null;
 	const model = primaryModelId();
 	if (!model) return null;
 	const mistral = mistralPrimaryLane(model);
@@ -434,6 +437,8 @@ const EMBED_IDENTITY_MIN_COSINE = 0.99;
  *  for the classifier, post-stream for the hedge strip). One tiny memoized embed keeps it hot per
  *  instance; best-effort + throttled, identical posture to warmModel. */
 export async function warmEmbeddings(): Promise<void> {
+	// An embedder behind the model gateway only answers a signed-in person once sign-in tokens are on.
+	if (gatewayUsesSignIn() && onModelGateway(embeddingEndpointUrl() || embeddingBaseUrl())) return;
 	const now = Date.now();
 	if (now - lastEmbedWarmAt < throttleMs(EMBED_WARM_THROTTLE_MS)) return;
 	lastEmbedWarmAt = now;

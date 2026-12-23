@@ -7,7 +7,7 @@ import { type RequestHandler } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
 import { requireAuth } from "$lib/chat/server/api/utils/requireAuth";
 import { resolveConversation } from "$lib/chat/server/api/utils/resolveConversation";
-import { models } from "$lib/chat/server/models";
+import { requestModels } from "$lib/chat/server/requestModels";
 import { servingFor } from "$lib/chat/server/serving";
 import { buildProvenanceEnvelope, PROVENANCE_SCHEMA } from "$lib/chat/utils/trace/provenanceEnvelope";
 
@@ -17,7 +17,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 
 	// Serving host + checkpoint are deployment facts (same for every turn) — resolve once.
 	const serving = servingFor(
-		models.find((m) => m.id === conversation.model),
+		requestModels().find((m) => m.id === conversation.model),
 		conversation.model
 	);
 	const messages = conversation.messages

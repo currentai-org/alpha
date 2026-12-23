@@ -89,6 +89,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import ChatIntroduction from './ChatIntroduction.svelte';
 	import GuestRetentionNotice from './GuestRetentionNotice.svelte';
 	import ConversationExpiryBanner from './ConversationExpiryBanner.svelte';
+	import GatewayProblemNotice from './GatewayProblemNotice.svelte';
 	import BackgroundTaskNotice from './BackgroundTaskNotice.svelte';
 	import { SELF_HOST_URL, expiryWarningShows } from '$lib/chat/constants/retention';
 	import UploadedFile from './UploadedFile.svelte';
@@ -1636,6 +1637,11 @@ Modified by Current AI from huggingface/chat-ui.
 		<!-- A long task this chat queued for the worker: on its way, or interrupted with Resume. -->
 		{#if page.data.longTasks && !shared && page.params.id}
 			<BackgroundTaskNotice conversationId={page.params.id} />
+		{/if}
+		<!-- The model gateway will not answer this person as they are signed in now. Their chat and what they
+		     typed stay; this says why Send won't work and what does. -->
+		{#if page.data.gatewayProblem && !shared}
+			<GatewayProblemNotice problem={page.data.gatewayProblem} />
 		{/if}
 		{#if $attachmentRefusal}
 			{@const refusal = $attachmentRefusal}

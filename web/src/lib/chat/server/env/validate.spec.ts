@@ -66,6 +66,16 @@ describe("boot validation — PUBLIC_CMS_PAYLOAD_URL is fatal only where the sit
 	});
 });
 
+describe("boot validation — OPENAI_API_KEY with people's own sign-in tokens going to the gateway", () => {
+	const keyless = (setting: string) => ({ ...complete(), OPENAI_API_KEY: "", MODEL_GATEWAY_USES_SIGN_IN: setting });
+
+	it("is not required while the setting is on, and still is while it is off", () => {
+		expect(() => validateEnvFor(keyless("true"), { surface: "chat", deployEnv: null })).not.toThrow();
+		for (const off of ["", "false"])
+			expect(() => validateEnvFor(keyless(off), { surface: "chat", deployEnv: null })).toThrow(/OPENAI_API_KEY/);
+	});
+});
+
 describe("bootRequiredKeys — the deploy gate's list is unchanged, only the boot list narrows", () => {
 	it("keeps PUBLIC_CMS_PAYLOAD_URL in requiredKeys(), so check-prod-env.mjs still blocks a www deploy without it", () => {
 		expect(requiredKeys()).toContain("PUBLIC_CMS_PAYLOAD_URL");

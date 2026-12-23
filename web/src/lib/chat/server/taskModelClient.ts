@@ -3,6 +3,7 @@ import type OpenAI from "openai";
 import { config } from "$lib/chat/server/config";
 import { configKey, endpointApiKey } from "$lib/chat/server/endpointKey";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
+import { gatewayUsesSignIn } from "$lib/chat/server/gatewaySignIn";
 import { ignoresNamedToolChoice } from "$lib/chat/server/harnessProfiles";
 
 /**
@@ -24,8 +25,10 @@ async function taskModelClient(
 	if (!wanted && !selfHostLane) return null;
 	// Imported here, not at the top: models.ts reads its whole config at import, and specs of the
 	// callers that never reach this path should not pay for it.
-	const { models, taskModel } = await import("$lib/chat/server/models");
-	const modelId = wanted || taskModel?.id;
+	const { requestModels, requestTaskModel } = await import("$lib/chat/server/requestModels");
+	const models = requestModels();
+	// A person whose own list has no TASK_MODEL gets the model their other side calls use.
+	const modelId = (gatewayUsesSignIn() ? undefined : wanted) || requestTaskModel()?.id;
 	if (selfHostLane && ignoresNamedToolChoice(modelId)) return null;
 	const ep = models.find((m) => m.id === modelId)?.endpoints?.[0] as
 		| { baseURL?: string; apiKeyEnv?: string; modelId?: string }
