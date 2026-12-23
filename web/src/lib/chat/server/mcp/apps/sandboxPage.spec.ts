@@ -15,6 +15,12 @@ describe("the MCP Apps sandbox page", () => {
 	it("does not exist on Alpha's own host, where app code would sit beside the session", () => {
 		expect(sandboxPage(request(sandboxUrl(origins.sandbox, {}), "alpha.example.org"), origins)).toBeNull();
 	});
+	it("tells this computer's two names apart on one port, so an installation with no second hostname has one", () => {
+		const local = { sandbox: "http://localhost:4100", app: "http://127.0.0.1:4100" };
+		const url = sandboxUrl(local.sandbox, {});
+		expect(sandboxPage(request(url, "localhost:4100"), local)?.headers.get("content-security-policy")).toContain(`frame-ancestors ${local.app}`);
+		expect(sandboxPage(request(url, "127.0.0.1:4100"), local)).toBeNull();
+	});
 	it("does not exist until both origins are set", () => {
 		expect(sandboxPage(request(sandboxUrl(origins.sandbox, {})), { ...origins, sandbox: null })).toBeNull();
 		expect(sandboxPage(request(sandboxUrl(origins.sandbox, {})), { ...origins, app: null })).toBeNull();

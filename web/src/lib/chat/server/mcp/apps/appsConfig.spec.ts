@@ -27,6 +27,10 @@ describe("app pills", () => {
 		env.MCP_APPS_SANDBOX_ORIGIN = "https://apps.example.org/ignored";
 		expect(mcpAppsFor()).toEqual({ sandboxOrigin: "https://apps.example.org" });
 	});
+	it("can use this computer's two names as the two hosts, whichever one Alpha is on", () => {
+		expect(sandboxOriginFrom("http://127.0.0.1:4100", "http://localhost:4100")).toBe("http://127.0.0.1:4100");
+		expect(sandboxOriginFrom("http://localhost:4100", "http://127.0.0.1:4100")).toBe("http://localhost:4100");
+	});
 	it("refuse a sandbox on Alpha's own host, port or no port, since cookies ignore the port", () => {
 		expect(sandboxOriginFrom("https://alpha.example.org", "https://alpha.example.org")).toBeNull();
 		expect(sandboxOriginFrom("https://alpha.example.org:8443", "https://alpha.example.org")).toBeNull();
