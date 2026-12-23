@@ -20,10 +20,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-# Runtime deps from the repo's requirements.txt — SINGLE source of truth shared with local
-# dev (Makefile), so the image and a dev venv can't drift. (build context = repo root.)
+# Runtime deps from requirements.txt, the hashed lock scripts/lock.sh compiles from requirements.in. Local dev
+# installs the same file (Makefile), so the image and a dev venv can't drift. pip refuses a package the lock
+# doesn't name, or a file whose hash it doesn't hold. (build context = sandbox/.)
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt
+RUN pip install --require-hashes --only-binary :all: -r /tmp/requirements.txt
 
 # Non-root by default (defense-in-depth) AND required for bwrap in a container: tested under Docker, the
 # server (uid 10001) uses bwrap's unprivileged user-namespace path; root instead takes the privileged mount

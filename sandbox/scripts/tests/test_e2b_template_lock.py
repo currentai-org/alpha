@@ -50,7 +50,7 @@ def _edit(path: Path, old: str, new: str) -> None:
 
 def _bump(path: Path, lib: str, version: str) -> None:
     text = path.read_text()
-    new, n = re.subn(rf"^{re.escape(lib)}==[\w.]+$", f"{lib}=={version}", text, flags=re.M)
+    new, n = re.subn(rf"^{re.escape(lib)}==[\w.]+(?= \\$)", f"{lib}=={version}", text, flags=re.M)
     assert n == 1, f"{path.name} has no single pin for {lib}"
     path.write_text(new)
 
@@ -101,7 +101,7 @@ def test_a_change_the_template_is_not_built_from_leaves_the_lock_green(deploy: P
     if change.startswith("a requirements.txt"):
         _bump(agent / "requirements.txt", "fastapi", "0.999.0")
     elif change.startswith("a comment-only"):
-        _edit(deploy / "e2b-template" / "guest-libraries.txt", "# At the service's pins", "# At the service's pins.")
+        _edit(deploy / "e2b-template" / "guest-libraries.txt", "    # via", "    # needed by")
         _edit(deploy / "e2b-template" / "Dockerfile", "FROM python", "# reworded\n\nFROM python")
     elif "smoke.mjs" in change:
         (deploy / "e2b-template" / "smoke.mjs").write_text("// changed\n")

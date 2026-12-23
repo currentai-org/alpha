@@ -64,7 +64,7 @@ OUTPUT_MAX_CHARS = 6000
 READ_MAX_BYTES = 200_000
 WRITE_MAX_BYTES = 2_000_000
 # Formats that are not text, so a write_file call naming one stores text no spreadsheet, word processor or PDF
-# reader opens. Each maps to the guest library that makes it (sandbox/deploy/e2b-template/guest-libraries.txt).
+# reader opens. Each maps to the guest library that makes it (sandbox/deploy/e2b-template/guest-libraries.in).
 BINARY_DOCUMENTS = {
     ".xlsx": "openpyxl", ".xlsm": "openpyxl", ".xls": "openpyxl (as .xlsx)",
     ".docx": "python-docx", ".doc": "python-docx (as .docx)",

@@ -16,6 +16,13 @@ first. To take Alpha further, fork it; [`GOVERNANCE.md`](GOVERNANCE.md) covers f
 Anyone running an earlier 0.3.0 preview should upgrade: the later previews and 0.3.0 carry fixes to sign-in
 attempt limits and to sandbox container isolation.
 
+### Package installs
+
+pnpm now refuses a package version published less than a week ago when it writes the lockfile, unless
+`minimumReleaseAgeExclude` in `pnpm-workspace.yaml` names it. The code sandbox's two images install their Python
+packages, indirect ones included, from locks with hashes. If you build the sandbox image with your own package
+list, edit `sandbox/requirements.in` and run `make lock` in `sandbox/`; `requirements.txt` is now generated.
+
 ### Workspace memberships
 
 One database migration (0063) allows one membership per person per workspace. Where someone already has
