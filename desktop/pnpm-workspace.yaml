@@ -1,0 +1,8 @@
+# On its own, with its own lockfile: in the shared workspace, pnpm hands PGlite to the hosted app's drizzle-orm
+# as an optional peer, and every hosted install would carry a database it never opens.
+packages: []
+
+# The rules the root pnpm-workspace.yaml sets for everything else.
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+engineStrict: true

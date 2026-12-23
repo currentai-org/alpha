@@ -1,0 +1,11 @@
+<!-- The app icon: Alpha's mark on a rounded square, inside the margin macOS icons keep.
+     The other files here are made from it: pnpm tauri icon src-tauri/icons/icon.svg, then keep the ones tauri.conf.json names. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+	<rect x="100" y="100" width="824" height="824" rx="185" fill="#fff8f5" />
+	<g transform="translate(272 272) scale(13.5)" fill="#f88376">
+		<path d="M11.8134 0L0 11.8134L5.92823 17.7416L17.7416 5.92823L11.8134 0Z" />
+		<path d="M29.6161 17.8027L17.8027 29.6161L23.731 35.5443L35.5443 23.731L29.6161 17.8027Z" />
+		<path d="M5.92734 17.7402L0.0175781 23.65L11.8802 35.5126L17.7899 29.6028L5.92734 17.7402Z" />
+		<path d="M23.6578 0.0253906L17.748 5.93515L29.6107 17.7978L35.5204 11.888L23.6578 0.0253906Z" />
+	</g>
+</svg>

@@ -1,0 +1,30 @@
+[package]
+name = "alpha-desktop"
+version = "0.0.0" # the app's version is web/package.json's (tauri.conf.json)
+description = "Alpha as a desktop app"
+license = "MIT"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[[bin]]
+name = "alpha-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+getrandom = "0.3"
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+opener = "0.9"
+serde_json = "1"
+tauri = { version = "=2.13.1", features = [] }
+tauri-plugin-single-instance = "2.5.5"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
