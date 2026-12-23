@@ -39,7 +39,10 @@ import { scanFileForCsam, type ScanTarget } from "./embeddedImageScan";
 import type { UploadKind } from "$lib/chat/constants/ragUpload";
 import {
 	memoKeyStore,
+	CustodialCryptoError,
+	isSealed,
 	openCustodialObject,
+	openSealedToOneOf,
 	ownerGrant,
 	ownerRecipient,
 	sealToRecipient,
@@ -52,6 +55,7 @@ import {
 	type KeyStore,
 	type OwnerLock,
 } from "./custodialCrypto";
+import { sha256 } from "$lib/chat/utils/sha256";
 import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
 import { resetHistoryKey, tombstoneHistoryKey } from "./historyKey";
 import { ImageScreenBlockedError, screenStoredImages } from "./uploadImageGuard";
@@ -255,6 +259,44 @@ async function sealedForWrite(owner: Owner, content: Blob): Promise<Blob> {
 	if (!sealWritesOn()) return content;
 	const recipient = await ownerRecipient(ownerGrant(owner.root, owner.id), bucketKeys, withAdvisoryLock);
 	return new Blob([(await sealToRecipient(recipient, new Uint8Array(await content.arrayBuffer()))) as BlobPart]);
+}
+
+/** Seals the bytes of one files-table copy. */
+export type TableSeal = (content: Uint8Array) => Promise<Uint8Array>;
+
+/**
+ * How this owner's attachments are stored in the files table: sealed to the same key as their bucket
+ * copies while sealing is on, unchanged while it is off. The key is read here, once, so a turn with
+ * several files reads it once and learns that it can't seal before it writes any row.
+ * @throws what `sealedForWrite` throws, or the bucket's own error when the key could not be read.
+ */
+export async function filesTableSeal(owner: AttachmentOwnerRef | undefined): Promise<TableSeal> {
+	if (!sealWritesOn()) return async (content) => content;
+	if (!owner) throw new CustodialCryptoError("key_missing", "an attachment with no owner has no key to seal it to");
+	const { root, id } = ownerOf(owner);
+	const recipient = await ownerRecipient(ownerGrant(root, id), bucketKeys, withAdvisoryLock);
+	return (content) => sealToRecipient(recipient, content);
+}
+
+/**
+ * The bytes of a files-table row, opened for whichever of `owners` it was sealed to: a conversation moved
+ * to an account at sign-in can hold rows sealed to its former guest session. `sha` is the one in the
+ * row's filename, over the text decoding of the file as attached. A row that still matches it was stored
+ * as it is, which tells a person's own age file in an older row from a sealed one.
+ * @throws CustodialCryptoError when a sealed row won't open, or opens to another file.
+ */
+export async function openFilesTableRow(
+	owners: readonly AttachmentOwnerRef[],
+	sha: string,
+	data: Uint8Array,
+	keys: KeyStore = bucketKeys
+): Promise<Uint8Array> {
+	const shaOf = async (bytes: Uint8Array) => sha256(await new Blob([bytes as BlobPart]).text());
+	if (!isSealed(data) || (await shaOf(data)) === sha) return data;
+	const grants = owners.map(ownerOf).map((o) => ownerGrant(o.root, o.id));
+	const opened = await openSealedToOneOf(grants, data, keys);
+	if ((await shaOf(opened)) !== sha) throw new CustodialCryptoError("decrypt_failed", "the row does not hold the file it is named for");
+	return opened;
 }
 
 /** Whether this deployment has a store at all: for the Hugging Face default, a token and a bucket to use

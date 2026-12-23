@@ -50,6 +50,8 @@ Modified by Current AI from huggingface/chat-ui.
 		isRateLimitMessage,
 		sendHeldUntil,
 	} from "$lib/chat/stores/errors";
+	import { attachmentRefusal } from "$lib/chat/utils/addAttachments";
+	import { ATTACHMENT_NOT_STORED_STATUS } from "$lib/chat/constants/uploadLimits";
 	import { findCurrentModel } from "$lib/chat/utils/models";
 	import type { Message } from "$lib/chat/types/Message";
 	import {
@@ -947,6 +949,7 @@ Modified by Current AI from huggingface/chat-ui.
 					// $effect) so a refusal never loses what they wrote. Rate-limit / cap 429s were the
 					// first case of this; found 400 "Message too long." and 413/415 doing the same.
 					const refused = err instanceof GenerationRequestError && err.status < 500;
+					const notStored = refused && err.status === ATTACHMENT_NOT_STORED_STATUS;
 					const restore = refused || (err instanceof Error && isRateLimitMessage(err.message));
 					// A refused EDIT goes back into its own edit box with the reason beside it.
 					// In the main composer, Send made a new message instead of a new version of this one.
@@ -957,7 +960,9 @@ Modified by Current AI from huggingface/chat-ui.
 					if (restore && edited && prompt) {
 						refusedEdit.set({ id: edited.id, text: prompt, reason });
 					} else {
-						error.set(reason);
+						// About the file, so it is said on the composer the file came off.
+						if (notStored) attachmentRefusal.set({ message: reason });
+						else error.set(reason);
 						if (restore) pendingChatInput.set(prompt);
 					}
 					// The server said how long our own limit's window has left, so Send is held and
@@ -967,10 +972,10 @@ Modified by Current AI from huggingface/chat-ui.
 						sendHeldUntil.set(Date.now() + err.retryAfterSeconds * 1000);
 					}
 					if (refused && !edited) {
-						errorHeld.set(true);
+						if (!notStored) errorHeld.set(true);
 						// The attachment IS the reason for these; leaving it on the composer makes a resend
 						// fail the same way. 422 is the abuse-match refusal.
-						if (err.status === 413 || err.status === 415 || err.status === 422) files = [];
+						if (err.status === 413 || err.status === 415 || err.status === 422 || notStored) files = [];
 					}
 				}
 				return undefined;

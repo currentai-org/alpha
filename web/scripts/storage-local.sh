@@ -41,6 +41,9 @@ CUSTODIAL_MASTER_IDENTITIES="$(cd "$WEB_DIR" && node --input-type=module -e \
 	'import { generateHybridIdentity } from "age-encryption"; console.log(JSON.stringify({ local: await generateHybridIdentity() }))')"
 export CUSTODIAL_MASTER_IDENTITIES
 
+# Lets the scenario turn chat attachments on for its own account (multimodalMode.ts).
+export MULTIMODAL_ENABLED=true
+
 export SCENARIO_LOCAL_STORAGE=1
 export SIGN_IN_LOCAL_GREP=@local-storage
 export LOG_DIR="${LOG_DIR:-$WEB_DIR/test-results/storage-local-$BACKEND}"
