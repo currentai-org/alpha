@@ -1007,6 +1007,7 @@ Modified by Current AI from huggingface/chat-ui.
 	}
 	// Every way to sign-in from a chat page: Attach files, a notice's button, the account menu's Log in.
 	beforeNavigate(({ to }) => {
+		// eslint-disable-next-line chat-paths/no-chat-path-literal -- a route id, `/chat` on both surfaces
 		if (to?.route.id === '/chat/login') void keepDraftForSignIn();
 	});
 	onMount(() => {
