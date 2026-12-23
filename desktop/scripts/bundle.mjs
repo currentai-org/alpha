@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nodeFileTrace } from "@vercel/nft";
 
@@ -87,7 +87,12 @@ async function gatherServer(root) {
 	const serverFiles = (await readdir(join(base, "web/build"), { recursive: true }))
 		.filter((path) => path.endsWith(".js") && !path.startsWith("client"))
 		.map((path) => join(base, "web/build", path));
-	const { fileList } = await nodeFileTrace([join(base, "desktop/server/main.mjs"), ...serverFiles], { base, processCwd: join(base, "web") });
+	const { fileList } = await nodeFileTrace([join(base, "desktop/server/main.mjs"), ...serverFiles], {
+		base,
+		processCwd: join(base, "web"),
+		// Between two Windows drives there is no relative path, so a file outside `base` arrives here absolute.
+		ignore: (path) => isAbsolute(path),
+	});
 
 	await rm(SERVER, { recursive: true, force: true });
 	for (const folder of ["web/build", "web/drizzle", "desktop"]) {

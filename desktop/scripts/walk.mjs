@@ -11,7 +11,7 @@ import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { startStubModel, STUB_ANSWER, STUB_KEY, STUB_MODEL } from "./stub-model.mjs";
+import { startStubModel, STUB_ANSWER, STUB_KEY } from "./stub-model.mjs";
 import { mac } from "./walk/mac.mjs";
 import { windows } from "./walk/windows.mjs";
 
@@ -74,7 +74,7 @@ export async function walk(app, shots) {
 		await app.focus("secret");
 		await app.type(STUB_KEY);
 		await app.press("Show its models");
-		await until("the service lists its models", shows(STUB_MODEL), 30);
+		await until("the service lists its models", shows("Use this model"), 30);
 		await picture("2-key-entered");
 		await app.press("Use this model");
 		let notKept = false;
