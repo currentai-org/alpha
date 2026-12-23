@@ -78,3 +78,17 @@ describe("the settings list's Status page link follows the deployment's status p
 		expect(settingsExternalLinks(url).map((l) => l.href)).toEqual(["/privacy-notice"]);
 	});
 });
+
+describe("the desktop app's settings", () => {
+	const data = { personalSpace: true, loginEnabled: false, user: { id: "1" }, memoryNotesOffered: true };
+	const listed = settingsSections({ base, path: `${base}/settings`, ...settingsNavInputs(data) }).map((s) => s.href);
+
+	it("lead to the model page and name no account, workspace or report", () => {
+		expect(listed).toContain("/chat/setup");
+		for (const page of ["account", "workspace", "reports"]) expect(listed).not.toContain(`/chat/settings/${page}`);
+	});
+
+	it("have no model page anywhere else", () => {
+		expect(hrefs({ loginEnabled: true, user: { id: "1" } }, true)).not.toContain("/chat/setup");
+	});
+});

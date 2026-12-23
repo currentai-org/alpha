@@ -41,6 +41,8 @@ export interface FeatureFlags {
 	automaticLogin: boolean;
 	/** The no-data demo (server/demo.ts): every chat is temporary and a banner says nothing is kept. */
 	demo: boolean;
+	/** The desktop app (server/localRuntime.ts): one person's own computer, with no account to sign in to. */
+	personalSpace: boolean;
 	isAdmin: boolean;
 	transcriptionEnabled: boolean;
 	/** A CSAM scanner is configured, so uploads can be accepted and the attach control shows. */

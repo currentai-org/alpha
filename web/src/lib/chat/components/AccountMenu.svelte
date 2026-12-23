@@ -30,6 +30,7 @@
 	import RiLogout from '~icons/ri/logout-box-line';
 	import RiUserLine from '~icons/ri/user-line';
 	import RiTeamLine from '~icons/ri/team-line';
+	import RiServerLine from '~icons/ri/server-line';
 	import RiMailLine from '~icons/ri/mail-line';
 	import RiArrowRightUpLine from '~icons/ri/arrow-right-up-line';
 	import RiSparkling2Line from '~icons/ri/sparkling-2-line';
@@ -55,7 +56,9 @@
 	const user = $derived(page.data.user as { name?: string } | undefined);
 	// The person's memory notes, beside Settings, where someone looking for what Alpha remembers looks.
 	const memoryNotesOffered = $derived(page.data.memoryNotesEnabled === true);
-	const displayName = $derived(user?.name ?? m.product_guest());
+	// The desktop app: one person's own computer, with no account to manage or workspace to switch.
+	const personalSpace = $derived(page.data.personalSpace === true);
+	const displayName = $derived(personalSpace ? m.desktop_personalSpace() : (user?.name ?? m.product_guest()));
 	const initials = $derived(accountInitials(displayName));
 
 	// With workspaces on, the row's second line says which workspace new conversations count
@@ -82,7 +85,15 @@
 			: m.product_invitationsWaiting({ count: String(invitations.length) })
 	);
 	const accountStatus = $derived(
-		!user ? m.product_notSignedIn() : invitations.length > 0 ? invitationLabel : workspaceLabel
+		personalSpace ? m.desktop_storedHere() : !user ? m.product_notSignedIn() : invitations.length > 0 ? invitationLabel : workspaceLabel
+	);
+
+	const triggerLabel = $derived(
+		personalSpace
+			? m.desktop_menuLabel()
+			: user
+				? m.product_accountSignedIn({ name: displayName })
+				: m.product_accountGuest()
 	);
 
 	// Switch workspace from here, the way Claude.ai's account menu does, instead of a trip to
@@ -232,8 +243,8 @@
 			     confirmation a screen-reader user gets that sign-in took. -->
 			<Sidebar.Item
 				tall
-				label={user ? m.product_accountSignedIn({ name: displayName }) : m.product_accountGuest()}
-				aria-label={user ? m.product_accountSignedIn({ name: displayName }) : m.product_accountGuest()}
+				label={triggerLabel}
+				aria-label={triggerLabel}
 				triggerProps={{ ...props, 'data-account-trigger': '' }}
 			>
 				{#snippet leading()}
@@ -280,7 +291,11 @@
 					{/if}
 					<!-- Workspaces are organisation-level, so they sit with the account (as in a typical chat app's
 					     organisation switcher does), not in the per-chat sidebar. -->
-					{#if user}
+					{#if personalSpace}
+						<Menu.LinkItem href={`${base}/setup`}>
+							<RiServerLine aria-hidden="true" /> {m.desktop_changeModel()}
+						</Menu.LinkItem>
+					{:else if user}
 						<Menu.SubmenuRoot onOpenChange={(o) => !o && (switchError = '')}>
 							<Menu.SubmenuTrigger>
 								<RiTeamLine aria-hidden="true" /> {m.product_workspace()}
@@ -421,9 +436,11 @@
 					<Menu.Item onSelect={takeTour} data-take-tour>
 						<RiCompass3Line aria-hidden="true" /> {m.tour_take()}
 					</Menu.Item>
-					<Menu.Item onSelect={() => (reportOpen = true)}>
-						<RiFlag aria-hidden="true" /> {m.product_reportProblem()}
-					</Menu.Item>
+					{#if !personalSpace}
+						<Menu.Item onSelect={() => (reportOpen = true)}>
+							<RiFlag aria-hidden="true" /> {m.product_reportProblem()}
+						</Menu.Item>
+					{/if}
 					<Menu.LinkItem href={FEEDBACK_FORM_URL} target="_blank">
 						<RiFeedbackLine aria-hidden="true" /> {m.product_giveFeedback()}
 						<RiArrowRightUpLine aria-hidden="true" class="ml-auto" />

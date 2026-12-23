@@ -112,6 +112,8 @@ declare global {
 	const __COPY_EDIT__: boolean;
 	// Injected by Vite `define` from APP_SURFACE: which app this build serves (src/lib/surface.ts).
 	const __APP_SURFACE__: 'site' | 'chat' | 'site-only';
+	// Injected by Vite `define` from ALPHA_DESKTOP_BUILD: the desktop app's build (chat/server/localRuntime.ts).
+	const __DESKTOP_BUILD__: boolean;
 	// Injected by Vite `define` from the deployment file: the keys it sets (src/lib/deployment.ts).
 	const __DEPLOYMENT__: Partial<import('$lib/deployment').Deployment>;
 }

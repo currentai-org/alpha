@@ -32,6 +32,8 @@ import { logger } from "$lib/chat/server/logger";
 import { ObjectId } from "bson";
 import { getAuth } from "./betterAuth";
 import { OIDConfig, loginEnabled } from "./oidcConfig";
+import { localRuntime } from "./localRuntime";
+import { localOwnerAuth } from "./localOwner";
 import { migrateAnonymousConversations, migrateAnonymousSettings } from "./migrateAnonymousSession";
 import { migrateAgentTrust } from "./migrateAgentTrust";
 import type { User } from "$lib/chat/types/User";
@@ -575,6 +577,10 @@ export async function authenticateRequest(
 	url: URL,
 	isApi?: boolean
 ): Promise<App.Locals & { secretSessionId: string; mintedSession?: boolean; guestRefused?: boolean }> {
+	// The desktop app: the person at this computer, whatever the request carries. Null in every other build.
+	const local = localRuntime();
+	if (local) return localOwnerAuth(local);
+
 	// Better Auth bridge — checked FIRST, ahead of every branch below. On a hit, the shadow
 	// `users` doc-store row (keyed by a deterministic hash of Better Auth's own user.id, which isn't
 	// guaranteed to be ObjectId-shaped) is looked up or created on first login, and this returns in the

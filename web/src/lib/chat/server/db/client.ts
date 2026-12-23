@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { localRuntime } from "../localRuntime";
 
 let _db: ReturnType<typeof drizzle<typeof schema>> | undefined;
 let _sql: ReturnType<typeof postgres> | undefined;
@@ -49,9 +50,13 @@ export function getDb(): Db {
 	const tx = txScope.getStore();
 	if (tx) return tx;
 	if (!_db) {
+		const local = localRuntime();
 		_sql = postgres(databaseUrl(), {
+			// The desktop app's database runs inside this process, on one connection that is never a socket.
+			// `socket` is postgres.js's own option, missing from its types.
+			...(local ? { socket: () => local.connectDatabase(), ssl: false } : {}),
 			// Serverless: keep the pool small; one connection per function instance.
-			max: parsePositiveInt(process.env.PG_POOL_MAX, 1),
+			max: local ? 1 : parsePositiveInt(process.env.PG_POOL_MAX, 1),
 			prepare: false,
 			// Cold starts hit the Neon pooler before it's warm; the default connect timeout
 			// can trip (write CONNECT_TIMEOUT …-pooler.neon.tech) on the first query of a

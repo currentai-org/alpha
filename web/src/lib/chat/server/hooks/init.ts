@@ -9,6 +9,7 @@ import { startProcessKeepalive } from "$lib/chat/server/keepalive";
 import { AbortedGenerations } from "$lib/chat/server/abortedGenerations";
 import { MetricsServer } from "$lib/chat/server/metrics";
 import { firstKey } from "$lib/chat/server/env/firstKey";
+import { localMode } from "$lib/chat/server/localRuntime";
 
 export async function initServer(): Promise<void> {
 	// Wait for config to be fully loaded
@@ -62,6 +63,18 @@ export async function initServer(): Promise<void> {
 
 	if (config.METRICS_ENABLED === "true") {
 		MetricsServer.getInstance();
+	}
+
+	// The desktop app has no worker or scheduler, so its own process sweeps what has expired: temporary
+	// chats, finished turns' logs. The person's own chats are never on that list.
+	if (localMode()) {
+		const { runDailyCleanup } = await import("$lib/chat/server/dailyCleanup");
+		const stop = startProcessKeepalive({
+			tick: () => runDailyCleanup(),
+			intervalMs: 24 * 60 * 60 * 1000,
+			firstDelayMs: 60_000,
+		});
+		if (stop) onExit(stop);
 	}
 
 	// Init AbortedGenerations refresh process

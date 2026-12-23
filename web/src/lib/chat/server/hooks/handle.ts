@@ -7,6 +7,8 @@ import { error } from "@sveltejs/kit";
 import { collections } from "$lib/chat/server/database";
 import { base } from "$lib/chat/paths";
 import { CHAT_ROUTE_ROOT, chatRoutePath } from "$lib/surface";
+import { localRuntime } from "$lib/chat/server/localRuntime";
+import { localRouteAnswer } from "$lib/chat/server/localRoutes";
 import { dev } from "$app/env";
 import {
 	authenticateRequest,
@@ -97,6 +99,14 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				return resolve(event);
 			}
 
+			// The desktop app has no sign-in, workspaces or admin pages, and its first page asks for a model.
+			// Null in every other build (localRuntime.ts).
+			const local = localRuntime();
+			if (local) {
+				const answer = localRouteAnswer(local, event.request, routePath);
+				if (answer) return answer;
+			}
+
 			// Gate requests on the model registry — a no-op once built. When the load-time build failed
 			// (upstream blip), this RETRIES it, so a failed top-level await never leaves the
 			// instance permanently unusable (see ensureModelsReady). A later
@@ -132,6 +142,8 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 					// Which build is serving: update.sh reads it to know what it is moving from, and a host whose
 					// model is down is one that may need the update.
 					p === `${CHAT_ROUTE_ROOT}/api/version` ||
+					// The desktop app's model page, which is where a model gets chosen.
+					p.startsWith(`${CHAT_ROUTE_ROOT}/setup`) ||
 					p.includes("/.well-known/") ||
 					p.startsWith(`${CHAT_ROUTE_ROOT}/admin`);
 				if (!modelFree) {

@@ -13,7 +13,24 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
  *  VERCEL_ENV), imports of `$lib/paraglide/messages.js` get messagesProxy.ts, the same `m` routed through
  *  the editor. Production keeps Paraglide's module, so none of the mode's code ships there. */
 export function copyEditEnabled(): boolean {
-	return deployEnvName() !== 'production';
+	return deployEnvName() !== 'production' && !desktopBuild();
+}
+
+/** Whether this is the desktop app's build (desktop/scripts/build-web.mjs), the only one that can run with no
+ *  account (src/lib/chat/server/localRuntime.ts). Refused beside anything that marks a deployment, so
+ *  the setting left in a hosted build's env fails that build instead of shipping the mode. */
+export function desktopBuild(env: Record<string, string | undefined> = process.env): boolean {
+	const raw = env.ALPHA_DESKTOP_BUILD?.trim() ?? '';
+	if (raw === '') return false;
+	if (raw !== '1') throw new Error(`ALPHA_DESKTOP_BUILD="${raw}" is not "1"`);
+	const declared = deployEnvName(env)?.trim();
+	if (declared || env.VERCEL?.trim())
+		throw new Error(
+			'ALPHA_DESKTOP_BUILD=1 builds the desktop app; it cannot be set on a deployment'
+		);
+	if (env.APP_SURFACE?.trim() !== 'chat' || env.ADAPTER?.trim() !== 'node')
+		throw new Error('ALPHA_DESKTOP_BUILD=1 needs APP_SURFACE=chat and ADAPTER=node');
+	return true;
 }
 
 /** Read when called, so a config that loads .env files first sees them. */
@@ -54,6 +71,7 @@ export function appDefines(): Record<string, string> {
 		__SITE_ORIGIN__: JSON.stringify(siteOrigin),
 		__APP_SURFACE__: JSON.stringify(appSurface),
 		__DEPLOYMENT__: JSON.stringify(deployment),
+		__DESKTOP_BUILD__: JSON.stringify(desktopBuild()),
 		__COPY_EDIT__: JSON.stringify(copyEditEnabled())
 	};
 }

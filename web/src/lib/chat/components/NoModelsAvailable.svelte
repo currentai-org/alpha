@@ -21,6 +21,9 @@
 -->
 <script lang="ts">
 	import { page } from "$app/state";
+	import { Button } from "@aipotluck/alpha-ds";
+	import { m } from "$lib/paraglide/messages.js";
+	import { base } from "$lib/chat/paths";
 	import { safeInvalidate } from "$lib/chat/utils/safeInvalidate";
 
 	const MAX_ATTEMPTS = 3;
@@ -44,9 +47,17 @@
 {#if unavailable}
 	<div role="alert" class="mx-auto my-20 max-w-xl border border-line-2 p-6 text-center">
 		<h2 class="mb-2 text-subhead font-semibold">The model is unavailable right now</h2>
-		<p class="text-fg-2">
-			The server could not reach its model provider; try again in a minute.
-		</p>
+		{#if page.data.personalSpace}
+			<!-- The desktop app: the person chose the model, so they are the one who can start it or change it. -->
+			<p class="mb-4 text-fg-2">
+				{page.data.localModelStopped ? m.desktop_ollamaStopped() : m.desktop_error_unreachable()}
+			</p>
+			<Button href={`${base}/setup`} variant="secondary" size="lg" casing="sentence">{m.desktop_changeModel()}</Button>
+		{:else}
+			<p class="text-fg-2">
+				The server could not reach its model provider; try again in a minute.
+			</p>
+		{/if}
 	</div>
 {:else if attempt < MAX_ATTEMPTS}
 	<div class="mx-auto my-20 max-w-xl rounded-xl border p-6 text-center dark:border-gray-700">

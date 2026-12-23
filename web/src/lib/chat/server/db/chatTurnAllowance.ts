@@ -15,6 +15,7 @@
 import { allowanceRoom, recordEvent, type EventKey } from "$lib/chat/server/db/eventWindow";
 import { retryAfterWords } from "$lib/chat/server/retryAfterWords";
 import { isTeamAccount } from "$lib/chat/server/teamAccount";
+import { localMode } from "$lib/chat/server/localRuntime";
 import { CHAT_TURNS_PER_DAY, STAFF_TIER } from "../../../../../config/usageLimits";
 import type { MessageEvent } from "$lib/chat/types/MessageEvent";
 
@@ -24,6 +25,9 @@ const WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** This visitor's daily turns: the staff tier's for a team account, everyone else's otherwise. */
 export function chatTurnsPerDay(user: App.Locals["user"] | undefined): number {
+	// No cap on the desktop: there is nobody to share the day with, and the person's own computer or key
+	// does the work. checkRateLimit reads 0 as off.
+	if (localMode()) return 0;
 	return isTeamAccount(user) ? STAFF_TIER.chatTurnsPerDay : CHAT_TURNS_PER_DAY;
 }
 

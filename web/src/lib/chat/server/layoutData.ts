@@ -31,6 +31,7 @@ import { historyKeyCreationOffered, historyKeyEnrollmentOffered } from "$lib/cha
 import { streamFollowEnabled } from "$lib/chat/server/streamFollowGate";
 import { statusPageUrl } from "$lib/chat/server/statusPage";
 import { selfHostEdition } from "$lib/chat/server/edition";
+import { localMode } from "$lib/chat/server/localRuntime";
 import { custodialStorageViewEnabledForUser } from "$lib/chat/server/storage/custodialStorageGate";
 import { collections } from "$lib/chat/server/database";
 import { defaultModel, models } from "$lib/chat/server/models";
@@ -136,6 +137,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		// alone — see FeatureFlags.automaticLogin and requireAuthUser.
 		automaticLogin: config.AUTOMATIC_LOGIN === "true",
 		demo: demoMode(),
+		// The desktop app: one person's own computer, with no account (localRuntime.ts).
+		personalSpace: localMode(),
 		// Only Settings' developer tools read this (settingsSections.ts), so a staff role opens them too.
 		isAdmin: seesDeveloperTools(locals.isAdmin, locals.user?.role),
 		// Both the button and the API read the dictation gate, so the client never shows a

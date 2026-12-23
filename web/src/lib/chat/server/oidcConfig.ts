@@ -10,6 +10,7 @@ import { flagEnabledOr } from "$lib/chat/server/flags";
 import { z } from "zod";
 import JSON5 from "json5";
 import { demoMode } from "$lib/chat/server/demo";
+import { localMode } from "$lib/chat/server/localRuntime";
 
 const stringWithDefault = (value: string) =>
 	z
@@ -70,5 +71,7 @@ export const ACCOUNTS_FLAG = "accounts";
 export function loginEnabled(): boolean {
 	// The no-data demo keeps no account, so it offers no sign-in whatever the flag or OIDC config says.
 	if (demoMode()) return false;
+	// The desktop app has no accounts: everything on it belongs to the person using it.
+	if (localMode()) return false;
 	return flagEnabledOr(ACCOUNTS_FLAG, () => !!OIDConfig.CLIENT_ID);
 }

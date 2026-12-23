@@ -49,6 +49,9 @@ export interface SettingsSectionInput {
 	base: string;
 	path: string;
 	signedIn: boolean;
+	/** The desktop app: the person has their own data here and no account, so Account and Workspace give way
+	 *  to the model page. */
+	personalSpace?: boolean;
 	localInferenceEnabled?: boolean;
 	/** The per-account gate /chat/storage itself 404s on. */
 	custodialStorageEnabled?: boolean;
@@ -96,6 +99,7 @@ export function settingsDevTools(pageData: object): boolean {
 export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 'base' | 'path'> {
 	const data = pageData as {
 		loginEnabled?: boolean;
+		personalSpace?: boolean;
 		user?: unknown;
 		localInferenceEnabled?: boolean;
 		custodialStorageEnabled?: boolean;
@@ -108,7 +112,8 @@ export function settingsNavInputs(pageData: object): Omit<SettingsSectionInput, 
 		scheduledRunsEnabled?: boolean;
 	};
 	return {
-		signedIn: Boolean(data.loginEnabled && data.user),
+		signedIn: Boolean((data.loginEnabled || data.personalSpace) && data.user),
+		personalSpace: data.personalSpace === true,
 		localInferenceEnabled: data.localInferenceEnabled,
 		custodialStorageEnabled: data.custodialStorageEnabled,
 		model: activeSettingsModel(pageData),
@@ -188,8 +193,9 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 		...(input.signedIn && input.scheduledRunsEnabled ? [entry('scheduled-runs', m.product_scheduledRuns(), RiTimeLine)] : []),
 		entry('appearance', m.product_appearance(), RiPaletteLine),
 		entry('data', m.product_dataPrivacy(), RiShieldUserLine),
-		// What this visitor reported and what the team decided. A guest's are kept by session.
-		{ ...entry('reports', m.product_yourReports(), RiFlagLine), ariaLabel: m.product_yourReportsAria() },
+		// What this visitor reported and what the team decided. A guest's are kept by session. No team reads
+		// a desktop's own database, so it offers neither the page nor the report dialog.
+		...(input.personalSpace ? [] : [{ ...entry('reports', m.product_yourReports(), RiFlagLine), ariaLabel: m.product_yourReportsAria() }]),
 		// Chats archived out of the sidebar, to unarchive or delete.
 		entry('archived', m.product_archivedChats(), RiArchiveLine)
 	];
@@ -211,8 +217,11 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 			badge: 'Dev'
 		});
 	}
+	if (input.personalSpace) {
+		list.push({ href: `${base}/setup`, label: m.desktop_changeTitle(), icon: RiServerLine, current: false, group: 'settings' });
+	}
 	if (input.signedIn) {
-		list.push(entry('account', m.product_account(), RiUserLine));
+		if (!input.personalSpace) list.push(entry('account', m.product_account(), RiUserLine));
 		// The person's own stored files, opened inside the settings pane so this
 		// entry switches the pane like its siblings instead of leaving settings.
 		if (input.custodialStorageEnabled) {
@@ -221,7 +230,7 @@ export function settingsSections(input: SettingsSectionInput): SettingsSection[]
 				ariaLabel: m.product_storageAria()
 			});
 		}
-		list.push(entry('workspace', m.product_workspace(), RiTeamLine));
+		if (!input.personalSpace) list.push(entry('workspace', m.product_workspace(), RiTeamLine));
 		if (input.localInferenceEnabled) {
 			list.push(entry('local-inference', m.product_localInference(), RiServerLine));
 		}

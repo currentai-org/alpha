@@ -35,6 +35,7 @@ import { busyModels } from '$lib/chat/server/modelBusy';
 import { SERVER_BUSY_REFRESH_MS } from '$lib/chat/routing/busyHere';
 import { resolveBusyScope } from '$lib/chat/server/textGeneration/faultInjection';
 import { countryFromHeader } from '$lib/chat/crisisLocale';
+import { localRuntime } from '$lib/chat/server/localRuntime';
 import { serverBrand } from '$lib/chat/server/serverBrand';
 import { configuredKind } from '$lib/chat/server/storage/custodialBackend';
 
@@ -182,6 +183,9 @@ export async function loadChatShellData(
 		// renders, with an empty model list, and the chat says the model is unavailable instead of
 		// offering a composer. handle.ts lets page loads through in that state.
 		modelsUnavailable: !registryCanServe(),
+		// The desktop app only: the model that is unavailable runs in Ollama on this computer, so the
+		// notice can say to open it.
+		localModelStopped: localRuntime()?.modelConnection()?.kind === 'ollama',
 		// Models whose turns keep ending on a 429 right now. Auto skips them; a hand pick stays.
 		busyModels: busyModelIds,
 		// How often an open tab re-reads those marks from /chat/api/busy (routing/busyHere.ts).

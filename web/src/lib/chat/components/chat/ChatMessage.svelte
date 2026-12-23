@@ -1328,13 +1328,16 @@ Modified by Current AI from huggingface/chat-ui.
 				>
 					{#snippet report()}
 						<!-- Report a problem — on every completed answer (docx P0); the Terms page points here. -->
-						<ReportButton
-							messageId={message.id}
-							{turnNumber}
-							onreported={(reason) => {
-								if (reason === 'language') languageReported = true;
-							}}
-						/>
+						<!-- Not in the desktop app: a report is a row in the database, and there only the person's own. -->
+						{#if !page.data.personalSpace}
+							<ReportButton
+								messageId={message.id}
+								{turnNumber}
+								onreported={(reason) => {
+									if (reason === 'language') languageReported = true;
+								}}
+							/>
+						{/if}
 					{/snippet}
 					{#snippet alternatives()}
 						{#if alternativeIds.length > 1 && editMsdgId === null}
