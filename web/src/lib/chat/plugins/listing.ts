@@ -31,6 +31,8 @@ export type PluginListing = {
 	signIn: PluginSignIn | null;
 	/** On one of the catalog's own shelves, which puts it ahead of equally good answers to a search. */
 	featured: boolean;
+	/** Other words people look for it by. Only for search: never shown, and no say in what it is related to. */
+	keywords?: string[];
 };
 
 /**
@@ -104,12 +106,17 @@ const singular = (word: string) => (word.length > 4 && /[^s]s$/.test(word) ? wor
 const TAGLINE_LENGTH = 80;
 const taglineOf = (text: string) => (text.length <= TAGLINE_LENGTH ? text : text.slice(0, TAGLINE_LENGTH + 1).replace(/\S*$/, ""));
 
-type Haystack = { name: string; tagline: string; all: string };
+type Haystack = { name: string; tagline: string; keywords: string; all: string };
 const haystacks = new WeakMap<PluginListing, Haystack>();
 function haystackOf(p: PluginListing): Haystack {
 	let h = haystacks.get(p);
 	if (!h) {
-		h = { name: spaced(p.displayName), tagline: spaced(taglineOf(p.description)), all: spaced([p.displayName, p.description, p.publisher.name, p.id, ...p.categories].join(" ")) };
+		h = {
+			name: spaced(p.displayName),
+			tagline: spaced(taglineOf(p.description)),
+			keywords: spaced((p.keywords ?? []).join(" ")),
+			all: spaced([p.displayName, p.description, p.publisher.name, p.id, ...p.categories].join(" ")),
+		};
 		haystacks.set(p, h);
 	}
 	return h;
@@ -123,13 +130,13 @@ const endsName = (name: string, word: string) => {
 };
 
 /** Where a search was answered, best first. A row is as good as the word it answers least well. */
-const EXACT_NAME = 0, IN_NAME = 1, IN_TAGLINE = 2, IN_TEXT = 3;
+const EXACT_NAME = 0, IN_NAME = 1, IN_TAGLINE_OR_KEYWORDS = 2, IN_TEXT = 3;
 function rank(h: Haystack, words: string[]): number | null {
 	if (h.name === ` ${words.join(" ")} `) return EXACT_NAME;
 	let worst = IN_NAME;
 	for (const w of words) {
 		if (hasWord(h.name, w) || endsName(h.name, w)) continue;
-		if (hasWord(h.tagline, w)) worst = Math.max(worst, IN_TAGLINE);
+		if (hasWord(h.tagline, w) || hasWord(h.keywords, w)) worst = Math.max(worst, IN_TAGLINE_OR_KEYWORDS);
 		else if (h.all.includes(w) || hasWord(h.all, w)) worst = IN_TEXT;
 		else return null;
 	}
@@ -137,8 +144,8 @@ function rank(h: Haystack, words: string[]): number | null {
 }
 
 /**
- * The rows these filters keep. A search puts names first, then short descriptions, then anything else a
- * row says; among equals, featured ones lead, then names that begin with the search. Otherwise by name.
+ * The rows these filters keep. A search puts names first, then short descriptions and keywords, then
+ * anything else a row says; among equals, featured ones lead, then names that begin with the search. Otherwise by name.
  */
 export function searchListings(all: readonly PluginListing[], f: PluginFilters): PluginListing[] {
 	const words = spaced(f.q).trim().split(" ").filter(Boolean);

@@ -135,6 +135,50 @@ describe("a version 2 index", () => {
 		expect(only({ signIn: "maybe" }).listing?.signIn).toBeNull();
 	});
 
+	describe("keywords", () => {
+		const read = (keywords: unknown) => {
+			const got = only({ keywords });
+			expect(got.reason).toBeUndefined();
+			expect(got.listing?.displayName).toBe("Example");
+			return got.listing?.keywords;
+		};
+
+		it("are read in the catalog's order, up to the longest and shortest allowed", () => {
+			const keywords = ["notes", "team knowledge base", "ai", "c++", "café", "x".repeat(40)];
+			expect(read(keywords)).toEqual(keywords);
+		});
+
+		it("are nothing for a plugin without them", () => {
+			expect(only({}).listing?.keywords).toBeUndefined();
+			expect(read([])).toBeUndefined();
+		});
+
+		it("never cost the plugin when they aren't a list", () => {
+			for (const bad of [null, "notes", 7, true, { 0: "notes" }]) expect(read(bad), JSON.stringify(bad)).toBeUndefined();
+		});
+
+		it("drop the ones that break a rule and keep the rest", () => {
+			const bad = ["Notes", "a", "", " notes", "notes ", "two  spaces", "one two three four", "tab\there", "line\nbreak", "zero\u200bwidth", "--", "x".repeat(41), 3, null, ["notes"], { word: "notes" }];
+			for (const k of bad) expect(read([k, "wiki"]), JSON.stringify(k)).toEqual(["wiki"]);
+			expect(read(bad)).toBeUndefined();
+		});
+
+		it("are the first twelve usable ones, each once, however many are sent", () => {
+			const words = Array.from({ length: 10_000 }, (_, i) => `word ${i}`);
+			expect(read(["Bad", "word 0", ...words])).toEqual(words.slice(0, 12));
+		});
+
+		it("don't reach the plugin that is reviewed and installed", () => {
+			const { listing } = only({ keywords: ["notes"] });
+			const file = (over: object) => {
+				const bytes = new TextEncoder().encode(JSON.stringify({ schemaVersion: 2, plugin: { ...grant, id: row.id, version: row.version, ...over } }));
+				return readDetail(bytes, listing!, createHash("sha256").update(bytes).digest("hex"));
+			};
+			expect(file({ keywords: ["notes"] })).not.toHaveProperty("keywords");
+			expect(manifestDigest(file({ keywords: ["notes"] }))).toBe(manifestDigest(file({})));
+		});
+	});
+
 	it("takes thousands of plugins, and is refused whole past a firm limit", () => {
 		const many = (n: number) => index(Array.from({ length: n }, (_, i) => ({ ...row, id: `p-${i}` })));
 		expect(readCatalog(many(4_000)).plugins.size).toBe(4_000);

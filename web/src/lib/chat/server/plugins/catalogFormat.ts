@@ -35,6 +35,19 @@ const optionalLink = z
 const isBeside = (p: string) => /^[\w@][\w@./+-]*$/.test(p) && !p.split("/").some((part) => part === "" || part === "." || part === "..");
 const beside = z.string().max(300).refine(isBeside, "must be a path beside the catalog");
 
+const MAX_KEYWORDS = 12;
+/** One to three words of plain lowercase text, 2 to 40 characters, with something in it to search for. */
+const isKeyword = (k: unknown): k is string =>
+	typeof k === "string" && k.length >= 2 && k.length <= 40 && k === k.toLowerCase() && /^\S+( \S+){0,2}$/.test(k) && !/\p{C}/u.test(k) && /[\p{L}\p{N}]/u.test(k);
+/** Words that only help a search, so one that breaks the rules is ignored and never costs the plugin. */
+const keywords = z
+	.unknown()
+	.optional()
+	.transform((raw) => {
+		const usable = Array.isArray(raw) ? [...new Set(raw.filter(isKeyword))].slice(0, MAX_KEYWORDS) : [];
+		return usable.length ? usable : undefined;
+	});
+
 const permission = z.discriminatedUnion("id", [
 	z.object({ id: z.literal("instructions"), reason: line(300) }),
 	z.object({ id: z.literal("account"), reason: line(300) }),
@@ -162,6 +175,7 @@ const listingV2 = z.object({
 	// Newer than the format itself: a catalog without it, or with a word this reader doesn't know, says nothing.
 	signIn: z.enum(["ready", "likely-blocked", "unverified"]).optional().catch(undefined),
 	signInNote: line(300).nullish().catch(null),
+	keywords,
 	detail: beside,
 	detailSha256: z.string().toLowerCase().regex(SHA256, "must be a SHA-256 in hex"),
 });

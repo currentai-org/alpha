@@ -61,6 +61,38 @@ describe("searching the plugins", () => {
 		expect(found(catalogRows, { q: "notion" })).toEqual(["Notion"]);
 	});
 
+	describe("with the catalog's keywords", () => {
+		const withKeywords = (keywords: Record<string, string[]>) => catalogRows.map((p) => ({ ...p, keywords: keywords[p.id] }));
+		const notion = { Notion: ["notes", "wiki", "team docs"] };
+
+		it("finds Notion by \"notes\" beside the short lines about notes, after every plugin named for them", () => {
+			expect(found(withKeywords(notion), { q: "notes" })).toEqual([
+				"Evernote", "Goodnotes", "tl;dv - AI Note Taker & Meeting Recorder: Transcripts, Summaries & Meeting…",
+				"Fathom", "Granola", "Notion", "Otter.ai", "Craft", "Krisp", "TwinMind",
+				"Clappie", "Crimson Health", "Zendesk",
+			]);
+		});
+
+		it("answers part of a keyword, its singular, and a search split between name and keyword", () => {
+			for (const q of ["note", "wik", "docs", "notion wiki"]) expect(found(withKeywords(notion), { q }), q).toContain("Notion");
+			expect(found(withKeywords({ Notion: ["note"] }), { q: "notes" })).toContain("Notion");
+		});
+
+		it("never puts a keyword ahead of a name, even for a featured plugin", () => {
+			const all = [plugin("Zed", { featured: true, keywords: ["linear"] }), plugin("My Linear"), plugin("Linear")];
+			expect(found(all, { q: "linear" })).toEqual(["Linear", "My Linear", "Zed"]);
+		});
+
+		it("changes no other search, and nothing about which plugins are related", () => {
+			for (const q of ["", "meeting", "tickets", "notion"]) expect(found(withKeywords(notion), { q }), q).toEqual(found(catalogRows, { q }));
+			const related = (keywords?: string[]) => {
+				const [to, ...rest] = ["Tasks", "Abacus", "Zebra"].map((id) => plugin(id, { categories: ["work"], keywords: id === "Abacus" ? undefined : keywords }));
+				return relatedListings([to, ...rest], to).map((p) => p.id);
+			};
+			expect(related(["shared"])).toEqual(related());
+		});
+	});
+
 	it("keeps a chance run of letters inside a name or a word below a plugin that means it", () => {
 		const all = [plugin("Smartsheet", { featured: true }), plugin("Partner"), plugin("Studio", { description: "Make art" }), plugin("Art Room")];
 		expect(found(all, { q: "art" })).toEqual(["Art Room", "Studio", "Smartsheet", "Partner"]);
