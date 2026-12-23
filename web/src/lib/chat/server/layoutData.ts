@@ -25,6 +25,7 @@ import { thunderboltExportEnabled } from "$lib/chat/server/dataPortability";
 import { pastChatSearchEnabled } from "$lib/chat/server/pastChatSearchGate";
 import { memoryNotesEnabled } from "$lib/chat/server/memory/forTurn";
 import { skillsEnabled } from "$lib/chat/server/skills/forTurn";
+import { agentsFor } from "$lib/chat/server/acp/access";
 import { longTasksAvailable } from "$lib/chat/server/mcp/backgroundTaskKit";
 import { shareLinksEnabled } from "$lib/chat/server/shareLinksGate";
 import { historyKeyCreationOffered, historyKeyEnrollmentOffered } from "$lib/chat/server/historyKeyGate";
@@ -162,6 +163,8 @@ export async function getLayoutFeatureFlags(locals: App.Locals): Promise<Feature
 		memoryNotesEnabled: Boolean(accountId) && memoryNotesEnabled(),
 		// Settings → Skills and the /name a message runs. Skills belong to an account, so signed out it never shows.
 		skillsEnabled: Boolean(accountId) && skillsEnabled(),
+		// The sidebar's Agents entry: an outside agent this person may use is connected.
+		agentsEnabled: agentsFor(locals).length > 0,
 		// Settings → Scheduled runs. A schedule belongs to an account and its runs need a worker beside this web.
 		scheduledRunsEnabled: Boolean(accountId) && longTasksAvailable(),
 		streamFollowEnabled: streamFollowEnabled(),

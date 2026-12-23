@@ -16,6 +16,7 @@ Modified by Current AI from huggingface/chat-ui.
 	import RiChatNewLine from '~icons/ri/chat-new-line';
 	import RiSearchLine from '~icons/ri/search-line';
 	import RiFolder3Line from '~icons/ri/folder-3-line';
+	import RiTerminalBoxLine from '~icons/ri/terminal-box-line';
 	import RiArrowLeftLine from '~icons/ri/arrow-left-line';
 	import RiArrowRightUpLine from '~icons/ri/arrow-right-up-line';
 	import RiFolderAddLine from '~icons/ri/folder-add-line';
@@ -606,6 +607,16 @@ Modified by Current AI from huggingface/chat-ui.
 			label={m.product_files()}
 		>
 			{m.product_files()}
+		</Sidebar.Item>
+	{/if}
+	{#if page.data.agentsEnabled}
+		<Sidebar.Item
+			icon={RiTerminalBoxLine}
+			href={`${base}/agents`}
+			current={page.url.pathname === `${base}/agents`}
+			label={m.product_agentsAria()}
+		>
+			{m.product_agents()}
 		</Sidebar.Item>
 	{/if}
 </Sidebar.Actions>

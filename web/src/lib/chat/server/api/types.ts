@@ -60,6 +60,7 @@ export interface FeatureFlags {
 	// Settings → Memory and the account menu's Memory entry (memory/forTurn.ts), for a signed-in account.
 	memoryNotesEnabled: boolean;
 	skillsEnabled: boolean;
+	agentsEnabled: boolean;
 	/** Settings → Scheduled runs, for a signed-in account where a worker runs (worker/userSchedules.ts). */
 	scheduledRunsEnabled: boolean;
 	/** The page may follow a dropped turn through the generation follow route (stream-follow flag). */
