@@ -159,6 +159,9 @@ Read the certificates from a protected CI environment that pull requests cannot 
   - On WebKit the shell is not told whether the window or a frame in it is going somewhere, so `window.rs` never opens
     the browser for that. On Linux it refuses, and a plugin that embeds another site shows an empty space there. On
     macOS it cannot refuse, because a link's address is asked about there before its new window.
+  - On Windows, WebView2 runs Tauri's own scripts in every frame, so a plugin's page holds a working `invoke` and the
+    key that goes with it. It gets nothing because the shell defines no commands and `capabilities` is empty. Before
+    adding either, keep plugins' frames out of it.
 - **Signing in to a plugin.** The service's page opens in the browser and sends the person back to `127.0.0.1` there,
   where `gate.mjs` refuses it for want of the window's cookie. The answer has to reach the window some other way.
 - **Updates.** There is no updater. A new installer replaces the app and keeps the data folder.
