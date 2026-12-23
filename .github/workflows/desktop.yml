@@ -13,6 +13,9 @@ on:
       - "web/vite.defines.ts"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
+  # This branch has no pull request yet, so its own pushes are what build it. Drop this once it has one.
+  push:
+    branches: [alpha-desktop-app]
 
 permissions: {}
 
@@ -71,7 +74,14 @@ jobs:
         env:
           BUNDLES: ${{ matrix.bundles }}
         run: pnpm tauri build --bundles "$BUNDLES" -- --locked
+      - name: Installer size
+        run: |
+          for file in src-tauri/target/release/bundle/{deb/*.deb,appimage/*.AppImage,dmg/*.dmg,nsis/*.exe}; do
+            if [ -f "$file" ]; then echo "$(basename "$file"): $(($(wc -c < "$file") / 1000000)) MB" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          done
+      # Anyone can download what a public repository's run uploads, so a push only builds.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'push'
         with:
           name: alpha-${{ matrix.name }}
           path: |
