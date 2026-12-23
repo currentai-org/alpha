@@ -57,6 +57,7 @@ import {
 } from "./custodialCrypto";
 import { sha256 } from "$lib/chat/utils/sha256";
 import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
+import { databasePublicKeys } from "./publicKeyRecords";
 import { resetHistoryKey, tombstoneHistoryKey } from "./historyKey";
 import { ImageScreenBlockedError, screenStoredImages } from "./uploadImageGuard";
 import {
@@ -257,7 +258,7 @@ function sealWritesOn(): boolean {
  *  recipient_mismatch and the rest of `ownerRecipient`'s refusals. */
 async function sealedForWrite(owner: Owner, content: Blob): Promise<Blob> {
 	if (!sealWritesOn()) return content;
-	const recipient = await ownerRecipient(ownerGrant(owner.root, owner.id), bucketKeys, withAdvisoryLock);
+	const recipient = await ownerRecipient(ownerGrant(owner.root, owner.id), bucketKeys, withAdvisoryLock, databasePublicKeys);
 	return new Blob([(await sealToRecipient(recipient, new Uint8Array(await content.arrayBuffer()))) as BlobPart]);
 }
 
@@ -274,7 +275,7 @@ export async function filesTableSeal(owner: AttachmentOwnerRef | undefined): Pro
 	if (!sealWritesOn()) return async (content) => content;
 	if (!owner) throw new CustodialCryptoError("key_missing", "an attachment with no owner has no key to seal it to");
 	const { root, id } = ownerOf(owner);
-	const recipient = await ownerRecipient(ownerGrant(root, id), bucketKeys, withAdvisoryLock);
+	const recipient = await ownerRecipient(ownerGrant(root, id), bucketKeys, withAdvisoryLock, databasePublicKeys);
 	return (content) => sealToRecipient(recipient, content);
 }
 
@@ -796,12 +797,12 @@ export async function wipeCustodialFiles(
 	// The key goes before any object: from here a sealed file left behind by a failed delete,
 	// or in a backup, cannot be opened, and a turn still writing for this account is refused.
 	try {
-		await tombstoneOwnerKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "tombstone"));
+		await tombstoneOwnerKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "tombstone"), databasePublicKeys);
 		// The conversation-history key too, so no turn seals to a deleted account's recipient.
 		// "Forget everything" keeps the account, so its slot is emptied rather than closed, and the person
 		// can enroll a new history key once this returns.
 		const wipeHistoryKey = opts.keepAccount ? resetHistoryKey : tombstoneHistoryKey;
-		await wipeHistoryKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "historyKey"));
+		await wipeHistoryKey(ownerGrant("users", userId), bucketKeys, timedLock(t, "historyKey"), databasePublicKeys);
 	} catch (e) {
 		throw new CustodialWipeError(0, 0, e);
 	}
@@ -826,7 +827,7 @@ export async function wipeCustodialFiles(
 	if (opts.keepAccount) {
 		try {
 			const grant = ownerGrant("users", userId);
-			if (activeMasterKid()) await replaceOwnerKey(grant, bucketKeys, timedLock(t, "replace"));
+			if (activeMasterKid()) await replaceOwnerKey(grant, bucketKeys, timedLock(t, "replace"), databasePublicKeys);
 			else await clearOwnerKey(grant, async (keyPath) => (await custodialBackend()).delete(keyPath), timedLock(t, "replace"));
 		} catch (e) {
 			throw new CustodialWipeError(deleted, 0, e);
@@ -855,7 +856,7 @@ export async function countCustodialFilesForWipe(userId: string): Promise<number
  */
 export async function resetGuestHistoryKey(sessionId: string, timing: Record<string, number> = {}): Promise<void> {
 	if (!custodialStorageConfigured()) return;
-	await resetHistoryKey(ownerGrant("guests", sessionId), bucketKeys, timedLock(timing, "historyKey"));
+	await resetHistoryKey(ownerGrant("guests", sessionId), bucketKeys, timedLock(timing, "historyKey"), databasePublicKeys);
 }
 
 /** The advisory lock, recording into `t` how long `<label>LockWaitMs` it took to get (a database

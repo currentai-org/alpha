@@ -989,11 +989,20 @@ new file to it, on the `files` volume or in a bucket. **Back up `keys/` yourself
 file opens. Files written before an upgrade that brought the key stay plaintext and readable. A chat attachment
 the store does not take goes to Postgres, sealed the same way; if it can't be sealed, Alpha refuses it.
 
-**Keep write access to the file store to Alpha alone.** Before it seals a file, Alpha checks that the owner's
-public key in the store matches their key object, and refuses the write if it does not (the log line's `event`
-is `custodial-seal-refused`). With AWS KMS as the master (`CUSTODIAL_MASTER_KMS_KEYS`), the check covers the
-key object too. With an age master, `keys/master.json` or your own, it relies on the store: sealing keeps files
-from someone who can only read the store, not from someone who can write to it.
+**Keep write access to the file store to Alpha alone.** Alpha keeps a copy of each person's public keys in
+Postgres (`owner_public_keys`). Before it seals a file or an encrypted chat, it compares the public key in the
+store with that copy, and refuses the write if they differ: nothing is sealed to a key someone else put in the
+store. The log line's `event` is `custodial-seal-refused` for a file and `history-seal-refused` for a chat. The
+check has limits:
+
+- Someone who can write to the store can still delete or damage files, and someone who can also write to
+  Postgres can change both copies.
+- A person from before this table is recorded with the key the store holds at their next upload, or their next
+  message if they encrypt their chats. A key changed before that is not noticed.
+- After you restore an older database backup without the files that belong to it, a person who chose "Forget
+  everything" since that backup has a new key in the store and the old one in the table, so their uploads or
+  encrypted chats are refused. If you know that is the reason, delete that person's rows, and the next write
+  records the key in the store: `delete from owner_public_keys where owner = 'users:<their id>';`
 
 To keep files in plaintext, set `CUSTODIAL_SEAL_WRITES=false` in `.env`. To use a master of your own
 instead, generate an age identity, name it in `.env`, and make it the active one. `keys/master.json` is then

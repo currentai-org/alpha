@@ -35,6 +35,8 @@ const STATEFUL_SERVER_SPECS = [
 	'src/lib/chat/server/api/__tests__/conversations-message.spec.ts',
 	'src/lib/chat/server/api/__tests__/misc.spec.ts',
 	'src/lib/chat/server/db/__tests__/cleanup.spec.ts',
+	// each owner's recorded public keys, in the real table and under the real lock.
+	'src/lib/chat/server/db/__tests__/publicKeyRecords.spec.ts',
 	// memory notes are scoped to their owner on real SQL, and import never doubles a note.
 	'src/lib/chat/server/db/__tests__/memoryNotes.spec.ts',
 	// skills are scoped to their owner on real SQL, and a re-upload replaces the files.

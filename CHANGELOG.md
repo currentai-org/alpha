@@ -23,6 +23,13 @@ pnpm now refuses a package version published less than a week ago when it writes
 packages, indirect ones included, from locks with hashes. If you build the sandbox image with your own package
 list, edit `sandbox/requirements.in` and run `make lock` in `sandbox/`; `requirements.txt` is now generated.
 
+### Public keys kept in the database
+
+One database migration (0064) adds a table with a copy of each person's public encryption keys. Before Alpha seals a
+file or an encrypted chat, it compares the key in the file store with that copy, and refuses the write if they
+differ. Files and chats already stored open as before. A person who already has a key is recorded at their next upload
+or message. `selfhost/README.md` says what the check covers and what to do after restoring an older database backup.
+
 ### Workspace memberships
 
 One database migration (0063) allows one membership per person per workspace. Where someone already has

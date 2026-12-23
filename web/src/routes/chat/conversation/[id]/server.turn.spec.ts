@@ -363,6 +363,11 @@ vi.mock("$lib/chat/server/storage/historyKey", async (importOriginal) => ({
 		if (r instanceof Error) throw r;
 		return r ?? null;
 	},
+	historyRecipientToSealTo: async (grant: { root: string; id: string }) => {
+		const r = sealing.recipients.get(`${grant.root}:${grant.id}`);
+		if (r instanceof Error) throw r;
+		return r ?? null;
+	},
 }));
 vi.mock("$lib/chat/server/storage/custodialStorage", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("$lib/chat/server/storage/custodialStorage")>();

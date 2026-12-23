@@ -29,8 +29,9 @@
 // reads as empty, so the person can enroll a new key.
 
 import { createHash } from "node:crypto";
-import { logger } from "$lib/chat/server/logger";
+import { logger, securityLogger } from "$lib/chat/server/logger";
 import { KEY_TOMBSTONE, type Grant, type KeyBucket, type KeyStore, type OwnerLock } from "./custodialCrypto";
+import { confirmPublicKey, type PublicKeyRecords } from "./publicKeyRecords";
 
 const AGE_MAGIC = "age-encryption.org/v1\n";
 
@@ -47,6 +48,8 @@ export type HistoryKeyStoreErrorCode =
 	| "invalid_recipient"
 	/** The owner already has a different recipient; replacing it would orphan everything sealed to it. */
 	| "recipient_changed"
+	/** The recipient in the store is not the one recorded when the owner enrolled, so nothing is sealed to it. */
+	| "recipient_mismatch"
 	/** The owner's history key was destroyed by a wipe. */
 	| "key_tombstoned"
 	/** A rewrap did not name the wrap it replaces, or named one that is no longer current. */
@@ -207,6 +210,7 @@ export async function storeHistoryKey(
 	grant: Grant,
 	bucket: KeyBucket,
 	lock: OwnerLock,
+	records: PublicKeyRecords,
 	body: { wrapped: Uint8Array; recipient: string; replaces?: string }
 ): Promise<{ created: boolean }> {
 	const { wrapped } = body;
@@ -246,7 +250,10 @@ export async function storeHistoryKey(
 			throw new Error("the wrapped history key did not read back as written");
 		}
 		// The recipient last, so a server never seals to a key whose wrap the bucket did not keep.
-		if (!existing) await bucket.write(historyRecipientPath(grant), new TextEncoder().encode(`${recipient}\n`));
+		if (!existing) {
+			await bucket.write(historyRecipientPath(grant), new TextEncoder().encode(`${recipient}\n`));
+			await records.write(grant, "history", recipient);
+		}
 		return { created: !existing };
 	});
 	logger.info(
@@ -274,6 +281,29 @@ export async function readHistoryRecipient(grant: Grant, keys: KeyStore): Promis
 	const bytes = live(await keys.read(historyRecipientPath(grant)));
 	if (isTombstone(bytes)) throw new HistoryKeyStoreError("key_tombstoned", "the owner's history key was destroyed");
 	return bytes ? decode(bytes).trim() : null;
+}
+
+/**
+ * `readHistoryRecipient` for a writer about to seal: the recipient once it is known to be the one the owner
+ * enrolled, as the database recorded it (publicKeyRecords.ts). An owner recorded as enrolled whose
+ * recipient is gone from the store is refused as well, since their chat would otherwise be stored unsealed.
+ *
+ * @throws HistoryKeyStoreError recipient_mismatch, or what `readHistoryRecipient` throws.
+ */
+export async function historyRecipientToSealTo(grant: Grant, keys: KeyStore, lock: OwnerLock, records: PublicKeyRecords): Promise<string | null> {
+	const read = () => readHistoryRecipient(grant, keys);
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const recipient = await read();
+		const recorded = await confirmPublicKey(records, lock, historyLockName(grant), grant, "history", recipient, read);
+		if (recorded === "same") return recipient;
+		if (recorded === "moved") continue;
+		securityLogger.error(
+			{ event: "history-seal-refused", ownerHash: hash16(`${grant.root}:${grant.id}`), recipientFp: recipient ? hash16(recipient) : null },
+			"[history-key] write refused: the owner's history recipient is not the one recorded for them"
+		);
+		throw new HistoryKeyStoreError("recipient_mismatch", "the owner's history recipient is not the one they enrolled");
+	}
+	throw new Error("the owner's history recipient changed twice while a write was reading it");
 }
 
 /** Who holds the history identity: the person, in a wrap only their devices open, or the server. */
@@ -323,7 +353,7 @@ export async function historyRecipientOwners(list: (prefix: string) => AsyncIter
  *  generations list last, since it is what names every generation to overwrite. Under the file key's
  *  lock, so a creation or rewrap in flight cannot land on top. A list this code cannot read throws before
  *  anything is written past the recipient, so no generation is left behind unnamed. */
-async function overwriteHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock, marker: string): Promise<void> {
+async function overwriteHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock, records: PublicKeyRecords, marker: string): Promise<void> {
 	const bytes = new TextEncoder().encode(marker);
 	await lock(historyLockName(grant), async () => {
 		await bucket.write(historyRecipientPath(grant), bytes);
@@ -333,20 +363,21 @@ async function overwriteHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerL
 		await bucket.write(historyPrevPath(grant), bytes);
 		for (const g of generations) await bucket.write(generationPath(grant, g.id), bytes);
 		await bucket.write(generationsPath(grant), bytes);
+		await records.forget(grant, "history");
 	});
 }
 
 /** Destroy an owner's history key for good (account deletion): GET and PUT answer 410 from now on, and
  *  `readHistoryRecipient` refuses, so no turn seals to the old recipient. Written whether or not the
  *  owner ever enrolled. */
-export async function tombstoneHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock): Promise<void> {
-	await overwriteHistoryKey(grant, bucket, lock, KEY_TOMBSTONE);
+export async function tombstoneHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock, records: PublicKeyRecords): Promise<void> {
+	await overwriteHistoryKey(grant, bucket, lock, records, KEY_TOMBSTONE);
 	logger.info({ event: "history-key-tombstoned", ownerHash: hash16(`${grant.root}:${grant.id}`) }, "[history-key] destroyed");
 }
 
 /** Destroy an owner's history key and leave the slot empty ("Forget everything"): the old wrap and every
  *  generation of it are overwritten, and the person may enroll a new key with a new recipient. */
-export async function resetHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock): Promise<void> {
-	await overwriteHistoryKey(grant, bucket, lock, HISTORY_KEY_RESET);
+export async function resetHistoryKey(grant: Grant, bucket: KeyBucket, lock: OwnerLock, records: PublicKeyRecords): Promise<void> {
+	await overwriteHistoryKey(grant, bucket, lock, records, HISTORY_KEY_RESET);
 	logger.info({ event: "history-key-reset", ownerHash: hash16(`${grant.root}:${grant.id}`) }, "[history-key] reset");
 }

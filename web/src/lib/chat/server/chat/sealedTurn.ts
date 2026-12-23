@@ -32,7 +32,9 @@ import { logger } from "$lib/chat/server/logger";
 import { getRequestContext } from "$lib/chat/server/requestContext";
 import { ownerGrant, sealToRecipient } from "$lib/chat/server/storage/custodialCrypto";
 import { custodialKeyBucket, custodialStorageConfigured } from "$lib/chat/server/storage/custodialStorage";
-import { readHistoryHolder, readHistoryRecipient } from "$lib/chat/server/storage/historyKey";
+import { withAdvisoryLock } from "$lib/chat/server/db/advisoryLock";
+import { historyRecipientToSealTo, readHistoryHolder, readHistoryRecipient } from "$lib/chat/server/storage/historyKey";
+import { databasePublicKeys } from "$lib/chat/server/storage/publicKeyRecords";
 import { SKELETON_MESSAGE_FIELDS, type SealedEnvelope, updateSkeleton } from "$lib/chat/crypto/sealedShape";
 import type { Message } from "$lib/chat/types/Message";
 import type { MessageUpdate } from "$lib/chat/types/MessageUpdate";
@@ -526,7 +528,7 @@ export async function ownerSealer(
 		logger.error({ event: "history-seal-no-storage", ...logContext }, "[sealed-turn] sealing is on but this deployment has no custodial storage");
 		throw new Error(`${HISTORY_SEAL_WRITES_FLAG} is on but this deployment has no custodial storage for history keys`);
 	}
-	const recipient = await readHistoryRecipient(grant, custodialKeyBucket());
+	const recipient = await historyRecipientToSealTo(grant, custodialKeyBucket(), withAdvisoryLock, databasePublicKeys);
 	if (!recipient) return null;
 	// Asked for only once there is something to seal: an account with no key must not need one to chat.
 	const ring = requireMacKey();

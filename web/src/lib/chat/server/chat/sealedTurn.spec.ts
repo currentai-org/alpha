@@ -26,6 +26,11 @@ vi.mock("$lib/chat/server/storage/historyKey", () => ({
 		if (r instanceof Error) throw r;
 		return r ?? null;
 	},
+	historyRecipientToSealTo: async (grant: { root: string; id: string }) => {
+		const r = H.recipients.get(`${grant.root}:${grant.id}`);
+		if (r instanceof Error) throw r;
+		return r ?? null;
+	},
 	readHistoryHolder: async (grant: { root: string; id: string }) => H.holders.get(`${grant.root}:${grant.id}`) ?? "person",
 }));
 vi.mock("$lib/chat/server/database", () => ({
