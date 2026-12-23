@@ -23,6 +23,28 @@ several rows in one workspace, it keeps one: an owner row first, then an admin r
 others are deleted, and `.down.sql` does not restore them. Before it, removing a person from a workspace
 could leave them with access.
 
+## [0.3.0-preview.50](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.49...v0.3.0-preview.50) (2026-12-22)
+
+One database migration (0063) allows one membership per person per workspace; "Workspace memberships" above says which row it keeps. Its `.down.sql` drops the index and does not restore the deleted rows.
+
+### Features
+
+* **currentbot:** one command turns task routing on for an environment ([#892](https://github.com/currentai-org/alpha/pull/892))
+* **selfhost:** the web log says when the safety screen times out, and `SAFETY_SCREEN_ON_TIMEOUT=decline` refuses those turns; unset, they are answered as before ([#899](https://github.com/currentai-org/alpha/pull/899))
+
+### Bug Fixes
+
+* **auth:** strangers' wrong tries no longer pause sign-in for a browser the owner has used ([#887](https://github.com/currentai-org/alpha/pull/887))
+* **chat:** what a guest typed is still in the composer after they sign in, or open sign-in and close it ([#908](https://github.com/currentai-org/alpha/pull/908))
+* **currentbot:** enable-routing refuses before it writes and waits for health ([#893](https://github.com/currentai-org/alpha/pull/893))
+* **currentbot:** the host can read the task-routing and Axiom log-read settings ([#891](https://github.com/currentai-org/alpha/pull/891), [#894](https://github.com/currentai-org/alpha/pull/894))
+* **currentbot:** the restore, first apply, status and teardown steps read cleanly ([#896](https://github.com/currentai-org/alpha/pull/896))
+* **deps:** domutils, hono and postcss-selector-parser move to their patched releases ([#904](https://github.com/currentai-org/alpha/pull/904))
+* **safety:** S1 blocks child grooming and self-harm from 0.5 ([#898](https://github.com/currentai-org/alpha/pull/898))
+* **sandbox:** the code sandbox's guest takes current Pillow, pypdf and opencv; an E2B host gets them when its template is rebuilt ([#906](https://github.com/currentai-org/alpha/pull/906))
+* **workspaces:** one person has one membership in a workspace ([#902](https://github.com/currentai-org/alpha/pull/902))
+* **workspaces:** removing a member cancels their pending invitations ([#903](https://github.com/currentai-org/alpha/pull/903))
+
 ## [0.3.0-preview.49](https://github.com/currentai-org/alpha/compare/v0.3.0-preview.48...v0.3.0-preview.49) (2026-12-20)
 
 One database migration (0062) drops `contributions.user_id`, which nothing has written since 0.3.0-preview.47. Its `.down.sql` re-adds the column as nullable text without values.
