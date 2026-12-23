@@ -197,6 +197,7 @@ export function mcpCallAppended(
 			ms: update.ms,
 			...(update.input !== undefined ? { input: update.input } : {}),
 			...(update.output !== undefined ? { output: update.output } : {}),
+			...(update.app ? { app: update.app } : {}),
 		},
 	];
 }

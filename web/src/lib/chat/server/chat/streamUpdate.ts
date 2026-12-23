@@ -24,6 +24,14 @@ import {
 	searchProvenance,
 } from "$lib/chat/messageProvenance";
 
+/** An update as the message keeps it. An app's kept result stays out: `mcpCalls` already holds it, and it can
+ *  be tens of kilobytes. */
+function storedUpdate(event: MessageUpdate): MessageUpdate {
+	if (event.type !== MessageUpdateType.McpCall || !event.app) return { ...event };
+	const { app: _kept, ...rest } = event;
+	return rest;
+}
+
 /**
  * The per-turn event reducer, lifted out of the conversation POST handler's stream `start()` closure.
  *
@@ -423,7 +431,9 @@ export async function applyMessageUpdate(
 		event.type !== MessageUpdateType.SearchProgress &&
 		(event.type !== MessageUpdateType.ToolProgress || ctx.keepToolProgress)
 	) {
-		message.updates?.push(event.type === MessageUpdateType.Stream ? { ...event } : event);
+		message.updates?.push(
+			event.type === MessageUpdateType.Stream || event.type === MessageUpdateType.McpCall ? storedUpdate(event) : event
+		);
 	}
 
 	// Avoid remote keylogging attack executed by watching packet lengths

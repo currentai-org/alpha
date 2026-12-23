@@ -6,6 +6,8 @@ import { logger } from "$lib/chat/server/logger";
 import { connectMcp, type McpConnection } from "./client";
 import { mcpToolToOpenAITool, readAnnotations, type McpTool, type McpToolAnnotations } from "./schema";
 import type { McpServerConfig } from "./servers";
+import { mcpAppsFor } from "./apps/config";
+import { appToolOf, type AppToolMeta } from "./apps/toolMeta";
 
 export type ServerTool = {
 	/** The function name the model sees and calls: `server__tool`. */
@@ -20,6 +22,8 @@ export type ServerTool = {
 	/** The OpenAI definition sent to the model. Annotations stay off it: they are our policy input,
 	 *  not something the model should be asked to weigh. */
 	definition: { type: "function"; function: { name: string; description: string; parameters: object } };
+	/** Its MCP App, when it declares one and app pills are on for this request. */
+	app?: AppToolMeta;
 };
 
 export type Connect = (server: McpServerConfig, timeoutMs: number) => Promise<McpConnection>;
@@ -30,6 +34,7 @@ export const connectServer: Connect = (server, timeoutMs) =>
 		...(Object.keys(server.headers).length > 0 ? { headers: server.headers } : {}),
 		fetch: server.fetch,
 		timeoutMs,
+		apps: mcpAppsFor() !== null,
 	});
 
 // Listing runs before the first token, so a slow server must not hold the answer: past this budget the
@@ -105,8 +110,9 @@ function applyPins(server: Pick<McpServerConfig, "name" | "pins">, tools: Server
 	return kept;
 }
 
-function toServerTools(server: string, tools: McpTool[]): ServerTool[] {
+function toServerTools(server: string, tools: McpTool[], apps: boolean): ServerTool[] {
 	return tools.map((t) => {
+		const app = apps ? appToolOf(t) : undefined;
 		const fnName = namespacedName(server, t.name);
 		const def = mcpToolToOpenAITool(t);
 		const annotations = readAnnotations((t as { annotations?: unknown }).annotations);
@@ -116,6 +122,7 @@ function toServerTools(server: string, tools: McpTool[]): ServerTool[] {
 			tool: t.name,
 			sha256: toolSha256(t),
 			...(annotations ? { annotations } : {}),
+			...(app ? { app } : {}),
 			definition: {
 				type: "function",
 				function: {
@@ -147,16 +154,18 @@ export async function listServerTools(
 ): Promise<ServerTool[]> {
 	const connect = opts.connect ?? connectServer;
 	const now = opts.now ?? Date.now;
+	// A server may list other tools to a client that shows apps, so the two listings are cached apart.
+	const apps = mcpAppsFor() !== null;
 	const perServer = await Promise.all(
 		servers.map(async (server) => {
-			const key = `${server.url}|${Object.keys(server.headers).sort().join(",")}|${canonicalJson(server.pins ?? null)}`;
+			const key = `${server.url}|${Object.keys(server.headers).sort().join(",")}|${canonicalJson(server.pins ?? null)}${apps ? "|apps" : ""}`;
 			const hit = cache.get(server.name);
 			if (!opts.fresh && hit && hit.key === key && now() - hit.at < LIST_TTL_MS) return hit.tools;
 			const started = now();
 			let conn: McpConnection | undefined;
 			try {
 				conn = await connect(server, LIST_TIMEOUT_MS);
-				const listed = toServerTools(server.name, conn.tools);
+				const listed = toServerTools(server.name, conn.tools, apps);
 				const tools = applyPins(server, listed);
 				cache.set(server.name, { at: now(), key, tools });
 				// The hashes are logged on every listing so an operator can copy them into `pins`.

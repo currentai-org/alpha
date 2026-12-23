@@ -6,6 +6,12 @@ declare module '*.ttf' {
 	export default value;
 }
 
+// An MCP App's page code, bundled to one script (vite.mcpApps.ts).
+declare module '*?mcp-app' {
+	export const script: string;
+	export const css: string;
+}
+
 // Web search shapes are deliberately not declared in the global ambient types.
 
 // SvelteKit 3 still serves these deprecated `$env/*` modules at runtime but ships no types for them

@@ -26,6 +26,8 @@ import { connectServer, isReadOnly, type Connect, type ServerTool } from "./serv
 import type { McpServerConfig } from "./servers";
 import { mcpToolPolicyFor, type McpToolPolicy } from "$lib/chat/mcpToolPolicy";
 import { TURN_BUDGETS } from "$lib/chat/server/loop/turnBudget";
+import { keptAppCall } from "./apps/keptCall";
+import type { McpAppCall, McpAppResult } from "$lib/chat/mcpApps/pillRules";
 
 /** The longest argument text a confirmation card shows. The card scrolls, so this bounds only what one
  *  card stores and streams: about a dozen pages, room for a document or a long email. A write call with
@@ -123,6 +125,9 @@ export function mcpServersKit(opts: {
 	 *  where both are the model's code and its output, and the operator's Datasette, where they are the
 	 *  SQL it ran and the rows that came back. Every other server's stay here. */
 	shownServers?: readonly string[];
+	/** `server__tool` names whose finished call is kept whole with the answer, so its MCP App's pill can open on
+	 *  it: only a tool the person gave a pill, and only one that cannot run without inputs (turnKit.ts). */
+	keepsAppCall?: ReadonlySet<string>;
 	/** Calls this turn may make, and the rounds its answer may run. Absent: the ordinary turn's budget
 	 *  (loop/turnBudget.ts). */
 	maxCalls?: number;
@@ -304,6 +309,7 @@ export function mcpServersKit(opts: {
 		const started = now();
 		const t = byName.get(call.name);
 		let shownOutput: string | undefined;
+		let appCall: McpAppCall | undefined;
 		const done = (outcome: McpCallOutcome, content: string, extra: Record<string, number> = {}) => {
 			const ms = now() - started;
 			const server = t?.server ?? "unknown";
@@ -313,7 +319,7 @@ export function mcpServersKit(opts: {
 				"[mcp-servers] call"
 			);
 			const shown = t && opts.shownServers?.includes(t.server) ? shownWork(call.arguments, shownOutput) : {};
-			return { content, mcpCall: { server, tool, outcome, ms, ...shown } };
+			return { content, mcpCall: { server, tool, outcome, ms, ...shown, ...(appCall ? { app: appCall } : {}) } };
 		};
 		if (!t) return done("unknown_tool", `error: there is no tool named "${call.name}"`);
 		// Checked before the cap, so a refused call does not use up one of the turn's calls.
@@ -410,8 +416,10 @@ export function mcpServersKit(opts: {
 			if (allowedMs < Math.min(MIN_CALL_MS, capMs)) return outOfTime({ connectMs });
 			if (allowedMs < capMs) budgetTimer = setTimeout(() => budget.abort(), allowedMs);
 			const tCall = now();
+			let whole: McpAppResult | undefined;
 			const res = await runMcpTool(conn, t.tool, parseToolArgs(call.arguments), {
 				...(onProgress ? { onProgress } : {}),
+				...(opts.keepsAppCall?.has(t.fnName) ? { onResult: (r: McpAppResult) => (whole = r) } : {}),
 				timeoutMs: capMs,
 				signal: budget.signal,
 			});
@@ -419,6 +427,7 @@ export function mcpServersKit(opts: {
 			if (res.ok === "timeout") return timedOut(waiting ? capMs : allowedMs, { connectMs, callMs });
 			if (res.ok === true) {
 				shownOutput = res.result;
+				if (whole) appCall = keptAppCall(parseToolArgs(call.arguments), whole);
 				return done("ok", fenceResult(t.server, t.tool, res.result), {
 					connectMs,
 					callMs,

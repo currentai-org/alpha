@@ -87,5 +87,7 @@ export interface McpElicitation extends Timestamps {
 	action?: ElicitationAction;
 	content?: Record<string, ElicitationValue>;
 	resolvedAt?: Date;
+	/** Set when an app's pill made the call this yes was for, so one yes covers one call. */
+	usedAt?: Date;
 	pending: PendingMcpCall;
 }

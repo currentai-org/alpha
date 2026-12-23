@@ -22,6 +22,10 @@ export type McpTool = {
 	/** MCP tool annotations (spec 2025-03-26+). Hints from the server, never a guarantee: only
 	 *  `readOnlyHint: true` lets a tool run without the person confirming. */
 	annotations?: McpToolAnnotations;
+	/** Display name, when the server gives one. */
+	title?: string;
+	/** MCP Apps' UI declaration (`ui`) and any extension's keys. */
+	_meta?: Record<string, unknown>;
 };
 
 export type McpToolAnnotations = {

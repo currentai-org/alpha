@@ -717,6 +717,9 @@ export const ENV_MANIFEST = {
 	DATASETTE_GUESTS: {
 		desc: "Self-host: true offers the Datasette DATASETTE_MCP_URL names to guests' turns as well. Unset, only a signed-in person's turn reaches it, since its tables are the operator's own and a query's rows show in the answer and in X-ray. Set it only when everything that Datasette serves may be read by anyone who can open the chat.",
 	},
+	MCP_APPS_SANDBOX_ORIGIN: {
+		desc: "The origin a plugin's app (MCP Apps) is framed from while the mcp-app-pills flag is on, e.g. https://apps.example.org. Point a second hostname at this same server: it must differ from PUBLIC_ORIGIN's, so an app can never reach the chat's cookies or page. Unset, or on the same hostname, no app pill is offered.",
+	},
 	HF_RAG_EMBEDDINGS_TOKEN: {
 		secret: true,
 		desc: "Hugging Face token for retrieval embeddings. Falls back to HF_TOKEN.",

@@ -6,6 +6,7 @@ import type { AnswerLanguage, Emojis, Format, Length, Tone } from "$lib/chat/ans
 import type { Timestamps } from "./Timestamps";
 import type { User } from "./User";
 import type { McpToolPolicy } from "$lib/chat/mcpToolPolicy";
+import type { ChatDataField } from "$lib/chat/mcpApps/chatData";
 
 export type StreamingMode = "raw" | "smooth";
 export type ReasoningEffort = "low" | "medium" | "high";
@@ -121,6 +122,11 @@ export interface Settings extends Timestamps {
 	 * `server__tool` name: allow (no confirmation card), ask (the default) or block (never runs).
 	 */
 	mcpToolPolicies?: Record<string, McpToolPolicy>;
+	/** Settings → Connectors. Whether each tool's MCP App has a pill, keyed as `mcpToolPolicies` is. */
+	mcpAppPills?: Record<string, boolean>;
+	/** Settings → Connectors. The chat data each server's apps may read, keyed by server name and a hash of
+	 *  its address (server/mcp/apps/choices.ts `grantKey`). Absent for a server is none. */
+	mcpAppGrants?: Record<string, ChatDataField[]>;
 	/**
 	 * Settings → Personalization, "Search my past chats". When true and the
 	 * `past-chat-search` flag is on, a signed-in person's turns may search their own earlier chats.

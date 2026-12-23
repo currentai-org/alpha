@@ -14,6 +14,7 @@ import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import { config } from 'dotenv';
 import { appDefines, copyEditEnabled } from './vite.defines';
+import { mcpAppViews } from './vite.mcpApps';
 
 config({ path: './.env.local', quiet: true });
 
@@ -29,6 +30,8 @@ const NON_HERMETIC_SERVER_SPECS = [
 // Postgres-backed specs that share one database and use table-wide cleanup.
 // These stay serial (one worker); everything else can run file-parallel.
 const STATEFUL_SERVER_SPECS = [
+	// one yes on an app pill's card covers one call: a row lock only real Postgres takes.
+	'src/lib/chat/server/db/__tests__/appOpenYes.spec.ts',
 	// a listed address becomes admin only on the first account to sign up, through real sign-ups and sign-ins.
 	'src/lib/chat/server/configuredAdmins.stateful.spec.ts',
 	'src/lib/chat/server/api/__tests__/conversations.spec.ts',
@@ -201,7 +204,8 @@ export default defineConfig({
 		tailwindcss(),
 		sveltekit(kitConfig),
 		Icons({ compiler: 'svelte' }),
-		loadTTFAsArrayBuffer()
+		loadTTFAsArrayBuffer(),
+		mcpAppViews()
 	],
 	// Inlined at build time (vite.defines.ts), the same constants the operator CLIs and worker get.
 	define: defines,

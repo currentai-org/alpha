@@ -79,8 +79,8 @@ export async function enforceRequestRateLimits(opts: {
 	/** Which count this request joins. "conversationCreate" is the create route's own
 	 *  budget at the same per-session and per-IP rates: kept apart from turns so a create never spends
 	 *  the turn it precedes, and left out of the daily cap, which counts model calls. The two
-	 *  "localEndpoint" kinds are likewise their own counts, outside the daily cap. */
-	event?: "message" | "conversationCreate" | "localEndpointCreate" | "localEndpointStatus";
+	 *  "localEndpoint" kinds and "mcpAppOpen" are likewise their own counts, outside the daily cap. */
+	event?: "message" | "conversationCreate" | "localEndpointCreate" | "localEndpointStatus" | "mcpAppOpen";
 	/** The turns this account may send in any 24 hours (chatTurnsPerDay, or the `daily_turn_cap_low`
 	 *  fault's lower number). Only the chat send route passes it, so search, speech and the other
 	 *  routes that share the per-minute "message" count never spend an account's turns. */

@@ -18,6 +18,7 @@ import {
 import { logger } from "$lib/chat/server/logger";
 import { mcpToolToOpenAITool, stripPlaceholderArgs, type McpTool } from "./schema";
 import { elicitationEnabled } from "./elicitationConfig";
+import type { McpAppResult } from "$lib/chat/mcpApps/pillRules";
 import type OpenAI from "openai";
 
 // A 2026-era server can answer a call with `input_required` instead of a result — it needs more
@@ -37,12 +38,31 @@ export type McpConnection = {
 	openaiTools: OpenAI.Chat.ChatCompletionFunctionTool[];
 	/** Invoke a tool by name; placeholder pad is stripped, text content blocks are flattened. */
 	call(name: string, args: Record<string, unknown>, opts?: McpCallOptions): Promise<McpCallResult>;
+	/** Read one resource, as the server holds it: an MCP App's `ui://` page. */
+	readResource(uri: string, opts?: { timeoutMs?: number }): Promise<McpResourceContent[]>;
 	close(): Promise<void>;
+};
+
+export type McpResourceContent = {
+	uri: string;
+	mimeType?: string;
+	text?: string;
+	blob?: string;
+	_meta?: Record<string, unknown>;
 };
 
 /** `onProgress` hears each progress message the server sends while the call runs. */
 /** `signal` ends the request when the turn is aborted or its budget runs out. */
-export type McpCallOptions = { onProgress?: (message: string) => void; timeoutMs?: number; signal?: AbortSignal };
+/** `onResult` hears a finished call's whole result, for an MCP App to be shown it: `call` itself returns only the text. */
+export type McpCallOptions = {
+	onProgress?: (message: string) => void;
+	timeoutMs?: number;
+	signal?: AbortSignal;
+	onResult?: (result: McpAppResult) => void;
+};
+
+/** How a client says it can show MCP Apps (ext-apps 2026-01-26, "Client<>Server Capability Negotiation"). */
+const MCP_APPS_EXTENSION = { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } };
 
 /** Connect, handshake, and list tools. Caller owns close(). Throws on connect/list failure.
  *  Transport: Streamable HTTP by default (the current standard — validated against a real MCP
@@ -56,6 +76,8 @@ export async function connectMcp(
 		/** The fetch every request goes through. An operator-configured server passes an
 		 *  origin-scoped fetch, so its headers never follow a redirect to another origin. */
 		fetch?: (url: string | URL, init?: RequestInit) => Promise<Response>;
+		/** This request's account has app pills, so tell the server its tools may bring a UI. */
+		apps?: boolean;
 	}
 ): Promise<McpConnection> {
 	// Spelled out, not a bare `{ elicitation: {} }` — the server SDK reads a bare object as
@@ -63,7 +85,10 @@ export async function connectMcp(
 	// below that implements it (elicitationEnabled() gates both together), never before it — an
 	// advertised capability nothing answers gets the server a method-not-found instead of a
 	// clean decline.
-	const capabilities = elicitationEnabled() ? { elicitation: { form: {}, url: {} } } : {};
+	const capabilities = {
+		...(elicitationEnabled() ? { elicitation: { form: {}, url: {} } } : {}),
+		...(opts?.apps ? { extensions: MCP_APPS_EXTENSION } : {}),
+	};
 	const client = new Client(
 		{ name: APP_USER_AGENT, version: __APP_VERSION__ },
 		{
@@ -161,6 +186,7 @@ export async function connectMcp(
 					...(res.requestState !== undefined ? { requestState: res.requestState } : {}),
 				};
 			}
+			callOpts?.onResult?.(res as McpAppResult);
 			const blocks = (res.content ?? []) as Array<{ type: string; text?: string }>;
 			const text = blocks
 				.filter((b) => b.type === "text" && typeof b.text === "string")
@@ -168,6 +194,10 @@ export async function connectMcp(
 				.join("\n")
 				.trim();
 			return res.isError === true ? { kind: "error", text } : { kind: "text", text };
+		},
+		async readResource(uri, readOpts) {
+			const res = await client.readResource({ uri }, readOpts?.timeoutMs ? { timeout: readOpts.timeoutMs } : undefined);
+			return res.contents as McpResourceContent[];
 		},
 		async close() {
 			try {

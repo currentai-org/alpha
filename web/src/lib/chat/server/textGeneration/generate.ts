@@ -492,6 +492,7 @@ async function* generateImpl(
 					ms: c.ms,
 					...(c.input !== undefined ? { input: c.input } : {}),
 					...(c.output !== undefined ? { output: c.output } : {}),
+					...(c.app ? { app: c.app } : {}),
 				};
 			}
 			continue;

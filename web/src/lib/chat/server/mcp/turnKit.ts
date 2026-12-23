@@ -24,6 +24,7 @@ import { STUB_URL, stubMcpServer, stubMcpServerSwapped, stubSandboxServer } from
 import { sandboxHangStubServer, sandboxWaitStubServer } from "./sandboxWaitStub";
 import { userMcpServersFor } from "./userServers";
 import { googleServerFor } from "$lib/chat/server/connectors/google";
+import { keptAppTools } from "./apps/keptCall";
 import { routerLane } from "./router";
 import { createChatCompletion } from "$lib/chat/server/chatRequest";
 import {
@@ -166,8 +167,12 @@ export async function mcpServersKitForTurn(
 	// The sandbox's name is reserved: a configured or own server using it would take over its prefix.
 	const servers = sandbox ? [sandbox, ...withGoogle.filter((s) => s.name !== sandbox.name)] : withGoogle;
 	if (servers.length === 0) return undefined;
-	const [tools, chosen] = await Promise.all([listServerTools(servers), readPolicies(ctx.locals)]);
+	const [listed, chosen] = await Promise.all([listServerTools(servers), readPolicies(ctx.locals)]);
+	// A tool its server keeps for its own app is never offered to the model (MCP Apps, "Visibility"). `app` is
+	// set only while app pills are on, so with them off every listed tool is offered, as before.
+	const tools = listed.filter((t) => t.app?.forModel !== false);
 	if (tools.length === 0) return undefined;
+	const keepsAppCall = await keptAppTools(tools, ctx.locals);
 	const policies = sandbox ? withSandboxDefaults(chosen, tools) : chosen;
 	// The operator's Datasette shows its work as the sandbox does: the SQL it ran on the operator's own
 	// tables and the rows that came back are how a person checks the answer against the data.
@@ -178,6 +183,7 @@ export async function mcpServersKitForTurn(
 		servers,
 		policies,
 		...(shownServers.length ? { shownServers } : {}),
+		...(keepsAppCall.size ? { keepsAppCall } : {}),
 		...(sandbox
 			? {
 					...(ctx.locals?.backgroundTask

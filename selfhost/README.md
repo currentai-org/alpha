@@ -922,6 +922,7 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | `low-resource-language-fallback` | on | none |
 | `low-resource-per-model` | on | none |
 | `math-routing` | on when all of its env is set | `ARITHMETIC_ROUTE_MODEL`, `SECOND_OPINION_BASE_URL`, `SECOND_OPINION_API_KEY` |
+| `mcp-app-pills` | off | none |
 | `mcp-elicitation` | off | none |
 | `mcp-servers` | on | none |
 | `memory-notes` | on | none |

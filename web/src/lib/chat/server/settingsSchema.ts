@@ -5,6 +5,7 @@ import { logger } from "$lib/chat/server/logger";
 import { CLIENT_INSTRUCTIONS_MAX_CHARS, exceedsClientInstructionsCap } from "$lib/chat/server/clientInstructions";
 import { PERSONAL_INSTRUCTIONS_KEY } from "$lib/chat/personalInstructions";
 import { ANSWER_LANGUAGES, EMOJIS, FORMATS, LENGTHS, TONES } from "$lib/chat/answerPreferences";
+import { CHAT_DATA_FIELDS } from "$lib/chat/mcpApps/chatData";
 import { MAX_MCP_TOOL_POLICIES, MCP_TOOL_POLICIES } from "$lib/chat/mcpToolPolicy";
 
 // The body schema for BOTH settings endpoints — `/chat/settings` and `/chat/api/v2/user/settings`.
@@ -98,6 +99,23 @@ export function settingsSchema(activeModelSchema: z.ZodType<string> = validModel
 			.record(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), z.enum(MCP_TOOL_POLICIES))
 			.refine((p) => Object.keys(p).length <= MAX_MCP_TOOL_POLICIES, {
 				message: `At most ${MAX_MCP_TOOL_POLICIES} tool choices`,
+			})
+			.optional(),
+		// Which tools' MCP Apps have a pill, under the same keys, and what chat data each server's apps may
+		// read. Only the listed usage fields can be granted; anything else is refused.
+		mcpAppPills: z
+			.record(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), z.boolean())
+			.refine((p) => Object.keys(p).length <= MAX_MCP_TOOL_POLICIES, {
+				message: `At most ${MAX_MCP_TOOL_POLICIES} pill choices`,
+			})
+			.optional(),
+		mcpAppGrants: z
+			.record(
+				z.string().regex(/^[a-z][a-z0-9-]{0,23}__[0-9a-f]{16}$/),
+				z.array(z.enum(CHAT_DATA_FIELDS)).max(CHAT_DATA_FIELDS.length)
+			)
+			.refine((p) => Object.keys(p).length <= MAX_MCP_TOOL_POLICIES, {
+				message: `At most ${MAX_MCP_TOOL_POLICIES} chat data choices`,
 			})
 			.optional(),
 	});

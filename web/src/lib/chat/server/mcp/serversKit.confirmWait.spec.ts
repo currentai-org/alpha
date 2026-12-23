@@ -69,6 +69,7 @@ function kitWithClock(waitMs: number, turnLeftMs: number) {
 				calls++;
 				return { kind: "text" as const, text: "accent_color is now orange" };
 			},
+			readResource: async () => [],
 			close: async () => {},
 		}),
 	});
@@ -125,6 +126,7 @@ describe("a parked long task's resumed call", () => {
 				tools: [],
 				openaiTools: [],
 				call: async () => (calls++, { kind: "text" as const, text: "accent_color is now orange" }),
+				readResource: async () => [],
 				close: async () => {},
 			}),
 		});

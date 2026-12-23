@@ -223,7 +223,15 @@ export interface NativeToolResult {
 	rag?: NonNullable<Message["rag"]>;
 	/** One call to an operator-configured MCP server, for the trace. `input` and `output` are set only
 	 *  for a server whose work the person sees (serversKit `shownServers`). */
-	mcpCall?: { server: string; tool: string; outcome: string; ms: number; input?: string; output?: string };
+	mcpCall?: {
+		server: string;
+		tool: string;
+		outcome: string;
+		ms: number;
+		input?: string;
+		output?: string;
+		app?: import("$lib/chat/mcpApps/pillRules").McpAppCall;
+	};
 	/** This web_search ran and did not finish (deadline or error), so the note under the answer can
 	 *  say so. */
 	searchFailed?: "timeout" | "error";

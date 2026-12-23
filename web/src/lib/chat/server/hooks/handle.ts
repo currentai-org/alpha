@@ -35,6 +35,8 @@ import {
 	ACCOUNT_ROLLOUT_PROBE_HEADER,
 	accountRolloutProbeEnabled,
 } from "$lib/chat/server/accountRolloutProbe";
+import { mcpAppsFor, SANDBOX_PATH } from "$lib/chat/server/mcp/apps/config";
+import { withFrameSource } from "$lib/chat/server/mcp/apps/csp";
 import { EVAL_LAYERS_COOKIE, parseEvalLayers } from "$lib/chat/server/evalLayers";
 
 type HandleInput = Parameters<Handle>[0];
@@ -94,6 +96,11 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 			// check would be counted as a new guest, and once its address was over the hourly limit a working
 			// server would answer 429.
 			if (routePath === `${CHAT_ROUTE_ROOT}/healthcheck`) {
+				return resolve(event);
+			}
+			// The page an MCP App is framed in answers on its own origin and holds nothing of anyone's, so it
+			// reads no session and mints none there (mcp/apps/sandboxPage.ts).
+			if (routePath === SANDBOX_PATH) {
 				return resolve(event);
 			}
 
@@ -430,6 +437,13 @@ export async function handleRequest({ event, resolve }: HandleInput): Promise<Re
 				} catch {
 					// immutable headers
 				}
+			}
+
+			// The chat page may frame the MCP Apps sandbox origin, a deployment's setting the built policy cannot name.
+			const apps = mcpAppsFor();
+			const policy = response.headers.get("content-security-policy");
+			if (apps && policy) {
+				response.headers.set("content-security-policy", withFrameSource(policy, apps.sandboxOrigin));
 			}
 
 			// CSP frame-ancestors (huggingface.co + Payload's Live Preview) is set once, for every

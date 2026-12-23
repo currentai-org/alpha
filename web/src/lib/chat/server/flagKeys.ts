@@ -1187,6 +1187,21 @@ export const FLAG_KEYS = defineFlagKeys([
 			"off: new chats are written in plaintext as before; already sealed chats stay sealed. Production enable is its own ticket",
 		ticket: "CUR-5015",
 	},
+	{
+		key: "mcp-app-pills",
+		scope: "account",
+		specs: { on: "appsConfig.spec.ts", off: "appsConfig.spec.ts" },
+		codeDefault: "off",
+		// Needs a second hostname pointed at the install (MCP_APPS_SANDBOX_ORIGIN), so it cannot be on by default.
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"MCP App pills (server/mcp/apps/): a plugin's app opened and closed from a pill in the chat header, Settings → Connectors' pill and chat data choices, and the session meter shown as the first such app in place of the header's own. Needs MCP_APPS_SANDBOX_ORIGIN; on without it, no pill is offered and a warning is logged",
+		whenAbsent: "off: the header keeps its own session meter, and a plugin's app is never read, listed or framed",
+		// No tracker ticket: the tag its PostHog flag should carry once one is created.
+		ticket: "mcp-app-pills",
+	},
 	// Deliberately NOT here: `disable_fallbacks` on the answer lane (gatewayFallbackGate.ts,
 	//). It reads no PostHog flag, for the reason a flag would have to be created to be
 	// useful: a preview-only release condition switches it OFF in production and ships the defect

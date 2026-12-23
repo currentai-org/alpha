@@ -27,7 +27,11 @@ export interface ConfirmStore {
 	expire(id: string): Promise<boolean>;
 }
 
-export function dbConfirmStore(conversationId: ObjectId): ConfirmStore {
+export function dbConfirmStore(
+	conversationId: ObjectId,
+	/** What asked: a turn's card, or a person opening an app from its pill (apps/openApp.ts). */
+	inputKey: "confirm" | "open-app" = "confirm"
+): ConfirmStore {
 	return {
 		async open({ server, tool, args, message }) {
 			const now = new Date();
@@ -35,7 +39,7 @@ export function dbConfirmStore(conversationId: ObjectId): ConfirmStore {
 				conversationId,
 				status: "pending",
 				request: { server, mode: "form", message, fields: [] },
-				pending: { server, tool, args, inputKey: "confirm" },
+				pending: { server, tool, args, inputKey },
 				createdAt: now,
 				updatedAt: now,
 			});
@@ -53,6 +57,33 @@ export function dbConfirmStore(conversationId: ObjectId): ConfirmStore {
 			return res.matchedCount > 0;
 		},
 	};
+}
+
+/**
+ * Whether the person said yes to this app's call and it has not been used: true once per yes, false after.
+ * The row must be this conversation's, for this server and tool, and still inside its window, so an old or
+ * borrowed yes starts nothing. It is read and marked used under one row lock, so two clicks at once get one call.
+ */
+export async function takeAppOpenYes(
+	id: string,
+	conversationId: ObjectId,
+	call: { server: string; tool: string },
+	now = Date.now()
+): Promise<boolean> {
+	if (!ObjectId.isValid(id)) return false;
+	let taken = false;
+	await collections.mcpElicitations.modifyOne({ _id: new ObjectId(id), conversationId }, (doc) => {
+		taken =
+			doc.status === "resolved" &&
+			doc.action === "accept" &&
+			doc.usedAt === undefined &&
+			doc.pending.inputKey === "open-app" &&
+			doc.pending.server === call.server &&
+			doc.pending.tool === call.tool &&
+			now - doc.createdAt.getTime() <= CONFIRM_WINDOW_MS;
+		return taken ? { $set: { usedAt: new Date(now), updatedAt: new Date(now) } } : null;
+	});
+	return taken;
 }
 
 /**

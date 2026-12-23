@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import type { McpAppCall } from "$lib/chat/mcpApps/pillRules";
 import type { InferenceProvider } from "@huggingface/inference";
 import type {
 	FailoverCause,
@@ -353,6 +354,8 @@ export type Message = Partial<Timestamps> & {
 		ms: number;
 		input?: string;
 		output?: string;
+		/** The whole call and result, kept only for a tool whose app pill opens on them (mcpApps/pillRules.ts). */
+		app?: McpAppCall;
 	}[];
 
 	// The model this turn asked for, stamped on the assistant message when the turn starts. The

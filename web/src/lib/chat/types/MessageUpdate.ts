@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2018- The Hugging Face team
 // SPDX-License-Identifier: Apache-2.0
 // Modified by Current AI from huggingface/chat-ui.
+import type { McpAppCall } from "$lib/chat/mcpApps/pillRules";
 import type { LoadedMemoryNote } from "./Message";
 import type { InferenceProvider } from "@huggingface/inference";
 import type { RagSource } from "./Rag";
@@ -529,6 +530,8 @@ export interface MessageMcpCallUpdate {
 	input?: string;
 	/** What it printed, clipped. */
 	output?: string;
+	/** The whole call and result, kept only for a tool whose app pill opens on them (mcpApps/pillRules.ts). */
+	app?: McpAppCall;
 }
 
 // One web search of a native turn started or came back, so the live log can show each search

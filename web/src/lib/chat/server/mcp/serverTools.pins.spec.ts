@@ -45,6 +45,7 @@ function listing(tools: McpTool[]) {
 		tools,
 		openaiTools: [],
 		call: () => Promise.reject(new Error("not used")),
+		readResource: async () => [],
 		close: async () => {},
 	});
 }
