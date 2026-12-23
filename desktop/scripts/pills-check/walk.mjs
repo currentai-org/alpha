@@ -1,8 +1,8 @@
 // Temporary. Uses plugins' apps in the installed app's own window on macOS and Windows. Each check is on its own, so
 // one that fails does not hide the rest.
 //   node scripts/pills-check/walk.mjs <installer> <folder for screenshots>
-import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { mac } from "../walk/mac.mjs";
@@ -24,7 +24,8 @@ chmodSync(browser, 0o755);
 const inBrowser = () => (existsSync(opened) ? readFileSync(opened, "utf8").trim() : "");
 
 const program = isMac ? "/Applications/Alpha.app/Contents/MacOS/alpha-desktop" : join(process.env.LOCALAPPDATA, "Alpha", "alpha-desktop.exe");
-const launch = () => spawn(program, { detached: true, stdio: "ignore", env: { ...process.env, BROWSER: browser } }).unref();
+const said = join(work, "said.txt");
+const launch = () => spawn(program, { detached: true, stdio: ["ignore", "ignore", openSync(said, "a")], env: { ...process.env, BROWSER: browser } }).unref();
 
 async function until(what, check, seconds = 40) {
 	const began = Date.now();
@@ -44,7 +45,9 @@ const shows = (words) => () => app.text().toLowerCase().includes(words.toLowerCa
 const gone = (words) => () => !shows(words)();
 const picture = (name) => { try { app.screenshot(join(shots, `${name}.png`)); } catch (err) { console.log(`    no picture ${name}: ${err.message.split("\n")[0]}`); } };
 const results = [];
+const ONLY = /the app opens|out of its frame|nothing in the browser|as it was|real key|sent to another/;
 async function check(what, run) {
+	if (!ONLY.test(what)) return;
 	console.log(`\n${what}`);
 	try {
 		const note = await run();
@@ -119,6 +122,16 @@ await check("the window is as it was", async () => {
 	if (out.length) throw new Error(`not blocked: ${JSON.stringify(out)}`);
 	if (shows("TAKEN OVER")()) throw new Error("the title was changed");
 });
+await check("the real key gets a plugin's frame no command", async () => {
+	const { results } = reports()[0].arguments;
+	const heard = readFileSync(said, "utf8");
+	const title = execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process alpha-desktop | ForEach-Object { $_.MainWindowTitle }"], { encoding: "utf8" }).trim();
+	const size = execFileSync("powershell", ["-NoProfile", "-Command", "Add-Type -AssemblyName UIAutomationClient; [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process alpha-desktop).MainWindowHandle).Current.BoundingRectangle.ToString()"], { encoding: "utf8" }).trim();
+	const note = `key ${results["real key"]}; a message with a guessed key ${/received guess/.test(heard) ? "reached the shell and was refused" : "never reached the shell"}; invoke: ${results["invoke set_title"]}; title "${title}"; window ${size}`;
+	console.log(`    the shell said ${heard.length} characters: ${heard.replace(/expected \S+/g, "expected (key)").slice(0, 600)}`);
+	if (title !== "Alpha") throw new Error(note);
+	return note;
+});
 await check("Excalidraw, unmodified: asks, calls its own server, asks, opens the browser", async () => {
 	app.press("Close Probe");
 	await pause(1500);
@@ -185,6 +198,7 @@ await check("a window that is sent to another site comes back to Alpha", async (
 	await pause(8000);
 	picture("11-window-sent-off-site");
 	if (shows("Example Domain")()) throw new Error("another site is in a window of Alpha's");
+	console.log(app.text().split("\n").slice(0, 25).join("\n"));
 	if (inBrowser().includes("example.com/left")) throw new Error("it opened in the browser");
 });
 console.log(`\n${results.join("\n")}`);

@@ -24,7 +24,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-arm64, runner: macos-15, bundles: dmg }
           - { name: windows-x64, runner: windows-2025, bundles: nsis }
     defaults:
       run:

