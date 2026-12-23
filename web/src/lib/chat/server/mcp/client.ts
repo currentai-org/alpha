@@ -34,6 +34,8 @@ export type McpCallResult =
 export type McpConnection = {
 	/** Raw MCP tool defs from the server. */
 	tools: McpTool[];
+	/** What the server says it is called and looks like, in its own words. */
+	about?: { title?: unknown; icons?: unknown };
 	/** Same tools as OpenAI function schemas (no-param tools placeholder-padded). */
 	openaiTools: OpenAI.Chat.ChatCompletionFunctionTool[];
 	/** Invoke a tool by name; placeholder pad is stripped, text content blocks are flattened. */
@@ -163,6 +165,7 @@ export async function connectMcp(
 
 	return {
 		tools,
+		...(opts?.apps ? { about: client.getServerVersion() } : {}),
 		openaiTools: tools.map(mcpToolToOpenAITool),
 		async call(name, args, callOpts) {
 			const onProgress = callOpts?.onProgress;

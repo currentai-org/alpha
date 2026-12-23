@@ -24,6 +24,8 @@ export type McpTool = {
 	annotations?: McpToolAnnotations;
 	/** Display name, when the server gives one. */
 	title?: string;
+	/** The tool's own icons (MCP 2025-11-25), as the server sent them. */
+	icons?: unknown;
 	/** MCP Apps' UI declaration (`ui`) and any extension's keys. */
 	_meta?: Record<string, unknown>;
 };

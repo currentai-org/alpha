@@ -110,9 +110,9 @@ function applyPins(server: Pick<McpServerConfig, "name" | "pins">, tools: Server
 	return kept;
 }
 
-function toServerTools(server: string, tools: McpTool[], apps: boolean): ServerTool[] {
+function toServerTools(server: string, tools: McpTool[], apps: boolean, about?: McpConnection["about"]): ServerTool[] {
 	return tools.map((t) => {
-		const app = apps ? appToolOf(t) : undefined;
+		const app = apps ? appToolOf(t, about) : undefined;
 		const fnName = namespacedName(server, t.name);
 		const def = mcpToolToOpenAITool(t);
 		const annotations = readAnnotations((t as { annotations?: unknown }).annotations);
@@ -165,7 +165,7 @@ export async function listServerTools(
 			let conn: McpConnection | undefined;
 			try {
 				conn = await connect(server, LIST_TIMEOUT_MS);
-				const listed = toServerTools(server.name, conn.tools, apps);
+				const listed = toServerTools(server.name, conn.tools, apps, conn.about);
 				const tools = applyPins(server, listed);
 				cache.set(server.name, { at: now(), key, tools });
 				// The hashes are logged on every listing so an operator can copy them into `pins`.

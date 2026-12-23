@@ -20,6 +20,7 @@ import { userMcpServersFor } from "../userServers";
 import { fieldsFor, readMcpAppChoices, type McpAppChoices } from "./choices";
 import { mcpAppsFor } from "./config";
 import { cleanCsp } from "./csp";
+import { inlineIcon } from "./icon";
 import { sessionMeterServer } from "./meterServer";
 import { sandboxUrl } from "./sandboxPage";
 
@@ -66,6 +67,7 @@ export function pillsFrom(tools: readonly ServerTool[], choices: McpAppChoices, 
 				server: t.server,
 				tool: t.tool,
 				title: t.app.title,
+				plugin: builtIn ? t.app.title : (t.app.plugin ?? t.server),
 				needsInput: t.app.needsInput,
 				asks: !isReadOnly(t),
 				policy,
@@ -84,7 +86,14 @@ export async function listPills(
 		readMcpAppChoices(locals),
 		readMcpToolPolicies(locals),
 	]);
-	return pillsFrom(await listServerTools(servers), choices, policies);
+	const tools = await listServerTools(servers);
+	return Promise.all(
+		pillsFrom(tools, choices, policies).map(async (pill) => {
+			const server = servers.find((s) => s.name === pill.server);
+			const icon = server && (await inlineIcon(server, tools.find((t) => t.fnName === pill.fnName)?.app?.icon));
+			return icon ? { ...pill, icon } : pill;
+		})
+	);
 }
 
 /** Why an app did not open. The route turns each into a status; the page has words for each. */

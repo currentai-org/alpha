@@ -39,6 +39,10 @@ export type McpAppOpenResponse = McpAppPayload | McpAppConfirm;
 /** A pill as the server lists it. Whether it shows is `pillAction`'s call, on the page's own chat. */
 export interface McpAppPillInfo extends McpAppTool {
 	policy: McpToolPolicy;
+	/** The plugin's name: what it calls itself, else the name it was connected under. */
+	plugin: string;
+	/** The plugin's icon as an inline image; absent when it has none that can be shown. */
+	icon?: string;
 	/** Built into Alpha rather than a plugin the person connected. */
 	builtIn: boolean;
 }

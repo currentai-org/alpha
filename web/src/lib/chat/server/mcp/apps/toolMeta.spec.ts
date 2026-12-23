@@ -21,4 +21,12 @@ describe("appToolOf", () => {
 		expect(appToolOf(tool({ _meta: { ui: { visibility: ["app"] } } }))).toMatchObject({ forModel: false });
 		expect(appToolOf(tool({ _meta: { ui: { resourceUri: "ui://a/b", visibility: ["model", "app"] } } }))).toMatchObject({ forModel: true });
 	});
+	it("takes the plugin's name and icon from its server, and the tool's own icon first", () => {
+		const own = "data:image/png;base64,AAAA";
+		const about = { title: " Maps ", icons: [{ src: "https://maps.example/i.png" }] };
+		const ui = { _meta: { ui: { resourceUri: "ui://a/b" } } };
+		expect(appToolOf(tool(ui), about)).toMatchObject({ plugin: "Maps", icon: "https://maps.example/i.png" });
+		expect(appToolOf(tool({ ...ui, icons: [{ src: own }] }), about)).toMatchObject({ icon: own });
+		expect(appToolOf(tool(ui), { title: 7 })).not.toHaveProperty("plugin");
+	});
 });

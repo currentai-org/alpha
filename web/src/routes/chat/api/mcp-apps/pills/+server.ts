@@ -1,4 +1,4 @@
-// The apps this person has as pills, for the chat header to draw. Which of them show in this chat is the
+// The apps this person has as pills, for the row above the chat's message box to draw. Which of them show in this chat is the
 // page's own call (mcpApps/pillRules.ts), since it alone holds the chat's results.
 import { error, type RequestHandler } from "@sveltejs/kit";
 import { json } from "$lib/chat/server/api/utils/json";
