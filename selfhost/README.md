@@ -893,6 +893,8 @@ it is stale (`pnpm selfhost:flag-table`, in the `web-lint` job).
 | --- | --- | --- |
 | `account-rollout-probe` | off | none |
 | `accounts` | on | none |
+| `acp-agents` | on when all of its env is set | `ACP_AGENTS` |
+| `acp-local-agents` | off | none |
 | `attachment-allowance` | on | none |
 | `auto-repick` | on | none |
 | `auto-routing` | on | none |

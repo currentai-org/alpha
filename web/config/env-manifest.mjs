@@ -65,6 +65,9 @@
 // messageUpdates.ts) therefore fires and retries on Preview but never on Production.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 export const ENV_MANIFEST = {
+	ACP_AGENTS: {
+		desc: "JSON array of outside agents the Agents page offers over the Agent Client Protocol. Each has a name, an optional title, and either url (with optional headers, as env var names) or command, args, cwd and env (env var names). An entry with a command runs on this server, for admins only, with the acp-local-agents flag on; a hosted deployment never starts one. Needs a single web process.",
+	},
 	ADDRESS_HEADER: {
 		desc: "Behind a proxy only: the request header that carries the visitor's address, X-Forwarded-For for most proxies. The Node server (adapter-node) reads it, and the per-address limits count by it. Unset, the address is the connection's own, so behind a proxy everyone counts as one visitor and web logs a warning. Leave it unset with no proxy, where anyone could write the header. Not read on Vercel.",
 	},

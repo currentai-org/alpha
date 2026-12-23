@@ -1087,6 +1087,30 @@ export const FLAG_KEYS = defineFlagKeys([
 		ticket: "vision-memory-files",
 	},
 	{
+		key: "acp-agents",
+		scope: "account",
+		codeDefault: "off",
+		selfHost: { onWhenEnv: ["ACP_AGENTS"] },
+		class: "feature",
+		owner: "chat",
+		gates:
+			"the Agents page, where a signed-in person chats with an outside agent the operator listed in ACP_AGENTS, over the Agent Client Protocol (acp/gate.ts). Off while OUTPUT_MODERATION is on, since an agent's reply streams and cannot be held for a screen",
+		whenAbsent: "dark: no Agents page or sidebar entry, and no agent is contacted",
+		ticket: "acp-client",
+	},
+	{
+		key: "acp-local-agents",
+		scope: "deployment",
+		codeDefault: "off",
+		selfHost: "off",
+		class: "feature",
+		owner: "chat",
+		gates:
+			"starting the ACP_AGENTS entries that name a command, as processes on this server, for admins only (acp/gate.ts). A production or preview deployment that is not a self-host refuses whatever this says",
+		whenAbsent: "local entries are not offered and no process is started; agents reached by address are unaffected",
+		ticket: "acp-client",
+	},
+	{
 		key: "skills",
 		scope: "account",
 		specs: { on: "skills.spec.ts" },
