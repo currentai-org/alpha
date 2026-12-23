@@ -18,8 +18,9 @@ organisation's sign-in instead. It is a standard OpenID Connect access token in 
 - **Each person has their own model list**, read from the gateway's `/models` with their token. An open page
   checks every 30 seconds, so a model added or withdrawn shows within about that, with no restart.
   `MODEL_ALLOWLIST` still narrows the list.
-- **Someone you disable stops**, in a window already open, once their last token runs out. How long that takes is
-  your provider's access token lifetime, or less if the gateway drops their access sooner.
+- **Someone you disable stops**, in a window already open, once Alpha cannot renew their token. That takes at
+  most your provider's access token lifetime, or less if the gateway drops their access sooner. The gateway
+  itself may accept the token for longer: see [When you disable someone](#when-you-disable-someone).
 - **Guests cannot chat**, and neither can someone who signed in another way (an email and password, say),
   because they have no token from your provider.
 - `MODEL_GATEWAY_SENDS_USER` is ignored: the token already says who is calling.
@@ -30,7 +31,7 @@ organisation's sign-in instead. It is a standard OpenID Connect access token in 
    will not start with this setting on without them.
 2. **Make the access token name your gateway as its audience.** In Keycloak, add an *Audience* mapper to Alpha's
    client: *Included Custom Audience* is the gateway's public URL, added to the access token only.
-3. **Keep access tokens short**, a minute or so. This is the longest a disabled person can go on for. Alpha
+3. **Keep access tokens short**, a minute or so. The shorter they are, the sooner a disabled person stops. Alpha
    renews a token with less than 15 seconds left, and works with refresh tokens that can be used once. A
    lifetime of 15 seconds or less would renew on every call.
 4. **Tell the gateway to accept those tokens**, and which person each one is. It needs the issuer, the audience
@@ -43,6 +44,23 @@ organisation's sign-in instead. It is a standard OpenID Connect access token in 
 
 People already signed in keep working if your provider gave Alpha a refresh token. The rest are asked to sign in
 again.
+
+## When you disable someone
+
+Disabling a person at your provider stops new tokens. It does not cancel the one they already have, so two
+limits apply:
+
+- **In Alpha**, they stop within one token lifetime. Alpha does not send a token that has expired.
+- **At the gateway**, a copy of the token used outside Alpha can work for longer, because gateways usually allow
+  for clocks that disagree. Otari accepts a token for 60 seconds after it expires, and has no setting to change
+  that. With 50-second tokens, the worst case from expiry alone is about 110 seconds.
+
+**To stop them sooner, remove their access at the gateway as well.** On Otari, delete their federation rule. Otari
+looks the rule up on every call, so their next one is refused even if the token is still good. The wait is then
+however long your setup takes to notice the change and delete the rule: 36 to 59 seconds in one test that did it
+automatically.
+
+An answer already being written when they are disabled is not cut off.
 
 ## What people see
 
